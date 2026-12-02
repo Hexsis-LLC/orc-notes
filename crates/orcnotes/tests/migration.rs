@@ -273,6 +273,8 @@ fn snapshot(title: &str, status: &str, group: StatusGroup) -> String {
         deleted: false,
         next_step: None,
         next_by: None,
+        checklist: Vec::new(),
+        revisit_at: None,
     })
     .unwrap()
 }

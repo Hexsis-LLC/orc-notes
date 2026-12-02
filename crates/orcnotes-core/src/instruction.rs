@@ -143,15 +143,15 @@ impl DurationUnit {
 
 impl Cadence {
     /// Whether this cadence is due at a moment, for the cadences that depend
-    /// on the moment alone. An `every:<N>/<duration>` cadence depends on
-    /// when it last came due in the session, so this never finds it due;
-    /// [`make_pending`] finds it.
+    /// on the moment alone: `start` and `close`. An `every:<N>` or
+    /// `every:<N>/<duration>` cadence counts from its latest acknowledgement
+    /// in the session, so this never finds it due; [`make_pending`] finds it
+    /// (retro-findings FR-044, issue #43).
     pub fn is_due(self, moment: Moment) -> bool {
-        match (self, moment) {
-            (Cadence::Start, Moment::Start) | (Cadence::Close, Moment::Close) => true,
-            (Cadence::Every(n), Moment::Write { count }) => count >= 1 && count % i64::from(n) == 0,
-            _ => false,
-        }
+        matches!(
+            (self, moment),
+            (Cadence::Start, Moment::Start) | (Cadence::Close, Moment::Close)
+        )
     }
 }
 
@@ -887,7 +887,7 @@ fn ensure_not_pending_in_open_sessions(
 const SESSION_WRITE_COUNTS: &str = "session_write_counts";
 
 /// The details of the event that gives `instruction` its cadence: for an
-/// `every:<N>/<duration>` cadence, the write count of each open session it
+/// `every:<N>` or `every:<N>/<duration>` cadence, the write count of each open session it
 /// can apply to (every open session, or the workspace's for a workspace
 /// instruction), under [`SESSION_WRITE_COUNTS`]; for any other cadence,
 /// none. The adding or editing command is itself a session write of
@@ -899,7 +899,10 @@ fn cadence_start(
     instruction: &Instruction,
     acting: Option<&Session>,
 ) -> Result<Option<serde_json::Value>> {
-    if !matches!(instruction.cadence, Cadence::EveryWithin { .. }) {
+    if !matches!(
+        instruction.cadence,
+        Cadence::Every(_) | Cadence::EveryWithin { .. }
+    ) {
         return Ok(None);
     }
     let mut stmt = conn.prepare(
@@ -1106,17 +1109,22 @@ pub fn make_pending(
     Ok(due)
 }
 
-/// The `every:<N>/<duration>` instructions due at the session write that
-/// brings `session`'s write count to `count`: those not pending in it for
-/// which at least N writes have passed since they last came due in the
-/// session and at least the duration since they were last acknowledged
-/// there. Both are read from the instruction's latest acknowledgement in the
-/// session, its `write_count` (when it came due, or the write that carried
-/// it out with `--for`) and its `acked_at`, unless its cadence was set
-/// after that acknowledgement. Without such an acknowledgement, or with one
+/// The `every:<N>` and `every:<N>/<duration>` instructions due at the
+/// session write that brings `session`'s write count to `count`: those not
+/// pending in it for which at least N writes have passed since they were
+/// last acknowledged in the session, and, for a duration, at least the
+/// duration too. Both are read from the instruction's latest
+/// acknowledgement in the session, its `write_count` (the session's count
+/// when it was acknowledged, which `instructions ack` finds where it came
+/// due, since no write is counted while it is pending, or the write that
+/// carried it out with `--for`, which isn't one of the next N) and its
+/// `acked_at`, unless its cadence was set after that acknowledgement. So an
+/// instruction never comes due on the write that acknowledges it (the
+/// owner's "Count from the ack", retro-findings FR-044, issue #43). Without such an acknowledgement, or with one
 /// from before schema version 5 without a `write_count`, both count from
-/// the later of the session's latest start, resume, or reopen, whose event
-/// keeps the write count it happened at, and the instruction's addition or
+/// the later of the session's latest start or reopen, whose event keeps the
+/// write count it happened at (a resume or a context check never restarts
+/// it, FR-125), and the instruction's addition or
 /// latest cadence edit, whose event keeps each open session's write count
 /// then; with no start event, from the session's first write and creation
 /// time (spec FR-053, ADR 0010).
@@ -1127,7 +1135,12 @@ fn due_within(
     count: i64,
 ) -> Result<Vec<Instruction>> {
     let mut candidates = applicable(conn, Some(workspace), Some(&session.harness))?;
-    candidates.retain(|instruction| matches!(instruction.cadence, Cadence::EveryWithin { .. }));
+    candidates.retain(|instruction| {
+        matches!(
+            instruction.cadence,
+            Cadence::Every(_) | Cadence::EveryWithin { .. }
+        )
+    });
     if candidates.is_empty() {
         return Ok(Vec::new());
     }
@@ -1147,8 +1160,10 @@ fn due_within(
     )?;
     let mut due = Vec::new();
     for instruction in candidates {
-        let Cadence::EveryWithin { writes, within, .. } = instruction.cadence else {
-            continue;
+        let (writes, within_secs) = match instruction.cadence {
+            Cadence::Every(writes) => (writes, 0),
+            Cadence::EveryWithin { writes, within, .. } => (writes, within.secs()),
+            _ => continue,
         };
         if pending.exists(params![session.id, instruction.row_id])? {
             continue;
@@ -1173,8 +1188,7 @@ fn due_within(
             ),
             _ => start.clone(),
         };
-        if count - since_count >= i64::from(writes) && since_at <= clock::seconds_ago(within.secs())
-        {
+        if count - since_count >= i64::from(writes) && since_at <= clock::seconds_ago(within_secs) {
             due.push(instruction);
         }
     }
@@ -1191,16 +1205,19 @@ fn count_at_set(details: Option<&str>, session: &Session) -> Option<i64> {
         .as_i64()
 }
 
-/// The write count and time of the session's latest start, resume, or
-/// reopen. An event from before its write count was recorded counts from
-/// the session's first write. A session with no such event, one started
-/// before schema version 3 and never resumed since, counts from its first
-/// write and its creation time.
+/// The write count and time of the session's latest start or reopen, which
+/// an `every:<N>` count with no acknowledgement since counts from. A resume
+/// or a context check never restarts it: the context check comes due every
+/// 25 writes or hour of writing, which would keep a long cadence from ever
+/// coming due (retro-findings FR-044, FR-125, review finding H3). An event from
+/// before its write count was recorded counts from the session's first
+/// write. A session with no such event, one started before schema version
+/// 3, counts from its first write and its creation time.
 fn latest_start(conn: &Connection, session: &Session) -> Result<(i64, String)> {
     let latest: Option<(String, Option<String>)> = conn
         .query_row(
             "SELECT at, details FROM session_events
-              WHERE session_id = ?1 AND kind IN ('started', 'resumed', 'reopened')
+              WHERE session_id = ?1 AND kind IN ('started', 'reopened')
               ORDER BY id DESC LIMIT 1",
             [session.id],
             |row| Ok((row.get(0)?, row.get(1)?)),
@@ -1453,6 +1470,18 @@ pub(crate) fn pending_error(session: &Session, instructions: &[Instruction], wha
         ),
     )
     .with_details(serde_json::json!({ "instructions": instructions }))
+    .with_hold(
+        format!(
+            "instructions:{}@{}",
+            joined_ids(instructions),
+            session.write_count
+        ),
+        format!(
+            "Refused: instructions {} are still pending in this session. See `orcnotes instructions pending --session {}`.",
+            joined_ids(instructions),
+            session.name
+        ),
+    )
 }
 
 /// The `INSTRUCTIONS_PENDING` refusal of `session close` for `instructions`,

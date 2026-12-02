@@ -13,32 +13,35 @@ use crate::render::{
 };
 use orcnotes_core::clock;
 use orcnotes_core::entry::{self, Change};
-use orcnotes_core::{checkpoint, fog, friction, session};
+use orcnotes_core::{checkpoint, fog, friction, retro, session};
 use serde_json::json;
 
 /// `changes`: the entries changed since a point, then the session events,
 /// fog events, friction (occurrences, settlements, and policy changes), and
-/// checkpoints (openings and settled items) in the same window, filtered by
-/// `--session`.
+/// checkpoints (openings and settled items), and recorded retros in the same
+/// window, filtered by `--session`.
 pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
     let since = entry::parse_since(&args.since)?;
     let session = ctx.session_flag.clone();
-    let (changes, events, fog_events, friction, checkpoints) = ctx.read(|tx, workspace| {
-        let changes = entry::changes_since(tx, workspace, &since, session.as_deref())?;
-        let after = entry::since_time(tx, workspace, &since)?;
-        let events = session::events_after(tx, workspace, &after, session.as_deref())?;
-        let fog_events = fog::events_since(tx, workspace, &since, session.as_deref())?;
-        let session_row = session::filter_row(tx, workspace, session.as_deref())?;
-        let friction = friction::changes_since(tx, workspace, &after, session_row)?;
-        let checkpoints = checkpoint::changes_since(tx, workspace, &after, session_row)?;
-        Ok((changes, events, fog_events, friction, checkpoints))
-    })?;
+    let (changes, events, fog_events, friction, checkpoints, retros) =
+        ctx.read(|tx, workspace| {
+            let changes = entry::changes_since(tx, workspace, &since, session.as_deref())?;
+            let after = entry::since_time(tx, workspace, &since)?;
+            let events = session::events_after(tx, workspace, &after, session.as_deref())?;
+            let fog_events = fog::events_since(tx, workspace, &since, session.as_deref())?;
+            let session_row = session::filter_row(tx, workspace, session.as_deref())?;
+            let friction = friction::changes_since(tx, workspace, &after, session_row)?;
+            let checkpoints = checkpoint::changes_since(tx, workspace, &after, session_row)?;
+            let retros = retro::recorded_since(tx, workspace, &after, session_row)?;
+            Ok((changes, events, fog_events, friction, checkpoints, retros))
+        })?;
     let text =
         if changes.is_empty()
             && events.is_empty()
             && fog_events.is_empty()
             && friction.is_empty()
             && checkpoints.is_empty()
+            && retros.is_empty()
         {
             format!("Nothing changed since {}.", args.since)
         } else {
@@ -95,6 +98,21 @@ pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
                     ),
                 ));
             }
+            if !retros.is_empty() {
+                text.push_str("\n\n");
+                text.push_str(&section(
+                    "Retros",
+                    retros.iter().map(|retro| {
+                        format!(
+                            "{} in {}, {}: {}",
+                            retro.id,
+                            retro.session,
+                            clock::age(&retro.recorded_at),
+                            retro.summary.lines().next().unwrap_or_default()
+                        )
+                    }),
+                ));
+            }
             text
         };
     Ok(Output::new(
@@ -105,6 +123,7 @@ pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
             "fog_events": to_value(&fog_events),
             "friction": to_value(&friction),
             "checkpoints": to_value(&checkpoints),
+            "retros": to_value(&retros),
         }),
         text,
     ))
@@ -119,6 +138,8 @@ fn line(change: &Change) -> String {
             session: &change.session,
             deleted: change.deleted,
             has_next_step: change.next_step.is_some(),
+            checklist: &[],
+            written_at: None,
         },
     );
     let marker = if change.deleted && !change.changed.iter().any(|field| field == "deleted") {

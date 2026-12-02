@@ -92,6 +92,10 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
             clear_checkpoint_every,
             checkpoint_min_interval,
             clear_checkpoint_min_interval,
+            context_check_every,
+            clear_context_check_every,
+            context_check_after,
+            clear_context_check_after,
             user_said,
         } => {
             let idle_after = match (idle_after, clear_idle_after) {
@@ -116,6 +120,16 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                     Threshold::CheckpointMinInterval,
                     checkpoint_min_interval,
                     clear_checkpoint_min_interval,
+                ),
+                (
+                    Threshold::ContextCheckEvery,
+                    context_check_every,
+                    clear_context_check_every,
+                ),
+                (
+                    Threshold::ContextCheckAfter,
+                    context_check_after,
+                    clear_context_check_after,
                 ),
             ] {
                 match (value, clear) {
@@ -215,6 +229,8 @@ fn label(threshold: Threshold) -> &'static str {
         Threshold::FrictionAfter => "friction after",
         Threshold::CheckpointEvery => "checkpoint every",
         Threshold::CheckpointMinInterval => "checkpoint min interval",
+        Threshold::ContextCheckEvery => "context check every",
+        Threshold::ContextCheckAfter => "context check after",
     }
 }
 
@@ -225,9 +241,13 @@ fn value_text(threshold: Threshold, value: Option<i64>) -> String {
     let text = match threshold {
         Threshold::DriftAfter => plural(shown, "log line", "log lines"),
         Threshold::FrictionAfter => plural(shown, "occurrence", "occurrences"),
-        Threshold::CheckpointEvery => plural(shown, "write", "writes"),
-        Threshold::CheckpointMinInterval => StalenessRule::from_secs(shown)
-            .map_or_else(|_| format!("{shown}s"), |rule| rule.to_string()),
+        Threshold::CheckpointEvery | Threshold::ContextCheckEvery => {
+            plural(shown, "write", "writes")
+        }
+        Threshold::CheckpointMinInterval | Threshold::ContextCheckAfter => {
+            StalenessRule::from_secs(shown)
+                .map_or_else(|_| format!("{shown}s"), |rule| rule.to_string())
+        }
     };
     match value {
         Some(_) => text,
@@ -241,7 +261,8 @@ fn value_text(threshold: Threshold, value: Option<i64>) -> String {
 fn change_text(threshold: Threshold, value: Option<i64>, with_unit: bool) -> String {
     let shown = value.unwrap_or_else(|| threshold.default_value());
     let text = match (threshold, with_unit) {
-        (Threshold::CheckpointMinInterval, _) | (_, true) => value_text(threshold, Some(shown)),
+        (threshold, _) if threshold.is_duration() => value_text(threshold, Some(shown)),
+        (_, true) => value_text(threshold, Some(shown)),
         (_, false) => shown.to_string(),
     };
     match value {

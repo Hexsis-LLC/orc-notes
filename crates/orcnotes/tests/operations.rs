@@ -243,6 +243,12 @@ mod given_a_connected_machine {
         [],
         ["session", "resume", "s1"]
     );
+    records!(
+        when_a_context_check_is_answered_then_it_records_it,
+        "session.check",
+        [],
+        [S1, "s1", "session", "check", "--reload"]
+    );
     #[test]
     fn when_a_session_closes_then_it_records_it() {
         let connected = connected();
@@ -480,6 +486,162 @@ mod given_a_connected_machine {
             "{build}",
             "--note",
             "Still on it."
+        ]
+    );
+    records!(
+        when_an_entry_is_reopened_then_it_records_it,
+        "entry.reopen",
+        [[
+            S1, "s1", "entry", "status", "{build}", "dropped", "--reason", "Not now."
+        ]],
+        [
+            S1,
+            "s1",
+            "entry",
+            "reopen",
+            "{build}",
+            "--reason",
+            "Needed after all.",
+            "--next-step",
+            "Pick it up.",
+            "--next-by",
+            "agent"
+        ]
+    );
+    #[test]
+    fn when_the_context_check_thresholds_are_set_then_its_operation_is_body_version_2_with_them() {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "workspace",
+            "set",
+            "--context-check-every",
+            "80",
+            "--context-check-after",
+            "2h",
+            "--user-said",
+            "Every 80 writes or two hours.",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["kind"].clone(),
+                operation["body"]["v"].clone(),
+                operation["body"]["context_check_every"].clone(),
+                operation["body"]["context_check_after"].clone()
+            ),
+            (
+                serde_json::json!("workspace.set"),
+                serde_json::json!(2),
+                serde_json::json!("80"),
+                serde_json::json!("2h")
+            )
+        );
+    }
+    #[test]
+    fn when_an_entry_is_parked_then_its_operation_is_body_version_2_with_the_revisit_time() {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "next",
+            "{build}",
+            "--next-step",
+            "Wait.",
+            "--next-by",
+            "agent",
+            "--revisit",
+            "3d",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["body"]["v"].clone(),
+                operation["body"]["revisit"].clone()
+            ),
+            (serde_json::json!(2), serde_json::json!("3d"))
+        );
+    }
+    records!(
+        when_checklist_items_are_added_then_it_records_it,
+        "entry.checklist.add",
+        [],
+        [
+            S1,
+            "s1",
+            "entry",
+            "checklist",
+            "add",
+            "{build}",
+            "Run the tests",
+            "Read the log"
+        ]
+    );
+    records!(
+        when_a_checklist_item_is_ticked_then_it_records_it,
+        "entry.checklist.tick",
+        [[
+            S1,
+            "s1",
+            "entry",
+            "checklist",
+            "add",
+            "{build}",
+            "Run the tests"
+        ]],
+        [
+            S1,
+            "s1",
+            "entry",
+            "checklist",
+            "tick",
+            "{build}",
+            "1",
+            "--evidence",
+            "Ran them."
+        ]
+    );
+    records!(
+        when_checklist_items_are_waived_then_it_records_it,
+        "entry.checklist.waive",
+        [[
+            S1,
+            "s1",
+            "entry",
+            "checklist",
+            "add",
+            "{build}",
+            "Run the tests"
+        ]],
+        [
+            S1,
+            "s1",
+            "entry",
+            "checklist",
+            "waive",
+            "{build}",
+            "1",
+            "--reason",
+            "Not needed."
+        ]
+    );
+    records!(
+        when_a_retro_is_recorded_then_it_records_it,
+        "retro.record",
+        [],
+        [
+            S1,
+            "s1",
+            "retro",
+            "record",
+            "--summary",
+            "Found the slip.",
+            "--entry",
+            "{build}",
+            "--issue",
+            "https://github.com/o/r/issues/1"
         ]
     );
     records!(

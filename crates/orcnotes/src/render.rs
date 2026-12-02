@@ -23,6 +23,10 @@ pub fn entry_line(entry: &EntrySummary) -> String {
     if entry.needs_human {
         line.push_str("  needs the human");
     }
+    if let Some(counts) = entry.checklist {
+        let total = counts.open + counts.ticked + counts.waived;
+        line.push_str(&format!("  checklist {}/{total}", total - counts.open));
+    }
     if entry.deleted {
         line.push_str("  deleted");
     }
@@ -68,8 +72,22 @@ pub fn entry_with_next_step(entry: &EntrySummary, indent: usize) -> String {
         if let Some(marker) = drift_marker(entry.drifting, entry.drift_count) {
             line.push_str(&format!("  {marker}"));
         }
+        if let Some(marker) = revisit_marker(entry.revisit_at.as_deref()) {
+            line.push_str(&format!("  {marker}"));
+        }
     }
     line
+}
+
+/// An entry's revisit time as text: `revisit <time> (in 2d)` while it is
+/// parked, `revisit <time> (passed)` once the time has come, or `None` for
+/// an entry with none (retro-findings FR-035).
+pub fn revisit_marker(revisit_at: Option<&str>) -> Option<String> {
+    let at = revisit_at?;
+    Some(match clock::seconds_since(at) {
+        Some(since) if since < 0 => format!("revisit {at} (in {})", clock::span(-since)),
+        _ => format!("revisit {at} (passed)"),
+    })
 }
 
 /// One fog item as a list line; a dismissed one says so, with its reason.
@@ -226,6 +244,12 @@ pub struct EntryState<'a> {
     pub session: &'a str,
     pub deleted: bool,
     pub has_next_step: bool,
+    /// The entry's checklist as the version left it, and when the version
+    /// was written, which says which items it added, ticked, or waived:
+    /// every row one write touches carries its one time. Without them a
+    /// checklist change reads `checklist changed`.
+    pub checklist: &'a [orcnotes_core::checklist::ChecklistItem],
+    pub written_at: Option<&'a str>,
 }
 
 impl<'a> From<&'a Snapshot> for EntryState<'a> {
@@ -236,7 +260,58 @@ impl<'a> From<&'a Snapshot> for EntryState<'a> {
             session: &snapshot.session,
             deleted: snapshot.deleted,
             has_next_step: snapshot.next_step.is_some(),
+            checklist: &snapshot.checklist,
+            written_at: None,
         }
+    }
+}
+
+impl<'a> EntryState<'a> {
+    /// The same state, of a version written at `written_at`.
+    pub fn at(mut self, written_at: &'a str) -> Self {
+        self.written_at = Some(written_at);
+        self
+    }
+}
+
+/// A checklist change in words, such as `checklist: added 3, 4; ticked 5`
+/// (retro-findings FR-018).
+fn checklist_change(state: &EntryState<'_>) -> String {
+    use orcnotes_core::checklist::ItemState;
+    let Some(at) = state.written_at else {
+        return "checklist changed".to_owned();
+    };
+    let numbers = |keep: &dyn Fn(&orcnotes_core::checklist::ChecklistItem) -> bool| {
+        state
+            .checklist
+            .iter()
+            .filter(|item| keep(item))
+            .map(|item| item.number.to_string())
+            .collect::<Vec<_>>()
+    };
+    let parts: Vec<String> = [
+        ("added", numbers(&|item| item.added_at == at)),
+        (
+            "ticked",
+            numbers(&|item| {
+                item.state == ItemState::Ticked && item.settled_at.as_deref() == Some(at)
+            }),
+        ),
+        (
+            "waived",
+            numbers(&|item| {
+                item.state == ItemState::Waived && item.settled_at.as_deref() == Some(at)
+            }),
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, numbers)| !numbers.is_empty())
+    .map(|(verb, numbers)| format!("{verb} {}", numbers.join(", ")))
+    .collect();
+    if parts.is_empty() {
+        "checklist changed".to_owned()
+    } else {
+        format!("checklist: {}", parts.join("; "))
     }
 }
 
@@ -270,6 +345,8 @@ pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<Strin
             "next_step" => Some("next step cleared".to_owned()),
             "next_by" if next_step_changed => None,
             "next_by" => Some("next step's owner changed".to_owned()),
+            "reopened" => Some("reopened".to_owned()),
+            "checklist" => Some(checklist_change(state)),
             other => Some(format!("{other} changed")),
         })
         .collect()

@@ -11,6 +11,7 @@ mod given_eight_processes_adding_entries_at_once {
 
     fn act() -> (Env, Vec<i32>) {
         let env = Env::with_session();
+        env.relax_context_check();
         let codes = std::thread::scope(|scope| {
             let handles: Vec<_> = (0..WRITERS)
                 .map(|writer| {

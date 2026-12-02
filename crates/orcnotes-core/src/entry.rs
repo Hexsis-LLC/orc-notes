@@ -64,6 +64,11 @@ pub struct Entry {
     pub runs_on: Option<String>,
     /// Whether the entry is drifting (spec FR-014).
     pub drifting: bool,
+    /// Its checklist items, in number order, empty for an entry with none
+    /// (retro-findings FR-013).
+    pub checklist: Vec<crate::checklist::ChecklistItem>,
+    /// When it is parked until, or `None` (retro-findings FR-035).
+    pub revisit_at: Option<String>,
     /// How many log lines count toward its drift: those naming it since its
     /// next step last changed, or 0 when it can't drift. For text output
     /// only: `--json` gives `drifting`, the read contract of ADR 0010.
@@ -95,6 +100,11 @@ pub struct EntrySummary {
     pub next_step_changed_at: Option<String>,
     /// Whether the entry is drifting (spec FR-014).
     pub drifting: bool,
+    /// How many of its checklist items are open, ticked, and waived, or
+    /// `None` for an entry with none (retro-findings FR-013).
+    pub checklist: Option<crate::checklist::ChecklistCounts>,
+    /// When it is parked until, or `None` (retro-findings FR-035).
+    pub revisit_at: Option<String>,
     /// How many log lines count toward its drift, as [`Entry::drift_count`]
     /// gives it; for text output only.
     #[serde(skip_serializing)]
@@ -187,6 +197,8 @@ pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
         next_step_changed_at,
         runs_on,
         drifting: drift.is_drifting(),
+        checklist: snapshot.checklist,
+        revisit_at: snapshot.revisit_at,
         drift_count: drift.count,
         version,
         created_at,
@@ -378,6 +390,13 @@ pub(crate) fn insert(
                 next_step::FLAGS
             )
         },
+    )?;
+    crate::human_step::ensure_for_new(
+        &workflow,
+        status,
+        new.next_step.as_ref(),
+        &new.title,
+        &session,
     )?;
     let runs_on = new
         .next_step
@@ -577,6 +596,14 @@ pub fn edit(
         Some(next) => write_next_step_if_new(conn, entry.row, next)?,
         None => false,
     };
+    if changed_next {
+        crate::human_step::ensure_placed(
+            conn,
+            entry.row,
+            edit.next_step.as_ref(),
+            Some(&entry.status),
+        )?;
+    }
     if version::write_entry_version(conn, entry.row, acting.id, next_step_note(changed_next))?
         .is_none()
     {
@@ -645,10 +672,28 @@ pub fn set_next_step(
     id: &str,
     next: &NextStep,
 ) -> Result<Entry> {
+    set_next_step_with(conn, workspace, acting, id, next, None)
+}
+
+/// [`set_next_step`], parking the entry until `revisit`, a revisit time as
+/// given, or clearing its revisit time for `None` (retro-findings FR-032,
+/// FR-033). Repeating the next step it already has is a change only when
+/// the revisit time changes.
+pub fn set_next_step_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    next: &NextStep,
+    revisit: Option<&str>,
+) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     ensure_in_acting_session(conn, &entry, acting)?;
     refuse_next_step_when_finished(&entry)?;
-    if !write_next_step_if_new(conn, entry.row, next)? {
+    let revisit = revisit.map(crate::revisit::resolve).transpose()?;
+    let revisit_changed = revisit != entry.revisit_at;
+    crate::revisit::write(conn, entry.row, revisit.as_deref())?;
+    if !write_next_step_if_new(conn, entry.row, next)? && !revisit_changed {
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
@@ -659,6 +704,7 @@ pub fn set_next_step(
         )
         .with_details(json!({"entry": entry.id})));
     }
+    crate::human_step::ensure_placed(conn, entry.row, Some(next), Some(&entry.status))?;
     version::write_entry_version(conn, entry.row, acting.id, next_step_note(true))?;
     load(conn, entry.row)
 }
@@ -822,6 +868,9 @@ pub struct ChangeNotes<'a> {
     pub human_note: Option<&'a HumanNote>,
     /// The next step a change into an unfinished status gives the entry.
     pub next_step: Option<&'a NextStep>,
+    /// The revisit time `entry status` parks the entry until, as given:
+    /// read inside the write against its time (retro-findings FR-032).
+    pub revisit: Option<&'a str>,
 }
 
 impl<'a> ChangeNotes<'a> {
@@ -831,6 +880,7 @@ impl<'a> ChangeNotes<'a> {
             reason: Some(reason),
             human_note: None,
             next_step: None,
+            revisit: None,
         }
     }
 
@@ -840,6 +890,7 @@ impl<'a> ChangeNotes<'a> {
             reason: None,
             human_note: Some(human_note),
             next_step: None,
+            revisit: None,
         }
     }
 
@@ -849,6 +900,7 @@ impl<'a> ChangeNotes<'a> {
             reason: None,
             human_note: None,
             next_step: Some(next_step),
+            revisit: None,
         }
     }
 
@@ -898,7 +950,20 @@ impl<'a> ChangeNotes<'a> {
             also_changed: &[],
         }
     }
+
+    /// [`Self::version_note`] of a change that reopened the entry, from a
+    /// done-group status to an unfinished one, which its version names as
+    /// `reopened` (retro-findings FR-025, FR-051).
+    fn version_note_reopening(&self, reopened: bool) -> version::VersionNote<'a> {
+        version::VersionNote {
+            reason: self.reason.map(Reason::as_str),
+            also_changed: if reopened { &[REOPENED_FIELD] } else { &[] },
+        }
+    }
 }
+
+/// The changed-field name of a version that reopened a finished entry.
+pub const REOPENED_FIELD: &str = "reopened";
 
 /// Refuses a change that leaves an entry of a closed session unfinished: a
 /// closed session holds only done entries (spec FR-010). Called after the
@@ -1016,6 +1081,7 @@ pub(crate) fn ensure_finish_checks(conn: &Connection, row: i64) -> Result<()> {
         return Ok(());
     }
     ensure_finished_entries_hold_no_fog(conn, &[row])?;
+    crate::checklist::ensure_none_open(conn, &[row])?;
     ensure_finished_entry_not_blocked(conn, row)?;
     ensure_finished_entry_children_finished(conn, row)
 }
@@ -1040,6 +1106,7 @@ pub(crate) fn ensure_finish_checks_all(conn: &Connection, rows: &[i64]) -> Resul
             .collect::<rusqlite::Result<_>>()?
     };
     ensure_finished_entries_hold_no_fog(conn, &finished)?;
+    crate::checklist::ensure_none_open(conn, &finished)?;
     ensure_none_held_back(
         conn,
         &finished,
@@ -1710,14 +1777,115 @@ pub fn set_status_with(
         params![entry.row, target.id],
     )?;
     notes.write_next_step(conn, entry.row)?;
+    crate::human_step::ensure_placed(conn, entry.row, notes.next_step, Some(&entry.status))?;
+    match notes.revisit {
+        Some(_) if target.group == StatusGroup::Done => {
+            return Err(crate::revisit::refuse_on_done(&entry.id, &target.name));
+        }
+        Some(text) => {
+            crate::revisit::write(conn, entry.row, Some(&crate::revisit::resolve(text)?))?;
+        }
+        None => crate::revisit::write(conn, entry.row, None)?,
+    }
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
     if entry.status_group == StatusGroup::Done {
         ensure_reopened_not_under_finished(conn, &[entry.row], acting)?;
     }
-    version::write_entry_version(conn, entry.row, acting.id, notes.version_note())?;
+    let reopened = entry.status_group == StatusGroup::Done && target.group != StatusGroup::Done;
+    version::write_entry_version(
+        conn,
+        entry.row,
+        acting.id,
+        notes.version_note_reopening(reopened),
+    )?;
     load(conn, entry.row)
+}
+
+/// Reopens a finished, live entry of the acting session: moves it along a
+/// transition its workflow has from its done-group status to the first
+/// status, in the workflow's order, that is outside the done group and that
+/// such a transition reaches, as one version with `notes`' reason, which is
+/// required, and its next step (retro-findings FR-020 to FR-025). Every
+/// check of `entry status` runs, the human's step and human note included,
+/// and the version names `reopened`. An unfinished entry is refused with
+/// `NO_CHANGE`, a deleted one with `ENTRY_DELETED`, and a workflow with no
+/// such transition with `REOPEN_NOT_ALLOWED`, giving the command that adds
+/// one.
+pub fn reopen(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    notes: ChangeNotes<'_>,
+) -> Result<Entry> {
+    let entry = get_live(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &entry, acting)?;
+    if entry.status_group != StatusGroup::Done {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "{} is unfinished in '{}', so there's nothing to reopen; nothing changed",
+                entry.id, entry.status
+            ),
+        )
+        .with_details(json!({"entry": entry.id, "status": entry.status})));
+    }
+    let workflow = workflow::get(conn, workspace, &entry.workflow)?;
+    let allowed = workflow.allowed_from(&entry.status);
+    let target = workflow
+        .statuses
+        .iter()
+        .find(|status| status.group != StatusGroup::Done && allowed.contains(&status.name))
+        .map(|status| status.name.clone());
+    let Some(target) = target else {
+        let first = workflow
+            .statuses
+            .iter()
+            .find(|status| status.group != StatusGroup::Done)
+            .map(|status| status.name.clone());
+        let baseline = crate::baseline::WORKFLOWS
+            .iter()
+            .any(|baseline| baseline.name == workflow.name);
+        let diverged = if baseline {
+            format!(
+                "; '{}' differs from the baseline workflow of that name, so the 0.4.0 migration didn't add the baseline's reopen transitions to it",
+                workflow.name
+            )
+        } else {
+            String::new()
+        };
+        let advice = match &first {
+            Some(first) => format!(
+                "add one with `orcnotes workflow transition add {} --from {} --to {first} --requires-reason --session {}`, then run `orcnotes entry reopen {} --reason <text> {} --session {}` again",
+                workflow.name,
+                entry.status,
+                acting.name,
+                entry.id,
+                next_step::FLAGS,
+                acting.name
+            ),
+            None => format!(
+                "the workflow '{}' has no status outside the done group; add one with `orcnotes workflow status add {} <status> --group todo --session {}` and a transition into it",
+                workflow.name, workflow.name, acting.name
+            ),
+        };
+        return Err(Error::new(
+            ErrorCode::ReopenNotAllowed,
+            format!(
+                "no transition of '{}' leads from '{}' to a status outside the done group, so {} can't reopen{diverged}; {advice}",
+                workflow.name, entry.status, entry.id
+            ),
+        )
+        .with_details(json!({
+            "entry": entry.id,
+            "workflow": workflow.name,
+            "status": entry.status,
+            "first_unfinished": first,
+        })));
+    };
+    set_status_with(conn, workspace, acting, id, &target, notes)
 }
 
 /// Moves an entry to another workflow, in the status named, which must not
@@ -1862,13 +2030,20 @@ pub fn set_workflow_with(
         params![entry.row, target.id, target_status.id],
     )?;
     notes.write_next_step(conn, entry.row)?;
+    crate::human_step::ensure_placed(conn, entry.row, notes.next_step, None)?;
+    crate::revisit::write(conn, entry.row, None)?;
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
     if entry.status_group == StatusGroup::Done {
         ensure_reopened_not_under_finished(conn, &[entry.row], acting)?;
     }
-    version::write_entry_version(conn, entry.row, acting.id, notes.version_note())?;
+    version::write_entry_version(
+        conn,
+        entry.row,
+        acting.id,
+        notes.version_note_reopening(entry.status_group == StatusGroup::Done),
+    )?;
     load(conn, entry.row)
 }
 
@@ -2102,7 +2277,12 @@ pub(crate) static SUMMARY_SELECT: std::sync::LazyLock<String> = std::sync::LazyL
     format!(
         "SELECT e.number, e.title, w.name, st.name, st.status_group, st.needs_human, s.name,
         p.number, e.deleted_at IS NOT NULL, e.version, e.updated_at, e.human_note IS NOT NULL,
-        e.next_step, e.next_by, e.next_step_changed_at, {}
+        e.next_step, e.next_by, e.next_step_changed_at, {},
+        (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id),
+        (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id AND c.state = 'open'),
+        (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id AND c.state = 'ticked'),
+        (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id AND c.state = 'waived'),
+        e.revisit_at
    FROM entries e
    JOIN workflows w ON w.id = e.workflow_id
    JOIN statuses st ON st.id = e.status_id
@@ -2132,6 +2312,12 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> 
             .and_then(|by| by.parse().ok()),
         next_step_changed_at: row.get(14)?,
         drifting: drift.is_drifting(),
+        checklist: (row.get::<_, i64>(17)? > 0).then_some(crate::checklist::ChecklistCounts {
+            open: row.get(18)?,
+            ticked: row.get(19)?,
+            waived: row.get(20)?,
+        }),
+        revisit_at: row.get(21)?,
         drift_count: drift.count,
         version: row.get(9)?,
         updated_at: row.get(10)?,
@@ -2671,6 +2857,7 @@ pub fn restore_with(
         [entry.row],
     )?;
     notes.write_next_step(conn, entry.row)?;
+    crate::human_step::ensure_placed(conn, entry.row, notes.next_step, None)?;
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
@@ -2750,6 +2937,19 @@ pub fn touch(
     id: &str,
     note: &Reason,
 ) -> Result<Entry> {
+    touch_with(conn, workspace, acting, id, note, None)
+}
+
+/// [`touch`], parking the entry until `revisit`, a revisit time as given,
+/// or clearing its revisit time for `None` (retro-findings FR-032, FR-033).
+pub fn touch_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    note: &Reason,
+    revisit: Option<&str>,
+) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     ensure_in_acting_session(conn, &entry, acting)?;
     if entry.status_group == StatusGroup::Done {
@@ -2763,6 +2963,8 @@ pub fn touch(
         .with_details(json!({"entry": entry.id, "status": entry.status})));
     }
     next_step::ensure_current(conn, &[entry.row])?;
+    let revisit = revisit.map(crate::revisit::resolve).transpose()?;
+    crate::revisit::write(conn, entry.row, revisit.as_deref())?;
     version::write_entry_version(
         conn,
         entry.row,

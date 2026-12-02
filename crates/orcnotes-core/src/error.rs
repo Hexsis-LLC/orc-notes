@@ -88,6 +88,22 @@ pub enum ErrorCode {
     WorkspaceNotLinked,
     MachineUnknown,
     InstructionRenumbered,
+    /// An entry with an open checklist item can't finish.
+    ChecklistOpen,
+    /// The entry has no checklist item with that number.
+    ChecklistItemNotFound,
+    /// The checklist item was already ticked or waived.
+    ChecklistItemNotOpen,
+    /// No transition leads from the entry's finished status to an unfinished one.
+    ReopenNotAllowed,
+    /// A next step the human takes needs a status that needs the human.
+    HumanStepNeedsHumanStatus,
+    /// The session has made its context check's writes, or written for its
+    /// active time, since its latest start, resume, reopen, or context
+    /// check; held until `session check` is answered or the session is
+    /// resumed. Also refuses `session check --have-all` before the plain
+    /// check printed the instructions.
+    ContextCheck,
     StaleSessions,
     InvalidInput,
     InvalidReference,
@@ -181,6 +197,12 @@ impl ErrorCode {
         ErrorCode::WorkspaceNotLinked,
         ErrorCode::MachineUnknown,
         ErrorCode::InstructionRenumbered,
+        ErrorCode::ChecklistOpen,
+        ErrorCode::ChecklistItemNotFound,
+        ErrorCode::ChecklistItemNotOpen,
+        ErrorCode::ReopenNotAllowed,
+        ErrorCode::HumanStepNeedsHumanStatus,
+        ErrorCode::ContextCheck,
         ErrorCode::StaleSessions,
         ErrorCode::InvalidInput,
         ErrorCode::InvalidReference,
@@ -274,6 +296,12 @@ impl ErrorCode {
             ErrorCode::WorkspaceNotLinked => "WORKSPACE_NOT_LINKED",
             ErrorCode::MachineUnknown => "MACHINE_UNKNOWN",
             ErrorCode::InstructionRenumbered => "INSTRUCTION_RENUMBERED",
+            ErrorCode::ChecklistOpen => "CHECKLIST_OPEN",
+            ErrorCode::ChecklistItemNotFound => "CHECKLIST_ITEM_NOT_FOUND",
+            ErrorCode::ChecklistItemNotOpen => "CHECKLIST_ITEM_NOT_OPEN",
+            ErrorCode::ReopenNotAllowed => "REOPEN_NOT_ALLOWED",
+            ErrorCode::HumanStepNeedsHumanStatus => "HUMAN_STEP_NEEDS_HUMAN_STATUS",
+            ErrorCode::ContextCheck => "CONTEXT_CHECK",
             ErrorCode::StaleSessions => "STALE_SESSIONS",
             ErrorCode::InvalidInput => "INVALID_INPUT",
             ErrorCode::InvalidReference => "INVALID_REFERENCE",
@@ -298,6 +326,19 @@ pub struct Error {
     pub code: ErrorCode,
     pub message: String,
     pub details: Option<Value>,
+    /// For a refusal over a hold that holds a session's writes, what tells a
+    /// repeat of it, and the one line a repeat prints (retro-findings
+    /// FR-041, FR-042). Never part of the output itself.
+    pub hold: Option<Box<Hold>>,
+}
+
+/// The hold a refusal is about: its fingerprint, the same for every
+/// refusal while the same hold stands, and the one line a repeated refusal
+/// prints instead of the full advice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hold {
+    pub fingerprint: String,
+    pub line: String,
 }
 
 impl Error {
@@ -306,11 +347,22 @@ impl Error {
             code,
             message: message.into(),
             details: None,
+            hold: None,
         }
     }
 
     pub fn with_details(mut self, details: Value) -> Self {
         self.details = Some(details);
+        self
+    }
+
+    /// Marks the refusal as one over a hold, with the hold's fingerprint and
+    /// the one line a repeat prints.
+    pub fn with_hold(mut self, fingerprint: impl Into<String>, line: impl Into<String>) -> Self {
+        self.hold = Some(Box::new(Hold {
+            fingerprint: fingerprint.into(),
+            line: line.into(),
+        }));
         self
     }
 }

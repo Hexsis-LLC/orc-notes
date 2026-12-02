@@ -82,7 +82,7 @@ mod given_a_session {
                 title: "plan".to_owned(),
                 workflow: "work".to_owned(),
                 status: "todo".to_owned(),
-                next_step: Some(NextStep::new("Draft the plan.", "human").unwrap()),
+                next_step: Some(NextStep::new("Draft the plan.", "subagent").unwrap()),
                 ..Default::default()
             };
             test.write(|tx| entry::add(tx, &workspace, &session, &new))
@@ -95,7 +95,7 @@ mod given_a_session {
 
         #[test]
         fn then_it_is_taken_by_that_owner() {
-            assert_eq!(act().next_by, Some(NextBy::Human));
+            assert_eq!(act().next_by, Some(NextBy::Subagent));
         }
 
         #[test]
@@ -110,7 +110,7 @@ mod given_a_session {
                 title: "plan".to_owned(),
                 workflow: "work".to_owned(),
                 status: "todo".to_owned(),
-                next_step: Some(NextStep::new("Draft the plan.", "human").unwrap()),
+                next_step: Some(NextStep::new("Draft the plan.", "subagent").unwrap()),
                 ..Default::default()
             };
             test.write(|tx| entry::add(tx, &workspace, &session, &new));
@@ -601,7 +601,7 @@ mod given_an_unfinished_entry_whose_next_step_changes {
 
         fn act() -> (TestWorkspace, Workspace, Entry) {
             let (mut test, workspace, session) = setup();
-            let next = NextStep::new("Ask for review.", "human").unwrap();
+            let next = NextStep::new("Ask for review.", "subagent").unwrap();
             let changed =
                 test.write(|tx| entry::set_next_step(tx, &workspace, &session, "e1", &next));
             (test, workspace, changed)
@@ -633,7 +633,7 @@ mod given_an_unfinished_entry_whose_next_step_changes {
     #[test]
     fn when_only_its_owner_changes_then_the_version_names_the_next_step_as_changed() {
         let (mut test, workspace, session) = setup();
-        let next = NextStep::new(support::NEXT_STEP, "human").unwrap();
+        let next = NextStep::new(support::NEXT_STEP, "subagent").unwrap();
 
         test.write(|tx| entry::set_next_step(tx, &workspace, &session, "e1", &next));
 
@@ -667,7 +667,7 @@ mod given_an_unfinished_entry_whose_next_step_changes {
     fn when_entry_next_runs_after_a_log_line_then_the_log_mark_is_that_line() {
         let (mut test, workspace, session) = setup();
         let line = test.write(|tx| log::add(tx, &workspace, &session, "Talked about e1.", &[]));
-        let next = NextStep::new("Ask for review.", "human").unwrap();
+        let next = NextStep::new("Ask for review.", "subagent").unwrap();
 
         test.write(|tx| entry::set_next_step(tx, &workspace, &session, "e1", &next));
 
@@ -698,7 +698,7 @@ mod given_an_unfinished_entry_whose_next_step_changes {
             )?;
             Ok(())
         });
-        let next = NextStep::new("Ask for review.", "human").unwrap();
+        let next = NextStep::new("Ask for review.", "subagent").unwrap();
 
         test.write(|tx| entry::set_next_step(tx, &workspace, &session, "e1", &next));
 
@@ -711,7 +711,7 @@ mod given_an_unfinished_entry_whose_next_step_changes {
     fn when_it_is_edited_with_a_new_next_step_then_it_has_that_next_step() {
         let (mut test, workspace, session) = setup();
         let edit = EntryEdit {
-            next_step: Some(NextStep::new("Ask for review.", "human").unwrap()),
+            next_step: Some(NextStep::new("Ask for review.", "subagent").unwrap()),
             ..Default::default()
         };
 

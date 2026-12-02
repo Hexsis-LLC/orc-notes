@@ -1144,6 +1144,7 @@ fn move_rows(
 ) -> Result<Vec<AffectedEntry>> {
     let rows = entry_rows(conn, column, value)?;
     let finished = finished_rows(conn, &rows)?;
+    let placed = crate::human_step::placed_rows(conn, &rows)?;
     for row in &rows {
         conn.execute(
             "UPDATE entries SET workflow_id = ?2, status_id = ?3 WHERE id = ?1",
@@ -1152,6 +1153,7 @@ fn move_rows(
     }
     ensure_closed_sessions_stay_done(conn, target.id)?;
     ensure_finish_checks_all(conn, &rows)?;
+    crate::human_step::ensure_still_placed(conn, &placed)?;
     ensure_reopened_not_under_finished(conn, &finished, session)?;
     let note = version::VersionNote {
         reason: reason.map(Reason::as_str),
@@ -1480,6 +1482,7 @@ pub fn set_status_with(
     } else {
         Vec::new()
     };
+    let placed = crate::human_step::placed_rows(conn, &regrouped)?;
     if let Some(group) = change.group {
         conn.execute(
             "UPDATE statuses SET status_group = ?2 WHERE id = ?1",
@@ -1522,6 +1525,7 @@ pub fn set_status_with(
         ensure_regroup_keeps_done(conn, &workflow, &status, group)?;
     }
     ensure_finish_checks_all(conn, &regrouped)?;
+    crate::human_step::ensure_still_placed(conn, &placed)?;
     let affected = affected_entries(conn, &regrouped)?;
     let workflow = finish(
         conn,
@@ -1582,6 +1586,7 @@ pub fn merge_status_with(
     let reason = options.required_reason("status merge")?;
     let merged = entry_rows(conn, "status_id", source.id)?;
     let finished = finished_rows(conn, &merged)?;
+    let placed = crate::human_step::placed_rows(conn, &merged)?;
     write_human_notes(conn, &merged, &target.name, target.needs_human, options)?;
     conn.execute(
         "UPDATE entries SET status_id = ?2 WHERE status_id = ?1",
@@ -1662,6 +1667,7 @@ pub fn merge_status_with(
     ensure_path_to_done(conn, &workflow)?;
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
     ensure_finish_checks_all(conn, &merged)?;
+    crate::human_step::ensure_still_placed(conn, &placed)?;
     ensure_reopened_not_under_finished(conn, &finished, session)?;
     let affected = affected_entries(conn, &merged)?;
     let workflow = finish(
@@ -1730,6 +1736,7 @@ pub fn remove_status_with(
     }
     let moved = entry_rows(conn, "status_id", status.id)?;
     let finished = finished_rows(conn, &moved)?;
+    let placed = crate::human_step::placed_rows(conn, &moved)?;
     if !moved.is_empty() {
         let entries = moved.len();
         let Some(target) = target else {
@@ -1764,6 +1771,7 @@ pub fn remove_status_with(
     ensure_path_to_done(conn, &workflow)?;
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
     ensure_finish_checks_all(conn, &moved)?;
+    crate::human_step::ensure_still_placed(conn, &placed)?;
     ensure_reopened_not_under_finished(conn, &finished, session)?;
     let affected = affected_entries(conn, &moved)?;
     let workflow = finish(

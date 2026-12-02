@@ -114,6 +114,10 @@ pub enum Operation {
     SessionRestore(Body<SessionReason>),
     #[serde(rename = "session.keep")]
     SessionKeep(Body<SessionReason>),
+    /// A context check answered in the acting session (retro-findings
+    /// FR-123).
+    #[serde(rename = "session.check")]
+    SessionCheck(Body<SessionCheck>),
     #[serde(rename = "instructions.add")]
     InstructionAdd(Body<InstructionAdd>),
     #[serde(rename = "instructions.edit")]
@@ -166,6 +170,14 @@ pub enum Operation {
     EntryRestore(Body<EntryRestore>),
     #[serde(rename = "entry.human-note.set")]
     HumanNoteSet(Body<HumanNoteSet>),
+    #[serde(rename = "entry.reopen")]
+    EntryReopen(Body<EntryReopen>),
+    #[serde(rename = "entry.checklist.add")]
+    EntryChecklistAdd(Body<EntryChecklistAdd>),
+    #[serde(rename = "entry.checklist.tick")]
+    EntryChecklistTick(Body<EntryChecklistTick>),
+    #[serde(rename = "entry.checklist.waive")]
+    EntryChecklistWaive(Body<EntryChecklistWaive>),
     #[serde(rename = "entry.link")]
     EntryLink(Body<EntryLink>),
     #[serde(rename = "entry.unlink")]
@@ -190,6 +202,8 @@ pub enum Operation {
     PolicySet(Body<PolicySet>),
     #[serde(rename = "friction.policy.clear")]
     PolicyClear(Body<PolicyClear>),
+    #[serde(rename = "retro.record")]
+    RetroRecord(Body<RetroRecord>),
     #[serde(rename = "checkpoint.run")]
     CheckpointRun(Body<Nothing>),
     #[serde(rename = "checkpoint.settle")]
@@ -249,6 +263,12 @@ pub enum Expect {
         friction_after: Option<i64>,
         checkpoint_every: Option<i64>,
         checkpoint_min_interval_secs: Option<i64>,
+        /// The context-check thresholds, which an expectation recorded
+        /// before schema 7 lacks.
+        #[serde(default)]
+        context_check_every: Option<i64>,
+        #[serde(default)]
+        context_check_after_secs: Option<i64>,
     },
     /// An instruction's text and cadence before an edit or a removal.
     Instruction {
@@ -434,6 +454,32 @@ impl Envelope {
 }
 
 impl Operation {
+    /// The newest body version of this kind that this build writes and
+    /// reads; it reads every earlier one too. `entry.next`, `entry.touch`,
+    /// and `entry.status` are at 2, which added `revisit` (ADR 0019, ADR
+    /// 0021).
+    pub fn body_version(&self) -> u32 {
+        match self {
+            Operation::EntryNext(_)
+            | Operation::EntryTouch(_)
+            | Operation::EntryStatus(_)
+            | Operation::WorkspaceSet(_) => 2,
+            _ => BODY_VERSION,
+        }
+    }
+
+    /// Gives the body the newest version of its kind, as a write records it.
+    pub fn set_body_version(&mut self) {
+        let version = self.body_version();
+        match self {
+            Operation::EntryNext(body) => body.v = version,
+            Operation::EntryTouch(body) => body.v = version,
+            Operation::EntryStatus(body) => body.v = version,
+            Operation::WorkspaceSet(body) => body.v = version,
+            _ => {}
+        }
+    }
+
     /// The kind, as the envelope's `kind` field names it.
     pub fn kind(&self) -> String {
         serde_json::to_value(self)
@@ -558,6 +604,15 @@ impl Operation {
                 effects: &body.effects,
             }),
             Operation::SessionKeep(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::SessionCheck(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
                 carry_out: &body.carry_out,
@@ -800,6 +855,42 @@ impl Operation {
                 expect: &body.expect,
                 effects: &body.effects,
             }),
+            Operation::EntryReopen(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryChecklistAdd(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryChecklistTick(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryChecklistWaive(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
             Operation::EntryLink(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
@@ -864,6 +955,15 @@ impl Operation {
                 effects: &body.effects,
             }),
             Operation::LogAdd(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::RetroRecord(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
                 carry_out: &body.carry_out,
@@ -1001,6 +1101,12 @@ impl Operation {
                 body.effects = effects;
             }
             Operation::SessionKeep(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::SessionCheck(body) => {
                 body.new = new;
                 body.writer = writer;
                 body.expect = expect;
@@ -1162,6 +1268,30 @@ impl Operation {
                 body.expect = expect;
                 body.effects = effects;
             }
+            Operation::EntryReopen(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryChecklistAdd(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryChecklistTick(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryChecklistWaive(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
             Operation::EntryLink(body) => {
                 body.new = new;
                 body.writer = writer;
@@ -1205,6 +1335,12 @@ impl Operation {
                 body.effects = effects;
             }
             Operation::LogAdd(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::RetroRecord(body) => {
                 body.new = new;
                 body.writer = writer;
                 body.expect = expect;
@@ -1311,6 +1447,16 @@ pub struct WorkspaceSet {
     pub clear_checkpoint_every: bool,
     pub checkpoint_min_interval: Option<String>,
     pub clear_checkpoint_min_interval: bool,
+    /// The context-check thresholds, from body version 2 (retro-findings
+    /// FR-007); a version 1 body has none.
+    #[serde(default)]
+    pub context_check_every: Option<String>,
+    #[serde(default)]
+    pub clear_context_check_every: bool,
+    #[serde(default)]
+    pub context_check_after: Option<String>,
+    #[serde(default)]
+    pub clear_context_check_after: bool,
     pub user_said: Option<String>,
 }
 
@@ -1341,6 +1487,50 @@ pub struct SessionOnly {
 pub struct SessionReason {
     pub target: Ref,
     pub reason: String,
+}
+
+/// `session check`'s answer and the instructions `--missing` named: at
+/// least one for `missing`, none otherwise. Any other body fails to parse
+/// (retro-findings FR-131).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "SessionCheckBody")]
+pub struct SessionCheck {
+    pub answer: CheckAnswer,
+    pub missing: Vec<Ref>,
+}
+
+/// How a context check was answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CheckAnswer {
+    HaveAll,
+    Missing,
+    Reload,
+}
+
+#[derive(Deserialize)]
+struct SessionCheckBody {
+    answer: CheckAnswer,
+    missing: Vec<Ref>,
+}
+
+impl TryFrom<SessionCheckBody> for SessionCheck {
+    type Error = String;
+
+    fn try_from(body: SessionCheckBody) -> std::result::Result<Self, String> {
+        match (body.answer, body.missing.is_empty()) {
+            (CheckAnswer::Missing, true) => {
+                Err("a `missing` answer names at least one instruction".to_owned())
+            }
+            (CheckAnswer::HaveAll | CheckAnswer::Reload, false) => {
+                Err("only a `missing` answer names instructions".to_owned())
+            }
+            _ => Ok(SessionCheck {
+                answer: body.answer,
+                missing: body.missing,
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1489,6 +1679,10 @@ pub struct EntryStatus {
     pub reason: Option<String>,
     pub human_note: Option<String>,
     pub next_step: Option<NextStep>,
+    /// The revisit time as given, read against the operation's time, from
+    /// body version 2 (retro-findings FR-007, FR-032).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revisit: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1512,12 +1706,44 @@ pub struct EntryMove {
 pub struct EntryNext {
     pub entry: Ref,
     pub next_step: NextStep,
+    /// The revisit time as given, read against the operation's time, from
+    /// body version 2 (retro-findings FR-007, FR-032).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revisit: Option<String>,
+}
+
+/// `entry checklist add`: the items, in order, read from the file when one
+/// was given.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryChecklistAdd {
+    pub entry: Ref,
+    pub items: Vec<String>,
+}
+
+/// `entry checklist tick`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryChecklistTick {
+    pub entry: Ref,
+    pub item: i64,
+    pub evidence: String,
+}
+
+/// `entry checklist waive`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryChecklistWaive {
+    pub entry: Ref,
+    pub items: Vec<i64>,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EntryTouch {
     pub entry: Ref,
     pub note: String,
+    /// The revisit time as given, read against the operation's time, from
+    /// body version 2 (retro-findings FR-007, FR-032).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revisit: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1532,6 +1758,15 @@ pub struct EntryRestore {
     pub reason: String,
     pub human_note: Option<String>,
     pub next_step: Option<NextStep>,
+}
+
+/// `entry reopen`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryReopen {
+    pub entry: Ref,
+    pub reason: String,
+    pub human_note: Option<String>,
+    pub next_step: NextStep,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1595,6 +1830,15 @@ pub struct LogAdd {
     pub text: String,
     pub entries: Vec<Ref>,
     pub follow_ups: FollowUps,
+}
+
+/// `retro record`: the retro's summary and what it links to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetroRecord {
+    pub summary: String,
+    pub instructions: Vec<Ref>,
+    pub issues: Vec<String>,
+    pub entries: Vec<Ref>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -167,7 +167,8 @@ impl<T> Written<T> {
 }
 
 /// Runs one session write in the caller's transaction, following the write
-/// protocol of ADR 0006: refuses while any start or write instruction is
+/// protocol of ADR 0006: refuses while the session's context check is due
+/// (retro-findings FR-120), then while any start or write instruction is
 /// pending in the acting session (close instructions a refused close stored
 /// hold only its close; check 3), then while a friction key is pending in it
 /// (check 4), then while a checkpoint of it has pending items, unless the
@@ -190,6 +191,7 @@ pub fn session_write<T>(
     options: &WriteOptions<'_>,
     work: impl FnOnce() -> Result<T>,
 ) -> Result<Written<T>> {
+    crate::context_check::ensure_not_due(conn, workspace, acting)?;
     instruction::ensure_none_pending(conn, acting)?;
     let retry = if options.carrying_out.is_empty() {
         Retry::Command
@@ -503,6 +505,9 @@ pub struct SessionView {
     pub summary: SessionSummary,
     pub events: Vec<SessionEvent>,
     pub pending_instructions: Vec<PendingInstruction>,
+    /// When the session's context check comes due next (retro-findings
+    /// FR-120, FR-121).
+    pub context_check: crate::context_check::ContextCheck,
 }
 
 /// Reads where `session` stands, writing nothing.
@@ -511,6 +516,7 @@ fn view(conn: &Connection, workspace: &Workspace, session: &Session) -> Result<S
         summary: summary(conn, workspace, session)?,
         events: session::recent_events(conn, session, session::RECENT_EVENTS)?,
         pending_instructions: instruction::pending(conn, session)?,
+        context_check: crate::context_check::state(conn, workspace, session)?,
     })
 }
 

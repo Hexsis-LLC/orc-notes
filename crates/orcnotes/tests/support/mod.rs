@@ -366,6 +366,16 @@ impl Env {
         store.connection().execute_batch(sql).unwrap();
     }
 
+    /// Raises every workspace's context-check thresholds far past what a
+    /// test reaches, for tests of something else that make many writes
+    /// (retro-findings FR-120).
+    pub fn relax_context_check(&self) {
+        self.sql(
+            "UPDATE workspaces SET context_check_every = 1000000,
+                    context_check_after_secs = 31536000;",
+        );
+    }
+
     /// A folder outside any repository.
     pub fn outside(&self) -> PathBuf {
         let dir = self.root.path().join("outside");

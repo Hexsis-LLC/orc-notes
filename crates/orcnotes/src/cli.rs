@@ -70,6 +70,9 @@ pub enum Command {
     /// Record friction, settle it under the user's policy, and read it.
     #[command(subcommand)]
     Friction(FrictionCommand),
+    /// Report what happened in a session since its last retro, or record and
+    /// list its retros.
+    Retro(RetroArgs),
     /// Run a checkpoint, settle its items one by one, and read checkpoints.
     #[command(subcommand)]
     Checkpoint(CheckpointCommand),
@@ -122,6 +125,17 @@ impl Command {
             },
             Command::Session(command) => match command {
                 SessionCommand::List { .. } | SessionCommand::Show { .. } => Kind::Read,
+                SessionCommand::Check {
+                    have_all,
+                    missing,
+                    reload,
+                } => {
+                    if *have_all || *reload || !missing.is_empty() {
+                        Kind::Write
+                    } else {
+                        Kind::Read
+                    }
+                }
                 SessionCommand::Start { .. }
                 | SessionCommand::Resume { .. }
                 | SessionCommand::Close { .. }
@@ -160,6 +174,11 @@ impl Command {
                     None => Kind::Read,
                     Some(HumanNoteCommand::Set { .. }) => Kind::Write,
                 },
+                EntryCommand::Checklist(
+                    ChecklistCommand::Add { .. }
+                    | ChecklistCommand::Tick { .. }
+                    | ChecklistCommand::Waive { .. },
+                ) => Kind::Write,
                 EntryCommand::Add { .. }
                 | EntryCommand::Edit { .. }
                 | EntryCommand::Status { .. }
@@ -169,6 +188,7 @@ impl Command {
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
                 | EntryCommand::Restore { .. }
+                | EntryCommand::Reopen { .. }
                 | EntryCommand::Link(_)
                 | EntryCommand::Unlink(_) => Kind::Write,
             },
@@ -194,6 +214,10 @@ impl Command {
                     Some(PolicyCommand::Set { .. } | PolicyCommand::Clear { .. }) => Kind::Write,
                 },
                 FrictionCommand::Add { .. } | FrictionCommand::Settle { .. } => Kind::Write,
+            },
+            Command::Retro(args) => match &args.command {
+                None | Some(RetroCommand::List) => Kind::Read,
+                Some(RetroCommand::Record { .. }) => Kind::Write,
             },
             Command::Checkpoint(command) => match command {
                 CheckpointCommand::Show { .. } | CheckpointCommand::List => Kind::Read,
@@ -243,6 +267,7 @@ impl Command {
             },
             Command::Session(command) => match command {
                 SessionCommand::List { .. } => uses(false),
+                SessionCommand::Check { .. } => uses(true),
                 SessionCommand::Start { .. }
                 | SessionCommand::Resume { .. }
                 | SessionCommand::Show { .. }
@@ -278,6 +303,7 @@ impl Command {
                 | EntryCommand::History { .. }
                 | EntryCommand::Diff { .. } => uses(false),
                 EntryCommand::HumanNote(args) => uses(args.command.is_some()),
+                EntryCommand::Checklist(_) => uses(true),
                 EntryCommand::List(_)
                 | EntryCommand::Add { .. }
                 | EntryCommand::Edit { .. }
@@ -288,6 +314,7 @@ impl Command {
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
                 | EntryCommand::Restore { .. }
+                | EntryCommand::Reopen { .. }
                 | EntryCommand::Link(_)
                 | EntryCommand::Unlink(_) => uses(true),
             },
@@ -312,6 +339,9 @@ impl Command {
                     Some(PolicyCommand::Set { .. } | PolicyCommand::Clear { .. }) => uses(true),
                 },
                 FrictionCommand::Add { .. } | FrictionCommand::Settle { .. } => uses(true),
+            },
+            Command::Retro(args) => match &args.command {
+                None | Some(RetroCommand::List | RetroCommand::Record { .. }) => uses(true),
             },
             Command::Checkpoint(command) => match command {
                 CheckpointCommand::Show { .. }
@@ -386,7 +416,8 @@ impl Command {
                 | SessionCommand::Reopen { .. }
                 | SessionCommand::Delete { .. }
                 | SessionCommand::Restore { .. }
-                | SessionCommand::Keep { .. } => takes(false),
+                | SessionCommand::Keep { .. }
+                | SessionCommand::Check { .. } => takes(false),
             },
             Command::Instructions(args) => match &args.command {
                 None | Some(InstructionsCommand::List { .. } | InstructionsCommand::Pending) => {
@@ -415,6 +446,7 @@ impl Command {
                 | EntryCommand::History { .. }
                 | EntryCommand::Diff { .. } => takes(false),
                 EntryCommand::HumanNote(args) => takes(args.command.is_some()),
+                EntryCommand::Checklist(_) => takes(true),
                 EntryCommand::Add { .. }
                 | EntryCommand::Edit { .. }
                 | EntryCommand::Status { .. }
@@ -423,6 +455,7 @@ impl Command {
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
                 | EntryCommand::Restore { .. }
+                | EntryCommand::Reopen { .. }
                 | EntryCommand::Link(_)
                 | EntryCommand::Unlink(_)
                 | EntryCommand::Next { .. } => takes(true),
@@ -450,6 +483,10 @@ impl Command {
                 },
                 FrictionCommand::Add { .. } => takes(true),
                 FrictionCommand::Settle { .. } => Some(SETTLES_BY_ITSELF),
+            },
+            Command::Retro(args) => match &args.command {
+                None | Some(RetroCommand::List) => takes(false),
+                Some(RetroCommand::Record { .. }) => takes(true),
             },
             Command::Checkpoint(command) => match command {
                 CheckpointCommand::Show { .. } | CheckpointCommand::List => takes(false),
@@ -510,6 +547,8 @@ pub enum WorkspaceCommand {
         [--drift-after <N> | --clear-drift-after] [--friction-after <N> | --clear-friction-after] \
         [--checkpoint-every <N> | --clear-checkpoint-every] \
         [--checkpoint-min-interval <DURATION> | --clear-checkpoint-min-interval] \
+        [--context-check-every <N> | --clear-context-check-every] \
+        [--context-check-after <DURATION> | --clear-context-check-after] \
         [--user-said <TEXT>, required with any threshold flag]"
     )]
     #[command(group(
@@ -527,6 +566,10 @@ pub enum WorkspaceCommand {
                 "clear_checkpoint_every",
                 "checkpoint_min_interval",
                 "clear_checkpoint_min_interval",
+                "context_check_every",
+                "clear_context_check_every",
+                "context_check_after",
+                "clear_context_check_after",
             ])
     ))]
     #[command(group(
@@ -542,6 +585,10 @@ pub enum WorkspaceCommand {
                 "clear_checkpoint_every",
                 "checkpoint_min_interval",
                 "clear_checkpoint_min_interval",
+                "context_check_every",
+                "clear_context_check_every",
+                "context_check_after",
+                "clear_context_check_after",
             ])
     ))]
     Set {
@@ -600,6 +647,34 @@ pub enum WorkspaceCommand {
         /// Return the checkpoint minimum interval to its default.
         #[arg(long)]
         clear_checkpoint_min_interval: bool,
+        /// How many session writes since a session's latest start, resume,
+        /// reopen, or context check hold its writes until `session check`
+        /// is answered or the session is resumed (default 25).
+        #[arg(
+            long,
+            value_name = "N",
+            allow_negative_numbers = true,
+            conflicts_with = "clear_context_check_every"
+        )]
+        context_check_every: Option<String>,
+        /// Return context check every to its default.
+        #[arg(long)]
+        clear_context_check_every: bool,
+        /// How much active time since a session's latest start, resume,
+        /// reopen, or context check holds its writes until `session check`
+        /// is answered or the session is resumed, such as 1h (default 60m).
+        /// Active time counts each wait between two writes as at most 5
+        /// minutes.
+        #[arg(
+            long,
+            value_name = "DURATION",
+            allow_negative_numbers = true,
+            conflicts_with = "clear_context_check_after"
+        )]
+        context_check_after: Option<String>,
+        /// Return context check after to its default.
+        #[arg(long)]
+        clear_context_check_after: bool,
         /// The user's words that asked for the threshold change, recorded
         /// with it. Required with every threshold flag.
         #[arg(long, value_name = "TEXT", requires = "threshold")]
@@ -667,6 +742,27 @@ pub enum SessionCommand {
         /// Why it stays open, kept on its events.
         #[arg(long)]
         reason: String,
+    },
+    /// Show the session named by --session and a five-word cue for each
+    /// standing instruction, to check they are in your context; answer with
+    /// --have-all, --missing, or --reload to clear its context check. It is
+    /// held by no hold and counts as no write.
+    #[command(group(
+        clap::ArgGroup::new("answer")
+            .multiple(false)
+            .args(["have_all", "missing", "reload"])
+    ))]
+    Check {
+        /// Every instruction listed is in your context.
+        #[arg(long)]
+        have_all: bool,
+        /// These instructions aren't in your context: print them in full,
+        /// then clear the check. Comma-separated IDs, such as i4,i21.
+        #[arg(long, value_name = "IDS", value_delimiter = ',')]
+        missing: Vec<String>,
+        /// Print every instruction in full, then clear the check.
+        #[arg(long)]
+        reload: bool,
     },
 }
 
@@ -1076,6 +1172,11 @@ pub enum EntryCommand {
         human_note: HumanNoteFlags,
         #[command(flatten)]
         next_step: NextStepFlags,
+        /// Park the entry until then: a duration from now (`3d`), a time
+        /// (`2026-12-05T09:00:00Z`), or a date (`2026-12-05`, 00:00 UTC). Until
+        /// then it isn't overdue and its next step isn't questioned.
+        #[arg(long, value_name = "WHEN")]
+        revisit: Option<String>,
     },
     /// List the statuses an entry can move to.
     Transitions { entry: String },
@@ -1112,6 +1213,11 @@ pub enum EntryCommand {
         entry: String,
         #[command(flatten)]
         next_step: RequiredNextStep,
+        /// Park the entry until then: a duration from now (`3d`), a time
+        /// (`2026-12-05T09:00:00Z`), or a date (`2026-12-05`, 00:00 UTC). Until
+        /// then it isn't overdue and its next step isn't questioned.
+        #[arg(long, value_name = "WHEN")]
+        revisit: Option<String>,
     },
     /// Keep an unfinished entry fresh: write a version with a note on where
     /// it stands, which restarts its status's check-within clock.
@@ -1120,6 +1226,11 @@ pub enum EntryCommand {
         /// Where the entry stands, kept as the version's reason.
         #[arg(long)]
         note: String,
+        /// Park the entry until then: a duration from now (`3d`), a time
+        /// (`2026-12-05T09:00:00Z`), or a date (`2026-12-05`, 00:00 UTC). Until
+        /// then it isn't overdue and its next step isn't questioned.
+        #[arg(long, value_name = "WHEN")]
+        revisit: Option<String>,
     },
     /// List an entry's versions.
     History { entry: String },
@@ -1147,8 +1258,24 @@ pub enum EntryCommand {
         #[command(flatten)]
         next_step: NextStepFlags,
     },
+    /// Reopen a finished entry: move it along its workflow's transition from
+    /// its done-group status to its first unfinished status, with a reason.
+    Reopen {
+        entry: String,
+        /// Why it is reopened, kept in its history.
+        #[arg(long, required = true)]
+        reason: String,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
+        #[command(flatten)]
+        next_step: RequiredNextStep,
+    },
     /// Show an entry's human note, or set it.
     HumanNote(HumanNoteArgs),
+    /// Add, tick, or waive the items of an entry's checklist: what must be
+    /// done, such as a plan's checks, before it can finish.
+    #[command(subcommand)]
+    Checklist(ChecklistCommand),
     /// Link an entry to another.
     Link(LinkArgs),
     /// Remove a link.
@@ -1181,6 +1308,43 @@ pub enum HumanNoteCommand {
         /// Read the note from a file, or `-` for standard input.
         #[arg(long, value_name = "PATH")]
         file: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Subcommand)]
+pub enum ChecklistCommand {
+    /// Add items to an entry's checklist, one per argument, or one per
+    /// non-blank line of a file.
+    #[command(group(clap::ArgGroup::new("items").required(true).args(["texts", "from_file"])))]
+    Add {
+        entry: String,
+        /// The items, in order.
+        texts: Vec<String>,
+        /// Read the items from a file, one per non-blank line, or `-` for
+        /// standard input.
+        #[arg(long, value_name = "PATH")]
+        from_file: Option<String>,
+    },
+    /// Tick an open checklist item with what you ran or saw.
+    Tick {
+        entry: String,
+        /// The item's number, as `entry show` lists it.
+        item: i64,
+        /// What you ran or saw that shows it's done, kept on the item and as
+        /// the version's reason.
+        #[arg(long)]
+        evidence: String,
+    },
+    /// Waive open checklist items with one reason.
+    Waive {
+        entry: String,
+        /// The items' numbers.
+        #[arg(required = true)]
+        items: Vec<i64>,
+        /// Why they don't need doing, kept on each item and as the version's
+        /// reason.
+        #[arg(long)]
+        reason: String,
     },
 }
 
@@ -1288,6 +1452,42 @@ pub struct ChangesArgs {
     /// An RFC 3339 time, a duration such as 2h, or a version such as e12@3.
     #[arg(long)]
     pub since: String,
+}
+
+/// `orcnotes retro`: with no subcommand, the report of the session named by
+/// `--session` (retro-findings FR-050 to FR-052).
+#[derive(Debug, Clone, Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct RetroArgs {
+    /// Report from an RFC 3339 time, a duration such as 2h, or a version such
+    /// as e12@3, instead of from the session's latest retro.
+    #[arg(long)]
+    pub since: Option<String>,
+    #[command(subcommand)]
+    pub command: Option<RetroCommand>,
+}
+
+#[derive(Debug, Clone, Subcommand)]
+pub enum RetroCommand {
+    /// Record a retro of the acting session covering the window `retro`
+    /// reports now, with links to what it produced.
+    Record {
+        /// What the retro found and what was done about it.
+        #[arg(long)]
+        summary: String,
+        /// An instruction the retro added or changed; repeat for several.
+        #[arg(long = "instruction", value_name = "ID")]
+        instructions: Vec<String>,
+        /// An https:// link to an issue the retro filed; repeat for several.
+        #[arg(long = "issue", value_name = "URL")]
+        issues: Vec<String>,
+        /// An entry of the session the retro added or changed; repeat for
+        /// several.
+        #[arg(long = "entry", value_name = "ENTRY")]
+        entries: Vec<String>,
+    },
+    /// List the session's retros, newest last.
+    List,
 }
 
 #[derive(Debug, Clone, Args)]
@@ -1666,7 +1866,6 @@ fn parse_group(text: &str) -> Result<StatusGroup, String> {
 /// differ, on `log add` or `checkpoint settle`, and `checkpoint settle
 /// --outcome follow-up` without the follow-ups it creates.
 pub fn usage_error(cli: &Cli) -> Option<clap::Error> {
-    use clap::CommandFactory;
     let (group, sub, follow_ups, outcome) = match &cli.command {
         Command::Log(LogArgs {
             command: Some(LogCommand::Add { follow_ups, .. }),
@@ -1686,7 +1885,7 @@ pub fn usage_error(cli: &Cli) -> Option<clap::Error> {
             },
         )
     })?;
-    let mut command = Cli::command();
+    let mut command = <Cli as clap::CommandFactory>::command();
     command.build();
     let found = command
         .find_subcommand_mut(group)?
@@ -1707,6 +1906,29 @@ pub fn command_name(matches: &clap::ArgMatches) -> String {
     while let Some((name, sub)) = current.subcommand() {
         names.push(name);
         current = sub;
+    }
+    names.join(" ")
+}
+
+/// The subcommand path `words` name, such as `entry status`, read from the
+/// command tree rather than the parser, so a command line the parser
+/// refused still names its command: each word that is a subcommand of the
+/// one before is kept, and every other word is skipped. It holds no
+/// argument (retro-findings FR-058).
+pub fn command_path_of(words: &[String]) -> String {
+    let mut command = <Cli as clap::CommandFactory>::command();
+    let mut names = Vec::new();
+    for word in words {
+        if word.starts_with('-') {
+            continue;
+        }
+        if command.get_subcommands().next().is_none() {
+            break;
+        }
+        if let Some(sub) = command.find_subcommand(word).cloned() {
+            names.push(sub.get_name().to_owned());
+            command = sub;
+        }
     }
     names.join(" ")
 }

@@ -75,6 +75,10 @@ Accepted on 2026-11-28. A **Workspace** belongs to one Git repository and is sha
 
 Changed on 2026-11-30: a synced workspace gets a portable ID, and each machine links it to its own checkout with `orcnotes workspace link`. Orc Notes still writes no files into repositories and still has no team sharing: sync is only between the owner's own machines ([decision](#sync-only-between-the-owners-own-machines-opt-in), [plan](#build-sync-to-the-approved-plan)).
 
+Changed on 2026-12-01: Orc Notes also keeps a marked block in the harnesses' user-level instruction files, `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`, never in a repository: the owner chose "User-level only". It still writes no files into a repository and adds no rule to a repository's `AGENTS.md` ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
+
+Changed on 2026-12-02: the owner removed the block before any release wrote one, so Orc Notes writes into no instruction file at all ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
+
 ## Let agents define and evolve their own workflows
 
 Accepted on 2026-11-28. Agents define each **Workflow**, its statuses, and the transitions between them, and reshape them as they learn how the user, their subagents, and the project work; the CLI moves existing entries to match. OR Notes enforces the transitions agents define and maps every status to a **Status group**. A new workspace starts from the CLI's baseline, from nothing, or from another workspace's workflows and instructions, and CLI updates never change an existing workspace. The agent's own instructions live in the database beside a reference generated from the live workflows, so an agent always reads how the workspace works today, not what the skill's examples said. OR Notes has no built-in threshold for stale work: the skill tells agents to check often and lets each decide what stale means.
@@ -84,6 +88,8 @@ Changed on 2026-11-29: a workspace's instructions are now one of three layers, b
 Changed on 2026-11-29: agents now declare their own staleness rules and the CLI enforces them; built-in thresholds stay rejected ([decision](#enforce-the-staleness-rules-agents-declare)).
 
 Changed on 2026-11-29: drift, friction, and checkpoints bring built-in defaults (3 log lines, 3 occurrences, and 10 writes and 20 minutes), which the agent changes for a workspace only on the user's word, recorded with `--user-said` ([drift](#refuse-writes-to-an-entry-whose-next-step-has-drifted), [checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item), [friction](#track-friction-and-bring-it-to-the-user)). This narrows "OR Notes has no built-in threshold for stale work"; staleness rules still have no default. It also narrows "CLI updates never change an existing workspace": these defaults and the new rules apply to existing workspaces once the CLI is updated, but the CLI still changes no workspace's workflows or instructions. The baseline's instruction to list unfinished entries and open fog every 10 writes is left out only of new workspaces, and the agent removes it from older ones. The owner accepted both narrowings when approving those decisions.
+
+Changed on 2026-12-01: asked whether the migration to schema 7 may add the baseline's new reopen transitions to existing workspaces, the owner chose "Allow, baseline-only", relayed by the orchestrator. So a `work`, `question`, or `check` workflow that still matches the baseline gains them, and a customised one is left alone; `orcnotes entry reopen` on it gives the command that adds one. This narrows "the CLI still changes no workspace's workflows or instructions" to that one migration. Orc Notes still enforces the transitions agents define: `entry reopen` moves an entry only along one ([decision](#run-retros-on-sessions-continuously-and-build-what-they-find)).
 
 ## Organise work into resumable orchestration sessions
 
@@ -96,6 +102,10 @@ Changed on 2026-11-29: a fog item is now dismissed with a reason instead of remo
 Changed on 2026-11-29: closing a session is also refused while a checkpoint item or a friction key is pending in it ([checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item), [friction](#track-friction-and-bring-it-to-the-user)).
 
 Changed on 2026-11-30: on a connected machine, a session belongs to the machine its orchestrator runs on, and moves to another machine only with `orcnotes session resume <name> --reason` there; the old machine's queued writes to it become sync conflicts ([plan](#build-sync-to-the-approved-plan)).
+
+Changed on 2026-12-01: a session that hasn't been resumed for 40 writes or 60 minutes has its writes held until `orcnotes session resume`, so an agent whose context was compacted re-reads where it stands ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
+
+Changed on 2026-12-02: the hold now comes after 25 session writes or 60 minutes of active writing since the session's latest start, resume, reopen, or context check, and `orcnotes session check` clears it as well as `session resume` ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
 
 ## Version every change to an entry
 
@@ -146,6 +156,11 @@ Accepted on 2026-11-28. The CLI writes the OR Notes skill into the global skill 
 Changed on 2026-11-29: the CLI no longer warns. It refuses writes while the skill is missing, failed to refresh, would be downgraded, or is older inside the project, and after a refresh it waits for `ornotes skills ack` ([decision](#gate-writes-on-a-current-acknowledged-skill)).
 
 Changed on 2026-11-29: the skill becomes `orcnotes`, installed into an `orcnotes` folder, when the rename lands, and the CLI refuses while an old `ornotes` copy is left ([decision](#rename-or-notes-to-orc-notes)).
+
+Changed on 2026-12-01: `orcnotes skills install` also writes a marked block into Claude Code's and Codex's user-level instruction files and adds Orc Notes' hooks to their user settings, and `orcnotes skills remove` takes both out ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
+
+Changed on 2026-12-02: the owner removed the block and the hooks before any release wrote them, so `orcnotes skills install` writes only the skill again ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
+
 ## Ship one bundle from GitHub Releases, macOS first
 
 Accepted on 2026-11-28. Each release is one bundle at one version: the desktop app, the CLI it puts on the user's PATH, and the skill. It updates from GitHub Releases, through the app's updater or `ornotes update`, after a check at most once a day. The first release is for macOS, and v1 has no install without the app. The repository must be public before the first release, so the updater can reach its releases.
@@ -197,6 +212,8 @@ Changed on 2026-11-29: a cadence can also be `every:<N>/<duration>`, such as `ev
 
 Changed on 2026-11-29: an `every:<N>/<duration>` instruction's duration now counts from its latest acknowledgement in the session, whether by `instructions ack` or by a write carrying it out with `--for`, and its writes from when it last came due. Before it first comes due in a session, both count from the later of the session's latest start and the instruction's addition or latest cadence edit, so an instruction added or edited mid-session waits its full cadence. The orchestrator decided it under standing rule 5, from review of [PR #38](https://github.com/Hexsis-LLC/or-notes/pull/38) and [issue #43](https://github.com/Hexsis-LLC/or-notes/issues/43).
 
+Changed on 2026-12-01: `every:<N>` now counts N session writes from the instruction's latest acknowledgement in the session, not from multiples of the session's write count; the owner chose "Count from the ack" ([decision](#have-agents-acknowledge-due-instructions)).
+
 ## Build a CLI proof of concept and dogfood it
 
 Accepted on 2026-11-29. The first build is a proof of concept: the `ornotes` CLI and its skill for Claude Code. The desktop app follows in the next track. From then on, the orchestrator tracks its own work on OR Notes in OR Notes. It records the friction, bugs, missing features, and instructions the owner keeps repeating, and turns them into improvements. Each finding becomes a GitHub issue labelled `dogfood` ([decision](#track-issues-in-github-issues)), and the orchestrator may approve the ones that serve existing decisions ([decision](#let-the-orchestrator-approve-routine-changes)). The proof of concept isn't a release: v1 still ships as one bundle with the desktop app ([decision](#ship-one-bundle-from-github-releases-macos-first)), and its skill still installs for Claude Code and Codex ([decision](#install-and-update-the-skill-from-the-cli)).
@@ -206,6 +223,8 @@ Accepted on 2026-11-29. The first build is a proof of concept: the `ornotes` CLI
 Accepted on 2026-11-29. An entry can't be finished while it holds open **Fog items**: OR Notes refuses any change that would put an entry holding fog into a done-group status, whether it moves the entry or reshapes its workflow, the same way it refuses to close a session that holds fog. The refusal names each fog item and says to promote, move, or remove it. Because a finished entry can't hold fog, fog can't be attached to one either. This adds to [Borrow wayfinder's map and fog without its workflow](#borrow-wayfinders-map-and-fog-without-its-workflow). The owner decided this after fog sat unresolved for hours on an entry marked done while dogfooding ([issue #20](https://github.com/exaby73/or-notes/issues/20)).
 
 Changed on 2026-11-29: only open fog counts, and the refusal says to promote, move, or dismiss each fog item, since removing fog is replaced by dismissing it ([decision](#end-fog-by-promoting-or-dismissing-it)). Finishing an entry is also refused while it is blocked by an unfinished entry or has unfinished children ([decision](#make-the-cli-as-strict-as-possible-for-agents)).
+
+Changed on 2026-12-01: an entry with an open checklist item can't finish either, by any path, `dropped` included; tick each item with evidence or waive it with a reason ([decision](#run-retros-on-sessions-continuously-and-build-what-they-find)).
 
 ## Keep the orchestrator's log in OR Notes
 
@@ -231,6 +250,8 @@ Accepted on 2026-11-29. The `ornotes` CLI is for agents, so it is as strict as p
 
 Changed on 2026-11-30: not reversed by sync. The CLI gains the sync-conflict hold, the machine checks, `SYNC_UPDATE_REQUIRED`, and a line on every write saying whether its change was sent or queued. An unreachable sync service is never silent and never a refusal ([plan](#build-sync-to-the-approved-plan)).
 
+Changed on 2026-12-01: a refused command still changes no work, but it now writes one row to a machine-local refusal log, which `orcnotes retro` reads. Asked whether to allow that, the owner chose "Allow the refusal log", relayed by the orchestrator. The log keeps the code, the command's name without its arguments, the session named, and the time, keeps its newest 10,000 rows, never syncs, and never refuses ([decision](#run-retros-on-sessions-continuously-and-build-what-they-find)).
+
 ## Have agents acknowledge due instructions
 
 Accepted on 2026-11-29. An instruction that comes due is pending for the session until the agent acknowledges it with `ornotes instructions ack <id>`, optionally with a note. While any is pending, the session's writes are refused and the refusal lists them; reads still work. Closing a session is refused until every close instruction that applies to it is acknowledged, so no instruction appears after the session has closed. Reopening a session counts as a start. This changes how the CLI delivers instructions in [Give each session harness-aware instructions](#give-each-session-harness-aware-instructions) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
@@ -243,6 +264,8 @@ Changed on 2026-11-29: `ornotes instructions ack` takes several instruction IDs 
 
 Changed on 2026-11-29: a session write that carries out pending instructions can name them with `--for <instruction>`, and then acknowledges them in the same command, recording what it wrote as the evidence. It passes the pending check only when it names every pending start and write instruction of the session, and a refused write acknowledges none ([issue #34](https://github.com/exaby73/or-notes/issues/34)).
 
+Changed on 2026-12-01: an `every:<N>` or `every:<N>/<duration>` instruction counts its writes and its duration from its latest acknowledgement in the session, by `instructions ack` or by a write with `--for`, and never comes due on the write that acknowledges it ([issue #43](https://github.com/Hexsis-LLC/orc-notes/issues/43)). Asked how `every:<N>` should count, the owner chose "Count from the ack", relayed by the orchestrator ([decision](#run-retros-on-sessions-continuously-and-build-what-they-find)).
+
 ## Enforce the staleness rules agents declare
 
 Accepted on 2026-11-29. Agents declare when their work goes stale, and the CLI enforces their rules: a status can carry a check-within rule (for example `workflow status set question asked --check-within 1d`), and a workspace an idle-after rule for its sessions. Built-in thresholds stay rejected: every rule is the agent's own. `entry list --overdue` lists entries past their rule, a session's writes are refused while it holds an overdue entry until each is moved or touched with a note, and starting or resuming a session is refused while another session is stale until each is closed or kept with a reason. This narrows "OR Notes has no built-in threshold for stale work" in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows) and "agents judge which sessions are stale" in [Organise work into resumable orchestration sessions](#organise-work-into-resumable-orchestration-sessions) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
@@ -250,6 +273,8 @@ Accepted on 2026-11-29. Agents declare when their work goes stale, and the CLI e
 Changed on 2026-11-29: "Built-in thresholds stay rejected" now holds for staleness rules only: drift, friction, and checkpoints have built-in defaults, which the agent changes only on the user's word ([drift](#refuse-writes-to-an-entry-whose-next-step-has-drifted), [checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item), [friction](#track-friction-and-bring-it-to-the-user)). The owner accepted this narrowing. A pending friction key or checkpoint item now refuses a session's writes before an overdue entry does, and giving an overdue entry a new next step with `ornotes entry next` clears it, as touching it does.
 
 Changed on 2026-11-30: on a connected machine, only this machine's stale sessions refuse `session start` and `session resume`. Another machine's sessions show labelled with their machine and last contact, and `session keep` or `session close` on them is refused with `SESSION_ON_OTHER_MACHINE`, because that machine may be working offline ([plan](#build-sync-to-the-approved-plan)).
+
+Changed on 2026-12-01: an entry given a revisit time with `--revisit` isn't overdue until that time, and from then its rule counts from the revisit time; the time is the agent's own, with no built-in limit ([decision](#run-retros-on-sessions-continuously-and-build-what-they-find)).
 
 ## Require a reason for every consequential change
 
@@ -264,6 +289,10 @@ Accepted on 2026-11-29. Nothing an agent writes depends on a default or on the e
 ## Gate writes on a current, acknowledged skill
 
 Accepted on 2026-11-29. The CLI refuses writes while its skill isn't in order: missing (unless a current copy is installed in the project), failed to refresh, or about to be downgraded by an older CLI. An older copy installed inside the project also refuses writes. After the CLI refreshes the skill, the agent rereads it and acknowledges that with `ornotes skills ack`, and writes wait until it does; a newer release needs one acknowledgement per version. None of this ever blocks offline use. A build that isn't the installed CLI refuses to run unless `ORNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` point it at other folders. This changes [Install and update the skill from the CLI](#install-and-update-the-skill-from-the-cli) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
+
+Changed on 2026-12-01: a build that isn't the installed CLI also needs `CODEX_HOME` set, since `orcnotes skills install` now writes into Codex's folder too ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
+
+Changed on 2026-12-02: with the block and the hooks removed, a build that isn't the installed CLI again needs only `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
 
 ## End fog by promoting or dismissing it
 
@@ -382,6 +411,8 @@ Accepted on 2026-11-29. Every unfinished **Entry** carries one short **Next step
 
 The owner decided this and the four decisions after it on 2026-11-29, after a day of dogfooding OR Notes 0.2.0 in which entry bodies went hours out of date, promises lived only in log lines, a check that nothing had slipped answered "nothing slipped" while things had, and the same shell-quoting error came back several times without being raised. The principle behind all five: OR Notes makes the agent recognise these things and bring them to the user, and doesn't rely on the agent remembering. Each works offline and by rule, as a refusal or a requirement, never a warning ([decision](#make-the-cli-as-strict-as-possible-for-agents)). The owner approved them with the `tracking-health` track, with five smaller changes noted on the decisions they change. They change the CLI's commands and refusals, so the CLI, the core, and the skill go to 0.3.0 together.
 
+Changed on 2026-12-01: a next step owned by the human needs a status that needs the human, so "Waiting on you" shows it; every command that sets `--next-by human` elsewhere is refused ([issue #54](https://github.com/Hexsis-LLC/orc-notes/issues/54), [decision](#run-retros-on-sessions-continuously-and-build-what-they-find)).
+
 ## Refuse writes to an entry whose next step has drifted
 
 Accepted on 2026-11-29. Once the **Session log** names an entry a set number of times after its next step last changed, the entry is drifting: every write to it is refused with `ENTRY_DRIFTING`, naming the lines that counted, until the same command changes its next step or finishes it. A log line naming it is refused too, so an agent can't keep talking about an entry without updating it. The default is 3 lines. The agent changes it for a workspace only on the user's word, and the CLI records those words with `--user-said`. This narrows "OR Notes has no built-in threshold for stale work" in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows) and "Built-in thresholds stay rejected" in [Enforce the staleness rules agents declare](#enforce-the-staleness-rules-agents-declare): drift has a built-in default, and it applies to existing workspaces once the CLI is updated. Staleness rules still have no default.
@@ -396,9 +427,13 @@ Accepted on 2026-11-29. OR Notes runs each **Checkpoint** for the agent instead 
 
 The checkpoint replaces the baseline's workspace instruction to list unfinished entries and open fog every 10 writes ([issue #33](https://github.com/exaby73/or-notes/issues/33)). A new workspace's baseline no longer adds it, and the skill tells the agent to remove it from an existing workspace. The defaults change for a workspace only on the user's word, recorded with `--user-said`. This narrows the same two lines as [Refuse writes to an entry whose next step has drifted](#refuse-writes-to-an-entry-whose-next-step-has-drifted), and "CLI updates never change an existing workspace" in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows): the checkpoint and its defaults apply to existing workspaces once the CLI is updated, but the CLI still changes no workspace's workflows or instructions.
 
+Changed on 2026-12-01: a checkpoint also raises `human_step_misplaced`, `blocker_finished`, and `revisit_due` for entries, in that order after `next_step_missing`, and one `checklist_open` item for each entry with open checklist items. An entry parked with a revisit time raises no `next_step_stale` item until that time ([decision](#run-retros-on-sessions-continuously-and-build-what-they-find)).
+
 ## Track friction and bring it to the user
 
 Accepted on 2026-11-29. The agent records each piece of **Friction** it meets with `ornotes friction add <kind> --key <key>`: a command that failed and was retried, a command far slower than expected, a warning left unaddressed, a shell-quoting error, a step of the process it had to work around, or a missing tool or flag. The key names the cause, not the instance, so repeats count together, and the kinds are a closed set that grows on purpose. When a key's occurrences in a workspace reach a threshold, 3 by default, it becomes pending and holds the session's writes with `FRICTION_PENDING` until the agent settles it as the user's **Friction policy** allows: surface it to the user with a proposal (the default), fix it or file an issue, or add an instruction for the agent itself. Dismissing it with a reason is always allowed. Only the user's words set a policy, globally or for a workspace, for one kind or every kind, or change the threshold, and the CLI records them with `--user-said`. OR Notes doesn't record the CLI's own refusals as friction, because a refused command changes nothing; that is left for a later decision. This narrows the same two lines as [Refuse writes to an entry whose next step has drifted](#refuse-writes-to-an-entry-whose-next-step-has-drifted).
+
+Changed on 2026-12-01: the CLI's own refusals are now kept, not as friction, in a machine-local refusal log that `orcnotes retro` reports; the agent still decides what is friction ([decision](#run-retros-on-sessions-continuously-and-build-what-they-find)).
 
 ## Give the app bundle real metadata and an icon the owner picks
 
@@ -605,6 +640,40 @@ Accepted on 2026-12-01. Asked whether the Linux release may need Docker to check
 ## Publish each release only with its Linux files
 
 Accepted on 2026-12-02. Asked whether a release may be published from the Mac before its Linux files are attached, which would leave the `.deb`'s and the `.rpm`'s update advice (`releases/latest/download/…`) failing until they were, the owner chose "Always require Linux", relayed by the orchestrator. So `publish-release.sh --publish` publishes a release only when its draft holds the Mac's files and all four Linux files (the tarball, the `.deb`, the `.rpm`, and `SHA256SUMS-linux-x86_64`), each with the digest its checksum file gives; there is no Mac-only path, and the draft waits for the Linux build. `publish-linux.sh` can still attach to a published release, but only for releases from before this rule. The Cadre track `release-deb-rpm` carries this out ([spec](../.cadre/tracks/release-deb-rpm/spec.md), [ADR 0020](adr/0020-deb-and-rpm-packages.md)). This narrows [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur), whose Linux files could be attached after the Mac had published.
+
+## Run retros on sessions continuously and build what they find
+
+Accepted on 2026-12-01. The owner asked the orchestrator to look back at its own session and said: "Do a retro on this session to find issues that Orc Notes can solve and slippages that should have been caught by Orc Notes. Propose and build features and fixes in Orc Notes to ensure that the experience is better. I want you to keep doing this sort of retro on the sessions while you're working, so that we can continuously improve how agents work with Orc Notes and keep agents on track."
+
+So the orchestrator runs retros on its sessions as it works, and Orc Notes gains what the first retro found it lacked. The Cadre track `retro-findings` builds it ([spec](../.cadre/tracks/retro-findings/spec.md)):
+
+- **Checklists.** The orchestrator reported "all nine checks passed" from its own notes while ten of about 19 checks never ran. An entry can now carry a checklist whose items are ticked with evidence or waived with a reason, and the entry can't finish while one is open.
+- **Reopening.** A check closed too early needed a new entry, because `check` had no way back from `done`. The baseline workflows gain a reopen transition, and `orcnotes entry reopen` moves a finished entry back along its workflow's transitions with a reason.
+- **A human's next step.** A next step owned by the human sat on a `doing` entry twice, so "Waiting on you" missed it ([issue #54](https://github.com/Hexsis-LLC/orc-notes/issues/54)). The CLI now refuses `--next-by human` unless the entry is in a status that needs the human.
+- **Revisit times and finished blockers.** Entries waiting on outside events were flagged at every checkpoint. An entry can be parked until a revisit time, and a finished blocker raises its blocked entry at the next checkpoint ([issue #64](https://github.com/Hexsis-LLC/orc-notes/issues/64)).
+- **Holds, cadences, and acknowledgements.** A repeated refusal under the same hold prints one line, an instruction counts from its acknowledgement ([issue #43](https://github.com/Hexsis-LLC/orc-notes/issues/43)), and `instructions ack` keeps taking several IDs ([issue #31](https://github.com/Hexsis-LLC/orc-notes/issues/31)).
+- **Mixed link loops.** A child blocked by its own parent deadlocked twice; a link that closes a loop over "part of" and "blocked by" together is refused ([issue #66](https://github.com/Hexsis-LLC/orc-notes/issues/66)).
+- **Retros.** `orcnotes retro` reports what happened in a session since its last recorded retro, `orcnotes retro record` records one with links to what it produced, and a machine-local refusal log keeps each CLI refusal for it.
+
+Asked three questions while the track was planned, the owner chose, relayed by the orchestrator: "Allow the refusal log" ([decision](#make-the-cli-as-strict-as-possible-for-agents)), "Count from the ack" ([decision](#have-agents-acknowledge-due-instructions)), and "Allow, baseline-only" ([decision](#let-agents-define-and-evolve-their-own-workflows)). The new refusals are a breaking change, so the next release after this track is 0.4.0; the track itself sets no version, which each release sets in its own pull request ([release.md](operations/release.md)).
+
+## Recover an agent's context after compaction, in any harness
+
+Accepted on 2026-12-01. After a harness compacts an agent's context, Orc Notes re-injected nothing: only the skill asked for `orcnotes session resume`, and the orchestrator forgot after a compaction that day, then broke three start rules. The owner said: "I especially want you to look at what happens after compaction... Orc Notes does not re-inject that context, so I think that's also a gap", and "I want this to be harness agnostic."
+
+So Orc Notes recovers an agent's context in three layers, built by the Cadre track `retro-findings` ([spec](../.cadre/tracks/retro-findings/spec.md)):
+
+- **A context check in the CLI**, in every harness and with no setup: after 40 session writes or 60 minutes since the session last resumed, its writes are held until `orcnotes session resume`. These defaults come from the owner's own database and change only on the user's word, like the other thresholds.
+- **A marked block in the harnesses' instruction files.** Asked how Orc Notes should reach the files harnesses load, the owner chose "Marked block in the files". Asked where the block goes, they chose "User-level only", which replaces the first answer as far as repository files go: `orcnotes skills install` keeps the block only in `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` (or `AGENTS.override.md` where Codex reads that first), with each workspace's sessions and start instructions listed by repository path, and nothing in any repository changes. Orc Notes changes only the lines between its markers and refuses to write over a block edited by hand.
+- **Harness hooks.** Asked whether `orcnotes skills install` should add hooks to Claude Code, the owner chose "Yes, install the hook", and approved hooks for other harnesses with "Other harnesses get theirs as they gain hooks". So it adds Claude Code's `SessionStart` and `PreCompact` hooks and Codex's `SessionStart` hook, which run `orcnotes session context` to re-inject the session after compaction. Codex runs a hook only once the user trusts it.
+
+This narrows [Scope workspaces to repositories and keep data out of them](#scope-workspaces-to-repositories-and-keep-data-out-of-them) and [Install and update the skill from the CLI](#install-and-update-the-skill-from-the-cli): Orc Notes writes into the harnesses' user-level files, never into a repository.
+
+Changed on 2026-12-02: the owner simplified it to the context check alone, removing the block, the hooks, and `orcnotes session context` before any release shipped them. They said: "Let's simplify. Let's remove hooks. Keep this only as it would work... it works for any harness, and we don't rely on a hooks API that might change." Of the session resume the check asked for, they said: "instead of calling it session resume... maybe it's acknowledge. The forced resume becomes a forced acknowledge, and then the acknowledge prints out saying, 'Hey, make sure that you have these things in your context.'", listing each instruction by "the first five words of each instruction", then "go and get all the instructions again and put it in your context." Of the instruction block: "Remove it too". Of the design the orchestrator wrote up from this: "Yes, build it". So the choices "Marked block in the files", "User-level only", and "Yes, install the hook" no longer apply, and the narrowing above is lifted: Orc Notes writes into no harness file.
+
+The context check now comes due after 25 session writes or 60 minutes of active writing since the session's latest start, resume, reopen, or check, where a wait of more than 5 minutes between two writes counts as 5 minutes. Its refusal names `orcnotes session check --session <name>`, which prints the session's state and each standing instruction's ID and first five words; the agent clears it with `--have-all`, `--missing <ids>` (printing those in full), or `--reload` (printing all in full), and `session resume` still clears it. Answering counts as no write and makes no instruction pending ([ADR 0022](adr/0022-compaction-recovery.md), [spec](../.cadre/tracks/retro-findings/spec.md)).
+
+Changed on 2026-12-02: print first, then answer. `--have-all` is refused until a plain `orcnotes session check` has printed the list since the session's last write, so an agent can't confirm instructions it hasn't just read; `--missing` and `--reload` print the text themselves. The orchestrator proposed it after PR #87's second review, and the owner confirmed: "Keep the stricter --have-all rule".
 
 ## Open
 

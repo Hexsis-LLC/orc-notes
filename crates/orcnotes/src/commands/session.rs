@@ -9,9 +9,10 @@ use crate::render::{
     session_event_line, session_line,
 };
 use orcnotes_core::clock;
+use orcnotes_core::context_check::{self, SessionCheck};
 use orcnotes_core::detect::Locator;
 use orcnotes_core::instruction::{self, Moment};
-use orcnotes_core::session::{self, Session, SessionState};
+use orcnotes_core::session::{self, CheckAnswer, Session, SessionState};
 use orcnotes_core::session_work::{self, Resumption, SessionView};
 use orcnotes_core::staleness;
 use orcnotes_core::types::Reason;
@@ -52,6 +53,7 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
         SessionCommand::Show { name } => {
             let view = ctx.read(|tx, workspace| session_work::show(tx, workspace, name))?;
             let text = std::iter::once(session_line(&view.summary.session))
+                .chain(std::iter::once(context_check_line(&view)))
                 .chain(view_sections(&view))
                 .collect::<Vec<_>>()
                 .join("\n");
@@ -120,6 +122,11 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
                 ),
             ))
         }
+        SessionCommand::Check {
+            have_all,
+            missing,
+            reload,
+        } => check(*have_all, missing, *reload, ctx),
         SessionCommand::Restore {
             name,
             deleted_at,
@@ -205,6 +212,92 @@ fn close(name: &str, ctx: &mut Context) -> CommandResult {
     })
 }
 
+/// `session check`: the session's state and a cue for each instruction that
+/// applies to it; with an answer, it prints the instructions asked for in
+/// full and clears the context check (retro-findings FR-122 to FR-124).
+fn check(have_all: bool, missing: &[String], reload: bool, ctx: &mut Context) -> CommandResult {
+    let answer = if have_all {
+        Some(CheckAnswer::HaveAll)
+    } else if reload {
+        Some(CheckAnswer::Reload)
+    } else if !missing.is_empty() {
+        Some(CheckAnswer::Missing)
+    } else {
+        None
+    };
+    // A plain check writes only this machine's record that it printed
+    // (FR-130), so it records no operation either way.
+    let checked = ctx.session_check(|tx, workspace, acting| {
+        context_check::check(tx, workspace, acting, answer.map(|kind| (kind, missing)))
+    })?;
+    let text = check_text(&checked);
+    Ok(Output::new(to_value(&checked), text))
+}
+
+fn check_text(checked: &SessionCheck) -> String {
+    let name = &checked.session;
+    let state = &checked.state;
+    let mut lines = vec![
+        format!("Session {name}"),
+        format!(
+            "{} unfinished {}, {} waiting on the human; {}.",
+            state.unfinished,
+            if state.unfinished == 1 {
+                "entry"
+            } else {
+                "entries"
+            },
+            state.needs_human,
+            match &state.checkpoint {
+                Some(id) => format!("open checkpoint {id}"),
+                None => "no open checkpoint".to_owned(),
+            }
+        ),
+    ];
+    let count = checked.instructions.len();
+    lines.push(format!(
+        "You should have {count} standing {} in your context:",
+        if count == 1 {
+            "instruction"
+        } else {
+            "instructions"
+        }
+    ));
+    lines.extend(
+        checked
+            .instructions
+            .iter()
+            .map(|listed| format!("  {}  {}", listed.id, listed.cue)),
+    );
+    let full: Vec<_> = checked
+        .instructions
+        .iter()
+        .filter_map(|listed| listed.text.as_ref().map(|text| (&listed.id, text)))
+        .collect();
+    if !full.is_empty() {
+        lines.push("In full:".to_owned());
+        lines
+            .extend(full.iter().map(|(id, text)| {
+                format!("  {id}  {}", text.trim_end().replace('\n', "\n      "))
+            }));
+    }
+    if checked.cleared {
+        lines.push(format!(
+            "Cleared the context check; it comes due again after {} writes or {} of writing. If you don't recognise the state above, run `orcnotes session resume {name}`.",
+            checked.every,
+            context_check::hours_and_minutes(checked.after_secs)
+        ));
+    } else {
+        lines.push(format!(
+            "If every one is in your context in full, not only these first words, run `orcnotes session check --session {name} --have-all`; if your context was compacted since you last read them, run `orcnotes session check --session {name} --reload`."
+        ));
+        lines.push(format!(
+            "If only some aren't in your context, run `orcnotes session check --session {name} --missing <ids>` to print those in full. If you don't recognise the state above, run `orcnotes session resume {name}`."
+        ));
+    }
+    lines.join("\n")
+}
+
 fn resumption_text(resumption: &Resumption) -> String {
     let session = &resumption.view.summary.session;
     let mut lines = vec![format!(
@@ -217,13 +310,32 @@ fn resumption_text(resumption: &Resumption) -> String {
             change.from, change.to
         ));
     }
+    lines.push(context_check_line(&resumption.view));
     lines.extend(view_sections(&resumption.view));
     lines.join("\n")
 }
 
+/// When the session's context check comes due next, such as `Context check:
+/// after 25 writes or 1h of writing` (retro-findings FR-120, FR-121).
+pub(crate) fn context_check_line(view: &SessionView) -> String {
+    let check = &view.context_check;
+    let name = &view.summary.session.name;
+    if check.is_due() {
+        return format!(
+            "Context check: due; run `orcnotes session check --session {name}` before the next write."
+        );
+    }
+    let left = check.writes_left();
+    format!(
+        "Context check: after {left} {} or {} of writing.",
+        if left == 1 { "write" } else { "writes" },
+        orcnotes_core::context_check::hours_and_minutes(check.active_secs_left())
+    )
+}
+
 /// Where a session stands, section by section, as `session resume` and
 /// `session show` print it (spec FR-051).
-fn view_sections(view: &SessionView) -> Vec<String> {
+pub(crate) fn view_sections(view: &SessionView) -> Vec<String> {
     let summary = &view.summary;
     let recent = summary.recent.iter().map(|version| {
         format!(
@@ -231,7 +343,11 @@ fn view_sections(view: &SessionView) -> Vec<String> {
             version.entry,
             version.version,
             version.title,
-            describe_changes(&version.changed, &EntryState::from(&version.snapshot)).join("; "),
+            describe_changes(
+                &version.changed,
+                &EntryState::from(&version.snapshot).at(&version.written_at),
+            )
+            .join("; "),
             clock::age(&version.written_at),
             version.session
         )

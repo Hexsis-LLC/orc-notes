@@ -31,7 +31,8 @@ impl<'a> CarryOut<'a> {
 
 /// Runs one session write through [`session_work::session_write`], carrying
 /// out the instructions `carry_out` names. With none named, it is exactly
-/// `session_write`. Otherwise it first takes the named instructions off the
+/// `session_write`. Otherwise it first refuses while the session's context
+/// check is due, then takes the named instructions off the
 /// session's pending instructions, refusing an ID that isn't pending with
 /// `INSTRUCTION_NOT_PENDING`, and, with `INSTRUCTIONS_PENDING`, a write that
 /// leaves any pending start or write instruction unnamed, and acknowledges
@@ -51,6 +52,9 @@ pub fn session_write_for<T>(
     if carry_out.instructions.is_empty() {
         return session_work::session_write(conn, workspace, acting, options, work);
     }
+    // The context check comes first in the order of refusals, before what
+    // `--for` refuses (retro-findings FR-120, AC-042).
+    crate::context_check::ensure_not_due(conn, workspace, acting)?;
     let carried = instruction::take_carried_out(conn, workspace, acting, carry_out.instructions)?;
     let mark = Mark::read(conn)?;
     let options = options.carrying_out(carry_out.instructions);
@@ -73,6 +77,7 @@ struct Mark {
     setting_event: i64,
     friction_occurrence: i64,
     friction_policy_event: i64,
+    retro: i64,
 }
 
 impl Mark {
@@ -93,6 +98,7 @@ impl Mark {
             setting_event: max("workspace_setting_events")?,
             friction_occurrence: max("friction_occurrences")?,
             friction_policy_event: max("friction_policy_events")?,
+            retro: max("retros")?,
         })
     }
 
@@ -104,7 +110,8 @@ impl Mark {
     /// occurrence}`, the occurrence's number among the key's, oldest first,
     /// as `friction show` lists them), and `friction_policies` (`{scope,
     /// kind, mode}`, with null `kind` for every kind and null `mode` for a
-    /// clear). A kind the write added none of is left out.
+    /// clear), and `retros` (`{retro}`, such as `r2`). A kind the write added
+    /// none of is left out.
     fn evidence(&self, conn: &Connection, acting: &Session, command: &str) -> Result<Value> {
         let mut evidence = Map::new();
         evidence.insert("command".to_owned(), json!(command));
@@ -225,6 +232,15 @@ impl Mark {
                         "mode": row.get::<_, Option<String>>(2)?,
                     }))
                 },
+            )?,
+        );
+        add(
+            "retros",
+            rows(
+                conn,
+                "SELECT number FROM retros WHERE id > ?1 AND session_id = ?2 ORDER BY id",
+                params![self.retro, acting.id],
+                |row| Ok(json!({"retro": format!("r{}", row.get::<_, i64>(0)?)})),
             )?,
         );
         Ok(Value::Object(evidence))

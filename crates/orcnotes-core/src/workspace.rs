@@ -124,15 +124,27 @@ pub enum Threshold {
     /// next one is due.
     #[serde(rename = "checkpoint_min_interval_secs")]
     CheckpointMinInterval,
+    /// How many session writes after a session's latest start, resume,
+    /// reopen, or context check bring its context check due (retro-findings
+    /// FR-120).
+    #[serde(rename = "context_check_every")]
+    ContextCheckEvery,
+    /// How many seconds of active time after a session's latest start,
+    /// resume, reopen, or context check bring its context check due
+    /// (retro-findings FR-120, FR-121).
+    #[serde(rename = "context_check_after_secs")]
+    ContextCheckAfter,
 }
 
 impl Threshold {
     /// Every threshold, in the order `workspace show` lists them.
-    pub const ALL: [Threshold; 4] = [
+    pub const ALL: [Threshold; 6] = [
         Threshold::DriftAfter,
         Threshold::FrictionAfter,
         Threshold::CheckpointEvery,
         Threshold::CheckpointMinInterval,
+        Threshold::ContextCheckEvery,
+        Threshold::ContextCheckAfter,
     ];
 
     /// Its name, which is its column in `workspaces` and its `setting` in
@@ -143,17 +155,30 @@ impl Threshold {
             Threshold::FrictionAfter => "friction_after",
             Threshold::CheckpointEvery => "checkpoint_every",
             Threshold::CheckpointMinInterval => "checkpoint_min_interval_secs",
+            Threshold::ContextCheckEvery => "context_check_every",
+            Threshold::ContextCheckAfter => "context_check_after_secs",
         }
     }
 
     /// The value it has while the workspace hasn't set it: 3 log lines, 3
-    /// occurrences, 10 writes, and 20 minutes.
+    /// occurrences, 10 writes, 20 minutes, and, for the context check, 25
+    /// writes and 60 minutes of active writing (retro-findings FR-120).
     pub fn default_value(self) -> i64 {
         match self {
             Threshold::DriftAfter | Threshold::FrictionAfter => 3,
             Threshold::CheckpointEvery => 10,
             Threshold::CheckpointMinInterval => 1_200,
+            Threshold::ContextCheckEvery => 25,
+            Threshold::ContextCheckAfter => 3_600,
         }
+    }
+
+    /// Whether its value is a duration in seconds rather than a count.
+    pub fn is_duration(self) -> bool {
+        matches!(
+            self,
+            Threshold::CheckpointMinInterval | Threshold::ContextCheckAfter
+        )
     }
 
     /// The `workspace set` flag that sets it.
@@ -163,16 +188,18 @@ impl Threshold {
             Threshold::FrictionAfter => "--friction-after",
             Threshold::CheckpointEvery => "--checkpoint-every",
             Threshold::CheckpointMinInterval => "--checkpoint-min-interval",
+            Threshold::ContextCheckEvery => "--context-check-every",
+            Threshold::ContextCheckAfter => "--context-check-after",
         }
     }
 
     /// Parses the value given to its flag: a whole number of at least 1, or
-    /// for the checkpoint's minimum interval a duration above zero such as
-    /// `30m`, in seconds. Anything else is refused with `INVALID_INPUT`.
+    /// for a duration threshold a duration above zero such as `30m`, in
+    /// seconds. Anything else is refused with `INVALID_INPUT`.
     pub fn parse(self, text: &str) -> Result<i64> {
         let flag = self.flag();
         let value = match self {
-            Threshold::CheckpointMinInterval => crate::clock::parse_duration(text)
+            _ if self.is_duration() => crate::clock::parse_duration(text)
                 .map(|duration| duration.whole_seconds())
                 .ok_or_else(|| {
                     Error::new(
@@ -199,11 +226,10 @@ impl Threshold {
             return Ok(());
         }
         let flag = self.flag();
-        let message = match self {
-            Threshold::CheckpointMinInterval => {
-                format!("{flag} must be a duration above zero, such as 20m, not {value}s")
-            }
-            _ => format!("{flag} must be a whole number of at least 1, not {value}"),
+        let message = if self.is_duration() {
+            format!("{flag} must be a duration above zero, such as 20m, not {value}s")
+        } else {
+            format!("{flag} must be a whole number of at least 1, not {value}")
         };
         Err(Error::new(ErrorCode::InvalidInput, message))
     }
@@ -214,6 +240,8 @@ impl Threshold {
             Threshold::FrictionAfter => 1,
             Threshold::CheckpointEvery => 2,
             Threshold::CheckpointMinInterval => 3,
+            Threshold::ContextCheckEvery => 4,
+            Threshold::ContextCheckAfter => 5,
         }
     }
 
@@ -226,7 +254,7 @@ impl Threshold {
 /// value or, when it has none, the default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TrackingSettings {
-    stored: [Option<i64>; 4],
+    stored: [Option<i64>; 6],
 }
 
 impl TrackingSettings {
@@ -261,17 +289,33 @@ impl TrackingSettings {
     pub fn checkpoint_min_interval_secs(&self) -> i64 {
         self.get(Threshold::CheckpointMinInterval)
     }
+
+    pub fn context_check_every(&self) -> i64 {
+        self.get(Threshold::ContextCheckEvery)
+    }
+
+    pub fn context_check_after_secs(&self) -> i64 {
+        self.get(Threshold::ContextCheckAfter)
+    }
 }
 
 /// The workspace's tracking thresholds (ADR 0010).
 pub fn settings(conn: &Connection, workspace: &Workspace) -> Result<TrackingSettings> {
     Ok(conn.query_row(
-        "SELECT drift_after, friction_after, checkpoint_every, checkpoint_min_interval_secs
+        "SELECT drift_after, friction_after, checkpoint_every, checkpoint_min_interval_secs,
+                context_check_every, context_check_after_secs
            FROM workspaces WHERE id = ?1",
         [workspace.id],
         |row| {
             Ok(TrackingSettings {
-                stored: [row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?],
+                stored: [
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ],
             })
         },
     )?)

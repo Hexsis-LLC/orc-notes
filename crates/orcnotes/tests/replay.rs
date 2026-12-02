@@ -17,7 +17,8 @@ fn replayed_tables(conn: &rusqlite::Connection) -> Vec<String> {
         .prepare(
             "SELECT name FROM sqlite_master WHERE type = 'table'
               AND name NOT IN ('sync_outbox', 'sync_state', 'skill_acks', 'sqlite_sequence',
-                               'instruction_renumbers', 'received_machine_shares')
+                               'instruction_renumbers', 'received_machine_shares',
+                               'refusals', 'session_check_prints')
               ORDER BY name",
         )
         .unwrap();
@@ -118,6 +119,7 @@ fn work(env: &Env) {
     ]);
     s1(&["checkpoint", "run"]);
     s1(&["checkpoint", "settle", "c1.1", "--outcome", "none"]);
+    s1(&["session", "check", "--missing", &start_instruction]);
     s1(&[
         "workspace",
         "set",
@@ -125,8 +127,14 @@ fn work(env: &Env) {
         "3d",
         "--drift-after",
         "5",
+        // The day makes more writes than the default context check allows
+        // without a resume, so it raises the thresholds, as a user would.
+        "--context-check-every",
+        "500",
+        "--context-check-after",
+        "1d",
         "--user-said",
-        "Five.",
+        "Five, and check every 500 writes or each day.",
     ]);
     let added = id(
         s1(&[
@@ -298,8 +306,38 @@ fn work(env: &Env) {
         "subagent",
         "--runs-on",
         "buildbox",
+        "--revisit",
+        "3d",
     ]);
     s1(&["entry", "touch", &child, "--note", "Still waiting."]);
+    s1(&[
+        "entry",
+        "checklist",
+        "add",
+        &child,
+        "Build it",
+        "Test it",
+        "Ship it",
+    ]);
+    s1(&[
+        "entry",
+        "checklist",
+        "tick",
+        &child,
+        "1",
+        "--evidence",
+        "Built on Linux.",
+    ]);
+    s1(&[
+        "entry",
+        "checklist",
+        "waive",
+        &child,
+        "2",
+        "3",
+        "--reason",
+        "Covered by CI.",
+    ]);
     s1(&[
         "entry",
         "link",
@@ -463,6 +501,25 @@ fn work(env: &Env) {
     ]);
     s2(&["entry", "delete", &child, "--reason", "Tidy."]);
     s2(&["entry", "restore", &child, "--reason", "Needed after all."]);
+    s2(&[
+        "entry",
+        "reopen",
+        &child,
+        "--reason",
+        "Needed again.",
+        "--next-step",
+        "Pick it up.",
+        "--next-by",
+        "agent",
+    ]);
+    s2(&[
+        "entry",
+        "status",
+        &child,
+        "dropped",
+        "--reason",
+        "Not needed after all.",
+    ]);
     s1(&[
         "workflow",
         "move-entries",
@@ -526,6 +583,16 @@ fn work(env: &Env) {
         &added,
         "--reason",
         "Done with it.",
+    ]);
+    s1(&[
+        "retro",
+        "record",
+        "--summary",
+        "The checklist caught a skipped test.",
+        "--entry",
+        &build,
+        "--issue",
+        "https://github.com/o/r/issues/1",
     ]);
     close(env, "s2");
     ok(
@@ -704,7 +771,7 @@ mod given_a_stream_a_connected_machine_recorded {
 }
 
 /// A machine that did part of its work before it connected: its workspace,
-/// a session, and an entry with its versions and log line.
+/// a session, and an entry with its versions, log line, and checklist.
 fn recorded_after_sharing() -> (
     SyncService,
     Env,
@@ -766,6 +833,18 @@ fn recorded_after_sharing() -> (
             "Started before connecting.",
             "--entry",
             "e1",
+        ],
+    );
+    ok(
+        &env,
+        &[
+            "--session",
+            "s1",
+            "entry",
+            "checklist",
+            "add",
+            "e1",
+            "Checked before connecting",
         ],
     );
     ok(

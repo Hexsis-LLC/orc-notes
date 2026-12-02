@@ -31,6 +31,25 @@ A notice, such as the one after a refresh, prints on standard output as a `notic
 
 Without `ORCNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `task install` installs the binary for real use into `~/.local/bin`, which must come before any other `orcnotes` on your PATH ([setup.md](setup.md#install-the-cli)), so it is the installed CLI whether you run it as `orcnotes` or by that path.
 
+## Upgrade an existing install to schema version 7
+
+The release after 0.3.2, expected to be 0.4.0 since the change is breaking ([ADR 0004](../adr/0004-cli-output-contract.md)), migrates the database to schema version 7 ([ADR 0021](../adr/0021-schema-version-7-checklists-retros-and-refusal-log.md)) and adds checklists, `entry reopen`, revisit times, retros, the refusal log, the context check, and `orcnotes session check`. It refuses what 0.3.x let through:
+
+- `--next-by human` outside a status that needs the human: `HUMAN_STEP_NEEDS_HUMAN_STATUS`. Move the entry to `needs-human` or `asked` with a human note, or give the step to `agent` or `subagent`. An entry already breaking the rule comes back at the next checkpoint as a `human_step_misplaced` item, settled the same way.
+- Finishing an entry with an open checklist item: `CHECKLIST_OPEN`. Tick each item with `orcnotes entry checklist tick <entry> <n> --evidence <text> --session <name>`, or waive it with `orcnotes entry checklist waive <entry> <n>... --reason <text> --session <name>`.
+- A link that closes a loop over "part of" and "blocked by" together, such as a child blocked by its own parent: `LINK_LOOP`, naming the chain. A loop already in the database is left as it is.
+- A session write once the session has made 25 session writes or written for 60 minutes of active time since its latest start, resume, reopen, or context check: `CONTEXT_CHECK`, in one line. Run `orcnotes session check --session <name>`, which lists each standing instruction by its ID and first five words, then answer with `--have-all`, `--missing <ids>` to print those in full, or `--reload` to print them all, and write again. A wait of more than 5 minutes between two writes counts as 5 minutes of active time. Only the user's words change the defaults: `orcnotes workspace set --context-check-every <n> --context-check-after <duration> --user-said <words> --session <name>`.
+
+Other changes an agent meets:
+
+- `every:<N>` instructions count from their acknowledgement in the session, not the session's write count, so one acknowledged late no longer comes due again at once.
+- A hold that refuses again in the same session prints one line, with `details.repeated: true`.
+- The migration adds the baseline's reopen transitions (`done` and `dropped` back to the first unfinished status) to each `work`, `question`, and `check` workflow that still matches the 0.3.x baseline, recording each as a workflow change; a workflow you changed is left alone, and `entry reopen` then says which transition to add.
+- Answering `session check` counts as no write and makes no instruction pending; `session resume` still clears the check too. `--have-all` needs the plain `session check` first, since your last write.
+- Every refusal leaves one row in the machine-local refusal log, which `orcnotes retro` reads; it never syncs.
+
+After upgrading, resume each open session, reread the skill and run `orcnotes skills ack`, and settle the first checkpoint, which may raise `human_step_misplaced` items.
+
 ## Upgrade an existing install to 0.3.0
 
 0.3.0 is the first Orc Notes; 0.2.x was OR Notes. 0.3.0 adds next steps, drift, follow-ups, checkpoints, and friction. It migrates the database to schema version 5 and refuses what 0.2.x let through: `entry add`, `fog promote`, and every move into an unfinished status need `--next-step` and `--next-by`, and checkpoints and friction keys hold a session's writes until they are settled. To move a machine from 0.2.x:

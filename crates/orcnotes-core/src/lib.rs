@@ -7,8 +7,10 @@
 
 pub mod baseline;
 pub mod carry_out;
+pub mod checklist;
 pub mod checkpoint;
 pub mod clock;
+pub mod context_check;
 pub mod data_move;
 pub mod detect;
 pub mod drift;
@@ -16,6 +18,7 @@ pub mod entry;
 pub mod error;
 pub mod fog;
 pub mod friction;
+pub mod human_step;
 pub mod link;
 pub mod log;
 pub mod machine;
@@ -47,7 +50,10 @@ pub mod workspace;
 pub mod instruction;
 pub mod instruction_read;
 pub mod reference;
+pub mod refusal;
 pub mod renamed;
+pub mod retro;
+pub mod revisit;
 pub mod rollup;
 pub mod workflow_reference;
 

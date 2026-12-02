@@ -25,11 +25,11 @@ Everything Orc Notes holds for one Git repository, shared by all of its worktree
 _Avoid_: Board, project
 
 **Session**:
-One **Orchestrator**'s body of work within a **Workspace**, owning its **Entries**, **Fog items**, and **Session log** and recording its **Harness**. It is not an agent conversation: one session can span many.
+One **Orchestrator**'s body of work within a **Workspace**, owning its **Entries**, **Fog items**, and **Session log** and recording its **Harness**. It is not an agent conversation: one session can span many. Its **Context check** holds its writes after a while of writing until the agent confirms its **Instructions** are still in its context.
 _Avoid_: Thread, conversation, run
 
 **Entry**:
-One thing an **Orchestrator** has committed to or is keeping track of, such as work, a question for the user, something to check, test, research, or prototype. It has a title, a Markdown body, a **Workflow** and **Status**, and **Links**, and can carry a **Human note**.
+One thing an **Orchestrator** has committed to or is keeping track of, such as work, a question for the user, something to check, test, research, or prototype. It has a title, a Markdown body, a **Workflow** and **Status**, and **Links**, and can carry a **Human note**, a **Checklist**, and a **Revisit time**.
 _Avoid_: Task, ticket, card, item
 
 **Human note**:
@@ -37,7 +37,7 @@ A versioned note on an **Entry**, beside the agent's body, written for a person 
 _Avoid_: Summary, comment, description
 
 **Next step**:
-The one short action that comes next on an unfinished **Entry**, and who takes it: the **Orchestrator**, a **Subagent**, or the human.
+The one short action that comes next on an unfinished **Entry**, and who takes it: the **Orchestrator**, a **Subagent**, or the human. A next step the human takes sits on a **Status** that needs the human.
 _Avoid_: Next action, to-do, plan
 
 **Session log**:
@@ -47,6 +47,14 @@ _Avoid_: Checkpoint (a **Checkpoint** is the check Orc Notes runs over a session
 **Follow-up**:
 An **Entry** that a **Session log** line creates for something the line defers, promises, or hands off, related to the entries the line names.
 _Avoid_: Reminder, promise, action item
+
+**Checklist**:
+The items an **Entry** must get through before it finishes, such as the checks in a plan, each ticked with evidence of what was run or seen, or waived with a reason. An entry can't finish while an item is open.
+_Avoid_: Todo list, subtasks, acceptance criteria
+
+**Revisit time**:
+The time an agent parks an unfinished **Entry** until, because it waits on something outside Orc Notes. Until then the entry isn't overdue and its **Next step** isn't questioned; then a **Checkpoint** brings it back.
+_Avoid_: Snooze, reminder, due date
 
 **Version**:
 The state of an **Entry** after one change. Every change makes a new version, which can carry the reason for the change, and past versions can be read and compared.
@@ -97,7 +105,7 @@ The state of an unfinished **Entry** that the **Session log** has named a set nu
 _Avoid_: Stale, overdue
 
 **Checkpoint**:
-A check Orc Notes runs for a **Session**, listing what may have slipped since the last one as items the **Orchestrator** settles one by one. It is neither the **Session log** nor a file kept beside it.
+A check Orc Notes runs for a **Session**, listing what may have slipped since the last one as items the **Orchestrator** settles one by one. It is neither the **Session log** nor a file kept beside it. A **Retro** looks further back, over the time since the last one.
 _Avoid_: Review, sweep, audit
 
 **Friction**:
@@ -107,6 +115,22 @@ _Avoid_: Pain point, incident, annoyance
 **Friction policy**:
 The user's choice of how the **Orchestrator** settles **Friction** that keeps coming back: bring it to the user, fix or file it, or add to its own **Instructions**. It is set for every **Workspace** or for one, and for one kind of friction or every kind.
 _Avoid_: Friction rule, friction setting
+
+**Retro**:
+An **Orchestrator**'s look back over a **Session** since its last retro, at its **Friction**, the CLI's refusals in the **Refusal log**, reopened and corrected **Entries**, **Checkpoint** outcomes, and time spent overdue or waiting on the human, to turn what slipped into **Instructions**, issues, or fixes. A recorded retro links what it produced.
+_Avoid_: Review, post-mortem, audit
+
+**Refusal log**:
+A **Machine**'s record of each refusal the CLI made: its code, the command's name without its arguments, the **Session** it named, and when. It never syncs and keeps only its newest rows.
+_Avoid_: Error log, audit log
+
+**Context check**:
+A forced acknowledgement that holds a **Session**'s writes after a set number of writes or a set **Active time** since its last start, resume, reopen, or check, until the agent confirms that its standing **Instructions** are still in its context, or reloads the ones that aren't, so an agent whose context a **Harness** compacted gets its rules back before it writes again.
+_Avoid_: Heartbeat, timeout, session expiry, forced resume
+
+**Active time**:
+A **Session**'s writing time: the time between its writes, with each wait longer than five minutes counted as five minutes, so idling never counts as work.
+_Avoid_: Session age, elapsed time
 
 ### Maps
 

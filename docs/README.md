@@ -38,6 +38,10 @@ The root [README.md](../README.md) is for people who use Orc Notes: what it is, 
 
 - [qualification/](qualification/): dated records of tests, audits, and scans, named `<topic>-YYYY-MM-DD.md`, such as the secrets scan before the repository goes public, and the Linux packages' container check. Read before you rely on what one found.
 
+## Research
+
+- [research/](research/): dated research notes, named `<topic>-YYYY-MM-DD.md`, each from primary sources, such as which instruction files and hooks each agent harness has and what survives compaction. Read before you rely on what one found.
+
 ## Agents
 
 - [agents/review.md](agents/review.md): how a separate agent reviews a pull request, and how it merges. Read before you review or merge one.

@@ -7,11 +7,12 @@
 //! an operation can only ever be one of the writes it lists.
 
 use crate::cli::{
-    BodyArgs, CheckpointCommand, Command, EntryChangeArgs, EntryCommand, FogCommand, FollowUpFlags,
-    FrictionCommand, HumanNoteArgs, HumanNoteCommand, HumanNoteFlags, HumanNotesArgs, InitArgs,
-    InstructionsArgs, InstructionsCommand, LinkArgs, LinkTarget, LogArgs, LogCommand,
-    MachineCommand, NextStepFlags, PolicyArgs, PolicyCommand, RequiredNextStep, SessionCommand,
-    StatusCommand, TransitionCommand, UnlinkArgs, WorkflowCommand, WorkspaceCommand,
+    BodyArgs, ChecklistCommand, CheckpointCommand, Command, EntryChangeArgs, EntryCommand,
+    FogCommand, FollowUpFlags, FrictionCommand, HumanNoteArgs, HumanNoteCommand, HumanNoteFlags,
+    HumanNotesArgs, InitArgs, InstructionsArgs, InstructionsCommand, LinkArgs, LinkTarget, LogArgs,
+    LogCommand, MachineCommand, NextStepFlags, PolicyArgs, PolicyCommand, RequiredNextStep,
+    RetroArgs, RetroCommand, SessionCommand, StatusCommand, TransitionCommand, UnlinkArgs,
+    WorkflowCommand, WorkspaceCommand,
 };
 use orcnotes_core::sync::operation::{self as op, Body, Operation, Ref, StatusRef};
 use orcnotes_core::sync::scope;
@@ -353,6 +354,10 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
             clear_checkpoint_every,
             checkpoint_min_interval,
             clear_checkpoint_min_interval,
+            context_check_every,
+            clear_context_check_every,
+            context_check_after,
+            clear_context_check_after,
             user_said,
         }) => Operation::WorkspaceSet(n.body(op::WorkspaceSet {
             idle_after: idle_after.clone(),
@@ -365,6 +370,10 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
             clear_checkpoint_every: *clear_checkpoint_every,
             checkpoint_min_interval: checkpoint_min_interval.clone(),
             clear_checkpoint_min_interval: *clear_checkpoint_min_interval,
+            context_check_every: context_check_every.clone(),
+            clear_context_check_every: *clear_context_check_every,
+            context_check_after: context_check_after.clone(),
+            clear_context_check_after: *clear_context_check_after,
             user_said: user_said.clone(),
         })?),
         Command::Machine(MachineCommand::Add { name, reason }) => {
@@ -414,6 +423,30 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                     target: n.session(name)?,
                     reason: reason.clone(),
                 })?)
+            }
+            SessionCommand::Check {
+                have_all,
+                missing,
+                reload,
+            } => {
+                let answer = if *have_all {
+                    op::CheckAnswer::HaveAll
+                } else if *reload {
+                    op::CheckAnswer::Reload
+                } else if !missing.is_empty() {
+                    op::CheckAnswer::Missing
+                } else {
+                    return Ok(None);
+                };
+                Operation::SessionCheck(
+                    n.body(op::SessionCheck {
+                        answer,
+                        missing: missing
+                            .iter()
+                            .map(|id| n.instruction(id.trim()))
+                            .collect::<Result<_>>()?,
+                    })?,
+                )
             }
             SessionCommand::Show { .. } | SessionCommand::List { .. } => return Ok(None),
         },
@@ -569,6 +602,26 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
             })?),
             _ => return Ok(None),
         },
+        Command::Retro(RetroArgs {
+            command:
+                Some(RetroCommand::Record {
+                    summary,
+                    instructions,
+                    issues,
+                    entries,
+                }),
+            ..
+        }) => Operation::RetroRecord(
+            n.body(op::RetroRecord {
+                summary: summary.clone(),
+                instructions: instructions
+                    .iter()
+                    .map(|id| n.instruction(id))
+                    .collect::<Result<_>>()?,
+                issues: issues.clone(),
+                entries: n.entries(entries)?,
+            })?,
+        ),
         Command::Checkpoint(CheckpointCommand::Run) => {
             Operation::CheckpointRun(n.body(op::Nothing {})?)
         }
@@ -585,6 +638,8 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
         })?),
         _ => return Ok(None),
     };
+    let mut operation = operation;
+    operation.set_body_version();
     Ok(Some(operation))
 }
 
@@ -788,6 +843,7 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             reason,
             human_note,
             next_step,
+            revisit,
         } => {
             let workflow: String = n.conn.query_row(
                 "SELECT w.name FROM entries e JOIN workflows w ON w.id = e.workflow_id
@@ -801,6 +857,7 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
                 reason: reason.clone(),
                 human_note: human_note.human_note.clone(),
                 next_step: n.optional(next_step)?,
+                revisit: revisit.clone(),
             })?)
         }
         EntryCommand::Workflow {
@@ -827,13 +884,23 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             to_session: n.session(to_session)?,
             reason: reason.clone(),
         })?),
-        EntryCommand::Next { entry, next_step } => Operation::EntryNext(n.body(op::EntryNext {
+        EntryCommand::Next {
+            entry,
+            next_step,
+            revisit,
+        } => Operation::EntryNext(n.body(op::EntryNext {
             entry: n.entry(entry)?,
             next_step: n.required(next_step)?,
+            revisit: revisit.clone(),
         })?),
-        EntryCommand::Touch { entry, note } => Operation::EntryTouch(n.body(op::EntryTouch {
+        EntryCommand::Touch {
+            entry,
+            note,
+            revisit,
+        } => Operation::EntryTouch(n.body(op::EntryTouch {
             entry: n.entry(entry)?,
             note: note.clone(),
+            revisit: revisit.clone(),
         })?),
         EntryCommand::Delete { entry, reason } => {
             Operation::EntryDelete(n.body(op::EntryReason {
@@ -858,6 +925,41 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
         }) => Operation::HumanNoteSet(n.body(op::HumanNoteSet {
             entry: n.entry(entry)?,
             text: text.clone().unwrap_or_default(),
+        })?),
+        EntryCommand::Reopen {
+            entry,
+            reason,
+            human_note,
+            next_step,
+        } => Operation::EntryReopen(n.body(op::EntryReopen {
+            entry: n.entry(entry)?,
+            reason: reason.clone(),
+            human_note: human_note.human_note.clone(),
+            next_step: n.required(next_step)?,
+        })?),
+        EntryCommand::Checklist(ChecklistCommand::Add { entry, texts, .. }) => {
+            Operation::EntryChecklistAdd(n.body(op::EntryChecklistAdd {
+                entry: n.entry(entry)?,
+                items: texts.clone(),
+            })?)
+        }
+        EntryCommand::Checklist(ChecklistCommand::Tick {
+            entry,
+            item,
+            evidence,
+        }) => Operation::EntryChecklistTick(n.body(op::EntryChecklistTick {
+            entry: n.entry(entry)?,
+            item: *item,
+            evidence: evidence.clone(),
+        })?),
+        EntryCommand::Checklist(ChecklistCommand::Waive {
+            entry,
+            items,
+            reason,
+        }) => Operation::EntryChecklistWaive(n.body(op::EntryChecklistWaive {
+            entry: n.entry(entry)?,
+            items: items.clone(),
+            reason: reason.clone(),
         })?),
         EntryCommand::Link(LinkArgs {
             entry,
@@ -1257,6 +1359,10 @@ pub fn command_of(
                 clear_checkpoint_every: a.clear_checkpoint_every,
                 checkpoint_min_interval: a.checkpoint_min_interval.clone(),
                 clear_checkpoint_min_interval: a.clear_checkpoint_min_interval,
+                context_check_every: a.context_check_every.clone(),
+                clear_context_check_every: a.clear_context_check_every,
+                context_check_after: a.context_check_after.clone(),
+                clear_context_check_after: a.clear_context_check_after,
                 user_said: a.user_said.clone(),
             })
         }
@@ -1291,6 +1397,16 @@ pub fn command_of(
         Operation::SessionKeep(b) => Command::Session(SessionCommand::Keep {
             name: n.session(&b.args.target)?,
             reason: b.args.reason.clone(),
+        }),
+        Operation::SessionCheck(b) => Command::Session(SessionCommand::Check {
+            have_all: b.args.answer == op::CheckAnswer::HaveAll,
+            missing: b
+                .args
+                .missing
+                .iter()
+                .map(|r| n.instruction(r))
+                .collect::<Result<_>>()?,
+            reload: b.args.answer == op::CheckAnswer::Reload,
         }),
         Operation::InstructionAdd(b) => instructions(InstructionsCommand::Add {
             text: b.args.text.clone(),
@@ -1446,6 +1562,7 @@ pub fn command_of(
                 reason: a.reason.clone(),
                 human_note: note_flags(&a.human_note),
                 next_step: n.optional(&a.next_step)?,
+                revisit: a.revisit.clone(),
             })
         }
         Operation::EntryWorkflow(b) => {
@@ -1467,10 +1584,12 @@ pub fn command_of(
         Operation::EntryNext(b) => entry(EntryCommand::Next {
             entry: n.entry(&b.args.entry)?,
             next_step: n.required(&b.args.next_step)?,
+            revisit: b.args.revisit.clone(),
         }),
         Operation::EntryTouch(b) => entry(EntryCommand::Touch {
             entry: n.entry(&b.args.entry)?,
             note: b.args.note.clone(),
+            revisit: b.args.revisit.clone(),
         }),
         Operation::EntryDelete(b) => entry(EntryCommand::Delete {
             entry: n.entry(&b.args.entry)?,
@@ -1494,6 +1613,34 @@ pub fn command_of(
                 file: None,
             }),
         })),
+        Operation::EntryReopen(b) => {
+            let a = &b.args;
+            entry(EntryCommand::Reopen {
+                entry: n.entry(&a.entry)?,
+                reason: a.reason.clone(),
+                human_note: note_flags(&a.human_note),
+                next_step: n.required(&a.next_step)?,
+            })
+        }
+        Operation::EntryChecklistAdd(b) => entry(EntryCommand::Checklist(ChecklistCommand::Add {
+            entry: n.entry(&b.args.entry)?,
+            texts: b.args.items.clone(),
+            from_file: None,
+        })),
+        Operation::EntryChecklistTick(b) => {
+            entry(EntryCommand::Checklist(ChecklistCommand::Tick {
+                entry: n.entry(&b.args.entry)?,
+                item: b.args.item,
+                evidence: b.args.evidence.clone(),
+            }))
+        }
+        Operation::EntryChecklistWaive(b) => {
+            entry(EntryCommand::Checklist(ChecklistCommand::Waive {
+                entry: n.entry(&b.args.entry)?,
+                items: b.args.items.clone(),
+                reason: b.args.reason.clone(),
+            }))
+        }
         Operation::EntryLink(b) => entry(EntryCommand::Link(LinkArgs {
             entry: n.entry(&b.args.entry)?,
             target: n.link_target(&b.args.target)?,
@@ -1573,6 +1720,20 @@ pub fn command_of(
                 user_said: b.args.user_said.clone(),
             }),
         })),
+        Operation::RetroRecord(b) => Command::Retro(RetroArgs {
+            since: None,
+            command: Some(RetroCommand::Record {
+                summary: b.args.summary.clone(),
+                instructions: b
+                    .args
+                    .instructions
+                    .iter()
+                    .map(|r| n.instruction(r))
+                    .collect::<Result<_>>()?,
+                issues: b.args.issues.clone(),
+                entries: n.entries(&b.args.entries)?,
+            }),
+        }),
         Operation::CheckpointRun(_) => Command::Checkpoint(CheckpointCommand::Run),
         Operation::CheckpointSettle(b) => Command::Checkpoint(CheckpointCommand::Settle {
             items: b.args.items.clone(),

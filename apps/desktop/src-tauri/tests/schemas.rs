@@ -1,6 +1,6 @@
-//! The app reads schemas 3 to 6 (see
-//! `orcnotes_core::read_only::OLDEST_READABLE`): 6 directly, and 3 to 5
-//! through a copy in memory that the core's migrations bring to 6, never
+//! The app reads schemas 3 to 7 (see
+//! `orcnotes_core::read_only::OLDEST_READABLE`): 7 directly, and 3 to 6
+//! through a copy in memory that the core's migrations bring to 7, never
 //! changing the file or writing beside it.
 
 mod support;
@@ -29,16 +29,19 @@ fn failures(seeded: &Seeded) -> Vec<(&'static str, String)> {
         .collect()
 }
 
-mod given_a_seeded_database_at_schema_6 {
+mod given_a_seeded_database_at_the_newest_schema {
     use super::*;
 
     #[test]
-    fn when_its_status_is_read_then_it_is_ready_at_schema_6() {
+    fn when_its_status_is_read_then_it_is_ready_at_the_newest_schema() {
         let seeded = seeded();
         let status = commands::database_status(&seeded.state).unwrap();
         assert_eq!(
             (&status["state"], &status["schema_version"]),
-            (&json!("ready"), &json!(6))
+            (
+                &json!("ready"),
+                &json!(orcnotes_core::schema::SCHEMA_VERSION)
+            )
         );
     }
 
@@ -102,6 +105,7 @@ macro_rules! older_schema {
     };
 }
 
+older_schema!(given_the_seeded_database_at_schema_6, 6);
 older_schema!(given_the_seeded_database_at_schema_5, 5);
 older_schema!(given_the_seeded_database_at_schema_4, 4);
 older_schema!(given_the_seeded_database_at_schema_3, 3);

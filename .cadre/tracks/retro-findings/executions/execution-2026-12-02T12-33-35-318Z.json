@@ -1,0 +1,2883 @@
+{
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-02T12-33-35-318Z",
+  "trackId": "retro-findings",
+  "status": "in_progress",
+  "checkpoint": "P16:completed",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 6,
+  "planCommit": "46e283b61fb329ac4fe17c6ddd3898fa6e44d71b",
+  "planSource": ".cadre/tracks/retro-findings/plan.md",
+  "graphDigest": "769ec7794b4d78d35f3975a8adc4c6b38de3d08542296fd8132aedce7830c1b1",
+  "baseCommit": "46e283b61fb329ac4fe17c6ddd3898fa6e44d71b",
+  "startedAt": "2026-12-02T12:33:35.318Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7d03727",
+      "mergeCommit": "7d03727",
+      "verification": "All P1 tasks complete; task check passed on 7d03727.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "register",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f0d35c6",
+      "mergeCommit": null,
+      "verification": "Read the two new decisions and thirteen Changed notes against FR-001/FR-002: every owner answer quoted (Allow the refusal log, Count from the ack, Allow baseline-only, Marked block in the files, User-level only, Yes install the hook, Other harnesses get theirs as they gain hooks); anchors #run-retros-on-sessions-continuously-and-build-what-they-find and #recover-an-agents-context-after-compaction-in-any-harness match the new headings; each target heading existed once. task setup ran at track planning; link check runs with the phase's task check.",
+      "approval": "Track approval mode (persisted): orchestrator approved the plan at digest 7481fd24 and said to build.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "New decisions placed before ## Open; notes appended at the end of each decision's section."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.2 research note, then T1.3 agreement search and T1.4 ADRs.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "64442ee03c27eb57da6d53fe96bc30a6919188cd92542066fc96a32c12841fb3"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "research",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a7c7ea6",
+      "mergeCommit": null,
+      "verification": "Research note written from primary sources gathered by a research subagent on 2026-12-01 (vendor docs and openai/codex, google-gemini/gemini-cli source), each claim with its URL, unconfirmed points marked; indexed under a new Research section in docs/README.md.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "docs/research/ created as the docs-governance home for research notes; named agent-instruction-files-and-compaction-2026-12-01.md."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Whether CLAUDE_CONFIG_DIR moves CLAUDE.md is undocumented; tests use it, and the owner's install uses ~/.claude."
+        ],
+        "nextAction": "T1.3 agreement search, T1.4 ADRs.",
+        "sources": [
+          {
+            "path": "docs/research/agent-instruction-files-and-compaction-2026-12-01.md",
+            "sha256": "8ccfb95f2c0f45fb54dc63be8176a78e5a40b30f7ffdaf41a88f3a395790acd3"
+          },
+          {
+            "path": "docs/README.md",
+            "sha256": "7222d03f4eac63b11e48acc02ff0754d3fecf7bbd2030ed27304671b7386d523"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "docs-agreement",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0260716",
+      "mergeCommit": null,
+      "verification": "Agreement search (grep over docs/, README.md, AGENTS.md) for: refused-command-changes-nothing, every:N counting, files written into repositories, loop refusal wording, reopening done, CLAUDE_CONFIG_DIR isolation. Results: GLOSSARY.md and docs/product/overview.md amended; ADRs 0006 and 0010 (changes-nothing, refusals-as-friction) get Amended notes in T1.4; docs/development/cli.md, setup.md, desktop-app.md (isolation variables) are amended with the code in T10.1; cli.md upgrade notes in T12.4; docs/operations/release.md and qualification/secrets-scan mention 'changes nothing' for release scripts only and agree; overview's 'writes no files into repositories' still agrees.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          ".cadre/product.md and .cadre/guidelines.md are not hand-edited: the workflow allows .cadre/ changes only through Cadre commands, so their scope/security lists are left for the next Cadre refresh, recorded here as drift.",
+          "The desktop app's Settings skill_install (apps/desktop/src-tauri/src/commands.rs:647) calls the core skill install per harness; P10/P11 must decide whether the block and hooks come with it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.4 ADRs 0021 and 0022 plus Amended notes on 0004, 0006, 0010, 0019.",
+        "sources": [
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "15254d20685b3761d36c4fc3c46bac16c20b201e4aa6e8952adc2101b70c797e"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "388851c6de3302de6d7292f11f75ffa151be276c86c70215000d5e1fc680dc5f"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "adrs",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f4f0587",
+      "mergeCommit": null,
+      "verification": "ADRs 0021 and 0022 written against FR-004; Amended notes on 0004, 0006, 0010, 0019 placed after their existing notes; both listed in docs/adr/README.md. A link/anchor check over every doc touched since e3ff908 found no broken relative link (one false positive inside backticks).",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADRs numbered 0021/0022 per orchestrator; renumber to the next free numbers at merge (release-deb-rpm holds 0020 tentatively).",
+          "ADR 0021 states that checklist items and retros go in every workspace snapshot and machine share; refusal log and harness_sessions in none."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P1 manual verification: task check, then complete P1 and start P2 (schema 7).",
+        "sources": [
+          {
+            "path": "docs/adr/0021-schema-version-7-checklists-retros-and-refusal-log.md",
+            "sha256": "2bb911035f0294b79b15c2d5dc51d463ece75da9bde9f893faa213af62d28d8e"
+          },
+          {
+            "path": "docs/adr/0022-compaction-recovery.md",
+            "sha256": "b6eb054eafa73a6a2e4a9b8b86c24850af4067d51a4e3f90367ae6b6ae595445"
+          },
+          {
+            "path": "docs/adr/README.md",
+            "sha256": "677887f49c1b7962aa10f2eaae58737b9a2e8ead2078114d95ef568a50dfff36"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "id": "T1.5",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7d03727",
+      "mergeCommit": null,
+      "verification": "Read the register, research note, glossary, overview, and ADRs 0021/0022 against the spec; every owner answer quoted on its decision; relative links and anchors in every touched doc resolve (script check). task check passed on 7d03727 (exit 0; 237 test suites ok, 0 failed) after the names allowlist gained two reasoned line rules for the spec's quoted old names.",
+      "approval": "Track approval mode (persisted): phase verification runs autonomously; only the track-level verification needs the human.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "3cf16d9",
+      "mergeCommit": "3cf16d9",
+      "verification": "All P2 tasks complete; task check passed on 3cf16d9.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "schema-7",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8b63985",
+      "mergeCommit": null,
+      "verification": "cargo test orcnotes-core --test schema_7 (16), store (32), read_only (16), schema_6 (14), orcnotes --test replay (10): all pass; the full workspace test run (minus desktop) passed before commit; clippy -D warnings clean on orcnotes-core.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Schema 6's own table lists are frozen (SCHEMA_6_*) so a migration from 5 still backfills only schema 6 tables; schema_7_triggers adds gid triggers for entry_checklist_items, retros, and rebuilt checkpoint_items, and history triggers for the rebuilt session_events and workspace_setting_events.",
+          "retro_links and refusals have no gid; refusals.workspace_id has no foreign key, so a refusal row never fails on a deleted workspace.",
+          "The read_only pin becomes (3, 7): the app reads 3 to 6 through the in-memory migration.",
+          "The reopen-transition migration step (FR-024) goes into after(7) in T5.1."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.2 error codes.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/schema.rs",
+            "sha256": "ca49397ebb4846110bebc7ef462d255a0d70597f14f13028dc470878ef7fc6b7"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "d3b49856cb3600f9909211b5666a7947a2c6d53c8cd9383f57356bf32b159d68"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/schema_7.rs",
+            "sha256": "56c77aaed91f1d5e9be6cbd496eb48dbd83382a183824852336b6b0a85bf0eb2"
+          }
+        ]
+      }
+    },
+    "T2.2": {
+      "commitGroup": "codes",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0b50f95",
+      "mergeCommit": null,
+      "verification": "orcnotes --test contract (33) and --test skill_text (12) pass with the eight new codes pinned between INSTRUCTION_RENUMBERED and STALE_SESSIONS; none collides with an existing code; the desktop front end names no error codes.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Skill rows were added now, because skill_text fails on any code in range the skill doesn't name; P12 refines them."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.3 refusal log.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/error.rs",
+            "sha256": "3872989a314076e610c3af5ca43a86dec3774a3158bf93ed86c5a0b1ed81b2f4"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "20b466b50fc2433a40f58b507b3ebe8e6513ab1cfe54eef859d5245257be0075"
+          }
+        ]
+      }
+    },
+    "T2.3": {
+      "commitGroup": "refusal-log",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a2ceb3e",
+      "mergeCommit": null,
+      "verification": "New tests pass: orcnotes-core refusal_log (4: 10,000-row bound, newest kept, no database created, older schema untouched) and orcnotes refusal_log (8: code/command/session/workspace logged, no argument text, usage errors logged as USAGE, success logs nothing, unwritable log leaves output and exit code unchanged, NOT_INSTALLED_CLI logs nothing); refusals_change_nothing (15) passes with the log excluded; full workspace test run and clippy -D warnings clean.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Recording opens its own connection with SQLITE_OPEN_READ_WRITE (no create), a 500 ms busy timeout, and only at this build's schema, so it never creates, migrates, or moves anything; failures are swallowed.",
+          "Usage errors find their command by walking clap's command tree over argv (cli::command_path_of), so no argument is kept; --session and --workspace are read from argv.",
+          "refusal::seen is in place for T7.1's repeated-hold check; the hook passes hold None until then.",
+          "refusals_change_nothing compares sqlite_sequence without the refusals row."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P2 phase check, then P3 (human-step guard, mixed link loops).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/refusal.rs",
+            "sha256": "012ba9e481221bdf343d0ba86b7068b916a62e2d11de6d5343394dd5990de338"
+          },
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "ca3fcb3e3b9df2704e5b3794fd347b8ab6a73873d1c3963cf36c038965706292"
+          },
+          {
+            "path": "crates/orcnotes/tests/refusal_log.rs",
+            "sha256": "e96dacdf1dab7f9da2006668c769ff6f606b8e97ca7565076ac2a2fab2722e25"
+          }
+        ]
+      }
+    },
+    "T2.4": {
+      "id": "T2.4",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "3cf16d9",
+      "mergeCommit": null,
+      "verification": "task check passed on 3cf16d9 (exit 0). Earlier runs: a2ceb3e failed on the desktop schema test pinning schema 6 (fixed in 3cf16d9); the first 3cf16d9 run failed one Playwright settle-animation test while cargo tests ran concurrently on the same machine, and passed on rerun with nothing else running. Migrated tables and refusal rows checked through the schema_7 and refusal_log tests.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ed0da04",
+      "mergeCommit": "ed0da04",
+      "verification": "All P3 tasks complete; task check passed on ed0da04.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "human-step",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e5ce2b0",
+      "mergeCommit": null,
+      "verification": "orcnotes --test human_step (16) covers entry next/edit/status/workflow/add, fog promote, follow-ups, the reachable status, running the advice to a needs-human status, and an older misplaced entry not blocking an unrelated write; full workspace tests (no-fail-fast) and clippy -D warnings pass.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The check runs after the status and next step are written (rolled back on refusal); new entries are checked before insertion in entry::insert.",
+          "Advice for entry status/next/edit is reachable from the status before the change; for entry workflow and entry restore, which leave the workflow or the deleted state, it gives the step to the agent first, then entry status.",
+          "Follow-ups with --follow-up-by human are always refused in log::check_follow_ups, after the existing needs-human status refusal."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.2 is in the same commit.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/human_step.rs",
+            "sha256": "7c9731d2452129ad583a2057f3f28a5b97105d0aa1cf1e7174e6044bf6823857"
+          },
+          {
+            "path": "crates/orcnotes/tests/human_step.rs",
+            "sha256": "e15a11f8a5e89616db393efbc6bd4068382612ec78c429bb7ddc871ad7d6bf69"
+          }
+        ]
+      }
+    },
+    "T3.2": {
+      "commitGroup": "human-step",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e5ce2b0",
+      "mergeCommit": null,
+      "verification": "human_step tests cover status set --not-needs-human (refused, advice followed lets it through), merge --into doing, and move-entries; remove and delete share move_rows or the same before/after check.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Workflow-level guard: human_step::placed_rows before the change (entries with a human step in a needs-human status) and ensure_still_placed after, in set_status_with, merge_status_with, remove_status_with, and move_rows (delete and move-entries)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.3 link loops.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/human_step.rs",
+            "sha256": "7c9731d2452129ad583a2057f3f28a5b97105d0aa1cf1e7174e6044bf6823857"
+          }
+        ]
+      }
+    },
+    "T3.3": {
+      "commitGroup": "link-loops",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ed0da04",
+      "mergeCommit": null,
+      "verification": "orcnotes --test mixed_link_loops (9): child blocked by parent refused with path [e2 part_of e1, e2 blocked_by e1] and no blocker added; parent blocked by child allowed; entry add with --part-of and --blocked-by closing a loop refused; parent put under the entry its child is blocked by refused with a three-step path; an older loop blocks no edit. links_fog_map (35), core link (25), contract (33) pass.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "One breadth-first walk over 'X waits on Y' edges (child before parent, blocker before blocked) replaces the separate part-of and blocked-by loop checks.",
+          "Spec AC-013's second example ('entry link e2 --part-of e3 where e3 is blocked by e2's child') closes no loop; the tested and correct case is a parent put under the entry its own child is blocked by. Report this wording slip with the PR."
+        ],
+        "failedApproaches": [
+          "Giving the contract fixture's child --related-to e1 instead of the blocker clashed with its later entry link --related-to step; the child is now only part of e1."
+        ],
+        "openQuestions": [],
+        "nextAction": "P3 phase check.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/link.rs",
+            "sha256": "d050c50d5d89ba82f0510163296f57be4cec52f752415600efb9989b382c990d"
+          },
+          {
+            "path": "crates/orcnotes/tests/mixed_link_loops.rs",
+            "sha256": "f1daa64158d2daef851f787b8e81a1fa734392d80218e81485eeba507738f3c3"
+          }
+        ]
+      }
+    },
+    "T3.4": {
+      "id": "T3.4",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ed0da04",
+      "mergeCommit": null,
+      "verification": "task check passed on ed0da04 (exit 0). The advice of HUMAN_STEP_NEEDS_HUMAN_STATUS (entry next to a reachable needs-human status; entry next --next-by agent before a workflow change) and of LINK_LOOP's chain were exercised by the human_step and mixed_link_loops tests.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a1dabcf",
+      "mergeCommit": "a1dabcf",
+      "verification": "All P4 tasks complete; task check passed on a1dabcf.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "checklist-core",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7d5ab51",
+      "mergeCommit": null,
+      "verification": "Core checklist module verified through the CLI tests at a7da47d (orcnotes --test checklist, 22): add from arguments and a file (blank lines skipped), numbering, blank-item refusal, finished-entry refusal, tick with evidence, waive several with one reason, CHECKLIST_ITEM_NOT_FOUND and CHECKLIST_ITEM_NOT_OPEN refusing the whole call, one version per change naming checklist. Full workspace tests and clippy pass at a1dabcf; at 7d5ab51 alone the CLI's pinned shapes lag the new entry field until a7da47d.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Checklist items are part of the version Snapshot (serde default for older versions) and FIELDS gains 'checklist', so a checklist change shows as a changed field with no also_changed note.",
+          "Ticks and waives are entry-level changes and restart the staleness clock.",
+          "Entry summaries read counts with correlated subqueries in SUMMARY_SELECT (columns 17 to 20)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.2 is in the same commit.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/checklist.rs",
+            "sha256": "6fb84f017c22474b44474c82208f01357ae999714191acb79e38af922f9a9777"
+          }
+        ]
+      }
+    },
+    "T4.2": {
+      "commitGroup": "checklist-core",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "T4.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7d5ab51",
+      "mergeCommit": null,
+      "verification": "checklist tests refuse finishing with CHECKLIST_OPEN by entry status done, entry status dropped, and workflow move-entries into done, naming all 19 open items; following the refusal's tick advice lets the entry finish. A regroup that would finish entries is refused earlier by REGROUP_CHANGES_DONE.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "checklist::ensure_none_open runs in both entry::ensure_finish_checks and ensure_finish_checks_all, after open fog."
+        ],
+        "failedApproaches": [
+          "Testing the regroup path for CHECKLIST_OPEN: a regroup that changes doneness is refused first with REGROUP_CHANGES_DONE; move-entries tests the workflow-level path instead."
+        ],
+        "openQuestions": [],
+        "nextAction": "T4.3 CLI.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/checklist.rs",
+            "sha256": "6fb84f017c22474b44474c82208f01357ae999714191acb79e38af922f9a9777"
+          }
+        ]
+      }
+    },
+    "T4.3": {
+      "commitGroup": "checklist-cli",
+      "id": "T4.3",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "T4.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a7da47d",
+      "mergeCommit": null,
+      "verification": "orcnotes --test checklist (22) covers the commands' JSON and text (entry show count line, entry list 'checklist 0/19', history 'checklist: ticked 7'); contract (33) pins the three commands in the command tree and the checklist item's fields; full workspace tests and clippy pass.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The typed operations (entry.checklist.add/tick/waive) and their map arms landed with the CLI commands because the operation map matches every write command exhaustively, so the CLI couldn't compile without them.",
+          "describe_changes reads which items a version added, ticked, or waived from the version's snapshot and written_at (one time per write); `changes`, which merges several versions per entry, says 'checklist changed'."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "FR-018 asks `changes --since` for the itemised form too; it gives 'checklist changed', since a change there spans versions. Tell the orchestrator with the PR."
+        ],
+        "nextAction": "T4.4 operation tests.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/entry.rs",
+            "sha256": "1068d0e82c66d351ba4c52a0c2f9762969b085db49812c90fe04f686c63906ee"
+          },
+          {
+            "path": "crates/orcnotes/src/operations/map.rs",
+            "sha256": "3c02827451c1c88f17fbf4d82af8d872eda89749a51bf962b9a88bdeeda7247d"
+          },
+          {
+            "path": "crates/orcnotes/tests/checklist.rs",
+            "sha256": "3f852c2dd1f97612b4805ed65992e44871c8075f6b3d9d21098b2295d1549721"
+          }
+        ]
+      }
+    },
+    "T4.4": {
+      "commitGroup": "checklist-sync",
+      "id": "T4.4",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "T4.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a1dabcf",
+      "mergeCommit": null,
+      "verification": "orcnotes --test operations (76) records one operation of each checklist kind; replay (10) replays a day of work that adds, ticks, and waives items and reproduces every table, and a workspace shared on connect carries its checklist item.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "--for evidence needed no change: checklist writes produce entry versions, which carry_out already records as evidence."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P4 phase check.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/replay.rs",
+            "sha256": "0b0afddc18fbd55061bae1ef99a082e244f20729a7d861a93ed5141e754354e7"
+          }
+        ]
+      }
+    },
+    "T4.5": {
+      "id": "T4.5",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "T4.1",
+        "T4.2",
+        "T4.3",
+        "T4.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a1dabcf",
+      "mergeCommit": null,
+      "verification": "task check passed on a1dabcf (exit 0). The checklist tests add 19 items from a file, refuse finishing by entry status, dropped, and move-entries, tick 18 with evidence and waive one, finish the entry, and read entry show, entry history ('checklist: ticked 7'), and entry list ('checklist 0/19').",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "01bca81",
+      "mergeCommit": "01bca81",
+      "verification": "All P5 tasks complete; task check passed on 01bca81.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "reopen-transitions",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "35cf332",
+      "mergeCommit": null,
+      "verification": "orcnotes-core --test schema_7 (18): a schema 6 check workflow matching the pre-reopen baseline gains done to todo, a customised one doesn't, each addition is a workflow change with no session and the migration's reason, and one differing only in a check-within rule still gains it. New workspaces get the transitions from init (reopen CLI tests). instruction_read now compares against the baseline's transition count.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "BaselineTransition gained `reopen`; the migration compares a workflow with the baseline's transitions minus the reopen ones (as a sorted set) and its statuses in position order, ignoring check_within_secs.",
+          "The step runs in schema::after(7), which the read-only in-memory migration also runs with scope functions registered."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T5.2 and T5.3 entry reopen.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/baseline.rs",
+            "sha256": "887fd6120554ab5b6cd46ba92915d33d7cf0ebf3b7f9331411e51ff329f5f047"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/schema_7.rs",
+            "sha256": "da65ef9b2abd5f5e63b74c99536695f79c7e1138a0cb7bff67e02211de8b0386"
+          }
+        ]
+      }
+    },
+    "T5.2": {
+      "commitGroup": "reopen",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4",
+        "T5.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "01bca81",
+      "mergeCommit": null,
+      "verification": "orcnotes --test reopen (11): a done check reopens to todo with the reason on its new version, which names `reopened`, and the next step; without the transition it is refused with REOPEN_NOT_ALLOWED saying the workflow differs from the baseline, and following the advice reopens it; a dropped entry reopens; a deleted one is refused with ENTRY_DELETED advising entry restore; an unfinished one with NO_CHANGE; a child of a finished parent with ENTRY_HAS_UNFINISHED_CHILDREN. Full workspace tests and clippy pass.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry::reopen picks the target and delegates to set_status_with, so every entry status check (reason, next step, human note, human-step rule, finish and reopen-under-finished checks) applies.",
+          "Any reopen by entry status or entry workflow also names `reopened` in its version's changed fields, which the retro reads; text says 'reopened; status now todo' rather than the spec's 'reopened: done → todo', since a version's description sees only its own snapshot.",
+          "The revisit time is cleared in P6 when the column is used."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "FR-025's wording 'reopened: done → todo' is rendered as 'status now todo; reopened'."
+        ],
+        "nextAction": "T5.3 is in the same commit.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "f0261adb2759a1bfab04c7317e9e0bd702fa7e97130378e41c410ae3ba05f345"
+          },
+          {
+            "path": "crates/orcnotes/tests/reopen.rs",
+            "sha256": "3b9eed3ee5dc33bd40c62aea804f9d2a3814bee2d42ce41c073087febeaa9fab"
+          }
+        ]
+      }
+    },
+    "T5.3": {
+      "commitGroup": "reopen",
+      "id": "T5.3",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4",
+        "T5.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "01bca81",
+      "mergeCommit": null,
+      "verification": "CLI command, Command classifications, contract pin, and typed operation entry.reopen with a records! case (operations, 77) and a step in the replayed day of work (replay, 10) all pass.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The replay day of work drops the child again after reopening it, so s2 still closes empty."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P5 phase check; then P6.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/reopen.rs",
+            "sha256": "3b9eed3ee5dc33bd40c62aea804f9d2a3814bee2d42ce41c073087febeaa9fab"
+          }
+        ]
+      }
+    },
+    "T5.4": {
+      "id": "T5.4",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P3",
+        "P4",
+        "T5.1",
+        "T5.2",
+        "T5.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "01bca81",
+      "mergeCommit": null,
+      "verification": "task check passed on 01bca81 (exit 0). Reopen of a done check and a dropped entry, refusals for deleted and unfinished entries, a workflow without the transition (advice followed), and migration of an unchanged and a changed schema 6 check workflow are covered by the reopen and schema_7 tests.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6f87d6c",
+      "mergeCommit": "6f87d6c",
+      "verification": "T6.1 to T6.3 committed (9bf2db7, 2c358b6, 6f87d6c); T6.4 manual verification recorded; task check exit 0 at 6f87d6c.",
+      "approval": "Track approval mode: phase completion under the persisted track mode.",
+      "blocker": null
+    },
+    "T6.1": {
+      "commitGroup": "revisit",
+      "id": "T6.1",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9bf2db7",
+      "mergeCommit": null,
+      "verification": "orcnotes --test revisit (13): parking by duration, date (midnight UTC), and touch; past times and finishing with --revisit refused; entry next without --revisit and finishing clear it, an edit keeps it; parked with a 2-hour-old check isn't overdue; no next_step_stale while parked; once passed, the rule counts from the revisit time (30 minutes under 1h: not overdue; 2 hours: overdue). operations: a parked entry's operation is body version 2 carrying the revisit text; replay reproduces it. Full workspace tests and clippy pass.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Revisit text is resolved inside the core write with clock::now(), the write's scope time, so an operation carries the text as given and replays to the same absolute time.",
+          "Operation::body_version is per kind (2 for entry.next/touch/status); a replay accepts any version from 1 up to the kind's newest.",
+          "next_step::clear_if_finished also clears revisit_at, so every finishing path clears it.",
+          "set_next_step_with treats an unchanged next step with a changed revisit time as a change."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.2 checkpoint kinds.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/revisit.rs",
+            "sha256": "e5bd710136336f19830db65037db2700b05506d6af2894ed4d129fa88faa0910"
+          },
+          {
+            "path": "crates/orcnotes/tests/revisit.rs",
+            "sha256": "835acae96dc0fea211105c80a2d3375101d6657395ea70c254bf4771296d2b5e"
+          }
+        ]
+      }
+    },
+    "T6.2": {
+      "commitGroup": "checkpoint-kinds",
+      "id": "T6.2",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "T6.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "2c358b6",
+      "mergeCommit": null,
+      "verification": "orcnotes --test checkpoint_kinds (16): human_step_misplaced raised for an older misplaced human step, resolved by entry next to the agent, refusing outcomes; blocker_finished not raised before the blocker finishes, raised after, resolved by a new next step, settled by still-current with a note, not raised again at the next checkpoint, raised while the entry is parked; revisit_due raised once the time passes, resolved by entry next or by a touch that parks it again; checklist_open raised beside the entry's other item, resolved by ticking the last item, settled as still-open with a note; human_step_misplaced comes before blocker_finished. Existing checkpoint suites pass after guarding a NULL next_by. Full workspace tests and clippy pass.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "blocker_finished compares the blocker's updated_at with the entry's next_step_changed_at and the session's latest checkpoint opened_at; its still-condition drops the checkpoint part.",
+          "revisit_due is raised when revisit_at <= now and no revisit_due item for the entry sits in a checkpoint opened at or after that revisit time.",
+          "Item text for the new entry kinds is the entry's title, as for the other entry kinds; the advice says what happened (e.g. 'an entry it was blocked by has finished'). FR-038's naming of the blocker and its finish time in the item is left out."
+        ],
+        "failedApproaches": [
+          "A NULL next_by made the human_step_misplaced column NULL and broke every checkpoint; IFNULL fixes it."
+        ],
+        "openQuestions": [
+          "FR-038 asks the item to name the blocker and when it finished; the item names the entry only. Report with the PR."
+        ],
+        "nextAction": "T6.3 desktop app check.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/checkpoint.rs",
+            "sha256": "9a9fe0866fc5efbe07688f19cea66802b8e3ab5e1a97d9e6aaccfc2f3036cb33"
+          },
+          {
+            "path": "crates/orcnotes/tests/checkpoint_kinds.rs",
+            "sha256": "fe3a618c4aaf4aff8e34ca87608d0edd7ec07327a86ee72dff95b8a750ff9971"
+          }
+        ]
+      }
+    },
+    "T6.3": {
+      "commitGroup": "app-reads",
+      "id": "T6.3",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "T6.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6f87d6c",
+      "mergeCommit": null,
+      "verification": "scripts/test-desktop.sh: every desktop crate test passes against schema 7; the new retro_reads test (2) shows the app's entry read carries checklist and revisit_at. The front end names no checkpoint kinds (grep over apps/desktop/src finds only map roll-up fields), so no app change is needed.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The comment on issue #40 listing every new read field is posted once at the end of the track (P12), since P8 and P11 add retros and the context_reloaded session event."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P6 phase check; then P8 retros.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/tests/retro_reads.rs",
+            "sha256": "8a6c1d4c8b37f0705589ded498112426291308208cac5853a5e1d6fb879abede"
+          }
+        ]
+      }
+    },
+    "T6.4": {
+      "id": "T6.4",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "T6.1",
+        "T6.2",
+        "T6.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6f87d6c",
+      "mergeCommit": null,
+      "verification": "task check passed at 6f87d6c (exit 0: Prettier, ESLint, svelte-check, 719 Vitest, builds, cargo fmt, clippy -D warnings, 4173 Rust tests, 0 failed). Manual run in temporary folders: e1 blocked by e2, e3 parked with --revisit 3d, e4 given a checklist item; e2 finished and e3's revisit_at moved one minute into the past; checkpoint run raised blocker_finished (e1), revisit_due (e3), next_step_stale and checklist_open (e4), and friction, with no next_step_stale for parked e3. still-current with a note settled blocker_finished, touch --revisit 2d resolved revisit_due, and ticking the item resolved checklist_open. human_step_misplaced and its order are covered by checkpoint_kinds.rs.",
+      "approval": "Track approval mode: phase verification runs autonomously under the persisted track mode (execution 2026-12-01T20-52-17-014Z).",
+      "blocker": null
+    },
+    "P7": {
+      "id": "P7",
+      "kind": "phase",
+      "phaseId": "P7",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e6ba469",
+      "mergeCommit": "e6ba469",
+      "verification": "All P7 tasks complete; task check passed on e6ba469.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "T7.1": {
+      "commitGroup": "hold-repeat",
+      "id": "T7.1",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e6ba469",
+      "mergeCommit": null,
+      "verification": "orcnotes --test hold_repeat (13): under an open checkpoint five writes print the full advice once and then one line naming `orcnotes checkpoint show --session s1` four times, all exit 1; JSON marks repeated false then true and keeps the code and full items; a new checkpoint prints in full; a dropped refusal log prints in full; instructions, friction, and overdue repeats print one line naming their read; a non-hold refusal repeats in full. Contract details pins gain `repeated`. Full workspace tests and clippy pass.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The core puts the fingerprint and one-line form on Error.hold (boxed; never serialized); the CLI decides a repeat from the refusal log before logging the new refusal, so the first under a hold prints in full.",
+          "Fingerprints include the session's write count for instructions, friction, and overdue (no write is counted while a hold stands), and the checkpoint id plus pending item ids for CHECKPOINT_PENDING.",
+          "Failure.session became Option<Box<str>> to keep Failure under clippy's large-error limit."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P7 phase check; then P5 (reopen).",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "2a2df24e45e7836732269e51e88a313ae9d02cce04b80a2349957acd43daddfe"
+          },
+          {
+            "path": "crates/orcnotes-core/src/error.rs",
+            "sha256": "d47570f92324930fab8ff7dfebee8a9d576c3d9e44e396671dcc1823fcb347ec"
+          },
+          {
+            "path": "crates/orcnotes/tests/hold_repeat.rs",
+            "sha256": "31c85e305b32cf4f85a2228a0c66cc985de98db6f175df15b21a43bb047b63ae"
+          }
+        ]
+      }
+    },
+    "T7.2": {
+      "commitGroup": "cadence-from-ack",
+      "id": "T7.2",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5467b97",
+      "mergeCommit": null,
+      "verification": "orcnotes --test cadence_from_ack (8): every:3 carried out with --for isn't due on that write, isn't due on the 2nd write after, is due on the 3rd; acknowledged with instructions ack, due on the 3rd counted write after; every:1 with --for isn't due on that write; every:3/30m counts writes and time from the acknowledgement. orcnotes-core --test instruction (44) passes with the every:2 tests now through make_pending; hold_advice and combined_cadence pass unchanged.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Cadence::is_due now covers only start and close; every:N joins due_within with a zero duration, so both every cadences share one rule.",
+          "instructions ack stores the write count from when it came due, which equals the session's count at the acknowledgement since no write is counted while it is pending."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.3 ack-many coverage, then T7.1 hold repeat.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/instruction.rs",
+            "sha256": "ebad4324158198002ff38476999e8f4341590f0d7d163bee0bf3b284e2a942e5"
+          },
+          {
+            "path": "crates/orcnotes/tests/cadence_from_ack.rs",
+            "sha256": "33bd26120295987d51b3089c470a82d3e860e73421fd739473efa58e4bfe0c9f"
+          }
+        ]
+      }
+    },
+    "T7.3": {
+      "commitGroup": "ack-many",
+      "id": "T7.3",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "2142176",
+      "mergeCommit": null,
+      "verification": "The existing tests already cover #31's acceptance: orcnotes/tests/instruction_acks.rs 'given_a_session_with_two_start_instructions_pending' (one acknowledgement per ID, each keeping the shared note, nothing left pending; a call naming one that isn't pending is refused as INSTRUCTION_NOT_PENDING, names it, and leaves the other pending) and orcnotes-core/tests/instruction_acks.rs ack_many cases. No code change; the test file now names the issue it covers.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "#31 is already built (instruction::ack_many, PR #38); the PR closes it with a pointer to these tests."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.1 hold repeat.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/instruction_acks.rs",
+            "sha256": "c762cae25ef17ca78033dbe47dee6678ab615bd2ec0b2e1c20a91d43d972e60c"
+          }
+        ]
+      }
+    },
+    "T7.4": {
+      "id": "T7.4",
+      "kind": "manual-verification",
+      "phaseId": "P7",
+      "dependencies": [
+        "P2",
+        "T7.1",
+        "T7.2",
+        "T7.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e6ba469",
+      "mergeCommit": null,
+      "verification": "task check passed on e6ba469 (exit 0). hold_repeat covers five writes under one checkpoint (full advice once, then one line); cadence_from_ack counts the writes to an every:3 instruction's next firing after a --for acknowledgement (due on the third write after it).",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "P8": {
+      "id": "P8",
+      "kind": "phase",
+      "phaseId": "P8",
+      "dependencies": [
+        "P2",
+        "P5",
+        "P6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "31603a1",
+      "mergeCommit": "31603a1",
+      "verification": "T8.1 to T8.3 committed (236ec94, c83659d, 31603a1); T8.4 manual verification recorded; task check exit 0 at 31603a1.",
+      "approval": "Track approval mode: phase completion under the persisted track mode.",
+      "blocker": null
+    },
+    "T8.1": {
+      "commitGroup": "retro-read",
+      "id": "T8.1",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P2",
+        "P5",
+        "P6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "236ec94",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes-core --test retro: 31 passed (each FR-051 section with and without data, the window, record checks); clippy -D warnings clean.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The window starts at the latest recorded retro's recorded_at, else the session's created_at; --since overrides it.",
+          "Reopened counts any version moving a done-group status to an unfinished one, plus versions marked reopened; corrected excludes reopens.",
+          "Overdue time is computed from versions against today's check-within rules and revisit times; human waits from versions whose next_by is human.",
+          "retro::record and retro::list landed in the same module so the CLI commit only wires them; the context-check section reads CONTEXT_CHECK refusals and is filled once P9 adds the code."
+        ],
+        "failedApproaches": [
+          "Tests passing a stale Session struct read the old created_at; the test helper re-finds the session."
+        ],
+        "openQuestions": [],
+        "nextAction": "Wire retro record/list into the CLI, the typed operation, carry-out evidence, and changes (T8.2).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/retro.rs",
+            "sha256": "e409a8f78102f0bf4591743a62ceea408a951121030b0d7a2d44dd653081fd74"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/retro.rs",
+            "sha256": "9183549df01726fe5a7cdcd877e288eedbe3f2f3accb6cb86bb0845046dfdf3c"
+          }
+        ]
+      }
+    },
+    "T8.2": {
+      "commitGroup": "retro-record",
+      "id": "T8.2",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P2",
+        "P5",
+        "P6",
+        "T8.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c83659d",
+      "mergeCommit": null,
+      "verification": "cargo test --workspace (desktop excluded): 3966 passed, 0 failed, including the retro.record records! case, the replay day of work with retro record (rows identical after replay), the carry-out retros evidence test, the CLI record/list/changes tests, and the regenerated contract pins; skill_text passes; clippy -D warnings clean.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "retro.record body: summary, instructions as Refs, issues as URLs, entries as Refs; body version 1.",
+          "Carry-out evidence gains `retros: [{retro: rN}]`.",
+          "changes JSON gains `retros`; text lists them under Retros with the summary's first line.",
+          "The `retro` grammar, its report command, Command classifications (report and list read, record a session write taking --for), and command-tree pins landed in this commit because the grammar is one RetroArgs; T8.3's commit adds the report's CLI tests.",
+          "The skill gained a Retros section and names retro record as a session write now, since skill_text requires every top-level command; P12 revisits it."
+        ],
+        "failedApproaches": [
+          "Placing the replay's retro record mid-day brought the workspace's every:50 instruction due before its removal; it now runs after the removal."
+        ],
+        "openQuestions": [],
+        "nextAction": "Add the report's CLI tests (T8.3), then P8's manual verification.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/retro.rs",
+            "sha256": "a8e904169b4bb7cd20a2dbc344fb7e7c99b5571c73b847b4a6173da33d770441"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/operation.rs",
+            "sha256": "d98def35dc5f788ea5f132739397a35b62466be2e5106b47316f1ba5220f5ba6"
+          },
+          {
+            "path": "crates/orcnotes/tests/contract.rs",
+            "sha256": "25ae3951bd2676e652bfcebfdce756000c06fb52fd4dc96a211589c90e73fa27"
+          }
+        ]
+      }
+    },
+    "T8.3": {
+      "commitGroup": "retro-cli",
+      "id": "T8.3",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P2",
+        "P5",
+        "P6",
+        "T8.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "31603a1",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --test retro: 14 passed (window line, every section none, SESSION_REQUIRED without --session, AC-014 refusals by code and command in JSON and text, AC-015 still-current counted and on its own line, record/list/changes); contract pins for retro, retro record, retro list, retro after a retro, and changes (retros) pass; clippy clean.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A test of an empty report turns off the harness's first-checkpoint settling, since that opens a checkpoint the report counts."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Run P8's manual verification in temporary folders and task check at 31603a1.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/retro.rs",
+            "sha256": "79bb75b7491e3fa9da4508d8e80f1b7f29d1877e07d642466cbebfbbe8c9654d"
+          }
+        ]
+      }
+    },
+    "T8.4": {
+      "id": "T8.4",
+      "kind": "manual-verification",
+      "phaseId": "P8",
+      "dependencies": [
+        "P2",
+        "P5",
+        "P6",
+        "T8.1",
+        "T8.2",
+        "T8.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "31603a1",
+      "mergeCommit": null,
+      "verification": "task check passed at 31603a1 (exit 0: front-end checks, 719 Vitest, builds, fmt, clippy -D warnings, 4220 Rust tests, 0 failed). Manual run in temporary folders: a session with friction, two ENTRY_NOT_FOUND and one USAGE refusal, a status moved back (waiting to doing), a reopen with a reason, two checkpoints, an added every:150 instruction, an entry overdue under a 1h rule, and a human-owned step; `orcnotes retro` reported each section (refusals by code and command, reopened with its reason, corrected, checkpoint outcomes, instructions added, 1-2h overdue, 3h waiting on the human); `retro record --instruction i3 --issue https://... --entry e1` recorded r1 and the next `retro` read `Since r1` with every section none; `retro list` showed r1 with its links. still-current counting is covered by the CLI tests.",
+      "approval": "Track approval mode: phase verification runs autonomously under the persisted track mode.",
+      "blocker": null
+    },
+    "P9": {
+      "id": "P9",
+      "kind": "phase",
+      "phaseId": "P9",
+      "dependencies": [
+        "P7",
+        "P8"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6d80106",
+      "mergeCommit": "6d80106",
+      "verification": "T9.1 and T9.2 committed (fa279e9, 6d80106); T9.3 manual verification recorded; task check exit 0 at 6d80106.",
+      "approval": "Track approval mode: phase completion under the persisted track mode.",
+      "blocker": null
+    },
+    "T9.1": {
+      "commitGroup": "context-check",
+      "id": "T9.1",
+      "kind": "task",
+      "phaseId": "P9",
+      "dependencies": [
+        "P7",
+        "P8"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "fa279e9",
+      "mergeCommit": null,
+      "verification": "cargo test --workspace (desktop excluded): 3990 passed, 0 failed with all P9 changes, including context_check.rs (40 and 39 writes, 61 and 59 minutes, one line on first and repeat refusals, details, nothing written, resume then ack then write, CONTEXT_CHECK before INSTRUCTIONS_PENDING, instructions ack and checkpoint run not held, an acknowledged every:5 count unchanged by a resume, session show line and JSON, retro Context checks section); clippy -D warnings clean.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The check counts from the latest started/resumed/reopened/context_reloaded session event, whose details already hold the session's write count then (START_WRITE_COUNT).",
+          "It runs first in session_work::session_write, so it precedes INSTRUCTIONS_PENDING; acks, settles, checkpoint run, and session commands never pass through it.",
+          "Its refusal is one line on first and later refusals: ContextCheck joins message_lists_details, and its hold fingerprint is `context:<event id>`.",
+          "The two thresholds are Threshold variants (defaults 40 and 3600s), so workspace set/show, NO_CHANGE, and setting events come from the existing machinery; the CLI flags and workspace.set body v2 landed in this commit because the replay day of work needs them to stay under the check.",
+          "Tests of other things that exceed 40 writes or age a session use Env::relax_context_check (SQL), and the replay day raises the thresholds in its existing workspace set."
+        ],
+        "failedApproaches": [
+          "A separate workspace set write in the replay day brought the every:50 instruction due before its removal; the flags were folded into the existing workspace set.",
+          "A never-acknowledged every:5 count does restart at a resume under FR-044; AC-018's case is an acknowledged instruction."
+        ],
+        "openQuestions": [],
+        "nextAction": "Record T9.2 with the threshold tests, then P9's manual verification and task check.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/context_check.rs",
+            "sha256": "8d9c1d11956b888e1330cad1f8022588aafba6549ea8bf1a16566e0f8651956f"
+          },
+          {
+            "path": "crates/orcnotes-core/src/workspace.rs",
+            "sha256": "03328a1394308779d18bf794327e9c1d92490f817f6be768c76f62b878f561fa"
+          }
+        ]
+      }
+    },
+    "T9.2": {
+      "commitGroup": "context-check-settings",
+      "id": "T9.2",
+      "kind": "task",
+      "phaseId": "P9",
+      "dependencies": [
+        "P7",
+        "P8",
+        "T9.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6d80106",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --test context_check --test operations: 23 and 80 passed, covering `workspace set --context-check-every 80 --user-said` (show reads 80), NO_CHANGE at the default 40, a usage error without --user-said, and the workspace.set operation at body version 2 carrying both thresholds; contract command-tree and shape pins (workspace show settings, session show/resume context_check) pass.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The retro's Context checks section was built in P8 from CONTEXT_CHECK refusals and later resumed/context_reloaded events; P9 exercises it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Run P9's manual verification and task check at 6d80106.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/context_check.rs",
+            "sha256": "89d9b7acf2cfa7ccf99637dd376e4932519cdfc5704c6836bf9ff60ad6ff134f"
+          },
+          {
+            "path": "crates/orcnotes/tests/operations.rs",
+            "sha256": "2d73e0de6b6bcb61369392562a9c9a6abf9fda340fc4ff661b1e31d84068b958"
+          }
+        ]
+      }
+    },
+    "T9.3": {
+      "id": "T9.3",
+      "kind": "manual-verification",
+      "phaseId": "P9",
+      "dependencies": [
+        "P7",
+        "P8",
+        "T9.1",
+        "T9.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6d80106",
+      "mergeCommit": null,
+      "verification": "task check passed at 6d80106 (exit 0: front-end checks, 719 Vitest, builds, fmt, clippy -D warnings, 4244 Rust tests, 0 failed). Manual run in temporary folders with shifted stored times: after the write count was moved to 40 since the start, the 41st write and a repeat were each refused in one line (`Refused: this session hasn't been resumed for 40 writes and 0m; ... Run `orcnotes session resume s1`, then this command again.`); `checkpoint run` still went through; `session resume` printed `Context check: after 40 writes or at ...`; the next write was held by the start instruction, `instructions ack` worked, and the write after went through once the open checkpoint was settled; with the resume moved 61 minutes back, a write was refused (`0 writes and 1h1m`); after resuming and acknowledging, `workspace set --context-check-every 80 --context-check-after 2h --user-said ...` changed both, `workspace show` and `session show` reflected them, and `retro` reported the context checks.",
+      "approval": "Track approval mode: phase verification runs autonomously under the persisted track mode.",
+      "blocker": null
+    },
+    "P10": {
+      "id": "P10",
+      "kind": "phase",
+      "phaseId": "P10",
+      "dependencies": [
+        "P9"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ae7ddbb",
+      "mergeCommit": "ae7ddbb",
+      "verification": "T10.1 to T10.3 committed (90ffb13, 1f5b20b, 1ce297e) with follow-ups d15dc0a and ae7ddbb; T10.4 manual verification recorded; task check exit 0 at ae7ddbb.",
+      "approval": "Track approval mode: phase completion under the persisted track mode.",
+      "blocker": null
+    },
+    "T10.1": {
+      "commitGroup": "codex-isolation",
+      "id": "T10.1",
+      "kind": "task",
+      "phaseId": "P10",
+      "dependencies": [
+        "P9"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "90ffb13",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes: 1691 passed, 0 failed, including new isolation tests (no CODEX_HOME and an empty CODEX_HOME are refused with NOT_INSTALLED_CLI; the message names ORCNOTES_DATA_DIR, CLAUDE_CONFIG_DIR, CODEX_HOME, and `task install`; the three set succeeds).",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "CODEX_HOME_ENV lives in orcnotes_core::skill beside CONFIG_DIR_ENV; is_isolated needs all three variables non-empty.",
+          "Test support gives every run CODEX_HOME=<root>/codex (Env::codex); the bench and the release dry run set it; cli.md and setup.md say so. The desktop app writes no block, so its isolation is unchanged."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Commit the core block module (T10.2).",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/skill.rs",
+            "sha256": "8e006e0b6ac7aaf5a25b80585e9e901a2d8d98cb9db3bc822356a509b7493bbe"
+          },
+          {
+            "path": "crates/orcnotes/tests/skills.rs",
+            "sha256": "95bed109d8a8434ba6a44af3b1b2d649e00a33d27248603fcc444d473166405a"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "256d1ecd1c8d796bca4f0c4390d4cdae24f8741e220c72d1ee4e0b1ddfa62ab1"
+          }
+        ]
+      }
+    },
+    "T10.2": {
+      "commitGroup": "block-core",
+      "id": "T10.2",
+      "kind": "task",
+      "phaseId": "P10",
+      "dependencies": [
+        "P9",
+        "T10.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1f5b20b",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes-core --test block: 33 passed (the rule first, sessions by workspace folder and harness, closed sessions left out, instructions by layer with IDs, one line of at most 200 characters, the 6,000-character limit and the left-out line, no entry titles or next steps, write keeps the file's text and permissions, idempotent second write, in-place replacement, byte-for-byte removal with and without a trailing line break, a created file deleted, hand edits/missing end marker/two blocks refused with INSTRUCTION_BLOCK_EDITED and the file unchanged, following the advice reinstalls, an older version is outdated, a symbolic link refused, Codex's override file chosen only when not empty); schema_7 (18) and replay (10) pass; clippy -D warnings clean.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "sha2 0.11.2 (already in Cargo.lock through the desktop app) computes the marker hash over the exact bytes between the start marker's line and the end marker's line.",
+          "A block is appended at the end of an existing file, after a line break only when the file lacks one; a machine-local instruction_blocks table (schema 7, excluded from snapshots and replay) records whether Orc Notes created the file and added that line break, so removal restores it byte for byte.",
+          "A symbolic-link instruction file is refused at install (it may point into a dotfiles repository); ADR 0022 says the refresh and gate skip it.",
+          "Sessions listed are those on this machine: machine_id NULL or this connected machine's row, found from the gid the CLI passes.",
+          "T3 Code sessions appear in both files, since T3 Code runs over either harness."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Wire the block into skills install/remove/status, the gate's restore, and the refresh after session and instruction changes (T10.3).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/block.rs",
+            "sha256": "35660c63c18b1953cb2844e69bcab63d578db44f78d003f6db005e83314a2624"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/block.rs",
+            "sha256": "478b0c68c5953a985654ac68b12207afaad9633b2112fa4c470b3ac5712d41bd"
+          }
+        ]
+      }
+    },
+    "T10.3": {
+      "commitGroup": "block-cli",
+      "id": "T10.3",
+      "kind": "task",
+      "phaseId": "P10",
+      "dependencies": [
+        "P9",
+        "T10.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1ce297e",
+      "mergeCommit": null,
+      "verification": "cargo test --workspace (desktop excluded): 4046 passed, 0 failed, including instruction_block.rs (20: install writes both files after their own text with no database created; install then remove restores both byte for byte; no files means none left; session start, start instruction add, and close refresh the block; no entry title; install again changes nothing; status reports current, and edited after a hand edit; a hand edit refuses install and writes with INSTRUCTION_BLOCK_EDITED and following the advice reinstalls; the gate installs Claude Code's missing block with a notice; Codex's non-empty override file gets the block; no file in the repository changes) and the core block tests (34); contract pins for skills install and status; clippy -D warnings clean.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "How a block was added (created the file, added a line break) is now recorded on the block's first line inside the hash, not in a machine-local table: `skills install` must create no database (an existing contract test), so schema 7 drops the instruction_blocks table T10.2 added; ADR 0021 and 0022 updated.",
+          "Before there is a database, the block holds the rule alone; the first session command refreshes it.",
+          "The gate (Kind::Write, after the skill gate) refuses edited blocks, refreshes outdated ones, and restores only Claude Code's missing block while the skill is installed (FR-088); Codex's block is restored by `skills install` only, since no Codex skill is installed.",
+          "Session start/resume/reopen/close/delete/restore and instruction add/edit/remove refresh the blocks after they succeed; a failure there is a notice, and the next write's gate refuses.",
+          "skills remove refuses before changing anything when a block is edited, and removes blocks even when the skill copy is already gone."
+        ],
+        "failedApproaches": [
+          "A machine-local instruction_blocks table needed the database at `skills install`, which the CLI never creates there."
+        ],
+        "openQuestions": [],
+        "nextAction": "Run P10's manual verification with real files in temporary folders and task check at 1ce297e.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/blocks.rs",
+            "sha256": "8dd954e35c04bc24fb9a4dee6b77eec7de4f96193e3257a014045aba7bada6f9"
+          },
+          {
+            "path": "crates/orcnotes/tests/instruction_block.rs",
+            "sha256": "17ba6462748ab36f75fc812089331915937f96f490d9ea69c43b5dd337241b69"
+          },
+          {
+            "path": "crates/orcnotes-core/src/block.rs",
+            "sha256": "dbafa2cd337ff1ef3afd8c21295fad38772078cbd7d47f588f28cf92a1b1b766"
+          }
+        ]
+      }
+    },
+    "T10.4": {
+      "id": "T10.4",
+      "kind": "manual-verification",
+      "phaseId": "P10",
+      "dependencies": [
+        "P9",
+        "T10.1",
+        "T10.2",
+        "T10.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ae7ddbb",
+      "mergeCommit": null,
+      "verification": "task check passed at ae7ddbb (exit 0: front-end checks, 719 Vitest, builds, check-names, fmt, clippy -D warnings, 4304 Rust tests, 0 failed); an earlier run at d15dc0a failed only check-names on an old name in a doc comment, fixed in ae7ddbb. Manual run in temporary folders with a real git repository, an existing CLAUDE.md (trailing newline) and AGENTS.md (none): `skills install` wrote both blocks after the files' text; starting a session and adding a start instruction refreshed Claude Code's block; a hand edit inside the block made a write and `skills status` report INSTRUCTION_BLOCK_EDITED/edited with the advice; deleting the block as advised let `skills install` write it again; `skills remove` restored both files byte for byte (cmp); `git status` in the repository showed nothing. The manual run led to d15dc0a, which names a workspace instruction's workspace briefly.",
+      "approval": "Track approval mode: phase verification runs autonomously under the persisted track mode.",
+      "blocker": null
+    },
+    "P11": {
+      "id": "P11",
+      "kind": "phase",
+      "phaseId": "P11",
+      "dependencies": [
+        "P10"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "afe65f7",
+      "mergeCommit": "afe65f7",
+      "verification": "T11.1 to T11.5 committed (c58df31, 8780169, b1cec1f, 70c70de) with the fix afe65f7; T11.6 manual verification recorded; task check exit 0 at afe65f7.",
+      "approval": "Track approval mode: phase completion under the persisted track mode.",
+      "blocker": null
+    },
+    "T11.1": {
+      "commitGroup": "binding",
+      "id": "T11.1",
+      "kind": "task",
+      "phaseId": "P11",
+      "dependencies": [
+        "P10"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c58df31",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --test harness_binding: 4 passed (start binds the conversation, a resume in it replaces the binding, a write without --session is still SESSION_REQUIRED, no variable binds nothing); task check at ae7ddbb, which contains c58df31, passed.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "orcnotes_core::harness_session binds by the harness conversation ID alone (conversation IDs are unique), replacing any earlier binding; the harness column records the session's harness.",
+          "The CLI binds in session start/resume inside the same transaction, never while replaying an operation.",
+          "Test support strips ORCNOTES_HARNESS_SESSION and CLAUDE_ENV_FILE from runs, since a Claude Code session running the tests may set them."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record session context (T11.2).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/harness_session.rs",
+            "sha256": "8e92e3e8b160c89bab4d4423f3cb5e12c347e4f438e9c400a81ba3cf4e2bb995"
+          },
+          {
+            "path": "crates/orcnotes/tests/harness_binding.rs",
+            "sha256": "9b78e460ba87060fde8d38e79d166ffd35f9df827cc1d5cc55f61fe5622c60e0"
+          }
+        ]
+      }
+    },
+    "T11.2": {
+      "commitGroup": "session-context",
+      "id": "T11.2",
+      "kind": "task",
+      "phaseId": "P11",
+      "dependencies": [
+        "P10",
+        "T11.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8780169",
+      "mergeCommit": null,
+      "verification": "cargo test --workspace (desktop excluded): 4066 passed, 0 failed, including session_context.rs (16: bound compact exits 0, says the context was compacted and names the session, under 10,000 characters, makes start instructions pending, records context_reloaded, restarts the context check, JSON {session, bound, rearmed, text}; startup re-arms nothing; --pre-compact says to resume after compaction and records nothing; unknown conversation lists open sessions and makes nothing pending; CLAUDE_ENV_FILE gets the export; non-JSON input exits 0; no --harness is a usage error; an unknown harness is HARNESS_UNKNOWN) and contract pins for the command tree and JSON shape; clippy clean.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "`session context` is Kind::Skills, so no gate, hold, or skill refresh ever refuses a hook; it records no operation (FR-007 names no such kind).",
+          "session::reload_context records a context_reloaded event carrying the write count, which both the context check and instruction::latest_start now count as a start, so start instructions are pending again and every:N restarts as after a resume.",
+          "The summary is session show's text, each section shortened to fewer lines with the command for the rest until it fits; pending start instructions are listed first.",
+          "Codex's hook input is read the same way; Codex has no env-file export, so a Codex conversation is bound only if the agent sets ORCNOTES_HARNESS_SESSION."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Merge, refresh, report, and remove Claude Code's hooks in settings.json (T11.3).",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/session_context.rs",
+            "sha256": "1d96bb34e1b0436f1412587440a5c40481b1750ab98a1cda31d89eb77df6294e"
+          },
+          {
+            "path": "crates/orcnotes/tests/session_context.rs",
+            "sha256": "e539b86c269b19f543ae9b38575243d0aa785691c3e14faf645e385729801338"
+          }
+        ]
+      }
+    },
+    "T11.3": {
+      "commitGroup": "hooks",
+      "id": "T11.3",
+      "kind": "task",
+      "phaseId": "P11",
+      "dependencies": [
+        "P10",
+        "T11.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b1cec1f",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes-core --test hooks: 19 passed at this commit (merge beside other keys and hooks with Orc Notes' SessionStart first and PreCompact added, matcher startup|resume|compact, current state, second install writes nothing, byte-for-byte removal from settings with hooks, with no hooks, from {}, and from hooks lacking the events, a created file deleted, invalid JSON and non-object hooks refused with HARNESS_SETTINGS_INVALID writing nothing, an older Orc Notes hook outdated then refreshed); harness_hooks.rs 8 passed (CLI merge, other keys kept, Codex trust line, status current for both, install+remove byte for byte, invalid settings refused before any file is written, the gate restores Claude Code's missing hooks with a notice); contract pins for skills install/status; full workspace suite 0 failed; clippy clean.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Hooks are edited as text, not re-serialised: serde_json here sorts keys and enabling preserve_order would change every CLI JSON output, so Orc Notes inserts fixed group strings at fixed places (first member of a new `hooks`, first event of `hooks`, first group of an event array) found by a small JSON scanner, removes exactly those strings, and parses the result before writing (NFR-007).",
+          "Orc Notes' hooks are found by their command prefix `orcnotes session context --harness`; all present verbatim is current, any other Orc Notes command is outdated and is rewritten.",
+          "The gate never refuses a write over hooks: it refreshes outdated ones and restores Claude Code's missing ones while the skill is installed, and settings it can't read become a notice.",
+          "Codex's hook code landed here too (same module); T11.4's commit adds its tests."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record T11.4, then P11's manual verification in temporary folders and task check.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/hooks.rs",
+            "sha256": "343613c8e482f8d910caf83d95bebdf8b29d4a7c1a4e3b45555738e2cbfab5f5"
+          },
+          {
+            "path": "crates/orcnotes/tests/harness_hooks.rs",
+            "sha256": "5523604b6707f5a8e9c63063c948ec3d2b9fa56d1ab4bdf10905b2f1b4d79a72"
+          }
+        ]
+      }
+    },
+    "T11.4": {
+      "commitGroup": "codex-hook",
+      "id": "T11.4",
+      "kind": "task",
+      "phaseId": "P11",
+      "dependencies": [
+        "P10",
+        "T11.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "70c70de",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes-core --test hooks: 22 passed (adds Codex: SessionStart runs `orcnotes session context --harness codex` before the existing hook, no PreCompact hook, byte-for-byte removal); session_context.rs 17 passed (adds Codex's compact input with its extra fields re-injecting and re-arming a bound session); the CLI tests from T11.3 cover the trust line and Codex status/removal; clippy clean.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Codex gets only SessionStart (its PreCompact ignores stdout); `skills install` prints the trust line each time it writes Codex's hook.",
+          "Codex's hook is never restored by the skill gate, since no Codex skill is installed; `skills install` restores it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P11 manual verification and task check.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/tests/hooks.rs",
+            "sha256": "b4726529214384639e447e522a22d381ac6ccc87d1c4c5563afc4d2830240a39"
+          },
+          {
+            "path": "crates/orcnotes/tests/session_context.rs",
+            "sha256": "7a283a937b12e541bffe7443215ece6447ab06a05db6378b4adc2b0b1076cc77"
+          }
+        ]
+      }
+    },
+    "T11.5": {
+      "commitGroup": "hooks",
+      "id": "T11.5",
+      "kind": "task",
+      "phaseId": "P11",
+      "dependencies": [
+        "P10",
+        "T11.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b1cec1f",
+      "mergeCommit": null,
+      "verification": "Steps written for the track-level verification of a real compaction (FR-097, AC-022); they need a real Claude Code or Codex session and can only be run by the orchestrator or the owner.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Real compaction check, Claude Code: (1) install this build (`task install`) and run `orcnotes skills install`; confirm `~/.claude/settings.json` holds SessionStart (startup|resume|compact) and PreCompact hooks running `orcnotes session context`. (2) Start a new Claude Code conversation in a repository with an Orc Notes workspace; the SessionStart hook writes `export ORCNOTES_HARNESS_SESSION=...` to CLAUDE_ENV_FILE. (3) In that conversation run `orcnotes session resume <name>` (or `session start`), which binds the conversation; check with `sqlite3 <data>/orcnotes.db 'select * from harness_sessions'`. (4) Run `/compact`. (5) After it, ask the agent what Orc Notes session it is in and whether instructions are pending: the re-injected text begins `Your context was compacted:` and names the session; `orcnotes --session <name> instructions pending` lists the start instructions; `orcnotes session show <name>` lists a `context reloaded` event. (6) Before compacting, the PreCompact hook's text asks the summary to keep the workspace, session, open checkpoint, and human/subagent steps.",
+          "Codex: run `orcnotes skills install`, open Codex, trust the Orc Notes SessionStart hook in `/hooks`, bind the conversation by exporting ORCNOTES_HARNESS_SESSION=<Codex session id> before `orcnotes session resume <name>` (Codex has no env-file export), compact, and check the same signs; until the hook is trusted, Codex re-reads the instruction block in ~/.codex/AGENTS.md."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Whether Claude Code's PreCompact output is honoured by auto-compaction as well as /compact is checked in the same run."
+        ],
+        "nextAction": "Hand these steps to the orchestrator with the PR for AC-022.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/blocks.rs",
+            "sha256": "5b2d7fc147e6c5c0a2a7d511517c109eed56eb92e471b439a175ac3e552973a6"
+          }
+        ]
+      }
+    },
+    "T11.6": {
+      "id": "T11.6",
+      "kind": "manual-verification",
+      "phaseId": "P11",
+      "dependencies": [
+        "P10",
+        "T11.1",
+        "T11.2",
+        "T11.3",
+        "T11.4",
+        "T11.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "afe65f7",
+      "mergeCommit": null,
+      "verification": "task check passed at afe65f7 (exit 0: front-end checks, 719 Vitest, builds, check-names, fmt, clippy -D warnings, 4352 Rust tests, 0 failed). Manual run in temporary folders: `skills install` merged the hooks into a settings.json holding another key and a Stop hook and into a Codex hooks.json holding `{\"hooks\": {}}`, and printed the Codex trust line; `session context` with Claude Code's startup input listed the open sessions and wrote `export ORCNOTES_HARNESS_SESSION='c1'` to CLAUDE_ENV_FILE; after `session start` bound c1, `--pre-compact` printed the facts to keep and recorded nothing; compact and resume sources re-injected and re-armed the session; clear did not; a Codex compact for a conversation bound through ORCNOTES_HARNESS_SESSION re-injected it; `skills remove` restored settings.json byte for byte. The first run found that removal took out an empty `hooks` object the person wrote; afe65f7 fixed it, and the rerun restored both files byte for byte. The real compacted-session check (FR-097) is left for the track-level verification with T11.5's steps.",
+      "approval": "Track approval mode: phase verification runs autonomously under the persisted track mode.",
+      "blocker": null
+    },
+    "P12": {
+      "id": "P12",
+      "kind": "phase",
+      "phaseId": "P12",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "472ae71",
+      "mergeCommit": "472ae71",
+      "verification": "T12.1 to T12.4 committed (ad7b0fc, a53b765, 9665b1b and 472ae71, 1f8d1bc); T12.5 manual verification recorded; task check exit 0 at 472ae71; bench met NFR-001.",
+      "approval": "Track approval mode: phase completion under the persisted track mode.",
+      "blocker": null
+    },
+    "T12.1": {
+      "commitGroup": "skill",
+      "id": "T12.1",
+      "kind": "task",
+      "phaseId": "P12",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ad7b0fc",
+      "mergeCommit": null,
+      "verification": "skill_text.rs 12 passed and the CLI lib tests 15 passed with the updated skill; check-names passes. The skill now teaches checklists (new section, FR-065 guidance), `entry reopen`, the human-step rule, `--revisit`, the four new checkpoint kinds in the kinds table and the full order, mixed link loops, every:N from the acknowledgement, the context check as check 6 in the refusal order with renumbered references, the one-line repeat of a hold, the Retros section (added in P8), and an After compaction section on the context check, the instruction block, and the hooks; each new code already had an error-code row from P2.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The mixed-loop example is a child blocked by its own parent, the case `LINK_LOOP` refuses; a parent blocked by its child goes through (the AC-013 deviation).",
+          "Start step 10 says to resume after any compaction without waiting to be told."
+        ],
+        "failedApproaches": [
+          "The first draft said a parent blocked by its child is a loop; corrected before commit."
+        ],
+        "openQuestions": [],
+        "nextAction": "Record the hardening tests (T12.2).",
+        "sources": [
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "9ba269835e79a16429abafbe015e4beec78f277f1f1254b288803eeb324cbb97"
+          }
+        ]
+      }
+    },
+    "T12.2": {
+      "commitGroup": "hardening",
+      "id": "T12.2",
+      "kind": "task",
+      "phaseId": "P12",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "T12.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a53b765",
+      "mergeCommit": null,
+      "verification": "retro_refusals.rs 16 passed: no table but the refusal log changes for CHECKLIST_OPEN, CHECKLIST_ITEM_NOT_FOUND, CHECKLIST_ITEM_NOT_OPEN, REOPEN_NOT_ALLOWED, HUMAN_STEP_NEEDS_HUMAN_STATUS, LINK_LOOP, CONTEXT_CHECK, and INSTRUCTION_BLOCK_EDITED; the advised tick or waive then finishing, the advised transition then the reopen, the advised move to needs-human with a human note file, and the advised resume then its acknowledgements then the write all succeed; LINK_LOOP's advice names `orcnotes entry unlink`; the person-only advice of INSTRUCTION_BLOCK_EDITED and HARNESS_SETTINGS_INVALID names the file (and parse error) and `skills install`. Contract audit: every new code is in the pinned code list, the command tree pins every new command and flag, and JSON shapes are pinned for retro, retro record, retro list, changes (retros), session context, skills install/status, session show/resume, workspace show, the checklist commands, and now entry reopen; contract 33 passed.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The new refusal tests live in one file with its own snapshot and advice helpers, as the earlier hardening files do."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Run task bench and record the averages (T12.3).",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/retro_refusals.rs",
+            "sha256": "06cc7ad74d424f2203b10d30763f9187783c3767501175f48527bc65f03fd1c4"
+          },
+          {
+            "path": "crates/orcnotes/tests/contract.rs",
+            "sha256": "2ad1139bf0de6a652e98bc56dfe5de3b416ed790e362025503da9e90bcea88c6"
+          }
+        ]
+      }
+    },
+    "T12.3": {
+      "commitGroup": "bench",
+      "id": "T12.3",
+      "kind": "task",
+      "phaseId": "P12",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "T12.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "472ae71",
+      "mergeCommit": null,
+      "verification": "./scripts/bench-cli.sh with a release build, 1,000 entries, 5,000 log lines, and 106,102 settled checkpoint items, plus 100 entries with a checklist item, 100 parked, and 100 blocked: entry list 15.3 ms, entry show 8.4 ms, entry add 11.1 ms, entry status 11.4 ms, log add with two follow-ups 13.7 ms, log add opening a checkpoint 44.4 ms, instructions add refreshing the block 16.7 ms, retro 58.9 ms (target 200), session context 16.5 ms (target 100); reads average 11.9 ms (target 50), writes 19.5 ms (target 100); exit 0. offline.rs passes with checklist add/tick, a revisit, retro, retro record, and session context under sandbox-exec.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The bench raises the context check with workspace set before seeding, binds its session through ORCNOTES_HARNESS_SESSION, and times session context last because each call re-arms the session.",
+          "settle_all settles checklist_open items as still-open; a failing timed call now stops the bench with its error (472ae71, found when the first full run failed silently)."
+        ],
+        "failedApproaches": [
+          "The first full runs failed with no message: average_ms swallowed the held write's error, and the opening-checkpoint write was held by unsettled checklist_open items."
+        ],
+        "openQuestions": [],
+        "nextAction": "Record the upgrade notes (T12.4), then P12 verification and task check.",
+        "sources": [
+          {
+            "path": "scripts/bench-cli.sh",
+            "sha256": "39aac9f6c6781fa703009e5b15ad9d206529cc6f4154e616c05121e1599ee7cd"
+          },
+          {
+            "path": "crates/orcnotes/tests/offline.rs",
+            "sha256": "18fc283d5026e33c62dbdf09ad6eb4e508d973db0025dcd09ca848a16b329e78"
+          }
+        ]
+      }
+    },
+    "T12.4": {
+      "commitGroup": "upgrade-notes",
+      "id": "T12.4",
+      "kind": "task",
+      "phaseId": "P12",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "T12.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1f8d1bc",
+      "mergeCommit": null,
+      "verification": "docs/development/cli.md gains 'Upgrade an existing install to schema version 7': each new refusal and how to settle it (HUMAN_STEP_NEEDS_HUMAN_STATUS, CHECKLIST_OPEN, LINK_LOOP, CONTEXT_CHECK, INSTRUCTION_BLOCK_EDITED), that an entry already breaking the human-step rule returns as human_step_misplaced, the context check's 40-write and 60-minute defaults and how the user changes them, the reopen-transition migration of unchanged baseline workflows, the files skills install now writes (block and hooks), CODEX_HOME for branch builds, and the refusal log; check-names passes.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Breaking changes for the PR body: `--next-by human` outside a human status is refused; finishing with an open checklist item is refused; mixed link loops are refused; session writes are held by the context check after 40 writes or 60 minutes without a resume; a hand-edited instruction block holds writes; every:N counts from the acknowledgement; a build that isn't installed also needs CODEX_HOME; skills install writes user-level CLAUDE.md/AGENTS.md blocks and harness hooks. The next release after this PR should be 0.4.0; this track sets no version."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P12 manual verification: read the skill against the spec, record the bench, run task check.",
+        "sources": [
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "b1807fb0e75f98828477d1e057ba6c6abb984864403e68fcf50da006a22a789b"
+          }
+        ]
+      }
+    },
+    "T12.5": {
+      "id": "T12.5",
+      "kind": "manual-verification",
+      "phaseId": "P12",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "T12.1",
+        "T12.2",
+        "T12.3",
+        "T12.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "472ae71",
+      "mergeCommit": null,
+      "verification": "task check passed at 472ae71 (exit 0: front-end checks, 719 Vitest, builds, check-names, fmt, clippy -D warnings, 4368 Rust tests, 0 failed). Read the skill end to end against FR-063 to FR-065: checklists and their guidance, reopen, the human-step rule, revisit times, the four new checkpoint kinds and the full order, mixed loops, every:N from the acknowledgement, the context check in the refusal order, the one-line hold form, the Retros and After compaction sections, and a row per new code. task bench (./scripts/bench-cli.sh) on the full workspace: reads 11.9 ms average, writes 19.5 ms, slowest write 44.4 ms (opening a checkpoint over checklists, revisit times, and blockers), block refresh 16.7 ms, retro 58.9 ms, session context 16.5 ms; every NFR-001 target met.",
+      "approval": "Track approval mode: phase verification runs autonomously under the persisted track mode.",
+      "blocker": null
+    },
+    "P13": {
+      "id": "P13",
+      "kind": "phase",
+      "phaseId": "P13",
+      "dependencies": [
+        "P12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5857263",
+      "mergeCommit": "5857263",
+      "verification": "T13.1 to T13.5 committed (4f4953a, 9ca8e53, a37131f, e43cfa2, 227bd7c) with the manual-check fix 5857263; T13.6 recorded; task check exit 0 at 5857263.",
+      "approval": "Track approval mode: phase completion under the persisted track mode.",
+      "blocker": null
+    },
+    "T13.1": {
+      "commitGroup": "review-install",
+      "id": "T13.1",
+      "kind": "task",
+      "phaseId": "P13",
+      "dependencies": [
+        "P12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4f4953a",
+      "mergeCommit": null,
+      "verification": "cargo test --workspace (desktop excluded): 4144 passed with 1 hooks test then narrowed to the new order (8 passed); instruction_block.rs 34: a symlinked CLAUDE.md leaves the skill installed, the link's target untouched, says why the block is off, reports `linked`, and `session resume` names it; with a read-only Codex folder `skills install` refuses naming AGENTS.md while the skill and Claude Code's block are installed and Codex's file is unchanged; clippy clean.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "skills install: skill copy first, then each harness's block on its own, then the (to-be-removed) hooks; a block failure is refused after the rest is in and takes precedence over a hook failure.",
+          "block::linked treats the file or its harness folder being a symbolic link as linked (FR-117); folders above the harness folder are not checked, since system paths such as /var are links on macOS.",
+          "T13.1 and T13.3 changed the same functions, so they share commit 4f4953a."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record T13.3 with the same commit.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/blocks.rs",
+            "sha256": "6c7506e038ed76e1e9f0fce6ae8f5ea96a89be638630b132e8e7aff6acd28499"
+          },
+          {
+            "path": "crates/orcnotes/tests/instruction_block.rs",
+            "sha256": "7f29f2ca9dc063df3cea5fdc7412a7a52461c32738c25c8dbbf754eb61029257"
+          }
+        ]
+      }
+    },
+    "T13.2": {
+      "commitGroup": "review-cadence",
+      "id": "T13.2",
+      "kind": "task",
+      "phaseId": "P13",
+      "dependencies": [
+        "P12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9ca8e53",
+      "mergeCommit": null,
+      "verification": "cargo test --workspace (desktop excluded): 4115 passed, 0 failed; context_check.rs adds AC-027 (an unacknowledged every:5 under --context-check-every 4 comes due at the fifth write after it was added, across the forced resumes); strict_loop, combined_cadence, and the acknowledged every:5 test now count from the addition; clippy clean.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "latest_start counts only started and reopened events; resumes and context reloads never restart an every:N count (review H3).",
+          "cadence_start now records the session write counts for plain every:N too, so it counts from its addition as FR-044 says; before, it fell back to the session's start."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record the checkpoint group (T13.4).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/instruction.rs",
+            "sha256": "cbff7267c54272cf602cee1ab89a6e92b1318d2e420324b75c21c3e2c4b5b110"
+          },
+          {
+            "path": "crates/orcnotes/tests/context_check.rs",
+            "sha256": "b4b060c28fc0f461a3bfa3068da07babe90df9b157b2a83801dffa2aa878a888"
+          }
+        ]
+      }
+    },
+    "T13.3": {
+      "commitGroup": "review-block",
+      "id": "T13.3",
+      "kind": "task",
+      "phaseId": "P13",
+      "dependencies": [
+        "P12",
+        "T13.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a37131f",
+      "mergeCommit": null,
+      "verification": "The block work landed in 4f4953a with T13.1; a37131f completes it. instruction_block.rs 35 and core block.rs 38 pass: an unreadable CLAUDE.md holding the block refuses writes with SKILL_REFRESH_FAILED; an unreadable Codex folder with nothing of Orc Notes lets writes through and `skills status` reports it `unreadable` (a37131f, which stopped status failing outright); CRLF blocks read current and round-trip; Codex's stale AGENTS.md block is reported and moved; read-only and hard-linked files are refused with their fix; the left-out line counts instructions apart with `<name>`; clippy clean.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The gate refuses an unreadable block file only for Claude Code while the skill is installed, or right after a stale Codex block moved; Codex's unreadable files are otherwise skipped.",
+          "The advisory lock is on the harness folder itself (std File::lock), so no lock file is left beside the person's files.",
+          "skills status leaves out a hooks file it can't read (an IO error) instead of failing; invalid settings still refuse."
+        ],
+        "failedApproaches": [
+          "Removing a stale Codex block without writing it into the file Codex reads left Codex with none; the gate and refresh now move it."
+        ],
+        "openQuestions": [],
+        "nextAction": "P13 manual verification and task check.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/blocks.rs",
+            "sha256": "ae0df466e76e09563b3ab0b438e74edc09e30ace56aa27e7b079aca5b711f05c"
+          },
+          {
+            "path": "crates/orcnotes/tests/instruction_block.rs",
+            "sha256": "00d1e422d8b5433f34324dc72c93697faf9fa298e73f7c789353baad52b2baf4"
+          }
+        ]
+      }
+    },
+    "T13.4": {
+      "commitGroup": "review-checkpoint",
+      "id": "T13.4",
+      "kind": "task",
+      "phaseId": "P13",
+      "dependencies": [
+        "P12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e43cfa2",
+      "mergeCommit": null,
+      "verification": "cargo test --workspace (desktop excluded): 4127 passed, 0 failed; checkpoint_kinds.rs 23 (overdue takes the slot, then blocker_finished at the next checkpoint after a touch; the item names its blocker and when; touch --revisit resolves a pending next_step_stale and it isn't raised again; the stale item's alternatives offer parking; a checklist-only change raises no stale item); human_step.rs 21 (HUMAN_STEP_NEEDS_HUMAN_STATUS for status remove --move-to, workflow delete --move-to, reopen, restore, and a human follow-up at checkpoint settle); checkpoint_open's stale-advice pin updated; clippy clean.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "BLOCKER_FINISHED_UNRAISED_SQL raises blocker_finished while no such item exists in a checkpoint opened at or after the blocker's updated_at.",
+          "blocker_finished items store {blockers:[{entry,title,finished_at}]} in details at open, and their text names them.",
+          "resolve_by_write treats a parked entry (revisit_at in the future) as no longer stale or overdue; overdue and next_step_stale offer `entry touch --revisit` as an alternative.",
+          "STALE_SQL skips versions whose changed list is exactly [\"checklist\"]."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record the install and block group (T13.1 and T13.3).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/checkpoint.rs",
+            "sha256": "fba40b29f4eb181331fe3f7f998b35017be450b1817487ec517f31f3287f1640"
+          },
+          {
+            "path": "crates/orcnotes/tests/checkpoint_kinds.rs",
+            "sha256": "849537ee24c1917700e61f0132c9b95795f36130e4099d57dfb73f1e774011d1"
+          },
+          {
+            "path": "crates/orcnotes/tests/human_step.rs",
+            "sha256": "4a834ca7f08b7077b58ad912f5c3d2f0513c775e61b2a61dee8e2b7bc8e39cf8"
+          }
+        ]
+      }
+    },
+    "T13.5": {
+      "commitGroup": "review-docs",
+      "id": "T13.5",
+      "kind": "task",
+      "phaseId": "P13",
+      "dependencies": [
+        "P12",
+        "T13.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "227bd7c",
+      "mergeCommit": null,
+      "verification": "skill_text.rs 12 passed and check-names passes. The skill now says reopening an unfinished entry is NO_CHANGE (M1), lists the baseline's reopen transitions and the migration rule (M2), names FR-033's revisit-clearing commands and that a touch without --revisit unparks (M3), offers parking for overdue and next_step_stale and says checklist-only changes don't count (M11, L2), says blocker_finished names its blocker (L1), says a resume never restarts an every:N count (H3), and covers the block's new states, symbolic links, and the gate ruling (M5, Q2). ADR 0022 records symbolic links (the owner's choice), the gate's strictness, the install order, line endings and odd files, Codex's two files, and the cadence rule. The PR body's AC-013 wording is corrected when the PR is next updated.",
+      "approval": "Track approval mode: regular task work runs under the persisted track mode.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The skill keeps its hooks and session context text for now; the hooks' removal and the context check's redesign come in the next revision."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P13 manual verification and task check, then wait for the orchestrator's redesign.",
+        "sources": [
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "4c9484c463f16f7a791fcd863c10f4a9c4482d82c0782b0798ffdc1df6c77739"
+          },
+          {
+            "path": "docs/adr/0022-compaction-recovery.md",
+            "sha256": "a0a1bf21fd9b43a5e15a401c894c6c065a7fe38909a10689b0c933bfef04c87f"
+          }
+        ]
+      }
+    },
+    "T13.6": {
+      "id": "T13.6",
+      "kind": "manual-verification",
+      "phaseId": "P13",
+      "dependencies": [
+        "P12",
+        "T13.1",
+        "T13.2",
+        "T13.3",
+        "T13.4",
+        "T13.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5857263",
+      "mergeCommit": null,
+      "verification": "task check passed at 5857263 (exit 0: front-end checks, 719 Vitest, builds, check-names, fmt, clippy -D warnings, 4400 Rust tests, 0 failed). Manual run in temporary folders: with a symlinked CRLF CLAUDE.md and a read-only Codex folder, `skills install` installed the skill, left the linked target and Codex's file byte for byte, and refused naming AGENTS.md (the run found the refusal lacked its fix and printed a null details line, fixed in 5857263); `skills status` reported claude-code `linked` with the reason; with a real CRLF CLAUDE.md the block was written in CRLF, read `current`, and `skills remove` restored both files byte for byte; under --context-check-every 4 an unacknowledged every:5 came due at the fifth write after it was added, across a forced resume.",
+      "approval": "Track approval mode: phase verification runs autonomously under the persisted track mode.",
+      "blocker": null
+    },
+    "P14": {
+      "id": "P14",
+      "kind": "phase",
+      "phaseId": "P14",
+      "dependencies": [
+        "P13"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "61b3dd7",
+      "mergeCommit": "61b3dd7",
+      "verification": "task check passed at 61b3dd7 (4,298 Rust and 719 Vitest tests, clippy -D warnings, fmt, svelte-check, build); task bench met every NFR-001 target after the checkpoint_items(entry_id, kind) index; T14.1 to T14.4 complete.",
+      "approval": "Track approval mode, under the owner's standing approval relayed by the orchestrator for revision 3.",
+      "blocker": null
+    },
+    "T14.1": {
+      "commitGroup": "redesign-removal",
+      "id": "T14.1",
+      "kind": "task",
+      "phaseId": "P14",
+      "dependencies": [
+        "P13"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b2780ff",
+      "mergeCommit": null,
+      "verification": "cargo build clean; cargo test --workspace --exclude orcnotes-desktop: all passed after the contract repin (4015 tests); cargo clippy -D warnings clean. Removed block.rs, hooks.rs, harness_session.rs, blocks.rs, session_context.rs and their tests (4,092 lines in 11 files); 38 files changed, +43 -4484.",
+      "approval": "Track approval mode; the owner's redesign of 2026-12-02 relayed by the orchestrator under the owner's standing approval (FR-118, FR-119).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Removed the hooks, session context, the harness binding, the instruction block, and the CODEX_HOME isolation entirely, with no cleanup code, since no release wrote them (FR-118).",
+          "Restored main's commands/skills.rs and reverted 90ffb13; skills install pins back to {path, version}.",
+          "Dropped the harness_sessions table and the codes INSTRUCTION_BLOCK_EDITED and HARNESS_SETTINGS_INVALID from unreleased schema 7 (FR-119)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T14.2 rebuilds the context check as session check.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/lib.rs",
+            "sha256": "819eb0347dd4130da6897328237a87f3cc71afe4be9a0fde6fbb81fcc729dc63"
+          },
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "2a2df24e45e7836732269e51e88a313ae9d02cce04b80a2349957acd43daddfe"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/skills.rs",
+            "sha256": "c51094f7bfe7ce551a49a667176f4a17b8e477f7036cb2bc0158290d483de772"
+          }
+        ]
+      }
+    },
+    "T14.2": {
+      "commitGroup": "redesign-check",
+      "id": "T14.2",
+      "kind": "task",
+      "phaseId": "P14",
+      "dependencies": [
+        "P13",
+        "T14.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "525ac6a",
+      "mergeCommit": null,
+      "verification": "cargo test --workspace --exclude orcnotes-desktop: all passed after the contract repin (context_check 50, contract 33, retro_refusals 81, operations, replay); cargo clippy --all-targets -D warnings clean; cargo check -p orcnotes-desktop clean; smoke run in temporary folders: 3-write threshold refuses with the one-line CONTEXT_CHECK, plain check doesn't clear, --have-all clears and the next write goes through, check passes an open checkpoint.",
+      "approval": "Track approval mode; the owner's redesign of 2026-12-02 relayed by the orchestrator under the owner's standing approval (FR-120 to FR-125).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Active time (FR-121): each counted session write adds the time since the previous counted write, or since the latest start/resume/reopen/check for the first, capped at 300 s; stored in sessions.context_active_secs and context_last_write_at from the write's own time so replay reproduces it; start, resume, reopen, and check reset it.",
+          "session check is Kind::Read without an answer and a write (typed operation session.check, answer plus missing Refs) with one; it runs through in_acting_session, so no hold applies and no write is counted.",
+          "The cue is the first five words plus an ellipsis only when the text has more than five words.",
+          "--missing validation: an ID that exists but doesn't apply (removed, another harness) is INVALID_INPUT; an ID no instruction here has is INSTRUCTION_NOT_FOUND; both list the applicable IDs in the message and details.applicable.",
+          "The plain check's text adds a line naming --have-all, so the refusal's advice chain reaches a clearing command (NFR-004)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T14.3: register Changed notes, ADR 0022 rewrite, ADR 0021, research note, glossary, skill, and upgrade notes.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/context_check.rs",
+            "sha256": "078b1eb0b218a13caf335548e70dd53b2bde5c15f1171553079d0131ced7686b"
+          },
+          {
+            "path": "crates/orcnotes-core/src/session.rs",
+            "sha256": "705e56814db5bdb4fe863a7eb0aa051d0cfab989edc4ec724e9162d2ea875699"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/session.rs",
+            "sha256": "00a3311970685790c472acd1be4f68179c6ff783423f8d3005c507a99ee31890"
+          },
+          {
+            "path": "crates/orcnotes/tests/context_check.rs",
+            "sha256": "1e4df7736812fd7a0da2eace778928b981cc0319f36ccd1ee0d28388b4b4fb33"
+          }
+        ]
+      }
+    },
+    "T14.3": {
+      "commitGroup": "redesign-docs",
+      "id": "T14.3",
+      "kind": "task",
+      "phaseId": "P14",
+      "dependencies": [
+        "P13",
+        "T14.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "63d70e4",
+      "mergeCommit": null,
+      "verification": "Agreement search: no doc outside the dated research note, the register's history, and ADR 0022's Considered Options still describes the block, hooks, session context, CODEX_HOME isolation, or 40-writes check; every relative link and anchor in the 11 touched docs resolves (two hits are example text in code spans); scripts/check-names.sh passes; skill_text, skills, and skill_gate tests pass.",
+      "approval": "Track approval mode; FR-126 and AC-038 of revision 3, the owner's redesign of 2026-12-02 relayed by the orchestrator.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Register: a Changed on 2026-12-02 note under 'Recover an agent's context after compaction' quotes the owner's words and says the choices 'Marked block in the files', 'User-level only', and 'Yes, install the hook' no longer apply; the four entries that gained 2026-12-01 notes about the block, hooks, CODEX_HOME, and the 40-write check each get a 2026-12-02 note.",
+          "ADR 0022 is rewritten around the context check, with the hooks, block, and forced resume as considered options the owner removed; ADR 0021 drops harness_sessions and adds the active-time columns, the context_checked event, and session.check.",
+          "The research note keeps its findings with an Amended note; the glossary drops Instruction block, redefines Context check, and adds Active time."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T14.4 manual verification in temporary folders, then task check, push, and the PR body.",
+        "sources": [
+          {
+            "path": "docs/adr/0022-compaction-recovery.md",
+            "sha256": "05ea03a6fb7d602927c900f650037166160c3e6ddee709807aeb97626137a8c0"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "52e379b85ccf8f051386ee28d4d5dc3666abec39abf9c2de8288bb3caddadd2c"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "d5522141f7cfc086ac822b28f7ddda30337a3a94d125a65a2ee03f0465967b3a"
+          },
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "ebf30a191b86027142658ea0bc4f4ee0e68715a658d674d074f626638aae8c5d"
+          }
+        ]
+      }
+    },
+    "T14.4": {
+      "id": "T14.4",
+      "kind": "manual-verification",
+      "phaseId": "P14",
+      "dependencies": [
+        "P13",
+        "T14.1",
+        "T14.2",
+        "T14.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "61b3dd7",
+      "mergeCommit": null,
+      "verification": "Manual run with the release-candidate debug build in temporary data, Claude Code, Codex, and HOME folders: skills install wrote only claude/skills/orcnotes/SKILL.md (AC-033); with default thresholds the 25th session write was refused in one line naming `orcnotes session check --session s1` (AC-034); plain session check listed i3 'Report every delegated pull request…' and didn't clear; --missing i9 was refused INSTRUCTION_NOT_FOUND listing i3, i1, i2 (AC-036); --missing i3 printed it in full and cleared, and the next write went through (AC-035); a 3-hour gap between writes added 300 s of active time; --have-all went through an open checkpoint (AC-037). task check passed at 61b3dd7 (4,298 Rust, 719 Vitest); task bench met every target: reads 12.4 ms, writes 26.7 ms, checkpoint-opening write 71.0 ms, retro 60.0 ms, session check --have-all 14.8 ms.",
+      "approval": "Track approval mode: phase-level manual verification is performed by the implementation agent under the persisted track mode; the owner's track-level check follows in Phase 15.",
+      "blocker": null
+    },
+    "P15": {
+      "id": "P15",
+      "kind": "phase",
+      "phaseId": "P15",
+      "dependencies": [
+        "P14"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a4b2dc46",
+      "mergeCommit": "a4b2dc46",
+      "verification": "task check passed at a4b2dc46 (4,320 Rust and 719 Vitest tests, clippy -D warnings, fmt, svelte-check, build); task bench met every NFR-001 target; T15.1 to T15.4 complete.",
+      "approval": "Track approval mode, under the owner's standing approval relayed by the orchestrator for revision 4.",
+      "blocker": null
+    },
+    "T15.1": {
+      "commitGroup": "review2-checkpoint",
+      "id": "T15.1",
+      "kind": "task",
+      "phaseId": "P15",
+      "dependencies": [
+        "P14"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "529c2409",
+      "mergeCommit": null,
+      "verification": "checkpoint_kinds 28 passed, 5 new: an edit after a blocker finished raises no new blocker_finished item and the item says 'finished 2d ago'; a still-current settle keeps the blocker in the text with settled_by null; an overdue entry with no next step offers `entry next ... --revisit <when>`. Four of the five fail on the old checkpoint.rs. Full CLI and core suites pass.",
+      "approval": "Track approval mode; PR #87 review round 2 (M1, L1, L2) relayed by the orchestrator under the owner's standing approval, revision 4.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A blocker's finish time is the earliest done-group version after its latest version outside one, else its deletion, else its updated_at; computed in SQL from the snapshot's status_group and shared by the raise, pending, and details queries through one macro.",
+          "Settling with an outcome that brings no details keeps the stored details (COALESCE), and settled_by reports details only for follow-up and recorded outcomes, so bookkeeping is never shown as what settled an item."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Run task bench after T15.2, since the blocker queries changed.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/checkpoint.rs",
+            "sha256": "a0181697e86fdbb3a61c4d3acfd5898526bc10f73b590780ce489116839db503"
+          },
+          {
+            "path": "crates/orcnotes/tests/checkpoint_kinds.rs",
+            "sha256": "978721758b1b9ce0800903e81ac34f9f1aa28940199d6331ac2051d34f82a285"
+          }
+        ]
+      }
+    },
+    "T15.2": {
+      "commitGroup": "review2-context",
+      "id": "T15.2",
+      "kind": "task",
+      "phaseId": "P15",
+      "dependencies": [
+        "P14"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e0701ef5",
+      "mergeCommit": null,
+      "verification": "Full Rust suite 4,066 passed, 0 failed (plus 5 new parse tests); clippy --all-targets -D warnings clean; context_check 62 passed (12 new: have-all refused before a print and after a write, print-then-have-all and --reload clear, --for under a due check is CONTEXT_CHECK both ways, removed --missing is INSTRUCTION_NOT_FOUND 'was removed', 30s threshold prints '30s', the first gap after a reset is measured from the latest event by ID, every:5 across a resume); smoke run in temporary folders shows the refusal line and the new honesty text.",
+      "approval": "Track approval mode; PR #87 review round 2 (L3 to L11) relayed by the orchestrator; the print-before-have-all rule confirmed by the owner on 2026-12-02 ('Keep the stricter --have-all rule').",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The plain print is recorded in a new machine-local table session_check_prints (no gid, no trigger, not in snapshots, excluded from replay comparison), because sessions is copied whole into snapshots.",
+          "--have-all needs a print at or after the session's latest counted write and latest start, resume, reopen, or check; a replayed answer is never refused.",
+          "Plain session check now runs in a write transaction through in_acting_session; it maps to no operation, so nothing syncs.",
+          "SessionCheck's answer is a kebab-case serde enum with try_from refusing missing without instructions and have-all or reload with them.",
+          "The bench times plain check and --reload, since --have-all now needs a print first."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T15.3 docs, then a revision 5 recording the owner's confirmation of the --have-all rule in the spec, register, and ADR 0022.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/context_check.rs",
+            "sha256": "d051248f14d4303009c44f36566634d8c2580825752f390cb925ffb6d6435c23"
+          },
+          {
+            "path": "crates/orcnotes-core/src/carry_out.rs",
+            "sha256": "6e4ccd3bc2cc765059e97d8d505786bfb6377b9bb46aaec798855b637e287ec7"
+          },
+          {
+            "path": "crates/orcnotes/tests/context_check.rs",
+            "sha256": "4bce399f11cf71dc27c029d0f04c4268f158209b839f7ce831ad7a03cd3388c9"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/operation.rs",
+            "sha256": "03f9805b5fdc5a9421fdb8dc0379ad3ac901add05ad1763e330d37ac4f1ebaf7"
+          }
+        ]
+      }
+    },
+    "T15.3": {
+      "commitGroup": "review2-docs",
+      "id": "T15.3",
+      "kind": "task",
+      "phaseId": "P15",
+      "dependencies": [
+        "P14",
+        "T15.1",
+        "T15.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a4b2dc46",
+      "mergeCommit": null,
+      "verification": "The skill, ADRs 0019, 0021, and 0022, the upgrade notes, and the register describe FR-127 to FR-131; no doc outside the dated research note mentions harness-session bindings; check-names passes; skill_text and skills tests pass.",
+      "approval": "Track approval mode; PR #87 review round 2 (L12 and the docs for M1, L1, L2, L5, L6, L8, L11); the owner's words 'Keep the stricter --have-all rule' quoted in the register and ADR 0022.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The register records print-before-have-all as a Changed on 2026-12-02 note under 'Recover an agent's context after compaction', quoting the owner, not as the orchestrator's ruling.",
+          "ADR 0021 lists session_check_prints as a machine-local table beside the refusal log."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T15.4 manual verification, then revision 5 to record the owner's confirmation in the spec.",
+        "sources": [
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "33306dd3d943defb43748e7f82775de5b4310e425517196e5332ad6091ae6a1f"
+          },
+          {
+            "path": "docs/adr/0022-compaction-recovery.md",
+            "sha256": "a5935edcca84dbcf593ff3e48288502cbd5c7952f808b23ffed462dc3375e4c3"
+          },
+          {
+            "path": "docs/adr/0019-typed-sync-operations.md",
+            "sha256": "77539b1206639ba11adfa340cb07730f4f21a28ccec01811028fa355e9d84431"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "e76ce0228b497d4992a07d25482c6ccc0e0c47ff99b143eca9dadbe1f71369de"
+          }
+        ]
+      }
+    },
+    "T15.4": {
+      "id": "T15.4",
+      "kind": "manual-verification",
+      "phaseId": "P15",
+      "dependencies": [
+        "P14",
+        "T15.1",
+        "T15.2",
+        "T15.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a4b2dc46",
+      "mergeCommit": null,
+      "verification": "Manual run in temporary folders: a blocker finished two days ago and edited afterwards raised one blocker_finished item reading 'finished 2d ago'; settled still-current it kept 'its blocker e2 approve finished 2d ago' with settled_by null; another edit raised no new item at the next checkpoint. --have-all before a plain print was refused in one line naming the plain command, and went through after it. task check passed at a4b2dc46 (4,320 Rust, 719 Vitest); task bench met every target (reads 10.9 ms, writes 24.8 ms, checkpoint-opening write 67.7 ms, retro 57.8 ms, session check 12.2 ms, --reload 12.7 ms).",
+      "approval": "Track approval mode: phase-level manual verification by the implementation agent under the persisted track mode; the owner's track-level check follows in Phase 16.",
+      "blocker": null
+    },
+    "P16": {
+      "id": "P16",
+      "kind": "phase",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ccda575e",
+      "mergeCommit": "ccda575e",
+      "verification": "task check passed at ccda575e; task bench met every NFR-001 target; T16.1 and T16.2 complete.",
+      "approval": "Track approval mode, under the owner's decision of 2026-12-02 'Fix in one push, merge'.",
+      "blocker": null
+    },
+    "T16.1": {
+      "commitGroup": "review3-fixes",
+      "id": "T16.1",
+      "kind": "task",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ccda575e",
+      "mergeCommit": null,
+      "verification": "context_check 63 passed (new: a never-held session that runs --have-all without a print reports held 0, cleared_after 0; fails on the old query), checkpoint_kinds 29 passed (new: a blocker settled still-current, reopened, moved to doing, and finished again raises blocker_finished at the next checkpoint); task check passed at ccda575e (4,412 Rust, 720 Vitest); task bench met every target.",
+      "approval": "Track approval mode; PR #87 review round 3 (M, L-a, L-b) and the owner's decision of 2026-12-02, 'Fix in one push, merge', relayed by the orchestrator.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Both retro context-check queries add `hold LIKE 'context:%'`, so only refusals under a real context-check hold count for held and for when cleared_after starts.",
+          "The print-first refusal ends 'or answer with `orcnotes session check --session <name> --reload`' and its details gain `reload` with that command; it still records no hold fingerprint."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Push; the orchestrator diffs against 10f05d9, then the owner tries session check in Phase 17.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/retro.rs",
+            "sha256": "9766c3b0a7e59da25902eb8fa4e3345ea9397a8930abb0ed79b8e53cd5543977"
+          },
+          {
+            "path": "crates/orcnotes-core/src/context_check.rs",
+            "sha256": "3d4ea61a328484ce3b50537d25197bb4b19b265c4f470685167d80e162b65621"
+          },
+          {
+            "path": "crates/orcnotes/tests/context_check.rs",
+            "sha256": "bf808223f83d7aa7e31d5dd675419d113d029dff877c8f716d9f139fd39dc138"
+          },
+          {
+            "path": "crates/orcnotes/tests/checkpoint_kinds.rs",
+            "sha256": "b436f8b8889421cb1843e18b9bea868a6e86fcd34c41188af77413aedf2a7661"
+          }
+        ]
+      }
+    },
+    "T16.2": {
+      "id": "T16.2",
+      "kind": "manual-verification",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15",
+        "T16.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ccda575e",
+      "mergeCommit": null,
+      "verification": "task check passed at ccda575e (4,412 Rust and 720 Vitest tests, clippy -D warnings, fmt, svelte-check, build); task bench met every target (reads 13.8 ms, writes 25.3 ms, checkpoint-opening write 63.8 ms, retro 62.3 ms, session check 14.5 ms, --reload 15.3 ms).",
+      "approval": "Track approval mode: phase-level verification by the implementation agent; the owner's track-level check follows in Phase 17.",
+      "blocker": null
+    },
+    "P17": {
+      "id": "P17",
+      "kind": "phase",
+      "phaseId": "P17",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P14",
+        "P15",
+        "P16"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T17.1": {
+      "id": "T17.1",
+      "kind": "manual-verification",
+      "phaseId": "P17",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P14",
+        "P15",
+        "P16"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}

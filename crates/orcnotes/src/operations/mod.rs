@@ -107,7 +107,8 @@ pub fn prepare(command: &mut Command) -> Result<Prepared> {
         Command::Entry(
             EntryCommand::Status { human_note, .. }
             | EntryCommand::Workflow { human_note, .. }
-            | EntryCommand::Restore { human_note, .. },
+            | EntryCommand::Restore { human_note, .. }
+            | EntryCommand::Reopen { human_note, .. },
         )
         | Command::Fog(FogCommand::Promote { human_note, .. }) => inline_note(human_note)?,
         Command::Entry(EntryCommand::HumanNote(HumanNoteArgs {
@@ -116,6 +117,15 @@ pub fn prepare(command: &mut Command) -> Result<Prepared> {
         })) => {
             if let Some(path) = file.take() {
                 *text = Some(read_text(&path)?);
+            }
+        }
+        Command::Entry(EntryCommand::Checklist(crate::cli::ChecklistCommand::Add {
+            texts,
+            from_file,
+            ..
+        })) => {
+            if let Some(path) = from_file.take() {
+                *texts = orcnotes_core::checklist::lines(&read_text(&path)?);
             }
         }
         Command::Workflow(
@@ -478,7 +488,7 @@ pub fn replay(
             common.v,
         )
     });
-    if version != orcnotes_core::sync::operation::BODY_VERSION {
+    if version == 0 || version > operation.body_version() {
         return (
             store,
             Err(Error::new(

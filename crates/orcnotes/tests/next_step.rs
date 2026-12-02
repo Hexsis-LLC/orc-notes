@@ -272,7 +272,7 @@ mod given_an_unfinished_entry {
                     "--next-step",
                     "Test it.",
                     "--next-by",
-                    "human",
+                    "subagent",
                 ],
             );
             env

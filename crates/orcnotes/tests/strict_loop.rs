@@ -394,8 +394,9 @@ fn run_the_loop() -> Transcript {
     );
     step("human-note e3", &["entry", "human-note", "e3"]);
 
-    // An every-N instruction that comes due on the next write.
-    let every = write_count(&env, "s1") + 2;
+    // An every-N instruction that comes due on the next write: it counts
+    // from its addition (retro-findings FR-044).
+    let every = 1;
     let cadence = format!("every:{every}");
     let added = step(
         "instructions add every-n",
@@ -424,6 +425,12 @@ fn run_the_loop() -> Transcript {
     must(
         &env,
         &s1(&["instructions", "ack", &every_id, "--note", "listed"]),
+    );
+    // An every:1 instruction would come due on every write from here;
+    // lengthen it so the rest of the loop runs.
+    must(
+        &env,
+        &s1(&["instructions", "edit", &every_id, "--cadence", "every:1000"]),
     );
     must(
         &env,
@@ -529,18 +536,6 @@ fn attempt(env: &Env, args: &[&str]) -> Run {
 fn must(env: &Env, args: &[&str]) {
     let run = attempt(env, args);
     assert_eq!(run.code, 0, "orcnotes {args:?} failed: {}", run.stdout);
-}
-
-/// A session's write count.
-fn write_count(env: &Env, session: &str) -> i64 {
-    attempt(env, &["session", "list"]).json()["data"]["sessions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|found| found["name"] == session)
-        .unwrap()["write_count"]
-        .as_i64()
-        .unwrap()
 }
 
 /// The IDs of an envelope's due instructions.
