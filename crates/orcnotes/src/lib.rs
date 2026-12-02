@@ -3,6 +3,7 @@
 //! in `main.rs` parses the command line and runs it; tests and replay run
 //! commands in process.
 
+pub mod blocks;
 pub mod cli;
 pub mod commands;
 pub mod context;

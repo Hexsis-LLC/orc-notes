@@ -233,6 +233,36 @@ impl Command {
     }
 }
 
+impl Command {
+    /// Whether the command changes what an instruction block holds, so the
+    /// CLI refreshes the blocks after it runs: a command that starts,
+    /// resumes, reopens, closes, deletes, or restores a session, or moves it
+    /// to another harness, and every instruction change (retro-findings
+    /// FR-083).
+    pub fn refreshes_blocks(&self) -> bool {
+        match self {
+            Command::Session(command) => matches!(
+                command,
+                SessionCommand::Start { .. }
+                    | SessionCommand::Resume { .. }
+                    | SessionCommand::Reopen { .. }
+                    | SessionCommand::Close { .. }
+                    | SessionCommand::Delete { .. }
+                    | SessionCommand::Restore { .. }
+            ),
+            Command::Instructions(args) => matches!(
+                args.command,
+                Some(
+                    InstructionsCommand::Add { .. }
+                        | InstructionsCommand::Edit { .. }
+                        | InstructionsCommand::Remove { .. }
+                )
+            ),
+            _ => false,
+        }
+    }
+}
+
 /// Why a command can't take `--session` (spec FR-011).
 const NO_SESSION: &str = "it neither acts in a session nor filters by one";
 const NAMES_ITS_SESSION: &str =

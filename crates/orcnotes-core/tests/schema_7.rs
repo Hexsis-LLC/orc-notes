@@ -141,7 +141,6 @@ mod given_a_schema_6_database_holding_work {
                 "retro_links",
                 "refusals",
                 "harness_sessions",
-                "instruction_blocks",
             ]
             .iter()
             .map(|table| count(store.connection(), &format!("SELECT COUNT(*) FROM {table}")))

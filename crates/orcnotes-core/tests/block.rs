@@ -5,7 +5,7 @@
 mod support;
 
 use orcnotes_core::ErrorCode;
-use orcnotes_core::block::{self, Added, Harness, State, Wrote};
+use orcnotes_core::block::{self, Harness, State, Wrote};
 use orcnotes_core::instruction::{self, Cadence, Layer};
 use orcnotes_core::session;
 use std::path::{Path, PathBuf};
@@ -274,10 +274,8 @@ mod given_a_file_with_text_of_its_own {
     #[test]
     fn when_the_block_is_written_and_removed_then_the_file_is_its_old_bytes() {
         let (_dir, path) = file("CLAUDE.md", Some(MINE));
-        let Wrote::Written { added: Some(added) } = block::write(&path, INNER).unwrap() else {
-            panic!("the block wasn't new");
-        };
-        block::remove(&path, added).unwrap();
+        block::write(&path, INNER).unwrap();
+        block::remove(&path).unwrap();
         assert_eq!(read(&path), MINE);
     }
 
@@ -299,10 +297,8 @@ mod given_a_file_whose_text_doesnt_end_in_a_line_break {
     #[test]
     fn when_the_block_is_written_and_removed_then_the_file_is_its_old_bytes() {
         let (_dir, path) = file("AGENTS.md", Some("No newline at the end"));
-        let Wrote::Written { added: Some(added) } = block::write(&path, INNER).unwrap() else {
-            panic!("the block wasn't new");
-        };
-        block::remove(&path, added).unwrap();
+        block::write(&path, INNER).unwrap();
+        block::remove(&path).unwrap();
         assert_eq!(read(&path), "No newline at the end");
     }
 }
@@ -314,16 +310,31 @@ mod given_no_file {
     fn when_the_block_is_written_then_the_file_holds_only_the_block() {
         let (_dir, path) = file("CLAUDE.md", None);
         block::write(&path, INNER).unwrap();
-        assert_eq!(read(&path), block::render(INNER));
+        let text = read(&path);
+        assert!(
+            text.starts_with("<!-- orcnotes:block:start")
+                && text.ends_with("<!-- orcnotes:block:end -->\n")
+                && text.contains(INNER),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn when_the_block_is_written_then_it_records_that_orc_notes_created_the_file() {
+        let (_dir, path) = file("CLAUDE.md", None);
+        block::write(&path, INNER).unwrap();
+        assert!(
+            read(&path).contains("<!-- orcnotes:block:added created=yes newline=no -->"),
+            "{}",
+            read(&path)
+        );
     }
 
     #[test]
     fn when_the_block_is_written_and_removed_then_the_file_is_gone() {
         let (_dir, path) = file("CLAUDE.md", None);
-        let Wrote::Written { added: Some(added) } = block::write(&path, INNER).unwrap() else {
-            panic!("the block wasn't new");
-        };
-        block::remove(&path, added).unwrap();
+        block::write(&path, INNER).unwrap();
+        block::remove(&path).unwrap();
         assert!(!path.exists());
     }
 
@@ -368,7 +379,7 @@ mod given_a_block_edited_by_hand {
     #[test]
     fn when_the_block_is_removed_then_it_is_refused_as_instruction_block_edited() {
         let (_dir, path, _) = edited();
-        let error = block::remove(&path, Added::default()).unwrap_err();
+        let error = block::remove(&path).unwrap_err();
         assert_eq!(error.code, ErrorCode::InstructionBlockEdited);
     }
 

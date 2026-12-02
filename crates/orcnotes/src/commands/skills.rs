@@ -21,6 +21,9 @@ pub fn run(command: &SkillsCommand, ctx: &mut Context) -> CommandResult {
 
 fn install(ctx: &mut Context) -> CommandResult {
     let path = skill::path()?;
+    // An edited instruction block refuses the install before anything is
+    // written (retro-findings FR-084).
+    let blocks = crate::blocks::install(ctx)?;
     // The core never downgrades the skill (FR-006).
     skill::install(&path)?;
     let shown = path.display().to_string();
@@ -29,23 +32,54 @@ fn install(ctx: &mut Context) -> CommandResult {
     } else {
         "Read it, then run `orcnotes skills ack` before your next write."
     };
+    let block_lines: Vec<String> = blocks
+        .iter()
+        .map(|block| {
+            format!(
+                "{} the Orc Notes instruction block in {} for {}.",
+                if block.changed { "Wrote" } else { "Kept" },
+                block.path,
+                block.harness.as_str()
+            )
+        })
+        .collect();
     Ok(Output::new(
-        json!({"path": shown, "version": CLI_VERSION}),
-        format!("Installed the Orc Notes skill {CLI_VERSION} at {shown}.\n{next}"),
+        json!({"path": shown, "version": CLI_VERSION, "blocks": blocks}),
+        format!(
+            "Installed the Orc Notes skill {CLI_VERSION} at {shown}.\n{}\n{next}",
+            block_lines.join("\n")
+        ),
     ))
 }
 
-/// Removes the global copy; the core refuses a symbolic link and a missing
-/// copy, as it does for the desktop app (FR-022).
+/// Removes the global copy and the instruction blocks; the core refuses a
+/// symbolic link and a missing copy, as it does for the desktop app
+/// (FR-022), and an edited block refuses before anything changes
+/// (retro-findings FR-084, FR-085).
 fn remove() -> CommandResult {
     let path = skill::path()?;
-    skill::remove(&path)?;
+    let installed = skill::status()?.installed;
+    let blocks = crate::blocks::remove()?;
+    if installed || blocks.is_empty() {
+        skill::remove(&path)?;
+    }
     let shown = path.display().to_string();
+    let mut text = if installed {
+        format!("Removed the Orc Notes skill from {shown}.")
+    } else {
+        format!("The Orc Notes skill wasn't installed at {shown}.")
+    };
+    for removed in &blocks {
+        text.push_str(&format!(
+            "\nRemoved the Orc Notes instruction block from {removed}."
+        ));
+    }
+    text.push_str(
+        "\nUntil it's installed again with `orcnotes skills install`, writes are refused.",
+    );
     Ok(Output::new(
-        json!({"path": shown, "removed": true}),
-        format!(
-            "Removed the Orc Notes skill from {shown}.\nUntil it's installed again with `orcnotes skills install`, writes are refused."
-        ),
+        json!({"path": shown, "removed": installed, "blocks_removed": blocks}),
+        text,
     ))
 }
 
@@ -78,6 +112,18 @@ fn status(ctx: &mut Context) -> CommandResult {
     } else {
         "This CLI's skill isn't acknowledged; read it, then run `orcnotes skills ack`."
     });
+    let blocks = crate::blocks::statuses(ctx)?;
+    for block in &blocks {
+        let state = serde_json::to_value(&block.state)
+            .ok()
+            .and_then(|state| state.as_str().map(str::to_owned))
+            .unwrap_or_default();
+        text.push_str(&format!(
+            "\nInstruction block for {} in {}: {state}.",
+            block.harness.as_str(),
+            block.path
+        ));
+    }
     Ok(Output::new(
         json!({
             "path": shown,
@@ -85,6 +131,7 @@ fn status(ctx: &mut Context) -> CommandResult {
             "installed_version": status.installed_version,
             "cli_version": CLI_VERSION,
             "acknowledged": acknowledged,
+            "blocks": blocks,
         }),
         text,
     ))

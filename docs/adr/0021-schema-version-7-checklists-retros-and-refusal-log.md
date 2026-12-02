@@ -19,7 +19,6 @@ Like every migration, version 7 runs forward only, backs the database up first i
 | `refusals` | The **Refusal log**: `code`, `command` (the subcommand path, such as `entry status`, with no arguments), `workspace_id` (null when none was resolved), `session` (the name given with `--session`, or null), `hold` (a hold's fingerprint, or null), and `refused_at`. No global ID. |
 | `workspaces.context_check_every`, `context_check_after_secs` | The **Context check**'s thresholds, null for the defaults ([ADR 0022](0022-compaction-recovery.md)); their changes are rows in `workspace_setting_events`. |
 | `harness_sessions` | Which harness conversation runs which session ([ADR 0022](0022-compaction-recovery.md)). No global ID. |
-| `instruction_blocks` | For each instruction file holding Orc Notes' block, whether Orc Notes created the file and whether it added a line break before the block, so `skills remove` restores the file byte for byte ([ADR 0022](0022-compaction-recovery.md)). No global ID. |
 
 `checkpoint_items` is rebuilt, because SQLite can't change a `CHECK` constraint: every row, global ID, and trigger is kept, and the kind check gains `checklist_open`, `human_step_misplaced`, `blocker_finished`, and `revisit_due`, each about an entry.
 
@@ -33,7 +32,7 @@ The sync plan's five rules hold ([decision](../product-decisions.md#build-sync-t
 
 - Checklist items and retros are a session's work: they sync, belong to their session, and are in every workspace snapshot and machine share.
 - The context-check thresholds are shared configuration and sync like the other thresholds.
-- The refusal log, harness-session bindings, and instruction-block records belong to the machine. They are in no operation, snapshot, or share, and replay never writes them.
+- The refusal log and harness-session bindings belong to the machine. They are in no operation, snapshot, or share, and replay never writes them.
 
 Each new write kind has its own typed operation ([ADR 0019](0019-typed-sync-operations.md)): `entry.checklist.add`, `entry.checklist.tick`, `entry.checklist.waive`, `entry.reopen`, and `retro.record`. `entry.next`, `entry.touch`, and `entry.status` gain `revisit`, and `workspace.set` the context-check thresholds, in body version 2; readers for version 1 are kept.
 

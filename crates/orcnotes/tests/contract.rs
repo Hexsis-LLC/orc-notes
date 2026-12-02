@@ -1917,11 +1917,14 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "session keep",
         "{session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_}}",
     ),
-    ("skills install", "{path:_,version:_}"),
+    (
+        "skills install",
+        "{blocks:[{changed:_,harness:_,path:_}],path:_,version:_}",
+    ),
     ("skills ack", "{acknowledged_at:_,content_hash:_,version:_}"),
     (
         "skills status",
-        "{acknowledged:_,cli_version:_,installed:_,installed_version:_,path:_}",
+        "{acknowledged:_,blocks:[{harness:_,path:_,state:_}],cli_version:_,installed:_,installed_version:_,path:_}",
     ),
     (
         "sync connect",

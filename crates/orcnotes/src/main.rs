@@ -157,7 +157,24 @@ fn main() -> ExitCode {
     let acknowledged = matches!(refresh, skill::Refresh::Refreshed(_))
         && commands::skills::acknowledged(&mut ctx).unwrap_or(false);
     notices.extend(refresh.notice(acknowledged));
+    // The instruction blocks are checked as the skill copy is: an edited
+    // one refuses the write, and a missing or outdated one is written
+    // (retro-findings FR-084, FR-088).
+    if kind == cli::Kind::Write {
+        let skill_installed = skill::status().is_ok_and(|status| status.installed);
+        match orcnotes::blocks::gate(&mut ctx, skill_installed) {
+            Ok(written) => notices.extend(written),
+            Err(error) => {
+                log(error.code);
+                return output::emit(Err(error.into()), cli.json, &notices, data_moved);
+            }
+        }
+    }
     let mut result = commands::run(&cli.command, &mut ctx);
+    // A command that changed what a block holds refreshes it (FR-083).
+    if result.is_ok() && cli.command.refreshes_blocks() {
+        notices.extend(orcnotes::blocks::refresh(&mut ctx));
+    }
     if let Err(failure) = &mut result
         && failure.error.code == orcnotes_core::ErrorCode::ReferenceSchemeRenamed
     {

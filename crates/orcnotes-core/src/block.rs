@@ -221,7 +221,7 @@ pub fn state_of(text: &str, inner: &str) -> State {
         } => {
             if sha256(&found) != hash {
                 State::Edited
-            } else if version == crate::VERSION && found == inner {
+            } else if version == crate::VERSION && Added::split(&found).1 == inner {
                 State::Current
             } else {
                 State::Outdated
@@ -274,19 +274,61 @@ pub fn edited_error(path: &Path) -> Error {
 /// run one after the other.
 static WRITES: Mutex<()> = Mutex::new(());
 
+/// How a block was added to its file, which removal undoes: recorded on
+/// the block's first line, inside the hash, so the file itself says it
+/// (FR-085).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Added {
+    /// The file didn't exist: Orc Notes created it.
+    pub created: bool,
+    /// A line break was added before the block, the file not ending in one.
+    pub newline: bool,
+}
+
+const ADDED_PREFIX: &str = "<!-- orcnotes:block:added ";
+
+impl Added {
+    fn line(self) -> String {
+        let yes = |flag: bool| if flag { "yes" } else { "no" };
+        format!(
+            "{ADDED_PREFIX}created={} newline={} -->\n",
+            yes(self.created),
+            yes(self.newline)
+        )
+    }
+
+    /// The record on a block's first line, and the lines after it; nothing
+    /// added when it has none.
+    fn split(found: &str) -> (Added, &str) {
+        let Some(first) = found.split_inclusive('\n').next() else {
+            return (Added::default(), found);
+        };
+        let Some(record) = first.trim_end().strip_prefix(ADDED_PREFIX) else {
+            return (Added::default(), found);
+        };
+        let flag = |name: &str| record.contains(&format!("{name}=yes"));
+        (
+            Added {
+                created: flag("created"),
+                newline: flag("newline"),
+            },
+            &found[first.len()..],
+        )
+    }
+}
+
 /// The text of the file holding `text` (or none) with its block set to
-/// `inner`: the block replaced in place, or added at the end after a line
-/// break when the file doesn't end in one, or the file's only content when
-/// there is no file. Returns `None` when the block is already current, and
-/// refuses an edited block.
-fn with_block(path: &Path, text: Option<&str>, inner: &str) -> Result<Option<Change>> {
-    let block = render(inner);
+/// `inner`: the block replaced in place, keeping its record of how it was
+/// added, or added at the end after a line break when the file doesn't end
+/// in one, or the file's only content when there is no file. Returns `None`
+/// when the block is already current, and refuses an edited block.
+fn with_block(path: &Path, text: Option<&str>, inner: &str) -> Result<Option<String>> {
     let Some(text) = text else {
-        return Ok(Some(Change {
-            text: block,
+        let added = Added {
             created: true,
-            added_newline: false,
-        }));
+            newline: false,
+        };
+        return Ok(Some(render(&format!("{}{inner}", added.line()))));
     };
     match find(text) {
         Found::Broken => Err(edited_error(path)),
@@ -300,93 +342,32 @@ fn with_block(path: &Path, text: Option<&str>, inner: &str) -> Result<Option<Cha
             if sha256(&found) != hash {
                 return Err(edited_error(path));
             }
-            if version == crate::VERSION && found == inner {
+            let (added, lines) = Added::split(&found);
+            if version == crate::VERSION && lines == inner {
                 return Ok(None);
             }
+            let block = render(&format!("{}{inner}", added.line()));
             // The end marker's line may have had no newline at the end of
             // the file; keep it that way.
-            let had_newline = text[..end].ends_with('\n');
-            let block = if had_newline {
+            let block = if text[..end].ends_with('\n') {
                 block
             } else {
                 block.trim_end_matches('\n').to_owned()
             };
-            Ok(Some(Change {
-                text: format!("{}{block}{}", &text[..start], &text[end..]),
-                created: false,
-                added_newline: false,
-            }))
+            Ok(Some(format!("{}{block}{}", &text[..start], &text[end..])))
         }
         Found::None => {
-            let added_newline = !text.is_empty() && !text.ends_with('\n');
-            Ok(Some(Change {
-                text: format!("{text}{}{block}", if added_newline { "\n" } else { "" }),
+            let added = Added {
                 created: false,
-                added_newline,
-            }))
+                newline: !text.is_empty() && !text.ends_with('\n'),
+            };
+            let block = render(&format!("{}{inner}", added.line()));
+            Ok(Some(format!(
+                "{text}{}{block}",
+                if added.newline { "\n" } else { "" }
+            )))
         }
     }
-}
-
-/// A file's new text, and what writing the block added besides it.
-struct Change {
-    text: String,
-    /// The file didn't exist: Orc Notes created it.
-    created: bool,
-    /// A line break added before the block, the file not ending in one.
-    added_newline: bool,
-}
-
-/// How a block was added to a file, which removal undoes, kept on this
-/// machine (FR-085).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Added {
-    pub created: bool,
-    pub added_newline: bool,
-}
-
-/// Records how the block was added to the file at `path`, on this
-/// machine only: no operation or snapshot carries it.
-pub fn record_added(conn: &Connection, path: &Path, added: Added) -> Result<()> {
-    conn.execute(
-        "INSERT INTO instruction_blocks (path, created, added_newline, written_at)
-         VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (path) DO UPDATE SET created = ?2, added_newline = ?3, written_at = ?4",
-        params![
-            path.to_string_lossy(),
-            added.created,
-            added.added_newline,
-            crate::clock::system_now()
-        ],
-    )?;
-    Ok(())
-}
-
-/// How the block was added to the file at `path`, as recorded; nothing
-/// added besides the block when there is no record.
-pub fn added(conn: &Connection, path: &Path) -> Result<Added> {
-    Ok(conn
-        .query_row(
-            "SELECT created, added_newline FROM instruction_blocks WHERE path = ?1",
-            [path.to_string_lossy()],
-            |row| {
-                Ok(Added {
-                    created: row.get(0)?,
-                    added_newline: row.get(1)?,
-                })
-            },
-        )
-        .optional()?
-        .unwrap_or_default())
-}
-
-/// Forgets how the block was added to the file at `path`, once it's gone.
-pub fn forget(conn: &Connection, path: &Path) -> Result<()> {
-    conn.execute(
-        "DELETE FROM instruction_blocks WHERE path = ?1",
-        [path.to_string_lossy()],
-    )?;
-    Ok(())
 }
 
 /// What a write did.
@@ -394,9 +375,8 @@ pub fn forget(conn: &Connection, path: &Path) -> Result<()> {
 pub enum Wrote {
     /// The block was already current.
     Nothing,
-    /// It wrote the block, which the file didn't hold before when `added`
-    /// is `Some`.
-    Written { added: Option<Added> },
+    /// It wrote the block.
+    Written,
 }
 
 /// Sets the block at `path` to `inner`, writing only when it would change
@@ -410,30 +390,21 @@ pub fn write(path: &Path, inner: &str) -> Result<Wrote> {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     refuse_link(path)?;
     let text = read(path)?;
-    let Some(change) = with_block(path, text.as_deref(), inner)? else {
+    let Some(changed) = with_block(path, text.as_deref(), inner)? else {
         return Ok(Wrote::Nothing);
     };
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).map_err(|error| io_error(path, error))?;
     }
-    replace_keeping_permissions(path, change.text.as_bytes())
-        .map_err(|error| io_error(path, error))?;
-    let fresh = text
-        .as_deref()
-        .is_none_or(|text| matches!(find(text), Found::None));
-    Ok(Wrote::Written {
-        added: fresh.then_some(Added {
-            created: change.created,
-            added_newline: change.added_newline,
-        }),
-    })
+    replace_keeping_permissions(path, changed.as_bytes()).map_err(|error| io_error(path, error))?;
+    Ok(Wrote::Written)
 }
 
 /// Takes the block out of the file at `path`, leaving the rest byte for
-/// byte: the line break `added` records is taken out with it, and a file
+/// byte: the line break its record says was added goes with it, and a file
 /// Orc Notes created that holds nothing else is deleted (FR-085). Returns
 /// whether there was a block. An edited block is refused.
-pub fn remove(path: &Path, added: Added) -> Result<bool> {
+pub fn remove(path: &Path) -> Result<bool> {
     let _held = WRITES
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -441,7 +412,7 @@ pub fn remove(path: &Path, added: Added) -> Result<bool> {
     let Some(text) = read(path)? else {
         return Ok(false);
     };
-    let (start, end) = match find(&text) {
+    let (start, end, added) = match find(&text) {
         Found::None => return Ok(false),
         Found::Broken => return Err(edited_error(path)),
         Found::One {
@@ -454,11 +425,11 @@ pub fn remove(path: &Path, added: Added) -> Result<bool> {
             if sha256(&inner) != hash {
                 return Err(edited_error(path));
             }
-            (start, end)
+            (start, end, Added::split(&inner).0)
         }
     };
     let before = &text[..start];
-    let before = if added.added_newline && end == text.len() {
+    let before = if added.newline && end == text.len() {
         before.strip_suffix('\n').unwrap_or(before)
     } else {
         before
@@ -480,11 +451,16 @@ fn io_error(path: &Path, error: std::io::Error) -> Error {
     )
 }
 
+/// Whether the file at `path` is a symbolic link, which Orc Notes never
+/// writes its block through.
+pub fn is_link(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
+}
+
 /// Refuses a file that is a symbolic link: it may point into a repository,
 /// such as a dotfiles checkout, and Orc Notes writes into none.
 fn refuse_link(path: &Path) -> Result<()> {
-    let linked = std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink());
-    if linked {
+    if is_link(path) {
         return Err(Error::new(
             ErrorCode::Io,
             format!(
@@ -624,6 +600,12 @@ pub fn content(conn: &Connection, harness: Harness, machine: Option<&str>) -> Re
     }
 
     Ok(fit(session_lines, instruction_lines, sessions.first()))
+}
+
+/// The lines between the markers before Orc Notes has a database: the rule,
+/// and no sessions or instructions yet.
+pub fn content_without_data() -> String {
+    fit(Vec::new(), Vec::new(), None)
 }
 
 /// Builds the lines between the markers, leaving out the last instruction
