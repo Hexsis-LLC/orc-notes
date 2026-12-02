@@ -29,7 +29,7 @@ pub fn run(args: &UpdateArgs) -> CommandResult {
 /// `UPDATES_FROM_PACKAGE_MANAGER`, with the commands the user runs to update
 /// the package, in order, in the message and in `details.commands`.
 fn from_package_manager(checks: bool) -> Error {
-    let commands = updates::PACKAGE_UPDATE_COMMANDS;
+    let commands = updates::update_commands();
     let listed = updates::listed(commands);
     let message = if checks {
         format!(

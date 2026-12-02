@@ -29,7 +29,7 @@ pub fn from_package_manager() -> CommandError {
         orcnotes_core::ErrorCode::UpdatesFromPackageManager.as_str(),
         updates::PACKAGE_MANAGER_REASON,
     );
-    error.details = Some(serde_json::json!({ "commands": updates::PACKAGE_UPDATE_COMMANDS }));
+    error.details = Some(serde_json::json!({ "commands": updates::update_commands() }));
     error
 }
 

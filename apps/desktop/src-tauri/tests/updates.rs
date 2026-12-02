@@ -414,7 +414,7 @@ mod given_linux {
         fn then_it_gives_the_commands_that_update_the_package() {
             assert_eq!(
                 act()["package_update_commands"],
-                json!(updates::PACKAGE_UPDATE_COMMANDS)
+                json!(updates::update_commands())
             );
         }
     }

@@ -65,20 +65,173 @@ const PKGBUILD_UPDATE: &[&str] = &[
     "makepkg -si",
 ];
 
-/// The commands that update the Linux package, run in order by the user.
+/// The commands that update the Arch package, run in order by the user.
 pub const fn package_update_commands(on_aur: bool) -> &'static [&'static str] {
     if on_aur { AUR_UPDATE } else { PKGBUILD_UPDATE }
 }
 
-/// The commands that update the Linux package today.
-pub const PACKAGE_UPDATE_COMMANDS: &[&str] = package_update_commands(ON_AUR);
+/// A file of the newest published release, at a URL that always gives the
+/// newest release's, since the `.deb`'s and `.rpm`'s names carry no version
+/// (ADR 0020).
+macro_rules! latest_download {
+    ($name:literal) => {
+        concat!(
+            "https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/",
+            $name
+        )
+    };
+}
+
+/// The newest release's page, where any system's package is.
+pub const LATEST_RELEASE_URL: &str = "https://github.com/Hexsis-LLC/orc-notes/releases/latest";
+
+/// The `.deb` each release attaches.
+pub const DEB_FILE: &str = "orc-notes_amd64.deb";
+
+/// The `.rpm` each release attaches.
+pub const RPM_FILE: &str = "orc-notes.x86_64.rpm";
+
+/// The newest release's `.deb`.
+pub const DEB_URL: &str = latest_download!("orc-notes_amd64.deb");
+
+/// The newest release's `.rpm`.
+pub const RPM_URL: &str = latest_download!("orc-notes.x86_64.rpm");
+
+/// The commands that install the newest `.deb`: download it into a new
+/// temporary folder, which no other user can write to, then install it with
+/// apt, which installs its dependencies and upgrades an older copy.
+const DEB_UPDATE: &[&str] = &[
+    "cd \"$(mktemp -d)\"",
+    concat!("wget ", latest_download!("orc-notes_amd64.deb")),
+    "sudo apt install ./orc-notes_amd64.deb",
+];
+
+/// The command that installs the newest `.rpm`: dnf downloads it, installs
+/// its dependencies, and upgrades an older copy.
+const RPM_UPDATE: &[&str] = &[concat!(
+    "sudo dnf install ",
+    latest_download!("orc-notes.x86_64.rpm")
+)];
+
+/// The command that opens the newest release's page, where Orc Notes
+/// publishes no package for this system's family.
+const OTHER_UPDATE: &[&str] = &["xdg-open https://github.com/Hexsis-LLC/orc-notes/releases/latest"];
 
 /// The Homebrew command that installs Orc Notes on macOS: the app, with the
 /// CLI inside it.
 pub const BREW_INSTALL: &str = "brew install --cask hexsis-llc/tap/orc-notes";
 
-/// The Linux package, which installs the app and the CLI together.
+/// The Arch package, which installs the app and the CLI together.
 pub const PACKAGE: &str = "orc-notes-bin";
+
+/// The `.deb` and `.rpm` packages' name.
+pub const DEB_RPM_PACKAGE: &str = "orc-notes";
+
+/// Which family of Linux system Orc Notes runs on, so its advice gives the
+/// package and the commands that work there (release-deb-rpm FR-007). The
+/// same binaries are in every Linux package, so it comes from the system's
+/// os-release file at run time ([`linux_family`]), not from the build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinuxFamily {
+    /// Arch Linux and the systems built on it, such as Omarchy: the
+    /// `orc-notes-bin` package.
+    Arch,
+    /// Debian, Ubuntu, and the systems built on them: the `.deb`.
+    Debian,
+    /// Fedora, RHEL, and the systems built on them: the `.rpm`.
+    Fedora,
+    /// Any other system, or one whose os-release file can't be read: no
+    /// package of Orc Notes is made for it.
+    Other,
+}
+
+impl LinuxFamily {
+    /// The commands that install this family's newest package, run in
+    /// order by the user.
+    pub const fn update_commands(self) -> &'static [&'static str] {
+        match self {
+            LinuxFamily::Arch => package_update_commands(ON_AUR),
+            LinuxFamily::Debian => DEB_UPDATE,
+            LinuxFamily::Fedora => RPM_UPDATE,
+            LinuxFamily::Other => OTHER_UPDATE,
+        }
+    }
+
+    /// The package that installs Orc Notes on this family, if one exists.
+    pub const fn package(self) -> Option<&'static str> {
+        match self {
+            LinuxFamily::Arch => Some(PACKAGE),
+            LinuxFamily::Debian | LinuxFamily::Fedora => Some(DEB_RPM_PACKAGE),
+            LinuxFamily::Other => None,
+        }
+    }
+}
+
+/// The family an os-release file's `text` names: its `ID`, or else the
+/// first word of its `ID_LIKE` that names a known family, matched as
+/// os-release(5) says, with optional quotes.
+pub fn linux_family_from(text: &str) -> LinuxFamily {
+    let field = |name: &str| {
+        text.lines().find_map(|line| {
+            let (key, value) = line.trim().split_once('=')?;
+            (key.trim() == name).then(|| {
+                value
+                    .trim()
+                    .trim_matches(|c| c == '"' || c == '\'')
+                    .to_ascii_lowercase()
+            })
+        })
+    };
+    let family_of = |id: &str| match id {
+        "arch" => Some(LinuxFamily::Arch),
+        "debian" | "ubuntu" => Some(LinuxFamily::Debian),
+        "fedora" | "rhel" => Some(LinuxFamily::Fedora),
+        _ => None,
+    };
+    let id = field("ID").unwrap_or_default();
+    let like = field("ID_LIKE").unwrap_or_default();
+    std::iter::once(id.as_str())
+        .chain(like.split_whitespace())
+        .find_map(family_of)
+        .unwrap_or(LinuxFamily::Other)
+}
+
+/// The os-release files, in the order os-release(5) gives.
+pub const OS_RELEASE_FILES: [&str; 2] = ["/etc/os-release", "/usr/lib/os-release"];
+
+/// The family of the os-release file read from `files`, in order: the
+/// first that exists. [`LinuxFamily::Other`] when none can be read.
+pub fn linux_family_in(files: &[&Path]) -> LinuxFamily {
+    files
+        .iter()
+        .find_map(|file| std::fs::read_to_string(file).ok())
+        .map(|text| linux_family_from(&text))
+        .unwrap_or(LinuxFamily::Other)
+}
+
+/// The family of the system this runs on, read once per process. A debug
+/// build, as the tests run, reads the file `ORCNOTES_TEST_OS_RELEASE` names
+/// in place of the system's, so a test can pin each family; a release build
+/// ignores it.
+pub fn linux_family() -> LinuxFamily {
+    static FAMILY: std::sync::OnceLock<LinuxFamily> = std::sync::OnceLock::new();
+    *FAMILY.get_or_init(|| {
+        #[cfg(debug_assertions)]
+        if let Some(file) =
+            std::env::var_os("ORCNOTES_TEST_OS_RELEASE").filter(|file| !file.is_empty())
+        {
+            return linux_family_in(&[Path::new(&file)]);
+        }
+        linux_family_in(&OS_RELEASE_FILES.map(Path::new))
+    })
+}
+
+/// The commands that update Orc Notes on this Linux system, run in order by
+/// the user.
+pub fn update_commands() -> &'static [&'static str] {
+    linux_family().update_commands()
+}
 
 /// `commands` in backticks, in order: "`a`", or "`a`, `b`, then `c`".
 pub fn listed(commands: &[&str]) -> String {
@@ -96,25 +249,32 @@ pub fn listed(commands: &[&str]) -> String {
 }
 
 /// How a user installs Orc Notes where `delivery` brings each release, for
-/// a message's advice: the Homebrew cask, or the Linux package's commands.
-/// Never `task install`, which builds the CLI from a checkout, for
-/// contributors.
+/// a message's advice: the Homebrew cask, or the Linux package's commands
+/// for this system's family. Never `task install`, which builds the CLI from
+/// a checkout, for contributors.
 pub fn install_advice(delivery: Delivery) -> String {
     match delivery {
         Delivery::AppUpdater => {
             format!("install {} with `{BREW_INSTALL}`", crate::names::PRODUCT)
         }
-        Delivery::PackageManager => format!(
-            "install the `{PACKAGE}` package with {}",
-            listed(PACKAGE_UPDATE_COMMANDS)
-        ),
+        Delivery::PackageManager => linux_install_advice(linux_family()),
+    }
+}
+
+/// How a user installs Orc Notes on a Linux system of `family`.
+pub fn linux_install_advice(family: LinuxFamily) -> String {
+    let commands = listed(family.update_commands());
+    match family.package() {
+        Some(package) => format!("install the `{package}` package with {commands}"),
+        None => other_system_advice(&commands),
     }
 }
 
 /// How a user gets the newest Orc Notes, the app and the CLI together, where
 /// `delivery` brings each release, for a message's advice: `orcnotes update`,
 /// or the Homebrew cask where Orc Notes isn't installed, or the Linux
-/// package's commands, which install its newest release.
+/// package's commands for this system's family, which install its newest
+/// release.
 pub fn newest_release_advice(delivery: Delivery) -> String {
     match delivery {
         Delivery::AppUpdater => format!(
@@ -122,11 +282,25 @@ pub fn newest_release_advice(delivery: Delivery) -> String {
             crate::names::PRODUCT,
             crate::names::CLI
         ),
-        Delivery::PackageManager => format!(
-            "install the newest `{PACKAGE}` package with {}",
-            listed(PACKAGE_UPDATE_COMMANDS)
-        ),
+        Delivery::PackageManager => linux_newest_release_advice(linux_family()),
     }
+}
+
+/// How a user gets the newest Orc Notes on a Linux system of `family`.
+pub fn linux_newest_release_advice(family: LinuxFamily) -> String {
+    let commands = listed(family.update_commands());
+    match family.package() {
+        Some(package) => format!("install the newest `{package}` package with {commands}"),
+        None => other_system_advice(&commands),
+    }
+}
+
+/// The advice where Orc Notes makes no package for the system's family.
+fn other_system_advice(commands: &str) -> String {
+    format!(
+        "download the newest {} package for this system from the release page that {commands} opens; Orc Notes makes packages for Arch Linux, Debian and Ubuntu, and Fedora and RHEL",
+        crate::names::PRODUCT
+    )
 }
 
 /// Why a build whose system package manager delivers updates checks for none.
@@ -500,11 +674,7 @@ pub fn status_delivered(delivery: Delivery, path: &Path, current: &str) -> Resul
     Ok(Status {
         enabled: ENABLED && !by_package,
         delivery,
-        package_update_commands: if by_package {
-            PACKAGE_UPDATE_COMMANDS
-        } else {
-            &[]
-        },
+        package_update_commands: if by_package { update_commands() } else { &[] },
         reason: if by_package {
             Some(PACKAGE_MANAGER_REASON)
         } else if !ENABLED {
@@ -925,14 +1095,14 @@ mod install_advice {
         }
     }
 
-    mod given_the_system_package_manager {
+    mod given_the_system_package_manager_on_arch {
         use super::*;
 
         mod when_install_advice_is_read {
             use super::*;
 
             fn act() -> String {
-                install_advice(Delivery::PackageManager)
+                linux_install_advice(LinuxFamily::Arch)
             }
 
             #[test]
@@ -943,7 +1113,7 @@ mod install_advice {
             #[test]
             fn then_it_lists_the_package_commands() {
                 assert!(
-                    act().contains(&listed(PACKAGE_UPDATE_COMMANDS)),
+                    act().contains(&listed(LinuxFamily::Arch.update_commands())),
                     "{}",
                     act()
                 );
@@ -954,13 +1124,13 @@ mod install_advice {
             use super::*;
 
             fn act() -> String {
-                newest_release_advice(Delivery::PackageManager)
+                linux_newest_release_advice(LinuxFamily::Arch)
             }
 
             #[test]
             fn then_it_lists_the_package_commands() {
                 assert!(
-                    act().contains(&listed(PACKAGE_UPDATE_COMMANDS)),
+                    act().contains(&listed(LinuxFamily::Arch.update_commands())),
                     "{}",
                     act()
                 );
@@ -976,6 +1146,190 @@ mod install_advice {
     #[test]
     fn given_three_commands_when_they_are_listed_then_the_last_follows_then() {
         assert_eq!(listed(&["a", "b", "c"]), "`a`, `b`, then `c`");
+    }
+}
+
+// Which family of Linux system the advice is for, from its os-release file
+// (release-deb-rpm FR-007, AC-006). The commands install a system package,
+// which only the user can do, so they're pinned here, not run.
+#[cfg(test)]
+mod linux_family {
+    use super::*;
+
+    mod given_an_os_release_file {
+        use super::*;
+
+        #[test]
+        fn when_its_id_is_arch_then_the_family_is_arch() {
+            assert_eq!(linux_family_from("ID=arch\n"), LinuxFamily::Arch);
+        }
+
+        #[test]
+        fn when_it_is_like_arch_as_omarchy_is_then_the_family_is_arch() {
+            assert_eq!(
+                linux_family_from("NAME=\"Omarchy\"\nID=omarchy\nID_LIKE=arch\n"),
+                LinuxFamily::Arch
+            );
+        }
+
+        #[test]
+        fn when_its_id_is_debian_then_the_family_is_debian() {
+            assert_eq!(linux_family_from("ID=debian\n"), LinuxFamily::Debian);
+        }
+
+        #[test]
+        fn when_its_id_is_ubuntu_then_the_family_is_debian() {
+            assert_eq!(
+                linux_family_from("ID=ubuntu\nID_LIKE=debian\n"),
+                LinuxFamily::Debian
+            );
+        }
+
+        #[test]
+        fn when_it_is_like_ubuntu_and_debian_as_mint_is_then_the_family_is_debian() {
+            assert_eq!(
+                linux_family_from("ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n"),
+                LinuxFamily::Debian
+            );
+        }
+
+        #[test]
+        fn when_its_id_is_fedora_then_the_family_is_fedora() {
+            assert_eq!(linux_family_from("ID=fedora\n"), LinuxFamily::Fedora);
+        }
+
+        #[test]
+        fn when_it_is_like_rhel_as_almalinux_is_then_the_family_is_fedora() {
+            assert_eq!(
+                linux_family_from("ID=\"almalinux\"\nID_LIKE=\"rhel centos fedora\"\n"),
+                LinuxFamily::Fedora
+            );
+        }
+
+        #[test]
+        fn when_its_values_are_single_quoted_then_they_are_read() {
+            assert_eq!(linux_family_from("ID='debian'\n"), LinuxFamily::Debian);
+        }
+
+        #[test]
+        fn when_it_names_no_known_family_then_the_family_is_other() {
+            assert_eq!(
+                linux_family_from("ID=opensuse-tumbleweed\nID_LIKE=\"opensuse suse\"\n"),
+                LinuxFamily::Other
+            );
+        }
+
+        #[test]
+        fn when_a_key_only_ends_in_id_then_it_is_not_read_as_the_id() {
+            assert_eq!(
+                linux_family_from("VERSION_ID=debian\nID=gentoo\n"),
+                LinuxFamily::Other
+            );
+        }
+    }
+
+    mod given_the_os_release_files {
+        use super::*;
+
+        #[test]
+        fn when_the_first_is_missing_then_the_next_is_read() {
+            let dir = tempfile::tempdir().unwrap();
+            let fallback = dir.path().join("os-release");
+            std::fs::write(&fallback, "ID=fedora\n").unwrap();
+            assert_eq!(
+                linux_family_in(&[&dir.path().join("missing"), &fallback]),
+                LinuxFamily::Fedora
+            );
+        }
+
+        #[test]
+        fn when_none_can_be_read_then_the_family_is_other() {
+            let dir = tempfile::tempdir().unwrap();
+            assert_eq!(
+                linux_family_in(&[&dir.path().join("missing")]),
+                LinuxFamily::Other
+            );
+        }
+    }
+
+    #[test]
+    fn given_the_debian_family_when_its_commands_are_read_then_they_download_and_install_the_newest_deb()
+     {
+        assert_eq!(
+            LinuxFamily::Debian.update_commands(),
+            [
+                "cd \"$(mktemp -d)\"",
+                "wget https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_amd64.deb",
+                "sudo apt install ./orc-notes_amd64.deb",
+            ]
+        );
+    }
+
+    #[test]
+    fn given_the_fedora_family_when_its_commands_are_read_then_dnf_installs_the_newest_rpm() {
+        assert_eq!(
+            LinuxFamily::Fedora.update_commands(),
+            [
+                "sudo dnf install https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes.x86_64.rpm"
+            ]
+        );
+    }
+
+    #[test]
+    fn given_another_family_when_its_commands_are_read_then_they_open_the_newest_release() {
+        assert_eq!(
+            LinuxFamily::Other.update_commands(),
+            ["xdg-open https://github.com/Hexsis-LLC/orc-notes/releases/latest"]
+        );
+    }
+
+    #[test]
+    fn given_the_arch_family_when_its_commands_are_read_then_they_are_the_arch_packages() {
+        assert_eq!(
+            LinuxFamily::Arch.update_commands(),
+            package_update_commands(ON_AUR)
+        );
+    }
+
+    #[test]
+    fn given_the_debian_family_when_install_advice_is_read_then_it_names_the_orc_notes_package_and_its_commands()
+     {
+        assert_eq!(
+            linux_install_advice(LinuxFamily::Debian),
+            format!(
+                "install the `orc-notes` package with {}",
+                listed(LinuxFamily::Debian.update_commands())
+            )
+        );
+    }
+
+    #[test]
+    fn given_the_fedora_family_when_newest_release_advice_is_read_then_it_names_the_newest_orc_notes_package()
+     {
+        assert_eq!(
+            linux_newest_release_advice(LinuxFamily::Fedora),
+            format!(
+                "install the newest `orc-notes` package with {}",
+                listed(LinuxFamily::Fedora.update_commands())
+            )
+        );
+    }
+
+    #[test]
+    fn given_another_family_when_install_advice_is_read_then_it_opens_the_release_page_and_names_the_systems_with_packages()
+     {
+        assert_eq!(
+            linux_install_advice(LinuxFamily::Other),
+            "download the newest Orc Notes package for this system from the release page that `xdg-open https://github.com/Hexsis-LLC/orc-notes/releases/latest` opens; Orc Notes makes packages for Arch Linux, Debian and Ubuntu, and Fedora and RHEL"
+        );
+    }
+
+    #[test]
+    fn given_the_release_file_names_then_the_download_urls_end_in_them() {
+        assert_eq!(
+            (DEB_URL.ends_with(DEB_FILE), RPM_URL.ends_with(RPM_FILE)),
+            (true, true)
+        );
     }
 }
 
@@ -1099,7 +1453,7 @@ mod package_manager {
 
         #[test]
         fn then_it_lists_the_commands_that_update_the_package() {
-            assert_eq!(act().package_update_commands, PACKAGE_UPDATE_COMMANDS);
+            assert_eq!(act().package_update_commands, update_commands());
         }
     }
 
