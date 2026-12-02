@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "quickId": "install-cli-test-tools-once",
+  "title": "Let the install-cli tests' tools folder be built more than once",
+  "intent": "Fix PR #85's review Low: the install_cli tests' tools() links grep into the same folder on every call, so a second call on one Home would panic with \"File exists\". Make tools() skip a link that already exists, in both crates/orcnotes/tests/install_cli.rs and crates/release-tools/tests/install_cli.rs, changing nothing else.",
+  "outcome": "Home::tools() in crates/orcnotes/tests/install_cli.rs and crates/release-tools/tests/install_cli.rs now skips a tool whose link is already in the tools folder (symlink_metadata().is_ok(), so a dangling link counts too) and links only the missing ones, so calling it again on one Home, or calling it before install(), no longer fails with \"File exists\". Its doc comment says it is safe to call more than once. Nothing else changed; no test calls it twice today, so every test's behaviour is the same.",
+  "acceptance": [
+    "Calling tools() and then install() on one Home doesn't panic, in both files.",
+    "Nothing else in either file changes, and scripts/install-cli.sh is unchanged.",
+    "task check passes."
+  ],
+  "affectedPaths": [
+    "crates/orcnotes/tests/install_cli.rs",
+    "crates/release-tools/tests/install_cli.rs"
+  ],
+  "verification": [
+    {
+      "check": "Temporary probe: an extra home.tools() before install() in given_local_bin_off_path and in the release-tools cargo-installed old-CLI test, then cargo test --locked -p orcnotes --test install_cli and -p release-tools --test install_cli",
+      "result": "passed",
+      "evidence": "17 passed and 4 passed, 0 failed; the probe lines were removed afterwards and the diff checked to hold only the fix."
+    },
+    {
+      "check": "task check (with both files staged), on the Arch machine with orc-notes-bin installed",
+      "result": "passed",
+      "evidence": "Exit 0: Vitest 719 passed, Playwright layout 128 passed, pnpm build, check-names, cargo fmt --check, clippy -D warnings clean, cargo test 4010 passed and 0 failed across 237 suites including scripts/test-desktop.sh."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/quick/install-cli-test-hermetic-path.json",
+      "sha256": "61868ff78ff8eba3acdcc161da60ae6caa9a102b94c96ed6b4fb9078d37360c7"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/executions/execution-2026-12-01T13-09-45-451Z.json",
+      "sha256": "2a21374f173601cb4206038062b4ab805207dedb8b42d79ab26a46eb8b5866eb"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/plan.md",
+      "sha256": "913fea04bd9437de002391d06de665f6fb6642179440a072250dea77c2c752fd"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/spec.md",
+      "sha256": "d0088fd485a94b2656759ab46095a5196b9f46795b0db76624b7d17018d7a18b"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "984a4c60556e450f2c5ada61d6a2f9bca3d0e686876bd103c17eb422df1c15b2"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-11-30T19-55-25-272Z.json",
+      "sha256": "acd0721fa4630c8e20728562b9d914a84f495c8bb82de324f7f798b249aacbce"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "73b91d4c67758d1f56c0e68e5659046e827b6235799083f45428ee9213b99b9d"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "e542e3cc5ab9d2e74c56a2d922210d34de047897c235d1115b248f678f576b1c"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "a12f2679510e387237572647158fd66ddc85816b03472515b20270ed1cdc95cb"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "install-cli-test-hermetic-path"
+  ],
+  "operation": "op:quick-cedc9589d5796eaad4ebd8a84e3d7a9d",
+  "product": {
+    "baseCommit": "a46554d23c0cf52ef7173687a1f06848baab46d6",
+    "verificationDigest": "0d72da82c47f15c4401907030b02038f09575d38ccc544f16cde3ba968a3a641",
+    "changes": [
+      {
+        "path": "crates/orcnotes/tests/install_cli.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "959ba33cbf8d533b1b5846fec6765faf1ecadd1864bc0b4c4e3f049b716c38e3"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "db53444f86caa4b5b0b05f75a1f5e8528f1e20380515e33b5f7d1bc6febe784d"
+        }
+      },
+      {
+        "path": "crates/release-tools/tests/install_cli.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "0c816efb3cf8d1eb8622f1ecb4bcb016aa09eabfe11b518c27c1a79a9a0f9e68"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "80f1f7bc19b05bb8dd0dc4c63b8b8cf5aaf0a7a08f15573f7a17f090d5513abb"
+        }
+      }
+    ]
+  }
+}

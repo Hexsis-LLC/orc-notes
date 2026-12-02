@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-cedc9589d5796eaad4ebd8a84e3d7a9d",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "326c15a6875c0a2aa68df824964da625a26c93c70f3c434700099d8b304fcdec",
+  "baseCommit": "a46554d23c0cf52ef7173687a1f06848baab46d6",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/install-cli-test-tools-once.json",
+      "sha256": "369f5299be560dbeba2794d0dc39f3f2e937d6351c7d806454ff184a3f61143a"
+    }
+  ]
+}

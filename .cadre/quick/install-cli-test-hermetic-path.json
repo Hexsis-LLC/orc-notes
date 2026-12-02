@@ -1,0 +1,166 @@
+{
+  "schemaVersion": 1,
+  "quickId": "install-cli-test-hermetic-path",
+  "title": "Keep the host's orcnotes off the install-cli tests' PATH",
+  "intent": "Make the tests that run scripts/install-cli.sh hermetic: run the script with a PATH whose system folder holds only links to the tools its refusals run, never the host's /usr/bin and /bin, so a host orcnotes (such as the orc-notes-bin package's /usr/bin/orcnotes) can't change what a test sees. scripts/install-cli.sh's behaviour doesn't change.",
+  "outcome": "Both test files that run scripts/install-cli.sh, crates/orcnotes/tests/install_cli.rs and crates/release-tools/tests/install_cli.rs, now run it with a PATH whose last folder is a temporary folder of links to the system's copies of TOOLS, only grep, in place of the host's /usr/bin and /bin. Every other command the script runs before it refuses is a bash builtin; git and cargo, which it runs only after every check passes, are left out, so a script that wrongly got that far stops instead of building. The release-tools tests run /bin/bash by its path, as the orcnotes tests already did, since bash is no longer on their PATH, and that file is now #![cfg(unix)] for its symbolic links. On the owner's Arch machine with orc-notes-bin 0.3.1 installed, given_local_bin_off_path failed because the script found /usr/bin/orcnotes before ~/.local/bin, and release-tools' given_someone_elses_program_named_ornotes passed only because the refusal it saw, about /usr/bin/orcnotes, doesn't contain 'ornotes'; both now see the refusal their scenarios describe. scripts/install-cli.sh is unchanged.",
+  "acceptance": [
+    "On a machine with /usr/bin/orcnotes installed (orc-notes-bin), every test in crates/orcnotes/tests/install_cli.rs and crates/release-tools/tests/install_cli.rs passes, and given_local_bin_off_path, which failed there before, sees the script's 'isn't on your PATH' refusal.",
+    "No test that runs scripts/install-cli.sh has the host's /usr/bin or /bin on the script's PATH.",
+    "scripts/install-cli.sh's behaviour doesn't change.",
+    "task check passes."
+  ],
+  "affectedPaths": [
+    "crates/orcnotes/tests/install_cli.rs",
+    "crates/release-tools/tests/install_cli.rs"
+  ],
+  "verification": [
+    {
+      "check": "cargo test --locked -p orcnotes --test install_cli before the change, on the Arch machine with orc-notes-bin 0.3.1-1 owning /usr/bin/orcnotes",
+      "result": "passed",
+      "evidence": "Reproduced the bug as expected: 16 passed, 1 failed, given_local_bin_off_path::when_the_cli_is_installed_then_it_says_local_bin_isnt_on_path, panicking with '/usr/bin/orcnotes comes before /tmp/.tmpZhooaw/home/.local/bin on your PATH'. The release-tools scenario's own environment (HOME with a non-OR-Notes ornotes, PATH=/usr/bin:/bin) made the script refuse with '/usr/bin/orcnotes comes before … on your PATH', not the off-PATH refusal its comment describes."
+    },
+    {
+      "check": "cargo test --locked -p orcnotes --test install_cli and -p release-tools --test install_cli after the change, same machine",
+      "result": "passed",
+      "evidence": "17 passed, 0 failed; 4 passed, 0 failed. The release-tools scenario's environment with the tools folder as PATH now refuses with '<home>/.local/bin isn't on your PATH', exit 1."
+    },
+    {
+      "check": "task check (with both files staged), on the Arch machine with orc-notes-bin installed",
+      "result": "passed",
+      "evidence": "Exit 0: Vitest 719 passed, Playwright layout 128 passed, pnpm build, check-names, cargo fmt --check, clippy -D warnings clean, cargo test 4010 passed and 0 failed across 237 suites including scripts/test-desktop.sh."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/executions/execution-2026-12-01T13-09-45-451Z.json",
+      "sha256": "2a21374f173601cb4206038062b4ab805207dedb8b42d79ab26a46eb8b5866eb"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/plan.md",
+      "sha256": "913fea04bd9437de002391d06de665f6fb6642179440a072250dea77c2c752fd"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/spec.md",
+      "sha256": "d0088fd485a94b2656759ab46095a5196b9f46795b0db76624b7d17018d7a18b"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "984a4c60556e450f2c5ada61d6a2f9bca3d0e686876bd103c17eb422df1c15b2"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-11-30T19-55-25-272Z.json",
+      "sha256": "acd0721fa4630c8e20728562b9d914a84f495c8bb82de324f7f798b249aacbce"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "73b91d4c67758d1f56c0e68e5659046e827b6235799083f45428ee9213b99b9d"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "e542e3cc5ab9d2e74c56a2d922210d34de047897c235d1115b248f678f576b1c"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "a12f2679510e387237572647158fd66ddc85816b03472515b20270ed1cdc95cb"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [
+    "A test that runs a script with the host's /usr/bin and /bin on PATH sees whatever the machine installed there. Once Orc Notes ships as a package, /usr/bin/orcnotes exists on the developer's own machine, so any test about which orcnotes comes first on PATH must give the script a temporary folder of links to only the tools it runs, not the system folders. A test can also pass for the wrong reason this way: an absence assertion ('doesn't contain ornotes') held against a different refusal than the scenario meant."
+  ],
+  "relatedQuickIds": [],
+  "operation": "op:quick-c8835f7d6ea59a3477f7288210549b60",
+  "product": {
+    "baseCommit": "260b9a95baaab8dbf73c9a31a04048edd1a2ec40",
+    "verificationDigest": "2b0aa925e3733655dbcd405fb335fd92b5f4a86cadd2926884a8fb41538fd98c",
+    "changes": [
+      {
+        "path": "crates/orcnotes/tests/install_cli.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "1d6c5092adff97fa40978c22f586eeaeb7bb64308667d15c670b99991c0a12bb"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "959ba33cbf8d533b1b5846fec6765faf1ecadd1864bc0b4c4e3f049b716c38e3"
+        }
+      },
+      {
+        "path": "crates/release-tools/tests/install_cli.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "5fb6cf7b22112aa40aae83f7fd860a859471fc940b4b35208859edb52d886927"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "0c816efb3cf8d1eb8622f1ecb4bcb016aa09eabfe11b518c27c1a79a9a0f9e68"
+        }
+      }
+    ]
+  }
+}
