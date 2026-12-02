@@ -42,7 +42,7 @@ s() { "$BIN" --session bench "$@"; }
 # raises no item that only a write settles.
 settle_all() {
   local kind ids
-  for kind in log_line friction entry_not_updated next_step_stale open_fog; do
+  for kind in log_line friction entry_not_updated next_step_stale open_fog checklist_open; do
     ids=$(s checkpoint show | awk -v kind="[$kind]" '
       /^- c[0-9]+\.[0-9]+ \[/ { id = $2; k = $3; next }
       /^    pending:/ && k == kind { print id }')
@@ -52,7 +52,7 @@ settle_all() {
       friction) set -- --outcome none ;;
       entry_not_updated) set -- --outcome no-update-needed --note "Bench." ;;
       next_step_stale) set -- --outcome still-current ;;
-      open_fog) set -- --outcome still-open --note "Bench." ;;
+      open_fog | checklist_open) set -- --outcome still-open --note "Bench." ;;
     esac
     # shellcheck disable=SC2086
     s checkpoint settle $ids "$@" >/dev/null
@@ -119,10 +119,16 @@ done
 
 TIMEFORMAT=%R
 
-# Prints the average milliseconds per call of a command run 50 times.
+# Prints the average milliseconds per call of a command run 50 times. A call
+# that fails stops the bench, printing its error, since its time means
+# nothing.
 average_ms() {
   local total
-  total=$( { time for n in $(seq 1 50); do "$@" "$n" >/dev/null; done; } 2>&1 )
+  total=$( { time for n in $(seq 1 50); do "$@" "$n" >/dev/null 2>"$WORK/error" || echo failed >"$WORK/failed"; done; } 2>&1 )
+  if [ -e "$WORK/failed" ]; then
+    echo "$1 failed: $(cat "$WORK/error")" >&2
+    exit 1
+  fi
   awk -v total="$total" 'BEGIN { printf "%.1f", total * 1000 / 50 }'
 }
 
