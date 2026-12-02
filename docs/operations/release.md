@@ -15,7 +15,7 @@ CI runs `task check` on pull requests and on pushes to `main` ([setup.md](../dev
 | Part | What it does |
 | --- | --- |
 | `scripts/release/build-macos.sh` | Builds the universal app with the CLI inside it, ad-hoc signed and marked as a release build, signs the update with the owner's key, checks everything, and writes the release's files and a build record to `target/release-bundle/`. |
-| `scripts/release/publish-release.sh` | Uploads the build as a draft GitHub Release; with `--publish`, checks the draft's files, including the Linux pair if it's there, and makes it the latest release. |
+| `scripts/release/publish-release.sh` | Uploads the build as a draft GitHub Release; with `--publish`, checks the draft's files, including the four Linux files if they're there, and makes it the latest release. |
 | `scripts/release/update-tap.sh` | Shows, or with `--push` commits and pushes, the rendered cask in the tap. |
 | `scripts/release/dry-run.sh` | Builds with a throwaway key, then runs `try-cask.sh`. Publishes nothing. |
 | `scripts/release/try-cask.sh` | Installs a dry run's cask from a throwaway local tap into a temporary app folder, checks where Homebrew put the app and the CLI link, and uninstalls it. |
@@ -67,6 +67,7 @@ CI runs `task check` on pull requests and on pushes to `main` ([setup.md](../dev
 
 - `RELEASE_DRY_RUN` is anything but empty, for a release, or `1`, for a dry run;
 - for a release: the working tree has uncommitted changes;
+- `TRY_LINUX_IMAGES` is set for a release, since a release is checked on every supported system;
 - it isn't on Linux x86_64 with pacman, or a tool or a system library the build needs is missing, naming the `sudo pacman -S --needed` command that installs it;
 - Docker isn't on `PATH`, or its daemon can't be reached without `sudo`, naming the commands that install and start it and add the user to the `docker` group ([decision](../product-decisions.md#require-docker-to-build-the-deb-and-rpm));
 - the desktop file doesn't pass `desktop-file-validate`, or a file the package needs is missing.
@@ -76,7 +77,7 @@ After building, it stops, writing nothing to publish, when:
 - the CLI reports another version, or a binary isn't x86-64;
 - the PKGBUILD's `depends` lacks a package that owns a library the binaries link or lists one they don't (beside the reviewed extras, `xdg-utils` and `hicolor-icon-theme`);
 - the tarball holds other files than the package installs;
-- a binary requires a glibc symbol version newer than 2.35, Ubuntu 22.04's, the oldest the `.deb` and the `.rpm` support;
+- a binary requires a glibc symbol version newer than 2.35, Ubuntu 22.04's, the oldest the `.deb` and the `.rpm` support, counting a `GLIBC_ABI_*` marker as the glibc release that introduced it, or strongly requires a glibc version name the build can't place, such as `GLIBC_PRIVATE`;
 - the binaries link a library `packaging/deb/shlibs` doesn't map, or the table maps one they don't link;
 - the `.deb` or the `.rpm` holds other files, modes, or bytes than the tarball's;
 - the `.deb` or the `.rpm` fails its container check: the build then deletes the tarball, both packages, and the checksum file, and names the container and the step that failed.
@@ -144,7 +145,7 @@ It never runs `makepkg -i`, `pacman`, or `sudo`, installs nothing on the machine
 RELEASE_KEEP_PACKAGES=1 scripts/release/dry-run-linux.sh
 ```
 
-`scripts/release/try-linux-packages.sh <folder>` runs the container check alone on a build's folder. Each container is started with `docker run --rm`, mounts only a temporary folder, read-only, and is gone when its check ends.
+`scripts/release/try-linux-packages.sh <folder>` runs the container check alone on a build's folder. Each container is started with `docker run --rm`, mounts only a temporary folder, read-only, and is gone when its check ends. In a dry run, `TRY_LINUX_IMAGES`, a space-separated list of `<image>=<family>` (`debian`, `fedora`, or `almalinux`), replaces the images it checks, such as `TRY_LINUX_IMAGES="debian:12=debian" scripts/release/dry-run-linux.sh`. `build-linux.sh` refuses it for a release, which is always checked on every supported system.
 
 A dry run's app is never marked, so it can't move real data even if it's installed. A real release's app moves the data folder from before the rename only when it is marked, isn't a debug build, and runs as `/usr/bin/orc-notes`, the path the package installs ([ADR 0014](../adr/0014-linux-release.md#the-tarball)).
 
@@ -228,7 +229,7 @@ The orchestrator runs these with the owner's go: the Mac's steps on the owner's 
    scripts/release/publish-linux.sh target/release-bundle-linux v0.4.0
    ```
 
-4. On the Mac, look at the draft on GitHub, then publish it. `--publish` checks the Mac's files and the Linux pair:
+4. On the Mac, look at the draft on GitHub, then publish it. `--publish` checks the Mac's files and the four Linux files:
 
    ```sh
    scripts/release/publish-release.sh target/release-bundle v0.4.0 --publish

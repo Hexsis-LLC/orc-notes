@@ -155,11 +155,18 @@ This removes the app, the CLI, the desktop entry, and the icons, and keeps your 
 
 ## Fedora and RHEL
 
-You need Fedora 41 or later, or RHEL 10 or a rebuild of it, such as AlmaLinux 10 or Rocky Linux 10, on x86_64. RHEL 9 has no WebKitGTK 4.1, so Orc Notes doesn't install there. The package `orc-notes` installs the app and the CLI the release built.
+You need Fedora 41 or later, or RHEL 10 or a rebuild of it, such as AlmaLinux 10 or Rocky Linux 10, on x86_64. RHEL 9 has no WebKitGTK 4.1, so Orc Notes doesn't install there. Fedora's Atomic variants, such as Silverblue, Kinoite, and Bazzite, install packages with rpm-ostree rather than dnf, and aren't supported yet: there `orcnotes update` points at the release page. The package `orc-notes` installs the app and the CLI the release built.
 
 ### Install
 
-On RHEL 10 and its rebuilds, enable EPEL and CRB first, which carry WebKitGTK 4.1:
+On RHEL 10 and its rebuilds, enable CRB and EPEL first, which carry WebKitGTK 4.1, as [EPEL's getting-started page](https://docs.fedoraproject.org/en-US/epel/getting-started/) says. On RHEL 10 itself, where Red Hat's repositories don't have `epel-release`:
+
+```sh
+sudo subscription-manager repos --enable "codeready-builder-for-rhel-10-$(arch)-rpms"
+sudo dnf install https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.noarch.rpm
+```
+
+On AlmaLinux 10 and Rocky Linux 10, which ship `epel-release` themselves:
 
 ```sh
 sudo dnf install epel-release

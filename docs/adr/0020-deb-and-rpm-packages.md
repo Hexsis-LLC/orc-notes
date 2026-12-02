@@ -13,7 +13,7 @@ On 2026-11-30 the owner decided that Orc Notes ships for Debian and Ubuntu as a 
   - The `.rpm` is written with the `rpm` crate (Apache-2.0 OR MIT), a pure Rust library for building and reading RPMs.
 
   So the Arch machine needs no `dpkg`, `rpmbuild`, or other new tool to build them, and `task check` tests both writers by reading their output back.
-- **Reproducible.** Every file is owned by root and timed at the commit's time, in a fixed order, so the same commit gives the same bytes.
+- **Reproducible.** Every file is owned by root and timed at the commit's time, in a fixed order, so the same commit gives the same bytes. The binaries must carry no build time either: SvelteKit's version, which defaulted to the build's time and landed in every front-end chunk, is a fixed name (`apps/desktop/svelte.config.js`), so two builds of one commit give the same app, tarball, and packages.
 - **As built.** The binaries aren't stripped, as on Arch. Neither package runs a maintainer script: Debian's and Fedora's own triggers refresh the desktop, MIME, and icon caches, as pacman's hooks do on Arch.
 - **What they install.** Both are named `orc-notes`, at the workspace version with release `1`, for x86_64, with the maintainer `Hexsis Limited <no-reply@hexsis.com>`. Each installs `/usr/bin/orc-notes`, `/usr/bin/orcnotes`, `com.hexsis.orcnotes.desktop`, the `com.hexsis.orcnotes` icon at 32, 128, 256, and 512 pixels, and the licence, where each distribution keeps it: `/usr/share/doc/orc-notes/copyright` in the `.deb`, and `/usr/share/licenses/orc-notes/LICENSE` in the `.rpm`.
 
@@ -24,7 +24,7 @@ As on Arch, the build reads each binary's `NEEDED` libraries and the glibc symbo
 - **The `.rpm`** requires each linked library by its soname capability, such as `libwebkit2gtk-4.1.so.0()(64bit)`, and each glibc symbol version, such as `libc.so.6(GLIBC_2.34)(64bit)`, as rpm's own dependency generator does. These hold on every RPM distribution, whatever it names the package that provides them.
 - **The `.deb`** depends on packages, and the build can't ask Debian's package database from Arch. So a reviewed table in `packaging/deb/` maps each soname to the package that provides it, with an alternative where Ubuntu 24.04 renamed one in its 64-bit time transition (`libgtk-3-0t64 | libgtk-3-0`). The build refuses a linked soname the table doesn't map, and a table entry no binary links, so a new library or a stale entry is caught at build time. `libc6` gets a minimum version, the newest glibc symbol version required.
 - **Reviewed extras.** Both add `xdg-utils` and `hicolor-icon-theme`, which the app uses at run time without linking, as the PKGBUILD does. The tray speaks StatusNotifierItem over D-Bus itself (`linux-ksni`), so the packages need `libdbus-1`, which the app links, and no appindicator library.
-- **A glibc floor.** The oldest supported system is Ubuntu 22.04, with glibc 2.35. The build refuses binaries that require a newer glibc symbol version, naming the version and its library. The Arch machine builds against the newest glibc, so this check is what keeps a release installable on the oldest supported system.
+- **A glibc floor.** The oldest supported system is Ubuntu 22.04, with glibc 2.35. The build refuses binaries that require a newer glibc symbol version, naming the version and its library. The Arch machine builds against the newest glibc, so this check is what keeps a release installable on the oldest supported system. A `GLIBC_ABI_*` marker counts as the glibc release that introduced it (`GLIBC_ABI_DT_RELR` as 2.36, the x86 TLS and PLT markers as 2.43), and a strong `GLIBC_*` name the build can't place, such as `GLIBC_PRIVATE`, is refused, naming the table to extend.
 
 The supported systems are Debian 12, Ubuntu 22.04, Fedora 41, and RHEL 10 and its rebuilds with EPEL and CRB, and their newer releases. RHEL 9 has no WebKitGTK 4.1, even with EPEL.
 
@@ -39,7 +39,8 @@ The three Linux packages carry the same binaries, so the binaries decide at run 
 
 - `arch` gives the Arch package's commands, which are unchanged;
 - `debian` or `ubuntu` gives the `.deb`'s: download it with `wget` into a new temporary folder, then `sudo apt install ./orc-notes_amd64.deb`;
-- `fedora` or `rhel` gives the `.rpm`'s: `sudo dnf install` with the package's URL;
+- `fedora` or `rhel` gives the `.rpm`'s: `sudo dnf install` with the package's URL; where `rhel` matched, as on AlmaLinux and Rocky Linux, `orcnotes update`'s message adds that EPEL and CRB must be enabled first;
+- a system booted from an OSTree image (`/run/ostree-booted`), such as Fedora's Atomic variants, gets the release page, since dnf doesn't install packages there;
 - anything else gives the release page.
 
 `orcnotes update`, Settings, the app's refusals, `NOT_INSTALLED_CLI`, the skill's advice, and the setup prompt take the commands from that one function in the core.
