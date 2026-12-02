@@ -2,7 +2,7 @@
 
 - Track: `retro-findings`
 - Type: `feature`
-- Revision: 5
+- Revision: 6
 - Status: proposed
 
 ## Goal and scope
@@ -247,6 +247,7 @@ On 2026-12-02 the owner decided: "Let's simplify. Let's remove hooks. Keep this 
 - FR-129: An `overdue` item about an entry with no next step offers parking as `orcnotes entry next <entry> --next-step <text> --next-by <owner> --revisit <when> --session <name>`, since `entry touch` is refused on such an entry.
 - FR-130: The CLI's own text carries the honesty test, since the skill may be gone after a compaction: plain `session check` ends "If every one is in your context in full, not only these first words, run `orcnotes session check --session <name> --have-all`; if your context was compacted since you last read them, run `orcnotes session check --session <name> --reload`.", beside the `--missing` and `session resume` advice. Print first, then answer (the owner's decision of 2026-12-02: "Keep the stricter --have-all rule"; revised in revision 5): `--have-all` is refused with `CONTEXT_CHECK` in one line naming the plain `orcnotes session check --session <name>` unless a plain `session check` of the session printed the list at or after both its latest counted session write and its latest start, resume, reopen, or context check. `--missing` and `--reload` print the text in full and need no prior print. The plain check records that it printed on the session row, machine-local and never synced; a replayed `session.check` is never refused for it.
 - FR-131: `--missing` with a removed instruction is refused with `INSTRUCTION_NOT_FOUND` saying it was removed, as everywhere else; `INVALID_INPUT` is only for a live instruction that doesn't apply to the session, such as another harness's. `session.check`'s answer is one of `have-all`, `missing`, or `reload` in the typed operation, and `missing` names at least one instruction; any other body fails to parse.
+- FR-132: The refusal of `--have-all` before a print (FR-130) ends "or answer with `orcnotes session check --session <name> --reload`", so an agent whose print can't count, such as after the clock stepped back, still has a way through, and its `details` give `{session, printed: false, reload}` with that command. It is not a hold: it records no hold fingerprint, and the retro's Context checks section counts only refusals under a context-check hold (`context:<event>`), both for the holds and for when `cleared_after` starts counting (FR-125).
 
 ## Non-Functional Requirements
 
@@ -301,6 +302,8 @@ On 2026-12-02 the owner decided: "Let's simplify. Let's remove hooks. Keep this 
 - AC-040: A `blocker_finished` item settled `still-current` still names its blocker in `checkpoint show`, and its JSON `settled_by` is null.
 - AC-041: While the check is due, `session check --have-all` with no plain `session check` since the session's latest write is refused with `CONTEXT_CHECK` in one line naming the plain command; after the plain check it goes through; `--missing` and `--reload` go through with no prior print.
 - AC-042: While the check is due, a write with `--for` naming an instruction that isn't pending, or leaving a pending one out, is refused with `CONTEXT_CHECK`, not `INSTRUCTION_NOT_PENDING` or `INSTRUCTIONS_PENDING`.
+- AC-043: A session never held by the context check that runs `session check --have-all` without a print, then answers, reports `held: 0, cleared_after: 0` in its retro; the refusal ends naming `--reload`.
+- AC-044: A blocker whose `blocker_finished` item was settled `still-current`, then reopened, moved to an unfinished status, and finished again, raises `blocker_finished` again at the next checkpoint.
 
 ## Dependencies
 
