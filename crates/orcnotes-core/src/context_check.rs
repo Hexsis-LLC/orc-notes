@@ -127,9 +127,14 @@ pub fn ensure_not_due(conn: &Connection, workspace: &Workspace, session: &Sessio
         .with_hold(format!("context:{}", check.event), line))
 }
 
-/// A span as hours and minutes, such as `1h12m`, `45m`, or `0m`.
+/// A span as hours and minutes, such as `1h12m` or `45m`, or as seconds
+/// under a minute, such as `30s` or `0s`.
 pub fn hours_and_minutes(seconds: i64) -> String {
-    let minutes = seconds.max(0) / 60;
+    let seconds = seconds.max(0);
+    if seconds < 60 {
+        return format!("{seconds}s");
+    }
+    let minutes = seconds / 60;
     match (minutes / 60, minutes % 60) {
         (0, minutes) => format!("{minutes}m"),
         (hours, 0) => format!("{hours}h"),
@@ -186,16 +191,23 @@ pub fn cue(text: &str) -> String {
     }
 }
 
-/// Runs `orcnotes session check` in `session`: with no answer it reads
-/// only; with one it validates any `--missing` IDs against the
-/// instructions that apply, then records the check (FR-123), which counts
-/// no write and makes nothing pending.
+/// Runs `orcnotes session check` in `session`. With no answer it records,
+/// on this machine only, that it printed the instructions; `--have-all`
+/// needs such a print since the session's latest counted write and latest
+/// start, resume, reopen, or check (FR-130); `--missing` validates its IDs
+/// against the instructions that apply. An answer records the check
+/// (FR-123), which counts no write and makes nothing pending.
 pub fn check(
     conn: &Connection,
     workspace: &Workspace,
     session: &Session,
     answer: Option<(CheckAnswer, &[String])>,
 ) -> Result<SessionCheck> {
+    match answer {
+        None => record_print(conn, session)?,
+        Some((CheckAnswer::HaveAll, _)) => ensure_printed(conn, session)?,
+        Some(_) => {}
+    }
     let summary = crate::session_work::summary(conn, workspace, session)?;
     let settings = workspace::settings(conn, workspace)?;
     let applicable =
@@ -275,25 +287,85 @@ fn missing_ids(
             }
             continue;
         }
-        let exists: bool = conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM instructions WHERE number = ?1
-                AND (workspace_id = ?2 OR workspace_id IS NULL))",
-            params![number, workspace.id],
-            |row| row.get(0),
-        )?;
         let details = json!({"id": id, "applicable": applying});
-        return Err(if exists {
-            Error::new(
-                ErrorCode::InvalidInput,
-                format!("{id} doesn't apply to this session; {}", listed()),
-            )
-        } else {
-            Error::new(
-                ErrorCode::InstructionNotFound,
-                format!("no instruction is {id} here; {}", listed()),
-            )
-        }
-        .with_details(details));
+        return Err(
+            match instruction::get_number(conn, number, Some(workspace)) {
+                // A live instruction of another harness, or one that applies
+                // to no session here.
+                Ok(_) => Error::new(
+                    ErrorCode::InvalidInput,
+                    format!("{id} doesn't apply to this session; {}", listed()),
+                ),
+                // Removed, or not one here at all (FR-131).
+                Err(error) if error.code == ErrorCode::InstructionNotFound => {
+                    let removed: bool = conn.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM instructions WHERE number = ?1
+                        AND (workspace_id = ?2 OR workspace_id IS NULL)
+                        AND removed_at IS NOT NULL)",
+                        params![number, workspace.id],
+                        |row| row.get(0),
+                    )?;
+                    Error::new(
+                        ErrorCode::InstructionNotFound,
+                        if removed {
+                            format!(
+                                "{id} was removed, so it isn't a standing instruction; {}",
+                                listed()
+                            )
+                        } else {
+                            format!("no instruction is {id} here; {}", listed())
+                        },
+                    )
+                }
+                Err(error) => return Err(error),
+            }
+            .with_details(details),
+        );
     }
     Ok(found)
+}
+
+/// Records that a plain `session check` printed the session's instructions
+/// now: machine-local, never synced (FR-130).
+fn record_print(conn: &Connection, session: &Session) -> Result<()> {
+    conn.execute(
+        "INSERT INTO session_check_prints (session_id, printed_at) VALUES (?1, ?2)
+         ON CONFLICT (session_id) DO UPDATE SET printed_at = excluded.printed_at",
+        params![session.id, crate::clock::now()],
+    )?;
+    Ok(())
+}
+
+/// Refuses `--have-all` with `CONTEXT_CHECK` in one line unless a plain
+/// `session check` printed the instructions since the session's latest
+/// counted write and its latest start, resume, reopen, or check: print
+/// first, then answer (the owner's decision of 2026-12-02, FR-130). A
+/// replayed answer is never refused for it, since the print stays on the
+/// machine that made it.
+fn ensure_printed(conn: &Connection, session: &Session) -> Result<()> {
+    if crate::sync::scope::replaying() {
+        return Ok(());
+    }
+    let printed: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM session_check_prints p
+           JOIN sessions s ON s.id = p.session_id
+          WHERE p.session_id = ?1
+            AND p.printed_at >= COALESCE(s.context_last_write_at, '')
+            AND p.printed_at >= COALESCE(
+                  (SELECT at FROM session_events
+                    WHERE session_id = ?1
+                      AND kind IN ('started', 'resumed', 'reopened', 'context_checked')
+                    ORDER BY id DESC LIMIT 1), ''))",
+        [session.id],
+        |row| row.get(0),
+    )?;
+    if printed {
+        return Ok(());
+    }
+    let line = format!(
+        "Refused: print the instructions first with `orcnotes session check --session {}`, then answer.",
+        session.name
+    );
+    Err(Error::new(ErrorCode::ContextCheck, line)
+        .with_details(json!({"session": session.name, "printed": false})))
 }

@@ -98,7 +98,11 @@ pub enum ErrorCode {
     ReopenNotAllowed,
     /// A next step the human takes needs a status that needs the human.
     HumanStepNeedsHumanStatus,
-    /// The session hasn't been resumed for its context check's writes or time.
+    /// The session has made its context check's writes, or written for its
+    /// active time, since its latest start, resume, reopen, or context
+    /// check; held until `session check` is answered or the session is
+    /// resumed. Also refuses `session check --have-all` before the plain
+    /// check printed the instructions.
     ContextCheck,
     StaleSessions,
     InvalidInput,

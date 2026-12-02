@@ -225,20 +225,11 @@ fn check(have_all: bool, missing: &[String], reload: bool, ctx: &mut Context) ->
     } else {
         None
     };
-    let checked = match answer {
-        Some(kind) => ctx.session_check(|tx, workspace, acting| {
-            context_check::check(tx, workspace, acting, Some((kind, missing)))
-        })?,
-        None => {
-            let name = ctx.acting_name()?;
-            let checked = ctx.read(|tx, workspace| {
-                let acting = session::acting(tx, workspace, &name)?;
-                context_check::check(tx, workspace, &acting, None)
-            })?;
-            ctx.act_in(&checked.session);
-            checked
-        }
-    };
+    // A plain check writes only this machine's record that it printed
+    // (FR-130), so it records no operation either way.
+    let checked = ctx.session_check(|tx, workspace, acting| {
+        context_check::check(tx, workspace, acting, answer.map(|kind| (kind, missing)))
+    })?;
     let text = check_text(&checked);
     Ok(Output::new(to_value(&checked), text))
 }
@@ -298,10 +289,10 @@ fn check_text(checked: &SessionCheck) -> String {
         ));
     } else {
         lines.push(format!(
-            "If any of these isn't in your context, run `orcnotes session check --session {name} --missing <ids>` to print those in full, or `--reload` to print all of them in full. If you don't recognise the state above, run `orcnotes session resume {name}`."
+            "If every one is in your context in full, not only these first words, run `orcnotes session check --session {name} --have-all`; if your context was compacted since you last read them, run `orcnotes session check --session {name} --reload`."
         ));
         lines.push(format!(
-            "If you have them all, run `orcnotes session check --session {name} --have-all`."
+            "If only some aren't in your context, run `orcnotes session check --session {name} --missing <ids>` to print those in full. If you don't recognise the state above, run `orcnotes session resume {name}`."
         ));
     }
     lines.join("\n")

@@ -771,9 +771,10 @@ pub fn record_write(conn: &Connection, session_id: i64) -> Result<i64> {
         "UPDATE sessions SET write_count = write_count + 1, last_activity_at = ?2,
                 context_active_secs = context_active_secs + MIN(?3, MAX(0, CAST(ROUND(
                     (julianday(?2) - julianday(COALESCE(context_last_write_at,
-                        (SELECT MAX(at) FROM session_events
+                        (SELECT at FROM session_events
                           WHERE session_id = ?1
-                            AND kind IN ('started', 'resumed', 'reopened', 'context_checked')),
+                            AND kind IN ('started', 'resumed', 'reopened', 'context_checked')
+                          ORDER BY id DESC LIMIT 1),
                         ?2))) * 86400) AS INTEGER))),
                 context_last_write_at = ?2
           WHERE id = ?1 RETURNING write_count",

@@ -430,17 +430,17 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                 reload,
             } => {
                 let answer = if *have_all {
-                    "have-all"
+                    op::CheckAnswer::HaveAll
                 } else if *reload {
-                    "reload"
+                    op::CheckAnswer::Reload
                 } else if !missing.is_empty() {
-                    "missing"
+                    op::CheckAnswer::Missing
                 } else {
                     return Ok(None);
                 };
                 Operation::SessionCheck(
                     n.body(op::SessionCheck {
-                        answer: answer.to_owned(),
+                        answer,
                         missing: missing
                             .iter()
                             .map(|id| n.instruction(id.trim()))
@@ -1399,14 +1399,14 @@ pub fn command_of(
             reason: b.args.reason.clone(),
         }),
         Operation::SessionCheck(b) => Command::Session(SessionCommand::Check {
-            have_all: b.args.answer == "have-all",
+            have_all: b.args.answer == op::CheckAnswer::HaveAll,
             missing: b
                 .args
                 .missing
                 .iter()
                 .map(|r| n.instruction(r))
                 .collect::<Result<_>>()?,
-            reload: b.args.answer == "reload",
+            reload: b.args.answer == op::CheckAnswer::Reload,
         }),
         Operation::InstructionAdd(b) => instructions(InstructionsCommand::Add {
             text: b.args.text.clone(),

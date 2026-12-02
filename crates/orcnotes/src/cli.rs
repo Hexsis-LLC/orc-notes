@@ -647,8 +647,9 @@ pub enum WorkspaceCommand {
         /// Return the checkpoint minimum interval to its default.
         #[arg(long)]
         clear_checkpoint_min_interval: bool,
-        /// How many session writes after a session's latest start or resume
-        /// hold its writes until it is resumed again (default 40).
+        /// How many session writes since a session's latest start, resume,
+        /// reopen, or context check hold its writes until `session check`
+        /// is answered or the session is resumed (default 25).
         #[arg(
             long,
             value_name = "N",
@@ -659,8 +660,11 @@ pub enum WorkspaceCommand {
         /// Return context check every to its default.
         #[arg(long)]
         clear_context_check_every: bool,
-        /// How long after a session's latest start or resume its writes are
-        /// held until it is resumed again, such as 1h (default 60m).
+        /// How much active time since a session's latest start, resume,
+        /// reopen, or context check holds its writes until `session check`
+        /// is answered or the session is resumed, such as 1h (default 60m).
+        /// Active time counts each wait between two writes as at most 5
+        /// minutes.
         #[arg(
             long,
             value_name = "DURATION",

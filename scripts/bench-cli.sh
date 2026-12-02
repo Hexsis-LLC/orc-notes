@@ -5,8 +5,8 @@
 # checkpoint items, reads average under 50 ms and writes under 100 ms,
 # including a write that opens a checkpoint over entries with checklists,
 # revisit times, and blockers, and a `log add` with two follow-ups;
-# `orcnotes retro` averages under 200 ms, and `orcnotes session check
-# --have-all` under 50 ms. Uses a temporary data folder, Claude Code folder, and
+# `orcnotes retro` averages under 200 ms, and `orcnotes session check`,
+# plain and with `--reload`, under 50 ms. Uses a temporary data folder, Claude Code folder, and
 # repository, so it never touches real Orc Notes data or the installed skill,
 # and its own HOME and PATH, so nothing installed on the machine affects it.
 # Builds into CARGO_TARGET_DIR when set. The project's `bench` task runs
@@ -140,10 +140,12 @@ follow_ups() {
     --follow-up-workflow work --follow-up-status todo
 }
 
-# A retro, and a context check answered, which lists every standing
-# instruction and records the check.
+# A retro, a plain context check, which lists every standing instruction,
+# and one answered with --reload, which prints each in full and records the
+# check.
 retro() { s retro; }
-check() { s session check --have-all; }
+check() { s session check; }
+reload() { s session check --reload; }
 
 list_ms=$(average_ms list)
 show_ms=$(average_ms show)
@@ -152,6 +154,7 @@ status_ms=$(average_ms status)
 follow_ups_ms=$(average_ms follow_ups)
 retro_ms=$(average_ms retro)
 check_ms=$(average_ms check)
+reload_ms=$(average_ms reload)
 
 # A write that opens a checkpoint: with the cadence at every write and one
 # second, each timed `log add` opens one. Settling it and waiting the second
@@ -193,13 +196,14 @@ echo "entry status:                    ${status_ms} ms"
 echo "log add with two follow-ups:     ${follow_ups_ms} ms"
 echo "log add opening a checkpoint:    ${opening_ms} ms"
 echo "retro:                           ${retro_ms} ms (target under 200 ms)"
-echo "session check --have-all:        ${check_ms} ms (target under 50 ms)"
+echo "session check:                   ${check_ms} ms (target under 50 ms)"
+echo "session check --reload:          ${reload_ms} ms (target under 50 ms)"
 echo "reads average ${read_ms} ms (target under 50 ms); writes average ${write_ms} ms (target under 100 ms)"
 
 # Each timed operation must meet its target on its own, so a slow new write
 # can't hide behind fast ones in the average.
-awk -v r="$slowest_read" -v w="$slowest_write" -v t="$retro_ms" -v c="$check_ms" \
-  'BEGIN { exit !(r < 50 && w < 100 && t < 200 && c < 50) }' || {
+awk -v r="$slowest_read" -v w="$slowest_write" -v t="$retro_ms" -v c="$check_ms" -v l="$reload_ms" \
+  'BEGIN { exit !(r < 50 && w < 100 && t < 200 && c < 50 && l < 50) }' || {
   echo "A response-time target was missed." >&2
   exit 1
 }

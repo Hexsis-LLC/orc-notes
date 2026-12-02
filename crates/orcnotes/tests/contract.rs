@@ -643,7 +643,7 @@ fn shapes() -> Vec<(String, String)> {
     );
     record(
         "session check",
-        env.json(&["--session", "s1", "session", "check", "--have-all"]),
+        env.json(&["--session", "s1", "session", "check", "--reload"]),
     );
     record("skills install", env.json(&["skills", "install"]));
     // The environment acknowledged this skill already; forget that, so

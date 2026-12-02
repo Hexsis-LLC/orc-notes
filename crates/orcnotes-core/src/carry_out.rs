@@ -31,7 +31,8 @@ impl<'a> CarryOut<'a> {
 
 /// Runs one session write through [`session_work::session_write`], carrying
 /// out the instructions `carry_out` names. With none named, it is exactly
-/// `session_write`. Otherwise it first takes the named instructions off the
+/// `session_write`. Otherwise it first refuses while the session's context
+/// check is due, then takes the named instructions off the
 /// session's pending instructions, refusing an ID that isn't pending with
 /// `INSTRUCTION_NOT_PENDING`, and, with `INSTRUCTIONS_PENDING`, a write that
 /// leaves any pending start or write instruction unnamed, and acknowledges
@@ -51,6 +52,9 @@ pub fn session_write_for<T>(
     if carry_out.instructions.is_empty() {
         return session_work::session_write(conn, workspace, acting, options, work);
     }
+    // The context check comes first in the order of refusals, before what
+    // `--for` refuses (retro-findings FR-120, AC-042).
+    crate::context_check::ensure_not_due(conn, workspace, acting)?;
     let carried = instruction::take_carried_out(conn, workspace, acting, carry_out.instructions)?;
     let mark = Mark::read(conn)?;
     let options = options.carrying_out(carry_out.instructions);

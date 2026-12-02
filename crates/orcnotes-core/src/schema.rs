@@ -778,17 +778,18 @@ CREATE UNIQUE INDEX instruction_renumbers_from
     ON instruction_renumbers(IFNULL(workspace_id, 0), from_number);
 "#;
 
-/// Checklists, revisit times, retros, the refusal log, the context check,
-/// and harness-session bindings (ADR 0021, ADR 0022).
+/// Checklists, revisit times, retros, the refusal log, and the context
+/// check (ADR 0021, ADR 0022).
 ///
-/// Every added column is null and every new table empty for existing data:
-/// the migration invents no checklist item, revisit time, retro, refusal,
-/// threshold, or binding. Checklist items and retros sync and get global
-/// IDs, filled by [`schema_7_triggers`]. The refusal log and the bindings
-/// belong to the machine: no global ID, no trigger, and no operation.
+/// Every added column is null or zero and every new table empty for
+/// existing data: the migration invents no checklist item, revisit time,
+/// retro, refusal, threshold, or context check. Checklist items and retros
+/// sync and get global IDs, filled by [`schema_7_triggers`]. The refusal log
+/// and the record of each session's latest plain `session check` belong to
+/// the machine: no global ID, no trigger, and no operation.
 /// `session_events`, `workspace_setting_events`, and `checkpoint_items` are
 /// rebuilt with their rows copied as they are, because SQLite can't widen a
-/// `CHECK`: a session event can be a context reload, a setting a context
+/// `CHECK`: a session event can be a context check, a setting a context
 /// check threshold, and a checkpoint item one of the new kinds.
 const MIGRATION_7: &str = r#"
 CREATE TABLE entry_checklist_items (
@@ -847,6 +848,11 @@ CREATE TABLE refusals (
     refused_at TEXT NOT NULL
 );
 CREATE INDEX refusals_session ON refusals(workspace_id, session, id);
+
+CREATE TABLE session_check_prints (
+    session_id INTEGER PRIMARY KEY REFERENCES sessions(id),
+    printed_at TEXT NOT NULL
+);
 
 ALTER TABLE workspaces ADD COLUMN context_check_every INTEGER
     CHECK (context_check_every IS NULL OR context_check_every >= 1);

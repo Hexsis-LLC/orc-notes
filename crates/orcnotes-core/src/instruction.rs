@@ -1122,8 +1122,9 @@ pub fn make_pending(
 /// instruction never comes due on the write that acknowledges it (the
 /// owner's "Count from the ack", retro-findings FR-044, issue #43). Without such an acknowledgement, or with one
 /// from before schema version 5 without a `write_count`, both count from
-/// the later of the session's latest start, resume, or reopen, whose event
-/// keeps the write count it happened at, and the instruction's addition or
+/// the later of the session's latest start or reopen, whose event keeps the
+/// write count it happened at (a resume or a context check never restarts
+/// it, FR-125), and the instruction's addition or
 /// latest cadence edit, whose event keeps each open session's write count
 /// then; with no start event, from the session's first write and creation
 /// time (spec FR-053, ADR 0010).

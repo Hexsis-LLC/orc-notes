@@ -1489,12 +1489,48 @@ pub struct SessionReason {
     pub reason: String,
 }
 
-/// `session check`'s answer: `have-all`, `missing`, or `reload`, and the
-/// instructions `--missing` named.
+/// `session check`'s answer and the instructions `--missing` named: at
+/// least one for `missing`, none otherwise. Any other body fails to parse
+/// (retro-findings FR-131).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "SessionCheckBody")]
 pub struct SessionCheck {
-    pub answer: String,
+    pub answer: CheckAnswer,
     pub missing: Vec<Ref>,
+}
+
+/// How a context check was answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CheckAnswer {
+    HaveAll,
+    Missing,
+    Reload,
+}
+
+#[derive(Deserialize)]
+struct SessionCheckBody {
+    answer: CheckAnswer,
+    missing: Vec<Ref>,
+}
+
+impl TryFrom<SessionCheckBody> for SessionCheck {
+    type Error = String;
+
+    fn try_from(body: SessionCheckBody) -> std::result::Result<Self, String> {
+        match (body.answer, body.missing.is_empty()) {
+            (CheckAnswer::Missing, true) => {
+                Err("a `missing` answer names at least one instruction".to_owned())
+            }
+            (CheckAnswer::HaveAll | CheckAnswer::Reload, false) => {
+                Err("only a `missing` answer names instructions".to_owned())
+            }
+            _ => Ok(SessionCheck {
+                answer: body.answer,
+                missing: body.missing,
+            }),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

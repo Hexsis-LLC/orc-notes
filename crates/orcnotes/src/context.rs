@@ -431,9 +431,9 @@ impl Context {
         result
     }
 
-    /// Runs `session check` with an answer in the acting session, in one
-    /// transaction: held by no hold and not counted as a write
-    /// (retro-findings FR-123).
+    /// Runs `session check` in the acting session, in one transaction: held
+    /// by no hold and not counted as a write. A plain check writes only this
+    /// machine's record that it printed (retro-findings FR-123, FR-130).
     pub fn session_check<T>(
         &mut self,
         f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
