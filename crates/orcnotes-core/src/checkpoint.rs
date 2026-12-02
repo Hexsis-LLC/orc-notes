@@ -574,7 +574,14 @@ fn open(
     )?;
     let occurrence_mark = json!({ OCCURRENCE_MARK: marks.friction }).to_string();
     for (index, item) in items.iter().enumerate() {
-        let details = (item.kind == ItemKind::Friction).then_some(occurrence_mark.as_str());
+        let blockers = match (item.kind, item.entry) {
+            (ItemKind::BlockerFinished, Some(entry)) => Some(finished_blockers(conn, entry)?),
+            _ => None,
+        };
+        let details = match item.kind {
+            ItemKind::Friction => Some(occurrence_mark.as_str()),
+            _ => blockers.as_deref(),
+        };
         insert.execute(params![
             row,
             index as i64 + 1,
@@ -618,7 +625,7 @@ fn compute(
           ORDER BY e.number",
         *drift::COLUMNS,
         *STALE_SQL,
-        BLOCKER_FINISHED_SINCE_CHECKPOINT_SQL,
+        BLOCKER_FINISHED_UNRAISED_SQL,
         REVISIT_DUE_SQL
     );
     let mut stmt = conn.prepare_cached(&sql)?;
@@ -704,7 +711,8 @@ static STALE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!(
         "e.next_step IS NOT NULL AND (
              (SELECT COUNT(*) FROM entry_versions v
-               WHERE v.entry_id = e.id AND v.written_at >= e.next_step_changed_at) >= 2
+               WHERE v.entry_id = e.id AND v.written_at >= e.next_step_changed_at
+                 AND v.changed != '[\"checklist\"]') >= 2
              OR EXISTS (SELECT 1 FROM log_line_entries le WHERE {}))",
         drift::COUNTED
     )
@@ -719,17 +727,72 @@ const BLOCKER_FINISHED_SQL: &str = "EXISTS (SELECT 1 FROM links lk
           AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL)
           AND b.updated_at > COALESCE(e.next_step_changed_at, ''))";
 
-/// [`BLOCKER_FINISHED_SQL`], and since the session `?1`'s latest
-/// checkpoint opened: what raises a `blocker_finished` item, once per
-/// blocker (retro-findings FR-038).
-const BLOCKER_FINISHED_SINCE_CHECKPOINT_SQL: &str = "EXISTS (SELECT 1 FROM links lk
+/// [`BLOCKER_FINISHED_SQL`], with no `blocker_finished` item about the
+/// entry yet in a checkpoint opened at or after the blocker finished: what
+/// raises the item, once per blocker, even when an earlier kind took the
+/// entry's slot at the first checkpoint after (retro-findings FR-038,
+/// FR-107).
+const BLOCKER_FINISHED_UNRAISED_SQL: &str = "EXISTS (SELECT 1 FROM links lk
          JOIN entries b ON b.id = lk.target_id
          JOIN statuses bs ON bs.id = b.status_id
         WHERE lk.entry_id = e.id AND lk.kind = 'blocked_by'
           AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL)
           AND b.updated_at > COALESCE(e.next_step_changed_at, '')
-          AND b.updated_at > COALESCE(
-                (SELECT MAX(pk.opened_at) FROM checkpoints pk WHERE pk.session_id = ?1), ''))";
+          AND NOT EXISTS (SELECT 1 FROM checkpoint_items bi
+                JOIN checkpoints bk ON bk.id = bi.checkpoint_id
+               WHERE bi.entry_id = e.id AND bi.kind = 'blocker_finished'
+                 AND bk.opened_at >= b.updated_at))";
+
+/// The blockers of the entry row `entry` that finished or were deleted since
+/// its next step last changed, as an item's details: `{"blockers": [{entry,
+/// title, finished_at}]}` (retro-findings FR-110).
+fn finished_blockers(conn: &Connection, entry: i64) -> Result<String> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT b.number, b.title, b.updated_at FROM links lk
+           JOIN entries e ON e.id = lk.entry_id
+           JOIN entries b ON b.id = lk.target_id
+           JOIN statuses bs ON bs.id = b.status_id
+          WHERE lk.entry_id = ?1 AND lk.kind = 'blocked_by'
+            AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL)
+            AND b.updated_at > COALESCE(e.next_step_changed_at, '')
+          ORDER BY b.updated_at",
+    )?;
+    let blockers: Vec<serde_json::Value> = stmt
+        .query_map([entry], |row| {
+            Ok(json!({
+                "entry": entry_id(row.get(0)?),
+                "title": row.get::<_, String>(1)?,
+                "finished_at": row.get::<_, String>(2)?,
+            }))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(json!({ "blockers": blockers }).to_string())
+}
+
+/// The text of a `blocker_finished` item: the entry's title and each
+/// blocker that finished, with when (retro-findings FR-110).
+fn blocker_finished_text(title: &str, details: Option<&str>) -> String {
+    let blockers = details
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+        .and_then(|value| value.get("blockers").and_then(|b| b.as_array()).cloned())
+        .unwrap_or_default();
+    let named: Vec<String> = blockers
+        .iter()
+        .filter_map(|blocker| {
+            Some(format!(
+                "{} {} finished {}",
+                blocker.get("entry")?.as_str()?,
+                blocker.get("title")?.as_str()?,
+                clock::age(blocker.get("finished_at")?.as_str()?)
+            ))
+        })
+        .collect();
+    if named.is_empty() {
+        title.to_owned()
+    } else {
+        format!("{title} (its blocker {})", named.join("; "))
+    }
+}
 
 /// Whether the entry `e`'s revisit time has passed with no earlier
 /// `revisit_due` item raised for it since that time.
@@ -1022,12 +1085,17 @@ fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
             }
             // A pending item's details are bookkeeping, not what settled it.
             _ if outcome.is_none() => None,
-            _ => details.and_then(|text| serde_json::from_str(&text).ok()),
+            _ => details
+                .as_deref()
+                .and_then(|text| serde_json::from_str(text).ok()),
         };
         let text = match kind {
             ItemKind::OpenFog => r.get::<_, Option<String>>(5)?,
             ItemKind::LogLine => r.get::<_, Option<String>>(6)?,
             ItemKind::Friction => Some(FRICTION_QUESTION.to_owned()),
+            ItemKind::BlockerFinished => r
+                .get::<_, Option<String>>(3)?
+                .map(|title| blocker_finished_text(&title, details.as_deref())),
             _ => r.get::<_, Option<String>>(3)?,
         }
         .unwrap_or_default();
@@ -1119,13 +1187,16 @@ impl Ways {
             format!("orcnotes checkpoint settle {id} --outcome {outcome} --session {session}")
         };
         let finish = format!("orcnotes entry status {subject} <done-status> --session {session}");
+        let park = format!(
+            "orcnotes entry touch {subject} --note <text> --revisit <when> --session {session}"
+        );
         let (settle, alternatives) = match kind {
             ItemKind::Overdue if needs_next_step => {
                 (next_step::next_command(subject, session), vec![finish])
             }
             ItemKind::Overdue => (
                 format!("orcnotes entry touch {subject} --note <text> --session {session}"),
-                vec![finish],
+                vec![finish, park.clone()],
             ),
             ItemKind::Drifting | ItemKind::NextStepMissing => {
                 (next_step::next_command(subject, session), vec![finish])
@@ -1136,7 +1207,7 @@ impl Ways {
             ),
             ItemKind::NextStepStale => (
                 next_step::next_command(subject, session),
-                vec![outcome("still-current")],
+                vec![outcome("still-current"), park.clone()],
             ),
             ItemKind::HumanStepMisplaced => (
                 format!(
@@ -1214,8 +1285,9 @@ pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session:
             alternative(0)
         ),
         ItemKind::Overdue => format!(
-            "touch it with a note on where it stands, `{settle}`, or finish it, `{}`, which also settles it",
-            alternative(0)
+            "touch it with a note on where it stands, `{settle}`, finish it, `{}`, or, if you are waiting on something, park it until you can act, `{}`; any of them settles it",
+            alternative(0),
+            alternative(1)
         ),
         ItemKind::Drifting | ItemKind::NextStepMissing => format!(
             "give it a next step with `{settle}`, or finish it, `{}`, which also settles it",
@@ -1226,8 +1298,9 @@ pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session:
             alternative(0)
         ),
         ItemKind::NextStepStale => format!(
-            "give it a new next step with `{settle}`, which settles it, or, if its next step is still current, `{}`",
-            alternative(0)
+            "give it a new next step with `{settle}`, which settles it, or, if its next step is still current, `{}`, or, if you are waiting on something, park it until you can act, `{}`, which settles it too",
+            alternative(0),
+            alternative(1)
         ),
         ItemKind::HumanStepMisplaced => format!(
             "its next step is the human's but its status doesn't need the human: give the step to the agent with `{settle}`, or move it to a status that needs the human with `{}`, or finish it, `{}`; any of them settles it",
@@ -1546,16 +1619,19 @@ pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<
                 clock::seconds_since(&checked_at).is_some_and(|age| age > rule.secs())
             });
             let same_session: bool = row.get(6)?;
+            // A write that leaves the entry parked settles its stale and
+            // overdue items (retro-findings FR-108).
+            let parked = row.get::<_, Option<String>>(15)?.is_some_and(|at| at > now);
             let still = live
                 && same_session
                 && match ItemKind::parse(&kind) {
-                    Some(ItemKind::Overdue) => overdue,
+                    Some(ItemKind::Overdue) => overdue && !parked,
                     Some(ItemKind::Drifting) => {
                         Drift::new(row.get(10)?, row.get(11)?).is_drifting()
                     }
                     Some(ItemKind::NextStepMissing) => row.get(7)?,
                     Some(ItemKind::EntryNotUpdated) => checked_at < first_written,
-                    Some(ItemKind::NextStepStale) => row.get(12)?,
+                    Some(ItemKind::NextStepStale) => row.get::<_, bool>(12)? && !parked,
                     Some(ItemKind::HumanStepMisplaced) => row.get(13)?,
                     Some(ItemKind::BlockerFinished) => row.get(14)?,
                     Some(ItemKind::RevisitDue) => {

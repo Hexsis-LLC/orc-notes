@@ -730,7 +730,7 @@ mod given_an_open_checkpoint_with_an_item_of_every_settled_kind {
     }
 
     #[test]
-    fn then_a_next_step_stale_item_says_to_give_a_new_next_step_first_or_settle_it_as_still_current()
+    fn then_a_next_step_stale_item_says_to_give_a_new_next_step_first_settle_it_as_still_current_or_park_it()
      {
         assert_eq!(
             ways_of(&setup(), ItemKind::NextStepStale),
@@ -739,6 +739,8 @@ mod given_an_open_checkpoint_with_an_item_of_every_settled_kind {
                     .to_owned(),
                 vec![
                     "orcnotes checkpoint settle c2.2 --outcome still-current --session s1"
+                        .to_owned(),
+                    "orcnotes entry touch e2 --note <text> --revisit <when> --session s1"
                         .to_owned()
                 ]
             )

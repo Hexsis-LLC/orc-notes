@@ -290,7 +290,7 @@ mod given_an_entry_waiting_on_the_human {
     use super::*;
 
     /// [`setup`], with e1 moved to `needs-human` with the human's step.
-    fn waiting() -> Env {
+    pub(super) fn waiting() -> Env {
         let env = setup();
         env.write(&[
             "entry",
@@ -406,6 +406,194 @@ mod given_an_entry_waiting_on_the_human {
                 "work:doing",
                 "--reason",
                 "Moving them back.",
+            ],
+        );
+        assert_eq!(code(&run), "HUMAN_STEP_NEEDS_HUMAN_STATUS");
+    }
+}
+
+mod given_an_entry_waiting_on_the_human_in_a_status_being_removed {
+    use super::*;
+
+    #[test]
+    fn when_needs_human_is_removed_moving_it_to_doing_then_it_is_refused() {
+        let env = given_an_entry_waiting_on_the_human::waiting();
+        let run = s1(
+            &env,
+            &[
+                "workflow",
+                "status",
+                "remove",
+                "work",
+                "needs-human",
+                "--move-to",
+                "doing",
+                "--reason",
+                "Dropping the status.",
+            ],
+        );
+        assert_eq!(code(&run), "HUMAN_STEP_NEEDS_HUMAN_STATUS");
+    }
+}
+
+mod given_an_entry_waiting_on_the_human_in_a_workflow_being_deleted {
+    use super::*;
+
+    /// [`setup`], with a workflow `w2` whose `ask` status needs the human,
+    /// and e2 there with the human's step.
+    fn waiting_in_w2() -> Env {
+        let env = setup();
+        env.write(&["workflow", "create", "w2"]);
+        env.write(&["workflow", "status", "add", "w2", "shut", "--group", "done"]);
+        env.write(&[
+            "workflow",
+            "transition",
+            "add",
+            "w2",
+            "--from",
+            "any",
+            "--to",
+            "shut",
+        ]);
+        env.write(&[
+            "workflow",
+            "status",
+            "add",
+            "w2",
+            "ask",
+            "--group",
+            "waiting",
+            "--needs-human",
+        ]);
+        env.write(&[
+            "entry",
+            "add",
+            "question",
+            "--workflow",
+            "w2",
+            "--status",
+            "ask",
+            "--human-note",
+            &noted("Answer the question."),
+            "--next-step",
+            "Answer it.",
+            "--next-by",
+            "human",
+        ]);
+        env
+    }
+
+    #[test]
+    fn when_the_workflow_is_deleted_moving_it_to_doing_then_it_is_refused() {
+        let env = waiting_in_w2();
+        let run = s1(
+            &env,
+            &[
+                "workflow",
+                "delete",
+                "w2",
+                "--move-to",
+                "work:doing",
+                "--reason",
+                "Folding workflows.",
+            ],
+        );
+        assert_eq!(code(&run), "HUMAN_STEP_NEEDS_HUMAN_STATUS");
+    }
+}
+
+mod given_a_finished_entry {
+    use super::*;
+
+    /// [`setup`], with e1 finished.
+    fn finished() -> Env {
+        let env = setup();
+        env.write(&["entry", "status", "e1", "done"]);
+        env
+    }
+
+    #[test]
+    fn when_it_is_reopened_with_the_humans_step_then_it_is_refused() {
+        let run = s1(
+            &finished(),
+            &[
+                "entry",
+                "reopen",
+                "e1",
+                "--reason",
+                "It failed.",
+                "--next-step",
+                "Check it.",
+                "--next-by",
+                "human",
+            ],
+        );
+        assert_eq!(code(&run), "HUMAN_STEP_NEEDS_HUMAN_STATUS");
+    }
+}
+
+mod given_a_deleted_entry_still_in_doing_from_before_the_guards {
+    use super::*;
+
+    #[test]
+    fn when_it_is_restored_with_the_humans_step_then_it_is_refused() {
+        let env = setup();
+        env.sql(
+            "UPDATE entries SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE number = 1;",
+        );
+        let run = s1(
+            &env,
+            &[
+                "entry",
+                "restore",
+                "e1",
+                "--reason",
+                "Needed after all.",
+                "--next-step",
+                "Check it.",
+                "--next-by",
+                "human",
+            ],
+        );
+        assert_eq!(code(&run), "HUMAN_STEP_NEEDS_HUMAN_STATUS");
+    }
+}
+
+mod given_a_log_line_a_checkpoint_raised {
+    use super::*;
+
+    #[test]
+    fn when_it_is_settled_with_a_follow_up_the_human_takes_then_it_is_refused() {
+        let env = setup();
+        env.write(&["log", "add", "Will ask the owner."]);
+        let opened = s1(&env, &["checkpoint", "run"]);
+        let item = opened.json()["data"]["checkpoint"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["kind"] == serde_json::json!("log_line"))
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let run = s1(
+            &env,
+            &[
+                "checkpoint",
+                "settle",
+                &item,
+                "--outcome",
+                "follow-up",
+                "--follow-up",
+                "Ask the owner",
+                "--follow-up-next",
+                "Answer it.",
+                "--follow-up-by",
+                "human",
+                "--follow-up-workflow",
+                "work",
+                "--follow-up-status",
+                "todo",
             ],
         );
         assert_eq!(code(&run), "HUMAN_STEP_NEEDS_HUMAN_STATUS");

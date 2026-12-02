@@ -411,3 +411,172 @@ mod given_an_entry_with_a_misplaced_human_step_and_a_finished_blocker {
         assert_eq!(kinds_for(&items, "e1"), vec!["human_step_misplaced"]);
     }
 }
+
+mod given_an_entry_overdue_when_its_blocker_finishes {
+    use super::*;
+
+    /// e1 "build", under a one-hour rule and overdue, blocked by e2
+    /// "approve", which has finished.
+    fn overdue_and_unblocked() -> Env {
+        let env = setup();
+        env.write(&[
+            "workflow",
+            "status",
+            "set",
+            "work",
+            "doing",
+            "--check-within",
+            "1h",
+        ]);
+        env.write(&[
+            "entry",
+            "add",
+            "approve",
+            "--workflow",
+            "check",
+            "--status",
+            "doing",
+        ]);
+        env.write(&["entry", "link", "e1", "--blocked-by", "e2"]);
+        env.write(&["entry", "status", "e2", "done"]);
+        env.sql(
+            "UPDATE entries SET checked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-2 hours')
+              WHERE number = 1;",
+        );
+        env
+    }
+
+    #[test]
+    fn when_a_checkpoint_runs_then_overdue_takes_its_slot() {
+        let items = run_checkpoint(&overdue_and_unblocked());
+        assert_eq!(kinds_for(&items, "e1"), vec!["overdue"]);
+    }
+
+    #[test]
+    fn when_it_is_touched_and_the_next_checkpoint_runs_then_it_raises_blocker_finished() {
+        let env = overdue_and_unblocked();
+        run_checkpoint(&env);
+        s1(&env, &["entry", "touch", "e1", "--note", "Still building."]);
+        settle_rest(&env);
+        let again = run_checkpoint(&env);
+        assert_eq!(kinds_for(&again, "e1"), vec!["blocker_finished"]);
+    }
+}
+
+mod given_a_blocker_finished_item {
+    use super::*;
+
+    #[test]
+    fn when_the_checkpoint_is_shown_then_the_item_names_the_blocker_and_when_it_finished() {
+        let env = setup();
+        env.write(&[
+            "entry",
+            "add",
+            "approve",
+            "--workflow",
+            "check",
+            "--status",
+            "doing",
+        ]);
+        env.write(&["entry", "link", "e1", "--blocked-by", "e2"]);
+        env.write(&["entry", "status", "e2", "done"]);
+        run_checkpoint(&env);
+        let shown = env.json(&["--session", "s1", "checkpoint", "show"]);
+        let text = shown["data"]["checkpoint"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["kind"] == json!("blocker_finished"))
+            .unwrap()["text"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            text.starts_with("build (its blocker e2 approve finished "),
+            "{text}"
+        );
+    }
+}
+
+mod given_a_pending_next_step_stale_item {
+    use super::*;
+
+    /// e1 changed since its next step did, with a checkpoint raising
+    /// `next_step_stale` for it.
+    fn stale() -> (Env, String) {
+        let env = setup();
+        env.write(&["entry", "edit", "e1", "--append", "More detail."]);
+        let items = run_checkpoint(&env);
+        let item = item_of(&items, "next_step_stale");
+        (env, item)
+    }
+
+    #[test]
+    fn when_the_entry_is_parked_with_a_touch_then_the_item_is_resolved() {
+        let (env, item) = stale();
+        s1(
+            &env,
+            &[
+                "entry",
+                "touch",
+                "e1",
+                "--note",
+                "Waiting on CI.",
+                "--revisit",
+                "3d",
+            ],
+        );
+        assert!(!pending(&env, &item));
+    }
+
+    #[test]
+    fn when_the_entry_is_parked_and_the_next_checkpoint_runs_then_it_isnt_raised_again() {
+        let (env, _) = stale();
+        s1(
+            &env,
+            &[
+                "entry",
+                "touch",
+                "e1",
+                "--note",
+                "Waiting on CI.",
+                "--revisit",
+                "3d",
+            ],
+        );
+        settle_rest(&env);
+        let again = run_checkpoint(&env);
+        assert!(!kinds_for(&again, "e1").contains(&"next_step_stale".to_owned()));
+    }
+
+    #[test]
+    fn when_the_checkpoint_is_shown_then_its_advice_offers_to_park_it() {
+        let (env, item) = stale();
+        let shown = env.json(&["--session", "s1", "checkpoint", "show"]);
+        let found = shown["data"]["checkpoint"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["id"] == json!(item))
+            .unwrap()
+            .clone();
+        assert!(
+            found["alternatives"].as_array().unwrap().contains(&json!(
+                "orcnotes entry touch e1 --note <text> --revisit <when> --session s1"
+            )),
+            "{found}"
+        );
+    }
+}
+
+mod given_an_entry_whose_only_change_is_its_checklist {
+    use super::*;
+
+    #[test]
+    fn when_a_checkpoint_runs_then_it_raises_no_next_step_stale_item() {
+        let env = setup();
+        env.write(&["entry", "checklist", "add", "e1", "Run the tests"]);
+        let items = run_checkpoint(&env);
+        assert!(!kinds_for(&items, "e1").contains(&"next_step_stale".to_owned()));
+    }
+}
