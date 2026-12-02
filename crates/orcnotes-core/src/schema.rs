@@ -936,4 +936,8 @@ INSERT INTO checkpoint_items_v7
 DROP TABLE checkpoint_items;
 ALTER TABLE checkpoint_items_v7 RENAME TO checkpoint_items;
 CREATE UNIQUE INDEX checkpoint_items_number ON checkpoint_items(checkpoint_id, number);
+-- The checkpoint looks up each entry's earlier blocker_finished and
+-- revisit_due items; without this, opening one scans every item ever
+-- raised (retro-findings NFR-001).
+CREATE INDEX checkpoint_items_entry ON checkpoint_items(entry_id, kind);
 "#;

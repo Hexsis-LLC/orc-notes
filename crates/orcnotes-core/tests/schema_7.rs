@@ -67,6 +67,19 @@ mod given_a_schema_6_database_holding_work {
         }
 
         #[test]
+        fn then_checkpoint_items_are_indexed_by_entry_and_kind() {
+            let (_dir, store) = act();
+            assert_eq!(
+                count(
+                    store.connection(),
+                    "SELECT COUNT(*) FROM pragma_index_info('checkpoint_items_entry')
+                      WHERE name IN ('entry_id', 'kind')"
+                ),
+                2
+            );
+        }
+
+        #[test]
         fn then_it_backs_the_schema_6_database_up_first() {
             let (dir, _store) = act();
             let backups = std::fs::read_dir(dir.path())

@@ -21,7 +21,7 @@ Like every migration, version 7 runs forward only, backs the database up first i
 | `sessions.context_active_secs`, `context_last_write_at` | The session's **Active time** since its latest start, resume, reopen, or context check, and its last counted write's time ([ADR 0022](0022-compaction-recovery.md)). |
 | `session_events` kind `context_checked` | A context check the agent answered with `session check`, with the session's write count and the answer in its details. |
 
-`checkpoint_items` is rebuilt, because SQLite can't change a `CHECK` constraint: every row, global ID, and trigger is kept, and the kind check gains `checklist_open`, `human_step_misplaced`, `blocker_finished`, and `revisit_due`, each about an entry.
+`checkpoint_items` is rebuilt, because SQLite can't change a `CHECK` constraint: every row, global ID, and trigger is kept, and the kind check gains `checklist_open`, `human_step_misplaced`, `blocker_finished`, and `revisit_due`, each about an entry. It gains an index on `(entry_id, kind)`, since opening a checkpoint looks up each entry's earlier `blocker_finished` and `revisit_due` items; without it, a database with about 100,000 settled items took 700 ms to open one.
 
 An entry version's snapshot gains `checklist`, the items as they stood, and `revisit_at`; a snapshot from before version 7 reads them as empty and null. A checklist change writes one version whose changed fields name `checklist`, with the evidence or reason as the version's reason.
 
