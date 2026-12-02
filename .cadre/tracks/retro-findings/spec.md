@@ -2,7 +2,7 @@
 
 - Track: `retro-findings`
 - Type: `feature`
-- Revision: 4
+- Revision: 5
 - Status: proposed
 
 ## Goal and scope
@@ -245,7 +245,7 @@ On 2026-12-02 the owner decided: "Let's simplify. Let's remove hooks. Keep this 
 - FR-127: A blocker's finish time, for `blocker_finished` (FR-038, FR-107, FR-110), is when it actually finished: the time of the version that moved it into a done-group status after its latest version outside one, or, for a deleted blocker with no such version, its deletion. A later version of a finished blocker, such as an edit to its body, doesn't change it: the item isn't raised again, and it never says the blocker finished just now. The once-per-blocker test, the test against the blocked entry's next-step change, and the item's details all use it.
 - FR-128: Settling a checkpoint item with an outcome that brings no details of its own, such as `still-current`, keeps the item's stored details, so a settled `blocker_finished` item still names its blocker and when it finished. Stored bookkeeping (a friction item's occurrence mark, a `blocker_finished` item's blockers) is never reported as what settled the item.
 - FR-129: An `overdue` item about an entry with no next step offers parking as `orcnotes entry next <entry> --next-step <text> --next-by <owner> --revisit <when> --session <name>`, since `entry touch` is refused on such an entry.
-- FR-130: The CLI's own text carries the honesty test, since the skill may be gone after a compaction: plain `session check` ends "If every one is in your context in full, not only these first words, run `orcnotes session check --session <name> --have-all`; if your context was compacted since you last read them, run `orcnotes session check --session <name> --reload`.", beside the `--missing` and `session resume` advice. Print first, then answer (the orchestrator's ruling within the owner's design, 2026-12-02): `--have-all` is refused with `CONTEXT_CHECK` in one line naming the plain `orcnotes session check --session <name>` unless a plain `session check` of the session ran since its latest start, resume, reopen, or context check and, while the check is due, after it came due. `--missing` and `--reload` print the text in full and need no prior print. The plain check records that it printed on the session row, machine-local and never synced; a replayed `session.check` is never refused for it.
+- FR-130: The CLI's own text carries the honesty test, since the skill may be gone after a compaction: plain `session check` ends "If every one is in your context in full, not only these first words, run `orcnotes session check --session <name> --have-all`; if your context was compacted since you last read them, run `orcnotes session check --session <name> --reload`.", beside the `--missing` and `session resume` advice. Print first, then answer (the owner's decision of 2026-12-02: "Keep the stricter --have-all rule"; revised in revision 5): `--have-all` is refused with `CONTEXT_CHECK` in one line naming the plain `orcnotes session check --session <name>` unless a plain `session check` of the session printed the list at or after both its latest counted session write and its latest start, resume, reopen, or context check. `--missing` and `--reload` print the text in full and need no prior print. The plain check records that it printed on the session row, machine-local and never synced; a replayed `session.check` is never refused for it.
 - FR-131: `--missing` with a removed instruction is refused with `INSTRUCTION_NOT_FOUND` saying it was removed, as everywhere else; `INVALID_INPUT` is only for a live instruction that doesn't apply to the session, such as another harness's. `session.check`'s answer is one of `have-all`, `missing`, or `reload` in the typed operation, and `missing` names at least one instruction; any other body fails to parse.
 
 ## Non-Functional Requirements
@@ -299,7 +299,7 @@ On 2026-12-02 the owner decided: "Let's simplify. Let's remove hooks. Keep this 
 - AC-038: The register, ADRs 0021 and 0022, the research note, the glossary, the skill, and the upgrade notes describe revision 3.
 - AC-039: A blocker finished, its `blocker_finished` item raised and settled, then edited with `entry edit --append`: the next checkpoint raises no new `blocker_finished` item, and the item names when the blocker finished, not the edit.
 - AC-040: A `blocker_finished` item settled `still-current` still names its blocker in `checkpoint show`, and its JSON `settled_by` is null.
-- AC-041: While the check is due, `session check --have-all` with no plain `session check` since it came due is refused with `CONTEXT_CHECK` in one line naming the plain command; after the plain check it goes through; `--missing` and `--reload` go through with no prior print.
+- AC-041: While the check is due, `session check --have-all` with no plain `session check` since the session's latest write is refused with `CONTEXT_CHECK` in one line naming the plain command; after the plain check it goes through; `--missing` and `--reload` go through with no prior print.
 - AC-042: While the check is due, a write with `--for` naming an instruction that isn't pending, or leaving a pending one out, is refused with `CONTEXT_CHECK`, not `INSTRUCTION_NOT_PENDING` or `INSTRUCTIONS_PENDING`.
 
 ## Dependencies

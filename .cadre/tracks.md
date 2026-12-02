@@ -10,7 +10,7 @@ Generated from track-local `state.json` files by the Cadre MCP server.
 | `release-arch-linux` Release Orc Notes for Arch Linux | feature | completed | 4 |
 | `release-homebrew` Release Orc Notes through Homebrew | feature | archived | 3 |
 | `rename-orc-notes` Rename OR Notes to Orc Notes | feature | archived | 5 |
-| `retro-findings` Retro findings of 2026-12-01 | feature | in_progress | 4 |
+| `retro-findings` Retro findings of 2026-12-01 | feature | in_progress | 5 |
 | `strict-cli` Strict CLI for agents | feature | archived | 4 |
 | `sync-service` Sync the owner's machines through a self-hosted service | feature | in_progress | 4 |
 | `tracking-health` Tracking health | feature | completed | 3 |

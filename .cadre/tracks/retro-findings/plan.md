@@ -1,8 +1,8 @@
 # Plan: Retro findings of 2026-12-01
 
 - Track: `retro-findings`
-- Spec revision: 4
-- Plan revision: 4
+- Spec revision: 5
+- Plan revision: 5
 - Status: proposed
 
 Implementation starts only after PR #77 has merged, on a branch from `main`. Every task follows `docs/development/writing-tests.md` and the `gwt-tester` skill, and `docs/development/cli.md` for contract pins. Each phase's manual verification ends with `task check` passing. No task sets the release version.
@@ -327,18 +327,18 @@ Under FR-118 to FR-126, the harness hooks, `session context`, the harness-conver
 
 The findings of PR #87's second review round are fixed under FR-127 to FR-131: `blocker_finished` is keyed on when a blocker actually finished, a settled item keeps its blocker, an overdue entry with no next step can be parked, `session check` carries its honesty test in its own text and requires a plain print before `--have-all`, `--for` refusals come after `CONTEXT_CHECK`, a removed instruction in `--missing` is not found, short thresholds print in seconds, the first write after a reset measures from the latest event by ID, and `session.check`'s answer is a typed enum; stale comments, help, and ADR 0019 agree. Manual verification: in temporary folders, edit a finished blocker after its item, settle it `still-current`, park an overdue entry with no next step, and answer a due check with `--have-all` before and after the plain print; `task check` and `task bench` pass.
 
-- [ ] T15.1 Key `blocker_finished` on the blocker's finish time in the raise, the once-per-blocker, and the next-step tests and its details; keep stored details on an outcome-only settle without reporting them as what settled it; offer `entry next --revisit` for an overdue entry with no next step; test the edit-after-finish case, the `still-current` settle, and the new advice, and run `task bench` (FR-127, FR-128, FR-129, AC-039, AC-040).
+- [x] T15.1 Key `blocker_finished` on the blocker's finish time in the raise, the once-per-blocker, and the next-step tests and its details; keep stored details on an outcome-only settle without reporting them as what settled it; offer `entry next --revisit` for an overdue entry with no next step; test the edit-after-finish case, the `still-current` settle, and the new advice, and run `task bench` (FR-127, FR-128, FR-129, AC-039, AC-040). <!-- commit: 529c2409 -->
   - Task dependencies: none
   - Commit group: review2-checkpoint
-- [ ] T15.2 Reword plain `session check`'s answer lines and refuse `--have-all` without a plain print since the check came due; run the context check before `--for`'s refusals; refuse a removed `--missing` instruction as not found; print thresholds under a minute in seconds; take the reset event by ID; make `session.check`'s answer a serde enum and refuse an empty `missing`; fix the stale comments of `schema.rs` and `instruction.rs`, `workspace set --help`, and `ErrorCode::ContextCheck`'s doc; test each, and an unacknowledged `every:5` across a resume (FR-130, FR-131, AC-041, AC-042).
+- [x] T15.2 Reword plain `session check`'s answer lines and refuse `--have-all` without a plain print since the check came due; run the context check before `--for`'s refusals; refuse a removed `--missing` instruction as not found; print thresholds under a minute in seconds; take the reset event by ID; make `session.check`'s answer a serde enum and refuse an empty `missing`; fix the stale comments of `schema.rs` and `instruction.rs`, `workspace set --help`, and `ErrorCode::ContextCheck`'s doc; test each, and an unacknowledged `every:5` across a resume (FR-130, FR-131, AC-041, AC-042). <!-- commit: e0701ef5 -->
   - Task dependencies: none
   - Commit group: review2-context
-- [ ] T15.3 Update the skill, ADR 0022, ADR 0019's amendment (`session.check`, no bindings), and the upgrade notes for FR-127 to FR-131.
+- [x] T15.3 Update the skill, ADR 0022, ADR 0019's amendment (`session.check`, no bindings), and the upgrade notes for FR-127 to FR-131. <!-- commit: a4b2dc46 -->
   - Task dependencies: T15.1, T15.2
   - Commit group: review2-docs
-- [ ] T15.4 User Manual Verification
+- [x] T15.4 User Manual Verification <!-- commit: a4b2dc46 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `a4b2dc46`
 
 ## Phase 16: Track-level User Manual Verification
 
