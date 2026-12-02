@@ -607,6 +607,35 @@ fn shapes() -> Vec<(String, String)> {
         "changes (retros)",
         env.json(&["--session", "s3", "changes", "--since", "1h"]),
     );
+    // A finished entry of s3, reopened.
+    let added = in_s3(&[
+        "entry",
+        "add",
+        "Recheck",
+        "--workflow",
+        "work",
+        "--status",
+        "doing",
+        "--next-step",
+        "Check it.",
+        "--next-by",
+        "agent",
+    ]);
+    let recheck = added["data"]["entry"]["id"].as_str().unwrap().to_owned();
+    in_s3(&["entry", "status", &recheck, "done"]);
+    let reopened = in_s3(&[
+        "entry",
+        "reopen",
+        &recheck,
+        "--reason",
+        "It failed after all.",
+        "--next-step",
+        "Fix it.",
+        "--next-by",
+        "agent",
+    ]);
+    assert_eq!(reopened["ok"], true, "{reopened}");
+    record("entry reopen", reopened);
     // s1 has been idle past the rule.
     env.sql(&format!(
         "UPDATE sessions SET last_activity_at = '{}' WHERE name = 's1'",
@@ -1917,6 +1946,10 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     (
         "changes (retros)",
         "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},retros:[{id:_,links:{entries:[],instructions:[_],issues:[_]},recorded_at:_,session:_,since:_,summary:_}],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_}",
+    ),
+    (
+        "entry reopen",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "session keep",
