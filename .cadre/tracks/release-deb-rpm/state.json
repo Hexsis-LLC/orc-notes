@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 2,
+  "trackId": "release-deb-rpm",
+  "title": "Release Orc Notes as .deb and .rpm packages",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [
+    "release-arch-linux"
+  ],
+  "commits": {
+    "spec": "op:track-1b79d8ce2b1abb2b70335e62f622a150",
+    "plan": "op:track-1b79d8ce2b1abb2b70335e62f622a150",
+    "dependencyContext": "op:track-1b79d8ce2b1abb2b70335e62f622a150"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-1b79d8ce2b1abb2b70335e62f622a150"
+    }
+  ]
+}
