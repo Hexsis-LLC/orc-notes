@@ -263,3 +263,37 @@ mod given_an_orc_notes_hook_written_differently {
         assert_eq!(hooks::state(&file).unwrap(), State::Current);
     }
 }
+
+mod given_codex_hooks_with_another_hook {
+    use super::*;
+
+    const CODEX: &str = r#"{"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "echo codex"}]}]}}"#;
+
+    #[test]
+    fn when_the_hook_is_installed_then_session_start_runs_orc_notes_for_codex() {
+        let (_dir, file) = file(Harness::Codex, Some(CODEX));
+        hooks::install(&file).unwrap();
+        assert_eq!(
+            commands(&parsed(&file), "SessionStart"),
+            vec![
+                "orcnotes session context --harness codex".to_owned(),
+                "echo codex".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn when_the_hook_is_installed_then_no_pre_compact_hook_is_added() {
+        let (_dir, file) = file(Harness::Codex, Some(CODEX));
+        hooks::install(&file).unwrap();
+        assert_eq!(parsed(&file)["hooks"].get("PreCompact"), None);
+    }
+
+    #[test]
+    fn when_the_hook_is_installed_and_removed_then_the_file_is_its_old_bytes() {
+        let (_dir, file) = file(Harness::Codex, Some(CODEX));
+        hooks::install(&file).unwrap();
+        hooks::remove(&file).unwrap();
+        assert_eq!(read(&file), CODEX);
+    }
+}

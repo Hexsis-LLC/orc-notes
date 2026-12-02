@@ -195,6 +195,40 @@ mod given_a_conversation_bound_to_s1 {
     }
 }
 
+mod given_a_codex_conversation_bound_to_s1 {
+    use super::*;
+
+    /// Codex's `SessionStart` input after compaction, with the fields it
+    /// adds beside those Claude Code gives.
+    fn codex_input(env: &Env) -> String {
+        json!({
+            "session_id": CONVERSATION,
+            "source": "compact",
+            "cwd": env.repo,
+            "hook_event_name": "SessionStart",
+            "model": "gpt-5-codex",
+            "transcript_path": null
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn when_codex_compacted_it_then_the_session_is_reinjected_and_rearmed() {
+        let env = bound();
+        let run = context(
+            &env,
+            &["--json", "session", "context", "--harness", "codex"],
+            &codex_input(&env),
+            &[],
+        );
+        let data = run.json()["data"].clone();
+        assert_eq!(
+            (data["session"].clone(), data["rearmed"].clone()),
+            (json!("s1"), json!(true))
+        );
+    }
+}
+
 mod given_an_unknown_conversation {
     use super::*;
 
