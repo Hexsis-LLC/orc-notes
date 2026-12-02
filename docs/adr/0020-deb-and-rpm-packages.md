@@ -31,7 +31,7 @@ The supported systems are Debian 12, Ubuntu 22.04, Fedora 41, and RHEL 10 and it
 ## The release's files
 
 - **Names without a version.** The release gains `orc-notes_amd64.deb` and `orc-notes.x86_64.rpm`. The binaries can't know the newest release, because Linux checks for nothing, so the update advice must name a URL that always gives it: `https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/<name>` works only for a name that doesn't change. Each package's metadata carries its version.
-- **One Linux checksum file.** `SHA256SUMS-linux-x86_64` lists the tarball, the `.deb`, and the `.rpm`. The Mac's `SHA256SUMS` and `latest.json` don't change, and `publish-release.sh --publish` accepts the four Linux files together or none.
+- **One Linux checksum file.** `SHA256SUMS-linux-x86_64` lists the tarball, the `.deb`, and the `.rpm`. The Mac's `SHA256SUMS` and `latest.json` don't change, and `publish-release.sh --publish` publishes only when all four Linux files are on the draft, so the `latest/download` advice always finds them ([decision](../product-decisions.md#publish-each-release-only-with-its-linux-files)).
 
 ## Which package the binaries are in
 

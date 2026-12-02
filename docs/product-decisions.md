@@ -485,6 +485,8 @@ Changed on 2026-11-30: the owner answered two questions from building the app on
 
 Changed on 2026-11-30: Linux isn't Arch only any more. The same Linux build also ships as a `.deb` for Debian and Ubuntu and an `.rpm` for Fedora and RHEL, attached to each release, and `orcnotes update` gives the update commands of the system it runs on ([decision](#release-deb-and-rpm-packages-as-downloads-from-each-github-release)).
 
+Changed on 2026-12-02: a release is published only once its Linux files are attached; the Mac no longer publishes first and lets the Linux build attach afterwards ([decision](#publish-each-release-only-with-its-linux-files)).
+
 ## Sync only between the owner's own machines, opt-in
 
 Accepted on 2026-11-30. Data may leave a machine, but only for opt-in sync between the owner's own machines. There's no hosted Orc Notes service and no account. The owner chose: "Yes, record it (Recommended)". So a machine sends its work nowhere until the owner connects it to their own sync service, and a disconnected machine works offline exactly as before. No telemetry, ever. This narrows [Keep OR Notes offline-only and open source](#keep-or-notes-offline-only-and-open-source). The Cadre track `sync-service` carries it out ([spec](../.cadre/tracks/sync-service/spec.md)).
@@ -594,9 +596,15 @@ The orchestrator decided the rest under the owner's standing rules: each package
 
 Changed on 2026-12-01: asked who maintains the packages, the owner chose "Hexsis Limited <no-reply@hexsis.com>", relayed by the orchestrator. It is the `.deb`'s `Maintainer` and the `.rpm`'s `Packager`.
 
+Changed on 2026-12-02: every release is published with its `.deb` and `.rpm`, so their `latest/download` advice always finds them ([decision](#publish-each-release-only-with-its-linux-files)).
+
 ## Require Docker to build the .deb and .rpm
 
 Accepted on 2026-12-01. Asked whether the Linux release may need Docker to check the `.deb` and `.rpm`, the owner chose "Yes, require Docker", relayed by the orchestrator, so that every release is installed and checked on each distribution before it ships. So every Linux build, a release or a dry run, installs both packages in clean containers of each supported distribution and checks them before it writes anything to publish, and refuses to start without Docker. The Linux build machine needs Docker, usable without `sudo`, installed outside asdf like GitHub CLI. `task check` and CI still don't need Docker. The Cadre track `release-deb-rpm` carries this out ([spec](../.cadre/tracks/release-deb-rpm/spec.md), [ADR 0020](adr/0020-deb-and-rpm-packages.md)). This narrows "Docker joins the stack for the server only" in [Build OR Notes as a Tauri desktop app and a Rust CLI over SQLite](#build-or-notes-as-a-tauri-desktop-app-and-a-rust-cli-over-sqlite) and makes a second exception to [Manage all project tooling with asdf](#manage-all-project-tooling-with-asdf).
+
+## Publish each release only with its Linux files
+
+Accepted on 2026-12-02. Asked whether a release may be published from the Mac before its Linux files are attached, which would leave the `.deb`'s and the `.rpm`'s update advice (`releases/latest/download/…`) failing until they were, the owner chose "Always require Linux", relayed by the orchestrator. So `publish-release.sh --publish` publishes a release only when its draft holds the Mac's files and all four Linux files (the tarball, the `.deb`, the `.rpm`, and `SHA256SUMS-linux-x86_64`), each with the digest its checksum file gives; there is no Mac-only path, and the draft waits for the Linux build. `publish-linux.sh` can still attach to a published release, but only for releases from before this rule. The Cadre track `release-deb-rpm` carries this out ([spec](../.cadre/tracks/release-deb-rpm/spec.md), [ADR 0020](adr/0020-deb-and-rpm-packages.md)). This narrows [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur), whose Linux files could be attached after the Mac had published.
 
 ## Open
 

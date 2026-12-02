@@ -6,6 +6,8 @@ status: accepted
 
 > Amended on 2026-12-01: the same Linux build also ships as a `.deb` for Debian and Ubuntu and an `.rpm` for Fedora and RHEL, packaged from the tarball's staged files with the same binaries, and checked in containers on every build. `SHA256SUMS-linux-x86_64` lists all three, and on Linux the update advice follows the system's os-release file, so Arch keeps the commands below ([decision](../product-decisions.md#release-deb-and-rpm-packages-as-downloads-from-each-github-release), [ADR 0020](0020-deb-and-rpm-packages.md)).
 
+> Amended on 2026-12-02: a release is published only once its Linux files are attached: `publish-release.sh --publish` requires all four Linux files, and attaching to a published release is only for releases from before this rule ([decision](../product-decisions.md#publish-each-release-only-with-its-linux-files)).
+
 On 2026-11-30 the owner decided that Orc Notes ships for Arch Linux (x86_64) as the AUR package `orc-notes-bin`, with the app, the CLI, and the skill at one version. The package is built from a tarball attached to the same GitHub Release as the macOS build, made on the owner's Arch machine and uploaded with `gh`. On Linux the system package manager updates Orc Notes, and the app's updater is off. On Linux the app shows a tray icon, and closing its window hides it there ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur)). Installed copies and published releases depend on the choices below, so they are hard to reverse. The Cadre track `release-arch-linux` builds them.
 
 ## The tarball

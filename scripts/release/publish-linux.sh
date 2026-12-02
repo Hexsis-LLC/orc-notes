@@ -9,8 +9,10 @@
 # commit on GitHub, into a public repository. It adds
 # Orc.Notes_<version>_linux_x86_64.tar.gz, orc-notes_amd64.deb,
 # orc-notes.x86_64.rpm, and SHA256SUMS-linux-x86_64 to the release the Mac
-# flow made for the tag (scripts/release/publish-release.sh), whether it is
-# still a draft or already published (ADRs 0014 and 0020). It never creates a
+# flow made for the tag (scripts/release/publish-release.sh), which publishes
+# only once they're attached, so it is normally still a draft; it also
+# attaches to a release published before that rule (ADRs 0014 and 0020). It
+# never creates a
 # release and never replaces or deletes a file: a release holding a Linux
 # file with other bytes is refused before anything is uploaded. After
 # uploading, it downloads each file and compares it byte for byte with this
@@ -88,7 +90,7 @@ tag_commit=$(gh api "repos/$RELEASE_REPOSITORY/commits/$tag" --jq .sha 2>/dev/nu
 [ "$tag_commit" = "$commit" ] \
   || fail "the tag $tag on GitHub is at $tag_commit, but this build is of $commit; check out $tag and build again"
 
-# --- The release: the Mac flow's, draft or published. ---
+# --- The release: the Mac flow's draft, or one published before the rule. ---
 
 gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --jq .isDraft >/dev/null 2>&1 \
   || fail "$RELEASE_REPOSITORY has no release $tag; the Mac flow makes it first: run \`scripts/release/publish-release.sh <release out dir> $tag\` on the Mac, then run this again"

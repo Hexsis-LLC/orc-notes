@@ -246,19 +246,10 @@ mod given_a_clean_real_build {
 mod given_the_draft_uploaded {
     use super::*;
 
-    /// The draft holds exactly this build's files.
+    /// The draft holds exactly this build's files and the four Linux files,
+    /// as every release must before it's published.
     fn setup() -> Sandbox {
-        let sandbox = real_build();
-        sandbox.answer("release-state", "draft");
-        sandbox.answer("release-sums", "sums of this build\n");
-        sandbox.answer(
-            "release-assets",
-            &format!("{ARCHIVE}\n{ARCHIVE}.sig\nSHA256SUMS\nlatest.json\n"),
-        );
-        sandbox.answer(&format!("release-files/{ARCHIVE}"), "archive");
-        sandbox.answer(&format!("release-files/{ARCHIVE}.sig"), "signature");
-        sandbox.answer("release-files/latest.json", "{}");
-        sandbox
+        drafted_with_linux()
     }
 
     #[test]
@@ -444,7 +435,7 @@ mod given_the_draft_with_the_linux_files {
             !result.success
                 && result
                     .stderr
-                    .contains(&format!("not {LINUX_DEB} {LINUX_RPM}"))
+                    .contains(&format!("lacks {LINUX_DEB} {LINUX_RPM},"))
                 && result.stderr.contains("`scripts/release/publish-linux.sh")
                 && !published(&sandbox),
             "{}",
@@ -480,6 +471,51 @@ mod given_the_draft_with_the_linux_files {
             "{}",
             result.stderr
         );
+    }
+}
+
+// Every release is published with its Linux files: the owner's "Always
+// require Linux" (2026-12-02, release-deb-rpm FR-009, AC-009).
+mod given_a_draft_with_the_mac_s_files_only {
+    use super::*;
+
+    fn act() -> (Sandbox, Run) {
+        let sandbox = drafted_with_linux();
+        sandbox.answer("release-assets", &assets_with(&[]));
+        let result = publish(&sandbox, &["v0.3.0", "--publish"]);
+        (sandbox, result)
+    }
+
+    #[test]
+    fn when_publishing_with_publish_then_it_refuses_naming_the_four_linux_files() {
+        let (_sandbox, result) = act();
+        assert!(
+            !result.success
+                && result.stderr.contains(&format!(
+                    "lacks {LINUX_TARBALL} {LINUX_DEB} {LINUX_RPM} {LINUX_SUMS},"
+                )),
+            "{}",
+            result.stderr
+        );
+    }
+
+    #[test]
+    fn when_publishing_with_publish_then_it_names_the_linux_build_and_publish_linux() {
+        let (_sandbox, result) = act();
+        assert!(
+            result.stderr.contains("`scripts/release/build-linux.sh`")
+                && result.stderr.contains(
+                    "`scripts/release/publish-linux.sh target/release-bundle-linux v0.3.0`"
+                ),
+            "{}",
+            result.stderr
+        );
+    }
+
+    #[test]
+    fn when_publishing_with_publish_then_it_publishes_nothing() {
+        let (sandbox, _result) = act();
+        assert!(!published(&sandbox), "{}", sandbox.calls());
     }
 }
 
