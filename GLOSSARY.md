@@ -25,7 +25,7 @@ Everything Orc Notes holds for one Git repository, shared by all of its worktree
 _Avoid_: Board, project
 
 **Session**:
-One **Orchestrator**'s body of work within a **Workspace**, owning its **Entries**, **Fog items**, and **Session log** and recording its **Harness**. It is not an agent conversation: one session can span many. Its **Context check** holds its writes when it hasn't been resumed for a while.
+One **Orchestrator**'s body of work within a **Workspace**, owning its **Entries**, **Fog items**, and **Session log** and recording its **Harness**. It is not an agent conversation: one session can span many. Its **Context check** holds its writes after a while of writing until the agent confirms its **Instructions** are still in its context.
 _Avoid_: Thread, conversation, run
 
 **Entry**:
@@ -83,7 +83,7 @@ The starting **Workflows** and workspace **Instructions** the CLI can create in 
 _Avoid_: Template, default workflows
 
 **Instructions**:
-What agents should know and do as they work, in three layers: global, per **Harness**, and per **Workspace**. A workspace's instructions also include a reference generated from its live **Workflows**. The global, harness, and start instructions also reach the harnesses' user-level files as an **Instruction block**.
+What agents should know and do as they work, in three layers: global, per **Harness**, and per **Workspace**. A workspace's instructions also include a reference generated from its live **Workflows**.
 _Avoid_: Guide, playbook, rules
 
 **Cadence**:
@@ -125,12 +125,12 @@ A **Machine**'s record of each refusal the CLI made: its code, the command's nam
 _Avoid_: Error log, audit log
 
 **Context check**:
-A hold on a **Session**'s writes once it has gone a set number of writes or a set time without being resumed, so an agent whose context a **Harness** compacted reads where it stands again before it writes.
-_Avoid_: Heartbeat, timeout, session expiry
+A forced acknowledgement that holds a **Session**'s writes after a set number of writes or a set **Active time** since its last start, resume, reopen, or check, until the agent confirms that its standing **Instructions** are still in its context, or reloads the ones that aren't, so an agent whose context a **Harness** compacted gets its rules back before it writes again.
+_Avoid_: Heartbeat, timeout, session expiry, forced resume
 
-**Instruction block**:
-The marked text Orc Notes keeps in a **Harness**'s user-level instruction file: the rule to resume after compaction, this **Machine**'s open **Sessions** by repository, and their start **Instructions**. Orc Notes changes only the lines between its markers, and never writes one into a repository.
-_Avoid_: Snippet, rule file, managed section
+**Active time**:
+A **Session**'s writing time: the time between its writes, with each wait longer than five minutes counted as five minutes, so idling never counts as work.
+_Avoid_: Session age, elapsed time
 
 ### Maps
 

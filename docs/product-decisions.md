@@ -75,6 +75,8 @@ Changed on 2026-11-30: a synced workspace gets a portable ID, and each machine l
 
 Changed on 2026-12-01: Orc Notes also keeps a marked block in the harnesses' user-level instruction files, `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md`, never in a repository: the owner chose "User-level only". It still writes no files into a repository and adds no rule to a repository's `AGENTS.md` ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
 
+Changed on 2026-12-02: the owner removed the block before any release wrote one, so Orc Notes writes into no instruction file at all ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
+
 ## Let agents define and evolve their own workflows
 
 Accepted on 2026-11-28. Agents define each **Workflow**, its statuses, and the transitions between them, and reshape them as they learn how the user, their subagents, and the project work; the CLI moves existing entries to match. OR Notes enforces the transitions agents define and maps every status to a **Status group**. A new workspace starts from the CLI's baseline, from nothing, or from another workspace's workflows and instructions, and CLI updates never change an existing workspace. The agent's own instructions live in the database beside a reference generated from the live workflows, so an agent always reads how the workspace works today, not what the skill's examples said. OR Notes has no built-in threshold for stale work: the skill tells agents to check often and lets each decide what stale means.
@@ -100,6 +102,8 @@ Changed on 2026-11-29: closing a session is also refused while a checkpoint item
 Changed on 2026-11-30: on a connected machine, a session belongs to the machine its orchestrator runs on, and moves to another machine only with `orcnotes session resume <name> --reason` there; the old machine's queued writes to it become sync conflicts ([plan](#build-sync-to-the-approved-plan)).
 
 Changed on 2026-12-01: a session that hasn't been resumed for 40 writes or 60 minutes has its writes held until `orcnotes session resume`, so an agent whose context was compacted re-reads where it stands ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
+
+Changed on 2026-12-02: the hold now comes after 25 session writes or 60 minutes of active writing since the session's latest start, resume, reopen, or context check, and `orcnotes session check` clears it as well as `session resume` ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
 
 ## Version every change to an entry
 
@@ -152,6 +156,8 @@ Changed on 2026-11-29: the CLI no longer warns. It refuses writes while the skil
 Changed on 2026-11-29: the skill becomes `orcnotes`, installed into an `orcnotes` folder, when the rename lands, and the CLI refuses while an old `ornotes` copy is left ([decision](#rename-or-notes-to-orc-notes)).
 
 Changed on 2026-12-01: `orcnotes skills install` also writes a marked block into Claude Code's and Codex's user-level instruction files and adds Orc Notes' hooks to their user settings, and `orcnotes skills remove` takes both out ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
+
+Changed on 2026-12-02: the owner removed the block and the hooks before any release wrote them, so `orcnotes skills install` writes only the skill again ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
 
 ## Ship one bundle from GitHub Releases, macOS first
 
@@ -279,6 +285,8 @@ Accepted on 2026-11-29. Nothing an agent writes depends on a default or on the e
 Accepted on 2026-11-29. The CLI refuses writes while its skill isn't in order: missing (unless a current copy is installed in the project), failed to refresh, or about to be downgraded by an older CLI. An older copy installed inside the project also refuses writes. After the CLI refreshes the skill, the agent rereads it and acknowledges that with `ornotes skills ack`, and writes wait until it does; a newer release needs one acknowledgement per version. None of this ever blocks offline use. A build that isn't the installed CLI refuses to run unless `ORNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` point it at other folders. This changes [Install and update the skill from the CLI](#install-and-update-the-skill-from-the-cli) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
 
 Changed on 2026-12-01: a build that isn't the installed CLI also needs `CODEX_HOME` set, since `orcnotes skills install` now writes into Codex's folder too ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
+
+Changed on 2026-12-02: with the block and the hooks removed, a build that isn't the installed CLI again needs only `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
 
 ## End fog by promoting or dismissing it
 
@@ -628,6 +636,10 @@ So Orc Notes recovers an agent's context in three layers, built by the Cadre tra
 - **Harness hooks.** Asked whether `orcnotes skills install` should add hooks to Claude Code, the owner chose "Yes, install the hook", and approved hooks for other harnesses with "Other harnesses get theirs as they gain hooks". So it adds Claude Code's `SessionStart` and `PreCompact` hooks and Codex's `SessionStart` hook, which run `orcnotes session context` to re-inject the session after compaction. Codex runs a hook only once the user trusts it.
 
 This narrows [Scope workspaces to repositories and keep data out of them](#scope-workspaces-to-repositories-and-keep-data-out-of-them) and [Install and update the skill from the CLI](#install-and-update-the-skill-from-the-cli): Orc Notes writes into the harnesses' user-level files, never into a repository.
+
+Changed on 2026-12-02: the owner simplified it to the context check alone, removing the block, the hooks, and `orcnotes session context` before any release shipped them. They said: "Let's simplify. Let's remove hooks. Keep this only as it would work... it works for any harness, and we don't rely on a hooks API that might change." Of the session resume the check asked for, they said: "instead of calling it session resume... maybe it's acknowledge. The forced resume becomes a forced acknowledge, and then the acknowledge prints out saying, 'Hey, make sure that you have these things in your context.'", listing each instruction by "the first five words of each instruction", then "go and get all the instructions again and put it in your context." Of the instruction block: "Remove it too". Of the design the orchestrator wrote up from this: "Yes, build it". So the choices "Marked block in the files", "User-level only", and "Yes, install the hook" no longer apply, and the narrowing above is lifted: Orc Notes writes into no harness file.
+
+The context check now comes due after 25 session writes or 60 minutes of active writing since the session's latest start, resume, reopen, or check, where a wait of more than 5 minutes between two writes counts as 5 minutes. Its refusal names `orcnotes session check --session <name>`, which prints the session's state and each standing instruction's ID and first five words; the agent clears it with `--have-all`, `--missing <ids>` (printing those in full), or `--reload` (printing all in full), and `session resume` still clears it. Answering counts as no write and makes no instruction pending ([ADR 0022](adr/0022-compaction-recovery.md), [spec](../.cadre/tracks/retro-findings/spec.md)).
 
 ## Open
 
