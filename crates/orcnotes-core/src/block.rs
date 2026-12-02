@@ -672,7 +672,7 @@ fn compose(
 }
 
 /// A workspace as the block names it: its repository path, with the home
-/// folder as `~`, and its name (`~/dev/or_notes (workspace or_notes)`).
+/// folder as `~`, and its name (`~/dev/orc-notes (workspace orc-notes)`).
 fn workspace_label(name: &str, root: Option<&str>) -> String {
     match root {
         Some(root) => format!("{} (workspace {name})", tilde(root)),
