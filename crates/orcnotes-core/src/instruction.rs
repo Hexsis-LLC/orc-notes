@@ -887,7 +887,7 @@ fn ensure_not_pending_in_open_sessions(
 const SESSION_WRITE_COUNTS: &str = "session_write_counts";
 
 /// The details of the event that gives `instruction` its cadence: for an
-/// `every:<N>/<duration>` cadence, the write count of each open session it
+/// `every:<N>` or `every:<N>/<duration>` cadence, the write count of each open session it
 /// can apply to (every open session, or the workspace's for a workspace
 /// instruction), under [`SESSION_WRITE_COUNTS`]; for any other cadence,
 /// none. The adding or editing command is itself a session write of
@@ -899,7 +899,10 @@ fn cadence_start(
     instruction: &Instruction,
     acting: Option<&Session>,
 ) -> Result<Option<serde_json::Value>> {
-    if !matches!(instruction.cadence, Cadence::EveryWithin { .. }) {
+    if !matches!(
+        instruction.cadence,
+        Cadence::Every(_) | Cadence::EveryWithin { .. }
+    ) {
         return Ok(None);
     }
     let mut stmt = conn.prepare(
@@ -1201,17 +1204,19 @@ fn count_at_set(details: Option<&str>, session: &Session) -> Option<i64> {
         .as_i64()
 }
 
-/// The write count and time of the session's latest start, resume, or
-/// reopen. An event from before its write count was recorded counts from
-/// the session's first write. A session with no such event, one started
-/// before schema version 3 and never resumed since, counts from its first
-/// write and its creation time.
+/// The write count and time of the session's latest start or reopen, which
+/// an `every:<N>` count with no acknowledgement since counts from. A resume
+/// or a `session context` re-arm never restarts it: the context check forces
+/// a resume about every hour, which would keep a long cadence from ever
+/// coming due (retro-findings FR-044, review finding H3). An event from
+/// before its write count was recorded counts from the session's first
+/// write. A session with no such event, one started before schema version
+/// 3, counts from its first write and its creation time.
 fn latest_start(conn: &Connection, session: &Session) -> Result<(i64, String)> {
     let latest: Option<(String, Option<String>)> = conn
         .query_row(
             "SELECT at, details FROM session_events
-              WHERE session_id = ?1
-                AND kind IN ('started', 'resumed', 'reopened', 'context_reloaded')
+              WHERE session_id = ?1 AND kind IN ('started', 'reopened')
               ORDER BY id DESC LIMIT 1",
             [session.id],
             |row| Ok((row.get(0)?, row.get(1)?)),

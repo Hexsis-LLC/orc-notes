@@ -358,6 +358,16 @@ mod given_a_session_with_5_writes_and_an_every_3_per_10m_instruction_never_due {
             test.write(|tx| session::resume(tx, &workspace, "s1", None));
             ack_all(&mut test, "s1");
             age_start(&mut test, &started, ELEVEN_MINUTES);
+            // The session started before the instruction was added, which a
+            // resume doesn't change: the count runs from the addition
+            // (retro-findings FR-044).
+            test.write(|tx| {
+                tx.execute(
+                    "UPDATE session_events SET at = ?2 WHERE session_id = ?1 AND kind = 'started'",
+                    rusqlite::params![started.id, clock::seconds_ago(ELEVEN_MINUTES + 600)],
+                )?;
+                Ok(())
+            });
             count_writes(&mut test, &workspace, &started, 2);
             (test, started, combined)
         }

@@ -256,7 +256,9 @@ mod given_an_every_5_instruction_acknowledged_three_writes_before_a_resume {
             .as_str()
             .unwrap()
             .to_owned();
-        for line in ["A.", "B.", "C.", "D."] {
+        // It counts from its addition, so the fifth write after it brings
+        // it due.
+        for line in ["A.", "B.", "C.", "D.", "E."] {
             env.write(&["log", "add", line]);
         }
         env.ok(&["--session", "s1", "instructions", "ack", &id]);
@@ -375,5 +377,63 @@ mod given_a_session_held_by_the_context_check_and_resumed {
         env.ok(&["session", "resume", "s1"]);
         let checks = env.json(&["--session", "s1", "retro"])["data"]["context_checks"].clone();
         assert_eq!(checks, json!({"held": 1, "resumes_after": 1}));
+    }
+}
+
+mod given_an_unacknowledged_every_5_instruction_under_a_context_check_every_4_writes {
+    use super::*;
+
+    /// s1 with the context check at every 4 writes and a workspace
+    /// `every:5` instruction just added, never acknowledged.
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.write(&[
+            "workspace",
+            "set",
+            "--context-check-every",
+            "4",
+            "--user-said",
+            "Check every 4 writes.",
+        ]);
+        env.ok(&["session", "resume", "s1"]);
+        env.ack_pending("s1");
+        env.write(&[
+            "instructions",
+            "add",
+            "Say what you did.",
+            "--layer",
+            "workspace",
+            "--cadence",
+            "every:5",
+        ]);
+        env
+    }
+
+    /// Writes a log line as s1, resuming and acknowledging the start
+    /// instructions first whenever the context check holds it, and returns
+    /// the texts of the instructions the write brought due.
+    fn write_through(env: &Env, text: &str) -> Vec<Value> {
+        let mut run = s1_json(env, &["log", "add", text]);
+        if run["error"]["code"] == json!("CONTEXT_CHECK") {
+            env.ok(&["session", "resume", "s1"]);
+            env.ack_pending("s1");
+            run = s1_json(env, &["log", "add", text]);
+        }
+        assert_eq!(run["ok"], json!(true), "{run}");
+        run["instructions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|due| due["text"].clone())
+            .collect()
+    }
+
+    #[test]
+    fn when_five_more_writes_come_across_the_forced_resumes_then_the_fifth_brings_it_due() {
+        let env = setup();
+        let due_at = (1..=6).find(|n| {
+            write_through(&env, &format!("Line {n}.")).contains(&json!("Say what you did."))
+        });
+        assert_eq!(due_at, Some(5));
     }
 }
