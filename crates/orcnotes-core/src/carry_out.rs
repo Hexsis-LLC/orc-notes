@@ -73,6 +73,7 @@ struct Mark {
     setting_event: i64,
     friction_occurrence: i64,
     friction_policy_event: i64,
+    retro: i64,
 }
 
 impl Mark {
@@ -93,6 +94,7 @@ impl Mark {
             setting_event: max("workspace_setting_events")?,
             friction_occurrence: max("friction_occurrences")?,
             friction_policy_event: max("friction_policy_events")?,
+            retro: max("retros")?,
         })
     }
 
@@ -104,7 +106,8 @@ impl Mark {
     /// occurrence}`, the occurrence's number among the key's, oldest first,
     /// as `friction show` lists them), and `friction_policies` (`{scope,
     /// kind, mode}`, with null `kind` for every kind and null `mode` for a
-    /// clear). A kind the write added none of is left out.
+    /// clear), and `retros` (`{retro}`, such as `r2`). A kind the write added
+    /// none of is left out.
     fn evidence(&self, conn: &Connection, acting: &Session, command: &str) -> Result<Value> {
         let mut evidence = Map::new();
         evidence.insert("command".to_owned(), json!(command));
@@ -225,6 +228,15 @@ impl Mark {
                         "mode": row.get::<_, Option<String>>(2)?,
                     }))
                 },
+            )?,
+        );
+        add(
+            "retros",
+            rows(
+                conn,
+                "SELECT number FROM retros WHERE id > ?1 AND session_id = ?2 ORDER BY id",
+                params![self.retro, acting.id],
+                |row| Ok(json!({"retro": format!("r{}", row.get::<_, i64>(0)?)})),
             )?,
         );
         Ok(Value::Object(evidence))

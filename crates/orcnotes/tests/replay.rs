@@ -577,6 +577,16 @@ fn work(env: &Env) {
         "--reason",
         "Done with it.",
     ]);
+    s1(&[
+        "retro",
+        "record",
+        "--summary",
+        "The checklist caught a skipped test.",
+        "--entry",
+        &build,
+        "--issue",
+        "https://github.com/o/r/issues/1",
+    ]);
     close(env, "s2");
     ok(
         env,

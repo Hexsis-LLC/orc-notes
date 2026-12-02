@@ -156,6 +156,26 @@ mod given_a_session_with_its_start_instruction_pending {
     }
 
     #[test]
+    fn when_a_retro_is_recorded_for_it_then_its_acknowledgement_names_the_retro() {
+        let env = started();
+        env.ok(&[
+            "--session",
+            "s1",
+            "retro",
+            "record",
+            "--summary",
+            "Nothing slipped.",
+            "--for",
+            START,
+        ]);
+
+        assert_eq!(
+            evidence(&env)["retros"],
+            serde_json::json!([{"retro": "r1"}])
+        );
+    }
+
+    #[test]
     fn when_friction_settle_is_given_it_then_it_is_refused_as_invalid_input() {
         let env = started();
 

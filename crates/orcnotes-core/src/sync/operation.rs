@@ -198,6 +198,8 @@ pub enum Operation {
     PolicySet(Body<PolicySet>),
     #[serde(rename = "friction.policy.clear")]
     PolicyClear(Body<PolicyClear>),
+    #[serde(rename = "retro.record")]
+    RetroRecord(Body<RetroRecord>),
     #[serde(rename = "checkpoint.run")]
     CheckpointRun(Body<Nothing>),
     #[serde(rename = "checkpoint.settle")]
@@ -938,6 +940,15 @@ impl Operation {
                 expect: &body.expect,
                 effects: &body.effects,
             }),
+            Operation::RetroRecord(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
             Operation::FrictionAdd(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
@@ -1295,6 +1306,12 @@ impl Operation {
                 body.effects = effects;
             }
             Operation::LogAdd(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::RetroRecord(body) => {
                 body.new = new;
                 body.writer = writer;
                 body.expect = expect;
@@ -1730,6 +1747,15 @@ pub struct LogAdd {
     pub text: String,
     pub entries: Vec<Ref>,
     pub follow_ups: FollowUps,
+}
+
+/// `retro record`: the retro's summary and what it links to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetroRecord {
+    pub summary: String,
+    pub instructions: Vec<Ref>,
+    pub issues: Vec<String>,
+    pub entries: Vec<Ref>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

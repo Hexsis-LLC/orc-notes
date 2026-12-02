@@ -591,6 +591,23 @@ mod given_a_connected_machine {
         ]
     );
     records!(
+        when_a_retro_is_recorded_then_it_records_it,
+        "retro.record",
+        [],
+        [
+            S1,
+            "s1",
+            "retro",
+            "record",
+            "--summary",
+            "Found the slip.",
+            "--entry",
+            "{build}",
+            "--issue",
+            "https://github.com/o/r/issues/1"
+        ]
+    );
+    records!(
         when_an_entry_is_linked_then_it_records_it,
         "entry.link",
         [],

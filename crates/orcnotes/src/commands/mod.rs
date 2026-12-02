@@ -10,6 +10,7 @@ pub mod log;
 pub mod machine;
 pub mod map;
 pub mod reference;
+pub mod retro;
 pub mod session;
 pub mod skills;
 pub mod sync;
@@ -52,6 +53,7 @@ fn dispatch(command: &Command, ctx: &mut Context) -> CommandResult {
         Command::Changes(args) => changes::run(args, ctx),
         Command::Log(args) => log::run(args, ctx),
         Command::Friction(command) => friction::run(command, ctx),
+        Command::Retro(args) => retro::run(args, ctx),
         Command::Checkpoint(command) => checkpoint::run(command, ctx),
         Command::Link(command) => reference::link(command, ctx),
         Command::Show(args) => reference::show(args, ctx),

@@ -11,8 +11,8 @@ use crate::cli::{
     FogCommand, FollowUpFlags, FrictionCommand, HumanNoteArgs, HumanNoteCommand, HumanNoteFlags,
     HumanNotesArgs, InitArgs, InstructionsArgs, InstructionsCommand, LinkArgs, LinkTarget, LogArgs,
     LogCommand, MachineCommand, NextStepFlags, PolicyArgs, PolicyCommand, RequiredNextStep,
-    SessionCommand, StatusCommand, TransitionCommand, UnlinkArgs, WorkflowCommand,
-    WorkspaceCommand,
+    RetroArgs, RetroCommand, SessionCommand, StatusCommand, TransitionCommand, UnlinkArgs,
+    WorkflowCommand, WorkspaceCommand,
 };
 use orcnotes_core::sync::operation::{self as op, Body, Operation, Ref, StatusRef};
 use orcnotes_core::sync::scope;
@@ -570,6 +570,26 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
             })?),
             _ => return Ok(None),
         },
+        Command::Retro(RetroArgs {
+            command:
+                Some(RetroCommand::Record {
+                    summary,
+                    instructions,
+                    issues,
+                    entries,
+                }),
+            ..
+        }) => Operation::RetroRecord(
+            n.body(op::RetroRecord {
+                summary: summary.clone(),
+                instructions: instructions
+                    .iter()
+                    .map(|id| n.instruction(id))
+                    .collect::<Result<_>>()?,
+                issues: issues.clone(),
+                entries: n.entries(entries)?,
+            })?,
+        ),
         Command::Checkpoint(CheckpointCommand::Run) => {
             Operation::CheckpointRun(n.body(op::Nothing {})?)
         }
@@ -1654,6 +1674,20 @@ pub fn command_of(
                 user_said: b.args.user_said.clone(),
             }),
         })),
+        Operation::RetroRecord(b) => Command::Retro(RetroArgs {
+            since: None,
+            command: Some(RetroCommand::Record {
+                summary: b.args.summary.clone(),
+                instructions: b
+                    .args
+                    .instructions
+                    .iter()
+                    .map(|r| n.instruction(r))
+                    .collect::<Result<_>>()?,
+                issues: b.args.issues.clone(),
+                entries: n.entries(&b.args.entries)?,
+            }),
+        }),
         Operation::CheckpointRun(_) => Command::Checkpoint(CheckpointCommand::Run),
         Operation::CheckpointSettle(b) => Command::Checkpoint(CheckpointCommand::Settle {
             items: b.args.items.clone(),

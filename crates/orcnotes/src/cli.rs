@@ -70,6 +70,9 @@ pub enum Command {
     /// Record friction, settle it under the user's policy, and read it.
     #[command(subcommand)]
     Friction(FrictionCommand),
+    /// Report what happened in a session since its last retro, or record and
+    /// list its retros.
+    Retro(RetroArgs),
     /// Run a checkpoint, settle its items one by one, and read checkpoints.
     #[command(subcommand)]
     Checkpoint(CheckpointCommand),
@@ -201,6 +204,10 @@ impl Command {
                 },
                 FrictionCommand::Add { .. } | FrictionCommand::Settle { .. } => Kind::Write,
             },
+            Command::Retro(args) => match &args.command {
+                None | Some(RetroCommand::List) => Kind::Read,
+                Some(RetroCommand::Record { .. }) => Kind::Write,
+            },
             Command::Checkpoint(command) => match command {
                 CheckpointCommand::Show { .. } | CheckpointCommand::List => Kind::Read,
                 CheckpointCommand::Run | CheckpointCommand::Settle { .. } => Kind::Write,
@@ -320,6 +327,9 @@ impl Command {
                     Some(PolicyCommand::Set { .. } | PolicyCommand::Clear { .. }) => uses(true),
                 },
                 FrictionCommand::Add { .. } | FrictionCommand::Settle { .. } => uses(true),
+            },
+            Command::Retro(args) => match &args.command {
+                None | Some(RetroCommand::List | RetroCommand::Record { .. }) => uses(true),
             },
             Command::Checkpoint(command) => match command {
                 CheckpointCommand::Show { .. }
@@ -460,6 +470,10 @@ impl Command {
                 },
                 FrictionCommand::Add { .. } => takes(true),
                 FrictionCommand::Settle { .. } => Some(SETTLES_BY_ITSELF),
+            },
+            Command::Retro(args) => match &args.command {
+                None | Some(RetroCommand::List) => takes(false),
+                Some(RetroCommand::Record { .. }) => takes(true),
             },
             Command::Checkpoint(command) => match command {
                 CheckpointCommand::Show { .. } | CheckpointCommand::List => takes(false),
@@ -1366,6 +1380,42 @@ pub struct ChangesArgs {
     /// An RFC 3339 time, a duration such as 2h, or a version such as e12@3.
     #[arg(long)]
     pub since: String,
+}
+
+/// `orcnotes retro`: with no subcommand, the report of the session named by
+/// `--session` (retro-findings FR-050 to FR-052).
+#[derive(Debug, Clone, Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct RetroArgs {
+    /// Report from an RFC 3339 time, a duration such as 2h, or a version such
+    /// as e12@3, instead of from the session's latest retro.
+    #[arg(long)]
+    pub since: Option<String>,
+    #[command(subcommand)]
+    pub command: Option<RetroCommand>,
+}
+
+#[derive(Debug, Clone, Subcommand)]
+pub enum RetroCommand {
+    /// Record a retro of the acting session covering the window `retro`
+    /// reports now, with links to what it produced.
+    Record {
+        /// What the retro found and what was done about it.
+        #[arg(long)]
+        summary: String,
+        /// An instruction the retro added or changed; repeat for several.
+        #[arg(long = "instruction", value_name = "ID")]
+        instructions: Vec<String>,
+        /// An https:// link to an issue the retro filed; repeat for several.
+        #[arg(long = "issue", value_name = "URL")]
+        issues: Vec<String>,
+        /// An entry of the session the retro added or changed; repeat for
+        /// several.
+        #[arg(long = "entry", value_name = "ENTRY")]
+        entries: Vec<String>,
+    },
+    /// List the session's retros, newest last.
+    List,
 }
 
 #[derive(Debug, Clone, Args)]
