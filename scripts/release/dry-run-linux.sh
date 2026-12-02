@@ -88,10 +88,10 @@ expected=$(printf '%s\n' \
   || fail "the package installs other files than expected: $(comm -3 <(echo "$expected") <(echo "$listed") | tr -s ' \t\n' ' ')"
 
 # The packaged CLI runs, against temporary folders only.
-mkdir -p "$scratch/root" "$scratch/data" "$scratch/claude"
+mkdir -p "$scratch/root" "$scratch/data" "$scratch/claude" "$scratch/codex"
 bsdtar -xf "$package" -C "$scratch/root" usr/bin/orcnotes
 reported=$(env -i HOME="$scratch/home" PATH=/usr/bin:/bin ORCNOTES_DATA_DIR="$scratch/data" \
-  CLAUDE_CONFIG_DIR="$scratch/claude" "$scratch/root/usr/bin/orcnotes" --version)
+  CLAUDE_CONFIG_DIR="$scratch/claude" CODEX_HOME="$scratch/codex" "$scratch/root/usr/bin/orcnotes" --version)
 [ "$reported" = "orcnotes $version" ] || fail "the packaged CLI reports \"$reported\", not \"orcnotes $version\""
 
 pacman -Q >"$scratch/installed-after"

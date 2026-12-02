@@ -122,12 +122,19 @@ impl Env {
             .env("HOME", self.home())
             .env("XDG_DATA_HOME", self.app_data())
             .env("CLAUDE_CONFIG_DIR", &self.claude)
+            .env("CODEX_HOME", self.codex())
             .env("PATH", &self.bin)
             .env_remove("ORCNOTES_DATA_DIR");
         for name in inherited_variables() {
             command.env_remove(name);
         }
         command
+    }
+
+    /// The temporary Codex folder every run gets as `CODEX_HOME`
+    /// (retro-findings FR-086).
+    pub fn codex(&self) -> PathBuf {
+        self.root.path().join("codex")
     }
 
     /// The temporary home every run gets.

@@ -152,6 +152,7 @@ fn offline(env: &Env, args: &[&str]) -> Run {
         .current_dir(&env.repo)
         .env("ORCNOTES_DATA_DIR", &env.data)
         .env("CLAUDE_CONFIG_DIR", &env.claude)
+        .env("CODEX_HOME", env.codex())
         .env("PATH", &env.bin)
         .env_remove("ORCNOTES_SESSION")
         .output()

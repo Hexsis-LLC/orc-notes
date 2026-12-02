@@ -492,11 +492,12 @@ mod given_another_orcnotes_on_path {
         }
 
         #[test]
-        fn then_the_message_names_both_variables_and_task_install() {
+        fn then_the_message_names_the_three_variables_and_task_install() {
             let message = error_message(&act().1);
             assert!(
                 message.contains("ORCNOTES_DATA_DIR")
                     && message.contains("CLAUDE_CONFIG_DIR")
+                    && message.contains("CODEX_HOME")
                     && message.contains("`task install`"),
                 "{message}"
             );
@@ -549,6 +550,36 @@ mod given_another_orcnotes_on_path {
         assert_eq!(run.json()["error"]["code"], "NOT_INSTALLED_CLI");
     }
 
+    // retro-findings FR-086, NFR-008: a build that isn't installed never
+    // reaches the person's real Codex folder.
+    #[test]
+    fn when_entry_list_runs_without_codex_home_then_it_is_refused_with_not_installed_cli() {
+        let (env, path) = setup();
+
+        let run = run_unisolated(
+            &env,
+            &path,
+            &[("CODEX_HOME", None)],
+            &["--json", "entry", "list"],
+        );
+
+        assert_eq!(run.json()["error"]["code"], "NOT_INSTALLED_CLI");
+    }
+
+    #[test]
+    fn when_entry_list_runs_with_an_empty_codex_home_then_it_is_refused_with_not_installed_cli() {
+        let (env, path) = setup();
+
+        let run = run_unisolated(
+            &env,
+            &path,
+            &[("CODEX_HOME", Some(""))],
+            &["--json", "entry", "list"],
+        );
+
+        assert_eq!(run.json()["error"]["code"], "NOT_INSTALLED_CLI");
+    }
+
     #[test]
     fn when_the_skill_is_installed_without_claude_config_dir_then_no_copy_is_written() {
         let (env, path) = setup();
@@ -565,7 +596,7 @@ mod given_another_orcnotes_on_path {
     }
 
     #[test]
-    fn when_entry_list_runs_with_both_variables_set_then_it_succeeds() {
+    fn when_entry_list_runs_with_the_three_variables_set_then_it_succeeds() {
         let (env, path) = setup();
 
         let run = env.run_with(

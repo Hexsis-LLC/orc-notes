@@ -23,6 +23,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 export ORCNOTES_DATA_DIR="$WORK/data"
 export CLAUDE_CONFIG_DIR="$WORK/claude"
+export CODEX_HOME="$WORK/codex"
 # The machine's own PATH and home can hold the CLI from before the
 # rename, which refuses writes; the bench measures the CLI, not the machine.
 export HOME="$WORK/home"

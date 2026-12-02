@@ -5,8 +5,8 @@
 use orcnotes_core::names::legacy;
 use orcnotes_core::renamed;
 pub use orcnotes_core::skill::{
-    CLI_VERSION, CONFIG_DIR_ENV, CONTENT_HASH, Copy, Refresh, install, path, refresh, remove,
-    status,
+    CLI_VERSION, CODEX_HOME_ENV, CONFIG_DIR_ENV, CONTENT_HASH, Copy, Refresh, install, path,
+    refresh, remove, status,
 };
 use orcnotes_core::store::DATA_DIR_ENV;
 use orcnotes_core::{Error, ErrorCode, Result, detect};
@@ -124,9 +124,9 @@ fn project_paths_named(cwd: &Path, skill: &str) -> Vec<PathBuf> {
 }
 
 /// Refuses to run a build that isn't the installed CLI with
-/// `NOT_INSTALLED_CLI`, unless both `ORCNOTES_DATA_DIR` and
-/// `CLAUDE_CONFIG_DIR` are set and non-empty, so such a build only ever
-/// touches the folders they name (FR-005).
+/// `NOT_INSTALLED_CLI`, unless `ORCNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and
+/// `CODEX_HOME` are all set and non-empty, so such a build only ever touches
+/// the folders they name (FR-005; retro-findings FR-086).
 pub fn ensure_installed_cli() -> Result<()> {
     let on_path = orcnotes_on_path();
     if is_running(on_path.as_deref()) || is_isolated() {
@@ -169,7 +169,7 @@ pub fn ensure_installed_cli() -> Result<()> {
     Err(Error::new(
         ErrorCode::NotInstalledCli,
         format!(
-            "{running} isn't the installed CLI ({found}): run the installed `orcnotes`, or, where {} isn't installed, {}; to run this build, install it from its checkout with `task install`, or set both {DATA_DIR_ENV} and {CONFIG_DIR_ENV} to temporary folders to run it against them",
+            "{running} isn't the installed CLI ({found}): run the installed `orcnotes`, or, where {} isn't installed, {}; to run this build, install it from its checkout with `task install`, or set {DATA_DIR_ENV}, {CONFIG_DIR_ENV}, and {CODEX_HOME_ENV} to temporary folders to run it against them",
             orcnotes_core::names::PRODUCT,
             orcnotes_core::updates::install_advice(orcnotes_core::updates::DELIVERY)
         ),
@@ -225,10 +225,11 @@ fn removal_of_cli(binary: &Path) -> Vec<String> {
     }
 }
 
-/// Whether both folders a build other than the installed CLI needs are set:
-/// `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR`, each non-empty.
+/// Whether every folder a build other than the installed CLI needs is set:
+/// `ORCNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and `CODEX_HOME`, each
+/// non-empty.
 fn is_isolated() -> bool {
-    [DATA_DIR_ENV, CONFIG_DIR_ENV]
+    [DATA_DIR_ENV, CONFIG_DIR_ENV, CODEX_HOME_ENV]
         .into_iter()
         .all(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
 }
