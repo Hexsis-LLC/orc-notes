@@ -195,7 +195,7 @@ fn given_linux_when_an_install_is_asked_for_then_it_is_refused_with_the_package_
         (error["code"].clone(), error["details"]["commands"].clone()),
         (
             json!("UPDATES_FROM_PACKAGE_MANAGER"),
-            json!(orcnotes_core::updates::PACKAGE_UPDATE_COMMANDS)
+            json!(orcnotes_core::updates::update_commands())
         )
     );
 }

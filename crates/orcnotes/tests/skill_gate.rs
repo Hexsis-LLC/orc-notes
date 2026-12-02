@@ -194,6 +194,47 @@ mod given_a_global_copy_newer_than_the_cli {
     }
 }
 
+// On a Debian or Fedora system, a skill copy newer than the CLI says to install
+// the newest `.deb` or `.rpm` (release-deb-rpm FR-007, AC-007).
+#[cfg(target_os = "linux")]
+mod given_a_global_copy_newer_than_the_cli_on_debian_or_fedora {
+    use super::*;
+    use orcnotes_core::updates::{LinuxFamily, linux_newest_release_advice};
+
+    /// The `SKILL_NEWER_THAN_CLI` refusal's message on a system whose
+    /// os-release file is `os_release`.
+    fn act(os_release: &str) -> String {
+        let env = Env::with_session();
+        place(&global_path(&env), &copy_at(NEWER));
+        let file = env.root.path().join("os-release");
+        std::fs::write(&file, os_release).unwrap();
+        let run = env.run_with(
+            &env.repo,
+            &["--json", "--session", "s1", "log", "add", "A line."],
+            &[("ORCNOTES_TEST_OS_RELEASE", file.to_str().unwrap())],
+        );
+        message(&run)
+    }
+
+    #[test]
+    fn when_debian_runs_a_write_then_it_says_to_install_the_newest_deb() {
+        let message = act("ID=debian\n");
+        assert!(
+            message.contains(&linux_newest_release_advice(LinuxFamily::Debian)),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn when_fedora_runs_a_write_then_it_says_to_install_the_newest_rpm() {
+        let message = act("ID=fedora\n");
+        assert!(
+            message.contains(&linux_newest_release_advice(LinuxFamily::Fedora)),
+            "{message}"
+        );
+    }
+}
+
 mod given_an_older_project_copy {
     use super::*;
 

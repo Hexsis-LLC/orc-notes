@@ -7,7 +7,13 @@ import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
 const config = {
 	preprocess: vitePreprocess(),
 	kit: {
-		adapter: adapter({ fallback: 'index.html' })
+		adapter: adapter({ fallback: 'index.html' }),
+		// SvelteKit's version defaults to the build's time, which lands in every
+		// chunk and changes their hashed names, so two builds of one commit
+		// would differ. The app ships in packages built to be reproducible
+		// (docs/adr/0020-deb-and-rpm-packages.md) and never polls for a new
+		// version, so a fixed name serves.
+		version: { name: 'orc-notes' }
 	}
 };
 

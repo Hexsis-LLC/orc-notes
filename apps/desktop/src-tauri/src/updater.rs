@@ -23,13 +23,19 @@ pub use with_plugin::{
 pub use without_plugin::{NoReleaseSource, install};
 
 /// The refusal of every update action where the system package manager
-/// updates Orc Notes: its reason, and the commands that update the package.
+/// updates Orc Notes: its reason, and the commands that update the package
+/// on this system's Linux family (release-deb-rpm FR-007).
 pub fn from_package_manager() -> CommandError {
+    from_package_manager_on(updates::linux_family())
+}
+
+/// [`from_package_manager`] on a Linux system of `family`.
+pub fn from_package_manager_on(family: updates::LinuxFamily) -> CommandError {
     let mut error = CommandError::new(
         orcnotes_core::ErrorCode::UpdatesFromPackageManager.as_str(),
         updates::PACKAGE_MANAGER_REASON,
     );
-    error.details = Some(serde_json::json!({ "commands": updates::PACKAGE_UPDATE_COMMANDS }));
+    error.details = Some(serde_json::json!({ "commands": family.update_commands() }));
     error
 }
 

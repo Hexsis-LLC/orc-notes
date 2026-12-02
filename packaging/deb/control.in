@@ -1,0 +1,13 @@
+Package: orc-notes
+Version: {{version}}-{{release}}
+Architecture: amd64
+Maintainer: Hexsis Limited <no-reply@hexsis.com>
+Installed-Size: {{installed_size}}
+Depends: {{depends}}, xdg-utils, hicolor-icon-theme
+Section: devel
+Priority: optional
+Homepage: https://github.com/Hexsis-LLC/orc-notes
+Description: Local tracker where orchestrator agents keep their commitments
+ Orc Notes is a local desktop app and CLI where orchestrator agents keep
+ track of everything they have committed to, so nothing slips. This package
+ holds the desktop app, orc-notes, and the orcnotes CLI.

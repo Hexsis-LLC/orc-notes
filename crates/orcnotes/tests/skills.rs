@@ -592,6 +592,53 @@ mod given_another_orcnotes_on_path {
     }
 }
 
+// On a Debian or Fedora system, the install advice gives the `.deb`'s or the
+// `.rpm`'s commands, read from the os-release file (release-deb-rpm FR-007,
+// AC-007). Only the person can run them, so they're pinned, not run.
+#[cfg(target_os = "linux")]
+mod given_another_orcnotes_on_path_on_debian_or_fedora {
+    use super::*;
+    use orcnotes_core::updates::{LinuxFamily, linux_install_advice};
+
+    /// The `NOT_INSTALLED_CLI` refusal's message on a system whose
+    /// os-release file is `os_release`.
+    fn act(os_release: &str) -> String {
+        let env = Env::new();
+        env.ok(&["init"]);
+        let path = other_install(&env);
+        let file = env.root.path().join("os-release");
+        std::fs::write(&file, os_release).unwrap();
+        let run = run_unisolated(
+            &env,
+            &path,
+            &[
+                ("ORCNOTES_DATA_DIR", None),
+                ("ORCNOTES_TEST_OS_RELEASE", file.to_str()),
+            ],
+            &["--json", "entry", "list"],
+        );
+        error_message(&run)
+    }
+
+    #[test]
+    fn when_debian_runs_a_command_then_it_says_to_install_the_deb() {
+        let message = act("ID=debian\n");
+        assert!(
+            message.contains(&linux_install_advice(LinuxFamily::Debian)),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn when_fedora_runs_a_command_then_it_says_to_install_the_rpm() {
+        let message = act("ID=fedora\n");
+        assert!(
+            message.contains(&linux_install_advice(LinuxFamily::Fedora)),
+            "{message}"
+        );
+    }
+}
+
 mod given_no_orcnotes_on_path {
     use super::*;
 

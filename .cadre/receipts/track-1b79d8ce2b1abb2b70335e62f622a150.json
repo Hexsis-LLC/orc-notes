@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "operationId": "track-1b79d8ce2b1abb2b70335e62f622a150",
+  "kind": "track",
+  "status": "completed",
+  "approvalDigest": "d445de61843aa47725acfa886dccc002d21633d8441c2ed0d5a4009a10a16d6d",
+  "baseCommit": "997933d53c29288fcda7c62975f5b4d54d5cf1bf",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "bce9b284c1c8e8987abd8f66124d325e2556ed33167f1147773be3d3e8b5c743"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/dependency-context.json",
+      "sha256": "883f8817c700d36cbdda374f404778a715c2a45a9a04f9f1afade620b779a0f9"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/learning.md",
+      "sha256": "d8ef55afa8f6f7ac232d0d22f47d266bb65cf44b2d12e84a6e60d5266c1e77be"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/plan.md",
+      "sha256": "4a06925f23c00b087c1ce191ab2e7fce4cab3d56710c15873108d33eda771a14"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/spec.md",
+      "sha256": "7a5123cf3e9f25f8365cd700fc37c8787b4531328da58df15c591d993ab0a05e"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "ba131d1f257898a00f7432dd91572a2cf04c3e45972372165dcae2a7593162b4"
+    }
+  ]
+}

@@ -1,8 +1,8 @@
 # Install Orc Notes
 
-How people install, first open, update, and remove Orc Notes, on macOS and on Arch Linux. On macOS Orc Notes installs through Homebrew ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)). On Arch Linux it installs as the package `orc-notes-bin`, from the PKGBUILD in this repository until the package is on the AUR ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur)). Read this before you change the cask, the PKGBUILD, the release, or anything a person sees while installing.
+How people install, first open, update, and remove Orc Notes, on macOS, Arch Linux, Debian and Ubuntu, and Fedora and RHEL. On macOS Orc Notes installs through Homebrew ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)). On Arch Linux it installs as the package `orc-notes-bin`, from the PKGBUILD in this repository until the package is on the AUR ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur)). On Debian, Ubuntu, Fedora, and RHEL it installs as the package `orc-notes`, a `.deb` or an `.rpm` downloaded from the release ([decision](../product-decisions.md#release-deb-and-rpm-packages-as-downloads-from-each-github-release)). Read this before you change the cask, the PKGBUILD, the `.deb` or the `.rpm`, the release, or anything a person sees while installing.
 
-The first release, [0.3.0](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.3.0), was published for macOS on 2026-11-30. Linux ships from the next version, in the same release as the Mac build.
+The first release, [0.3.0](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.3.0), was published for macOS on 2026-11-30. The Arch Linux package ships from 0.3.1, in the same release as the Mac build. The `.deb` and the `.rpm` ship from the first release after 0.3.2.
 
 ## macOS
 
@@ -115,12 +115,96 @@ sudo pacman -R orc-notes-bin
 
 This removes the app, the CLI, the desktop entry, and the icons, and keeps your data folder, `~/.local/share/com.hexsis.orcnotes`, which holds every workspace's database. Delete that folder yourself to remove your data too. Copies of the skill that the CLI installed into your coding agents' skill folders stay; remove them with `orcnotes skills remove` before you uninstall.
 
+## Debian and Ubuntu
+
+You need Debian 12 or later, or Ubuntu 22.04 LTS or later, or a distribution built on them such as Linux Mint, on x86_64. The package `orc-notes` installs the app and the CLI the release built; nothing is compiled on your machine.
+
+### Install
+
+Download the newest release's `.deb` and install it with apt, from a new temporary folder:
+
+```sh
+cd "$(mktemp -d)"
+wget https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes_amd64.deb
+sudo apt install ./orc-notes_amd64.deb
+```
+
+apt installs the libraries Orc Notes needs, such as WebKitGTK 4.1, and asks for your password. It may print a notice that the download is "performed unsandboxed as root" because its own user can't read the temporary folder; the install is unaffected. The release's `SHA256SUMS-linux-x86_64` gives the `.deb`'s SHA-256, which `sha256sum orc-notes_amd64.deb` checks. The package isn't signed yet, and there's no apt repository: each release is a file you download ([decision](../product-decisions.md#release-deb-and-rpm-packages-as-downloads-from-each-github-release)).
+
+The package installs:
+
+- `/usr/bin/orc-notes`, the app, which your launcher lists as **Orc Notes**;
+- `/usr/bin/orcnotes`, the CLI;
+- `/usr/share/applications/com.hexsis.orcnotes.desktop`, which also opens `orcnotes://` links in the app;
+- the icon, in `/usr/share/icons/hicolor/`;
+- the licence, in `/usr/share/doc/orc-notes/copyright`.
+
+It writes nothing into your home folder. The app keeps its data in `~/.local/share/com.hexsis.orcnotes`. If you installed the CLI from a checkout with `task install`, remove that copy, as [Arch Linux](#arch-linux) says.
+
+### Updates
+
+The app doesn't update itself and reaches no network. Install the newest release's `.deb` with the same commands as the install; apt replaces the older version. `orcnotes update` refuses with `UPDATES_FROM_PACKAGE_MANAGER` and gives these commands, and Settings shows them with **Copy commands**.
+
+### Remove
+
+```sh
+sudo apt remove orc-notes
+```
+
+This removes the app, the CLI, the desktop entry, and the icons, and keeps your data folder, `~/.local/share/com.hexsis.orcnotes`. Delete that folder yourself to remove your data too.
+
+## Fedora and RHEL
+
+You need Fedora 41 or later, or RHEL 10 or a rebuild of it, such as AlmaLinux 10 or Rocky Linux 10, on x86_64. RHEL 9 has no WebKitGTK 4.1, so Orc Notes doesn't install there. Fedora's Atomic variants, such as Silverblue, Kinoite, and Bazzite, install packages with rpm-ostree rather than dnf, and aren't supported yet: there `orcnotes update` points at the release page. The package `orc-notes` installs the app and the CLI the release built.
+
+### Install
+
+On RHEL 10 and its rebuilds, enable CRB and EPEL first, which carry WebKitGTK 4.1, as [EPEL's getting-started page](https://docs.fedoraproject.org/en-US/epel/getting-started/) says. On RHEL 10 itself, where Red Hat's repositories don't have `epel-release`:
+
+```sh
+sudo subscription-manager repos --enable "codeready-builder-for-rhel-10-$(arch)-rpms"
+sudo dnf install https://dl.fedoraproject.org/pub/epel/epel-release-latest-10.noarch.rpm
+```
+
+On AlmaLinux 10 and Rocky Linux 10, which ship `epel-release` themselves:
+
+```sh
+sudo dnf install epel-release
+sudo crb enable
+```
+
+Then, on Fedora or RHEL, install the newest release's `.rpm`:
+
+```sh
+sudo dnf install https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes.x86_64.rpm
+```
+
+dnf downloads the package, installs the libraries Orc Notes needs, and asks for your password. The package isn't signed yet, so dnf notes that it skipped the signature check for a package from the command line; the release's `SHA256SUMS-linux-x86_64` gives the `.rpm`'s SHA-256 for checking a downloaded copy with `sha256sum`. There's no dnf repository: each release is a file you download.
+
+The package installs the same files as on Debian, with the licence in `/usr/share/licenses/orc-notes/LICENSE`. It writes nothing into your home folder.
+
+### Updates
+
+The app doesn't update itself and reaches no network. Run the install command again; dnf replaces the older version with the newest release's. `orcnotes update` refuses with `UPDATES_FROM_PACKAGE_MANAGER` and gives the command, and Settings shows it with **Copy commands**.
+
+### Remove
+
+```sh
+sudo dnf remove orc-notes
+```
+
+This removes the app, the CLI, the desktop entry, and the icons, and keeps your data folder, `~/.local/share/com.hexsis.orcnotes`.
+
+## On every Linux system
+
+The window, the tray icon, and the fix for a blank window are the same on every Linux system: [Arch Linux](#arch-linux)'s sections on them hold for Debian, Ubuntu, Fedora, and RHEL too. Copies of the skill that the CLI installed into your coding agents' skill folders stay when you remove the package; remove them with `orcnotes skills remove` first.
+
 ## Install the skill
 
-On either system, once Orc Notes is installed, install its skill into Claude Code, so your agent knows how to use the CLI:
+On any system, once Orc Notes is installed, install its skill into Claude Code, so your agent knows how to use the CLI:
 
 ```sh
 orcnotes skills install
 ```
 
-It writes the skill to `$CLAUDE_CONFIG_DIR/skills/orcnotes/SKILL.md`, or to `~/.claude/skills/orcnotes/SKILL.md` when that variable isn't set. Settings' Versions group can install, update, and remove it too. Neither package installs the skill for you.
+It writes the skill to `$CLAUDE_CONFIG_DIR/skills/orcnotes/SKILL.md`, or to `~/.claude/skills/orcnotes/SKILL.md` when that variable isn't set. Settings' Versions group can install, update, and remove it too. No package installs the skill for you.
