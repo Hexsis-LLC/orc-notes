@@ -23,3 +23,4 @@ Each ADR records an engineering choice that is hard to reverse and had real alte
 | [0017](0017-sync-service-stores-and-relays.md) | The sync service stores and relays operations and never runs the rules | Accepted |
 | [0018](0018-sync-machine-tokens-and-admin-secret.md) | Give each machine its own token, and guard the web UI with an admin secret | Accepted |
 | [0019](0019-typed-sync-operations.md) | Type each sync operation in the core, naming every row by global ID | Accepted |
+| [0020](0020-deb-and-rpm-packages.md) | Release a .deb and an .rpm built from the Linux build, with dependencies proved from the binaries and checked in containers | Accepted |

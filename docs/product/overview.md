@@ -119,9 +119,10 @@ Sync is being built in phases by the Cadre track `sync-service` ([decision](../p
 - One bundle, at one version: the desktop app, the CLI inside it, and the skill. v1 has no install without the app.
 - On macOS it installs only through Homebrew, from the Hexsis tap: `brew install --cask hexsis-llc/tap/orc-notes`. The cask puts the app in `/Applications` and links the CLI onto the user's PATH from inside the app, and the app updates itself ([operations/install.md](../operations/install.md)).
 - On Arch Linux (x86_64) it installs as the package `orc-notes-bin`, from the repository's PKGBUILD with `makepkg -si` until the package is on the AUR, then with `yay -S orc-notes-bin`. The package puts the app and the CLI in `/usr/bin`, and the system package manager updates both ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur)).
+- On Debian 12, Ubuntu 22.04, Fedora 41, RHEL 10 with EPEL, and their newer releases (x86_64), it installs as the package `orc-notes`, a `.deb` or an `.rpm` downloaded from the GitHub Release and installed with `apt` or `dnf`. Each puts the app and the CLI in `/usr/bin`, and installing the newest release's package updates both ([decision](../product-decisions.md#release-deb-and-rpm-packages-as-downloads-from-each-github-release)).
 - Releases are unsigned for now: macOS asks the person to allow the app the first time they open it.
 - The macOS build is made on the owner's Mac and the Linux build on the owner's Arch machine, and both are published to the same GitHub Release, so the repository must be public before the first one ([operations/release.md](../operations/release.md)).
-- macOS and Arch Linux; Windows and other Linux distributions later.
+- macOS, Arch Linux, Debian and Ubuntu, and Fedora and RHEL; Windows, other Linux distributions, and package repositories later.
 - MIT licence.
 
 ## Out of scope for v1
