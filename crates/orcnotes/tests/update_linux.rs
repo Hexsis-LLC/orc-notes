@@ -178,18 +178,65 @@ mod given_fedora_when_update_runs {
         let (_env, envelope) = act();
         assert_lists_in_order(&envelope, &RPM);
     }
+
+    #[test]
+    fn then_the_message_says_nothing_of_epel() {
+        let (_env, envelope) = act();
+        let message = envelope["error"]["message"].as_str().unwrap();
+        assert!(!message.contains("EPEL"), "{message}");
+    }
+}
+
+// Fedora's Atomic variants install with rpm-ostree, not dnf, so they get the
+// release page (release-deb-rpm FR-007, review round 1 L4).
+#[test]
+fn given_fedora_booted_from_ostree_when_update_runs_then_the_details_list_the_command_that_opens_the_newest_release()
+ {
+    let env = Env::new();
+    let os_release = env.root.path().join("os-release");
+    std::fs::write(&os_release, "ID=fedora\nVARIANT_ID=silverblue\n").unwrap();
+    let booted = env.root.path().join("ostree-booted");
+    std::fs::write(&booted, "").unwrap();
+    let envelope = env
+        .run_with(
+            &env.repo,
+            &["--json", "update"],
+            &[
+                ("ORCNOTES_TEST_OS_RELEASE", os_release.to_str().unwrap()),
+                ("ORCNOTES_TEST_OSTREE_BOOTED", booted.to_str().unwrap()),
+            ],
+        )
+        .json();
+    assert_eq!(
+        envelope["error"]["details"]["commands"],
+        json!(RELEASE_PAGE)
+    );
 }
 
 mod given_almalinux_which_is_like_rhel_when_update_runs {
     use super::*;
 
-    #[test]
-    fn then_the_details_list_the_command_that_installs_the_newest_rpm() {
-        let (_env, envelope) = refusal(
+    fn act() -> (Env, Value) {
+        refusal(
             Some("ID=\"almalinux\"\nID_LIKE=\"rhel centos fedora\"\n"),
             &["update"],
-        );
+        )
+    }
+
+    #[test]
+    fn then_the_details_list_the_command_that_installs_the_newest_rpm() {
+        let (_env, envelope) = act();
         assert_eq!(envelope["error"]["details"]["commands"], json!(RPM));
+    }
+
+    #[test]
+    fn then_the_message_says_epel_and_crb_must_be_enabled_first() {
+        let (_env, envelope) = act();
+        let message = envelope["error"]["message"].as_str().unwrap();
+        assert!(
+            message.ends_with(updates::RHEL_REPOSITORIES_NOTE),
+            "{message}"
+        );
     }
 }
 

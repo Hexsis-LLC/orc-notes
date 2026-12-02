@@ -61,6 +61,11 @@ case "$RELEASE_DRY_RUN" in
   1) dry_run=true ;;
   *) fail "RELEASE_DRY_RUN is \"$RELEASE_DRY_RUN\"; set it to 1 for a dry run, or unset it (\`unset RELEASE_DRY_RUN\`) for a release" ;;
 esac
+# A release is checked in every supported system's container; only a dry run
+# may choose fewer with TRY_LINUX_IMAGES (scripts/release/try-linux-packages.sh).
+if ! $dry_run && [ -n "${TRY_LINUX_IMAGES+set}" ]; then
+  fail "TRY_LINUX_IMAGES is set, but a release checks the packages in every supported system's container; unset it (\`unset TRY_LINUX_IMAGES\`), or set RELEASE_DRY_RUN=1 for a dry run"
+fi
 if ! $dry_run; then
   [ -z "$(git status --porcelain)" ] \
     || fail "the working tree has uncommitted changes; a release is built only from a commit (\`git status\` lists them), or set RELEASE_DRY_RUN=1 for a dry run"

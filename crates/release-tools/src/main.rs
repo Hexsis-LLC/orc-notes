@@ -155,6 +155,7 @@ fn package_files(path: &Path) -> Result<String, String> {
         Some("rpm") => rpm_package::files(&bytes)
             .map_err(|error| error.to_string())?
             .into_iter()
+            .filter(|file| !file.is_dir)
             .map(|file| {
                 format!(
                     "{:o} {} {}",

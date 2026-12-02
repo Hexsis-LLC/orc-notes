@@ -139,8 +139,11 @@ pub enum LinuxFamily {
     Arch,
     /// Debian, Ubuntu, and the systems built on them: the `.deb`.
     Debian,
-    /// Fedora, RHEL, and the systems built on them: the `.rpm`.
+    /// Fedora: the `.rpm`.
     Fedora,
+    /// RHEL and the systems built on it, such as AlmaLinux and Rocky Linux:
+    /// the `.rpm`, once EPEL and CRB are enabled, which carry WebKitGTK 4.1.
+    Rhel,
     /// Any other system, or one whose os-release file can't be read: no
     /// package of Orc Notes is made for it.
     Other,
@@ -153,7 +156,7 @@ impl LinuxFamily {
         match self {
             LinuxFamily::Arch => package_update_commands(ON_AUR),
             LinuxFamily::Debian => DEB_UPDATE,
-            LinuxFamily::Fedora => RPM_UPDATE,
+            LinuxFamily::Fedora | LinuxFamily::Rhel => RPM_UPDATE,
             LinuxFamily::Other => OTHER_UPDATE,
         }
     }
@@ -162,7 +165,7 @@ impl LinuxFamily {
     pub const fn package(self) -> Option<&'static str> {
         match self {
             LinuxFamily::Arch => Some(PACKAGE),
-            LinuxFamily::Debian | LinuxFamily::Fedora => Some(DEB_RPM_PACKAGE),
+            LinuxFamily::Debian | LinuxFamily::Fedora | LinuxFamily::Rhel => Some(DEB_RPM_PACKAGE),
             LinuxFamily::Other => None,
         }
     }
@@ -186,7 +189,8 @@ pub fn linux_family_from(text: &str) -> LinuxFamily {
     let family_of = |id: &str| match id {
         "arch" => Some(LinuxFamily::Arch),
         "debian" | "ubuntu" => Some(LinuxFamily::Debian),
-        "fedora" | "rhel" => Some(LinuxFamily::Fedora),
+        "fedora" => Some(LinuxFamily::Fedora),
+        "rhel" => Some(LinuxFamily::Rhel),
         _ => None,
     };
     let id = field("ID").unwrap_or_default();
@@ -210,22 +214,50 @@ pub fn linux_family_in(files: &[&Path]) -> LinuxFamily {
         .unwrap_or(LinuxFamily::Other)
 }
 
+/// The file that exists on a system booted from an OSTree image, such as
+/// Fedora's Atomic variants (Silverblue, Kinoite, Bazzite), which install
+/// packages with rpm-ostree rather than dnf.
+pub const OSTREE_BOOTED: &str = "/run/ostree-booted";
+
+/// The family of the os-release file read from `files`, as
+/// [`linux_family_in`], except that a system booted from an OSTree image,
+/// where the file `ostree_booted` exists, is [`LinuxFamily::Other`]: its
+/// package manager can't install the downloaded package the usual way
+/// (release-deb-rpm FR-007).
+pub fn linux_family_on(files: &[&Path], ostree_booted: &Path) -> LinuxFamily {
+    if ostree_booted.exists() {
+        return LinuxFamily::Other;
+    }
+    linux_family_in(files)
+}
+
 /// The family of the system this runs on, read once per process. A debug
 /// build, as the tests run, reads the file `ORCNOTES_TEST_OS_RELEASE` names
-/// in place of the system's, so a test can pin each family; a release build
-/// ignores it.
+/// in place of the system's os-release file, and checks the file
+/// `ORCNOTES_TEST_OSTREE_BOOTED` names in place of [`OSTREE_BOOTED`], so a
+/// test can pin each family; a release build ignores both.
 pub fn linux_family() -> LinuxFamily {
     static FAMILY: std::sync::OnceLock<LinuxFamily> = std::sync::OnceLock::new();
     *FAMILY.get_or_init(|| {
-        #[cfg(debug_assertions)]
-        if let Some(file) =
-            std::env::var_os("ORCNOTES_TEST_OS_RELEASE").filter(|file| !file.is_empty())
-        {
-            return linux_family_in(&[Path::new(&file)]);
+        let test_file = |_name: &str| -> Option<std::ffi::OsString> {
+            #[cfg(debug_assertions)]
+            return std::env::var_os(_name).filter(|file| !file.is_empty());
+            #[cfg(not(debug_assertions))]
+            None
+        };
+        let ostree =
+            test_file("ORCNOTES_TEST_OSTREE_BOOTED").unwrap_or_else(|| OSTREE_BOOTED.into());
+        match test_file("ORCNOTES_TEST_OS_RELEASE") {
+            Some(file) => linux_family_on(&[Path::new(&file)], Path::new(&ostree)),
+            None => linux_family_on(&OS_RELEASE_FILES.map(Path::new), Path::new(&ostree)),
         }
-        linux_family_in(&OS_RELEASE_FILES.map(Path::new))
     })
 }
+
+/// The sentence `UPDATES_FROM_PACKAGE_MANAGER` adds on RHEL and the systems
+/// built on it, whose WebKitGTK 4.1 comes from EPEL and CRB
+/// (release-deb-rpm FR-007).
+pub const RHEL_REPOSITORIES_NOTE: &str = "on RHEL and the systems built on it, EPEL and CRB must be enabled first, as https://github.com/Hexsis-LLC/orc-notes/blob/main/docs/operations/install.md#fedora-and-rhel says";
 
 /// The commands that update Orc Notes on this Linux system, run in order by
 /// the user.
@@ -1216,10 +1248,18 @@ mod linux_family {
         }
 
         #[test]
-        fn when_it_is_like_rhel_as_almalinux_is_then_the_family_is_fedora() {
+        fn when_it_is_like_rhel_as_almalinux_is_then_the_family_is_rhel() {
             assert_eq!(
                 linux_family_from("ID=\"almalinux\"\nID_LIKE=\"rhel centos fedora\"\n"),
-                LinuxFamily::Fedora
+                LinuxFamily::Rhel
+            );
+        }
+
+        #[test]
+        fn when_its_id_is_rhel_then_the_family_is_rhel() {
+            assert_eq!(
+                linux_family_from("ID=\"rhel\"\nID_LIKE=\"fedora\"\n"),
+                LinuxFamily::Rhel
             );
         }
 
@@ -1260,6 +1300,27 @@ mod linux_family {
         }
 
         #[test]
+        fn when_the_system_is_booted_from_ostree_as_fedora_atomic_is_then_the_family_is_other() {
+            let dir = tempfile::tempdir().unwrap();
+            let os_release = dir.path().join("os-release");
+            std::fs::write(&os_release, "ID=fedora\nVARIANT_ID=silverblue\n").unwrap();
+            let booted = dir.path().join("ostree-booted");
+            std::fs::write(&booted, "").unwrap();
+            assert_eq!(linux_family_on(&[&os_release], &booted), LinuxFamily::Other);
+        }
+
+        #[test]
+        fn when_the_system_isn_t_booted_from_ostree_then_the_family_is_the_os_release_file_s() {
+            let dir = tempfile::tempdir().unwrap();
+            let os_release = dir.path().join("os-release");
+            std::fs::write(&os_release, "ID=fedora\n").unwrap();
+            assert_eq!(
+                linux_family_on(&[&os_release], &dir.path().join("ostree-booted")),
+                LinuxFamily::Fedora
+            );
+        }
+
+        #[test]
         fn when_none_can_be_read_then_the_family_is_other() {
             let dir = tempfile::tempdir().unwrap();
             assert_eq!(
@@ -1289,6 +1350,14 @@ mod linux_family {
             [
                 "sudo dnf install https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/orc-notes.x86_64.rpm"
             ]
+        );
+    }
+
+    #[test]
+    fn given_the_rhel_family_when_its_commands_are_read_then_they_are_fedora_s() {
+        assert_eq!(
+            LinuxFamily::Rhel.update_commands(),
+            LinuxFamily::Fedora.update_commands()
         );
     }
 
@@ -1487,6 +1556,22 @@ mod package_manager {
         assert_eq!(
             status.package_update_commands,
             LinuxFamily::Fedora.update_commands()
+        );
+    }
+
+    #[test]
+    fn given_a_debian_system_when_the_status_is_read_then_it_lists_the_deb_s_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        let status = status_on(
+            Delivery::PackageManager,
+            LinuxFamily::Debian,
+            &settings_path(dir.path()),
+            "0.3.0",
+        )
+        .unwrap();
+        assert_eq!(
+            status.package_update_commands,
+            LinuxFamily::Debian.update_commands()
         );
     }
 

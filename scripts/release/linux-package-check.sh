@@ -40,9 +40,10 @@ case "$family" in
 esac
 
 install_package() {
-  # $1: the package file, installed with the advice's own command.
+  # $1: the package file, installed with the advice's own command, as root,
+  # so without sudo: `apt install ./…` or `dnf install …`.
   case "$family" in
-    debian) DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$1" ;;
+    debian) DEBIAN_FRONTEND=noninteractive apt install -y -q "$1" ;;
     *) dnf install -y -q "$1" ;;
   esac
 }
@@ -137,9 +138,10 @@ pass upgrade
 [ -d "$data" ] || fail remove "no command made the data folder $data to check: $(tail -3 /tmp/data.log | tr '\n' ' ')"
 case "$family" in
   debian)
-    # A package with no configuration files is gone once it's removed, so
-    # dpkg's purge, which accepts that, stands in for apt-get purge.
-    DEBIAN_FRONTEND=noninteractive apt-get remove -y -q orc-notes >/dev/null 2>&1 \
+    # The removal install.md gives, then dpkg's purge: a package with no
+    # configuration files is gone once it's removed, which apt's purge
+    # refuses and dpkg's accepts.
+    DEBIAN_FRONTEND=noninteractive apt remove -y -q orc-notes >/dev/null 2>&1 \
       && dpkg --purge orc-notes >/dev/null 2>&1
     ;;
   *) dnf remove -y -q orc-notes >/dev/null 2>&1 ;;

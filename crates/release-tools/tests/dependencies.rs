@@ -219,3 +219,60 @@ fn given_a_table_entry_no_binary_links_when_the_deb_s_depends_are_made_then_it_i
         "packaging/deb/shlibs maps libold.so.1, which no binary links; remove those lines in a reviewed pull request"
     );
 }
+
+#[test]
+fn given_a_binary_that_requires_glibc_abi_dt_relr_when_the_floor_is_checked_then_it_counts_as_2_36_and_is_refused()
+ {
+    let needs = Needs {
+        sonames: vec!["libc.so.6".to_owned()],
+        versions: vec![need("libc.so.6", "GLIBC_ABI_DT_RELR", false)],
+    };
+    let error = check_glibc_floor(&[Binary {
+        name: "orc-notes",
+        needs: &needs,
+    }])
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.starts_with(
+            "orc-notes requires GLIBC_ABI_DT_RELR from libc.so.6, newer than glibc 2.35"
+        ),
+        "{error}"
+    );
+}
+
+#[test]
+fn given_a_binary_that_requires_glibc_abi_dt_relr_weakly_when_the_floor_is_checked_then_it_passes()
+{
+    let needs = Needs {
+        sonames: vec!["libc.so.6".to_owned()],
+        versions: vec![need("libc.so.6", "GLIBC_ABI_DT_RELR", true)],
+    };
+    assert!(
+        check_glibc_floor(&[Binary {
+            name: "orc-notes",
+            needs: &needs,
+        }])
+        .is_ok()
+    );
+}
+
+#[test]
+fn given_a_binary_that_requires_glibc_private_when_the_floor_is_checked_then_it_is_refused_naming_the_table_to_extend()
+ {
+    let needs = Needs {
+        sonames: vec!["libc.so.6".to_owned()],
+        versions: vec![need("libc.so.6", "GLIBC_PRIVATE", false)],
+    };
+    let error = check_glibc_floor(&[Binary {
+        name: "orc-notes",
+        needs: &needs,
+    }])
+    .unwrap_err()
+    .to_string();
+    assert!(
+        error.starts_with("orc-notes requires GLIBC_PRIVATE from libc.so.6, a glibc version name the build can't place")
+            && error.contains("ABI_MARKERS in crates/release-tools/src/dependencies.rs"),
+        "{error}"
+    );
+}

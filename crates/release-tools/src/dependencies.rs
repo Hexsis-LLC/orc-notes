@@ -28,39 +28,93 @@ pub struct Binary<'a> {
     pub needs: &'a Needs,
 }
 
-/// The `(major, minor)` of a `GLIBC_x.y` version name, if it is one.
-fn glibc_version(name: &str) -> Option<(u32, u32)> {
-    let (major, minor) = name.strip_prefix("GLIBC_")?.split_once('.')?;
-    let minor = minor.split('.').next()?;
-    Some((major.parse().ok()?, minor.parse().ok()?))
+/// glibc's version names that aren't numbered, each with the release that
+/// first shipped it: `GLIBC_ABI_DT_RELR` came in 2.36; the x86 TLS and PLT
+/// markers were added after 2.42 (glibc bugs 33129, 33212, and 33221), so
+/// 2.43 is the first release that has them everywhere, though some
+/// distributions backported or reverted them.
+pub const ABI_MARKERS: [(&str, (u32, u32)); 4] = [
+    ("GLIBC_ABI_DT_RELR", (2, 36)),
+    ("GLIBC_ABI_DT_X86_64_PLT", (2, 43)),
+    ("GLIBC_ABI_GNU2_TLS", (2, 43)),
+    ("GLIBC_ABI_GNU_TLS", (2, 43)),
+];
+
+/// Where [`ABI_MARKERS`] is, for a refusal's advice.
+const MARKERS_FILE: &str = "crates/release-tools/src/dependencies.rs";
+
+/// What a version name says about glibc.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Glibc {
+    /// Not a glibc version name.
+    Other,
+    /// The glibc release that introduced it.
+    Version((u32, u32)),
+    /// A glibc name the build can't place, such as `GLIBC_PRIVATE`.
+    Unplaced,
+}
+
+/// What the version name `name` says about glibc: `GLIBC_x.y`, or one of
+/// [`ABI_MARKERS`], or a `GLIBC_` name the build can't place.
+fn glibc(name: &str) -> Glibc {
+    let Some(rest) = name.strip_prefix("GLIBC_") else {
+        return Glibc::Other;
+    };
+    if let Some((_, version)) = ABI_MARKERS.iter().find(|(marker, _)| *marker == name) {
+        return Glibc::Version(*version);
+    }
+    let numbered = rest.split_once('.').and_then(|(major, minor)| {
+        let minor = minor.split('.').next()?;
+        Some((major.parse().ok()?, minor.parse().ok()?))
+    });
+    numbered.map_or(Glibc::Unplaced, Glibc::Version)
+}
+
+/// The glibc release each strong glibc requirement needs.
+fn strong_glibc<'a>(
+    binaries: &'a [Binary<'a>],
+) -> impl Iterator<Item = (&'a Binary<'a>, &'a crate::elf::VersionNeed, Glibc)> {
+    binaries.iter().flat_map(|binary| {
+        binary
+            .needs
+            .versions
+            .iter()
+            .filter(|need| !need.weak)
+            .map(move |need| (binary, need, glibc(&need.name)))
+    })
 }
 
 /// The newest glibc version the binaries require, counting only strong
-/// requirements, or none.
+/// requirements it can place, or none.
 pub fn newest_glibc(binaries: &[Binary]) -> Option<(u32, u32)> {
-    binaries
-        .iter()
-        .flat_map(|binary| &binary.needs.versions)
-        .filter(|need| !need.weak)
-        .filter_map(|need| glibc_version(&need.name))
+    strong_glibc(binaries)
+        .filter_map(|(_, _, glibc)| match glibc {
+            Glibc::Version(version) => Some(version),
+            _ => None,
+        })
         .max()
 }
 
-/// Refuses binaries that require a glibc symbol version newer than
-/// [`GLIBC_FLOOR`], naming each.
+/// Refuses binaries that strongly require a glibc name the build can't
+/// place, naming each and the table to extend, then any that require a
+/// glibc newer than [`GLIBC_FLOOR`], naming each.
 pub fn check_glibc_floor(binaries: &[Binary]) -> Result<()> {
-    let too_new: Vec<String> = binaries
-        .iter()
-        .flat_map(|binary| {
-            binary
-                .needs
-                .versions
-                .iter()
-                .filter(|need| !need.weak)
-                .filter(|need| glibc_version(&need.name).is_some_and(|v| v > GLIBC_FLOOR))
-                .map(move |need| {
-                    format!("{} requires {} from {}", binary.name, need.name, need.file)
-                })
+    let unplaced: Vec<String> = strong_glibc(binaries)
+        .filter(|(_, _, glibc)| *glibc == Glibc::Unplaced)
+        .map(|(binary, need, _)| {
+            format!("{} requires {} from {}", binary.name, need.name, need.file)
+        })
+        .collect();
+    if !unplaced.is_empty() {
+        return Err(Error::new(format!(
+            "{}, a glibc version name the build can't place against the floor; add it, with the glibc release that first shipped it, to ABI_MARKERS in {MARKERS_FILE} in a reviewed pull request",
+            unplaced.join("; ")
+        )));
+    }
+    let too_new: Vec<String> = strong_glibc(binaries)
+        .filter(|(_, _, glibc)| matches!(glibc, Glibc::Version(v) if *v > GLIBC_FLOOR))
+        .map(|(binary, need, _)| {
+            format!("{} requires {} from {}", binary.name, need.name, need.file)
         })
         .collect();
     if too_new.is_empty() {

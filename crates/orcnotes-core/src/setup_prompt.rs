@@ -37,8 +37,11 @@ pub fn install_cli_on(delivery: Delivery, family: LinuxFamily) -> String {
         (Delivery::PackageManager, LinuxFamily::Debian) => format!(
             "On Debian or Ubuntu, {advice}. The package puts the {PRODUCT} app and the `{CLI}` CLI on your PATH. `sudo apt install` asks for the user's password to install the package, {run_it}. {from_checkout}"
         ),
+        (Delivery::PackageManager, LinuxFamily::Rhel) => format!(
+            "On RHEL or a system built on it, such as AlmaLinux or Rocky Linux, EPEL and CRB must be enabled first, as https://github.com/Hexsis-LLC/orc-notes/blob/main/docs/operations/install.md#fedora-and-rhel says; then {advice}. The package puts the {PRODUCT} app and the `{CLI}` CLI on your PATH. `sudo dnf install` asks for the user's password to install the package, {run_it}. {from_checkout}"
+        ),
         (Delivery::PackageManager, LinuxFamily::Fedora) => format!(
-            "On Fedora or RHEL, {advice}. The package puts the {PRODUCT} app and the `{CLI}` CLI on your PATH. `sudo dnf install` asks for the user's password to install the package, {run_it}. {from_checkout}"
+            "On Fedora, {advice}. The package puts the {PRODUCT} app and the `{CLI}` CLI on your PATH. `sudo dnf install` asks for the user's password to install the package, {run_it}. {from_checkout}"
         ),
         (Delivery::PackageManager, LinuxFamily::Other) => format!(
             "On this Linux system, {advice}. Installing a package needs the user's password, so ask the user to install it themselves and tell you when they're done. {from_checkout}"

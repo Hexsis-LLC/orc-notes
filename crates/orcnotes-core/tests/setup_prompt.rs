@@ -217,7 +217,7 @@ mod given_the_package_manager_s_delivery_on_fedora {
     #[test]
     fn then_it_installs_the_orc_notes_rpm_with_the_refusals_own_commands() {
         assert!(fedora().contains(&format!(
-            "On Fedora or RHEL, {}. The package puts",
+            "On Fedora, {}. The package puts",
             updates::linux_install_advice(LinuxFamily::Fedora)
         )));
     }
@@ -228,6 +228,19 @@ mod given_the_package_manager_s_delivery_on_fedora {
             "`sudo dnf install` asks for the user's password to install the package, so ask the user to run these commands in a terminal themselves"
         ));
     }
+}
+
+#[test]
+fn given_a_rhel_system_when_the_prompt_is_made_then_it_says_to_enable_epel_and_crb_before_the_rpm_s_commands()
+ {
+    let prompt = prompt_for("claude-code", Delivery::PackageManager, LinuxFamily::Rhel);
+    assert!(
+        prompt.contains(&format!(
+            "EPEL and CRB must be enabled first, as https://github.com/Hexsis-LLC/orc-notes/blob/main/docs/operations/install.md#fedora-and-rhel says; then {}.",
+            updates::linux_install_advice(LinuxFamily::Rhel)
+        )),
+        "{prompt}"
+    );
 }
 
 #[test]

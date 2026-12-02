@@ -19,7 +19,8 @@
 # Nothing is installed on this machine, and no app window opens. It needs
 # Docker, usable without sudo, and the network for the images and their
 # distributions' packages. TRY_LINUX_IMAGES, a space-separated list of
-# <image>=<family>, replaces the images it checks.
+# <image>=<family>, replaces the images it checks; build-linux.sh allows it
+# only in a dry run, so a release is always checked on every system.
 set -euo pipefail
 export LC_ALL=C
 

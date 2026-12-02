@@ -12,6 +12,11 @@ use crate::linux_package::{
 use crate::{Error, Result, version};
 use std::path::Path;
 
+/// The licence's folder, which the `.rpm` owns so removing it leaves no
+/// empty folder behind, as Fedora's packaging guidelines ask
+/// (release-deb-rpm FR-003).
+pub const LICENSE_DIR: &str = "/usr/share/licenses/orc-notes";
+
 /// The build host every release's `.rpm` names, in place of the machine's
 /// own name, so the package is reproducible and says nothing about the
 /// machine that built it.
@@ -51,6 +56,9 @@ pub fn build(
             .with_file_contents(bytes, options)
             .map_err(|error| Error::new(format!("can't add {} to the .rpm: {error}", file.dest)))?;
     }
+    builder
+        .with_dir_entry(rpm::FileOptions::dir(LICENSE_DIR))
+        .map_err(|error| Error::new(format!("can't add {LICENSE_DIR} to the .rpm: {error}")))?;
     for requirement in requires {
         builder.requires(rpm::Dependency::any(requirement.as_str()));
     }
@@ -71,6 +79,8 @@ pub struct PackagedFile {
     pub user: String,
     pub group: String,
     pub license: bool,
+    /// Whether it is a folder the package owns, with no bytes.
+    pub is_dir: bool,
     pub bytes: Vec<u8>,
 }
 
@@ -80,7 +90,7 @@ pub fn parse(rpm: &[u8]) -> Result<rpm::Package> {
         .map_err(|error| Error::new(format!("can't read the .rpm: {error}")))
 }
 
-/// Each file the `.rpm` `rpm` installs, with its bytes.
+/// Each file and folder the `.rpm` `rpm` installs, with its bytes.
 pub fn files(rpm: &[u8]) -> Result<Vec<PackagedFile>> {
     let package = parse(rpm)?;
     let refuse = |error: rpm::Error| Error::new(format!("can't read the .rpm's files: {error}"));
@@ -95,6 +105,7 @@ pub fn files(rpm: &[u8]) -> Result<Vec<PackagedFile>> {
                 user: file.metadata.user().to_owned(),
                 group: file.metadata.group().to_owned(),
                 license: file.metadata.flags().contains(rpm::FileFlags::LICENSE),
+                is_dir: file.metadata.file_type() == rpm::FileType::Dir,
                 bytes: file.into_content().unwrap_or_default(),
             })
         })

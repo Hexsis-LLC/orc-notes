@@ -757,3 +757,99 @@ fn which(program: &str) -> PathBuf {
         .unwrap();
     PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
 }
+
+// Only a dry run may check fewer systems' containers (release-deb-rpm FR-010,
+// review round 1 L3).
+#[cfg(target_os = "linux")]
+#[test]
+fn given_try_linux_images_set_when_building_a_release_then_it_refuses_before_building_naming_the_unset()
+ {
+    let (sandbox, repo) = repository();
+    let result = build(&sandbox, &repo, &[("TRY_LINUX_IMAGES", "debian:12=debian")]);
+    assert_eq!(
+        (
+            result.success,
+            built(&sandbox),
+            result.stderr.contains("`unset TRY_LINUX_IMAGES`")
+        ),
+        (false, false, true),
+        "{}",
+        result.stderr
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn given_try_linux_images_set_when_building_a_dry_run_then_it_checks_only_those_images() {
+    let (sandbox, repo) = repository();
+    let result = build(
+        &sandbox,
+        &repo,
+        &[
+            ("RELEASE_DRY_RUN", "1"),
+            ("TRY_LINUX_IMAGES", "debian:12=debian"),
+        ],
+    );
+    assert!(result.success, "{}", result.stderr);
+    let runs = docker_calls(&sandbox)
+        .lines()
+        .filter(|call| call.starts_with("run "))
+        .count();
+    assert_eq!(runs, 1);
+}
+
+// With no docker on PATH, the build names the pacman command and builds
+// nothing (release-deb-rpm FR-008, review round 1 L9). This machine may have
+// a real docker, so PATH is a folder of links to every other program.
+#[cfg(target_os = "linux")]
+#[test]
+fn given_no_docker_on_path_when_building_then_it_refuses_naming_the_pacman_command_and_builds_nothing()
+ {
+    let (sandbox, repo) = repository();
+    let bin = path_without_docker(&sandbox);
+    let mut command = Command::new(which("bash"));
+    command
+        .arg(repo.join("scripts/release/build-linux.sh"))
+        .current_dir(&repo)
+        .env("PATH", &bin)
+        .env("STAND_IN_DIR", sandbox.path())
+        .env("HOME", sandbox.home())
+        .env("RELEASE_TOOLS", env!("CARGO_BIN_EXE_release-tools"))
+        .env("RELEASE_DRY_RUN", "1")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("TRY_LINUX_IMAGES");
+    let result = run(command);
+    assert_eq!(
+        (
+            result.success,
+            built(&sandbox),
+            result.stderr.contains("`sudo pacman -S --needed docker`")
+        ),
+        (false, false, true),
+        "{}",
+        result.stderr
+    );
+}
+
+/// A folder of links to every program on this machine's PATH, the build's
+/// stand-ins first, leaving out `docker`.
+#[cfg(target_os = "linux")]
+fn path_without_docker(sandbox: &Sandbox) -> PathBuf {
+    let bin = sandbox.path().join("path-without-docker");
+    std::fs::create_dir_all(&bin).unwrap();
+    let path = format!("{STAND_INS}:{}", std::env::var("PATH").unwrap());
+    for dir in std::env::split_paths(&path) {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let link = bin.join(&name);
+            if name == "docker" || link.exists() || link.is_symlink() {
+                continue;
+            }
+            let _ = std::os::unix::fs::symlink(entry.path(), link);
+        }
+    }
+    bin
+}

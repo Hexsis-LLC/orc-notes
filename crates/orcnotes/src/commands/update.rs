@@ -49,6 +49,13 @@ fn from_package_manager(checks: bool) -> Error {
             updates::linux_newest_release_advice(family)
         ),
     };
+    // On RHEL and its rebuilds the package's libraries come from EPEL and
+    // CRB, so the message says so; the commands stay the same.
+    let message = if family == updates::LinuxFamily::Rhel {
+        format!("{message}; {}", updates::RHEL_REPOSITORIES_NOTE)
+    } else {
+        message
+    };
     Error::new(ErrorCode::UpdatesFromPackageManager, message)
         .with_details(json!({ "commands": commands }))
 }

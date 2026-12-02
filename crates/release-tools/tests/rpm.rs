@@ -77,6 +77,7 @@ mod given_a_staged_folder {
             let mut listed: Vec<(String, u16)> = files(&act())
                 .unwrap()
                 .into_iter()
+                .filter(|file| !file.is_dir)
                 .map(|file| (file.path, file.permissions))
                 .collect();
             listed.sort();
@@ -108,6 +109,17 @@ mod given_a_staged_folder {
                     ("/usr/share/licenses/orc-notes/LICENSE".to_owned(), 0o644),
                 ]
             );
+        }
+
+        #[test]
+        fn then_it_owns_the_licence_s_folder() {
+            let folders: Vec<String> = files(&act())
+                .unwrap()
+                .into_iter()
+                .filter(|file| file.is_dir)
+                .map(|file| file.path)
+                .collect();
+            assert_eq!(folders, ["/usr/share/licenses/orc-notes"]);
         }
 
         #[test]
