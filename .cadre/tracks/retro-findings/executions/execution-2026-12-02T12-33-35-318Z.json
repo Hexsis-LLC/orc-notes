@@ -3,8 +3,8 @@
   "schemaVersion": 1,
   "executionId": "2026-12-02T12-33-35-318Z",
   "trackId": "retro-findings",
-  "status": "in_progress",
-  "checkpoint": "P16:completed",
+  "status": "completed",
+  "checkpoint": "completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -16,8 +16,8 @@
   "graphDigest": "769ec7794b4d78d35f3975a8adc4c6b38de3d08542296fd8132aedce7830c1b1",
   "baseCommit": "46e283b61fb329ac4fe17c6ddd3898fa6e44d71b",
   "startedAt": "2026-12-02T12:33:35.318Z",
-  "completedAt": null,
-  "headCommit": null,
+  "completedAt": "2026-12-02T13:08:41.279Z",
+  "headCommit": "9c7ac79360b7e8e6968d182cd6811c02da526036",
   "nodes": {
     "P1": {
       "id": "P1",
@@ -2835,15 +2835,15 @@
         "P15",
         "P16"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "03eab0e00eef47d39d57a07840940e10adcb87ae",
+      "mergeCommit": "03eab0e00eef47d39d57a07840940e10adcb87ae",
+      "verification": "T17.1 passed at 03eab0e; PR #87 merged as 9c7ac79 with CI task check green.",
+      "approval": "Track-level verification approved as relayed by the orchestrator under the owner's standing approval.",
       "blocker": null
     },
     "T17.1": {
@@ -2868,15 +2868,15 @@
         "P15",
         "P16"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "03eab0e00eef47d39d57a07840940e10adcb87ae",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Track-level check at 03eab0e by a separate agent for the orchestrator, on a read-only backup copy of the orchestrator's database in temporary folders: migration 5 to 7 with its backup; retro, retro record, and retro list; a checklist with the CHECKLIST_OPEN refusal, tick, and waive; entry reopen; --revisit raising nothing and resolving a stale item; the context check at every:5 with plain session check, an honest --missing, then --have-all after a print, and --have-all before printing refused; HUMAN_STEP_NEEDS_HUMAN_STATUS; task check exit 0. PR #87 merged as 9c7ac79 with CI green. Minor mismatches found are filed as issue #90, out of this track.",
+      "approval": "Track-level User Manual Verification passed, reported by the orchestrator on 2026-12-02 under the owner's standing approval, after the owner's decision 'Fix in one push, merge'.",
       "blocker": null
     }
   }

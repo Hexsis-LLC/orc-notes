@@ -3,8 +3,8 @@
   "trackId": "retro-findings",
   "title": "Retro findings of 2026-12-01",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "executing",
+  "status": "ready_for_review",
+  "checkpoint": "ready_for_review",
   "revision": 6,
   "dependencies": [],
   "commits": {
@@ -13,32 +13,16 @@
     "dependencyContext": "op:revise-d4b107df2afd05e8d720968586bcd946"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "46e283b61fb329ac4fe17c6ddd3898fa6e44d71b",
-    "expectedCommit": "cadre(implement): start retro-findings",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-02T12-33-35-318Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-02T12:33:35.318Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-12-02T12-33-35-318Z",
     "journal": "executions/execution-2026-12-02T12-33-35-318Z.json",
-    "mode": "sequential",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
+    "planRevision": 6,
     "graphDigest": "769ec7794b4d78d35f3975a8adc4c6b38de3d08542296fd8132aedce7830c1b1",
-    "planRevision": 6
-  },
-  "lastExecution": {
-    "executionId": "2026-12-02T07-15-42-694Z",
-    "journal": "executions/execution-2026-12-02T07-15-42-694Z.json",
-    "approvalMode": "track",
-    "approvalPolicyVersion": 2,
-    "planRevision": 5,
-    "graphDigest": "6ce9b79447afd003ce00d8f4eda3dd6c3f0d3b9fdf52a91242035f34be5b068d"
+    "headCommit": "9c7ac79360b7e8e6968d182cd6811c02da526036",
+    "completedAt": "2026-12-02T13:08:41.279Z"
   },
   "reviewCycles": [],
   "history": [
@@ -192,6 +176,10 @@
         "planRevision": 4,
         "graphDigest": "557f62631b373280457380c374e8734e936cc79d4fe97703260fa8f37af2cddc"
       }
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-d189eeca5498ddcd7ba1dc90a3c4344a"
     }
   ]
 }
