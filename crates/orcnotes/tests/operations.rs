@@ -503,6 +503,37 @@ mod given_a_connected_machine {
         ]
     );
     #[test]
+    fn when_the_context_check_thresholds_are_set_then_its_operation_is_body_version_2_with_them() {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "workspace",
+            "set",
+            "--context-check-every",
+            "80",
+            "--context-check-after",
+            "2h",
+            "--user-said",
+            "Every 80 writes or two hours.",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["kind"].clone(),
+                operation["body"]["v"].clone(),
+                operation["body"]["context_check_every"].clone(),
+                operation["body"]["context_check_after"].clone()
+            ),
+            (
+                serde_json::json!("workspace.set"),
+                serde_json::json!(2),
+                serde_json::json!("80"),
+                serde_json::json!("2h")
+            )
+        );
+    }
+    #[test]
     fn when_an_entry_is_parked_then_its_operation_is_body_version_2_with_the_revisit_time() {
         let connected = connected();
         connected.run(&[

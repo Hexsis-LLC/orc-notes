@@ -301,6 +301,48 @@ mod given_the_workspace_with_default_thresholds {
     }
 
     #[test]
+    fn when_the_user_asks_for_every_80_writes_then_it_is_80() {
+        let env = Env::with_session();
+        env.write(&[
+            "workspace",
+            "set",
+            "--context-check-every",
+            "80",
+            "--user-said",
+            "Check every 80 writes.",
+        ]);
+        let settings = env.json(&["workspace", "show"])["data"]["settings"].clone();
+        assert_eq!(settings["context_check_every"]["value"], json!(80));
+    }
+
+    #[test]
+    fn when_it_is_set_to_its_default_then_it_is_refused_with_no_change() {
+        assert_eq!(
+            json_code(
+                &Env::with_session(),
+                &[
+                    "workspace",
+                    "set",
+                    "--context-check-every",
+                    "40",
+                    "--user-said",
+                    "Forty."
+                ]
+            ),
+            json!("NO_CHANGE")
+        );
+    }
+
+    #[test]
+    fn when_it_is_set_without_the_users_words_then_it_is_a_usage_error() {
+        let run = s1(
+            &Env::with_session(),
+            &["workspace", "set", "--context-check-after", "2h"],
+        );
+        assert_eq!(run.code, 2);
+    }
+
+    #[test]
     fn when_the_session_is_shown_then_it_says_when_the_context_check_comes_due() {
         let env = Env::with_session();
         let run = env.ok(&["session", "show", "s1"]);
