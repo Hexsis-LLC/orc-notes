@@ -483,6 +483,23 @@ mod given_an_unreadable_codex_folder_with_nothing_of_orc_notes {
         std::fs::set_permissions(env.codex(), std::fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(run.code, 0, "{}", run.stderr);
     }
+    #[test]
+    fn when_skills_status_runs_then_codexs_block_is_unreadable() {
+        let env = installed();
+        env.ok(&["skills", "remove"]);
+        env.ok(&["skills", "install"]);
+        std::fs::set_permissions(env.codex(), std::fs::Permissions::from_mode(0o000)).unwrap();
+        let status = env.json(&["skills", "status"]);
+        std::fs::set_permissions(env.codex(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let codex: Vec<Value> = status["data"]["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|block| block["harness"] == json!("codex"))
+            .map(|block| block["state"].clone())
+            .collect();
+        assert_eq!(codex, vec![json!("unreadable")]);
+    }
 }
 
 mod given_the_block_whose_line_endings_an_editor_changed {

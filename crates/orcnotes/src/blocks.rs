@@ -381,18 +381,24 @@ pub fn remove_hooks() -> Result<Vec<String>> {
 }
 
 /// Each harness's hooks: `current`, `outdated`, or `missing`.
+/// A hook file that can't be read is left out, so the blocks' report still
+/// stands (retro-findings FR-103).
 pub fn hook_statuses() -> Result<Vec<HookStatus>> {
-    hooks::files()?
-        .into_iter()
-        .map(|file| {
-            Ok(HookStatus {
-                harness: file.harness,
-                state: hooks::state(&file)?,
-                path: file.path.display().to_string(),
-                changed: None,
-            })
-        })
-        .collect()
+    let mut statuses = Vec::new();
+    for file in hooks::files()? {
+        let state = match hooks::state(&file) {
+            Ok(state) => state,
+            Err(error) if error.code == ErrorCode::Io => continue,
+            Err(error) => return Err(error),
+        };
+        statuses.push(HookStatus {
+            harness: file.harness,
+            state,
+            path: file.path.display().to_string(),
+            changed: None,
+        });
+    }
+    Ok(statuses)
 }
 
 /// Before a write: refreshes outdated hooks, and restores Claude Code's
