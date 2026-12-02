@@ -1924,12 +1924,12 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "skills install",
-        "{blocks:[{changed:_,harness:_,path:_}],path:_,version:_}",
+        "{blocks:[{changed:_,harness:_,path:_}],hooks:[{changed:_,harness:_,path:_,state:_}],path:_,version:_}",
     ),
     ("skills ack", "{acknowledged_at:_,content_hash:_,version:_}"),
     (
         "skills status",
-        "{acknowledged:_,blocks:[{harness:_,path:_,state:_}],cli_version:_,installed:_,installed_version:_,path:_}",
+        "{acknowledged:_,blocks:[{harness:_,path:_,state:_}],cli_version:_,hooks:[{harness:_,path:_,state:_}],installed:_,installed_version:_,path:_}",
     ),
     (
         "sync connect",

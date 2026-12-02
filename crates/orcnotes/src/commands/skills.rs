@@ -21,9 +21,12 @@ pub fn run(command: &SkillsCommand, ctx: &mut Context) -> CommandResult {
 
 fn install(ctx: &mut Context) -> CommandResult {
     let path = skill::path()?;
-    // An edited instruction block refuses the install before anything is
-    // written (retro-findings FR-084).
+    // Settings that aren't valid, or an edited instruction block, refuse
+    // the install before anything is written (retro-findings FR-084,
+    // FR-090).
+    crate::blocks::check_hooks()?;
     let blocks = crate::blocks::install(ctx)?;
+    let hooks = crate::blocks::install_hooks()?;
     // The core never downgrades the skill (FR-006).
     skill::install(&path)?;
     let shown = path.display().to_string();
@@ -32,7 +35,7 @@ fn install(ctx: &mut Context) -> CommandResult {
     } else {
         "Read it, then run `orcnotes skills ack` before your next write."
     };
-    let block_lines: Vec<String> = blocks
+    let mut block_lines: Vec<String> = blocks
         .iter()
         .map(|block| {
             format!(
@@ -43,8 +46,26 @@ fn install(ctx: &mut Context) -> CommandResult {
             )
         })
         .collect();
+    for hook in &hooks {
+        block_lines.push(format!(
+            "{} the Orc Notes hooks in {} for {}.",
+            if hook.changed == Some(true) {
+                "Wrote"
+            } else {
+                "Kept"
+            },
+            hook.path,
+            hook.harness.as_str()
+        ));
+        if hook.harness == orcnotes_core::block::Harness::Codex && hook.changed == Some(true) {
+            block_lines.push(
+                "Codex runs a hook only once you trust it: open `/hooks` in Codex and trust the Orc Notes `SessionStart` hook."
+                    .to_owned(),
+            );
+        }
+    }
     Ok(Output::new(
-        json!({"path": shown, "version": CLI_VERSION, "blocks": blocks}),
+        json!({"path": shown, "version": CLI_VERSION, "blocks": blocks, "hooks": hooks}),
         format!(
             "Installed the Orc Notes skill {CLI_VERSION} at {shown}.\n{}\n{next}",
             block_lines.join("\n")
@@ -59,8 +80,10 @@ fn install(ctx: &mut Context) -> CommandResult {
 fn remove() -> CommandResult {
     let path = skill::path()?;
     let installed = skill::status()?.installed;
+    crate::blocks::check_hooks()?;
     let blocks = crate::blocks::remove()?;
-    if installed || blocks.is_empty() {
+    let hooks = crate::blocks::remove_hooks()?;
+    if installed || (blocks.is_empty() && hooks.is_empty()) {
         skill::remove(&path)?;
     }
     let shown = path.display().to_string();
@@ -74,11 +97,14 @@ fn remove() -> CommandResult {
             "\nRemoved the Orc Notes instruction block from {removed}."
         ));
     }
+    for removed in &hooks {
+        text.push_str(&format!("\nRemoved the Orc Notes hooks from {removed}."));
+    }
     text.push_str(
         "\nUntil it's installed again with `orcnotes skills install`, writes are refused.",
     );
     Ok(Output::new(
-        json!({"path": shown, "removed": installed, "blocks_removed": blocks}),
+        json!({"path": shown, "removed": installed, "blocks_removed": blocks, "hooks_removed": hooks}),
         text,
     ))
 }
@@ -113,6 +139,18 @@ fn status(ctx: &mut Context) -> CommandResult {
         "This CLI's skill isn't acknowledged; read it, then run `orcnotes skills ack`."
     });
     let blocks = crate::blocks::statuses(ctx)?;
+    let hooks = crate::blocks::hook_statuses()?;
+    for hook in &hooks {
+        let state = serde_json::to_value(hook.state)
+            .ok()
+            .and_then(|state| state.as_str().map(str::to_owned))
+            .unwrap_or_default();
+        text.push_str(&format!(
+            "\nHooks for {} in {}: {state}.",
+            hook.harness.as_str(),
+            hook.path
+        ));
+    }
     for block in &blocks {
         let state = serde_json::to_value(&block.state)
             .ok()
@@ -132,6 +170,7 @@ fn status(ctx: &mut Context) -> CommandResult {
             "cli_version": CLI_VERSION,
             "acknowledged": acknowledged,
             "blocks": blocks,
+            "hooks": hooks,
         }),
         text,
     ))

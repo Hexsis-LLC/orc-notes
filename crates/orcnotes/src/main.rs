@@ -163,7 +163,10 @@ fn main() -> ExitCode {
     if kind == cli::Kind::Write {
         let skill_installed = skill::status().is_ok_and(|status| status.installed);
         match orcnotes::blocks::gate(&mut ctx, skill_installed) {
-            Ok(written) => notices.extend(written),
+            Ok(written) => {
+                notices.extend(written);
+                notices.extend(orcnotes::blocks::gate_hooks(skill_installed));
+            }
             Err(error) => {
                 log(error.code);
                 return output::emit(Err(error.into()), cli.json, &notices, data_moved);

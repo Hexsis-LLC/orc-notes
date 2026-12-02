@@ -476,7 +476,7 @@ fn refuse_link(path: &Path) -> Result<()> {
 /// Replaces the file at `path` whole, through a temporary file beside it,
 /// giving the new file the old one's permissions, or the usual `0644` for a
 /// new one (NFR-007).
-fn replace_keeping_permissions(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+pub(crate) fn replace_keeping_permissions(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let folder = path
         .parent()

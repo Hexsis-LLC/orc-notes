@@ -6,6 +6,7 @@
 
 use crate::context::Context;
 use orcnotes_core::block::{self, File, Harness, State, Wrote};
+use orcnotes_core::hooks;
 use orcnotes_core::{Error, ErrorCode, Result};
 use serde::Serialize;
 
@@ -218,4 +219,118 @@ fn refresh_failed(file: &File, error: &Error) -> Error {
         ),
     )
     .with_details(serde_json::json!({ "path": file.path }))
+}
+
+/// One harness's hooks as `skills install` and `skills status` report them
+/// (FR-090, FR-100).
+#[derive(Debug, Clone, Serialize)]
+pub struct HookStatus {
+    pub harness: Harness,
+    pub path: String,
+    pub state: hooks::State,
+    /// Whether the command changed the file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changed: Option<bool>,
+}
+
+/// Refuses before anything changes when a hook file isn't valid settings
+/// (`HARNESS_SETTINGS_INVALID`).
+pub fn check_hooks() -> Result<()> {
+    for file in hooks::files()? {
+        if !block::is_link(&file.path) {
+            hooks::state(&file)?;
+        }
+    }
+    Ok(())
+}
+
+/// Merges the hooks into each harness's settings (FR-090, FR-100).
+pub fn install_hooks() -> Result<Vec<HookStatus>> {
+    hooks::files()?
+        .into_iter()
+        .map(|file| {
+            let wrote = hooks::install(&file)?;
+            Ok(HookStatus {
+                harness: file.harness,
+                path: file.path.display().to_string(),
+                state: hooks::State::Current,
+                changed: Some(wrote == hooks::Wrote::Written),
+            })
+        })
+        .collect()
+}
+
+/// Takes the hooks out of each harness's settings, returning the files they
+/// were taken out of.
+pub fn remove_hooks() -> Result<Vec<String>> {
+    let mut removed = Vec::new();
+    for file in hooks::files()? {
+        if block::is_link(&file.path) {
+            continue;
+        }
+        if hooks::remove(&file)? {
+            removed.push(file.path.display().to_string());
+        }
+    }
+    Ok(removed)
+}
+
+/// Each harness's hooks: `current`, `outdated`, or `missing`.
+pub fn hook_statuses() -> Result<Vec<HookStatus>> {
+    hooks::files()?
+        .into_iter()
+        .map(|file| {
+            Ok(HookStatus {
+                harness: file.harness,
+                state: hooks::state(&file)?,
+                path: file.path.display().to_string(),
+                changed: None,
+            })
+        })
+        .collect()
+}
+
+/// Before a write: refreshes outdated hooks, and restores Claude Code's
+/// missing ones while the skill is installed, with a notice (FR-096).
+/// Settings that can't be read or changed are left alone with a notice:
+/// the hooks are a help, and a person's broken settings never hold a
+/// write.
+pub fn gate_hooks(skill_installed: bool) -> Vec<String> {
+    let Ok(files) = hooks::files() else {
+        return Vec::new();
+    };
+    let mut notices = Vec::new();
+    for file in files {
+        if block::is_link(&file.path) {
+            continue;
+        }
+        let wanted = match hooks::state(&file) {
+            Ok(hooks::State::Current) => false,
+            Ok(hooks::State::Outdated) => true,
+            Ok(hooks::State::Missing) => file.harness == Harness::ClaudeCode && skill_installed,
+            Err(error) => {
+                notices.push(format!(
+                    "couldn't check the Orc Notes hooks in {}: {}",
+                    file.path.display(),
+                    error.message
+                ));
+                false
+            }
+        };
+        if !wanted {
+            continue;
+        }
+        match hooks::install(&file) {
+            Ok(_) => notices.push(format!(
+                "Installed the Orc Notes hooks in {}, which bring your session back after compaction.",
+                file.path.display()
+            )),
+            Err(error) => notices.push(format!(
+                "couldn't install the Orc Notes hooks in {}: {}",
+                file.path.display(),
+                error.message
+            )),
+        }
+    }
+    notices
 }

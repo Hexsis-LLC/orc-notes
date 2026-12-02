@@ -20,6 +20,7 @@ pub mod error;
 pub mod fog;
 pub mod friction;
 pub mod harness_session;
+pub mod hooks;
 pub mod human_step;
 pub mod link;
 pub mod log;
