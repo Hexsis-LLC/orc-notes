@@ -333,3 +333,31 @@ Every earlier phase's learning; `skills/orcnotes/SKILL.md`, `skill_text.rs`, the
 
 - Commit: `472ae71`
 - Human verification: not required at phase barriers in Track mode; the bench met NFR-001 and `task check` ran on `472ae71`.
+
+## Phase 13: Review round 1 remediation
+
+### Inputs read
+
+Revision 2's spec and plan, the review findings relayed on 2026-12-02, Phases 7 to 12 learning, `block.rs`, `blocks.rs`, `instruction.rs`, `checkpoint.rs`, and the skill.
+
+### Task observations
+
+- T13.2 (`9ca8e53`): plain `every:N` now records its addition's write count, so it counts from the addition, not the session's start; three tests had relied on the old base.
+- T13.4 (`e43cfa2`): `blocker_finished` is keyed on an item existing since the blocker finished, as `revisit_due` is; parking settles stale and overdue items.
+- T13.1 and T13.3 (`4f4953a`, `a37131f`): install order, linked files, the gate ruling, Codex's two files, line endings, odd files, and the folder lock; Cadre needs a distinct commit per group, so T13.3 closed with `a37131f`.
+- T13.5 (`227bd7c`): skill and ADR 0022.
+
+### Decisions and corrections
+
+- Only the file and the harness folder are checked for links; system folders such as `/var` are links on macOS.
+- The manual run found a write failure's refusal lacked its fix (`5857263`).
+- The orchestrator stopped the hook-only findings: the owner is removing the hooks and redesigning the context check.
+
+### Reusable pattern candidates
+
+- A refusal that wraps another error must carry the inner fix, and never print empty details.
+
+### Phase completion
+
+- Commit: `5857263`
+- Human verification: not required at phase barriers in Track mode; `task check` passed on `5857263`.
