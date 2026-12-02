@@ -354,6 +354,10 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
             clear_checkpoint_every,
             checkpoint_min_interval,
             clear_checkpoint_min_interval,
+            context_check_every,
+            clear_context_check_every,
+            context_check_after,
+            clear_context_check_after,
             user_said,
         }) => Operation::WorkspaceSet(n.body(op::WorkspaceSet {
             idle_after: idle_after.clone(),
@@ -366,6 +370,10 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
             clear_checkpoint_every: *clear_checkpoint_every,
             checkpoint_min_interval: checkpoint_min_interval.clone(),
             clear_checkpoint_min_interval: *clear_checkpoint_min_interval,
+            context_check_every: context_check_every.clone(),
+            clear_context_check_every: *clear_context_check_every,
+            context_check_after: context_check_after.clone(),
+            clear_context_check_after: *clear_context_check_after,
             user_said: user_said.clone(),
         })?),
         Command::Machine(MachineCommand::Add { name, reason }) => {
@@ -1327,6 +1335,10 @@ pub fn command_of(
                 clear_checkpoint_every: a.clear_checkpoint_every,
                 checkpoint_min_interval: a.checkpoint_min_interval.clone(),
                 clear_checkpoint_min_interval: a.clear_checkpoint_min_interval,
+                context_check_every: a.context_check_every.clone(),
+                clear_context_check_every: a.clear_context_check_every,
+                context_check_after: a.context_check_after.clone(),
+                clear_context_check_after: a.clear_context_check_after,
                 user_said: a.user_said.clone(),
             })
         }

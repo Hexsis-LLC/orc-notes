@@ -421,7 +421,7 @@ pub fn instruction_line(instruction: &Instruction) -> String {
 fn message_lists_details(code: ErrorCode) -> bool {
     matches!(
         code,
-        ErrorCode::CheckpointPending | ErrorCode::FrictionPending
+        ErrorCode::CheckpointPending | ErrorCode::FrictionPending | ErrorCode::ContextCheck
     )
 }
 

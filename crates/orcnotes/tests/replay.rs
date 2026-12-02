@@ -126,8 +126,14 @@ fn work(env: &Env) {
         "3d",
         "--drift-after",
         "5",
+        // The day makes more writes than the default context check allows
+        // without a resume, so it raises the thresholds, as a user would.
+        "--context-check-every",
+        "500",
+        "--context-check-after",
+        "1d",
         "--user-said",
-        "Five.",
+        "Five, and check every 500 writes or each day.",
     ]);
     let added = id(
         s1(&[

@@ -259,6 +259,12 @@ pub enum Expect {
         friction_after: Option<i64>,
         checkpoint_every: Option<i64>,
         checkpoint_min_interval_secs: Option<i64>,
+        /// The context-check thresholds, which an expectation recorded
+        /// before schema 7 lacks.
+        #[serde(default)]
+        context_check_every: Option<i64>,
+        #[serde(default)]
+        context_check_after_secs: Option<i64>,
     },
     /// An instruction's text and cadence before an edit or a removal.
     Instruction {
@@ -450,7 +456,10 @@ impl Operation {
     /// 0021).
     pub fn body_version(&self) -> u32 {
         match self {
-            Operation::EntryNext(_) | Operation::EntryTouch(_) | Operation::EntryStatus(_) => 2,
+            Operation::EntryNext(_)
+            | Operation::EntryTouch(_)
+            | Operation::EntryStatus(_)
+            | Operation::WorkspaceSet(_) => 2,
             _ => BODY_VERSION,
         }
     }
@@ -462,6 +471,7 @@ impl Operation {
             Operation::EntryNext(body) => body.v = version,
             Operation::EntryTouch(body) => body.v = version,
             Operation::EntryStatus(body) => body.v = version,
+            Operation::WorkspaceSet(body) => body.v = version,
             _ => {}
         }
     }
@@ -1418,6 +1428,16 @@ pub struct WorkspaceSet {
     pub clear_checkpoint_every: bool,
     pub checkpoint_min_interval: Option<String>,
     pub clear_checkpoint_min_interval: bool,
+    /// The context-check thresholds, from body version 2 (retro-findings
+    /// FR-007); a version 1 body has none.
+    #[serde(default)]
+    pub context_check_every: Option<String>,
+    #[serde(default)]
+    pub clear_context_check_every: bool,
+    #[serde(default)]
+    pub context_check_after: Option<String>,
+    #[serde(default)]
+    pub clear_context_check_after: bool,
     pub user_said: Option<String>,
 }
 

@@ -534,6 +534,8 @@ pub enum WorkspaceCommand {
         [--drift-after <N> | --clear-drift-after] [--friction-after <N> | --clear-friction-after] \
         [--checkpoint-every <N> | --clear-checkpoint-every] \
         [--checkpoint-min-interval <DURATION> | --clear-checkpoint-min-interval] \
+        [--context-check-every <N> | --clear-context-check-every] \
+        [--context-check-after <DURATION> | --clear-context-check-after] \
         [--user-said <TEXT>, required with any threshold flag]"
     )]
     #[command(group(
@@ -551,6 +553,10 @@ pub enum WorkspaceCommand {
                 "clear_checkpoint_every",
                 "checkpoint_min_interval",
                 "clear_checkpoint_min_interval",
+                "context_check_every",
+                "clear_context_check_every",
+                "context_check_after",
+                "clear_context_check_after",
             ])
     ))]
     #[command(group(
@@ -566,6 +572,10 @@ pub enum WorkspaceCommand {
                 "clear_checkpoint_every",
                 "checkpoint_min_interval",
                 "clear_checkpoint_min_interval",
+                "context_check_every",
+                "clear_context_check_every",
+                "context_check_after",
+                "clear_context_check_after",
             ])
     ))]
     Set {
@@ -624,6 +634,30 @@ pub enum WorkspaceCommand {
         /// Return the checkpoint minimum interval to its default.
         #[arg(long)]
         clear_checkpoint_min_interval: bool,
+        /// How many session writes after a session's latest start or resume
+        /// hold its writes until it is resumed again (default 40).
+        #[arg(
+            long,
+            value_name = "N",
+            allow_negative_numbers = true,
+            conflicts_with = "clear_context_check_every"
+        )]
+        context_check_every: Option<String>,
+        /// Return context check every to its default.
+        #[arg(long)]
+        clear_context_check_every: bool,
+        /// How long after a session's latest start or resume its writes are
+        /// held until it is resumed again, such as 1h (default 60m).
+        #[arg(
+            long,
+            value_name = "DURATION",
+            allow_negative_numbers = true,
+            conflicts_with = "clear_context_check_after"
+        )]
+        context_check_after: Option<String>,
+        /// Return context check after to its default.
+        #[arg(long)]
+        clear_context_check_after: bool,
         /// The user's words that asked for the threshold change, recorded
         /// with it. Required with every threshold flag.
         #[arg(long, value_name = "TEXT", requires = "threshold")]

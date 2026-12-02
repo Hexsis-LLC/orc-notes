@@ -72,7 +72,7 @@ pub fn of(tx: &Transaction<'_>, command: &Command, workspace: Option<i64>) -> Re
             }),
         (Command::Workspace(crate::cli::WorkspaceCommand::Set { .. }), Some(ws)) => tx.query_row(
             "SELECT session_idle_after_secs, drift_after, friction_after, checkpoint_every,
-                        checkpoint_min_interval_secs
+                        checkpoint_min_interval_secs, context_check_every, context_check_after_secs
                    FROM workspaces WHERE id = ?1",
             [ws],
             |row| {
@@ -82,6 +82,8 @@ pub fn of(tx: &Transaction<'_>, command: &Command, workspace: Option<i64>) -> Re
                     friction_after: row.get(2)?,
                     checkpoint_every: row.get(3)?,
                     checkpoint_min_interval_secs: row.get(4)?,
+                    context_check_every: row.get(5)?,
+                    context_check_after_secs: row.get(6)?,
                 })
             },
         )?,

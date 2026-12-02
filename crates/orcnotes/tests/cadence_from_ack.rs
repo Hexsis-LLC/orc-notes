@@ -144,6 +144,7 @@ mod given_an_every_3_per_30m_instruction_carried_out_with_for {
     /// only the acknowledgement's own time can hold it back.
     fn setup() -> Env {
         let env = with_instruction("every:3/30m");
+        env.relax_context_check();
         env.sql(
             "UPDATE session_events SET at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour');
              UPDATE instruction_events SET at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 hour');",

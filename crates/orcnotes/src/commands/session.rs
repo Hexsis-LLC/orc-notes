@@ -52,6 +52,7 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
         SessionCommand::Show { name } => {
             let view = ctx.read(|tx, workspace| session_work::show(tx, workspace, name))?;
             let text = std::iter::once(session_line(&view.summary.session))
+                .chain(std::iter::once(context_check_line(&view)))
                 .chain(view_sections(&view))
                 .collect::<Vec<_>>()
                 .join("\n");
@@ -217,8 +218,30 @@ fn resumption_text(resumption: &Resumption) -> String {
             change.from, change.to
         ));
     }
+    lines.push(context_check_line(&resumption.view));
     lines.extend(view_sections(&resumption.view));
     lines.join("\n")
+}
+
+/// When the session's context check comes due next, such as `Context check:
+/// after 40 writes or at 2026-12-02 15:20 UTC` (retro-findings FR-076).
+fn context_check_line(view: &SessionView) -> String {
+    let check = &view.context_check;
+    if check.is_due() {
+        return format!(
+            "Context check: due; run `orcnotes session resume {}` before the next write.",
+            view.summary.session.name
+        );
+    }
+    let left = check.writes_left();
+    let at = match (check.due_at.get(..10), check.due_at.get(11..16)) {
+        (Some(date), Some(time)) => format!("{date} {time} UTC"),
+        _ => check.due_at.clone(),
+    };
+    format!(
+        "Context check: after {left} {} or at {at}.",
+        if left == 1 { "write" } else { "writes" }
+    )
 }
 
 /// Where a session stands, section by section, as `session resume` and

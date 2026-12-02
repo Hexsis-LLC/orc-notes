@@ -10,6 +10,7 @@ pub mod carry_out;
 pub mod checklist;
 pub mod checkpoint;
 pub mod clock;
+pub mod context_check;
 pub mod data_move;
 pub mod detect;
 pub mod drift;

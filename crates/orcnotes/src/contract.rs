@@ -70,7 +70,7 @@ mod tests {
         "orcnotes workspace list",
         "orcnotes workspace show",
         "orcnotes workspace link <name>",
-        "orcnotes workspace set --idle-after --clear-idle-after --drift-after --clear-drift-after --friction-after --clear-friction-after --checkpoint-every --clear-checkpoint-every --checkpoint-min-interval --clear-checkpoint-min-interval --user-said",
+        "orcnotes workspace set --idle-after --clear-idle-after --drift-after --clear-drift-after --friction-after --clear-friction-after --checkpoint-every --clear-checkpoint-every --checkpoint-min-interval --clear-checkpoint-min-interval --context-check-every --clear-context-check-every --context-check-after --clear-context-check-after --user-said",
         "orcnotes session",
         "orcnotes session start <name> --harness",
         "orcnotes session resume <name> --harness",
