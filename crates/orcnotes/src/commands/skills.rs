@@ -29,16 +29,18 @@ fn install(ctx: &mut Context) -> CommandResult {
     let (blocks, block_failed) = crate::blocks::install(ctx)?;
     let hooks = crate::blocks::check_hooks().and_then(|()| crate::blocks::install_hooks());
     if let Some(failed) = block_failed {
-        return Err(Error::new(
+        let mut refused = Error::new(
             failed.code,
             format!(
                 "installed the Orc Notes skill at {}, but {}; every other instruction block is installed",
                 path.display(),
                 failed.message
             ),
-        )
-        .with_details(failed.details.clone().unwrap_or(serde_json::Value::Null))
-        .into());
+        );
+        if let Some(details) = failed.details.clone() {
+            refused = refused.with_details(details);
+        }
+        return Err(refused.into());
     }
     let hooks = hooks?;
     let shown = path.display().to_string();

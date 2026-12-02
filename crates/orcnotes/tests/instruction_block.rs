@@ -416,7 +416,7 @@ mod given_a_codex_folder_orc_notes_cant_write {
     }
 
     #[test]
-    fn when_the_skill_is_installed_then_it_is_refused_naming_the_codex_file() {
+    fn when_the_skill_is_installed_then_it_is_refused_naming_the_codex_file_and_the_fix() {
         let env = read_only_codex();
         let run = env.run(&["--json", "skills", "install"]);
         writable_again(&env);
@@ -424,7 +424,10 @@ mod given_a_codex_folder_orc_notes_cant_write {
             .as_str()
             .unwrap_or("")
             .to_owned();
-        assert!(message.contains("AGENTS.md"), "{message}");
+        assert!(
+            message.contains("AGENTS.md") && message.contains("`chmod u+w "),
+            "{message}"
+        );
     }
 
     #[test]

@@ -505,10 +505,17 @@ pub fn remove(path: &Path) -> Result<bool> {
 }
 
 fn io_error(path: &Path, error: std::io::Error) -> Error {
+    let folder = path
+        .parent()
+        .map_or_else(|| ".".to_owned(), |folder| folder.display().to_string());
     Error::new(
         ErrorCode::Io,
-        format!("can't write {}: {error}", path.display()),
+        format!(
+            "can't write {}: {error}; make its folder writable with `chmod u+w {folder}`, then run the command again",
+            path.display()
+        ),
     )
+    .with_details(serde_json::json!({ "path": path }))
 }
 
 /// Whether the file at `path` is a symbolic link, which Orc Notes never
