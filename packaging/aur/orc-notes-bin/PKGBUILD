@@ -1,7 +1,7 @@
 # Rendered by the Orc Notes release scripts from packaging/aur/PKGBUILD.in in
 # github.com/Hexsis-LLC/orc-notes. Change the template, not a rendered copy.
 pkgname=orc-notes-bin
-pkgver=0.3.1
+pkgver=0.3.2
 pkgrel=1
 pkgdesc='Local tracker where orchestrator agents keep their commitments: app and CLI'
 arch=('x86_64')
@@ -29,7 +29,7 @@ conflicts=('orc-notes' 'orcnotes')
 # Installed byte for byte as the release built and checked them.
 options=('!strip' '!debug')
 source_x86_64=("Orc.Notes_${pkgver}_linux_x86_64.tar.gz::https://github.com/Hexsis-LLC/orc-notes/releases/download/v${pkgver}/Orc.Notes_${pkgver}_linux_x86_64.tar.gz")
-sha256sums_x86_64=('dfa215d25cec377d20471ebe98dae09858f9285c4eba3fab7aee0a1dbae09652')
+sha256sums_x86_64=('1a4b84c7dbe01ec2121b18df5d70f78899bb37ae853325ad548ec4d9a6fea5ad')
 
 package() {
   cd "orc-notes-${pkgver}"
