@@ -233,9 +233,9 @@ pub fn linux_family_on(files: &[&Path], ostree_booted: &Path) -> LinuxFamily {
 
 /// The family of the system this runs on, read once per process. A debug
 /// build, as the tests run, reads the file `ORCNOTES_TEST_OS_RELEASE` names
-/// in place of the system's os-release file, and checks the file
-/// `ORCNOTES_TEST_OSTREE_BOOTED` names in place of [`OSTREE_BOOTED`], so a
-/// test can pin each family; a release build ignores both.
+/// in place of the system's os-release file, and checks the OSTree marker
+/// [`ostree_marker`] picks, so a test can pin each family; a release build
+/// ignores both variables.
 pub fn linux_family() -> LinuxFamily {
     static FAMILY: std::sync::OnceLock<LinuxFamily> = std::sync::OnceLock::new();
     *FAMILY.get_or_init(|| {
@@ -245,13 +245,34 @@ pub fn linux_family() -> LinuxFamily {
             #[cfg(not(debug_assertions))]
             None
         };
-        let ostree =
-            test_file("ORCNOTES_TEST_OSTREE_BOOTED").unwrap_or_else(|| OSTREE_BOOTED.into());
-        match test_file("ORCNOTES_TEST_OS_RELEASE") {
-            Some(file) => linux_family_on(&[Path::new(&file)], Path::new(&ostree)),
-            None => linux_family_on(&OS_RELEASE_FILES.map(Path::new), Path::new(&ostree)),
+        let os_release = test_file("ORCNOTES_TEST_OS_RELEASE");
+        let ostree = test_file("ORCNOTES_TEST_OSTREE_BOOTED");
+        let files: Vec<&Path> = match &os_release {
+            Some(file) => vec![Path::new(file)],
+            None => OS_RELEASE_FILES.map(Path::new).to_vec(),
+        };
+        match ostree_marker(os_release.as_deref(), ostree.as_deref()) {
+            Some(marker) => linux_family_on(&files, &marker),
+            None => linux_family_in(&files),
         }
     })
+}
+
+/// The OSTree marker file [`linux_family`] checks, given the debug-only test
+/// files `test_os_release` (`ORCNOTES_TEST_OS_RELEASE`) and `test_ostree`
+/// (`ORCNOTES_TEST_OSTREE_BOOTED`): the latter when it's set; none when only
+/// the former is, so a test that pins the os-release file gets the same
+/// family on a machine booted from OSTree, such as a Fedora Silverblue
+/// developer's; otherwise the system's [`OSTREE_BOOTED`].
+pub fn ostree_marker(
+    test_os_release: Option<&std::ffi::OsStr>,
+    test_ostree: Option<&std::ffi::OsStr>,
+) -> Option<std::path::PathBuf> {
+    match (test_os_release, test_ostree) {
+        (_, Some(file)) => Some(file.into()),
+        (Some(_), None) => None,
+        (None, None) => Some(OSTREE_BOOTED.into()),
+    }
 }
 
 /// The sentence `UPDATES_FROM_PACKAGE_MANAGER` adds on RHEL and the systems
@@ -330,7 +351,7 @@ pub fn linux_newest_release_advice(family: LinuxFamily) -> String {
 /// The advice where Orc Notes makes no package for the system's family.
 fn other_system_advice(commands: &str) -> String {
     format!(
-        "download the newest {} package for this system from the release page that {commands} opens; Orc Notes makes packages for Arch Linux, Debian and Ubuntu, and Fedora and RHEL",
+        "download the newest {} package for this system from the release page that {commands} opens; Orc Notes makes packages for Arch Linux, Debian and Ubuntu, and Fedora and RHEL, not Fedora's Atomic variants",
         crate::names::PRODUCT
     )
 }
@@ -1321,6 +1342,33 @@ mod linux_family {
         }
 
         #[test]
+        fn when_a_test_pins_only_the_os_release_file_then_no_ostree_marker_is_checked() {
+            assert_eq!(
+                ostree_marker(Some(std::ffi::OsStr::new("/tmp/os-release")), None),
+                None
+            );
+        }
+
+        #[test]
+        fn when_a_test_names_an_ostree_marker_then_that_file_is_checked() {
+            assert_eq!(
+                ostree_marker(
+                    Some(std::ffi::OsStr::new("/tmp/os-release")),
+                    Some(std::ffi::OsStr::new("/tmp/ostree-booted"))
+                ),
+                Some(std::path::PathBuf::from("/tmp/ostree-booted"))
+            );
+        }
+
+        #[test]
+        fn when_no_test_file_is_set_then_the_system_s_ostree_marker_is_checked() {
+            assert_eq!(
+                ostree_marker(None, None),
+                Some(std::path::PathBuf::from(OSTREE_BOOTED))
+            );
+        }
+
+        #[test]
         fn when_none_can_be_read_then_the_family_is_other() {
             let dir = tempfile::tempdir().unwrap();
             assert_eq!(
@@ -1406,7 +1454,7 @@ mod linux_family {
      {
         assert_eq!(
             linux_install_advice(LinuxFamily::Other),
-            "download the newest Orc Notes package for this system from the release page that `xdg-open https://github.com/Hexsis-LLC/orc-notes/releases/latest` opens; Orc Notes makes packages for Arch Linux, Debian and Ubuntu, and Fedora and RHEL"
+            "download the newest Orc Notes package for this system from the release page that `xdg-open https://github.com/Hexsis-LLC/orc-notes/releases/latest` opens; Orc Notes makes packages for Arch Linux, Debian and Ubuntu, and Fedora and RHEL, not Fedora's Atomic variants"
         );
     }
 
