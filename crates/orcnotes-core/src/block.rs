@@ -561,7 +561,10 @@ pub fn content(conn: &Connection, harness: Harness, machine: Option<&str>) -> Re
             listed.session, listed.harness
         ));
         if !workspaces.iter().any(|(id, _)| *id == listed.workspace_id) {
-            workspaces.push((listed.workspace_id, place));
+            workspaces.push((
+                listed.workspace_id,
+                format!("workspace {}", listed.workspace),
+            ));
         }
     }
 
