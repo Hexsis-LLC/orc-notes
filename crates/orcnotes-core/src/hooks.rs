@@ -169,17 +169,19 @@ pub enum Wrote {
 
 /// The file Orc Notes creates when there is none: only its hooks.
 fn created(harness: Harness) -> String {
-    format!("{{{}}}\n", hooks_member(harness))
+    format!("{{\n  {}\n}}\n", hooks_member(harness))
 }
 
 /// `"hooks": {...}` holding every Orc Notes hook, as inserted where the
-/// settings have no `hooks`.
+/// settings have no `hooks`. Its events go on lines of their own, unlike an
+/// event inserted into an existing `hooks`, so removal never mistakes one
+/// for the other and takes out a `hooks` the person wrote.
 fn hooks_member(harness: Harness) -> String {
     let events: Vec<String> = hooks(harness)
         .iter()
-        .map(|hook| format!(r#""{}": [{}]"#, hook.event, hook.group))
+        .map(|hook| format!(r#"    "{}": [{}]"#, hook.event, hook.group))
         .collect();
-    format!(r#""hooks": {{{}}}"#, events.join(", "))
+    format!("\"hooks\": {{\n{}\n  }}", events.join(",\n"))
 }
 
 /// Merges `file`'s hooks in beside every other key and hook, rewriting only

@@ -174,6 +174,18 @@ mod given_empty_settings {
     }
 }
 
+mod given_codex_hooks_with_an_empty_hooks_object {
+    use super::*;
+
+    #[test]
+    fn when_the_hook_is_installed_and_removed_then_the_file_is_its_old_bytes() {
+        let (_dir, file) = file(Harness::Codex, Some(r#"{"hooks": {}}"#));
+        hooks::install(&file).unwrap();
+        hooks::remove(&file).unwrap();
+        assert_eq!(read(&file), r#"{"hooks": {}}"#);
+    }
+}
+
 mod given_settings_whose_hooks_lack_the_events {
     use super::*;
 
