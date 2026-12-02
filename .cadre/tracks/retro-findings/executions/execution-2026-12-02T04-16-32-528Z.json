@@ -4,7 +4,7 @@
   "executionId": "2026-12-02T04-16-32-528Z",
   "trackId": "retro-findings",
   "status": "in_progress",
-  "checkpoint": "T14.2:completed",
+  "checkpoint": "P14:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -2383,15 +2383,15 @@
       "dependencies": [
         "P13"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "61b3dd7",
+      "mergeCommit": "61b3dd7",
+      "verification": "task check passed at 61b3dd7 (4,298 Rust and 719 Vitest tests, clippy -D warnings, fmt, svelte-check, build); task bench met every NFR-001 target after the checkpoint_items(entry_id, kind) index; T14.1 to T14.4 complete.",
+      "approval": "Track approval mode, under the owner's standing approval relayed by the orchestrator for revision 3.",
       "blocker": null
     },
     "T14.1": {
@@ -2496,16 +2496,44 @@
         "P13",
         "T14.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "63d70e4",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Agreement search: no doc outside the dated research note, the register's history, and ADR 0022's Considered Options still describes the block, hooks, session context, CODEX_HOME isolation, or 40-writes check; every relative link and anchor in the 11 touched docs resolves (two hits are example text in code spans); scripts/check-names.sh passes; skill_text, skills, and skill_gate tests pass.",
+      "approval": "Track approval mode; FR-126 and AC-038 of revision 3, the owner's redesign of 2026-12-02 relayed by the orchestrator.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Register: a Changed on 2026-12-02 note under 'Recover an agent's context after compaction' quotes the owner's words and says the choices 'Marked block in the files', 'User-level only', and 'Yes, install the hook' no longer apply; the four entries that gained 2026-12-01 notes about the block, hooks, CODEX_HOME, and the 40-write check each get a 2026-12-02 note.",
+          "ADR 0022 is rewritten around the context check, with the hooks, block, and forced resume as considered options the owner removed; ADR 0021 drops harness_sessions and adds the active-time columns, the context_checked event, and session.check.",
+          "The research note keeps its findings with an Amended note; the glossary drops Instruction block, redefines Context check, and adds Active time."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T14.4 manual verification in temporary folders, then task check, push, and the PR body.",
+        "sources": [
+          {
+            "path": "docs/adr/0022-compaction-recovery.md",
+            "sha256": "05ea03a6fb7d602927c900f650037166160c3e6ddee709807aeb97626137a8c0"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "52e379b85ccf8f051386ee28d4d5dc3666abec39abf9c2de8288bb3caddadd2c"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "d5522141f7cfc086ac822b28f7ddda30337a3a94d125a65a2ee03f0465967b3a"
+          },
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "ebf30a191b86027142658ea0bc4f4ee0e68715a658d674d074f626638aae8c5d"
+          }
+        ]
+      }
     },
     "T14.4": {
       "id": "T14.4",
@@ -2517,15 +2545,15 @@
         "T14.2",
         "T14.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "61b3dd7",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Manual run with the release-candidate debug build in temporary data, Claude Code, Codex, and HOME folders: skills install wrote only claude/skills/orcnotes/SKILL.md (AC-033); with default thresholds the 25th session write was refused in one line naming `orcnotes session check --session s1` (AC-034); plain session check listed i3 'Report every delegated pull request…' and didn't clear; --missing i9 was refused INSTRUCTION_NOT_FOUND listing i3, i1, i2 (AC-036); --missing i3 printed it in full and cleared, and the next write went through (AC-035); a 3-hour gap between writes added 300 s of active time; --have-all went through an open checkpoint (AC-037). task check passed at 61b3dd7 (4,298 Rust, 719 Vitest); task bench met every target: reads 12.4 ms, writes 26.7 ms, checkpoint-opening write 71.0 ms, retro 60.0 ms, session check --have-all 14.8 ms.",
+      "approval": "Track approval mode: phase-level manual verification is performed by the implementation agent under the persisted track mode; the owner's track-level check follows in Phase 15.",
       "blocker": null
     },
     "P15": {

@@ -361,3 +361,31 @@ Revision 2's spec and plan, the review findings relayed on 2026-12-02, Phases 7 
 
 - Commit: `5857263`
 - Human verification: not required at phase barriers in Track mode; `task check` passed on `5857263`.
+
+## Phase 14: The owner's redesign
+
+### Inputs read
+
+Revision 3's spec and plan (FR-118 to FR-126), the owner's redesign relayed on 2026-12-02, Phase 13 learning, `context_check.rs`, `session.rs`, `session_work.rs`, `instruction.rs`, `operations/map.rs`, `sync/operation.rs`, the register, ADRs 0004, 0006, 0021, and 0022, and the skill.
+
+### Task observations
+
+- T14.1 (`b2780ff`): removing the hooks, block, binding, and `session context` deleted 11 files and 4,092 lines; restoring main's `commands/skills.rs` and reverting the `CODEX_HOME` isolation brought `skills install` back to `{path, version}`.
+- T14.2 (`525ac6a`): active time is summed in `record_write` from the write's own clock, falling back to the latest start, resume, reopen, or check event for the first write after one, so replay reproduces it; lowering the default to 25 writes broke no other test.
+- T14.3 (`63d70e4`): the 2026-12-01 Changed notes about the block, hooks, and `CODEX_HOME` each gained a 2026-12-02 note instead of being deleted, so the register keeps the owner's trail.
+
+### Decisions and corrections
+
+- Plain `session check` adds a line naming `--have-all`, so the refusal's advice chain reaches a command that clears it (NFR-004).
+- A `--missing` ID that exists but doesn't apply (removed, another harness) is `INVALID_INPUT`; one no instruction here has is `INSTRUCTION_NOT_FOUND`.
+- The cue ends in an ellipsis only when the text has more than five words.
+- `task bench` found a checkpoint-opening write at 745 ms, already 753 ms at Phase 13's head: the `blocker_finished` and `revisit_due` lookups from `e43cfa2` scanned every checkpoint item. Schema 7 gains `checkpoint_items(entry_id, kind)` (`61b3dd7`), bringing it to 71 ms. `task check` doesn't run the bench, so run `task bench` whenever a checkpoint query changes.
+
+### Reusable pattern candidates
+
+- Bound idle time by capping each gap between activity events rather than measuring wall-clock time since a reset.
+
+### Phase completion
+
+- Commit: `61b3dd7`
+- Human verification: not required at phase barriers in Track mode; `task check` passed on `61b3dd7` (4,298 Rust and 719 Vitest tests), and `task bench` met every target.
