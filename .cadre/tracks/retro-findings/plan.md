@@ -1,8 +1,8 @@
 # Plan: Retro findings of 2026-12-01
 
 - Track: `retro-findings`
-- Spec revision: 3
-- Plan revision: 3
+- Spec revision: 4
+- Plan revision: 4
 - Status: proposed
 
 Implementation starts only after PR #77 has merged, on a branch from `main`. Every task follows `docs/development/writing-tests.md` and the `gwt-tester` skill, and `docs/development/cli.md` for contract pins. Each phase's manual verification ends with `task check` passing. No task sets the release version.
@@ -306,26 +306,47 @@ The findings of PR #87's first review round that outlive the owner's decision to
 
 Under FR-118 to FR-126, the harness hooks, `session context`, the harness-conversation binding, the user-level instruction block, and the `CODEX_HOME` isolation they needed are gone, so `skills install` writes only the skill copy, as on `main`; and the context check is a forced acknowledgement: a session's write is refused with `CONTEXT_CHECK` after 25 session writes or 60 minutes of active writing since its last start, resume, reopen, or check, and `orcnotes session check --session <name>` shows the session's state and a five-word cue per standing instruction, cleared with `--have-all`, `--missing <ids>`, or `--reload`, without making any instruction pending. The register, ADRs, research note, glossary, skill, and upgrade notes say so. Manual verification: in temporary folders, run writes past each threshold, including an idle gap that doesn't count, answer each form of `session check`, and confirm `skills install` writes only the skill; `task check` passes.
 
-- [ ] T14.1 Remove the hooks, `session context`, the binding, the instruction block, and the `CODEX_HOME` isolation, with their schema (`harness_sessions`), codes (`INSTRUCTION_BLOCK_EDITED`, `HARNESS_SETTINGS_INVALID`), dependency (`sha2`), tests, bench steps, and contract pins (FR-118, FR-119, AC-033).
+- [x] T14.1 Remove the hooks, `session context`, the binding, the instruction block, and the `CODEX_HOME` isolation, with their schema (`harness_sessions`), codes (`INSTRUCTION_BLOCK_EDITED`, `HARNESS_SETTINGS_INVALID`), dependency (`sha2`), tests, bench steps, and contract pins (FR-118, FR-119, AC-033). <!-- commit: b2780ff -->
   - Task dependencies: none
   - Commit group: redesign-removal
-- [ ] T14.2 Rebuild the context check as a forced acknowledgement: the active-time count of FR-121, the 25-write and 60-minute defaults, the one-line refusal naming `session check`, `orcnotes session check` with `--have-all`, `--missing`, and `--reload`, its `context_checked` event, typed operation, JSON, and contract pins, and the retro's Context checks section; test each rule of AC-034 to AC-037 (FR-120 to FR-125, AC-034, AC-035, AC-036, AC-037).
+- [x] T14.2 Rebuild the context check as a forced acknowledgement: the active-time count of FR-121, the 25-write and 60-minute defaults, the one-line refusal naming `session check`, `orcnotes session check` with `--have-all`, `--missing`, and `--reload`, its `context_checked` event, typed operation, JSON, and contract pins, and the retro's Context checks section; test each rule of AC-034 to AC-037 (FR-120 to FR-125, AC-034, AC-035, AC-036, AC-037). <!-- commit: 525ac6a -->
   - Task dependencies: T14.1
   - Commit group: redesign-check
-- [ ] T14.3 Record the redesign in the register (Changed notes quoting the owner on 2026-12-02), rewrite ADR 0022 around the context check, amend ADR 0021, the research note, the glossary, the overview, the skill (start steps and the After compaction section), and the upgrade notes (FR-126, AC-038).
+- [x] T14.3 Record the redesign in the register (Changed notes quoting the owner on 2026-12-02), rewrite ADR 0022 around the context check, amend ADR 0021, the research note, the glossary, the overview, the skill (start steps and the After compaction section), and the upgrade notes (FR-126, AC-038). <!-- commit: 63d70e4 -->
   - Task dependencies: T14.2
   - Commit group: redesign-docs
-- [ ] T14.4 User Manual Verification
+- [x] T14.4 User Manual Verification <!-- commit: 61b3dd7 -->
+
+- Phase completion commit: `61b3dd7`
+
+## Phase 15: Review round 2 remediation
+
+- Phase dependencies: P14
+
+### Outcome
+
+The findings of PR #87's second review round are fixed under FR-127 to FR-131: `blocker_finished` is keyed on when a blocker actually finished, a settled item keeps its blocker, an overdue entry with no next step can be parked, `session check` carries its honesty test in its own text and requires a plain print before `--have-all`, `--for` refusals come after `CONTEXT_CHECK`, a removed instruction in `--missing` is not found, short thresholds print in seconds, the first write after a reset measures from the latest event by ID, and `session.check`'s answer is a typed enum; stale comments, help, and ADR 0019 agree. Manual verification: in temporary folders, edit a finished blocker after its item, settle it `still-current`, park an overdue entry with no next step, and answer a due check with `--have-all` before and after the plain print; `task check` and `task bench` pass.
+
+- [ ] T15.1 Key `blocker_finished` on the blocker's finish time in the raise, the once-per-blocker, and the next-step tests and its details; keep stored details on an outcome-only settle without reporting them as what settled it; offer `entry next --revisit` for an overdue entry with no next step; test the edit-after-finish case, the `still-current` settle, and the new advice, and run `task bench` (FR-127, FR-128, FR-129, AC-039, AC-040).
+  - Task dependencies: none
+  - Commit group: review2-checkpoint
+- [ ] T15.2 Reword plain `session check`'s answer lines and refuse `--have-all` without a plain print since the check came due; run the context check before `--for`'s refusals; refuse a removed `--missing` instruction as not found; print thresholds under a minute in seconds; take the reset event by ID; make `session.check`'s answer a serde enum and refuse an empty `missing`; fix the stale comments of `schema.rs` and `instruction.rs`, `workspace set --help`, and `ErrorCode::ContextCheck`'s doc; test each, and an unacknowledged `every:5` across a resume (FR-130, FR-131, AC-041, AC-042).
+  - Task dependencies: none
+  - Commit group: review2-context
+- [ ] T15.3 Update the skill, ADR 0022, ADR 0019's amendment (`session.check`, no bindings), and the upgrade notes for FR-127 to FR-131.
+  - Task dependencies: T15.1, T15.2
+  - Commit group: review2-docs
+- [ ] T15.4 User Manual Verification
 
 - Phase completion commit: pending
 
-## Phase 15: Track-level User Manual Verification
+## Phase 16: Track-level User Manual Verification
 
 ### Outcome
 
 The orchestrator, for the owner, verifies the complete track against the approved specification and acceptance criteria: on a copy of its own database in temporary folders, it runs a retro, puts a plan's check list on an entry, reopens a finished check, parks an entry with a revisit time, and lets the context check hold a write and answers it with `session check`; and `session check` is tried in a real agent conversation; `task check` passes on a Mac.
 
-- [ ] T15.1 User Manual Verification
+- [ ] T16.1 User Manual Verification
 
 - Phase completion commit: pending
 
