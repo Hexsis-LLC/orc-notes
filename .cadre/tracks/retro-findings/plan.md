@@ -1,8 +1,8 @@
 # Plan: Retro findings of 2026-12-01
 
 - Track: `retro-findings`
-- Spec revision: 2
-- Plan revision: 2
+- Spec revision: 3
+- Plan revision: 3
 - Status: proposed
 
 Implementation starts only after PR #77 has merged, on a branch from `main`. Every task follows `docs/development/writing-tests.md` and the `gwt-tester` skill, and `docs/development/cli.md` for contract pins. Each phase's manual verification ends with `task check` passing. No task sets the release version.
@@ -279,32 +279,53 @@ The skill teaches everything this track added, the contract is pinned, every new
 
 The findings of PR #87's first review round that outlive the owner's decision to remove the harness hooks are fixed under FR-101 to FR-117: `skills install` never leaves the skill missing or a block half-written, a symbolic-linked instruction file is skipped and reported, `every:<N>` instructions come due under the context check, the gate refuses only where Orc Notes' block is installed, blocks survive line-ending changes and Codex's file switch, `blocker_finished` and parked entries are raised and settled as agents need, and the skill, ADR 0022, and the recorded deviations agree. Removing the hooks and redesigning the context check wait for a later revision. Manual verification: in temporary folders, install with a symlinked `CLAUDE.md`, an unwritable Codex folder, and a CRLF `CLAUDE.md`, remove, and compare byte for byte; run a session under `--context-check-every 4` with an unacknowledged `every:5`; `task check` passes.
 
-- [ ] T13.1 Fix `skills install`'s order: install the skill copy first, install each harness's block whole or not at all, and skip a symbolic-linked instruction file, reporting it in `skills install`, `skills status`, and `session resume`; test a failing harness leaves the skill and the other harness installed, and a symlinked file is left untouched (FR-101, FR-117, AC-025, AC-032).
+- [x] T13.1 Fix `skills install`'s order: install the skill copy first, install each harness's block whole or not at all, and skip a symbolic-linked instruction file, reporting it in `skills install`, `skills status`, and `session resume`; test a failing harness leaves the skill and the other harness installed, and a symlinked file is left untouched (FR-101, FR-117, AC-025, AC-032). <!-- commit: 4f4953a -->
   - Task dependencies: none
   - Commit group: review-install
-- [ ] T13.2 Count `every:<N>` and `every:<N>/<duration>` before their first acknowledgement from the session's start or reopen, or the instruction's addition or cadence edit, never from a resume or context reload; test an unacknowledged `every:5` under `--context-check-every 4` (FR-044, AC-027).
+- [x] T13.2 Count `every:<N>` and `every:<N>/<duration>` before their first acknowledgement from the session's start or reopen, or the instruction's addition or cadence edit, never from a resume or context reload; test an unacknowledged `every:5` under `--context-check-every 4` (FR-044, AC-027). <!-- commit: 9ca8e53 -->
   - Task dependencies: none
   - Commit group: review-cadence
-- [ ] T13.3 Make the gate refuse where Orc Notes' block is installed, or should be, and its file can't be read, with `SKILL_REFRESH_FAILED` naming the file and the fix, and skip a harness where nothing of Orc Notes is installed, which `skills status` reports; check both Codex files in `remove`, `status`, and the refresh; hash with `\r\n` normalised and write the file's own line ending; refuse a read-only or hard-linked file with its fix; lock around each read-modify-rename; count left-out sessions and instructions apart with a `<name>` placeholder (FR-083, FR-103, FR-105, FR-106, FR-112, FR-114, FR-115, AC-028).
+- [x] T13.3 Make the gate refuse where Orc Notes' block is installed, or should be, and its file can't be read, with `SKILL_REFRESH_FAILED` naming the file and the fix, and skip a harness where nothing of Orc Notes is installed, which `skills status` reports; check both Codex files in `remove`, `status`, and the refresh; hash with `\r\n` normalised and write the file's own line ending; refuse a read-only or hard-linked file with its fix; lock around each read-modify-rename; count left-out sessions and instructions apart with a `<name>` placeholder (FR-083, FR-103, FR-105, FR-106, FR-112, FR-114, FR-115, AC-028). <!-- commit: a37131f -->
   - Task dependencies: T13.1
   - Commit group: review-block
-- [ ] T13.4 Raise `blocker_finished` until an item about it exists in a checkpoint opened at or after the blocker finished, naming the blocker and when; resolve `next_step_stale` and `overdue` by a write that leaves the entry parked and offer `entry touch --revisit` in both kinds' advice; leave checklist-only versions out of staleness; add the human-step refusal tests of AC-007 for restore, reopen, a human follow-up, and the workflow removals (FR-038, FR-107, FR-108, FR-110, FR-111, AC-007, AC-030).
+- [x] T13.4 Raise `blocker_finished` until an item about it exists in a checkpoint opened at or after the blocker finished, naming the blocker and when; resolve `next_step_stale` and `overdue` by a write that leaves the entry parked and offer `entry touch --revisit` in both kinds' advice; leave checklist-only versions out of staleness; add the human-step refusal tests of AC-007 for restore, reopen, a human follow-up, and the workflow removals (FR-038, FR-107, FR-108, FR-110, FR-111, AC-007, AC-030). <!-- commit: e43cfa2 -->
   - Task dependencies: none
   - Commit group: review-checkpoint
-- [ ] T13.5 Update the skill (reopen's `NO_CHANGE`, the baseline's reopen transitions, FR-033's revisit-clearing commands and the unparking touch, the gate ruling, symbolic links, `touch --revisit` in the kinds table), ADR 0022 (the gate ruling, line endings, symbolic links), and the PR's AC-013 wording (FR-103, FR-117, AC-031).
+- [x] T13.5 Update the skill (reopen's `NO_CHANGE`, the baseline's reopen transitions, FR-033's revisit-clearing commands and the unparking touch, the gate ruling, symbolic links, `touch --revisit` in the kinds table), ADR 0022 (the gate ruling, line endings, symbolic links), and the PR's AC-013 wording (FR-103, FR-117, AC-031). <!-- commit: 227bd7c -->
   - Task dependencies: T13.4
   - Commit group: review-docs
-- [ ] T13.6 User Manual Verification
+- [x] T13.6 User Manual Verification <!-- commit: 5857263 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `5857263`
 
-## Phase 14: Track-level User Manual Verification
+## Phase 14: The owner's redesign
+
+- Phase dependencies: P13
 
 ### Outcome
 
-The orchestrator, for the owner, verifies the complete track against the approved specification and acceptance criteria: on a copy of its own database in temporary folders, it runs a retro, puts a plan's check list on an entry, reopens a finished check, parks an entry with a revisit time, and lets the context check hold a write; and the re-injection is checked in a real compacted Claude Code session and a real compacted Codex session, by the orchestrator if it can compact safely or by the owner with P11's steps (AC-022); `task check` passes on a Mac.
+Under FR-118 to FR-126, the harness hooks, `session context`, the harness-conversation binding, the user-level instruction block, and the `CODEX_HOME` isolation they needed are gone, so `skills install` writes only the skill copy, as on `main`; and the context check is a forced acknowledgement: a session's write is refused with `CONTEXT_CHECK` after 25 session writes or 60 minutes of active writing since its last start, resume, reopen, or check, and `orcnotes session check --session <name>` shows the session's state and a five-word cue per standing instruction, cleared with `--have-all`, `--missing <ids>`, or `--reload`, without making any instruction pending. The register, ADRs, research note, glossary, skill, and upgrade notes say so. Manual verification: in temporary folders, run writes past each threshold, including an idle gap that doesn't count, answer each form of `session check`, and confirm `skills install` writes only the skill; `task check` passes.
 
-- [ ] T14.1 User Manual Verification
+- [ ] T14.1 Remove the hooks, `session context`, the binding, the instruction block, and the `CODEX_HOME` isolation, with their schema (`harness_sessions`), codes (`INSTRUCTION_BLOCK_EDITED`, `HARNESS_SETTINGS_INVALID`), dependency (`sha2`), tests, bench steps, and contract pins (FR-118, FR-119, AC-033).
+  - Task dependencies: none
+  - Commit group: redesign-removal
+- [ ] T14.2 Rebuild the context check as a forced acknowledgement: the active-time count of FR-121, the 25-write and 60-minute defaults, the one-line refusal naming `session check`, `orcnotes session check` with `--have-all`, `--missing`, and `--reload`, its `context_checked` event, typed operation, JSON, and contract pins, and the retro's Context checks section; test each rule of AC-034 to AC-037 (FR-120 to FR-125, AC-034, AC-035, AC-036, AC-037).
+  - Task dependencies: T14.1
+  - Commit group: redesign-check
+- [ ] T14.3 Record the redesign in the register (Changed notes quoting the owner on 2026-12-02), rewrite ADR 0022 around the context check, amend ADR 0021, the research note, the glossary, the overview, the skill (start steps and the After compaction section), and the upgrade notes (FR-126, AC-038).
+  - Task dependencies: T14.2
+  - Commit group: redesign-docs
+- [ ] T14.4 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 15: Track-level User Manual Verification
+
+### Outcome
+
+The orchestrator, for the owner, verifies the complete track against the approved specification and acceptance criteria: on a copy of its own database in temporary folders, it runs a retro, puts a plan's check list on an entry, reopens a finished check, parks an entry with a revisit time, and lets the context check hold a write and answers it with `session check`; and `session check` is tried in a real agent conversation; `task check` passes on a Mac.
+
+- [ ] T15.1 User Manual Verification
 
 - Phase completion commit: pending
 
