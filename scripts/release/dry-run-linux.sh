@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Run a Linux release dry run on this Arch machine (docs/operations/release.md,
 # release-arch-linux FR-013):
-# 1. Build everything a release would, unmarked, with build-linux.sh.
+# 1. Build everything a release would, unmarked, with build-linux.sh, which
+#    also installs the .deb and the .rpm in clean containers and checks them
+#    (scripts/release/try-linux-packages.sh).
 # 2. Build the AUR package from the local tarball with plain makepkg in a
 #    temporary folder.
 # 3. Check the package's files, its .SRCINFO, and its orcnotes --version, run
@@ -15,10 +17,12 @@
 # the app. On the way out, even after a failure or Ctrl-C, it deletes:
 # - the binaries, including the copies build-linux.sh stages for the tarball;
 # - the archive;
-# - the package;
+# - the packages: the Arch one and, unless RELEASE_KEEP_PACKAGES=1 keeps them
+#   for a check by hand on a real desktop, the .deb and the .rpm;
 # - the temporary folder.
-# Only the release's text files stay in target/release-dry-run-linux. It
-# needs no key, token, login, or root.
+# Only the release's text files, and any kept .deb and .rpm, stay in
+# target/release-dry-run-linux. It needs no key, token, login, or root, and
+# needs Docker, usable without sudo, for the containers.
 set -euo pipefail
 export LC_ALL=C
 
@@ -42,9 +46,16 @@ missing=$(pacman -T $depends fakeroot | paste -sd ' ' - || true)
 
 out=target/release-dry-run-linux
 scratch=$(mktemp -d)
+case "${RELEASE_KEEP_PACKAGES:-}" in
+  "" | 1) ;;
+  *) fail "RELEASE_KEEP_PACKAGES is \"$RELEASE_KEEP_PACKAGES\"; set it to 1 to keep the .deb and the .rpm, or unset it" ;;
+esac
 cleanup() {
   rm -rf "$scratch" "$out/stage"
   rm -f "$out"/*.tar.gz target/release/orcnotes-desktop target/release/orcnotes
+  if [ "${RELEASE_KEEP_PACKAGES:-}" != 1 ]; then
+    rm -f "$out/orc-notes_amd64.deb" "$out/orc-notes.x86_64.rpm"
+  fi
 }
 trap cleanup EXIT
 
@@ -98,4 +109,6 @@ pacman -Q >"$scratch/installed-after"
 cmp -s "$scratch/installed-before" "$scratch/installed-after" \
   || fail "the installed packages changed during the dry run: $(diff "$scratch/installed-before" "$scratch/installed-after" | tr '\n' ' ')"
 
-echo "Dry run passed: nothing was installed or published; the package holds exactly what it should, and the release's text files are in $out."
+kept=""
+[ "${RELEASE_KEEP_PACKAGES:-}" = 1 ] && kept=", with the unmarked .deb and .rpm kept for a check by hand"
+echo "Dry run passed: nothing was installed or published on this machine; the packages hold exactly what they should, the .deb and the .rpm passed their container checks, and the release's text files are in $out$kept."

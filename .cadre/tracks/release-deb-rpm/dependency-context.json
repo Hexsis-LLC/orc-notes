@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "specRevision": 3,
+  "planRevision": 3,
+  "dependencies": [
+    "release-arch-linux"
+  ],
+  "graphHash": "94063ee3f1b331a78bba79e909611ada1e75414171cec9f51cf64d405c2902a7",
+  "sources": [
+    {
+      "path": ".cadre/tracks/release-arch-linux/learning.md",
+      "sha256": "cdaac1972957a4072b66c81d3d05731c4cdd3fdbcd7e89d097a7d45ef547b434"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/spec.md",
+      "sha256": "2761a0f5bc8dbaff17d02283a59acc195515dd36b7c400e35671b294f6518767"
+    }
+  ],
+  "constraints": [
+    {
+      "id": "arch-update-refusal",
+      "text": "On Linux, orcnotes update and orcnotes update checks refuse with UPDATES_FROM_PACKAGE_MANAGER before reading or writing anything, not even settings.json, listing the update commands in order in the message and in error.details.commands. Tests pin the text and details exactly and don't run advice that installs a system package (FR-006). This track keeps the refusal and changes only which commands it gives per Linux family; Arch keeps today's commands.",
+      "sources": [
+        ".cadre/tracks/release-arch-linux/spec.md"
+      ]
+    },
+    {
+      "id": "arch-files-byte-for-byte",
+      "text": "The Linux build installs exactly the reviewed files: orc-notes, orcnotes, com.hexsis.orcnotes.desktop with Exec=orc-notes %u and handlers for the two link schemes the app opens, the icon at 32, 128, 256, and 512 pixels, and the licence; the binaries are installed byte for byte as built, never stripped, and the package writes nothing into a home folder (FR-009, FR-011, FR-012). The .deb and .rpm install the same set from the same staged bytes.",
+      "sources": [
+        ".cadre/tracks/release-arch-linux/spec.md"
+      ]
+    },
+    {
+      "id": "arch-depends-proved",
+      "text": "Package dependencies are proved from the binaries' NEEDED libraries at build time, refusing a missing or extra dependency, with reviewed extras xdg-utils and hicolor-icon-theme; the tray needs no tray library since linux-ksni (FR-012, revision 3). The .deb and .rpm dependencies follow the same rule.",
+      "sources": [
+        ".cadre/tracks/release-arch-linux/spec.md"
+      ]
+    },
+    {
+      "id": "arch-publish-never-replaces",
+      "text": "publish-linux.sh attaches to the release the Mac flow made, draft or published; it never creates a release, never replaces or deletes a file, checks the checksum file against each file before uploading, uploads only what's missing, downloads each upload back to compare it, and changes nothing on a rerun. The Mac's SHA256SUMS is never rewritten, and publish-release.sh --publish accepts only the Linux files as a complete set (FR-014, NFR-005).",
+      "sources": [
+        ".cadre/tracks/release-arch-linux/spec.md"
+      ]
+    },
+    {
+      "id": "arch-real-data-untouched",
+      "text": "No test, build, dry run, or agent run touches the owner's data folder, ~/.claude, ~/.local/bin, or ~/.local/share/applications; agents never run sudo or install a package on the host, and never run or open a marked release build (NFR-001).",
+      "sources": [
+        ".cadre/tracks/release-arch-linux/spec.md"
+      ]
+    },
+    {
+      "id": "arch-macos-unchanged",
+      "text": "macOS behaviour, refusals, files, and test results stay as they are (NFR-003); refusals in the CLI and scripts are strict and actionable (NFR-004); the app, CLI, skill, and Linux files share one version (NFR-006).",
+      "sources": [
+        ".cadre/tracks/release-arch-linux/spec.md"
+      ]
+    },
+    {
+      "id": "arch-learning-checks",
+      "text": "Run task check after git add, since the names check reads tracked files only. Keep Linux archives reproducible (tar --sort=name, owner 0, the commit's time). Test release scripts with stand-ins on PATH and local bare repositories; when a mutation check fails every test, run bash -n on the mutated script first (learning phases 5 and 6).",
+      "sources": [
+        ".cadre/tracks/release-arch-linux/learning.md"
+      ]
+    },
+    {
+      "id": "arch-learning-records",
+      "text": "Compute every digest a Cadre record cites from the file before the call, never a placeholder, and record no branch on a phase's start (learning phase 8). Release advice must never point at something not yet published; phase 8 found the PKGBUILD's advice pointed at main for 13 minutes. The .deb and .rpm advice names releases/latest/download, so it points only at a published release.",
+      "sources": [
+        ".cadre/tracks/release-arch-linux/learning.md"
+      ]
+    },
+    {
+      "id": "arch-names-check",
+      "text": "scripts/check-names.sh fails on the old product name in any tracked file outside scripts/check-names.allow, including this track's own files and any test or check script that names the desktop file's second link scheme; such a file needs an allow line with its reason, as phase 1 and phase 5 of release-arch-linux added (learning phase 1).",
+      "sources": [
+        ".cadre/tracks/release-arch-linux/learning.md"
+      ]
+    },
+    {
+      "id": "arch-no-screen-capture",
+      "text": "Never take a screenshot or screen capture on the owner's machine; check a window only by process and window state, run a hand-started build with temporary HOME, XDG folders, ORCNOTES_DATA_DIR, and CLAUDE_CONFIG_DIR, and exec it from a script so $! is its PID (learning phase 4). This track never launches the app's window on the host.",
+      "sources": [
+        ".cadre/tracks/release-arch-linux/learning.md"
+      ]
+    },
+    {
+      "id": "arch-readme-timing",
+      "text": "Review #67 kept the README's Arch text out of the docs phase, because merged before the release it would describe a package that didn't exist yet, and the owner's rule sends README changes straight to main (learning phase 7). The owner confirmed on 2026-12-01 that the README's .deb and .rpm text goes to main after the release that ships them, so this track's pull request leaves README.md unchanged.",
+      "sources": [
+        ".cadre/tracks/release-arch-linux/learning.md"
+      ]
+    },
+    {
+      "id": "arch-test-isolation",
+      "text": "On Linux, isolating HOME doesn't isolate the data folder: tests move the XDG base folders and the session bus too, and scripts/test-desktop.sh puts failing stand-ins for every opener first on PATH; a test must never open anything on the person's desktop (learning phase 2).",
+      "sources": [
+        ".cadre/tracks/release-arch-linux/learning.md"
+      ]
+    }
+  ]
+}

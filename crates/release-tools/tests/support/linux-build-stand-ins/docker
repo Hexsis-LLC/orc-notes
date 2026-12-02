@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# A stand-in for docker in the Linux release scripts' tests. It records each
+# call in $STAND_IN_DIR/docker-calls, one per line.
+# - `info` fails when $STAND_IN_DIR/docker-unreachable exists.
+# - `pull` succeeds; `image inspect` prints a stand-in digest.
+# - `run` prints a PASS line for each check, or, for an image named in
+#   $STAND_IN_DIR/docker-fail, a FAIL line and exits 1. It records the mounted
+#   folder's listing in $STAND_IN_DIR/docker-mount.
+set -euo pipefail
+echo "$*" >>"${STAND_IN_DIR:?}/docker-calls"
+case "$1" in
+  info) [ ! -e "$STAND_IN_DIR/docker-unreachable" ] ;;
+  pull) ;;
+  image) echo "${5}@sha256:0000000000000000000000000000000000000000000000000000000000000000" ;;
+  run)
+    image="" mount=""
+    shift
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --rm) shift ;;
+        --network) shift 2 ;;
+        -v) mount=${2%%:*}; shift 2 ;;
+        *) image=$1; break ;;
+      esac
+    done
+    (cd "$mount" && find . -type f | sort) >"$STAND_IN_DIR/docker-mount"
+    if [ -e "$STAND_IN_DIR/docker-fail" ] && grep -qx "$image" "$STAND_IN_DIR/docker-fail"; then
+      echo "PASS install"
+      echo "FAIL ldd: /usr/bin/orc-notes: libstandin.so.1 => not found"
+      exit 1
+    fi
+    for step in install ldd version desktop-file update upgrade remove; do echo "PASS $step"; done
+    ;;
+  *) echo "stand-in docker: unexpected call: $*" >&2; exit 2 ;;
+esac

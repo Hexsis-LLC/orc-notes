@@ -36,6 +36,8 @@ Changed on 2026-11-30: releases are built on the owner's Mac with the project's 
 
 Changed on 2026-11-30: a third program joins the CLI and the app: the sync service, a Rust crate in the same Cargo workspace that shares the core, over its own SQLite database, run with Docker and Docker Compose. Docker joins the stack for the server only ([decision](#build-the-sync-service-in-rust-sharing-the-core), [ADR 0017](adr/0017-sync-service-stores-and-relays.md)).
 
+Changed on 2026-12-01: Docker also checks the Linux release's `.deb` and `.rpm` in containers on the Linux build machine, so it's no longer for the server only ([decision](#require-docker-to-build-the-deb-and-rpm)).
+
 ## Keep agent skills up to date in every pull request
 
 Accepted on 2026-11-26. `skills-lock.json` lists the agent skills this repository uses, and `task setup` installs the latest version of each. When an update changes `skills-lock.json`, the agent commits it in the pull request it is working on, so skills never fall behind. [manage-agent-skills.md](development/manage-agent-skills.md) says how.
@@ -171,6 +173,8 @@ Changed on 2026-11-29: the bundle installs only through the Homebrew cask `orc-n
 
 Changed on 2026-11-30: the bundle also ships for Linux x86_64, for Arch Linux, as the AUR package `orc-notes-bin`, built from a tarball attached to the same GitHub Release as the macOS build. On Linux the app doesn't update itself: the system package manager updates the app and the CLI together, so they stay at one version ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
 
+Changed on 2026-11-30: the Linux build also ships as a `.deb` for Debian and Ubuntu and an `.rpm` for Fedora and RHEL, attached to the same GitHub Release ([decision](#release-deb-and-rpm-packages-as-downloads-from-each-github-release)).
+
 ## License OR Notes under MIT
 
 Accepted on 2026-11-28. OR Notes is released under the MIT licence, whose text is in [LICENSE](../LICENSE).
@@ -237,6 +241,8 @@ Changed on 2026-11-29: resuming a session also shows each unfinished and waiting
 Accepted on 2026-11-29. Every tool needed to work on OR Notes comes through asdf, pinned in `.tool-versions` at the repository root: the Rust toolchain, Task, and everything `Taskfile.yml` and the scripts need, including Node.js, which runs `npx skills`, and pnpm for the desktop app. A fresh machine with only asdf, Git, and basic system tools must be able to set up, build, and test the project: `scripts/bootstrap.sh` installs the pinned tools, then `task setup` and `task check` run. [setup.md](development/setup.md) lists each pinned tool and says how.
 
 Changed on 2026-11-30: GitHub CLI no longer comes through asdf; each machine installs it outside asdf ([decision](#install-github-cli-outside-asdf)).
+
+Changed on 2026-12-01: Docker, which the Linux release build needs, comes from outside asdf too ([decision](#require-docker-to-build-the-deb-and-rpm)).
 
 ## Make the CLI as strict as possible for agents
 
@@ -512,6 +518,10 @@ The orchestrator decided the rest under the owner's standing rules: the package 
 
 Changed on 2026-11-30: the owner answered two questions from building the app on Linux, relayed by the orchestrator. On WebKitGTK's DMABUF renderer, which crashes the window on the owner's machine (Wayland Error 71, with NVIDIA driving the display): "App sets it itself". So on Linux the app sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` before GTK or WebKit start, unless the person set the variable, whose value, even `0`, it keeps. On the tray icon, which then sent the app no click on Linux: "Menu is fine". With Tauri 2.13's StatusNotifierItem tray (`linux-ksni`), a click does reach the app, so a click on the icon shows the window, and its menu has Show and Quit ([ADR 0014](adr/0014-linux-release.md)).
 
+Changed on 2026-11-30: Linux isn't Arch only any more. The same Linux build also ships as a `.deb` for Debian and Ubuntu and an `.rpm` for Fedora and RHEL, attached to each release, and `orcnotes update` gives the update commands of the system it runs on ([decision](#release-deb-and-rpm-packages-as-downloads-from-each-github-release)).
+
+Changed on 2026-12-02: a release is published only once its Linux files are attached; the Mac no longer publishes first and lets the Linux build attach afterwards ([decision](#publish-each-release-only-with-its-linux-files)).
+
 ## Sync only between the owner's own machines, opt-in
 
 Accepted on 2026-11-30. Data may leave a machine, but only for opt-in sync between the owner's own machines. There's no hosted Orc Notes service and no account. The owner chose: "Yes, record it (Recommended)". So a machine sends its work nowhere until the owner connects it to their own sync service, and a disconnected machine works offline exactly as before. No telemetry, ever. This narrows [Keep OR Notes offline-only and open source](#keep-or-notes-offline-only-and-open-source). The Cadre track `sync-service` carries it out ([spec](../.cadre/tracks/sync-service/spec.md)).
@@ -608,6 +618,28 @@ The rest was decided by the orchestrator under the owner's standing rules:
 - **Another service:** connecting to a different service is a fresh first connect. It shares every workspace there, and drops the writes still unsent to the old service, since the new snapshots already carry what they did.
 
 This narrows [Share every workspace when a machine connects](#share-every-workspace-when-a-machine-connects), whose "once per sync service" now holds across a pause ([ADR 0015](adr/0015-sync-operations-and-ids.md), [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
+
+## Release .deb and .rpm packages as downloads from each GitHub Release
+
+Accepted on 2026-11-30. After the Arch Linux release, Orc Notes ships for Debian and Ubuntu as a `.deb` and for Fedora and RHEL as an `.rpm`. The owner chose, relayed by the orchestrator:
+
+- **After Arch.** The two packages come after the Arch Linux release, which shipped as 0.3.1.
+- **"Download first, own repos later".** Each package is a file attached to every GitHub Release, with its checksum. There's no apt or dnf repository, no signing key, and no PPA or COPR yet.
+- **One package per format.** Each holds both the desktop app and the `orcnotes` CLI at one version, as `orc-notes-bin` does on Arch.
+
+The orchestrator decided the rest under the owner's standing rules: each package is built from the same Linux build as the Arch tarball, from the same binaries, on the owner's Arch machine; it is named `orc-notes`; the app's updater stays off on Linux; and `orcnotes update`, Settings, and the setup prompt give the update commands of the system they run on, which they tell from its os-release file. The supported systems are Debian 12, Ubuntu 22.04, Fedora 41, and RHEL 10 with EPEL and CRB, and their newer releases. The Cadre track `release-deb-rpm` carries this out ([spec](../.cadre/tracks/release-deb-rpm/spec.md), [ADR 0020](adr/0020-deb-and-rpm-packages.md)). This widens the Linux release in [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur) beyond Arch Linux, and the platforms in [Ship one bundle from GitHub Releases, macOS first](#ship-one-bundle-from-github-releases-macos-first).
+
+Changed on 2026-12-01: asked who maintains the packages, the owner chose "Hexsis Limited <no-reply@hexsis.com>", relayed by the orchestrator. It is the `.deb`'s `Maintainer` and the `.rpm`'s `Packager`.
+
+Changed on 2026-12-02: every release is published with its `.deb` and `.rpm`, so their `latest/download` advice always finds them ([decision](#publish-each-release-only-with-its-linux-files)).
+
+## Require Docker to build the .deb and .rpm
+
+Accepted on 2026-12-01. Asked whether the Linux release may need Docker to check the `.deb` and `.rpm`, the owner chose "Yes, require Docker", relayed by the orchestrator, so that every release is installed and checked on each distribution before it ships. So every Linux build, a release or a dry run, installs both packages in clean containers of each supported distribution and checks them before it writes anything to publish, and refuses to start without Docker. The Linux build machine needs Docker, usable without `sudo`, installed outside asdf like GitHub CLI. `task check` and CI still don't need Docker. The Cadre track `release-deb-rpm` carries this out ([spec](../.cadre/tracks/release-deb-rpm/spec.md), [ADR 0020](adr/0020-deb-and-rpm-packages.md)). This narrows "Docker joins the stack for the server only" in [Build OR Notes as a Tauri desktop app and a Rust CLI over SQLite](#build-or-notes-as-a-tauri-desktop-app-and-a-rust-cli-over-sqlite) and makes a second exception to [Manage all project tooling with asdf](#manage-all-project-tooling-with-asdf).
+
+## Publish each release only with its Linux files
+
+Accepted on 2026-12-02. Asked whether a release may be published from the Mac before its Linux files are attached, which would leave the `.deb`'s and the `.rpm`'s update advice (`releases/latest/download/…`) failing until they were, the owner chose "Always require Linux", relayed by the orchestrator. So `publish-release.sh --publish` publishes a release only when its draft holds the Mac's files and all four Linux files (the tarball, the `.deb`, the `.rpm`, and `SHA256SUMS-linux-x86_64`), each with the digest its checksum file gives; there is no Mac-only path, and the draft waits for the Linux build. `publish-linux.sh` can still attach to a published release, but only for releases from before this rule. The Cadre track `release-deb-rpm` carries this out ([spec](../.cadre/tracks/release-deb-rpm/spec.md), [ADR 0020](adr/0020-deb-and-rpm-packages.md)). This narrows [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur), whose Linux files could be attached after the Mac had published.
 
 ## Run retros on sessions continuously and build what they find
 

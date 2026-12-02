@@ -3,7 +3,10 @@
 //! standard output, or its refusal on standard error with exit code 1.
 
 use clap::{Parser, Subcommand};
-use release_tools::{WORKSPACE_VERSION, aur, cask, manifest, signature, version};
+use release_tools::dependencies::{self, Binary};
+use release_tools::{
+    WORKSPACE_VERSION, aur, cask, deb, linux_package, manifest, rpm_package, signature, version,
+};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -65,6 +68,49 @@ enum Command {
         #[arg(long)]
         sha256: String,
     },
+    /// Write the .deb of the files the Linux build stages for its tarball,
+    /// refusing binaries whose dependencies or glibc it can't prove.
+    Deb {
+        /// The staged folder, the tarball's `orc-notes-<version>/`.
+        #[arg(long)]
+        stage: PathBuf,
+        /// The control template, packaging/deb/control.in.
+        #[arg(long)]
+        control: PathBuf,
+        /// The soname table, packaging/deb/shlibs.
+        #[arg(long)]
+        shlibs: PathBuf,
+        /// Every entry's time, in seconds since 1970: the commit's.
+        #[arg(long)]
+        mtime: u64,
+        /// The package's release, the `1` in `<version>-1`.
+        #[arg(long, default_value_t = 1)]
+        release: u32,
+        /// Where to write the .deb.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Write the .rpm of the files the Linux build stages for its tarball,
+    /// refusing binaries whose glibc it can't support.
+    Rpm {
+        /// The staged folder, the tarball's `orc-notes-<version>/`.
+        #[arg(long)]
+        stage: PathBuf,
+        /// Every file's time, in seconds since 1970: the commit's.
+        #[arg(long)]
+        mtime: u64,
+        /// The package's release.
+        #[arg(long, default_value_t = 1)]
+        release: u32,
+        /// Where to write the .rpm.
+        #[arg(long)]
+        out: PathBuf,
+    },
+    /// Print each file a .deb or .rpm installs: its mode, path, and SHA-256.
+    PackageFiles {
+        /// The .deb or .rpm.
+        file: PathBuf,
+    },
     /// Refuse unless the .sig file signs the archive with the given public key.
     VerifySignature {
         /// A file holding the public key as the app embeds it (base64).
@@ -81,6 +127,61 @@ enum Command {
 
 fn read_text(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|error| format!("can't read {}: {error}", path.display()))
+}
+
+fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    std::fs::write(path, bytes).map_err(|error| format!("can't write {}: {error}", path.display()))
+}
+
+/// Each regular file the package at `path` installs, one line each:
+/// `<mode> <path> <sha256>`, sorted by path.
+fn package_files(path: &Path) -> Result<String, String> {
+    let bytes =
+        std::fs::read(path).map_err(|error| format!("can't read {}: {error}", path.display()))?;
+    let mut lines: Vec<String> = match path.extension().and_then(|e| e.to_str()) {
+        Some("deb") => deb::archive(&bytes, "data.tar.gz")
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .filter(|file| !file.is_dir)
+            .map(|file| {
+                format!(
+                    "{:o} /{} {}",
+                    file.mode,
+                    file.path.trim_start_matches("./"),
+                    sha256_hex(&file.bytes)
+                )
+            })
+            .collect(),
+        Some("rpm") => rpm_package::files(&bytes)
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .filter(|file| !file.is_dir)
+            .map(|file| {
+                format!(
+                    "{:o} {} {}",
+                    file.permissions,
+                    file.path,
+                    sha256_hex(&file.bytes)
+                )
+            })
+            .collect(),
+        _ => {
+            return Err(format!(
+                "{} isn't a .deb or an .rpm, by its name",
+                path.display()
+            ));
+        }
+    };
+    lines.sort_by(|a, b| a.split(' ').nth(1).cmp(&b.split(' ').nth(1)));
+    Ok(lines.iter().map(|line| format!("{line}\n")).collect())
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn run(command: Command) -> Result<String, String> {
@@ -120,6 +221,55 @@ fn run(command: Command) -> Result<String, String> {
             aur::render_srcinfo(&template, WORKSPACE_VERSION, &sha256)
                 .map_err(|error| error.to_string())
         }
+        Command::Deb {
+            stage,
+            control,
+            shlibs,
+            mtime,
+            release,
+            out,
+        } => {
+            let template = read_text(&control)?;
+            let shlibs = read_text(&shlibs)?;
+            let needs = linux_package::staged_needs(&stage).map_err(|error| error.to_string())?;
+            let binaries: Vec<Binary> = needs
+                .iter()
+                .map(|(name, needs)| Binary { name, needs })
+                .collect();
+            dependencies::check_glibc_floor(&binaries).map_err(|error| error.to_string())?;
+            let depends =
+                dependencies::deb_depends(&binaries, &shlibs).map_err(|error| error.to_string())?;
+            let bytes = deb::build(
+                &stage,
+                WORKSPACE_VERSION,
+                release,
+                &template,
+                &depends,
+                mtime,
+            )
+            .map_err(|error| error.to_string())?;
+            write_file(&out, &bytes)?;
+            Ok(format!("Wrote {}\n", out.display()))
+        }
+        Command::Rpm {
+            stage,
+            mtime,
+            release,
+            out,
+        } => {
+            let needs = linux_package::staged_needs(&stage).map_err(|error| error.to_string())?;
+            let binaries: Vec<Binary> = needs
+                .iter()
+                .map(|(name, needs)| Binary { name, needs })
+                .collect();
+            dependencies::check_glibc_floor(&binaries).map_err(|error| error.to_string())?;
+            let requires = dependencies::rpm_requires(&binaries);
+            let bytes = rpm_package::build(&stage, WORKSPACE_VERSION, release, &requires, mtime)
+                .map_err(|error| error.to_string())?;
+            write_file(&out, &bytes)?;
+            Ok(format!("Wrote {}\n", out.display()))
+        }
+        Command::PackageFiles { file } => package_files(&file),
         Command::VerifySignature {
             public_key_file,
             signature_file,

@@ -1,6 +1,6 @@
 # Set Up a Machine
 
-How to go from a fresh machine to a passing `task check`, what CI checks, and how to change the tools Orc Notes pins. asdf installs every tool the project needs ([decision](../product-decisions.md#manage-all-project-tooling-with-asdf)), except GitHub CLI, which each machine installs itself ([decision](../product-decisions.md#install-github-cli-outside-asdf)). Read this before you set up a machine, or add, remove, or upgrade a tool.
+How to go from a fresh machine to a passing `task check`, what CI checks, and how to change the tools Orc Notes pins. asdf installs every tool the project needs ([decision](../product-decisions.md#manage-all-project-tooling-with-asdf)), except GitHub CLI, which each machine installs itself ([decision](../product-decisions.md#install-github-cli-outside-asdf)), and Docker, which the Linux release build and its dry run need, and which the machine that builds them installs itself ([decision](../product-decisions.md#require-docker-to-build-the-deb-and-rpm)). Read this before you set up a machine, or add, remove, or upgrade a tool.
 
 ## What you need first
 
@@ -33,6 +33,16 @@ sudo pacman -S --needed base-devel webkit2gtk-4.1 gtk3 libsoup3 librsvg openssl 
 ```
 
 `base-devel` brings the compiler, `pkgconf`, `binutils`, and `fakeroot`, which the Linux release build and its dry run use.
+
+The Linux release build and its dry run also install the `.deb` and the `.rpm` in clean containers to check them, so the machine that builds a release needs Docker, run without `sudo` ([decision](../product-decisions.md#require-docker-to-build-the-deb-and-rpm)). `task check` and CI don't need it. On Arch, the owner installs it once, then logs in again so the group applies:
+
+```sh
+sudo pacman -S --needed docker
+sudo systemctl enable --now docker.service
+sudo usermod -aG docker "$USER"
+```
+
+`docker info` then works without `sudo`. The containers are removed when each check ends; `docker image prune` removes the images they leave.
 
 The layout tests' headless Chromium also needs a few libraries GTK doesn't bring. Install them once:
 
