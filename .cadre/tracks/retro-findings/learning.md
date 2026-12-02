@@ -415,3 +415,26 @@ Revision 4's spec and plan (FR-127 to FR-131), PR #87's second review round rela
 
 - Commit: `a4b2dc46`
 - Human verification: not required at phase barriers in Track mode; `task check` passed on `a4b2dc46` (4,320 Rust and 719 Vitest tests), and `task bench` met every target.
+
+## Phase 16: Review round 3 remediation
+
+### Inputs read
+
+Revision 6's spec and plan (FR-132), PR #87's third review round relayed on 2026-12-02 with the owner's decision "Fix in one push, merge", `retro.rs`, `context_check.rs`, and the context-check and checkpoint-kind tests.
+
+### Task observations
+
+- T16.1 (`ccda575e`): the print-first refusal shares `CONTEXT_CHECK` with the real hold but records no hold fingerprint, so the retro now filters on `hold LIKE 'context:%'`; the new retro test fails on the old query.
+
+### Decisions and corrections
+
+- The print-first refusal names `--reload` as well, so it never loops when a print can't count, such as after the clock steps back.
+
+### Reusable pattern candidates
+
+- A refusal that reuses a hold's code but isn't a hold must stay out of anything that counts holds: filter on the hold fingerprint, not the code.
+
+### Phase completion
+
+- Commit: `ccda575e`
+- Human verification: not required at phase barriers in Track mode; `task check` passed on `ccda575e` (4,412 Rust and 720 Vitest tests), and `task bench` met every target.
