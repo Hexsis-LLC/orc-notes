@@ -1,5 +1,5 @@
-//! Release helpers for the macOS bundle and the Linux package, run by `scripts/release/` on the
-//! owner's Mac (docs/operations/release.md).
+//! Release helpers for the macOS bundle and the Linux packages, run by `scripts/release/` on the
+//! owner's Mac and Arch machine (docs/operations/release.md).
 //!
 //! Each helper refuses an input it can't vouch for, naming the input and
 //! what's wrong, so a release never publishes a manifest, cask, or update the
@@ -8,6 +8,8 @@
 
 pub mod aur;
 pub mod cask;
+pub mod dependencies;
+pub mod elf;
 pub mod manifest;
 pub mod signature;
 pub mod version;
