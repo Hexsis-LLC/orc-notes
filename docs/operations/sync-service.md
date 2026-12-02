@@ -2,11 +2,11 @@
 
 How to deploy `orcnotes-sync`, the service you host so your own machines sync through it, on Coolify, on Dokploy, or with plain Docker Compose, and how to back it up, restore it, upgrade it, and change its secret. Read this before you deploy the service or change `deploy/sync/`. The decisions behind it are in [product-decisions.md](../product-decisions.md#self-host-the-sync-service-with-docker-and-docker-compose), and the design in [ADR 0017](../adr/0017-sync-service-stores-and-relays.md) and [ADR 0018](../adr/0018-sync-machine-tokens-and-admin-secret.md).
 
-The service today has its web UI, machines and their tokens, and the live stream. Orc Notes on your machines gains `orcnotes sync connect` and Settings › Sync in the release after 0.3.2; until then, no work leaves a machine. Anyone can host it: it serves one person's machines, and there's no hosted Orc Notes service or account.
+The service has its web UI, machines and their tokens, and the live stream. From 0.4.0, Orc Notes on your machines connects to it with `orcnotes sync connect` or Settings › Sync, but sends it no work yet: sending comes in a later release. Anyone can host it: it serves one person's machines, and there's no hosted Orc Notes service or account.
 
 ## Which version to deploy
 
-Deploy from a release tag, `v0.3.2` or later: `v0.3.2` is the first release with `deploy/sync/`, and `v0.3.1` and earlier have no service to deploy. Build from a tag, never from a branch, so you know which service you run ([decision](../product-decisions.md#build-sync-to-the-approved-plan), decision 11).
+Deploy from a release tag, `v0.4.0` or later: 0.4.0 is the first release whose machines connect to the service. `v0.3.2` was the first release with `deploy/sync/`, and `v0.3.1` and earlier have no service to deploy. Build from a tag, never from a branch, so you know which service you run ([decision](../product-decisions.md#build-sync-to-the-approved-plan), decision 11).
 
 ## What you deploy
 
@@ -62,7 +62,7 @@ Add `ports: ["127.0.0.1:8080:8080"]` to the service, run `docker compose up --bu
 
 - `https://<your address>/healthz` answers `ok`.
 - Sign in, add a machine on Machines, and copy its connect token from the page that shows it, once.
-- Until Orc Notes on your machines can connect, you can check a token with `curl`. This uses the token up, so make a new one for the machine afterwards:
+- Before you connect a machine, you can check a token with `curl`. This uses the token up, so make a new one for the machine afterwards:
 
   ```sh
   curl -X POST -H "Authorization: Bearer ocs_connect_…" https://<your address>/v1/connect

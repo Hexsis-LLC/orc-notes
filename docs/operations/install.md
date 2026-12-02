@@ -2,7 +2,7 @@
 
 How people install, first open, update, and remove Orc Notes, on macOS, Arch Linux, Debian and Ubuntu, and Fedora and RHEL. On macOS Orc Notes installs through Homebrew ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)). On Arch Linux it installs as the package `orc-notes-bin`, from the PKGBUILD in this repository until the package is on the AUR ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur)). On Debian, Ubuntu, Fedora, and RHEL it installs as the package `orc-notes`, a `.deb` or an `.rpm` downloaded from the release ([decision](../product-decisions.md#release-deb-and-rpm-packages-as-downloads-from-each-github-release)). Read this before you change the cask, the PKGBUILD, the `.deb` or the `.rpm`, the release, or anything a person sees while installing.
 
-The first release, [0.3.0](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.3.0), was published for macOS on 2026-11-30. The Arch Linux package ships from 0.3.1, in the same release as the Mac build. The `.deb` and the `.rpm` ship from the first release after 0.3.2.
+The first release, [0.3.0](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.3.0), was published for macOS on 2026-11-30. The Arch Linux package ships from 0.3.1, in the same release as the Mac build. The `.deb` and the `.rpm` ship from [0.4.0](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.4.0), published on 2026-12-02.
 
 ## macOS
 
@@ -100,7 +100,7 @@ On some machines, such as laptops where an NVIDIA card drives the display, WebKi
 
 ### Updates
 
-On Linux the app doesn't update itself: it checks for nothing and reaches no network. Your package manager updates Orc Notes:
+On Linux the app doesn't update itself and never checks for updates. Your package manager updates Orc Notes:
 
 - once `orc-notes-bin` is on the AUR, with your system's updates, or `yay -Syu orc-notes-bin`;
 - until then, by rebuilding from the newest PKGBUILD, with the same commands as the install.
@@ -143,7 +143,7 @@ It writes nothing into your home folder. The app keeps its data in `~/.local/sha
 
 ### Updates
 
-The app doesn't update itself and reaches no network. Install the newest release's `.deb` with the same commands as the install; apt replaces the older version. `orcnotes update` refuses with `UPDATES_FROM_PACKAGE_MANAGER` and gives these commands, and Settings shows them with **Copy commands**.
+The app doesn't update itself and never checks for updates. Install the newest release's `.deb` with the same commands as the install; apt replaces the older version. `orcnotes update` refuses with `UPDATES_FROM_PACKAGE_MANAGER` and gives these commands, and Settings shows them with **Copy commands**.
 
 ### Remove
 
@@ -185,7 +185,7 @@ The package installs the same files as on Debian, with the licence in `/usr/shar
 
 ### Updates
 
-The app doesn't update itself and reaches no network. Run the install command again; dnf replaces the older version with the newest release's. `orcnotes update` refuses with `UPDATES_FROM_PACKAGE_MANAGER` and gives the command, and Settings shows it with **Copy commands**.
+The app doesn't update itself and never checks for updates. Run the install command again; dnf replaces the older version with the newest release's. `orcnotes update` refuses with `UPDATES_FROM_PACKAGE_MANAGER` and gives the command, and Settings shows it with **Copy commands**.
 
 ### Remove
 
