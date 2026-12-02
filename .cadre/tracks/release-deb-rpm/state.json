@@ -3,8 +3,8 @@
   "trackId": "release-deb-rpm",
   "title": "Release Orc Notes as .deb and .rpm packages",
   "type": "feature",
-  "status": "planned",
-  "checkpoint": "ready",
+  "status": "in_progress",
+  "checkpoint": "executing",
   "revision": 1,
   "dependencies": [
     "release-arch-linux"
@@ -15,7 +15,25 @@
     "dependencyContext": "op:track-1b79d8ce2b1abb2b70335e62f622a150"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "555aa04bf3d454bd380b9d45a85616342a8ad9c6",
+    "expectedCommit": "cadre(implement): start release-deb-rpm",
+    "approvedArtifacts": [
+      "executions/execution-2026-12-02T00-04-33-307Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-12-02T00:04:33.307Z",
+    "executionId": "2026-12-02T00-04-33-307Z",
+    "journal": "executions/execution-2026-12-02T00-04-33-307Z.json",
+    "mode": "parallel",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "2e2d8dc21d8f91e2163ffdda37d34188e32fd888b6d5cb1af3f7fa6558ac5e02",
+    "planRevision": 1
+  },
   "lastExecution": null,
   "reviewCycles": [],
   "history": [

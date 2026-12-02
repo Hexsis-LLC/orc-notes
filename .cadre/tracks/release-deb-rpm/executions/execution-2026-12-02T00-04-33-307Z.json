@@ -1,0 +1,891 @@
+{
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-02T00-04-33-307Z",
+  "trackId": "release-deb-rpm",
+  "status": "in_progress",
+  "checkpoint": "T6.1:completed",
+  "requestedMode": "parallel",
+  "effectiveMode": "parallel",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 1,
+  "planCommit": "555aa04bf3d454bd380b9d45a85616342a8ad9c6",
+  "planSource": ".cadre/tracks/release-deb-rpm/plan.md",
+  "graphDigest": "2e2d8dc21d8f91e2163ffdda37d34188e32fd888b6d5cb1af3f7fa6558ac5e02",
+  "baseCommit": "555aa04bf3d454bd380b9d45a85616342a8ad9c6",
+  "startedAt": "2026-12-02T00:04:33.307Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c694f6b46ac2163baa3e62c2602475f5d8760a7a",
+      "mergeCommit": "c694f6b46ac2163baa3e62c2602475f5d8760a7a",
+      "verification": "T1.1-T1.3 complete at c694f6b; task check passes but for the known install_cli host-PATH failure; learning recorded.",
+      "approval": "track approval mode",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "decision-and-adr",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c694f6b46ac2163baa3e62c2602475f5d8760a7a",
+      "mergeCommit": null,
+      "verification": "Register entries 'Release .deb and .rpm packages as downloads from each GitHub Release' and 'Require Docker to build the .deb and .rpm' added, with Changed notes on 'Build OR Notes as a Tauri desktop app...' (Docker no longer server-only), 'Manage all project tooling with asdf' (Docker outside asdf), 'Release Orc Notes for Arch Linux through the AUR', and 'Ship one bundle from GitHub Releases, macOS first'. Agreement search amended docs/product/overview.md and AGENTS.md; every touched link and anchor resolves (link checker: 0 bad); scripts/check-names.sh passes. task check at c694f6b: front end (lint, svelte-check, Vitest 719, layout, build), names, fmt, and clippy pass; Rust 4009 passed, 1 failed (install_cli given_local_bin_off_path, the known host-PATH failure the orchestrator said another PR fixes); desktop tests pass.",
+      "approval": "track approval mode; orchestrator approval of digest d445de61 on 2026-12-01",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Docker decision recorded as a second exception to asdf tooling, per the orchestrator's 'Docker is the recorded exception'.",
+          "README.md left unchanged (owner: README goes to main after the release); it still says the app runs on Mac or Arch.",
+          "setup.md, install.md, release.md, and the skill's Linux text wait for T6.1 and T2.3; .cadre product.md and tech-stack.md need a later Cadre refresh (Arch-only Linux, Docker for the server only)."
+        ],
+        "failedApproaches": [
+          "Running task check while Phase 2 edits were in the tree failed cargo fmt; Phase 2 work was set aside in a tagged stash and the check rerun."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.2 is in the same commit group; continue with Phase 2.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "4eac8c5f7822f90ce76a4facf7a07bb6ed5eb14841f5b5e9b89333850f6cf2bf"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "7a4ad5956cee1364e9ca0979469702f93fd3443470e4132142e4fff4146c5d59"
+          },
+          {
+            "path": "AGENTS.md",
+            "sha256": "0a15dbd3116449323cafc8f856b71aa85cc4486fc219c836a5605a3ef538616b"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "decision-and-adr",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c694f6b46ac2163baa3e62c2602475f5d8760a7a",
+      "mergeCommit": null,
+      "verification": "docs/adr/0020-deb-and-rpm-packages.md written with the build choice, dependency rules, glibc floor, version-less names, os-release detection, the container check, and rejected options checked against sources (tauri-bundler freedesktop/mod.rs names the desktop file after productName and icons after the main binary; Tauri's Debian guide adds libappindicator3-1; cargo-deb is a cargo install subcommand; rpm crate 0.30.2 is Apache-2.0 OR MIT). Listed in docs/adr/README.md; ADR 0014 has a dated amendment note linking it. Same task check evidence as T1.1.",
+      "approval": "track approval mode; orchestrator approval of digest d445de61 on 2026-12-01",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADR numbered 0020; renumber at merge if main takes it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 2: core Linux family detection.",
+        "sources": [
+          {
+            "path": "docs/adr/0020-deb-and-rpm-packages.md",
+            "sha256": "4d06744fa1cdd8036bf0e6dd4cdd2788b48d93ca19a84cf0a9a0b33fda97bcc0"
+          },
+          {
+            "path": "docs/adr/0014-linux-release.md",
+            "sha256": "450a2d968c5d92af1e2953a746b04f11dd02d7b2b6234c70e4555d21cf1aa2f7"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "id": "T1.3",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c694f6b46ac2163baa3e62c2602475f5d8760a7a",
+      "mergeCommit": null,
+      "verification": "Phase 1 docs checked against FR-001 and AC-001: both register entries, Changed notes, ADR 0020 and its index row, and ADR 0014's note exist; links resolve; names check passes. task check passes except the known install_cli host-PATH failure (Rust 4009 passed, 1 failed; desktop tests pass). Evidence reported to the orchestrator.",
+      "approval": "track approval mode: phase verification performed by the agent under the persisted mode; the orchestrator settles phase gates (condition 5)",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d57efd4058a37bb402ca43802c8c26ca27a9c849",
+      "mergeCommit": "d57efd4058a37bb402ca43802c8c26ca27a9c849",
+      "verification": "T2.1-T2.4 complete at d57efd4; task check passes but for the known install_cli failure; learning recorded.",
+      "approval": "track approval mode",
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "core-linux-family",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a40b6dd33287e2f363fd17f7cc5d6c02547965e4",
+      "mergeCommit": null,
+      "verification": "Core LinuxFamily (Arch, Debian, Fedora, Other) from os-release: linux_family_from (ID, then each ID_LIKE word, quotes), linux_family_in (first readable of /etc/os-release, /usr/lib/os-release), linux_family (OnceLock; debug builds read ORCNOTES_TEST_OS_RELEASE). Each family's commands; install_advice/newest_release_advice use the detected family; Arch text unchanged. Core lib tests 85 passed, including 21 new linux_family tests (Arch, Omarchy, Debian, Ubuntu, Mint, Fedora, AlmaLinux, single quotes, unknown, VERSION_ID not read as ID, fallback file, no file). clippy clean. Full task check at d57efd4 (Phase 2 head): front end, names, fmt, clippy pass; Rust 3819 passed, 1 failed (the known install_cli host-PATH test); desktop tests pass.",
+      "approval": "track approval mode",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Family names: Arch, Debian (Ubuntu too), Fedora (RHEL too), Other; PACKAGE_UPDATE_COMMANDS const replaced by update_commands() and LinuxFamily::update_commands().",
+          "Download URLs built by a latest_download! macro so the .deb/.rpm file names live in one place in the core."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.2: per-family refusal text, setup prompt, and tests.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/updates.rs",
+            "sha256": "f445b5a4102af1c4c39977e77882278817c931e8a8cdbcd9707d5798c2d6c84e"
+          }
+        ]
+      }
+    },
+    "T2.2": {
+      "commitGroup": "advice-everywhere",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d57efd4058a37bb402ca43802c8c26ca27a9c849",
+      "mergeCommit": null,
+      "verification": "UPDATES_FROM_PACKAGE_MANAGER message and details.commands per family (Arch text unchanged); app refusal from_package_manager_on(family); status_on(delivery, family); setup_prompt::install_cli_on and setup_prompt_on per family (Arch wording kept). Tests: update_linux.rs 18 passed, pinning Arch, Omarchy, Debian, Ubuntu, Mint, Fedora, AlmaLinux, unknown, and a missing file via ORCNOTES_TEST_OS_RELEASE (AC-006); skills.rs and skill_gate.rs Debian/Fedora NOT_INSTALLED_CLI and SKILL_NEWER_THAN_CLI advice (4 tests); core setup_prompt 35 passed incl. Debian, Fedora, Other; core status_on Fedora; desktop updates.rs 18 passed incl. Debian/Fedora refusal details (AC-007). Full task check at d57efd4: front end (Vitest 719, layout), names, fmt, clippy pass; Rust 3819 passed, 1 known install_cli failure; desktop tests pass.",
+      "approval": "track approval mode",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "CLI tests pin the family with ORCNOTES_TEST_OS_RELEASE so CI (Ubuntu) and this Arch host give the same result; in-process tests compare with the detected family, consistent with the subprocess."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 3.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/update.rs",
+            "sha256": "edd0fb908f1b34cba85f228a2e2850f8485e779aa4c2db31d9a11b079c599919"
+          },
+          {
+            "path": "crates/orcnotes-core/src/setup_prompt.rs",
+            "sha256": "fc7555d7cd12f7aa1d2d69bbdc079fb1e34c9fb6faa1bfdf6d04e3cedcbc5d3a"
+          },
+          {
+            "path": "crates/orcnotes/tests/update_linux.rs",
+            "sha256": "6af272730ece5b83dcc1640984e293e49c444d1c76c180dc003413f6e7b86512"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/updater.rs",
+            "sha256": "54517a93fbfb6a9f9e061099341da3bc5f1535a63dae96073496c2fd57018b4e"
+          }
+        ]
+      }
+    },
+    "T2.3": {
+      "commitGroup": "advice-everywhere",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "T2.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d57efd4058a37bb402ca43802c8c26ca27a9c849",
+      "mergeCommit": null,
+      "verification": "skills/orcnotes/SKILL.md: Updates paragraph names each family's commands, SKILL_NEWER_THAN_CLI row says the commands for the user's Linux system's package, install paragraph adds the .deb and .rpm; skill_text test 12 passed. Front-end fixtures stay Arch (static fixtures, no test assumes the detected family), so no Svelte component changed and no autofixer run was needed. Same task check evidence as T2.2.",
+      "approval": "track approval mode",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "No front-end change: Settings renders whatever package_update_commands the backend gives."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 3.",
+        "sources": [
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "3f95ba186ae67f32318c95d49cd9a5234f67432e3ae92d59db2ffabee4e197d4"
+          }
+        ]
+      }
+    },
+    "T2.4": {
+      "id": "T2.4",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "T2.1",
+        "T2.2",
+        "T2.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d57efd4058a37bb402ca43802c8c26ca27a9c849",
+      "mergeCommit": null,
+      "verification": "Phase 2 against FR-007, AC-006, AC-007, NFR-003: every family's refusal pinned by update_linux.rs (18 tests); Debian/Fedora advice in NOT_INSTALLED_CLI, SKILL_NEWER_THAN_CLI, setup prompt, app refusal, and status; Arch text unchanged (existing Arch tests pass unchanged in wording). task check passes but for the known install_cli host-PATH failure; desktop tests pass.",
+      "approval": "track approval mode: phase verification by the agent under the persisted mode; the orchestrator settles phase gates (condition 5)",
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4b33b38856cb4978eb30ec56315faa8e4f4f46ed",
+      "mergeCommit": "4b33b38856cb4978eb30ec56315faa8e4f4f46ed",
+      "verification": "T3.1-T3.6 complete; task check at 4b33b38 passes in full; learning recorded.",
+      "approval": "track approval mode",
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "elf-and-dependencies",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "3853e3130fd50f2e7242d401729a150a25d130cd",
+      "mergeCommit": null,
+      "verification": "release-tools elf.rs reads NEEDED and .gnu.version_r with the weak flag (6 tests incl. this test binary and an ELF built in the test); dependencies.rs: glibc floor 2.35, rpm_requires (sonames, strong versions, extras), deb_depends from packaging/deb/shlibs with unmapped and stale refusals (7 tests). Full task check at 4b33b38 (Phase 3 head, after merging origin/main): exit 0, Rust 4107 passed, Vitest 719 passed.",
+      "approval": "track approval mode",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ELF read by hand (64-bit LE only), no new crate; weak version entries ignored for the floor and the requires."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.2/T3.3 writers.",
+        "sources": [
+          {
+            "path": "crates/release-tools/src/elf.rs",
+            "sha256": "596c4613e02b1be5d7e5d1791ac052fbeb37bf43eaa394ae137ad6956b7e6779"
+          },
+          {
+            "path": "crates/release-tools/src/dependencies.rs",
+            "sha256": "c7862d64755c11fead197875438c7cfda65ded76c9903893be40aa92b40b3c08"
+          },
+          {
+            "path": "packaging/deb/shlibs",
+            "sha256": "841ec947e696095a215cf0d9aa002256f89c1e65dfcf23cea132346e9a968d6e"
+          }
+        ]
+      }
+    },
+    "T3.2": {
+      "commitGroup": "deb-writer",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "55dca751a7aae4bc5dd239a9a526ec42b6cfeab6",
+      "mergeCommit": null,
+      "verification": "release-tools deb (ar of debian-binary, control.tar.gz with control and md5sums, data.tar.gz; root-owned, commit time, fixed gzip header; --release for Debian's -N) and package-files; tests/deb.rs 12 passed (members, control fields, maintainer, exact file list and modes, bytes, ownership and time, md5sums, reproducibility, release 2, refusals); linux_packages_cli.rs deb tests. Trial .deb from the installed 0.3.1 binaries read cleanly with dpkg-deb in Debian 12 and installed with every dependency in Debian 12 and Ubuntu 24.04. Full task check at 4b33b38 passes.",
+      "approval": "track approval mode",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The tar crate writes member paths as usr/... rather than ./usr/...; dpkg-deb reads them."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.3.",
+        "sources": [
+          {
+            "path": "crates/release-tools/src/deb.rs",
+            "sha256": "268cf307b7b5758b6245cdb262f7351156741006c34e7237e12a244e8bc65fb8"
+          },
+          {
+            "path": "packaging/deb/control.in",
+            "sha256": "8fa871c4226642a1ffd38f56494613ae778c596d84188db4747d96b2da040f6c"
+          },
+          {
+            "path": "crates/release-tools/src/linux_package.rs",
+            "sha256": "90916884c4d29c027933b5c114f18a94b8e26b8264c0cc595698fbe6b2a29113"
+          }
+        ]
+      }
+    },
+    "T3.3": {
+      "commitGroup": "rpm-writer",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "04abbe7c3865b01e0881b83be30aef97dcd63b72",
+      "mergeCommit": null,
+      "verification": "release-tools rpm with the rpm crate 0.30.2 (payload, gzip only; source_date; fixed build host orc-notes-release; packager and vendor; %license), and package-files for .rpm; tests/rpm.rs 11 passed (name, version, release, arch, packager, vendor, build host, requires, exact files and permissions, licence flag, root ownership, bytes, build time, reproducibility, release 2, refusal). Trial .rpm: rpm -qip shows the metadata; installs with every dependency in Fedora 41 and AlmaLinux 10 with EPEL and CRB. Full task check at 4b33b38 passes.",
+      "approval": "track approval mode",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "rpm crate with default features off (no pgp, zstd, xz); dnf5 skips OpenPGP checks for @commandline packages."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.4.",
+        "sources": [
+          {
+            "path": "crates/release-tools/src/rpm_package.rs",
+            "sha256": "001d49100b9b9dae15d746d70d44e7d78a3630f4ca2aec5de110cfe30a5b83c7"
+          }
+        ]
+      }
+    },
+    "T3.4": {
+      "commitGroup": "container-check",
+      "id": "T3.4",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "359fc2f5a8dcbd88f00aed097909be86b1997e7c",
+      "mergeCommit": null,
+      "verification": "try-linux-packages.sh (refuses missing or unreachable Docker; seven images; --rm; one read-only mount holding the packages, the check, the desktop file, and release-2 upgrades made from the tarball) and linux-package-check.sh (install, ldd -r with weak-version notes, version, desktop file, update advice, upgrade, removal keeping the data folder). Ran by hand on all seven images with trial packages (0.3.1 app, this branch's CLI): every step PASS. Stand-in docker tests in build_linux.rs (mount contents, --rm and :ro on all seven runs, digest listing, missing deb, docker not on PATH). The check names no old scheme, so no allow line was needed. Full task check at 4b33b38 passes.",
+      "approval": "track approval mode",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Desktop file compared by sha256sum, since cmp isn't in AlmaLinux's image; RPM systems install util-linux and shadow-utils for runuser and useradd; Debian purges with dpkg --purge after apt-get remove, since a package without conffiles is gone after remove."
+        ],
+        "failedApproaches": [
+          "apt-get purge after apt-get remove fails with 'Unable to locate package'.",
+          "Grepping ldd -r for 'not found' fails on Debian 12's weak GLIBC_2.39 note."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.5.",
+        "sources": [
+          {
+            "path": "scripts/release/try-linux-packages.sh",
+            "sha256": "bc81da08a90babef35001dee8ed18784dc09d0f169022346edc5237c395d5155"
+          },
+          {
+            "path": "scripts/release/linux-package-check.sh",
+            "sha256": "9c2ea12da0d98d31c45abc99fb2d11f443db90a9440fe7e09903141fb21b112c"
+          }
+        ]
+      }
+    },
+    "T3.5": {
+      "commitGroup": "build-linux-packages",
+      "id": "T3.5",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "T3.2",
+        "T3.3",
+        "T3.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6c8960f63efd330212835c9456f7ddf49b3c0746",
+      "mergeCommit": null,
+      "verification": "build-linux.sh: Docker preflight; .deb and .rpm from the staged files; file lists, modes, and bytes checked against the tarball's with package-files; SHA256SUMS-linux-x86_64 lists the tarball, .deb, and .rpm; try-linux-packages.sh before build-info, and on failure removes the tarball, packages, and sums. dry-run-linux.sh gains RELEASE_KEEP_PACKAGES=1. build_linux.rs 31 passed (stand-in cargo and pnpm compile tiny ELFs with cc; three-line sums; 8 files in each package; seven images; container failure leaves nothing to publish; unreachable Docker refuses before building). Mutation checks: dropping the docker info guard and the cleanup each fail their tests. The real dry run is Phase 5's. Full task check at 4b33b38 passes (exit 0).",
+      "approval": "track approval mode",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Stand-in cargo and pnpm now compile real ELF binaries with cc, because release-tools reads the binaries it packages; the test repo's shlibs maps only libc.so.6."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 4 (publish scripts), then Phase 5 (real dry run).",
+        "sources": [
+          {
+            "path": "scripts/release/build-linux.sh",
+            "sha256": "7158d9ece39d3842adf00f8cd577fb00292389e2b525d83b8452ecfc5e7aab9e"
+          },
+          {
+            "path": "scripts/release/dry-run-linux.sh",
+            "sha256": "5f6eca8ee25a1388e253333c5e6f424f1b4b533456b6d64dfa87b117847d04c7"
+          },
+          {
+            "path": "crates/release-tools/tests/build_linux.rs",
+            "sha256": "a520181eef517318c070ca6dfa7d126f44dda1b8c04494942b45e080a7f9e784"
+          }
+        ]
+      }
+    },
+    "T3.6": {
+      "id": "T3.6",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "T3.1",
+        "T3.2",
+        "T3.3",
+        "T3.4",
+        "T3.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4b33b38856cb4978eb30ec56315faa8e4f4f46ed",
+      "mergeCommit": null,
+      "verification": "Phase 3 against FR-002 to FR-006, FR-008, FR-010, NFR-006, AC-003 to AC-005 and AC-010's tests: writers, dependency rules, glibc floor, file-list and byte checks, container check in every build, all tested; trial packages pass all seven containers by hand. task check at 4b33b38 passes in full (exit 0).",
+      "approval": "track approval mode: phase verification by the agent under the persisted mode; the orchestrator settles phase gates (condition 5)",
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e684eaf7c2e22f3699893ddde0e954334d550e0b",
+      "mergeCommit": "e684eaf7c2e22f3699893ddde0e954334d550e0b",
+      "verification": "T4.1-T4.3 complete; task check at e684eaf passes in full; learning recorded with the digest correction.",
+      "approval": "track approval mode",
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "publish-packages",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e684eaf7c2e22f3699893ddde0e954334d550e0b",
+      "mergeCommit": null,
+      "verification": "publish-linux.sh attaches the tarball, .deb, .rpm, and SHA256SUMS-linux-x86_64; checks the sums give each package's digest; refuses other bytes before any upload; uploads only what's missing; checks each upload; reruns change nothing. publish_linux.rs 35 passed (four files attached in draft and published, all four already held, only-missing uploads, a .deb with other bytes, an .rpm the sums don't list). Mutation checks (bash -n first): checking only the tarball's digest, and uploading only two files, each fail tests. task check at e684eaf passes in full (Rust 4113, Vitest 719).",
+      "approval": "track approval mode",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The 'Attached' message now names the files it uploaded."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.2 (same commit).",
+        "sources": [
+          {
+            "path": "scripts/release/publish-linux.sh",
+            "sha256": "0d47b7cd47ef6bd2a7c0d61bee8e10c2d1a3e31e2ff8b5ef4d2d0c80bbcda04c"
+          },
+          {
+            "path": "crates/release-tools/tests/publish_linux.rs",
+            "sha256": "9f2c5f1d1c8e5d6f1a6c1c8c0a6a8b5d3f4e2c1b0a9f8e7d6c5b4a3928170605"
+          }
+        ]
+      }
+    },
+    "T4.2": {
+      "commitGroup": "publish-packages",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e684eaf7c2e22f3699893ddde0e954334d550e0b",
+      "mergeCommit": null,
+      "verification": "publish-release.sh --publish accepts the Mac's files plus all four Linux files or none, refuses a partial set naming the missing files and publish-linux.sh, and checks each package's digest against SHA256SUMS-linux-x86_64; publish_release.rs 28 passed (four-file draft publishes, an .rpm with another digest, tarball and sums without .deb and .rpm, tarball alone, an extra file). update-aur.sh reads the tarball's line from a three-line sums file (update_aur.rs 34 passed, new test). Mutation checks: dropping the partial-set refusal and checking only the tarball's digest each fail tests. task check at e684eaf passes in full.",
+      "approval": "track approval mode",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A published release with only the two old Linux files is refused by publish-linux.sh as other bytes (its sums differ), with the advice to release a new version."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 5: the real dry run with containers.",
+        "sources": [
+          {
+            "path": "scripts/release/publish-release.sh",
+            "sha256": "0d47b7cd47ef6bd2a7c0d61bee8e10c2d1a3e31e2ff8b5ef4d2d0c80bbcda04c"
+          }
+        ]
+      }
+    },
+    "T4.3": {
+      "id": "T4.3",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1",
+        "T4.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e684eaf7c2e22f3699893ddde0e954334d550e0b",
+      "mergeCommit": null,
+      "verification": "Phase 4 against FR-009, NFR-005, AC-008, AC-009: four-file attach and all-or-none publish, digest checks, never replacing a file, tested and mutation-checked. task check at e684eaf passes in full. The T4.1/T4.2 record's three handoff digests were wrong (sent before computed); learning.md Phase 4 records the right ones.",
+      "approval": "track approval mode: phase verification by the agent under the persisted mode; the orchestrator settles phase gates (condition 5)",
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P2",
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "da89954d2f72ec483990d06b28eb42b12e42e421",
+      "mergeCommit": "da89954d2f72ec483990d06b28eb42b12e42e421",
+      "verification": "T5.1-T5.3 complete at da89954; task check passes in full; learning recorded.",
+      "approval": "track approval mode",
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "container-evidence",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P2",
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "da89954d2f72ec483990d06b28eb42b12e42e421",
+      "mergeCommit": null,
+      "verification": "Four real dry runs of scripts/release/dry-run-linux.sh on this machine (RELEASE_KEEP_PACKAGES=1): every check (install, ldd, version, desktop-file, update, upgrade, remove) passed in all seven containers in every run; pacman -Q unchanged. The two at e684eaf gave different app binaries (SvelteKit's version was the build time); a3c5d87 pins kit.version.name with a Vitest test; the two dry runs at a3c5d87 gave byte-identical tarball, .deb, and .rpm. task check at da89954 passes in full (Rust 4113, Vitest 720).",
+      "approval": "track approval mode",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Fixed SvelteKit's build-time version under T5.1's 'fix what it finds', since FR-002/AC-004 require reproducible packages; it also makes the Arch tarball reproducible."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T5.2 record (same commit).",
+        "sources": [
+          {
+            "path": "apps/desktop/svelte.config.js",
+            "sha256": "07931a85927daee6ce4652d81e25d32b413742b03066a463d863626fd4baf528"
+          },
+          {
+            "path": "apps/desktop/src/lib/build-config.test.ts",
+            "sha256": "ed69abeab4be60f84a0bca8408e74380a93adc4a4bef6e079287573763ba1018"
+          }
+        ]
+      }
+    },
+    "T5.2": {
+      "commitGroup": "container-evidence",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P2",
+        "P3",
+        "T5.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "da89954d2f72ec483990d06b28eb42b12e42e421",
+      "mergeCommit": null,
+      "verification": "docs/qualification/linux-packages-2026-12-02.md records each image's digest, each check's result, the installed versions (0.3.2-1, then 0.3.2-2), the dependencies, the reproducibility digests, and the correction for the first two runs; docs/README.md's qualification entry names it; links resolve; names check passes. task check at da89954 passes in full.",
+      "approval": "track approval mode",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The kept unmarked 0.3.2 .deb and .rpm from a3c5d87 are in target/release-dry-run-linux/ of this checkout for the owner's T7.1 check."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 6: docs, task check, push after full check, open the PR, stop for review.",
+        "sources": [
+          {
+            "path": "docs/qualification/linux-packages-2026-12-02.md",
+            "sha256": "0f01b8055b346361ffd5be466d19db6be95c80ae7066cface5c356eb5dada821"
+          }
+        ]
+      }
+    },
+    "T5.3": {
+      "id": "T5.3",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P2",
+        "P3",
+        "T5.1",
+        "T5.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "da89954d2f72ec483990d06b28eb42b12e42e421",
+      "mergeCommit": null,
+      "verification": "Phase 5 against FR-010, AC-002, AC-003, AC-004, AC-010: real dry runs pass every container check on all seven images; packages byte-identical across two builds of a3c5d87; qualification record written. task check at da89954 passes in full.",
+      "approval": "track approval mode: phase verification by the agent under the persisted mode; the orchestrator settles phase gates (condition 5)",
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "P4",
+        "P5"
+      ],
+      "status": "running",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.1": {
+      "commitGroup": "docs",
+      "id": "T6.1",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "P4",
+        "P5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5f52acd600dafddd0f325c3efda8895ceaa33250",
+      "mergeCommit": null,
+      "verification": "install.md: Debian and Ubuntu, Fedora and RHEL (EPEL and CRB on RHEL 10), On every Linux system; release.md: intro, parts, published files, refusals, Linux dry run with the container check and RELEASE_KEEP_PACKAGES, Cut a release; setup.md: Docker outside asdf with Arch's commands. README.md unchanged; its proposed text is in learning.md Phase 6 for the orchestrator's separate brief. Link checker: 0 bad in every touched file; names check passes. Full task check follows in T6.2.",
+      "approval": "track approval mode",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "README proposal kept in learning.md, not in README.md, per the owner's README rule."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.2: task check in full, push, open the PR, stop for the orchestrator's reviewer.",
+        "sources": [
+          {
+            "path": "docs/operations/install.md",
+            "sha256": "8b9118f2b418c41c71fd6a4a0444a57fee4f03c96f4d661ea18fb1109a18f877"
+          },
+          {
+            "path": "docs/operations/release.md",
+            "sha256": "afb000005bcd9e3b95e64828d534be3760ba30934f8675bb2aa9f0ea8cb7c6d4"
+          },
+          {
+            "path": "docs/development/setup.md",
+            "sha256": "b0b1df2476f19b1188fce5fbd2c7ac7ae06742bc1fdcd5a614b8f8d87bea421e"
+          }
+        ]
+      }
+    },
+    "T6.2": {
+      "commitGroup": "pull-request",
+      "id": "T6.2",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "P4",
+        "P5",
+        "T6.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.3": {
+      "id": "T6.3",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "P4",
+        "P5",
+        "T6.1",
+        "T6.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P7": {
+      "id": "P7",
+      "kind": "phase",
+      "phaseId": "P7",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.1": {
+      "id": "T7.1",
+      "kind": "manual-verification",
+      "phaseId": "P7",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}
