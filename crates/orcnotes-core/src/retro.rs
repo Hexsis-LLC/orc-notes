@@ -273,13 +273,15 @@ fn context_checks(
 ) -> Result<ContextChecks> {
     let first: Option<String> = conn.query_row(
         "SELECT MIN(refused_at) FROM refusals
-          WHERE workspace_id = ?1 AND session = ?2 AND code = 'CONTEXT_CHECK' AND refused_at > ?3",
+          WHERE workspace_id = ?1 AND session = ?2 AND code = 'CONTEXT_CHECK'
+            AND hold LIKE 'context:%' AND refused_at > ?3",
         params![workspace.id, session.name, since],
         |row| row.get(0),
     )?;
     let held: i64 = conn.query_row(
         "SELECT COUNT(*) FROM refusals
-          WHERE workspace_id = ?1 AND session = ?2 AND code = 'CONTEXT_CHECK' AND refused_at > ?3",
+          WHERE workspace_id = ?1 AND session = ?2 AND code = 'CONTEXT_CHECK'
+            AND hold LIKE 'context:%' AND refused_at > ?3",
         params![workspace.id, session.name, since],
         |row| row.get(0),
     )?;

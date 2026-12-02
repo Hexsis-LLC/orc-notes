@@ -362,10 +362,13 @@ fn ensure_printed(conn: &Connection, session: &Session) -> Result<()> {
     if printed {
         return Ok(());
     }
+    let reload = format!("orcnotes session check --session {} --reload", session.name);
     let line = format!(
-        "Refused: print the instructions first with `orcnotes session check --session {}`, then answer.",
+        "Refused: print the instructions first with `orcnotes session check --session {}`, then answer, or answer with `{reload}`.",
         session.name
     );
+    // Not a hold: it records no hold fingerprint, so the retro doesn't count
+    // it (FR-132).
     Err(Error::new(ErrorCode::ContextCheck, line)
-        .with_details(json!({"session": session.name, "printed": false})))
+        .with_details(json!({"session": session.name, "printed": false, "reload": reload})))
 }

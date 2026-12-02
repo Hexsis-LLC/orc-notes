@@ -751,3 +751,48 @@ mod given_an_overdue_entry_with_no_next_step {
         );
     }
 }
+
+mod given_a_blocker_finished_item_settled_and_its_blocker_finished_again {
+    use super::*;
+
+    /// The blocker_finished item settled still-current, then e2 reopened,
+    /// moved to doing, and finished again.
+    fn act() -> Env {
+        let env = blocker_finished_two_days_ago();
+        let items = run_checkpoint(&env);
+        let item = item_of(&items, "blocker_finished");
+        env.ok(&[
+            "--session",
+            "s1",
+            "checkpoint",
+            "settle",
+            &item,
+            "--outcome",
+            "still-current",
+            "--note",
+            "Another blocker holds it.",
+        ]);
+        settle_rest(&env);
+        env.write(&[
+            "entry",
+            "reopen",
+            "e2",
+            "--reason",
+            "It failed after all.",
+            "--next-step",
+            "Approve again.",
+            "--next-by",
+            "agent",
+        ]);
+        env.write(&["entry", "status", "e2", "doing"]);
+        env.write(&["entry", "status", "e2", "done"]);
+        env
+    }
+
+    #[test]
+    fn when_the_next_checkpoint_runs_then_it_raises_blocker_finished_again() {
+        let env = act();
+        let again = run_checkpoint(&env);
+        assert_eq!(kinds_for(&again, "e1"), vec!["blocker_finished"]);
+    }
+}

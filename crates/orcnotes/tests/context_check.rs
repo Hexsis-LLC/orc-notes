@@ -857,11 +857,11 @@ mod given_a_due_session_whose_instructions_werent_printed {
     }
 
     #[test]
-    fn when_it_answers_have_all_then_the_refusal_is_one_line_naming_the_plain_check() {
+    fn when_it_answers_have_all_then_the_refusal_is_one_line_naming_the_plain_check_and_reload() {
         let run = s1(&setup(), &["session", "check", "--have-all"]);
         assert_eq!(
             run.stderr.trim_end(),
-            "error: Refused: print the instructions first with `orcnotes session check --session s1`, then answer."
+            "error: Refused: print the instructions first with `orcnotes session check --session s1`, then answer, or answer with `orcnotes session check --session s1 --reload`."
         );
     }
 
@@ -1043,5 +1043,18 @@ mod given_an_unacknowledged_every_5_instruction_and_a_resume_after_two_writes {
                 .any(|due| due["text"] == json!("Say what you did.")),
             "{fifth}"
         );
+    }
+}
+
+mod given_a_session_never_held_that_answers_have_all_without_a_print {
+    use super::*;
+
+    #[test]
+    fn when_its_retro_is_read_then_the_refusal_isnt_counted_as_a_hold() {
+        let env = Env::with_session();
+        s1(&env, &["session", "check", "--have-all"]);
+        have_all(&env);
+        let checks = env.json(&["--session", "s1", "retro"])["data"]["context_checks"].clone();
+        assert_eq!(checks, json!({"held": 0, "cleared_after": 0}));
     }
 }
