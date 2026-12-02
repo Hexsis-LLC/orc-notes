@@ -438,3 +438,14 @@ Revision 6's spec and plan (FR-132), PR #87's third review round relayed on 2026
 
 - Commit: `ccda575e`
 - Human verification: not required at phase barriers in Track mode; `task check` passed on `ccda575e` (4,412 Rust and 720 Vitest tests), and `task bench` met every target.
+
+## Phase 17: Track-level User Manual Verification
+
+### Task observations
+
+- T17.1 (`03eab0e`): a separate agent ran every track-level check for the orchestrator on a read-only backup copy of its database in temporary folders: migration 5 to 7 with its backup, retros, checklists, reopen, revisit times, the context check with each answer form, and the human-step refusal; `task check` passed. PR #87 merged as `9c7ac79`. The minor mismatches it found are issue #90, outside this track.
+
+### Phase completion
+
+- Commit: `03eab0e`
+- Human verification: passed, relayed by the orchestrator under the owner's standing approval on 2026-12-02.

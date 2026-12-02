@@ -348,12 +348,12 @@ The findings of PR #87's second review round are fixed under FR-127 to FR-131: `
 
 The findings of PR #87's third review round are fixed under FR-132, in one push the owner approved ("Fix in one push, merge"): the retro counts only real context-check holds, the print-first refusal also names `--reload`, and a blocker that finishes again raises `blocker_finished` again. Manual verification: `task check` and `task bench` pass.
 
-- [ ] T16.1 Count only refusals under a context-check hold in the retro's Context checks, end the print-first refusal with `--reload` in its line and details, and test a refused `--have-all` isn't counted as held and a blocker finished again raises `blocker_finished` again (FR-132, AC-043, AC-044).
+- [x] T16.1 Count only refusals under a context-check hold in the retro's Context checks, end the print-first refusal with `--reload` in its line and details, and test a refused `--have-all` isn't counted as held and a blocker finished again raises `blocker_finished` again (FR-132, AC-043, AC-044). <!-- commit: ccda575e -->
   - Task dependencies: none
   - Commit group: review3-fixes
-- [ ] T16.2 User Manual Verification
+- [x] T16.2 User Manual Verification <!-- commit: ccda575e -->
 
-- Phase completion commit: pending
+- Phase completion commit: `ccda575e`
 
 ## Phase 17: Track-level User Manual Verification
 
@@ -361,9 +361,9 @@ The findings of PR #87's third review round are fixed under FR-132, in one push 
 
 The orchestrator, for the owner, verifies the complete track against the approved specification and acceptance criteria: on a copy of its own database in temporary folders, it runs a retro, puts a plan's check list on an entry, reopens a finished check, parks an entry with a revisit time, and lets the context check hold a write and answers it with `session check`; and `session check` is tried in a real agent conversation; `task check` passes on a Mac.
 
-- [ ] T17.1 User Manual Verification
+- [x] T17.1 User Manual Verification <!-- commit: 03eab0e00eef47d39d57a07840940e10adcb87ae -->
 
-- Phase completion commit: pending
+- Phase completion commit: `03eab0e00eef47d39d57a07840940e10adcb87ae`
 
 ## Approval
 
