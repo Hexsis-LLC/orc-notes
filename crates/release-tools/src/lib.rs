@@ -8,8 +8,10 @@
 
 pub mod aur;
 pub mod cask;
+pub mod deb;
 pub mod dependencies;
 pub mod elf;
+pub mod linux_package;
 pub mod manifest;
 pub mod signature;
 pub mod version;
