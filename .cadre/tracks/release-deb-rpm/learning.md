@@ -232,3 +232,18 @@ On Debian and Ubuntu, `sudo apt remove orc-notes`, and on Fedora and RHEL, `sudo
 
 - Revision 2 adds the findings to the spec (FR-003, FR-005, FR-007, FR-010, FR-011, NFR-003, NFR-007, AC-006, AC-010, AC-012) and to Phase 6 as T6.2 (code), T6.3 (docs), and T6.4 (a fresh dry run), before the pull-request task, now T6.5. M1, a Mac-only release making the Debian and Fedora advice fail until the Linux files attach, waits for the owner.
 - **Correction (L12):** T2.1's handoff digest for `crates/orcnotes-core/src/updates.rs`, `f445b5a4…`, is the file at `d57efd4`, not at T2.1's own commit `a40b6dd` (`94d5d892b8254568a7f9227e36083ba69df680c44a8ef09bfa68e823a8a660b9`); T3.2's for `crates/release-tools/src/linux_package.rs`, `90916884…`, is the file at `04abbe7`, not at T3.2's own `55dca75` (`21d5d13740d653c269ba8d41ad32d1c179d10d4ccc3c68b8fd522b3296b5b435`). Both were hashed from the working tree after later edits; hash a source at the commit the record names.
+
+### Task observations (revision 2)
+
+- T6.2 (`0481f69`):
+  - H1: `tests/elf_fixture/mod.rs` builds a minimal ELF, which `elf.rs` and `linux_packages_cli.rs` use, so both run on the Mac; the one test that reads the test binary itself is gated to Linux. No other test in the PR assumes Linux without a gate.
+  - M2: `LinuxFamily::Rhel` (`ID` or `ID_LIKE` `rhel`) gives the `.rpm`'s commands; `UPDATES_FROM_PACKAGE_MANAGER`'s message ends with `RHEL_REPOSITORIES_NOTE` there, and the setup prompt says to enable EPEL and CRB first. The skill names both.
+  - L1: `ABI_MARKERS` places `GLIBC_ABI_DT_RELR` at 2.36 and the x86 TLS and PLT markers at 2.43 (added after 2.42's release, glibc bugs 33129, 33212, and 33221; backported by some distributions and reverted by Debian), and an unplaced strong `GLIBC_*` name, such as `GLIBC_PRIVATE`, is refused naming that table.
+  - L2: the `.rpm` owns `/usr/share/licenses/orc-notes`; `package-files` still lists files only.
+  - L3: `build-linux.sh` refuses `TRY_LINUX_IMAGES` for a release (mutation-checked).
+  - L4: `linux_family_on` gives `Other` where `/run/ostree-booted` exists, or the file `ORCNOTES_TEST_OSTREE_BOOTED` names in a debug build.
+  - L9: a test runs the build with a `PATH` of links to every program but `docker`, since this machine has a real one.
+  - L10: `status_on` on the Debian family is pinned.
+  - L11: the container check installs and removes with `apt`.
+- T6.3 (`e3a1e6c`): `install.md` gives RHEL 10 its own commands (`subscription-manager` for CodeReady Builder, EPEL's release package from dl.fedoraproject.org), as EPEL's getting-started page says, and keeps `dnf install epel-release` then `crb enable` for AlmaLinux and Rocky, the order the containers proved; Fedora Atomic is unsupported. `release.md` says "the four Linux files" and documents `TRY_LINUX_IMAGES`; the register links this track from the Docker decision; "with EPEL and CRB" in the register and the overview; `docs/README.md`'s entries; ADR 0020's reproducibility, markers, and families.
+- T6.4 (`c921079`): a fresh dry run, started at `0481f69`, passed every check in all seven containers; `pacman -Q` unchanged; the `.rpm`'s licence folder is listed and removed with the package on Fedora 41. The qualification record gained a dated section. A docs-only commit landed while it ran, so its build record names `e3a1e6c`.
