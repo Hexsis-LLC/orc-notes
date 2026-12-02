@@ -641,6 +641,8 @@ Changed on 2026-12-02: the owner simplified it to the context check alone, remov
 
 The context check now comes due after 25 session writes or 60 minutes of active writing since the session's latest start, resume, reopen, or check, where a wait of more than 5 minutes between two writes counts as 5 minutes. Its refusal names `orcnotes session check --session <name>`, which prints the session's state and each standing instruction's ID and first five words; the agent clears it with `--have-all`, `--missing <ids>` (printing those in full), or `--reload` (printing all in full), and `session resume` still clears it. Answering counts as no write and makes no instruction pending ([ADR 0022](adr/0022-compaction-recovery.md), [spec](../.cadre/tracks/retro-findings/spec.md)).
 
+Changed on 2026-12-02: print first, then answer. `--have-all` is refused until a plain `orcnotes session check` has printed the list since the session's last write, so an agent can't confirm instructions it hasn't just read; `--missing` and `--reload` print the text themselves. The orchestrator proposed it after PR #87's second review, and the owner confirmed: "Keep the stricter --have-all rule".
+
 ## Open
 
 Nothing is open.

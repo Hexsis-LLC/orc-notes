@@ -19,6 +19,7 @@ Like every migration, version 7 runs forward only, backs the database up first i
 | `refusals` | The **Refusal log**: `code`, `command` (the subcommand path, such as `entry status`, with no arguments), `workspace_id` (null when none was resolved), `session` (the name given with `--session`, or null), `hold` (a hold's fingerprint, or null), and `refused_at`. No global ID. |
 | `workspaces.context_check_every`, `context_check_after_secs` | The **Context check**'s thresholds, null for the defaults ([ADR 0022](0022-compaction-recovery.md)); their changes are rows in `workspace_setting_events`. |
 | `sessions.context_active_secs`, `context_last_write_at` | The session's **Active time** since its latest start, resume, reopen, or context check, and its last counted write's time ([ADR 0022](0022-compaction-recovery.md)). |
+| `session_check_prints` | When a plain `session check` last printed each session's instructions, which `--have-all` needs first ([ADR 0022](0022-compaction-recovery.md)). One row per session, no global ID. |
 | `session_events` kind `context_checked` | A context check the agent answered with `session check`, with the session's write count and the answer in its details. |
 
 `checkpoint_items` is rebuilt, because SQLite can't change a `CHECK` constraint: every row, global ID, and trigger is kept, and the kind check gains `checklist_open`, `human_step_misplaced`, `blocker_finished`, and `revisit_due`, each about an entry. It gains an index on `(entry_id, kind)`, since opening a checkpoint looks up each entry's earlier `blocker_finished` and `revisit_due` items; without it, a database with about 100,000 settled items took 700 ms to open one.
@@ -33,7 +34,7 @@ The sync plan's five rules hold ([decision](../product-decisions.md#build-sync-t
 
 - Checklist items and retros are a session's work: they sync, belong to their session, and are in every workspace snapshot and machine share.
 - The context-check thresholds are shared configuration and sync like the other thresholds.
-- The refusal log belongs to the machine. It is in no operation, snapshot, or share, and replay never writes it.
+- The refusal log and `session_check_prints` belong to the machine. They are in no operation, snapshot, or share, and replay never writes them.
 - A session's active time is set by its writes and their own times, so replay reproduces it, and a `context_checked` event comes from the `session.check` operation.
 
 Each new write kind has its own typed operation ([ADR 0019](0019-typed-sync-operations.md)): `entry.checklist.add`, `entry.checklist.tick`, `entry.checklist.waive`, `entry.reopen`, `retro.record`, and `session.check`. `entry.next`, `entry.touch`, and `entry.status` gain `revisit`, and `workspace.set` the context-check thresholds, in body version 2; readers for version 1 are kept.

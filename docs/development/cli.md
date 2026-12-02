@@ -45,7 +45,7 @@ Other changes an agent meets:
 - `every:<N>` instructions count from their acknowledgement in the session, not the session's write count, so one acknowledged late no longer comes due again at once.
 - A hold that refuses again in the same session prints one line, with `details.repeated: true`.
 - The migration adds the baseline's reopen transitions (`done` and `dropped` back to the first unfinished status) to each `work`, `question`, and `check` workflow that still matches the 0.3.x baseline, recording each as a workflow change; a workflow you changed is left alone, and `entry reopen` then says which transition to add.
-- Answering `session check` counts as no write and makes no instruction pending; `session resume` still clears the check too.
+- Answering `session check` counts as no write and makes no instruction pending; `session resume` still clears the check too. `--have-all` needs the plain `session check` first, since your last write.
 - Every refusal leaves one row in the machine-local refusal log, which `orcnotes retro` reads; it never syncs.
 
 After upgrading, resume each open session, reread the skill and run `orcnotes skills ack`, and settle the first checkpoint, which may raise `human_step_misplaced` items.
