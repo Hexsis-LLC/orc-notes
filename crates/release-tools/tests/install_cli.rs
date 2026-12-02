@@ -50,17 +50,22 @@ impl Home {
     }
 
     /// A folder of links to the system's copies of `TOOLS`, which stands in
-    /// for the system folders on PATH.
+    /// for the system folders on PATH. Safe to call more than once: a link
+    /// already in the folder is kept.
     fn tools(&self) -> PathBuf {
         let folder = self.dir.path().join("tools");
         std::fs::create_dir_all(&folder).unwrap();
         for tool in TOOLS {
+            let link = folder.join(tool);
+            if link.symlink_metadata().is_ok() {
+                continue;
+            }
             let system = ["/usr/bin", "/bin"]
                 .iter()
                 .map(|dir| Path::new(dir).join(tool))
                 .find(|path| path.exists())
                 .unwrap_or_else(|| panic!("no {tool} in /usr/bin or /bin"));
-            std::os::unix::fs::symlink(system, folder.join(tool)).unwrap();
+            std::os::unix::fs::symlink(system, link).unwrap();
         }
         folder
     }
