@@ -4,7 +4,7 @@
   "title": "Retro findings of 2026-12-01",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "ready",
+  "checkpoint": "executing",
   "revision": 4,
   "dependencies": [],
   "commits": {
@@ -13,7 +13,25 @@
     "dependencyContext": "op:revise-a2670b4cb8482c5380398f0d5244cf81"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "12e0a029cc1a71bba008b4d0a9c44eed46d83c7a",
+    "expectedCommit": "cadre(implement): start retro-findings",
+    "approvedArtifacts": [
+      "executions/execution-2026-12-02T06-37-47-435Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-12-02T06:37:47.435Z",
+    "executionId": "2026-12-02T06-37-47-435Z",
+    "journal": "executions/execution-2026-12-02T06-37-47-435Z.json",
+    "mode": "sequential",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "557f62631b373280457380c374e8734e936cc79d4fe97703260fa8f37af2cddc",
+    "planRevision": 4
+  },
   "lastExecution": {
     "executionId": "2026-12-02T04-16-32-528Z",
     "journal": "executions/execution-2026-12-02T04-16-32-528Z.json",

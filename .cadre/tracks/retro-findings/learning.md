@@ -389,3 +389,29 @@ Revision 3's spec and plan (FR-118 to FR-126), the owner's redesign relayed on 2
 
 - Commit: `61b3dd7`
 - Human verification: not required at phase barriers in Track mode; `task check` passed on `61b3dd7` (4,298 Rust and 719 Vitest tests), and `task bench` met every target.
+
+## Phase 15: Review round 2 remediation
+
+### Inputs read
+
+Revision 4's spec and plan (FR-127 to FR-131), PR #87's second review round relayed on 2026-12-02, the owner's confirmation "Keep the stricter --have-all rule", Phase 14 learning, `checkpoint.rs`, `context_check.rs`, `carry_out.rs`, `session.rs`, `sync/operation.rs`, `operations/map.rs`, ADRs 0019, 0021, and 0022, and the skill.
+
+### Task observations
+
+- T15.1 (`529c2409`): a blocker's finish time comes from its versions' snapshots (the first done-group version after its last version outside one), so a late edit no longer re-raises `blocker_finished`; four of the five new tests fail on the old code.
+- T15.2 (`e0701ef5`): `sessions` is copied whole into snapshots, so the plain check's print record went into a separate machine-local table, `session_check_prints`, excluded from replay like the refusal log.
+- T15.3 (`a4b2dc46`): the print-before-`--have-all` rule is recorded as the owner's decision, quoting them, not as the orchestrator's ruling.
+
+### Decisions and corrections
+
+- `--have-all` needs a print at or after both the latest counted write and the latest start, resume, reopen, or check: one rule whether or not the check is due.
+- The bench times the plain check and `--reload`, since `--have-all` now needs a print first; `task bench` passed with the opening write at 67.7 ms.
+
+### Reusable pattern candidates
+
+- When a time means "when X happened", derive it from the history that recorded X, never from a row's `updated_at`, which any later change moves.
+
+### Phase completion
+
+- Commit: `a4b2dc46`
+- Human verification: not required at phase barriers in Track mode; `task check` passed on `a4b2dc46` (4,320 Rust and 719 Vitest tests), and `task bench` met every target.
