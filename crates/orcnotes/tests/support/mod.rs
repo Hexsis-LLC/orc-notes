@@ -367,8 +367,8 @@ impl Env {
     }
 
     /// Raises every workspace's context-check thresholds far past what a
-    /// test reaches, for tests of something else that make many writes or
-    /// age a session's start (retro-findings FR-070).
+    /// test reaches, for tests of something else that make many writes
+    /// (retro-findings FR-120).
     pub fn relax_context_check(&self) {
         self.sql(
             "UPDATE workspaces SET context_check_every = 1000000,

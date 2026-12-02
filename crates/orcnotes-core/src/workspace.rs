@@ -124,12 +124,14 @@ pub enum Threshold {
     /// next one is due.
     #[serde(rename = "checkpoint_min_interval_secs")]
     CheckpointMinInterval,
-    /// How many session writes after a session's latest start, resume, or
-    /// reopen bring its context check due (retro-findings FR-070).
+    /// How many session writes after a session's latest start, resume,
+    /// reopen, or context check bring its context check due (retro-findings
+    /// FR-120).
     #[serde(rename = "context_check_every")]
     ContextCheckEvery,
-    /// How many seconds after a session's latest start, resume, or reopen
-    /// bring its context check due (retro-findings FR-070).
+    /// How many seconds of active time after a session's latest start,
+    /// resume, reopen, or context check bring its context check due
+    /// (retro-findings FR-120, FR-121).
     #[serde(rename = "context_check_after_secs")]
     ContextCheckAfter,
 }
@@ -159,14 +161,14 @@ impl Threshold {
     }
 
     /// The value it has while the workspace hasn't set it: 3 log lines, 3
-    /// occurrences, 10 writes, 20 minutes, and, for the context check, 40
-    /// writes and 60 minutes (retro-findings FR-071).
+    /// occurrences, 10 writes, 20 minutes, and, for the context check, 25
+    /// writes and 60 minutes of active writing (retro-findings FR-120).
     pub fn default_value(self) -> i64 {
         match self {
             Threshold::DriftAfter | Threshold::FrictionAfter => 3,
             Threshold::CheckpointEvery => 10,
             Threshold::CheckpointMinInterval => 1_200,
-            Threshold::ContextCheckEvery => 40,
+            Threshold::ContextCheckEvery => 25,
             Threshold::ContextCheckAfter => 3_600,
         }
     }

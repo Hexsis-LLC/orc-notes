@@ -4,9 +4,9 @@
 # workspace of 1,000 entries, 5,000 log lines, and about 100,000 settled
 # checkpoint items, reads average under 50 ms and writes under 100 ms,
 # including a write that opens a checkpoint over entries with checklists,
-# revisit times, and blockers, a write that refreshes the instruction block,
-# and a `log add` with two follow-ups; `orcnotes retro` averages under
-# 200 ms, and `session context` under 100 ms. Uses a temporary data folder, Claude Code folder, and
+# revisit times, and blockers, and a `log add` with two follow-ups;
+# `orcnotes retro` averages under 200 ms, and `orcnotes session check
+# --have-all` under 50 ms. Uses a temporary data folder, Claude Code folder, and
 # repository, so it never touches real Orc Notes data or the installed skill,
 # and its own HOME and PATH, so nothing installed on the machine affects it.
 # Builds into CARGO_TARGET_DIR when set. The project's `bench` task runs
@@ -26,7 +26,6 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 export ORCNOTES_DATA_DIR="$WORK/data"
 export CLAUDE_CONFIG_DIR="$WORK/claude"
-export CODEX_HOME="$WORK/codex"
 # The machine's own PATH and home can hold the CLI from before the
 # rename, which refuses writes; the bench measures the CLI, not the machine.
 export HOME="$WORK/home"
@@ -62,9 +61,7 @@ settle_all() {
 "$BIN" skills install >/dev/null
 "$BIN" skills ack >/dev/null
 "$BIN" init >/dev/null
-# Bound to the harness conversation `bench`, as Claude Code's hook binds it,
-# so `session context` below re-injects this session.
-ORCNOTES_HARNESS_SESSION=bench "$BIN" session start bench --harness claude-code >/dev/null
+"$BIN" session start bench --harness claude-code >/dev/null
 # Acknowledge the baseline's start instruction (i1); the baseline has no
 # write instruction, so none comes due while the writes are timed. Open and
 # settle the session's first checkpoint (c1), so no checkpoint holds the
@@ -72,8 +69,8 @@ ORCNOTES_HARNESS_SESSION=bench "$BIN" session start bench --harness claude-code 
 s instructions ack i1 >/dev/null
 s checkpoint run >/dev/null
 settle_all
-# The seeding makes thousands of writes without a resume, which the context
-# check would hold after 40; a user who runs such a session raises it.
+# The seeding makes thousands of writes without a context check, which would
+# hold them after 25; a user who runs such a session raises it.
 s workspace set --context-check-every 1000000 --context-check-after 30d --user-said "Bench: no context check while seeding." >/dev/null
 
 echo "Seeding 1,000 entries and 5,000 log lines..."
@@ -143,19 +140,18 @@ follow_ups() {
     --follow-up-workflow work --follow-up-status todo
 }
 
-# A write that refreshes the instruction block, a retro, and a harness hook.
-block_refresh() { s instructions add "Timed start instruction $1." --layer workspace --cadence start; }
+# A retro, and a context check answered, which lists every standing
+# instruction and records the check.
 retro() { s retro; }
-hook_input="{\"session_id\": \"bench\", \"source\": \"compact\", \"cwd\": \"$WORK/repo\"}"
-hook() { printf '%s' "$hook_input" | "$BIN" session context --harness claude-code; }
+check() { s session check --have-all; }
 
 list_ms=$(average_ms list)
 show_ms=$(average_ms show)
 add_ms=$(average_ms add)
 status_ms=$(average_ms status)
 follow_ups_ms=$(average_ms follow_ups)
-block_ms=$(average_ms block_refresh)
 retro_ms=$(average_ms retro)
+check_ms=$(average_ms check)
 
 # A write that opens a checkpoint: with the cadence at every write and one
 # second, each timed `log add` opens one. Settling it and waiting the second
@@ -173,10 +169,6 @@ for n in $(seq 1 20); do
 done
 opening_ms=$(awk -v total="$opening_total" 'BEGIN { printf "%.1f", total * 1000 / 20 }')
 
-# Last, since each call re-arms the session and makes its start
-# instructions pending, which would hold the writes above.
-hook_ms=$(average_ms hook)
-
 # A refused write runs fast, so check that every timed write took effect.
 added=$("$BIN" entry list --all | grep -c "Timed entry" || true)
 moved=$("$BIN" entry list --all --status doing | grep -c "Seeded entry" || true)
@@ -188,10 +180,10 @@ if [ "$added" -ne 50 ] || [ "$moved" -ne 50 ] || [ "$followed" -ne 100 ] || [ "$
 fi
 
 read_ms=$(awk -v a="$list_ms" -v b="$show_ms" 'BEGIN { printf "%.1f", (a + b) / 2 }')
-write_ms=$(awk -v a="$add_ms" -v b="$status_ms" -v c="$follow_ups_ms" -v d="$opening_ms" -v e="$block_ms" \
-  'BEGIN { printf "%.1f", (a + b + c + d + e) / 5 }')
-slowest_write=$(awk -v a="$add_ms" -v b="$status_ms" -v c="$follow_ups_ms" -v d="$opening_ms" -v e="$block_ms" \
-  'BEGIN { m = a; if (b > m) m = b; if (c > m) m = c; if (d > m) m = d; if (e > m) m = e; print m }')
+write_ms=$(awk -v a="$add_ms" -v b="$status_ms" -v c="$follow_ups_ms" -v d="$opening_ms" \
+  'BEGIN { printf "%.1f", (a + b + c + d) / 4 }')
+slowest_write=$(awk -v a="$add_ms" -v b="$status_ms" -v c="$follow_ups_ms" -v d="$opening_ms" \
+  'BEGIN { m = a; if (b > m) m = b; if (c > m) m = c; if (d > m) m = d; print m }')
 slowest_read=$(awk -v a="$list_ms" -v b="$show_ms" 'BEGIN { print (a > b ? a : b) }')
 
 echo "entry list:                      ${list_ms} ms"
@@ -200,15 +192,14 @@ echo "entry add:                       ${add_ms} ms"
 echo "entry status:                    ${status_ms} ms"
 echo "log add with two follow-ups:     ${follow_ups_ms} ms"
 echo "log add opening a checkpoint:    ${opening_ms} ms"
-echo "instructions add (block refresh): ${block_ms} ms"
 echo "retro:                           ${retro_ms} ms (target under 200 ms)"
-echo "session context:                 ${hook_ms} ms (target under 100 ms)"
+echo "session check --have-all:        ${check_ms} ms (target under 50 ms)"
 echo "reads average ${read_ms} ms (target under 50 ms); writes average ${write_ms} ms (target under 100 ms)"
 
 # Each timed operation must meet its target on its own, so a slow new write
 # can't hide behind fast ones in the average.
-awk -v r="$slowest_read" -v w="$slowest_write" -v t="$retro_ms" -v h="$hook_ms" \
-  'BEGIN { exit !(r < 50 && w < 100 && t < 200 && h < 100) }' || {
+awk -v r="$slowest_read" -v w="$slowest_write" -v t="$retro_ms" -v c="$check_ms" \
+  'BEGIN { exit !(r < 50 && w < 100 && t < 200 && c < 50) }' || {
   echo "A response-time target was missed." >&2
   exit 1
 }

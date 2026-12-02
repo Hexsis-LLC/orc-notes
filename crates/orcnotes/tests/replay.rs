@@ -119,6 +119,7 @@ fn work(env: &Env) {
     ]);
     s1(&["checkpoint", "run"]);
     s1(&["checkpoint", "settle", "c1.1", "--outcome", "none"]);
+    s1(&["session", "check", "--missing", &start_instruction]);
     s1(&[
         "workspace",
         "set",

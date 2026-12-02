@@ -1206,9 +1206,9 @@ fn count_at_set(details: Option<&str>, session: &Session) -> Option<i64> {
 
 /// The write count and time of the session's latest start or reopen, which
 /// an `every:<N>` count with no acknowledgement since counts from. A resume
-/// or a `session context` re-arm never restarts it: the context check forces
-/// a resume about every hour, which would keep a long cadence from ever
-/// coming due (retro-findings FR-044, review finding H3). An event from
+/// or a context check never restarts it: the context check comes due every
+/// 25 writes or hour of writing, which would keep a long cadence from ever
+/// coming due (retro-findings FR-044, FR-125, review finding H3). An event from
 /// before its write count was recorded counts from the session's first
 /// write. A session with no such event, one started before schema version
 /// 3, counts from its first write and its creation time.

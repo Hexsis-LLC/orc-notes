@@ -199,7 +199,7 @@ mod changes_nothing {
     #[test]
     fn when_a_write_held_by_the_context_check_is_refused_then_no_table_changes() {
         let env = with_entry();
-        env.sql("UPDATE sessions SET write_count = write_count + 40 WHERE name = 's1';");
+        env.sql("UPDATE sessions SET write_count = write_count + 25 WHERE name = 's1';");
         let changed = changed_by(&env, &["log", "add", "A line."], "CONTEXT_CHECK");
         assert!(changed.is_empty(), "changed: {changed:?}");
     }
@@ -271,16 +271,23 @@ mod advice {
     }
 
     #[test]
-    fn when_a_write_is_held_by_the_context_check_then_after_the_advised_resume_and_its_acks_it_goes_through()
+    fn when_a_write_is_held_by_the_context_check_then_after_the_advised_check_and_its_have_all_it_goes_through()
      {
         let env = with_entry();
-        env.sql("UPDATE sessions SET write_count = write_count + 40 WHERE name = 's1';");
+        env.sql("UPDATE sessions SET write_count = write_count + 25 WHERE name = 's1';");
         let refused = s1(&env, &["log", "add", "A line."]);
         assert_refused(&refused, "CONTEXT_CHECK");
-        let resume = advised_starting(&refused, "orcnotes session resume ");
-        let words: Vec<&str> = resume.split_whitespace().skip(1).collect();
+        let check = advised_starting(&refused, "orcnotes session check ");
+        let words: Vec<&str> = check.split_whitespace().skip(1).collect();
+        let printed = env.ok(&words).stdout;
+        let have_all = printed
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .find(|quoted| quoted.ends_with("--have-all"))
+            .unwrap_or_else(|| panic!("{printed}"));
+        let words: Vec<&str> = have_all.split_whitespace().skip(1).collect();
         env.ok(&words);
-        env.ack_pending("s1");
         let run = s1(&env, &["log", "add", "A line."]);
         assert_eq!(run.code, 0, "{}", run.stdout);
     }

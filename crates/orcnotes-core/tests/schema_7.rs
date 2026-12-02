@@ -171,7 +171,7 @@ mod given_a_schema_6_database_holding_work {
                          VALUES (1, 1, 'First retro', 't', 't');
                      INSERT INTO checkpoint_items (checkpoint_id, number, kind, entry_id)
                          VALUES (1, 2, 'checklist_open', 1);
-                     INSERT INTO session_events (session_id, kind, at) VALUES (1, 'context_reloaded', 't');",
+                     INSERT INTO session_events (session_id, kind, at) VALUES (1, 'context_checked', 't');",
                 )
                 .unwrap();
             (dir, store)
@@ -211,11 +211,11 @@ mod given_a_schema_6_database_holding_work {
         }
 
         #[test]
-        fn then_the_context_reload_is_a_session_event() {
+        fn then_the_context_check_is_a_session_event() {
             assert_eq!(
                 count(
                     act().1.connection(),
-                    "SELECT COUNT(*) FROM session_events WHERE kind = 'context_reloaded'"
+                    "SELECT COUNT(*) FROM session_events WHERE kind = 'context_checked'"
                 ),
                 1
             );

@@ -50,12 +50,12 @@ pub struct CommandCount {
     pub count: i64,
 }
 
-/// How often the context check held the session, and how many resumes
-/// followed.
+/// How often the context check held the session, and how many checks or
+/// resumes cleared it after (retro-findings FR-125).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ContextChecks {
     pub held: i64,
-    pub resumes_after: i64,
+    pub cleared_after: i64,
 }
 
 /// An entry reopened in the window.
@@ -283,10 +283,10 @@ fn context_checks(
         params![workspace.id, session.name, since],
         |row| row.get(0),
     )?;
-    let resumes_after = match first {
+    let cleared_after = match first {
         Some(first) => conn.query_row(
             "SELECT COUNT(*) FROM session_events
-              WHERE session_id = ?1 AND kind IN ('resumed', 'context_reloaded') AND at > ?2",
+              WHERE session_id = ?1 AND kind IN ('resumed', 'context_checked') AND at > ?2",
             params![session.id, first],
             |row| row.get(0),
         )?,
@@ -294,7 +294,7 @@ fn context_checks(
     };
     Ok(ContextChecks {
         held,
-        resumes_after,
+        cleared_after,
     })
 }
 

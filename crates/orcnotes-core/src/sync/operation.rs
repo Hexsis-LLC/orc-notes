@@ -114,6 +114,10 @@ pub enum Operation {
     SessionRestore(Body<SessionReason>),
     #[serde(rename = "session.keep")]
     SessionKeep(Body<SessionReason>),
+    /// A context check answered in the acting session (retro-findings
+    /// FR-123).
+    #[serde(rename = "session.check")]
+    SessionCheck(Body<SessionCheck>),
     #[serde(rename = "instructions.add")]
     InstructionAdd(Body<InstructionAdd>),
     #[serde(rename = "instructions.edit")]
@@ -608,6 +612,15 @@ impl Operation {
                 expect: &body.expect,
                 effects: &body.effects,
             }),
+            Operation::SessionCheck(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
             Operation::InstructionAdd(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
@@ -1093,6 +1106,12 @@ impl Operation {
                 body.expect = expect;
                 body.effects = effects;
             }
+            Operation::SessionCheck(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
             Operation::InstructionAdd(body) => {
                 body.new = new;
                 body.writer = writer;
@@ -1468,6 +1487,14 @@ pub struct SessionOnly {
 pub struct SessionReason {
     pub target: Ref,
     pub reason: String,
+}
+
+/// `session check`'s answer: `have-all`, `missing`, or `reload`, and the
+/// instructions `--missing` named.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionCheck {
+    pub answer: String,
+    pub missing: Vec<Ref>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -168,7 +168,7 @@ impl<T> Written<T> {
 
 /// Runs one session write in the caller's transaction, following the write
 /// protocol of ADR 0006: refuses while the session's context check is due
-/// (retro-findings FR-070, FR-073), then while any start or write instruction is
+/// (retro-findings FR-120), then while any start or write instruction is
 /// pending in the acting session (close instructions a refused close stored
 /// hold only its close; check 3), then while a friction key is pending in it
 /// (check 4), then while a checkpoint of it has pending items, unless the
@@ -506,7 +506,7 @@ pub struct SessionView {
     pub events: Vec<SessionEvent>,
     pub pending_instructions: Vec<PendingInstruction>,
     /// When the session's context check comes due next (retro-findings
-    /// FR-076).
+    /// FR-120, FR-121).
     pub context_check: crate::context_check::ContextCheck,
 }
 

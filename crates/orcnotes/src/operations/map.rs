@@ -424,6 +424,30 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                     reason: reason.clone(),
                 })?)
             }
+            SessionCommand::Check {
+                have_all,
+                missing,
+                reload,
+            } => {
+                let answer = if *have_all {
+                    "have-all"
+                } else if *reload {
+                    "reload"
+                } else if !missing.is_empty() {
+                    "missing"
+                } else {
+                    return Ok(None);
+                };
+                Operation::SessionCheck(
+                    n.body(op::SessionCheck {
+                        answer: answer.to_owned(),
+                        missing: missing
+                            .iter()
+                            .map(|id| n.instruction(id.trim()))
+                            .collect::<Result<_>>()?,
+                    })?,
+                )
+            }
             SessionCommand::Show { .. } | SessionCommand::List { .. } => return Ok(None),
         },
         Command::Instructions(InstructionsArgs {
@@ -1373,6 +1397,16 @@ pub fn command_of(
         Operation::SessionKeep(b) => Command::Session(SessionCommand::Keep {
             name: n.session(&b.args.target)?,
             reason: b.args.reason.clone(),
+        }),
+        Operation::SessionCheck(b) => Command::Session(SessionCommand::Check {
+            have_all: b.args.answer == "have-all",
+            missing: b
+                .args
+                .missing
+                .iter()
+                .map(|r| n.instruction(r))
+                .collect::<Result<_>>()?,
+            reload: b.args.answer == "reload",
         }),
         Operation::InstructionAdd(b) => instructions(InstructionsCommand::Add {
             text: b.args.text.clone(),

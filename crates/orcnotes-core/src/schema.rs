@@ -853,12 +853,16 @@ ALTER TABLE workspaces ADD COLUMN context_check_every INTEGER
 ALTER TABLE workspaces ADD COLUMN context_check_after_secs INTEGER
     CHECK (context_check_after_secs IS NULL OR context_check_after_secs > 0);
 
+ALTER TABLE sessions ADD COLUMN context_active_secs INTEGER NOT NULL DEFAULT 0
+    CHECK (context_active_secs >= 0);
+ALTER TABLE sessions ADD COLUMN context_last_write_at TEXT;
+
 CREATE TABLE session_events_v7 (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id INTEGER NOT NULL REFERENCES sessions(id),
     kind TEXT NOT NULL CHECK (kind IN (
         'started', 'resumed', 'harness_changed', 'closed',
-        'reopened', 'deleted', 'restored', 'kept', 'context_reloaded')),
+        'reopened', 'deleted', 'restored', 'kept', 'context_checked')),
     reason TEXT,
     details TEXT,
     acting_session_id INTEGER REFERENCES sessions(id),

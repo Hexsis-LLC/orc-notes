@@ -431,15 +431,19 @@ impl Context {
         result
     }
 
+    /// Runs `session check` with an answer in the acting session, in one
+    /// transaction: held by no hold and not counted as a write
+    /// (retro-findings FR-123).
+    pub fn session_check<T>(
+        &mut self,
+        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+    ) -> Result<T> {
+        self.in_acting_session(f)
+    }
+
     /// Runs a `session` subcommand's write against the session it names,
     /// which is the session it acts in: once that session is found, the
     /// output names it, even when the command is refused.
-    /// Whether the context replays an operation from another machine, which
-    /// never binds a harness conversation (retro-findings FR-093).
-    pub fn is_replaying(&self) -> bool {
-        self.replaying.is_some()
-    }
-
     pub fn session_command<T>(
         &mut self,
         name: &str,

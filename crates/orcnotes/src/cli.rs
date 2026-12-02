@@ -125,6 +125,17 @@ impl Command {
             },
             Command::Session(command) => match command {
                 SessionCommand::List { .. } | SessionCommand::Show { .. } => Kind::Read,
+                SessionCommand::Check {
+                    have_all,
+                    missing,
+                    reload,
+                } => {
+                    if *have_all || *reload || !missing.is_empty() {
+                        Kind::Write
+                    } else {
+                        Kind::Read
+                    }
+                }
                 SessionCommand::Start { .. }
                 | SessionCommand::Resume { .. }
                 | SessionCommand::Close { .. }
@@ -256,6 +267,7 @@ impl Command {
             },
             Command::Session(command) => match command {
                 SessionCommand::List { .. } => uses(false),
+                SessionCommand::Check { .. } => uses(true),
                 SessionCommand::Start { .. }
                 | SessionCommand::Resume { .. }
                 | SessionCommand::Show { .. }
@@ -404,7 +416,8 @@ impl Command {
                 | SessionCommand::Reopen { .. }
                 | SessionCommand::Delete { .. }
                 | SessionCommand::Restore { .. }
-                | SessionCommand::Keep { .. } => takes(false),
+                | SessionCommand::Keep { .. }
+                | SessionCommand::Check { .. } => takes(false),
             },
             Command::Instructions(args) => match &args.command {
                 None | Some(InstructionsCommand::List { .. } | InstructionsCommand::Pending) => {
@@ -725,6 +738,27 @@ pub enum SessionCommand {
         /// Why it stays open, kept on its events.
         #[arg(long)]
         reason: String,
+    },
+    /// Show the session named by --session and a five-word cue for each
+    /// standing instruction, to check they are in your context; answer with
+    /// --have-all, --missing, or --reload to clear its context check. It is
+    /// held by no hold and counts as no write.
+    #[command(group(
+        clap::ArgGroup::new("answer")
+            .multiple(false)
+            .args(["have_all", "missing", "reload"])
+    ))]
+    Check {
+        /// Every instruction listed is in your context.
+        #[arg(long)]
+        have_all: bool,
+        /// These instructions aren't in your context: print them in full,
+        /// then clear the check. Comma-separated IDs, such as i4,i21.
+        #[arg(long, value_name = "IDS", value_delimiter = ',')]
+        missing: Vec<String>,
+        /// Print every instruction in full, then clear the check.
+        #[arg(long)]
+        reload: bool,
     },
 }
 

@@ -256,31 +256,64 @@ fn started(conn: &Connection, workspace: &Workspace, id: i64) -> Result<Session>
     Ok(session)
 }
 
-/// Re-arms an open session after its harness compacted the agent's context,
-/// as `session resume` does (retro-findings FR-092): records a
-/// `context_reloaded` event with the hook's `source`, which restarts the
-/// context check, and makes the start instructions pending again. It counts
-/// no write and isn't held by any hold.
-pub fn reload_context(
+/// The longest gap between two counted session writes that adds to the
+/// session's active time (retro-findings FR-121).
+pub const ACTIVE_GAP_CAP_SECS: i64 = 300;
+
+/// How the agent answered a context check (retro-findings FR-123).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckAnswer {
+    /// Every standing instruction is in the agent's context.
+    HaveAll,
+    /// The listed instructions weren't, and were printed in full.
+    Missing,
+    /// Every instruction was printed in full.
+    Reload,
+}
+
+impl CheckAnswer {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CheckAnswer::HaveAll => "have-all",
+            CheckAnswer::Missing => "missing",
+            CheckAnswer::Reload => "reload",
+        }
+    }
+}
+
+/// Clears the session's context check (retro-findings FR-123): records a
+/// `context_checked` event with its write count and the answer, which the
+/// check counts its writes from, and resets its active time. It counts no
+/// write and makes no instruction pending.
+pub fn record_check(
     conn: &Connection,
-    workspace: &Workspace,
     session: &Session,
-    source: &str,
-) -> Result<Session> {
-    conn.execute(
-        "UPDATE sessions SET last_activity_at = ?2 WHERE id = ?1",
-        params![session.id, clock::now()],
-    )?;
+    answer: CheckAnswer,
+    missing: &[String],
+) -> Result<()> {
+    reset_active_time(conn, session.id)?;
     let mut details = json!({ START_WRITE_COUNT: session.write_count });
-    details["source"] = json!(source);
+    details["answer"] = json!(answer.as_str());
+    if !missing.is_empty() {
+        details["missing"] = json!(missing);
+    }
     record_event(
         conn,
         session.id,
-        EventKind::ContextReloaded,
+        EventKind::ContextChecked,
         None,
         Some(details),
+    )
+}
+
+/// Resets the session's active time, at its start, resume, reopen, or
+/// context check (retro-findings FR-121).
+pub(crate) fn reset_active_time(conn: &Connection, session_id: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE sessions SET context_active_secs = 0, context_last_write_at = NULL WHERE id = ?1",
+        [session_id],
     )?;
-    started(conn, workspace, session.id)
+    Ok(())
 }
 
 /// A harness change a resume recorded.
@@ -349,6 +382,7 @@ pub fn resume(
             Some(json!({"from": change.from, "to": change.to})),
         )?;
     }
+    reset_active_time(conn, session.id)?;
     record_event(
         conn,
         session.id,
@@ -398,6 +432,7 @@ pub fn reopen(
         "UPDATE sessions SET closed_at = NULL, last_activity_at = ?2 WHERE id = ?1",
         params![session.id, clock::now()],
     )?;
+    reset_active_time(conn, session.id)?;
     record_event(
         conn,
         session.id,
@@ -724,12 +759,25 @@ pub fn keep(
     get(conn, session.id)
 }
 
-/// Counts one write in a session and returns its new write count.
+/// Counts one write in a session and returns its new write count. The
+/// write adds to the session's active time the time since its previous
+/// counted write, or since its latest start, resume, reopen, or context
+/// check for the first write after one, capped at
+/// [`ACTIVE_GAP_CAP_SECS`], so a long wait between writes counts as a few
+/// minutes at most (retro-findings FR-121). The write's own time is used,
+/// so a replay reproduces it.
 pub fn record_write(conn: &Connection, session_id: i64) -> Result<i64> {
     Ok(conn.query_row(
-        "UPDATE sessions SET write_count = write_count + 1, last_activity_at = ?2
+        "UPDATE sessions SET write_count = write_count + 1, last_activity_at = ?2,
+                context_active_secs = context_active_secs + MIN(?3, MAX(0, CAST(ROUND(
+                    (julianday(?2) - julianday(COALESCE(context_last_write_at,
+                        (SELECT MAX(at) FROM session_events
+                          WHERE session_id = ?1
+                            AND kind IN ('started', 'resumed', 'reopened', 'context_checked')),
+                        ?2))) * 86400) AS INTEGER))),
+                context_last_write_at = ?2
           WHERE id = ?1 RETURNING write_count",
-        params![session_id, clock::now()],
+        params![session_id, clock::now(), ACTIVE_GAP_CAP_SECS],
         |row| row.get(0),
     )?)
 }
@@ -746,9 +794,9 @@ pub enum EventKind {
     Deleted,
     Restored,
     Kept,
-    /// A harness hook re-armed the session after compaction
-    /// (retro-findings FR-092).
-    ContextReloaded,
+    /// The agent answered the session's context check with `session check`
+    /// (retro-findings FR-123).
+    ContextChecked,
 }
 
 impl EventKind {
@@ -763,7 +811,7 @@ impl EventKind {
             EventKind::Deleted => "deleted",
             EventKind::Restored => "restored",
             EventKind::Kept => "kept",
-            EventKind::ContextReloaded => "context_reloaded",
+            EventKind::ContextChecked => "context_checked",
         }
     }
 
@@ -771,7 +819,7 @@ impl EventKind {
     pub fn label(self) -> &'static str {
         match self {
             EventKind::HarnessChanged => "harness changed",
-            EventKind::ContextReloaded => "context reloaded",
+            EventKind::ContextChecked => "context checked",
             other => other.as_str(),
         }
     }
@@ -785,7 +833,7 @@ impl EventKind {
             "reopened" => EventKind::Reopened,
             "deleted" => EventKind::Deleted,
             "restored" => EventKind::Restored,
-            "context_reloaded" => EventKind::ContextReloaded,
+            "context_checked" => EventKind::ContextChecked,
             _ => EventKind::Kept,
         }
     }

@@ -243,6 +243,12 @@ mod given_a_connected_machine {
         [],
         ["session", "resume", "s1"]
     );
+    records!(
+        when_a_context_check_is_answered_then_it_records_it,
+        "session.check",
+        [],
+        [S1, "s1", "session", "check", "--have-all"]
+    );
     #[test]
     fn when_a_session_closes_then_it_records_it() {
         let connected = connected();

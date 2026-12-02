@@ -161,11 +161,11 @@ pub fn report_text(report: &Report, given_since: bool) -> String {
                 "held {} {}, {} {} after",
                 checks.held,
                 if checks.held == 1 { "time" } else { "times" },
-                checks.resumes_after,
-                if checks.resumes_after == 1 {
-                    "resume"
+                checks.cleared_after,
+                if checks.cleared_after == 1 {
+                    "check or resume"
                 } else {
-                    "resumes"
+                    "checks or resumes"
                 }
             )]
         },

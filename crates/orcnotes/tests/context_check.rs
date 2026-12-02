@@ -1,13 +1,20 @@
-//! The context check (retro-findings FR-070 to FR-076, AC-018): a session
-//! not resumed for 40 writes or 60 minutes has its session writes held with
-//! a one-line `CONTEXT_CHECK` until `session resume`, which leaves every
-//! instruction's cadence alone; the thresholds change only on the user's
-//! word.
+//! The context check (retro-findings FR-120 to FR-125, AC-034 to AC-037): a
+//! session that has made 25 session writes, or written for 60 minutes of
+//! active time, since its latest start, resume, reopen, or check has its
+//! session writes held with a one-line `CONTEXT_CHECK` until the agent
+//! answers `orcnotes session check`, which lists a cue for each standing
+//! instruction, counts no write, makes nothing pending, and goes through
+//! every hold; the thresholds change only on the user's word.
 
 mod support;
 
+use orcnotes_core::clock;
 use serde_json::{Value, json};
 use support::{Env, Run};
+
+/// The instruction every test here adds: a global `every:1000` one, long
+/// enough to be cut to a cue, that applies to every session.
+const LONG: &str = "Report every delegated pull request with its full URL and head.";
 
 fn s1(env: &Env, args: &[&str]) -> Run {
     let mut all = vec!["--session", "s1"];
@@ -25,7 +32,11 @@ fn log(env: &Env, text: &str) -> Run {
     s1(env, &["log", "add", text])
 }
 
-/// Counts `writes` more writes in s1 since its latest resume, as if it had
+fn json_code(env: &Env, args: &[&str]) -> Value {
+    s1_json(env, args)["error"]["code"].clone()
+}
+
+/// Counts `writes` more writes in s1 since its latest check, as if it had
 /// made them.
 fn add_writes(env: &Env, writes: i64) {
     env.sql(&format!(
@@ -33,31 +44,61 @@ fn add_writes(env: &Env, writes: i64) {
     ));
 }
 
-/// Moves s1's start, resumes, and reopens back by `offset`, such as
-/// `-61 minutes`.
-fn age_start(env: &Env, offset: &str) {
+/// Gives s1 `secs` of active time, its last counted write `ago` seconds
+/// back.
+fn set_active(env: &Env, secs: i64, ago: i64) {
+    let at = clock::seconds_ago(ago);
     env.sql(&format!(
-        "UPDATE session_events SET at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '{offset}')
-          WHERE kind IN ('started', 'resumed', 'reopened');"
+        "UPDATE sessions SET context_active_secs = {secs}, context_last_write_at = '{at}'
+          WHERE name = 's1';"
     ));
 }
 
-fn code(run: &Run) -> Value {
-    serde_json::from_str::<Value>(&run.stdout)
-        .map(|envelope| envelope["error"]["code"].clone())
-        .unwrap_or(Value::Null)
+/// s1's context check as `session show` gives it.
+fn context_check(env: &Env) -> Value {
+    env.json(&["session", "show", "s1"])["data"]["context_check"].clone()
 }
 
-fn json_code(env: &Env, args: &[&str]) -> Value {
-    s1_json(env, args)["error"]["code"].clone()
+/// The global instruction [`LONG`] added and acknowledged in s1; returns its
+/// ID.
+fn add_long_instruction(env: &Env) -> String {
+    let added = env.write(&[
+        "instructions",
+        "add",
+        LONG,
+        "--layer",
+        "global",
+        "--cadence",
+        "every:1000",
+    ]);
+    added["data"]["instruction"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
 }
 
-mod given_a_session_resumed_40_writes_ago {
+/// s1 with [`LONG`] added and 25 writes since its start, so its context
+/// check is due; returns the instruction's ID too.
+fn due_with_long_instruction() -> (Env, String) {
+    let env = Env::with_session();
+    let id = add_long_instruction(&env);
+    add_writes(&env, 25);
+    (env, id)
+}
+
+fn pending_count(env: &Env) -> usize {
+    env.json(&["--session", "s1", "instructions", "pending"])["data"]["pending_instructions"]
+        .as_array()
+        .unwrap()
+        .len()
+}
+
+mod given_a_session_started_25_writes_ago {
     use super::*;
 
     fn setup() -> Env {
         let env = Env::with_session();
-        add_writes(&env, 40);
+        add_writes(&env, 25);
         env
     }
 
@@ -84,27 +125,26 @@ mod given_a_session_resumed_40_writes_ago {
     }
 
     #[test]
-    fn when_it_writes_then_the_refusal_names_its_writes_and_says_to_resume() {
+    fn when_it_writes_then_the_refusal_names_its_writes_and_session_check() {
         let run = log(&setup(), "Line.");
         assert!(
-            run.stderr.contains("hasn't been resumed for 40 writes")
-                && run.stderr.contains("Run `orcnotes session resume s1`"),
+            run.stderr
+                .contains("hasn't had a context check for 25 writes and 0m of writing")
+                && run
+                    .stderr
+                    .contains("run `orcnotes session check --session s1`"),
             "{}",
             run.stderr
         );
     }
 
     #[test]
-    fn when_it_writes_then_the_refusal_details_give_its_writes_and_thresholds() {
-        let details = s1_json(&setup(), &["log", "add", "Line."])["error"]["details"].clone();
+    fn when_it_writes_then_the_refusal_details_give_its_writes_time_and_thresholds() {
+        let mut details = s1_json(&setup(), &["log", "add", "Line."])["error"]["details"].clone();
+        details.as_object_mut().unwrap().remove("repeated");
         assert_eq!(
-            (
-                details["session"].clone(),
-                details["writes"].clone(),
-                details["every"].clone(),
-                details["after"].clone()
-            ),
-            (json!("s1"), json!(40), json!(40), json!(3600))
+            details,
+            json!({"session": "s1", "writes": 25, "active_secs": 0, "every": 25, "after": 3600})
         );
     }
 
@@ -115,122 +155,476 @@ mod given_a_session_resumed_40_writes_ago {
         assert_eq!(env.json(&["log"])["data"]["log_lines"], json!([]));
     }
 
-    mod when_it_is_resumed_and_its_start_instructions_acknowledged {
-        use super::*;
-
-        fn act() -> Env {
-            let env = setup();
-            env.ok(&["session", "resume", "s1"]);
-            env.ack_pending("s1");
-            env
-        }
-
-        #[test]
-        fn then_its_next_write_goes_through() {
-            assert_eq!(log(&act(), "Line.").code, 0);
-        }
+    #[test]
+    fn when_it_is_checked_with_have_all_then_its_next_write_goes_through() {
+        let env = setup();
+        env.ok(&["--session", "s1", "session", "check", "--have-all"]);
+        assert_eq!(log(&env, "Line.").code, 0);
     }
 
     #[test]
-    fn when_it_is_resumed_then_its_next_write_is_held_by_its_start_instructions_instead() {
+    fn when_it_is_checked_with_no_answer_then_its_next_write_is_still_refused() {
         let env = setup();
-        env.ok(&["session", "resume", "s1"]);
+        env.ok(&["--session", "s1", "session", "check"]);
         assert_eq!(
             json_code(&env, &["log", "add", "Line."]),
-            json!("INSTRUCTIONS_PENDING")
+            json!("CONTEXT_CHECK")
         );
+    }
+
+    #[test]
+    fn when_it_is_resumed_and_its_start_instructions_acknowledged_then_its_next_write_goes_through()
+    {
+        let env = setup();
+        env.ok(&["session", "resume", "s1"]);
+        env.ack_pending("s1");
+        assert_eq!(log(&env, "Line.").code, 0);
     }
 
     #[test]
     fn when_a_checkpoint_is_run_then_it_isnt_held_by_the_context_check() {
-        let run = s1(&setup(), &["checkpoint", "run"]);
-        assert_ne!(code(&run), json!("CONTEXT_CHECK"), "{}", run.stderr);
+        let run = s1(&setup(), &["--json", "checkpoint", "run"]);
+        assert_ne!(
+            run.json()["error"]["code"],
+            json!("CONTEXT_CHECK"),
+            "{}",
+            run.stdout
+        );
     }
 }
 
-mod given_a_session_resumed_39_writes_ago {
+mod given_a_session_started_24_writes_ago {
     use super::*;
 
     #[test]
     fn when_it_writes_then_the_write_goes_through() {
         let env = Env::with_session();
-        env.relax_context_check();
-        env.sql(
-            "UPDATE workspaces SET context_check_every = NULL, context_check_after_secs = NULL;",
-        );
-        add_writes(&env, 39);
+        add_writes(&env, 24);
         assert_eq!(log(&env, "Line.").code, 0);
     }
 }
 
-mod given_a_session_resumed_61_minutes_ago {
+mod given_59_minutes_of_writing_the_last_a_minute_ago {
     use super::*;
 
     fn setup() -> Env {
         let env = Env::with_session();
-        age_start(&env, "-61 minutes");
+        set_active(&env, 59 * 60, 60);
         env
     }
 
     #[test]
-    fn when_it_writes_then_it_is_refused_with_context_check() {
-        assert_eq!(
-            json_code(&setup(), &["log", "add", "Line."]),
-            json!("CONTEXT_CHECK")
-        );
+    fn when_it_writes_then_the_write_goes_through() {
+        assert_eq!(log(&setup(), "Line.").code, 0);
     }
 
     #[test]
-    fn when_a_checkpoint_item_is_settled_then_it_isnt_held() {
+    fn when_it_writes_twice_then_the_second_is_refused_with_context_check() {
         let env = setup();
-        env.sql("UPDATE workspaces SET checkpoint_every = 1;");
-        env.sql("UPDATE workspaces SET checkpoint_min_interval_secs = 1;");
-        let run = s1(&env, &["checkpoint", "run"]);
-        assert_ne!(code(&run), json!("CONTEXT_CHECK"), "{}", run.stderr);
-    }
-}
-
-/// s1 resumed, so its start instruction is pending, with the resume moved
-/// 61 minutes back, so its context check is due too.
-fn resumed_an_hour_ago_with_its_start_instruction_pending() -> Env {
-    let env = Env::with_session();
-    env.ok(&["session", "resume", "s1"]);
-    age_start(&env, "-61 minutes");
-    env
-}
-
-mod given_a_session_whose_context_check_is_due_with_its_start_instruction_pending {
-    use super::*;
-
-    #[test]
-    fn when_it_writes_then_the_context_check_comes_before_the_pending_instruction() {
-        let env = resumed_an_hour_ago_with_its_start_instruction_pending();
+        log(&env, "Line.");
         assert_eq!(
             json_code(&env, &["log", "add", "Line."]),
             json!("CONTEXT_CHECK")
         );
     }
+}
+
+mod given_a_session_whose_last_write_was_3_hours_ago {
+    use super::*;
+
+    fn act() -> Env {
+        let env = Env::with_session();
+        set_active(&env, 0, 3 * 3600);
+        log(&env, "Line.");
+        env
+    }
 
     #[test]
-    fn when_the_instruction_is_acknowledged_then_it_isnt_held() {
-        let env = resumed_an_hour_ago_with_its_start_instruction_pending();
-        let pending = env.json(&["--session", "s1", "instructions", "pending"]);
-        let id = pending["data"]["pending_instructions"][0]["id"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        assert_eq!(s1(&env, &["instructions", "ack", &id]).code, 0);
+    fn when_it_writes_then_the_gap_adds_5_minutes_of_active_time() {
+        assert_eq!(context_check(&act())["active_secs"], json!(300));
+    }
+
+    #[test]
+    fn when_it_writes_then_the_context_check_isnt_due() {
+        assert_eq!(log(&act(), "Line.").code, 0);
     }
 }
 
-mod given_a_session_resumed_59_minutes_ago {
+mod given_a_session_started_3_hours_ago {
     use super::*;
 
     #[test]
-    fn when_it_writes_then_the_write_goes_through() {
+    fn when_it_first_writes_then_the_gap_since_the_start_adds_5_minutes() {
         let env = Env::with_session();
-        age_start(&env, "-59 minutes");
+        env.sql(&format!(
+            "UPDATE session_events SET at = '{}' WHERE kind = 'started';",
+            clock::seconds_ago(3 * 3600)
+        ));
+        log(&env, "Line.");
+        assert_eq!(context_check(&env)["active_secs"], json!(300));
+    }
+}
+
+mod given_a_due_session_with_a_long_global_instruction {
+    use super::*;
+
+    #[test]
+    fn when_it_is_checked_then_the_instruction_is_listed_with_its_first_five_words() {
+        let (env, id) = due_with_long_instruction();
+        let run = env.ok(&["--session", "s1", "session", "check"]);
+        assert!(
+            run.stdout
+                .contains(&format!("  {id}  Report every delegated pull request…\n")),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
+    fn when_it_is_checked_then_it_says_how_many_instructions_it_should_have() {
+        let (env, _) = due_with_long_instruction();
+        let listed = env.json(&["--session", "s1", "session", "check"])["data"]["instructions"]
+            .as_array()
+            .unwrap()
+            .len();
+        let run = env.ok(&["--session", "s1", "session", "check"]);
+        assert!(
+            run.stdout.contains(&format!(
+                "You should have {listed} standing instructions in your context:"
+            )),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
+    fn when_it_is_checked_then_it_names_missing_reload_and_resume() {
+        let (env, _) = due_with_long_instruction();
+        let run = env.ok(&["--session", "s1", "session", "check"]);
+        assert!(
+            run.stdout.contains(
+                "If any of these isn't in your context, run `orcnotes session check --session s1 --missing <ids>` to print those in full, or `--reload` to print all of them in full. If you don't recognise the state above, run `orcnotes session resume s1`."
+            ),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
+    fn when_it_is_checked_with_no_answer_then_it_isnt_cleared() {
+        let (env, _) = due_with_long_instruction();
+        let checked = env.json(&["--session", "s1", "session", "check"]);
+        assert_eq!(checked["data"]["cleared"], json!(false));
+    }
+
+    #[test]
+    fn when_it_is_checked_with_no_answer_then_no_text_is_given_in_full() {
+        let (env, _) = due_with_long_instruction();
+        let checked = env.json(&["--session", "s1", "session", "check"]);
+        assert!(
+            checked["data"]["instructions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|listed| listed["text"].is_null()),
+            "{checked}"
+        );
+    }
+
+    #[test]
+    fn when_it_is_checked_with_missing_then_that_instruction_is_printed_in_full() {
+        let (env, id) = due_with_long_instruction();
+        let run = env.ok(&["--session", "s1", "session", "check", "--missing", &id]);
+        assert!(
+            run.stdout.contains(&format!("  {id}  {LONG}")),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
+    fn when_it_is_checked_with_missing_then_its_next_write_goes_through() {
+        let (env, id) = due_with_long_instruction();
+        env.ok(&["--session", "s1", "session", "check", "--missing", &id]);
         assert_eq!(log(&env, "Line.").code, 0);
+    }
+
+    #[test]
+    fn when_it_is_checked_with_reload_then_every_instruction_is_given_in_full() {
+        let (env, _) = due_with_long_instruction();
+        let checked = env.json(&["--session", "s1", "session", "check", "--reload"]);
+        assert!(
+            checked["data"]["instructions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|listed| listed["text"].is_string()),
+            "{checked}"
+        );
+    }
+
+    #[test]
+    fn when_it_is_checked_with_reload_then_its_next_write_goes_through() {
+        let (env, _) = due_with_long_instruction();
+        env.ok(&["--session", "s1", "session", "check", "--reload"]);
+        assert_eq!(log(&env, "Line.").code, 0);
+    }
+
+    #[test]
+    fn when_it_is_checked_with_have_all_then_no_instruction_becomes_pending() {
+        let (env, _) = due_with_long_instruction();
+        env.ok(&["--session", "s1", "session", "check", "--have-all"]);
+        assert_eq!(pending_count(&env), 0);
+    }
+
+    #[test]
+    fn when_it_is_checked_with_reload_then_no_instruction_becomes_pending() {
+        let (env, _) = due_with_long_instruction();
+        env.ok(&["--session", "s1", "session", "check", "--reload"]);
+        assert_eq!(pending_count(&env), 0);
+    }
+
+    #[test]
+    fn when_it_is_checked_with_have_all_then_it_counts_no_write() {
+        let (env, _) = due_with_long_instruction();
+        let before = env.json(&["session", "show", "s1"])["data"]["session"]["write_count"].clone();
+        env.ok(&["--session", "s1", "session", "check", "--have-all"]);
+        let after = env.json(&["session", "show", "s1"])["data"]["session"]["write_count"].clone();
+        assert_eq!(after, before);
+    }
+
+    #[test]
+    fn when_it_is_checked_with_have_all_then_it_records_a_context_checked_event() {
+        let (env, _) = due_with_long_instruction();
+        env.ok(&["--session", "s1", "session", "check", "--have-all"]);
+        let events = env.json(&["session", "show", "s1"])["data"]["events"].clone();
+        assert_eq!(events[0]["kind"], json!("context_checked"), "{events}");
+    }
+
+    #[test]
+    fn when_it_is_checked_with_have_all_then_its_active_time_restarts() {
+        let (env, _) = due_with_long_instruction();
+        set_active(&env, 1200, 60);
+        env.ok(&["--session", "s1", "session", "check", "--have-all"]);
+        assert_eq!(context_check(&env)["active_secs"], json!(0));
+    }
+}
+
+mod given_a_due_session_checked_with_a_missing_id_no_instruction_has {
+    use super::*;
+
+    fn act() -> (Env, Value) {
+        let (env, _) = due_with_long_instruction();
+        let refused = env.json(&["--session", "s1", "session", "check", "--missing", "i99"]);
+        (env, refused)
+    }
+
+    #[test]
+    fn then_it_is_refused_with_instruction_not_found() {
+        assert_eq!(act().1["error"]["code"], json!("INSTRUCTION_NOT_FOUND"));
+    }
+
+    #[test]
+    fn then_the_refusal_lists_the_ids_that_apply() {
+        let (env, refused) = act();
+        let applicable: Vec<Value> =
+            env.json(&["--session", "s1", "session", "check"])["data"]["instructions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|listed| listed["id"].clone())
+                .collect();
+        assert_eq!(refused["error"]["details"]["applicable"], json!(applicable));
+    }
+
+    #[test]
+    fn then_the_check_stays_due() {
+        let (env, _) = act();
+        assert_eq!(
+            json_code(&env, &["log", "add", "Line."]),
+            json!("CONTEXT_CHECK")
+        );
+    }
+}
+
+mod given_a_due_claude_code_session_checked_with_a_codex_instruction_missing {
+    use super::*;
+
+    fn act() -> Value {
+        let env = Env::with_session();
+        let added = env.json(&[
+            "--session",
+            "s1",
+            "instructions",
+            "add",
+            "Codex only.",
+            "--layer",
+            "harness",
+            "--harness",
+            "codex",
+            "--cadence",
+            "start",
+        ]);
+        let id = added["data"]["instruction"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        add_writes(&env, 25);
+        env.json(&["--session", "s1", "session", "check", "--missing", &id])
+    }
+
+    #[test]
+    fn then_it_is_refused_with_invalid_input() {
+        assert_eq!(act()["error"]["code"], json!("INVALID_INPUT"));
+    }
+
+    #[test]
+    fn then_the_refusal_says_it_doesnt_apply_and_lists_the_ids_that_do() {
+        let message = act()["error"]["message"].as_str().unwrap().to_owned();
+        assert!(
+            message.contains("doesn't apply to this session; the instructions that apply are"),
+            "{message}"
+        );
+    }
+}
+
+mod given_a_due_session_held_by_another_hold_too {
+    use super::*;
+
+    /// Runs `session check --have-all` in s1.
+    fn check(env: &Env) -> Run {
+        env.run(&["--session", "s1", "session", "check", "--have-all"])
+    }
+
+    #[test]
+    fn when_its_start_instructions_are_pending_then_it_is_checked() {
+        let env = Env::with_session();
+        env.ok(&["session", "resume", "s1"]);
+        add_writes(&env, 25);
+        assert_eq!(check(&env).code, 0);
+    }
+
+    #[test]
+    fn when_a_checkpoint_is_open_then_it_is_checked() {
+        let env = Env::with_session();
+        env.ok(&["--session", "s1", "checkpoint", "run"]);
+        add_writes(&env, 25);
+        assert_eq!(check(&env).code, 0);
+    }
+
+    #[test]
+    fn when_a_friction_key_is_pending_then_it_is_checked() {
+        let env = Env::with_session();
+        for _ in 0..3 {
+            env.run(&[
+                "--session",
+                "s1",
+                "friction",
+                "add",
+                "shell",
+                "--key",
+                "shell:quote",
+            ]);
+        }
+        add_writes(&env, 25);
+        assert_eq!(check(&env).code, 0);
+    }
+
+    #[test]
+    fn when_an_entry_is_overdue_then_it_is_checked() {
+        let env = Env::with_session();
+        env.write(&[
+            "workflow",
+            "status",
+            "set",
+            "work",
+            "doing",
+            "--check-within",
+            "1d",
+        ]);
+        env.write(&[
+            "entry",
+            "add",
+            "ship",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+        ]);
+        let ago = clock::seconds_ago(2 * 86_400);
+        env.sql(&format!(
+            "UPDATE entries SET updated_at = '{ago}', checked_at = '{ago}' WHERE number = 1"
+        ));
+        add_writes(&env, 25);
+        assert_eq!(check(&env).code, 0);
+    }
+}
+
+mod given_its_start_instructions_pending_and_its_context_check_due {
+    use super::*;
+
+    #[test]
+    fn when_it_writes_then_the_context_check_comes_before_the_pending_instruction() {
+        let env = Env::with_session();
+        env.ok(&["session", "resume", "s1"]);
+        add_writes(&env, 25);
+        assert_eq!(
+            json_code(&env, &["log", "add", "Line."]),
+            json!("CONTEXT_CHECK")
+        );
+    }
+}
+
+/// The test support settles s1's first checkpoint, c1, so `checkpoint run`
+/// opens c2.
+mod given_a_session_with_an_open_checkpoint_and_one_unfinished_entry {
+    use super::*;
+
+    #[test]
+    fn when_it_is_checked_as_json_then_it_gives_the_session_state_instructions_and_cleared() {
+        let env = Env::with_session();
+        let id = add_long_instruction(&env);
+        env.write(&[
+            "entry",
+            "add",
+            "ship",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        env.ok(&["--session", "s1", "checkpoint", "run"]);
+        let checked =
+            env.json(&["--session", "s1", "session", "check", "--missing", &id])["data"].clone();
+        let ours = checked["instructions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|listed| listed["id"] == json!(id))
+            .cloned()
+            .unwrap();
+        assert_eq!(
+            (
+                checked["session"].clone(),
+                checked["state"].clone(),
+                ours,
+                checked["cleared"].clone(),
+                checked.as_object().unwrap().len()
+            ),
+            (
+                json!("s1"),
+                json!({"unfinished": 1, "needs_human": 0, "checkpoint": "c2"}),
+                json!({
+                    "id": id,
+                    "layer": "global",
+                    "cadence": "every:1000",
+                    "cue": "Report every delegated pull request…",
+                    "text": LONG
+                }),
+                json!(true),
+                4
+            )
+        );
     }
 }
 
@@ -240,7 +634,7 @@ mod given_an_every_5_instruction_acknowledged_three_writes_before_a_resume {
     /// s1 with a workspace `every:5` instruction brought due and
     /// acknowledged, then three writes, then a resume and its start
     /// instructions acknowledged: the instruction counts from its
-    /// acknowledgement (FR-044), which the resume leaves alone (FR-074).
+    /// acknowledgement (FR-044), which the resume leaves alone (FR-125).
     fn setup() -> Env {
         let env = Env::with_session();
         let added = env.write(&[
@@ -290,7 +684,7 @@ mod given_the_workspace_with_default_thresholds {
     use super::*;
 
     #[test]
-    fn when_the_workspace_is_shown_then_the_context_check_is_40_writes_and_an_hour() {
+    fn when_the_workspace_is_shown_then_the_context_check_is_25_writes_and_an_hour() {
         let env = Env::with_session();
         let settings = env.json(&["workspace", "show"])["data"]["settings"].clone();
         assert_eq!(
@@ -298,7 +692,7 @@ mod given_the_workspace_with_default_thresholds {
                 settings["context_check_every"]["value"].clone(),
                 settings["context_check_after_secs"]["value"].clone()
             ),
-            (json!(40), json!(3600))
+            (json!(25), json!(3600))
         );
     }
 
@@ -326,9 +720,9 @@ mod given_the_workspace_with_default_thresholds {
                     "workspace",
                     "set",
                     "--context-check-every",
-                    "40",
+                    "25",
                     "--user-said",
-                    "Forty."
+                    "Twenty-five."
                 ]
             ),
             json!("NO_CHANGE")
@@ -349,34 +743,34 @@ mod given_the_workspace_with_default_thresholds {
         let env = Env::with_session();
         let run = env.ok(&["session", "show", "s1"]);
         assert!(
-            run.stdout.contains("Context check: after 40 writes or at "),
+            run.stdout
+                .contains("Context check: after 25 writes or 1h of writing."),
             "{}",
             run.stdout
         );
     }
 
     #[test]
-    fn when_the_session_is_shown_as_json_then_it_gives_its_writes_since_and_every() {
-        let env = Env::with_session();
-        let check = env.json(&["session", "show", "s1"])["data"]["context_check"].clone();
+    fn when_the_session_is_shown_as_json_then_it_gives_its_writes_and_active_time() {
+        let check = context_check(&Env::with_session());
         assert_eq!(
-            (check["writes_since"].clone(), check["every"].clone()),
-            (json!(0), json!(40))
+            check,
+            json!({"writes_since": 0, "every": 25, "active_secs": 0, "after_secs": 3600})
         );
     }
 }
 
-mod given_a_session_held_by_the_context_check_and_resumed {
+mod given_a_session_held_by_the_context_check_and_checked {
     use super::*;
 
     #[test]
-    fn when_its_retro_is_read_then_it_counts_the_hold_and_the_resume() {
+    fn when_its_retro_is_read_then_it_counts_the_hold_and_the_check() {
         let env = Env::with_session();
-        add_writes(&env, 40);
+        add_writes(&env, 25);
         log(&env, "Line.");
-        env.ok(&["session", "resume", "s1"]);
+        env.ok(&["--session", "s1", "session", "check", "--have-all"]);
         let checks = env.json(&["--session", "s1", "retro"])["data"]["context_checks"].clone();
-        assert_eq!(checks, json!({"held": 1, "resumes_after": 1}));
+        assert_eq!(checks, json!({"held": 1, "cleared_after": 1}));
     }
 }
 
@@ -395,8 +789,7 @@ mod given_an_unacknowledged_every_5_instruction_under_a_context_check_every_4_wr
             "--user-said",
             "Check every 4 writes.",
         ]);
-        env.ok(&["session", "resume", "s1"]);
-        env.ack_pending("s1");
+        env.ok(&["--session", "s1", "session", "check", "--have-all"]);
         env.write(&[
             "instructions",
             "add",
@@ -409,14 +802,13 @@ mod given_an_unacknowledged_every_5_instruction_under_a_context_check_every_4_wr
         env
     }
 
-    /// Writes a log line as s1, resuming and acknowledging the start
-    /// instructions first whenever the context check holds it, and returns
-    /// the texts of the instructions the write brought due.
+    /// Writes a log line as s1, answering the context check first whenever
+    /// it holds the write, and returns the texts of the instructions the
+    /// write brought due.
     fn write_through(env: &Env, text: &str) -> Vec<Value> {
         let mut run = s1_json(env, &["log", "add", text]);
         if run["error"]["code"] == json!("CONTEXT_CHECK") {
-            env.ok(&["session", "resume", "s1"]);
-            env.ack_pending("s1");
+            env.ok(&["--session", "s1", "session", "check", "--have-all"]);
             run = s1_json(env, &["log", "add", text]);
         }
         assert_eq!(run["ok"], json!(true), "{run}");
@@ -429,7 +821,7 @@ mod given_an_unacknowledged_every_5_instruction_under_a_context_check_every_4_wr
     }
 
     #[test]
-    fn when_five_more_writes_come_across_the_forced_resumes_then_the_fifth_brings_it_due() {
+    fn when_five_more_writes_come_across_the_forced_checks_then_the_fifth_brings_it_due() {
         let env = setup();
         let due_at = (1..=6).find(|n| {
             write_through(&env, &format!("Line {n}.")).contains(&json!("Say what you did."))
