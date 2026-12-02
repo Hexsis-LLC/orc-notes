@@ -131,13 +131,10 @@ mod given_settings_that_arent_valid_json {
     }
 
     #[test]
-    fn when_the_skill_is_installed_then_nothing_is_written() {
+    fn when_the_skill_is_installed_then_the_settings_are_unchanged() {
         let env = invalid();
         env.run(&["skills", "install"]);
-        assert_eq!(
-            (read(&settings(&env)), env.claude.join("CLAUDE.md").exists()),
-            ("{\"model\": ".to_owned(), false)
-        );
+        assert_eq!(read(&settings(&env)), "{\"model\": ");
     }
 }
 

@@ -190,11 +190,17 @@ mod given_more_start_instructions_than_fit {
     }
 
     #[test]
-    fn when_the_content_is_built_then_it_says_how_many_were_left_out_and_where_the_rest_is() {
+    fn when_the_content_is_built_then_it_counts_the_instructions_left_out_and_names_no_session() {
         let text = content(&mut setup_many(), Harness::ClaudeCode);
+        let line = text
+            .lines()
+            .find(|line| line.contains("left out to keep this block short"))
+            .unwrap_or_default();
         assert!(
-            text.contains("more left out to keep this block short; run `orcnotes instructions --session s1` for the rest."),
-            "{text}"
+            line.contains(" start instructions left out")
+                && !line.contains("sessions left out")
+                && line.contains("`orcnotes instructions --session <name>`"),
+            "{line}"
         );
     }
 }
@@ -461,6 +467,55 @@ mod given_a_codex_folder {
         assert_eq!(
             block::codex_file_in(dir.path()),
             dir.path().join("AGENTS.override.md")
+        );
+    }
+}
+
+mod given_a_block_in_a_file_with_crlf_line_endings {
+    use super::*;
+
+    #[test]
+    fn when_the_block_is_written_into_it_then_the_block_uses_crlf_too() {
+        let (_dir, path) = file("CLAUDE.md", Some("Mine.\r\nMore.\r\n"));
+        block::write(&path, INNER).unwrap();
+        let text = read(&path);
+        assert!(
+            text.contains("<!-- orcnotes:block:end -->\r\n")
+                && !text.replace("\r\n", "").contains('\n'),
+            "{text:?}"
+        );
+    }
+
+    #[test]
+    fn when_an_editor_turns_its_line_endings_to_lf_then_it_reads_as_current() {
+        let (_dir, path) = file("CLAUDE.md", Some("Mine.\r\nMore.\r\n"));
+        block::write(&path, INNER).unwrap();
+        std::fs::write(&path, read(&path).replace("\r\n", "\n")).unwrap();
+        assert_eq!(block::state(&path, INNER).unwrap(), State::Current);
+    }
+
+    #[test]
+    fn when_the_block_is_written_and_removed_then_the_file_is_its_old_bytes() {
+        let (_dir, path) = file("CLAUDE.md", Some("Mine.\r\nNo break at the end"));
+        block::write(&path, INNER).unwrap();
+        block::remove(&path).unwrap();
+        assert_eq!(read(&path), "Mine.\r\nNo break at the end");
+    }
+}
+
+#[cfg(unix)]
+mod given_a_file_with_two_hard_links {
+    use super::*;
+
+    #[test]
+    fn when_the_block_is_written_then_it_is_refused_and_both_links_are_unchanged() {
+        let (dir, path) = file("CLAUDE.md", Some("Mine.\n"));
+        let other = dir.path().join("other.md");
+        std::fs::hard_link(&path, &other).unwrap();
+        let refused = block::write(&path, INNER).is_err();
+        assert_eq!(
+            (refused, read(&path), read(&other)),
+            (true, "Mine.\n".to_owned(), "Mine.\n".to_owned())
         );
     }
 }

@@ -243,6 +243,9 @@ fn resumption_text(resumption: &Resumption) -> String {
         ));
     }
     lines.push(context_check_line(&resumption.view));
+    // A harness whose instruction file is linked has its block off
+    // (retro-findings FR-117).
+    lines.extend(crate::blocks::linked_lines());
     lines.extend(view_sections(&resumption.view));
     lines.join("\n")
 }

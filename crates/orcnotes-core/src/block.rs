@@ -95,6 +95,17 @@ pub fn codex_file_in(folder: &Path) -> PathBuf {
     if used { over } else { folder.join("AGENTS.md") }
 }
 
+/// The Codex file Codex doesn't read now, which may hold a block from when
+/// it did: `AGENTS.md` while it reads `AGENTS.override.md` (retro-findings
+/// FR-105), or `None` for Claude Code and while Codex reads `AGENTS.md`.
+pub fn unread_file(file: &File) -> Option<PathBuf> {
+    if file.harness != Harness::Codex {
+        return None;
+    }
+    let folder = file.path.parent()?;
+    (file.path.file_name()? == "AGENTS.override.md").then(|| folder.join("AGENTS.md"))
+}
+
 /// Each harness's instruction file on this machine.
 pub fn files() -> Result<Vec<File>> {
     Harness::ALL
@@ -123,6 +134,16 @@ pub enum State {
     /// The block's lines don't match its hash, it has no end marker, or the
     /// file holds two blocks: someone edited it by hand (FR-084).
     Edited,
+    /// The file, or the folder holding it, is a symbolic link, so the block
+    /// is off for that harness (retro-findings FR-117). `skills status`
+    /// reports it; [`state`] never returns it.
+    Linked,
+    /// The file can't be read and nothing of Orc Notes is known to be in it
+    /// (retro-findings FR-103). `skills status` reports it.
+    Unreadable,
+    /// A block in the Codex file Codex no longer reads (retro-findings
+    /// FR-105). `skills status` reports it.
+    Stale,
 }
 
 /// Where a file's block sits.
@@ -190,8 +211,11 @@ fn parse_marker(marker: &str) -> Option<(String, String)> {
 }
 
 /// The SHA-256 of `text` as 64 lowercase hex digits.
+/// The SHA-256 of `text` with `\r\n` read as `\n`, as 64 lowercase hex
+/// digits, so an editor that changes the line endings doesn't make the
+/// block read as edited (retro-findings FR-106).
 fn sha256(text: &str) -> String {
-    Sha256::digest(text.as_bytes())
+    Sha256::digest(text.replace("\r\n", "\n").as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
@@ -221,7 +245,7 @@ pub fn state_of(text: &str, inner: &str) -> State {
         } => {
             if sha256(&found) != hash {
                 State::Edited
-            } else if version == crate::VERSION && Added::split(&found).1 == inner {
+            } else if version == crate::VERSION && same_lines(Added::split(&found).1, inner) {
                 State::Current
             } else {
                 State::Outdated
@@ -253,8 +277,13 @@ fn read(path: &Path) -> Result<Option<String>> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(Error::new(
             ErrorCode::Io,
-            format!("can't read {}: {error}", path.display()),
-        )),
+            format!(
+                "can't read {}: {error}; make it readable with `chmod u+r {}`, then run the command again",
+                path.display(),
+                path.display()
+            ),
+        )
+        .with_details(serde_json::json!({ "path": path }))),
     }
 }
 
@@ -343,10 +372,10 @@ fn with_block(path: &Path, text: Option<&str>, inner: &str) -> Result<Option<Str
                 return Err(edited_error(path));
             }
             let (added, lines) = Added::split(&found);
-            if version == crate::VERSION && lines == inner {
+            if version == crate::VERSION && same_lines(lines, inner) {
                 return Ok(None);
             }
-            let block = render(&format!("{}{inner}", added.line()));
+            let block = in_line_ending(&render(&format!("{}{inner}", added.line())), text);
             // The end marker's line may have had no newline at the end of
             // the file; keep it that way.
             let block = if text[..end].ends_with('\n') {
@@ -361,12 +390,33 @@ fn with_block(path: &Path, text: Option<&str>, inner: &str) -> Result<Option<Str
                 created: false,
                 newline: !text.is_empty() && !text.ends_with('\n'),
             };
-            let block = render(&format!("{}{inner}", added.line()));
+            let block = in_line_ending(&render(&format!("{}{inner}", added.line())), text);
+            let newline = if crlf(text) { "\r\n" } else { "\n" };
             Ok(Some(format!(
                 "{text}{}{block}",
-                if added.newline { "\n" } else { "" }
+                if added.newline { newline } else { "" }
             )))
         }
+    }
+}
+
+/// Whether two blocks' lines are the same, whatever their line endings.
+fn same_lines(found: &str, inner: &str) -> bool {
+    found.replace("\r\n", "\n") == inner.replace("\r\n", "\n")
+}
+
+/// Whether most of the line breaks in `text` are `\r\n`.
+fn crlf(text: &str) -> bool {
+    let crlf = text.matches("\r\n").count();
+    crlf > 0 && crlf * 2 >= text.matches('\n').count()
+}
+
+/// `block` in the line ending most of `text` uses (retro-findings FR-106).
+fn in_line_ending(block: &str, text: &str) -> String {
+    if crlf(text) {
+        block.replace("\r\n", "\n").replace('\n', "\r\n")
+    } else {
+        block.to_owned()
     }
 }
 
@@ -389,13 +439,15 @@ pub fn write(path: &Path, inner: &str) -> Result<Wrote> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     refuse_link(path)?;
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).map_err(|error| io_error(path, error))?;
+    }
+    let _locked = lock_folder(path)?;
+    refuse_unwritable(path)?;
     let text = read(path)?;
     let Some(changed) = with_block(path, text.as_deref(), inner)? else {
         return Ok(Wrote::Nothing);
     };
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder).map_err(|error| io_error(path, error))?;
-    }
     replace_keeping_permissions(path, changed.as_bytes()).map_err(|error| io_error(path, error))?;
     Ok(Wrote::Written)
 }
@@ -409,6 +461,11 @@ pub fn remove(path: &Path) -> Result<bool> {
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     refuse_link(path)?;
+    if !path.exists() {
+        return Ok(false);
+    }
+    let _locked = lock_folder(path)?;
+    refuse_unwritable(path)?;
     let Some(text) = read(path)? else {
         return Ok(false);
     };
@@ -430,7 +487,10 @@ pub fn remove(path: &Path) -> Result<bool> {
     };
     let before = &text[..start];
     let before = if added.newline && end == text.len() {
-        before.strip_suffix('\n').unwrap_or(before)
+        before
+            .strip_suffix("\r\n")
+            .or_else(|| before.strip_suffix('\n'))
+            .unwrap_or(before)
     } else {
         before
     };
@@ -455,6 +515,82 @@ fn io_error(path: &Path, error: std::io::Error) -> Error {
 /// writes its block through.
 pub fn is_link(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
+}
+
+/// Why Orc Notes leaves `file` alone, when the file or the harness folder
+/// holding it is a symbolic link, which may point into a repository such as
+/// a dotfiles checkout (retro-findings FR-117), or `None`.
+pub fn linked(file: &File) -> Option<String> {
+    if is_link(&file.path) {
+        return Some(format!(
+            "{} is a symbolic link, which may point into a repository, so Orc Notes leaves it alone and its block is off for {}; replace it with a real file and run `orcnotes skills install` to turn it on",
+            file.path.display(),
+            file.harness.as_str()
+        ));
+    }
+    let folder = file.path.parent()?;
+    is_link(folder).then(|| {
+        format!(
+            "{} is a symbolic link, which may point into a repository, so Orc Notes leaves {} alone and its block is off for {}; replace the folder with a real one and run `orcnotes skills install` to turn it on",
+            folder.display(),
+            file.path.display(),
+            file.harness.as_str()
+        )
+    })
+}
+
+/// Refuses a file Orc Notes can't replace without harm: a read-only one,
+/// which the person made so, and one with more than one hard link, since
+/// replacing it would split the link (retro-findings FR-112).
+fn refuse_unwritable(path: &Path) -> Result<()> {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return Ok(());
+    };
+    if meta.permissions().readonly() {
+        return Err(Error::new(
+            ErrorCode::Io,
+            format!(
+                "{} is read-only, so Orc Notes won't change it; make it writable with `chmod u+w {}`, then run the command again",
+                path.display(),
+                path.display()
+            ),
+        )
+        .with_details(serde_json::json!({ "path": path })));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.nlink() > 1 {
+            return Err(Error::new(
+                ErrorCode::Io,
+                format!(
+                    "{} has {} hard links, and replacing it would split them, so Orc Notes won't change it; make it a file of its own (copy it, then move the copy over it), then run the command again",
+                    path.display(),
+                    meta.nlink()
+                ),
+            )
+            .with_details(serde_json::json!({ "path": path })));
+        }
+    }
+    Ok(())
+}
+
+/// Holds an advisory lock on the folder holding `path` until dropped, so
+/// two CLI processes can't interleave a read-modify-rename of its block
+/// (retro-findings FR-114). The folder itself is locked, so no lock file is
+/// left beside the person's files.
+fn lock_folder(path: &Path) -> Result<Option<std::fs::File>> {
+    let Some(folder) = path
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty())
+    else {
+        return Ok(None);
+    };
+    let Ok(handle) = std::fs::File::open(folder) else {
+        return Ok(None);
+    };
+    handle.lock().map_err(|error| io_error(path, error))?;
+    Ok(Some(handle))
 }
 
 /// Refuses a file that is a symbolic link: it may point into a repository,
@@ -602,38 +738,40 @@ pub fn content(conn: &Connection, harness: Harness, machine: Option<&str>) -> Re
         }
     }
 
-    Ok(fit(session_lines, instruction_lines, sessions.first()))
+    Ok(fit(session_lines, instruction_lines))
 }
 
 /// The lines between the markers before Orc Notes has a database: the rule,
 /// and no sessions or instructions yet.
 pub fn content_without_data() -> String {
-    fit(Vec::new(), Vec::new(), None)
+    fit(Vec::new(), Vec::new())
 }
 
 /// Builds the lines between the markers, leaving out the last instruction
 /// lines, then the last session lines, until the block fits in [`LIMIT`].
-fn fit(mut sessions: Vec<String>, mut instructions: Vec<String>, first: Option<&Listed>) -> String {
-    let mut left_out = 0;
+fn fit(mut sessions: Vec<String>, mut instructions: Vec<String>) -> String {
+    let (mut sessions_out, mut instructions_out) = (0, 0);
     loop {
-        let inner = compose(&sessions, &instructions, left_out, first);
+        let inner = compose(&sessions, &instructions, sessions_out, instructions_out);
         if render(&inner).chars().count() <= LIMIT
             || (sessions.is_empty() && instructions.is_empty())
         {
             return inner;
         }
-        if instructions.pop().is_none() {
+        if instructions.pop().is_some() {
+            instructions_out += 1;
+        } else {
             sessions.pop();
+            sessions_out += 1;
         }
-        left_out += 1;
     }
 }
 
 fn compose(
     sessions: &[String],
     instructions: &[String],
-    left_out: usize,
-    first: Option<&Listed>,
+    sessions_out: usize,
+    instructions_out: usize,
 ) -> String {
     let mut lines = vec![
         "## Orc Notes".to_owned(),
@@ -659,11 +797,25 @@ fn compose(
         lines.push("Start instructions:".to_owned());
         lines.extend(instructions.iter().cloned());
     }
-    if left_out > 0 {
-        let name = first.map_or("<name>", |listed| listed.session.as_str());
+    if sessions_out + instructions_out > 0 {
+        let plural = |count: usize, one: &str, many: &str| {
+            format!("{count} {}", if count == 1 { one } else { many })
+        };
+        let mut parts = Vec::new();
+        if sessions_out > 0 {
+            parts.push(plural(sessions_out, "session", "sessions"));
+        }
+        if instructions_out > 0 {
+            parts.push(plural(
+                instructions_out,
+                "start instruction",
+                "start instructions",
+            ));
+        }
         lines.push(String::new());
         lines.push(format!(
-            "{left_out} more left out to keep this block short; run `orcnotes instructions --session {name}` for the rest."
+            "{} left out to keep this block short; run `orcnotes session list` for the sessions and `orcnotes instructions --session <name>` for your session's instructions.",
+            parts.join(" and ")
         ));
     }
     let mut inner = lines.join("\n");

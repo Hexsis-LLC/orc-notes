@@ -327,3 +327,230 @@ mod given_a_codex_override_file_with_text {
         );
     }
 }
+
+#[cfg(unix)]
+mod given_a_symlinked_claude_md {
+    use super::*;
+
+    /// Claude Code's `CLAUDE.md` linked to a file in a "dotfiles" folder.
+    fn linked() -> (Env, PathBuf) {
+        let env = with_own_files();
+        let target = env.root.path().join("dotfiles-CLAUDE.md");
+        std::fs::rename(claude_file(&env), &target).unwrap();
+        std::os::unix::fs::symlink(&target, claude_file(&env)).unwrap();
+        (env, target)
+    }
+
+    #[test]
+    fn when_the_skill_is_installed_then_the_skill_is_installed() {
+        let (env, _) = linked();
+        let run = env.run(&["skills", "install"]);
+        assert_eq!(
+            (
+                run.code,
+                env.claude.join("skills/orcnotes/SKILL.md").is_file()
+            ),
+            (0, true),
+            "{}",
+            run.stderr
+        );
+    }
+
+    #[test]
+    fn when_the_skill_is_installed_then_the_linked_file_is_untouched() {
+        let (env, target) = linked();
+        env.ok(&["skills", "install"]);
+        assert_eq!(read(&target), CLAUDE_TEXT);
+    }
+
+    #[test]
+    fn when_the_skill_is_installed_then_it_says_the_block_is_off_and_why() {
+        let (env, _) = linked();
+        let run = env.ok(&["skills", "install"]);
+        assert!(
+            run.stdout.contains("Left the instruction block off:")
+                && run.stdout.contains("is a symbolic link"),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
+    fn when_skills_status_runs_then_its_block_is_linked() {
+        let (env, _) = linked();
+        env.ok(&["skills", "install"]);
+        let blocks = env.json(&["skills", "status"])["data"]["blocks"].clone();
+        assert_eq!(blocks[0]["state"], json!("linked"));
+    }
+
+    #[test]
+    fn when_the_session_is_resumed_then_it_names_the_block_that_is_off() {
+        let (env, _) = linked();
+        env.ok(&["skills", "install"]);
+        env.ok(&["skills", "ack"]);
+        env.ok(&["init"]);
+        env.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+        let run = env.ok(&["session", "resume", "s1"]);
+        assert!(
+            run.stdout.contains("Instruction block off:"),
+            "{}",
+            run.stdout
+        );
+    }
+}
+
+#[cfg(unix)]
+mod given_a_codex_folder_orc_notes_cant_write {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// [`with_own_files`] with the Codex folder made read-only.
+    fn read_only_codex() -> Env {
+        let env = with_own_files();
+        std::fs::set_permissions(env.codex(), std::fs::Permissions::from_mode(0o555)).unwrap();
+        env
+    }
+
+    fn writable_again(env: &Env) {
+        std::fs::set_permissions(env.codex(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn when_the_skill_is_installed_then_it_is_refused_naming_the_codex_file() {
+        let env = read_only_codex();
+        let run = env.run(&["--json", "skills", "install"]);
+        writable_again(&env);
+        let message = run.json()["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned();
+        assert!(message.contains("AGENTS.md"), "{message}");
+    }
+
+    #[test]
+    fn when_the_skill_is_installed_then_the_skill_and_claude_codes_block_are_installed() {
+        let env = read_only_codex();
+        env.run(&["skills", "install"]);
+        writable_again(&env);
+        assert_eq!(
+            (
+                env.claude.join("skills/orcnotes/SKILL.md").is_file(),
+                read(&claude_file(&env)).contains("<!-- orcnotes:block:start")
+            ),
+            (true, true)
+        );
+    }
+
+    #[test]
+    fn when_the_skill_is_installed_then_codexs_file_is_unchanged() {
+        let env = read_only_codex();
+        env.run(&["skills", "install"]);
+        writable_again(&env);
+        assert_eq!(read(&codex_file(&env)), CODEX_TEXT);
+    }
+}
+
+#[cfg(unix)]
+mod given_an_unreadable_claude_md_holding_the_block {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn when_a_write_runs_then_it_is_refused_as_skill_refresh_failed() {
+        let env = installed();
+        std::fs::set_permissions(claude_file(&env), std::fs::Permissions::from_mode(0o000))
+            .unwrap();
+        let run = env.run(&["--json", "--session", "s1", "log", "add", "A line."]);
+        std::fs::set_permissions(claude_file(&env), std::fs::Permissions::from_mode(0o644))
+            .unwrap();
+        assert_eq!(run.json()["error"]["code"], json!("SKILL_REFRESH_FAILED"));
+    }
+}
+
+#[cfg(unix)]
+mod given_an_unreadable_codex_folder_with_nothing_of_orc_notes {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn when_a_write_runs_then_it_goes_through() {
+        let env = installed();
+        env.ok(&["skills", "remove"]);
+        env.ok(&["skills", "install"]);
+        std::fs::write(codex_file(&env), CODEX_TEXT).unwrap();
+        std::fs::set_permissions(env.codex(), std::fs::Permissions::from_mode(0o000)).unwrap();
+        let run = env.run(&["--session", "s1", "log", "add", "A line."]);
+        std::fs::set_permissions(env.codex(), std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(run.code, 0, "{}", run.stderr);
+    }
+}
+
+mod given_the_block_whose_line_endings_an_editor_changed {
+    use super::*;
+
+    #[test]
+    fn when_skills_status_runs_then_its_block_is_current() {
+        let env = installed();
+        let text = read(&claude_file(&env)).replace('\n', "\r\n");
+        std::fs::write(claude_file(&env), text).unwrap();
+        let blocks = env.json(&["skills", "status"])["data"]["blocks"].clone();
+        assert_eq!(blocks[0]["state"], json!("current"));
+    }
+}
+
+mod given_codex_switched_to_its_override_file {
+    use super::*;
+
+    /// [`installed`], then Codex's override file given text of its own.
+    fn switched() -> Env {
+        let env = installed();
+        std::fs::write(env.codex().join("AGENTS.override.md"), "Override.\n").unwrap();
+        env
+    }
+
+    #[test]
+    fn when_skills_status_runs_then_the_block_left_in_agents_md_is_stale() {
+        let env = switched();
+        let blocks = env.json(&["skills", "status"])["data"]["blocks"].clone();
+        let stale: Vec<Value> = blocks
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|block| block["state"] == json!("stale"))
+            .map(|block| block["path"].clone())
+            .collect();
+        assert_eq!(stale, vec![json!(codex_file(&env).to_str().unwrap())]);
+    }
+
+    #[test]
+    fn when_a_write_runs_then_the_block_moves_to_the_override_file() {
+        let env = switched();
+        env.write(&["log", "add", "A line."]);
+        assert_eq!(
+            (
+                read(&codex_file(&env)),
+                read(&env.codex().join("AGENTS.override.md")).contains("<!-- orcnotes:block:start")
+            ),
+            (CODEX_TEXT.to_owned(), true)
+        );
+    }
+}
+
+#[cfg(unix)]
+mod given_a_read_only_claude_md {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn when_the_skill_is_installed_then_the_refusal_names_the_chmod_that_fixes_it() {
+        let env = with_own_files();
+        std::fs::set_permissions(claude_file(&env), std::fs::Permissions::from_mode(0o444))
+            .unwrap();
+        let run = env.run(&["--json", "skills", "install"]);
+        let message = run.json()["error"]["message"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned();
+        assert!(message.contains("`chmod u+w "), "{message}");
+    }
+}

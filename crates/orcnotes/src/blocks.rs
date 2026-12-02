@@ -53,6 +53,9 @@ pub struct BlockStatus {
     pub harness: Harness,
     pub path: String,
     pub state: State,
+    /// Why the block is off, for a linked file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// What `skills install` did to one file.
@@ -61,45 +64,95 @@ pub struct Installed {
     pub harness: Harness,
     pub path: String,
     pub changed: bool,
+    /// Why the block was left off, for a linked file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skipped: Option<String>,
 }
 
-/// Writes the block into each harness's file (FR-080), refusing the whole
-/// install before writing anything when any block was edited by hand
-/// (FR-084).
-pub fn install(ctx: &mut Context) -> Result<Vec<Installed>> {
-    let planned = planned(ctx)?;
-    for (file, inner) in &planned {
-        if block::state(&file.path, inner)? == State::Edited {
-            return Err(block::edited_error(&file.path));
+/// Writes the block into each harness's file (FR-080), each harness on its
+/// own: a linked file is left alone and reported (FR-117), and a block that
+/// is edited or can't be written leaves its file unchanged while the other
+/// harness's block is still installed (FR-101). Returns what was done, and
+/// the first failure, if any, to refuse with once everything else is in.
+pub fn install(ctx: &mut Context) -> Result<(Vec<Installed>, Option<Error>)> {
+    let mut installed = Vec::new();
+    let mut failed = None;
+    for (file, inner) in planned(ctx)? {
+        let path = file.path.display().to_string();
+        if let Some(reason) = block::linked(&file) {
+            installed.push(Installed {
+                harness: file.harness,
+                path,
+                changed: false,
+                skipped: Some(reason),
+            });
+            continue;
+        }
+        let wrote = match block::state(&file.path, &inner) {
+            Ok(State::Edited) => Err(block::edited_error(&file.path)),
+            Ok(_) => block::write(&file.path, &inner),
+            Err(error) => Err(error),
+        };
+        match wrote {
+            Ok(wrote) => {
+                let _ = remove_unread(&file);
+                installed.push(Installed {
+                    harness: file.harness,
+                    path,
+                    changed: wrote != Wrote::Nothing,
+                    skipped: None,
+                });
+            }
+            Err(error) => {
+                failed.get_or_insert(error);
+            }
         }
     }
-    let mut installed = Vec::new();
-    for (file, inner) in &planned {
-        let wrote = block::write(&file.path, inner)?;
-        installed.push(Installed {
-            harness: file.harness,
-            path: file.path.display().to_string(),
-            changed: wrote != Wrote::Nothing,
-        });
-    }
-    Ok(installed)
+    Ok((installed, failed))
 }
 
-/// Takes the block out of each harness's file, refusing before changing
-/// anything when one was edited by hand (FR-084, FR-085). Returns the files
+/// Takes the block out of a Codex file Codex no longer reads, when it has
+/// one (FR-105), returning whether it did, since the block then belongs in
+/// the file Codex reads now. A failure there is left for `skills status` to
+/// report.
+fn remove_unread(file: &File) -> bool {
+    block::unread_file(file)
+        .filter(|unread| !block::is_link(unread))
+        .is_some_and(|unread| block::remove(&unread).unwrap_or(false))
+}
+
+/// Every file that may hold a block: each harness's file, and the Codex file
+/// Codex no longer reads.
+fn every_file() -> Result<Vec<File>> {
+    let mut all = Vec::new();
+    for file in block::files()? {
+        if let Some(unread) = block::unread_file(&file) {
+            all.push(File {
+                harness: file.harness,
+                path: unread,
+            });
+        }
+        all.push(file);
+    }
+    Ok(all)
+}
+
+/// Takes the block out of each file that may hold one, both of Codex's
+/// included, refusing before changing anything when one was edited by hand
+/// (FR-084, FR-085, FR-105). A linked file is left alone. Returns the files
 /// a block was taken out of.
 pub fn remove() -> Result<Vec<String>> {
-    let files = block::files()?;
+    let files: Vec<File> = every_file()?
+        .into_iter()
+        .filter(|file| block::linked(file).is_none())
+        .collect();
     for file in &files {
-        if !block::is_link(&file.path) && block::state(&file.path, "")? == State::Edited {
+        if block::state(&file.path, "")? == State::Edited {
             return Err(block::edited_error(&file.path));
         }
     }
     let mut removed = Vec::new();
     for file in &files {
-        if block::is_link(&file.path) {
-            continue;
-        }
         if block::remove(&file.path)? {
             removed.push(file.path.display().to_string());
         }
@@ -107,38 +160,79 @@ pub fn remove() -> Result<Vec<String>> {
     Ok(removed)
 }
 
-/// Each harness's block: `current`, `outdated`, `missing`, or `edited`
-/// (FR-085).
+/// Each harness's block: `current`, `outdated`, `missing`, `edited`,
+/// `linked`, or `unreadable`, and `stale` for a block in the Codex file
+/// Codex no longer reads (FR-085, FR-103, FR-105, FR-117).
 pub fn statuses(ctx: &mut Context) -> Result<Vec<BlockStatus>> {
-    planned(ctx)?
-        .into_iter()
-        .map(|(file, inner)| {
-            Ok(BlockStatus {
+    let mut statuses = Vec::new();
+    for (file, inner) in planned(ctx)? {
+        if let Some(unread) = block::unread_file(&file)
+            && matches!(block::state(&unread, ""), Ok(state) if state != State::Missing)
+        {
+            statuses.push(BlockStatus {
                 harness: file.harness,
-                path: file.path.display().to_string(),
-                state: block::state(&file.path, &inner)?,
-            })
-        })
-        .collect()
+                path: unread.display().to_string(),
+                state: State::Stale,
+                reason: None,
+            });
+        }
+        let linked = block::linked(&file);
+        let state = match &linked {
+            Some(_) => State::Linked,
+            None => block::state(&file.path, &inner).unwrap_or(State::Unreadable),
+        };
+        statuses.push(BlockStatus {
+            harness: file.harness,
+            path: file.path.display().to_string(),
+            state,
+            reason: linked,
+        });
+    }
+    Ok(statuses)
 }
 
-/// Before a write, as the skill gate does for the skill copy: refuses with
-/// `INSTRUCTION_BLOCK_EDITED` while a block was edited by hand, refreshes an
-/// outdated one, and installs a missing one in Claude Code's file while the
-/// skill is installed there (FR-084, FR-088). A block it can't write refuses the write with
-/// `SKILL_REFRESH_FAILED`. Returns the notices to print.
+/// Why each harness's block is off because its file is linked, as lines for
+/// `session resume` (FR-117).
+pub fn linked_lines() -> Vec<String> {
+    block::files()
+        .map(|files| {
+            files
+                .iter()
+                .filter_map(block::linked)
+                .map(|reason| format!("Instruction block off: {reason}."))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Before a write, as the skill gate does for the skill copy (FR-084,
+/// FR-088, FR-103): refuses with `INSTRUCTION_BLOCK_EDITED` while a block
+/// was edited by hand, refreshes an outdated one, installs Claude Code's
+/// missing one while the skill is installed, and takes out a block left in
+/// the Codex file Codex no longer reads. Where Orc Notes keeps a block, or
+/// should, a file it can't read or write refuses the write with
+/// `SKILL_REFRESH_FAILED`, naming the file and the fix; a harness where
+/// nothing of Orc Notes is installed and whose file can't be read is
+/// skipped, as is a linked file. Returns the notices to print.
 pub fn gate(ctx: &mut Context, skill_installed: bool) -> Result<Vec<String>> {
     let mut notices = Vec::new();
     for (file, inner) in planned(ctx)? {
-        if block::is_link(&file.path) {
+        if block::linked(&file).is_some() {
             continue;
         }
-        let state = block::state(&file.path, &inner)?;
+        let moved = remove_unread(&file);
+        let kept_here = moved || (file.harness == Harness::ClaudeCode && skill_installed);
+        let state = match block::state(&file.path, &inner) {
+            Ok(state) => state,
+            Err(error) if kept_here => return Err(refresh_failed(&file, &error)),
+            Err(_) => continue,
+        };
         let wanted = match state {
             State::Current => continue,
             State::Edited => return Err(block::edited_error(&file.path)),
             State::Outdated => true,
-            State::Missing => file.harness == Harness::ClaudeCode && skill_installed,
+            State::Missing => kept_here,
+            State::Linked | State::Unreadable | State::Stale => false,
         };
         if !wanted {
             continue;
@@ -162,10 +256,11 @@ pub fn gate(ctx: &mut Context, skill_installed: bool) -> Result<Vec<String>> {
 }
 
 /// After a command that changed what a block holds (FR-083): rewrites each
-/// block whose content changed, writing only when it differs, and leaves a
-/// file with no block alone. A block it can't write is reported as a notice,
-/// since the command's own change is done; the next write's gate refuses
-/// until it is fixed.
+/// block whose content changed, writing only when it differs, leaves a file
+/// with no block alone, and takes out a block left in the Codex file Codex
+/// no longer reads. A block it can't write is reported as a notice, since
+/// the command's own change is done; the next write's gate refuses with
+/// `SKILL_REFRESH_FAILED` until it can be written.
 pub fn refresh(ctx: &mut Context) -> Vec<String> {
     let planned = match planned(ctx) {
         Ok(planned) => planned,
@@ -178,10 +273,20 @@ pub fn refresh(ctx: &mut Context) -> Vec<String> {
     };
     let mut notices = Vec::new();
     for (file, inner) in planned {
-        if block::is_link(&file.path) {
+        if block::linked(&file).is_some() {
             continue;
         }
+        let moved = remove_unread(&file);
         match block::state(&file.path, &inner) {
+            Ok(State::Missing) if moved => {
+                if let Err(error) = block::write(&file.path, &inner) {
+                    notices.push(format!(
+                        "couldn't move the Orc Notes instruction block into {}: {}; the next write is refused until it can be",
+                        file.path.display(),
+                        error.message
+                    ));
+                }
+            }
             Ok(State::Outdated) => {
                 if let Err(error) = block::write(&file.path, &inner) {
                     notices.push(format!(
@@ -195,7 +300,7 @@ pub fn refresh(ctx: &mut Context) -> Vec<String> {
                 "the Orc Notes instruction block in {} was edited by hand, so it wasn't refreshed; the next write is refused until it's fixed",
                 file.path.display()
             )),
-            Ok(State::Current | State::Missing) => {}
+            Ok(_) => {}
             Err(error) => notices.push(format!(
                 "couldn't read the Orc Notes instruction block in {}: {}",
                 file.path.display(),

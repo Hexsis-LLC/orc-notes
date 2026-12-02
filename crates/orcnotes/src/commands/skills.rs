@@ -21,14 +21,26 @@ pub fn run(command: &SkillsCommand, ctx: &mut Context) -> CommandResult {
 
 fn install(ctx: &mut Context) -> CommandResult {
     let path = skill::path()?;
-    // Settings that aren't valid, or an edited instruction block, refuse
-    // the install before anything is written (retro-findings FR-084,
-    // FR-090).
-    crate::blocks::check_hooks()?;
-    let blocks = crate::blocks::install(ctx)?;
-    let hooks = crate::blocks::install_hooks()?;
-    // The core never downgrades the skill (FR-006).
+    // The skill copy first, so nothing after it can leave the skill missing
+    // (retro-findings FR-101). The core never downgrades it (FR-006).
     skill::install(&path)?;
+    // Each harness's block on its own: a failure leaves that file unchanged
+    // and is refused once everything else is in.
+    let (blocks, block_failed) = crate::blocks::install(ctx)?;
+    let hooks = crate::blocks::check_hooks().and_then(|()| crate::blocks::install_hooks());
+    if let Some(failed) = block_failed {
+        return Err(Error::new(
+            failed.code,
+            format!(
+                "installed the Orc Notes skill at {}, but {}; every other instruction block is installed",
+                path.display(),
+                failed.message
+            ),
+        )
+        .with_details(failed.details.clone().unwrap_or(serde_json::Value::Null))
+        .into());
+    }
+    let hooks = hooks?;
     let shown = path.display().to_string();
     let next = if acknowledged(ctx)? {
         "It is already acknowledged."
@@ -37,13 +49,14 @@ fn install(ctx: &mut Context) -> CommandResult {
     };
     let mut block_lines: Vec<String> = blocks
         .iter()
-        .map(|block| {
-            format!(
+        .map(|block| match &block.skipped {
+            Some(reason) => format!("Left the instruction block off: {reason}."),
+            None => format!(
                 "{} the Orc Notes instruction block in {} for {}.",
                 if block.changed { "Wrote" } else { "Kept" },
                 block.path,
                 block.harness.as_str()
-            )
+            ),
         })
         .collect();
     for hook in &hooks {
@@ -157,9 +170,14 @@ fn status(ctx: &mut Context) -> CommandResult {
             .and_then(|state| state.as_str().map(str::to_owned))
             .unwrap_or_default();
         text.push_str(&format!(
-            "\nInstruction block for {} in {}: {state}.",
+            "\nInstruction block for {} in {}: {state}{}.",
             block.harness.as_str(),
-            block.path
+            block.path,
+            block
+                .reason
+                .as_deref()
+                .map(|reason| format!(" ({reason})"))
+                .unwrap_or_default()
         ));
     }
     Ok(Output::new(
