@@ -11,7 +11,7 @@ use serde::Serialize;
 
 /// This machine's global ID when it is connected to a sync service, so the
 /// block lists only its own sessions.
-fn this_machine() -> Option<String> {
+pub(crate) fn this_machine() -> Option<String> {
     let files = orcnotes_core::sync::settings::Files::default_location().ok()?;
     orcnotes_core::sync::settings::writer(&files)
         .ok()

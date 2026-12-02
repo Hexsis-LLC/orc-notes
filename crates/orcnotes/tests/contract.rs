@@ -578,6 +578,10 @@ fn shapes() -> Vec<(String, String)> {
         "changes (checkpoints)",
         env.json(&["--session", "s3", "changes", "--since", "1h"]),
     );
+    record(
+        "session context",
+        env.json(&["session", "context", "--harness", "claude-code"]),
+    );
     record("retro", env.json(&["--session", "s3", "retro"]));
     let recorded = in_s3(&[
         "retro",
@@ -1893,6 +1897,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "changes (checkpoints)",
         "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_}",
     ),
+    ("session context", "{bound:_,rearmed:_,session:_,text:_}"),
     (
         "retro",
         "{checkpoints:{opened:_,outcomes:{friction:{none:_}},settled:_,still_current:_,still_open:_},context_checks:{held:_,resumes_after:_},corrected:[],friction:[{count:_,key:_,kind:_,occurrences:_}],human_waits:{longest:[],total_secs:_},instructions_added:[],overdue:{longest:[],total_secs:_},refusals:[],refusals_without_session:_,reopened:[],session:_,since:_,since_retro:_,until:_}",

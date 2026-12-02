@@ -109,7 +109,8 @@ pub enum Kind {
     /// blocks the command that clears it, updates (`update`), and the sync
     /// connection (`sync connect`, `sync status`, and `sync disconnect`),
     /// which touch no workspace, so neither the skill gate nor
-    /// `SYNC_MACHINE_REMOVED` blocks them.
+    /// `SYNC_MACHINE_REMOVED` blocks them; and `session context`, which a
+    /// harness hook runs and nothing may refuse (retro-findings FR-098).
     Skills,
 }
 
@@ -125,6 +126,7 @@ impl Command {
             },
             Command::Session(command) => match command {
                 SessionCommand::List { .. } | SessionCommand::Show { .. } => Kind::Read,
+                SessionCommand::Context { .. } => Kind::Skills,
                 SessionCommand::Start { .. }
                 | SessionCommand::Resume { .. }
                 | SessionCommand::Close { .. }
@@ -285,7 +287,7 @@ impl Command {
                 WorkspaceCommand::Link { .. } => uses(false),
             },
             Command::Session(command) => match command {
-                SessionCommand::List { .. } => uses(false),
+                SessionCommand::List { .. } | SessionCommand::Context { .. } => uses(false),
                 SessionCommand::Start { .. }
                 | SessionCommand::Resume { .. }
                 | SessionCommand::Show { .. }
@@ -434,7 +436,8 @@ impl Command {
                 | SessionCommand::Reopen { .. }
                 | SessionCommand::Delete { .. }
                 | SessionCommand::Restore { .. }
-                | SessionCommand::Keep { .. } => takes(false),
+                | SessionCommand::Keep { .. }
+                | SessionCommand::Context { .. } => takes(false),
             },
             Command::Instructions(args) => match &args.command {
                 None | Some(InstructionsCommand::List { .. } | InstructionsCommand::Pending) => {
@@ -755,6 +758,20 @@ pub enum SessionCommand {
         /// Why it stays open, kept on its events.
         #[arg(long)]
         reason: String,
+    },
+    /// Print what a harness hook adds to the agent's context, from the
+    /// hook's input on standard input: after compaction, the session the
+    /// conversation runs, re-armed as `session resume` does; otherwise the
+    /// open sessions to resume. Harness hooks run it, and it never refuses
+    /// them.
+    Context {
+        /// The harness whose hook runs it: claude-code or codex.
+        #[arg(long, required = true)]
+        harness: String,
+        /// Print what the summary before compaction must keep, and record
+        /// nothing.
+        #[arg(long)]
+        pre_compact: bool,
     },
 }
 

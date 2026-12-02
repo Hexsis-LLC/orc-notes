@@ -424,7 +424,9 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                     reason: reason.clone(),
                 })?)
             }
-            SessionCommand::Show { .. } | SessionCommand::List { .. } => return Ok(None),
+            SessionCommand::Show { .. }
+            | SessionCommand::List { .. }
+            | SessionCommand::Context { .. } => return Ok(None),
         },
         Command::Instructions(InstructionsArgs {
             command: Some(instructions),

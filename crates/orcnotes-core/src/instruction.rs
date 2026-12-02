@@ -1210,7 +1210,8 @@ fn latest_start(conn: &Connection, session: &Session) -> Result<(i64, String)> {
     let latest: Option<(String, Option<String>)> = conn
         .query_row(
             "SELECT at, details FROM session_events
-              WHERE session_id = ?1 AND kind IN ('started', 'resumed', 'reopened')
+              WHERE session_id = ?1
+                AND kind IN ('started', 'resumed', 'reopened', 'context_reloaded')
               ORDER BY id DESC LIMIT 1",
             [session.id],
             |row| Ok((row.get(0)?, row.get(1)?)),

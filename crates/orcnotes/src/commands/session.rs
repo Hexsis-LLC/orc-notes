@@ -92,6 +92,10 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             Ok(Output::new(json!({"sessions": to_value(&sessions)}), text))
         }
         SessionCommand::Close { name } => close(name, ctx),
+        SessionCommand::Context {
+            harness,
+            pre_compact,
+        } => crate::commands::session_context::run(harness, *pre_compact, ctx),
         SessionCommand::Reopen { name, reason } => {
             let reason = Reason::new(reason, "reason")?;
             let (reopened, due) = ctx.session_command(name, |tx, workspace| {
@@ -245,7 +249,7 @@ fn resumption_text(resumption: &Resumption) -> String {
 
 /// When the session's context check comes due next, such as `Context check:
 /// after 40 writes or at 2026-12-02 15:20 UTC` (retro-findings FR-076).
-fn context_check_line(view: &SessionView) -> String {
+pub(crate) fn context_check_line(view: &SessionView) -> String {
     let check = &view.context_check;
     if check.is_due() {
         return format!(
@@ -266,7 +270,7 @@ fn context_check_line(view: &SessionView) -> String {
 
 /// Where a session stands, section by section, as `session resume` and
 /// `session show` print it (spec FR-051).
-fn view_sections(view: &SessionView) -> Vec<String> {
+pub(crate) fn view_sections(view: &SessionView) -> Vec<String> {
     let summary = &view.summary;
     let recent = summary.recent.iter().map(|version| {
         format!(

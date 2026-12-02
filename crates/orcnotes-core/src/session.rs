@@ -256,6 +256,33 @@ fn started(conn: &Connection, workspace: &Workspace, id: i64) -> Result<Session>
     Ok(session)
 }
 
+/// Re-arms an open session after its harness compacted the agent's context,
+/// as `session resume` does (retro-findings FR-092): records a
+/// `context_reloaded` event with the hook's `source`, which restarts the
+/// context check, and makes the start instructions pending again. It counts
+/// no write and isn't held by any hold.
+pub fn reload_context(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    source: &str,
+) -> Result<Session> {
+    conn.execute(
+        "UPDATE sessions SET last_activity_at = ?2 WHERE id = ?1",
+        params![session.id, clock::now()],
+    )?;
+    let mut details = json!({ START_WRITE_COUNT: session.write_count });
+    details["source"] = json!(source);
+    record_event(
+        conn,
+        session.id,
+        EventKind::ContextReloaded,
+        None,
+        Some(details),
+    )?;
+    started(conn, workspace, session.id)
+}
+
 /// A harness change a resume recorded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct HarnessChange {
@@ -719,6 +746,9 @@ pub enum EventKind {
     Deleted,
     Restored,
     Kept,
+    /// A harness hook re-armed the session after compaction
+    /// (retro-findings FR-092).
+    ContextReloaded,
 }
 
 impl EventKind {
@@ -733,6 +763,7 @@ impl EventKind {
             EventKind::Deleted => "deleted",
             EventKind::Restored => "restored",
             EventKind::Kept => "kept",
+            EventKind::ContextReloaded => "context_reloaded",
         }
     }
 
@@ -740,6 +771,7 @@ impl EventKind {
     pub fn label(self) -> &'static str {
         match self {
             EventKind::HarnessChanged => "harness changed",
+            EventKind::ContextReloaded => "context reloaded",
             other => other.as_str(),
         }
     }
@@ -753,6 +785,7 @@ impl EventKind {
             "reopened" => EventKind::Reopened,
             "deleted" => EventKind::Deleted,
             "restored" => EventKind::Restored,
+            "context_reloaded" => EventKind::ContextReloaded,
             _ => EventKind::Kept,
         }
     }
