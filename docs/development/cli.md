@@ -33,7 +33,7 @@ Without `ORCNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 000
 
 ## Upgrade an existing install to schema version 7
 
-The release after 0.3.2, expected to be 0.4.0 since the change is breaking ([ADR 0004](../adr/0004-cli-output-contract.md)), migrates the database to schema version 7 ([ADR 0021](../adr/0021-schema-version-7-checklists-retros-and-refusal-log.md)) and adds checklists, `entry reopen`, revisit times, retros, the refusal log, the context check, and `orcnotes session check`. It refuses what 0.3.x let through:
+0.4.0, a minor version because the change is breaking ([ADR 0004](../adr/0004-cli-output-contract.md)), migrates the database to schema version 7 ([ADR 0021](../adr/0021-schema-version-7-checklists-retros-and-refusal-log.md)) and adds checklists, `entry reopen`, revisit times, retros, the refusal log, the context check, and `orcnotes session check`. It refuses what 0.3.x let through:
 
 - `--next-by human` outside a status that needs the human: `HUMAN_STEP_NEEDS_HUMAN_STATUS`. Move the entry to `needs-human` or `asked` with a human note, or give the step to `agent` or `subagent`. An entry already breaking the rule comes back at the next checkpoint as a `human_step_misplaced` item, settled the same way.
 - Finishing an entry with an open checklist item: `CHECKLIST_OPEN`. Tick each item with `orcnotes entry checklist tick <entry> <n> --evidence <text> --session <name>`, or waive it with `orcnotes entry checklist waive <entry> <n>... --reason <text> --session <name>`.

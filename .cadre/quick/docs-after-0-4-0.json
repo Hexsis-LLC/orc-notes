@@ -1,0 +1,238 @@
+{
+  "schemaVersion": 1,
+  "quickId": "docs-after-0-4-0",
+  "title": "Bring the docs up to date now that 0.4.0 is published",
+  "intent": "Bring the docs that still speak of 0.4.0's features as future work up to date now that 0.4.0 is published: sync-service.md, install.md, release.md, cli.md, the product overview, and the skill's Sync section. No behaviour changes.",
+  "outcome": "docs/operations/sync-service.md says machines connect from 0.4.0 with `orcnotes sync connect` or Settings › Sync but send no work yet, tells people to deploy from `v0.4.0` or later, and offers the curl token check before a machine connects rather than until machines can. docs/operations/install.md says the .deb and .rpm ship from 0.4.0, published on 2026-12-02, and that the Linux app never checks for updates, instead of claiming it reaches no network, which a connected machine now does. docs/operations/release.md names 0.4.0 as the first release with the .deb and .rpm. docs/development/cli.md names 0.4.0 as the release that migrates to schema version 7. docs/product/overview.md says the CLI connects to and asks the owner's sync service for status from 0.4.0, and that sending writes comes in a later release, instead of saying phase 2 sends them. skills/orcnotes/SKILL.md's Sync section says a connected machine records what it shares and its writes but sends none of it yet. No code, test, or behaviour changed.",
+  "acceptance": [
+    "No current doc says the .deb, .rpm, sync connect, or schema version 7 arrive in a release after 0.3.2 or are expected in 0.4.0.",
+    "No current doc claims a 0.4.0 machine sends its work to the sync service, or that the Linux app reaches no network at all.",
+    "Dated records (the decision register, ADRs, qualification and research records) keep their text."
+  ],
+  "affectedPaths": [
+    "docs/development/cli.md",
+    "docs/operations/install.md",
+    "docs/operations/release.md",
+    "docs/operations/sync-service.md",
+    "docs/product/overview.md",
+    "skills/orcnotes/SKILL.md"
+  ],
+  "verification": [
+    {
+      "check": "task check",
+      "result": "passed",
+      "evidence": "Exit 0 at the staged tree on base cd548a2b: front-end lint, svelte-check, Vitest 720 tests in 60 files, layout tests 128 passed, build; check-names; cargo fmt --check; clippy with warnings denied; Rust tests 4,412 passed, 0 failed, including tests/skill_text.rs."
+    },
+    {
+      "check": "Claims checked against the code and the release",
+      "result": "passed",
+      "evidence": "crates/orcnotes-sync-client: connect POSTs /v1/connect with the connect token and version only, status GETs /v1/hello, the app holds /v1/stream, disconnect reaches no network; gh release view v0.4.0 lists orc-notes_amd64.deb and orc-notes.x86_64.rpm, and its notes say nothing is sent to the service yet."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/executions/execution-2026-12-01T13-09-45-451Z.json",
+      "sha256": "2a21374f173601cb4206038062b4ab805207dedb8b42d79ab26a46eb8b5866eb"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/plan.md",
+      "sha256": "913fea04bd9437de002391d06de665f6fb6642179440a072250dea77c2c752fd"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/spec.md",
+      "sha256": "d0088fd485a94b2656759ab46095a5196b9f46795b0db76624b7d17018d7a18b"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "984a4c60556e450f2c5ada61d6a2f9bca3d0e686876bd103c17eb422df1c15b2"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/executions/execution-2026-12-02T06-28-02-904Z.json",
+      "sha256": "75fd6b83a7c5869d477d655e9e2c952f63964522f466d97456d8126f878ef1c0"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/plan.md",
+      "sha256": "0726cb79c55f36ddc283084f2f402f1b0f049a7e4dd7b87cc3414aeaca124cbd"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/spec.md",
+      "sha256": "fffee36a53b9000402ea22a2da89dfe3b2f991cf2ebea2becd2c6625605b3038"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "ae181c3de30b1b7895452374fae12b3227ebd65df2dae18e7c272ad9953aba71"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "eb2cb3c19d2a5472f589612279de76bdb17706d075615fc52734ae77dd59a2e7"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-11-30T19-55-25-272Z.json",
+      "sha256": "acd0721fa4630c8e20728562b9d914a84f495c8bb82de324f7f798b249aacbce"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "73b91d4c67758d1f56c0e68e5659046e827b6235799083f45428ee9213b99b9d"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "e542e3cc5ab9d2e74c56a2d922210d34de047897c235d1115b248f678f576b1c"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "a12f2679510e387237572647158fd66ddc85816b03472515b20270ed1cdc95cb"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [],
+  "operation": "op:quick-a2f702eca32729e86fe1d07e8434334c",
+  "product": {
+    "baseCommit": "cd548a2b787bdf09e0abf87a2ce5fe7300235faf",
+    "verificationDigest": "6a5992c050a56ac8c2e494181ed0bbe0ef36cb7eca60b042e22bb2fdce5f0bd8",
+    "changes": [
+      {
+        "path": "docs/development/cli.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "e9f283aa83e3aa5c57daaae521c975a2c4c1a89d9d05f48cfd5515ad1e404609"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "2846ddb9c1c4b23a51174c9f32dcd4e90f7d7bafea8de13a3f210b94a056b329"
+        }
+      },
+      {
+        "path": "docs/operations/install.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "31229540480b347b3fcfa6a51986cc38c2445233982bd23ecfdee816b4c8ec67"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "2d639e2df856f7399e623c9780682b055247a467d20c961b18a7e27dcf1d3d82"
+        }
+      },
+      {
+        "path": "docs/operations/release.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "0953b062f031ef1b8f78e2568e2d6271275c08ce4660ee40293e4e3926cc0f1c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "46c49e66cb0b298a5c315e629f95d9c59de160af444401e69f7c7a9a438b04ac"
+        }
+      },
+      {
+        "path": "docs/operations/sync-service.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "06010a99a9694d3a78e9c930a323e63cc20ddfdafc06f8236934e69b37bbc139"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "795fb0d33cca19859d95e4ffeabba33e673c335a7850e6ece516336e10cfec2f"
+        }
+      },
+      {
+        "path": "docs/product/overview.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "38a3ed63a315bc3a58c9ea48e47b6d12ccda99958692b7c25ec7eebf70f314cc"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "a56c6cf2c13a41261c8459dd1d6f9b8288d98e9e0c84741fc90d15e6592b029c"
+        }
+      },
+      {
+        "path": "skills/orcnotes/SKILL.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "9adba670082e75dd299c2f0e0a5f3a2e262a877b3a07328b7ff3be41502028e0"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "7857a5f61390d1b491c69d2902cacdf1bc8a06a8f1d49bdd2fcce07f207f444f"
+        }
+      }
+    ]
+  }
+}
