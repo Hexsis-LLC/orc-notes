@@ -6,19 +6,21 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":1,"planRevision":1,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"}]}
+{"schemaVersion":1,"specRevision":2,"planRevision":2,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 1
-- Plan revision: 1
+- Spec revision: 2
+- Plan revision: 2
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
 | `patterns/actionable-refusals.md` | The track changes the advice of `UPDATES_FROM_PACKAGE_MANAGER`, `NOT_INSTALLED_CLI`, `SKILL_NEWER_THAN_CLI`, the skill gate, and the setup prompt per Linux family, and adds refusals to `build-linux.sh` (including a missing or unreachable Docker), `publish-linux.sh`, `publish-release.sh --publish`, and the new `try-linux-packages.sh`. | Build every advice from one place per delivery and family in the core (`updates::install_advice`, `updates::newest_release_advice`), so the refusals, Settings, the setup prompt, and the skill give the same commands. Give exact backticked commands: `apt install ./…` and `dnf install <url>` install a system package, which only the user can do, so tests pin their exact text and `details.commands`, and their comments say why they aren't run. Scripts refuse naming the file, soname, or command that fixes it, and install nothing. Keep `task install` to text about a checkout build. |
 
 The core-invariant and scope-guard patterns don't apply: this track adds no core rule over sessions, entries, fog, or workflows, and no bulk or derived-property guard. Its changes are to how the Linux advice is chosen, the release build, and the release scripts.
+
+Revision 2 (review round 1 of PR #88) reassessed this seed: `actionable-refusals.md` is unchanged (`4800e090…`) and still applies to the new refusals (an unplaced strong `GLIBC_*` name, `TRY_LINUX_IMAGES` in a release) and to the RHEL-like message's added sentence; the other patterns still don't apply.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: The decisions and the ADR
@@ -216,3 +218,17 @@ Under `## Uninstall`, after the Arch Linux line:
 ~~~markdown
 On Debian and Ubuntu, `sudo apt remove orc-notes`, and on Fedora and RHEL, `sudo dnf remove orc-notes`, remove the app and the CLI and keep your data folder.
 ~~~
+
+- T6.2: after a full `task check` at `7ed5301` (exit 0; Rust 4,113, Vitest 720), the branch was pushed and [PR #88](https://github.com/Hexsis-LLC/orc-notes/pull/88) opened. Its review comes from the orchestrator's reviewer, so T6.2 is blocked on those findings. The first pre-push check failed the names check on this track's execution journal, which quotes the stack decision's title; the journal can't be edited, so `scripts/check-names.allow` gained a line rule for that one quote (`7ed5301`).
+- **Correction:** the T6.2 `block` record lists `scripts/check-names.allow`'s digest as sixty-four zeros, a placeholder sent without computing it. The right one is `f08641bbb5ad5b91674e5e5358d109f751014afb1d1c59fb62474d037d974875`. This repeats Phase 4's mistake: compute every digest a Cadre record cites before the call.
+
+## Review round 1 of PR #88 (revision 2)
+
+### Inputs read
+
+- The orchestrator's message of 2026-12-02 with two reviewers' findings at `7ed5301`: 1 High, 2 Medium, 12 Low; the spec and plan at revision 1; this learning.
+
+### Decisions and corrections
+
+- Revision 2 adds the findings to the spec (FR-003, FR-005, FR-007, FR-010, FR-011, NFR-003, NFR-007, AC-006, AC-010, AC-012) and to Phase 6 as T6.2 (code), T6.3 (docs), and T6.4 (a fresh dry run), before the pull-request task, now T6.5. M1, a Mac-only release making the Debian and Fedora advice fail until the Linux files attach, waits for the owner.
+- **Correction (L12):** T2.1's handoff digest for `crates/orcnotes-core/src/updates.rs`, `f445b5a4…`, is the file at `d57efd4`, not at T2.1's own commit `a40b6dd` (`94d5d892b8254568a7f9227e36083ba69df680c44a8ef09bfa68e823a8a660b9`); T3.2's for `crates/release-tools/src/linux_package.rs`, `90916884…`, is the file at `04abbe7`, not at T3.2's own `55dca75` (`21d5d13740d653c269ba8d41ad32d1c179d10d4ccc3c68b8fd522b3296b5b435`). Both were hashed from the working tree after later edits; hash a source at the commit the record names.

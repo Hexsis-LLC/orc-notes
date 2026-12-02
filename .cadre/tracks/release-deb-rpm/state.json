@@ -4,42 +4,54 @@
   "title": "Release Orc Notes as .deb and .rpm packages",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 1,
+  "checkpoint": "ready",
+  "revision": 2,
   "dependencies": [
     "release-arch-linux"
   ],
   "commits": {
-    "spec": "op:track-1b79d8ce2b1abb2b70335e62f622a150",
-    "plan": "op:track-1b79d8ce2b1abb2b70335e62f622a150",
-    "dependencyContext": "op:track-1b79d8ce2b1abb2b70335e62f622a150"
+    "spec": "op:revise-000c50af461ff2df4e695803b5f69894",
+    "plan": "op:revise-000c50af461ff2df4e695803b5f69894",
+    "dependencyContext": "op:revise-000c50af461ff2df4e695803b5f69894"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "555aa04bf3d454bd380b9d45a85616342a8ad9c6",
-    "expectedCommit": "cadre(implement): start release-deb-rpm",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-02T00-04-33-307Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-02T00:04:33.307Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-12-02T00-04-33-307Z",
     "journal": "executions/execution-2026-12-02T00-04-33-307Z.json",
-    "mode": "parallel",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
-    "graphDigest": "2e2d8dc21d8f91e2163ffdda37d34188e32fd888b6d5cb1af3f7fa6558ac5e02",
-    "planRevision": 1
+    "planRevision": 1,
+    "graphDigest": "2e2d8dc21d8f91e2163ffdda37d34188e32fd888b6d5cb1af3f7fa6558ac5e02"
   },
-  "lastExecution": null,
   "reviewCycles": [],
   "history": [
     {
       "action": "track",
       "commit": "op:track-1b79d8ce2b1abb2b70335e62f622a150"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-000c50af461ff2df4e695803b5f69894",
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "555aa04bf3d454bd380b9d45a85616342a8ad9c6",
+        "expectedCommit": "cadre(implement): start release-deb-rpm",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-02T00-04-33-307Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-02T00:04:33.307Z",
+        "executionId": "2026-12-02T00-04-33-307Z",
+        "journal": "executions/execution-2026-12-02T00-04-33-307Z.json",
+        "mode": "parallel",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "2e2d8dc21d8f91e2163ffdda37d34188e32fd888b6d5cb1af3f7fa6558ac5e02",
+        "planRevision": 1
+      }
     }
   ]
 }

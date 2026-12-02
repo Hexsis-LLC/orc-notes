@@ -3,8 +3,8 @@
   "schemaVersion": 1,
   "executionId": "2026-12-02T00-04-33-307Z",
   "trackId": "release-deb-rpm",
-  "status": "in_progress",
-  "checkpoint": "T6.1:completed",
+  "status": "superseded",
+  "checkpoint": "superseded-by-revision",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -808,7 +808,7 @@
         "P5",
         "T6.1"
       ],
-      "status": "pending",
+      "status": "blocked",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -817,7 +817,26 @@
       "mergeCommit": null,
       "verification": null,
       "approval": null,
-      "blocker": null
+      "blocker": "PR https://github.com/Hexsis-LLC/orc-notes/pull/88 is open at 7ed5301 after a full task check (exit 0); per the orchestrator's condition 1, its review comes from a separate reviewer the orchestrator delegates, so T6.2 waits for those findings.",
+      "handoff": {
+        "decisions": [
+          "Pushed 7ed5301 only after task check passed in full (Rust 4113, Vitest 720).",
+          "check-names.allow gained a line rule for the execution journal's quoted stack-decision title (7ed5301)."
+        ],
+        "failedApproaches": [
+          "The first pre-push check failed the names check on the execution journal's quoted title; fixed with an allow line, since the journal can't be edited."
+        ],
+        "openQuestions": [
+          "The reviewer's findings on PR #88."
+        ],
+        "nextAction": "Apply the reviewer's findings in the phases that own them, run task check in full, push, then finish T6.2 and T6.3; T7.1 is the owner's.",
+        "sources": [
+          {
+            "path": "scripts/check-names.allow",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      }
     },
     "T6.3": {
       "id": "T6.3",

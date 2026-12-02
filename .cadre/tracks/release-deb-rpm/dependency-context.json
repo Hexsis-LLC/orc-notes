@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "specRevision": 1,
-  "planRevision": 1,
+  "specRevision": 2,
+  "planRevision": 2,
   "dependencies": [
     "release-arch-linux"
   ],
