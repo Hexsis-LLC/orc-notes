@@ -3,18 +3,27 @@
 //! own rules (review B6, round 2): `cargo uninstall` only for one cargo's
 //! records list that isn't a symbolic link, `rm` otherwise, and nothing for a
 //! program OR Notes didn't build. The script runs with a temporary HOME; it
-//! refuses before it installs anything.
+//! refuses before it installs anything. Its PATH holds no system folder, only
+//! links to the tools it runs, so an `orcnotes` installed on the machine, such
+//! as the package's `/usr/bin/orcnotes`, never changes why it refuses.
+#![cfg(unix)]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/install-cli.sh");
 
+/// The programs the script runs before it refuses; everything else it runs on
+/// the way is a bash builtin. `git` and `cargo`, which it runs only once every
+/// check has passed, are left out, so a script that wrongly gets that far
+/// stops instead of building.
+const TOOLS: [&str; 1] = ["grep"];
+
 /// A program carrying the marker every OR Notes build embeds.
 const OLD_CLI: &str = "#!/bin/sh\n# <!-- ornotes-skill-version: 0.2.0 content: abc -->\n";
 
 struct Home {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     home: PathBuf,
 }
 
@@ -24,7 +33,7 @@ impl Home {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("a home");
         std::fs::create_dir_all(home.join(".local/bin")).unwrap();
-        Home { _dir: dir, home }
+        Home { dir, home }
     }
 
     fn old_cli(&self) -> PathBuf {
@@ -40,15 +49,29 @@ impl Home {
         .unwrap();
     }
 
+    /// A folder of links to the system's copies of `TOOLS`, which stands in
+    /// for the system folders on PATH.
+    fn tools(&self) -> PathBuf {
+        let folder = self.dir.path().join("tools");
+        std::fs::create_dir_all(&folder).unwrap();
+        for tool in TOOLS {
+            let system = ["/usr/bin", "/bin"]
+                .iter()
+                .map(|dir| Path::new(dir).join(tool))
+                .find(|path| path.exists())
+                .unwrap_or_else(|| panic!("no {tool} in /usr/bin or /bin"));
+            std::os::unix::fs::symlink(system, folder.join(tool)).unwrap();
+        }
+        folder
+    }
+
     /// Runs the script; its refusal goes to stderr.
     fn install(&self) -> String {
-        let output = Command::new("bash")
+        let path = std::env::join_paths([self.home.join(".local/bin"), self.tools()]).unwrap();
+        let output = Command::new("/bin/bash")
             .arg(SCRIPT)
             .env("HOME", &self.home)
-            .env(
-                "PATH",
-                format!("{}:/usr/bin:/bin", self.home.join(".local/bin").display()),
-            )
+            .env("PATH", path)
             .output()
             .unwrap();
         String::from_utf8_lossy(&output.stderr).into_owned()
@@ -85,7 +108,6 @@ fn given_the_old_cli_copied_in_by_hand_when_installing_then_the_advice_removes_i
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn given_the_old_cli_as_a_symbolic_link_when_installing_then_the_advice_removes_the_link() {
     let home = Home::new();
@@ -107,10 +129,10 @@ fn given_someone_elses_program_named_ornotes_when_installing_then_it_isnt_named(
     std::fs::write(home.old_cli(), "#!/bin/sh\necho another tool\n").unwrap();
     // Without ~/.local/bin on PATH the script refuses for that instead, before
     // it installs anything.
-    let output = Command::new("bash")
+    let output = Command::new("/bin/bash")
         .arg(SCRIPT)
         .env("HOME", &home.home)
-        .env("PATH", "/usr/bin:/bin")
+        .env("PATH", home.tools())
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&output.stderr);

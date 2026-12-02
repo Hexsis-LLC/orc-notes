@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-c8835f7d6ea59a3477f7288210549b60",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "7a0412de89addee7aa962707368e9ae40b4ac8c569c94672c8fcc73569a912ae",
+  "baseCommit": "260b9a95baaab8dbf73c9a31a04048edd1a2ec40",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/install-cli-test-hermetic-path.json",
+      "sha256": "61868ff78ff8eba3acdcc161da60ae6caa9a102b94c96ed6b4fb9078d37360c7"
+    }
+  ]
+}

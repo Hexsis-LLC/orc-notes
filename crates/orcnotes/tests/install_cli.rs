@@ -1,7 +1,9 @@
 //! `scripts/install-cli.sh`, which `task install` runs, refuses before it
 //! builds anything when `~/.local/bin` doesn't come first for `orcnotes` on
 //! PATH. These tests run only that check, against a temporary HOME, asdf data
-//! folder, and PATH.
+//! folder, and PATH. The PATH holds no system folder, only links to the tools
+//! the script runs, so an `orcnotes` installed on the machine, such as the
+//! package's `/usr/bin/orcnotes`, never changes what a test sees.
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
@@ -264,6 +266,12 @@ mod given_local_bin_off_path {
 
 const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/install-cli.sh");
 
+/// The programs the script runs before it refuses; everything else it runs on
+/// the way is a bash builtin. `git` and `cargo`, which it runs only once every
+/// check has passed, are left out, so a script that wrongly gets that far
+/// stops instead of building.
+const TOOLS: [&str; 1] = ["grep"];
+
 /// What one run of the script printed and how it exited.
 struct Output {
     code: i32,
@@ -352,10 +360,26 @@ impl Home {
         self.put_orcnotes(&self.shims());
     }
 
-    /// Runs the script with `folders`, then the system folders, as PATH.
+    /// A folder of links to the system's copies of `TOOLS`, which stands in
+    /// for the system folders on PATH.
+    fn tools(&self) -> PathBuf {
+        let folder = self.root.path().join("tools");
+        std::fs::create_dir_all(&folder).unwrap();
+        for tool in TOOLS {
+            let system = ["/usr/bin", "/bin"]
+                .iter()
+                .map(|dir| Path::new(dir).join(tool))
+                .find(|path| path.exists())
+                .unwrap_or_else(|| panic!("no {tool} in /usr/bin or /bin"));
+            std::os::unix::fs::symlink(system, folder.join(tool)).unwrap();
+        }
+        folder
+    }
+
+    /// Runs the script with `folders`, then the folder of `TOOLS`, as PATH.
     fn install(&self, folders: &[PathBuf]) -> Output {
         let mut path: Vec<PathBuf> = folders.to_vec();
-        path.extend([PathBuf::from("/usr/bin"), PathBuf::from("/bin")]);
+        path.push(self.tools());
         let mut command = Command::new("/bin/bash");
         command
             .arg(SCRIPT)
