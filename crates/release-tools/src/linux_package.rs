@@ -10,9 +10,6 @@ use std::path::Path;
 /// Both packages' name.
 pub const NAME: &str = "orc-notes";
 
-/// Both packages' release, the `1` in Debian's `<version>-1`.
-pub const RELEASE: &str = "1";
-
 /// Who maintains both packages, as the owner chose on 2026-12-01.
 pub const MAINTAINER: &str = "Hexsis Limited <no-reply@hexsis.com>";
 

@@ -5,7 +5,7 @@
 use clap::{Parser, Subcommand};
 use release_tools::dependencies::{self, Binary};
 use release_tools::{
-    WORKSPACE_VERSION, aur, cask, deb, linux_package, manifest, signature, version,
+    WORKSPACE_VERSION, aur, cask, deb, linux_package, manifest, rpm_package, signature, version,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -90,6 +90,22 @@ enum Command {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Write the .rpm of the files the Linux build stages for its tarball,
+    /// refusing binaries whose glibc it can't support.
+    Rpm {
+        /// The staged folder, the tarball's `orc-notes-<version>/`.
+        #[arg(long)]
+        stage: PathBuf,
+        /// Every file's time, in seconds since 1970: the commit's.
+        #[arg(long)]
+        mtime: u64,
+        /// The package's release.
+        #[arg(long, default_value_t = 1)]
+        release: u32,
+        /// Where to write the .rpm.
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Print each file a .deb or .rpm installs: its mode, path, and SHA-256.
     PackageFiles {
         /// The .deb or .rpm.
@@ -132,6 +148,18 @@ fn package_files(path: &Path) -> Result<String, String> {
                     "{:o} /{} {}",
                     file.mode,
                     file.path.trim_start_matches("./"),
+                    sha256_hex(&file.bytes)
+                )
+            })
+            .collect(),
+        Some("rpm") => rpm_package::files(&bytes)
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .map(|file| {
+                format!(
+                    "{:o} {} {}",
+                    file.permissions,
+                    file.path,
                     sha256_hex(&file.bytes)
                 )
             })
@@ -219,6 +247,24 @@ fn run(command: Command) -> Result<String, String> {
                 mtime,
             )
             .map_err(|error| error.to_string())?;
+            write_file(&out, &bytes)?;
+            Ok(format!("Wrote {}\n", out.display()))
+        }
+        Command::Rpm {
+            stage,
+            mtime,
+            release,
+            out,
+        } => {
+            let needs = linux_package::staged_needs(&stage).map_err(|error| error.to_string())?;
+            let binaries: Vec<Binary> = needs
+                .iter()
+                .map(|(name, needs)| Binary { name, needs })
+                .collect();
+            dependencies::check_glibc_floor(&binaries).map_err(|error| error.to_string())?;
+            let requires = dependencies::rpm_requires(&binaries);
+            let bytes = rpm_package::build(&stage, WORKSPACE_VERSION, release, &requires, mtime)
+                .map_err(|error| error.to_string())?;
             write_file(&out, &bytes)?;
             Ok(format!("Wrote {}\n", out.display()))
         }

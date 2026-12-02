@@ -70,6 +70,36 @@ fn given_the_release_table_and_binaries_that_link_fewer_libraries_when_the_deb_i
 }
 
 #[test]
+fn given_staged_binaries_when_the_rpm_is_written_then_package_files_lists_the_eight_files_with_the_cli_s_digest()
+ {
+    let dir = stage();
+    Command::cargo_bin("release-tools")
+        .unwrap()
+        .arg("rpm")
+        .arg("--stage")
+        .arg(dir.path().join("stage"))
+        .args(["--mtime", "1764600000", "--out"])
+        .arg(dir.path().join("out.rpm"))
+        .assert()
+        .success();
+
+    let listed = Command::cargo_bin("release-tools")
+        .unwrap()
+        .arg("package-files")
+        .arg(dir.path().join("out.rpm"))
+        .output()
+        .unwrap();
+
+    let text = String::from_utf8(listed.stdout).unwrap();
+    let cli = format!("755 /usr/bin/orcnotes {}", sha256_of(&this_test()));
+    assert_eq!(
+        (text.lines().count(), text.lines().any(|line| line == cli)),
+        (8, true),
+        "{text}"
+    );
+}
+
+#[test]
 fn given_a_file_that_isn_t_a_package_when_its_files_are_listed_then_it_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("notes.txt");
