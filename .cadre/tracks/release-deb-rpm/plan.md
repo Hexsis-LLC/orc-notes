@@ -1,8 +1,8 @@
 # Plan: Release Orc Notes as .deb and .rpm packages
 
 - Track: `release-deb-rpm`
-- Spec revision: 2
-- Plan revision: 2
+- Spec revision: 3
+- Plan revision: 3
 - Status: proposed
 
 Every phase works on the branch `feat/add-deb-rpm-packages` in this checkout, with no `worktreePath` or `branch` recorded. Every test is Given/When/Then with the `gwt-tester` skill and follows `docs/development/writing-tests.md`. Run `task fmt`, `git add`, then `task check` before each phase's commit. No task runs `sudo`, a host package manager, or the app's window on the host (NFR-001).
@@ -120,19 +120,22 @@ The install, release, and setup docs describe both packages and Docker, the READ
 - [x] T6.1 Write the "Debian and Ubuntu" and "Fedora and RHEL" sections of `docs/operations/install.md`, the two packages and the container check in `docs/operations/release.md` (the parts, the published files, the refusals, the Linux build and dry run, and Cut a release), and Docker for the Linux build in `docs/development/setup.md`. Leave `README.md` unchanged, and write its proposed install text for the two packages into the phase's learning for the orchestrator's separate brief. Check every touched link and anchor resolves. <!-- commit: 5f52acd600dafddd0f325c3efda8895ceaa33250 -->
   - Task dependencies: none
   - Commit group: docs
-- [ ] T6.2 Fix PR #88 review round 1's code findings, each with a Given/When/Then test, in `task check`: H1, gate every test that reads the test binary as ELF to Linux, or give it an ELF fixture it builds, and check nothing else in the PR assumes Linux; M2, add the RHEL-like family (`ID` or `ID_LIKE` `rhel`, not Fedora itself), whose `UPDATES_FROM_PACKAGE_MANAGER` message, not its commands, says EPEL and CRB must be enabled, pointing at `install.md`, and update the skill; L1, count documented `GLIBC_ABI_*` markers by the version that introduced them (`GLIBC_ABI_DT_RELR` as 2.36) and refuse any other strong `GLIBC_*` name that isn't numbered; L2, make the `.rpm` own `/usr/share/licenses/orc-notes`; L3, refuse `TRY_LINUX_IMAGES` in `build-linux.sh` unless `RELEASE_DRY_RUN=1`; L4, give a Fedora Atomic system (`/run/ostree-booted`, or the file `ORCNOTES_TEST_OSTREE_BOOTED` names in a debug build) the release page's advice; L9, test that `build-linux.sh` with no `docker` on `PATH` refuses with the pacman command and builds nothing; L10, test `status_on` on the Debian family; L11, install with the advice's own `apt install -y ./…` in the container check.
+- [x] T6.2 Fix PR #88 review round 1's code findings, each with a Given/When/Then test, in `task check`: H1, gate every test that reads the test binary as ELF to Linux, or give it an ELF fixture it builds, and check nothing else in the PR assumes Linux; M2, add the RHEL-like family (`ID` or `ID_LIKE` `rhel`, not Fedora itself), whose `UPDATES_FROM_PACKAGE_MANAGER` message, not its commands, says EPEL and CRB must be enabled, pointing at `install.md`, and update the skill; L1, count documented `GLIBC_ABI_*` markers by the version that introduced them (`GLIBC_ABI_DT_RELR` as 2.36) and refuse any other strong `GLIBC_*` name that isn't numbered; L2, make the `.rpm` own `/usr/share/licenses/orc-notes`; L3, refuse `TRY_LINUX_IMAGES` in `build-linux.sh` unless `RELEASE_DRY_RUN=1`; L4, give a Fedora Atomic system (`/run/ostree-booted`, or the file `ORCNOTES_TEST_OSTREE_BOOTED` names in a debug build) the release page's advice; L9, test that `build-linux.sh` with no `docker` on `PATH` refuses with the pacman command and builds nothing; L10, test `status_on` on the Debian family; L11, install with the advice's own `apt install -y ./…` in the container check. <!-- commit: 0481f699f44daef9cc77ddc2dd95fc60790dcf4c -->
   - Task dependencies: T6.1
   - Commit group: review-1-code
-- [ ] T6.3 Fix review round 1's doc findings: M2, RHEL 10's own CRB and EPEL commands (`subscription-manager repos --enable codeready-builder-for-rhel-10-$(arch)-rpms`, EPEL's release package, a link to EPEL's getting-started page) beside AlmaLinux's and Rocky's in `install.md`; L4, Fedora's Atomic variants unsupported in `install.md`; L5, "the four Linux files" in `release.md`; L6, link this track and its spec from the Docker decision; L7, "with EPEL and CRB" in the register, the overview, the skill, and the PR body; L8, `docs/README.md`'s entries for `install.md` and `setup.md`; L12, ADR 0020's reproducibility (no build time in the front end) and the learning's notes on T2.1's and T3.2's handoff digests. Document `TRY_LINUX_IMAGES` in `release.md`.
+- [x] T6.3 Fix review round 1's doc findings: M2, RHEL 10's own CRB and EPEL commands (`subscription-manager repos --enable codeready-builder-for-rhel-10-$(arch)-rpms`, EPEL's release package, a link to EPEL's getting-started page) beside AlmaLinux's and Rocky's in `install.md`; L4, Fedora's Atomic variants unsupported in `install.md`; L5, "the four Linux files" in `release.md`; L6, link this track and its spec from the Docker decision; L7, "with EPEL and CRB" in the register, the overview, the skill, and the PR body; L8, `docs/README.md`'s entries for `install.md` and `setup.md`; L12, ADR 0020's reproducibility (no build time in the front end) and the learning's notes on T2.1's and T3.2's handoff digests. Document `TRY_LINUX_IMAGES` in `release.md`. <!-- commit: e3a1e6c0b8fe940b84194d79cdeefbdcc8b56ca8 -->
   - Task dependencies: T6.2
   - Commit group: review-1-docs
-- [ ] T6.4 Run `scripts/release/dry-run-linux.sh` on this machine again, since T6.2 changes the `.rpm` and the container check, and append a dated section to `docs/qualification/linux-packages-2026-12-02.md` with its image digests, results, and package digests, keeping the first run's evidence as it is.
+- [x] T6.4 Run `scripts/release/dry-run-linux.sh` on this machine again, since T6.2 changes the `.rpm` and the container check, and append a dated section to `docs/qualification/linux-packages-2026-12-02.md` with its image digests, results, and package digests, keeping the first run's evidence as it is. <!-- commit: c9210794759d6c3492bb4454e8a9cba7cd6518ed -->
   - Task dependencies: T6.2
   - Commit group: review-1-evidence
-- [ ] T6.5 Merge `origin/main` into the branch if it has moved, renumbering ADR 0020 if `main` has taken it. Run `task check`, read its result, and push only a head whose check passed; open the pull request to `main` or update it, its body ending with the Claude Code line, and update its body for the changes. Don't merge it. Its review comes from the orchestrator's reviewer; fix what the review finds in the phase that owns it, through the plan.
-  - Task dependencies: T6.1, T6.3, T6.4
+- [ ] T6.5 Build the owner's answer to M1, "Always require Linux": `publish-release.sh --publish` publishes only when the draft holds the Mac's files and all four Linux files with matching digests, with no Mac-only path, refusing with `publish-linux.sh` and the Linux build steps; tests that it refuses the Mac's files alone and a partial Linux set and publishes all of them, with a mutation check of the guard. Record the decision in `docs/product-decisions.md` with the `docs-governance` skill, with a Changed note on the earlier text that allowed a Mac-only publish, and update `release.md`'s Cut a release and "If a step fails" so the draft waits for the Linux build, keeping `publish-linux.sh`'s attach to a published release for releases from before the rule.
+  - Task dependencies: T6.4
+  - Commit group: require-linux
+- [ ] T6.6 Merge `origin/main` into the branch if it has moved, renumbering ADR 0020 if `main` has taken it. Run `task check`, read its result, and push only a head whose check passed; open the pull request to `main` or update it, its body ending with the Claude Code line, and update its body for the changes. Don't merge it. Its review comes from the orchestrator's reviewer; fix what the review finds in the phase that owns it, through the plan.
+  - Task dependencies: T6.1, T6.3, T6.4, T6.5
   - Commit group: pull-request
-- [ ] T6.6 User Manual Verification
+- [ ] T6.7 User Manual Verification
 
 - Phase completion commit: pending
 
@@ -151,6 +154,8 @@ The human verifies the complete track against the approved specification and acc
 Revision 1: the orchestrator approved digest `d445de61843aa47725acfa886dccc002d21633d8441c2ed0d5a4009a10a16d6d` on 2026-12-01, with the spec.
 
 Revision 2, 2026-12-02: review round 1 of PR #88 adds T6.2 to T6.4 before the pull-request task (now T6.5), approved by the orchestrator under the owner's standing approval. The owner's answer to M1 may need another revision.
+
+Revision 3, 2026-12-02: the owner's answer to M1, "Always require Linux", adds T6.5 before the pull-request task, now T6.6, approved by the orchestrator under the owner's standing approval.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->

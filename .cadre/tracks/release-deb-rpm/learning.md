@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":2,"planRevision":2,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"}]}
+{"schemaVersion":1,"specRevision":3,"planRevision":3,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 2
-- Plan revision: 2
+- Spec revision: 3
+- Plan revision: 3
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -247,3 +247,7 @@ On Debian and Ubuntu, `sudo apt remove orc-notes`, and on Fedora and RHEL, `sudo
   - L11: the container check installs and removes with `apt`.
 - T6.3 (`e3a1e6c`): `install.md` gives RHEL 10 its own commands (`subscription-manager` for CodeReady Builder, EPEL's release package from dl.fedoraproject.org), as EPEL's getting-started page says, and keeps `dnf install epel-release` then `crb enable` for AlmaLinux and Rocky, the order the containers proved; Fedora Atomic is unsupported. `release.md` says "the four Linux files" and documents `TRY_LINUX_IMAGES`; the register links this track from the Docker decision; "with EPEL and CRB" in the register and the overview; `docs/README.md`'s entries; ADR 0020's reproducibility, markers, and families.
 - T6.4 (`c921079`): a fresh dry run, started at `0481f69`, passed every check in all seven containers; `pacman -Q` unchanged; the `.rpm`'s licence folder is listed and removed with the package on Fedora 41. The qualification record gained a dated section. A docs-only commit landed while it ran, so its build record names `e3a1e6c`.
+
+## The owner's answer to M1 (revision 3)
+
+- The owner answered M1 on 2026-12-02, relayed by the orchestrator: "Always require Linux". Revision 3 puts it in FR-001 (a third register entry), FR-009, and AC-009, and adds T6.5 before the pull-request task, now T6.6. `actionable-refusals.md` is unchanged and applies to the new refusal, which names `publish-linux.sh` and the Linux build steps.

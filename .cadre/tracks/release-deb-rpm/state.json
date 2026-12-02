@@ -4,43 +4,25 @@
   "title": "Release Orc Notes as .deb and .rpm packages",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 2,
+  "checkpoint": "ready",
+  "revision": 3,
   "dependencies": [
     "release-arch-linux"
   ],
   "commits": {
-    "spec": "op:revise-000c50af461ff2df4e695803b5f69894",
-    "plan": "op:revise-000c50af461ff2df4e695803b5f69894",
-    "dependencyContext": "op:revise-000c50af461ff2df4e695803b5f69894"
+    "spec": "op:revise-7ad452338f860d687d3642c74cab4493",
+    "plan": "op:revise-7ad452338f860d687d3642c74cab4493",
+    "dependencyContext": "op:revise-7ad452338f860d687d3642c74cab4493"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "99cca19f7fff5f1a19c5ccf8b36c83bc3960b38d",
-    "expectedCommit": "cadre(implement): start release-deb-rpm",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-02T04-24-25-412Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-02T04:24:25.412Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-12-02T04-24-25-412Z",
     "journal": "executions/execution-2026-12-02T04-24-25-412Z.json",
-    "mode": "parallel",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
-    "graphDigest": "62d3e4517b128f75ede06d0c2e7a6d7effed1aaa35d188818d6c9944226d58a5",
-    "planRevision": 2
-  },
-  "lastExecution": {
-    "executionId": "2026-12-02T00-04-33-307Z",
-    "journal": "executions/execution-2026-12-02T00-04-33-307Z.json",
-    "approvalMode": "track",
-    "approvalPolicyVersion": 2,
-    "planRevision": 1,
-    "graphDigest": "2e2d8dc21d8f91e2163ffdda37d34188e32fd888b6d5cb1af3f7fa6558ac5e02"
+    "planRevision": 2,
+    "graphDigest": "62d3e4517b128f75ede06d0c2e7a6d7effed1aaa35d188818d6c9944226d58a5"
   },
   "reviewCycles": [],
   "history": [
@@ -69,6 +51,37 @@
         "approvalPolicyVersion": 2,
         "graphDigest": "2e2d8dc21d8f91e2163ffdda37d34188e32fd888b6d5cb1af3f7fa6558ac5e02",
         "planRevision": 1
+      }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-7ad452338f860d687d3642c74cab4493",
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "99cca19f7fff5f1a19c5ccf8b36c83bc3960b38d",
+        "expectedCommit": "cadre(implement): start release-deb-rpm",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-02T04-24-25-412Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-02T04:24:25.412Z",
+        "executionId": "2026-12-02T04-24-25-412Z",
+        "journal": "executions/execution-2026-12-02T04-24-25-412Z.json",
+        "mode": "parallel",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "62d3e4517b128f75ede06d0c2e7a6d7effed1aaa35d188818d6c9944226d58a5",
+        "planRevision": 2
+      },
+      "previousLastExecution": {
+        "executionId": "2026-12-02T00-04-33-307Z",
+        "journal": "executions/execution-2026-12-02T00-04-33-307Z.json",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "planRevision": 1,
+        "graphDigest": "2e2d8dc21d8f91e2163ffdda37d34188e32fd888b6d5cb1af3f7fa6558ac5e02"
       }
     }
   ]

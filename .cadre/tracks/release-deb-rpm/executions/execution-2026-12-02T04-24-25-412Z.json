@@ -3,8 +3,8 @@
   "schemaVersion": 1,
   "executionId": "2026-12-02T04-24-25-412Z",
   "trackId": "release-deb-rpm",
-  "status": "in_progress",
-  "checkpoint": "T6.4:completed",
+  "status": "superseded",
+  "checkpoint": "superseded-by-revision",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -948,7 +948,7 @@
         "T6.3",
         "T6.4"
       ],
-      "status": "pending",
+      "status": "blocked",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -957,7 +957,26 @@
       "mergeCommit": null,
       "verification": null,
       "approval": null,
-      "blocker": null
+      "blocker": "PR #88 updated at db076ce after a full task check (exit 0; Rust 4129, Vitest 720) with review round 1 fixed; it waits for the orchestrator's re-review and for the owner's answer to M1 (a Mac-only publish leaving the Debian/Fedora advice 404 until the Linux files attach), which may need another revision.",
+      "handoff": {
+        "decisions": [
+          "The names allow rule now covers every execution journal of this track (*.json), since each new journal carries the earlier records forward."
+        ],
+        "failedApproaches": [
+          "The first checkpoint commit failed the names check on the new journal; the commit chain stopped and nothing was pushed."
+        ],
+        "openQuestions": [
+          "M1: the owner's answer.",
+          "Round 2 findings, if any."
+        ],
+        "nextAction": "Apply the owner's M1 answer and any round 2 findings through the plan, run task check in full, push; T7.1 is the owner's.",
+        "sources": [
+          {
+            "path": "scripts/check-names.allow",
+            "sha256": "ca09c297512ac8b277439e299c1d9e61012d6b9b857d3555eb204f3c98591e1d"
+          }
+        ]
+      }
     },
     "T6.6": {
       "id": "T6.6",
