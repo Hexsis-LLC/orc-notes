@@ -39,3 +39,17 @@ The two runs at `a3c5d87` gave the same bytes:
 ## Correction
 
 Two earlier runs the same day, at `e684eaf`, passed every container check too, but gave different packages: the app binary differed, while the CLI and every other file matched. SvelteKit's version defaulted to the build's time, which lands in every front-end chunk and changes their hashed names. `a3c5d87` gives it a fixed name (`apps/desktop/svelte.config.js`), after which two front-end builds, and then the two runs above, were byte-identical. The tarball the Arch package installs had the same difference before the fix.
+
+## Rerun after review round 1, 2026-12-02
+
+Review round 1 of PR #88 changed the `.rpm` (it now owns `/usr/share/licenses/orc-notes`) and the container check (it installs and removes with `apt`, the advice's own command, where it used `apt-get`), so the dry run ran again. The evidence above stands as it was.
+
+- **Build:** `RELEASE_KEEP_PACKAGES=1 scripts/release/dry-run-linux.sh`, started at `0481f69`. A docs-only commit, `e3a1e6c`, landed while it ran, so the build record names `e3a1e6c` (and `clean=false`, for the uncommitted Cadre journal); no file the build reads differs between the two.
+- **Result:** every check passed in all seven containers, with the same image digests as above. On Debian 12 and Ubuntu 22.04 `ldd -r` again noted only the app's weak `GLIBC_2.39` reference. `pacman -Q` was the same before and after.
+- **The `.rpm`'s licence folder:** `rpm -qlp` lists `/usr/share/licenses/orc-notes` beside its `LICENSE`, and on Fedora 41 `dnf remove orc-notes` removes the folder too.
+
+| File | SHA-256 |
+| --- | --- |
+| `Orc.Notes_0.3.2_linux_x86_64.tar.gz` | `d83095f7a2630773674be30ff001aa1d220ef96ac0e6ff7fc017594bf2d6db7d` |
+| `orc-notes_amd64.deb` | `e6d21d643d812b36139d71facd38539c0125bac3289706d6ef96d166dc01644e` |
+| `orc-notes.x86_64.rpm` | `56578efca972107b196f4a9462bd89014b347159d05d5a6a5d48abaf34e7b873` |
