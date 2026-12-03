@@ -451,9 +451,14 @@ pub fn renumbered(conn: &Connection) -> Result<Vec<Renumbered>> {
 /// workspace. A global or harness instruction's move counts outside any
 /// workspace, and in a workspace only where the old number can still mean
 /// it: one this machine held when it renumbered, not one it received from
-/// another machine. No instruction of such a workspace ever takes the old
-/// number, since its floor rises past it ([`renumber_for_sync`]). A replay names its rows by global ID, checked before it runs, so
-/// it's never refused; a full reference names whatever holds the number now.
+/// another machine, nor one it made afterwards, whose sessions only ever
+/// knew the new numbers. No instruction of a workspace held then ever takes
+/// the old number, since its floor rises past it ([`renumber_for_sync`]); a
+/// workspace made afterwards has no floor, so another machine may number an
+/// instruction there with an old global number, and the number names that
+/// instruction. A replay names its rows by global ID, checked before it
+/// runs, so it's never refused; a full reference names whatever holds the
+/// number now.
 pub fn ensure_current(conn: &Connection, number: i64, workspace: Option<i64>) -> Result<()> {
     if crate::sync::scope::replaying() {
         return Ok(());
@@ -467,7 +472,8 @@ pub fn ensure_current(conn: &Connection, number: i64, workspace: Option<i64>) ->
                     OR (r.workspace_id IS NULL
                         AND (?2 IS NULL
                              OR EXISTS (SELECT 1 FROM workspaces w
-                                         WHERE w.id = ?2 AND w.received_at IS NULL))))
+                                         WHERE w.id = ?2 AND w.received_at IS NULL
+                                           AND w.created_at <= r.renumbered_at))))
              ORDER BY r.workspace_id IS NULL LIMIT 1",
             params![number, workspace],
             |row| row.get(0),
