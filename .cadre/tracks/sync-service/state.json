@@ -4,7 +4,7 @@
   "title": "Sync the owner's machines through a self-hosted service",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "ready",
+  "checkpoint": "executing",
   "revision": 5,
   "dependencies": [],
   "commits": {
@@ -13,7 +13,25 @@
     "dependencyContext": "op:revise-641733a7070f6703644a556078e04225"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "31543b5b86beefc4308ab7763590d1149637aae5",
+    "expectedCommit": "cadre(implement): start sync-service",
+    "approvedArtifacts": [
+      "executions/execution-2026-12-03T11-50-39-999Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-12-03T11:50:39.999Z",
+    "executionId": "2026-12-03T11-50-39-999Z",
+    "journal": "executions/execution-2026-12-03T11-50-39-999Z.json",
+    "mode": "sequential",
+    "approvalMode": "phase",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "3807c594d37d01dbaaae8e9254607ef23d69e7b819586c2ae0d75a8733600b3b",
+    "planRevision": 5
+  },
   "lastExecution": {
     "executionId": "2026-12-03T10-25-48-619Z",
     "journal": "executions/execution-2026-12-03T10-25-48-619Z.json",
