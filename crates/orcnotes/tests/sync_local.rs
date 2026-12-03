@@ -1,0 +1,98 @@
+//! What stays on a machine (sync-service FR-022, AC-015): update settings,
+//! the skill and its acknowledgements, the sync bookkeeping, the checkout's
+//! path, and the connection's own files never enter an operation, and the
+//! commands that change only them record none.
+
+mod support;
+
+use support::Env;
+use support::sync_service::SyncService;
+
+/// A connected machine that shared its workspace and wrote a log line.
+fn connected() -> (SyncService, Env) {
+    let service = SyncService::start();
+    let (_, token) = service.add_machine("mac");
+    let env = Env::with_session();
+    env.ok(&[
+        "sync",
+        "connect",
+        &service.url(),
+        "--token",
+        &token,
+        "--share-workspaces",
+    ]);
+    env.write(&["log", "add", "Shipped the parser."]);
+    (service, env)
+}
+
+/// Every operation the machine recorded, as JSON text.
+fn recorded(env: &Env) -> Vec<String> {
+    let mut store = orcnotes_core::Store::open(&env.data).unwrap();
+    store
+        .read(orcnotes_core::sync::outbox::all)
+        .unwrap()
+        .into_iter()
+        .map(|envelope| serde_json::to_string(&envelope).unwrap())
+        .collect()
+}
+
+#[test]
+fn given_a_connected_machine_when_it_changes_only_machine_local_settings_then_it_records_no_operation()
+ {
+    let (_service, env) = connected();
+    let before = recorded(&env).len();
+
+    env.ok(&["update", "checks", "off"]);
+    env.ok(&["update", "checks", "on"]);
+    env.ok(&["sync", "status"]);
+
+    assert_eq!(recorded(&env).len(), before);
+}
+
+mod given_a_connected_machines_operations {
+    use super::*;
+
+    fn all_text() -> (Env, String) {
+        let (_service, env) = connected();
+        let text = recorded(&env).join("\n");
+        (env, text)
+    }
+
+    #[test]
+    fn then_none_holds_the_checkouts_path() {
+        let (env, text) = all_text();
+        assert!(!text.contains(&env.repo.display().to_string()));
+    }
+
+    #[test]
+    fn then_none_holds_the_data_folders_path() {
+        let (env, text) = all_text();
+        assert!(!text.contains(&env.data.display().to_string()));
+    }
+
+    #[test]
+    fn then_none_holds_the_machine_token() {
+        let (env, text) = all_text();
+        let token = std::fs::read_to_string(env.data.join("sync-token")).unwrap();
+        assert!(!text.contains(token.trim()));
+    }
+
+    #[test]
+    fn then_none_names_a_machine_local_column_or_table() {
+        let (_, text) = all_text();
+        let named: Vec<&str> = [
+            "repo_root",
+            "received_at",
+            "skill_acks",
+            "sync_outbox",
+            "sync_state",
+            "refusals",
+            "instruction_renumbers",
+            "received_machine_shares",
+        ]
+        .into_iter()
+        .filter(|name| text.contains(&format!("\"{name}\"")))
+        .collect();
+        assert_eq!(named, Vec::<&str>::new());
+    }
+}

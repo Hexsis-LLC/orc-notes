@@ -247,3 +247,126 @@ fn apply_one(data: &Path, op: &Relayed) -> Result<Outcome> {
         }
     }
 }
+
+/// What a catch-up did: how many operations it received and applied, this
+/// machine's cursor after, and the copies that stopped.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CaughtUp {
+    pub received: usize,
+    pub applied: usize,
+    pub cursor: i64,
+    pub stopped: Vec<Stopped>,
+}
+
+/// Fetches every operation the service holds after this machine's cursor,
+/// 500 at a time, applies each other machine's into its copy, and reports
+/// the cursor (sync-service FR-016, FR-018): what the app's worker does from
+/// the stream, for a machine to catch up on request. An operation this build
+/// can't read stops its machine's copy, as one it can't apply does.
+pub fn catch_up(
+    files: &orcnotes_core::sync::settings::Files,
+    timeouts: orcnotes_sync_client::Timeouts,
+) -> Result<CaughtUp> {
+    use orcnotes_core::{Error, ErrorCode};
+    use orcnotes_sync_client::{Client, Failure, ServiceUrl};
+    let data = files.dir();
+    let connection = files.connection()?.ok_or_else(|| {
+        Error::new(
+            ErrorCode::Storage,
+            "this machine isn't connected to a sync service",
+        )
+    })?;
+    let token = files.token()?.ok_or_else(|| {
+        Error::new(
+            ErrorCode::Storage,
+            "this machine has no token for its sync service",
+        )
+    })?;
+    let url = ServiceUrl::parse(&connection.service.url)
+        .map_err(|why| Error::new(ErrorCode::Storage, why))?;
+    let client = Client::new(&url, timeouts);
+    let failed = |failure: Failure| match failure {
+        Failure::Refused { code, .. } if code == "MACHINE_REMOVED" => Error::new(
+            ErrorCode::SyncMachineRemoved,
+            "the sync service says this machine was removed",
+        ),
+        other => Error::new(ErrorCode::SyncServiceUnreachable, other.to_string()),
+    };
+    let mut caught = CaughtUp::default();
+    loop {
+        let after = cursor(data)?;
+        let answer = client.catch_up(&token, after).map_err(failed)?;
+        let count = answer.ops.len();
+        caught.received += count;
+        let mut ops = Vec::with_capacity(count);
+        for raw in answer.ops {
+            let seq = raw["seq"].as_i64().unwrap_or(after);
+            match orcnotes_core::sync::operation::Envelope::from_json(&raw["envelope"].to_string())
+            {
+                Ok(envelope) => ops.push(Relayed {
+                    seq,
+                    received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
+                    envelope,
+                }),
+                Err(error) => {
+                    let machine = raw["envelope"]["machine"].as_str().unwrap_or_default();
+                    if is_machine_id(machine) && machine != connection.machine.id {
+                        caught
+                            .stopped
+                            .push(stop(data, machine, seq, &error.message)?);
+                    }
+                }
+            }
+        }
+        let last = ops.last().map(|op| op.seq);
+        let applied = apply(data, &connection.machine.id, &ops)?;
+        caught.applied += applied.applied;
+        caught.stopped.extend(applied.stopped);
+        if let Some(last) = last.filter(|last| *last > cursor(data).unwrap_or(0)) {
+            // An unreadable last operation still moves the cursor past it.
+            set_cursor(data, last)?;
+        }
+        if count < orcnotes_sync_client::send::CATCH_UP_PAGE {
+            break;
+        }
+    }
+    caught.cursor = cursor(data)?;
+    client
+        .report_cursor(&token, caught.cursor)
+        .map_err(failed)?;
+    Ok(caught)
+}
+
+fn set_cursor(data: &Path, seq: i64) -> Result<()> {
+    let mut store = Store::open(data)?;
+    store.write(|tx| {
+        tx.execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params![CURSOR, seq.to_string()],
+        )?;
+        Ok(())
+    })
+}
+
+/// Stops the copy of `machine` at `seq`, for `why`.
+fn stop(data: &Path, machine: &str, seq: i64, why: &str) -> Result<Stopped> {
+    let stopped = Stopped {
+        machine: machine.to_owned(),
+        seq,
+        why: why.to_owned(),
+    };
+    let dir = copy_dir(data, machine);
+    std::fs::create_dir_all(&dir)?;
+    let mut store = Store::open(&dir)?;
+    let text = serde_json::to_string(&stopped)?;
+    store.write_unscoped(|tx| {
+        tx.execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params![STOPPED, text],
+        )?;
+        Ok(())
+    })?;
+    Ok(stopped)
+}

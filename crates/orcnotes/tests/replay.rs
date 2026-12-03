@@ -770,6 +770,78 @@ mod given_a_stream_a_connected_machine_recorded {
     }
 }
 
+/// A machine offline for a day catches up in seconds (sync-service AC-015,
+/// NFR-004): a second machine, connected to the service the first sent its
+/// day of work to, fetches and applies all of it into its copy of the first.
+mod given_a_day_of_work_a_machine_sent {
+    use super::*;
+
+    /// The writer, the second machine, the time its catch-up took, and what
+    /// the catch-up did.
+    fn act() -> (
+        Env,
+        Env,
+        String,
+        std::time::Duration,
+        orcnotes::copies::CaughtUp,
+    ) {
+        let (service, writer, _, _) = recorded();
+        let writer_id: String = serde_json::from_str::<Value>(
+            &std::fs::read_to_string(writer.data.join("sync.json")).unwrap(),
+        )
+        .unwrap()["connection"]["machine"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let (_, token) = service.add_machine("box");
+        let other = Env::new();
+        ok(&other, &["init"]);
+        ok(
+            &other,
+            &[
+                "sync",
+                "connect",
+                &service.url(),
+                "--token",
+                &token,
+                "--share-workspaces",
+            ],
+        );
+        let files = orcnotes_core::sync::settings::Files::in_dir(&other.data);
+        let start = std::time::Instant::now();
+        let caught = orcnotes::copies::catch_up(&files, orcnotes_sync_client::INTERACTIVE).unwrap();
+        (writer, other, writer_id, start.elapsed(), caught)
+    }
+
+    #[test]
+    fn when_another_machine_catches_up_then_it_takes_seconds() {
+        let (_, _, _, took, _) = act();
+        assert!(took < std::time::Duration::from_secs(10), "{took:?}");
+    }
+
+    #[test]
+    fn when_another_machine_catches_up_then_no_copy_stops() {
+        let (_, _, _, _, caught) = act();
+        assert_eq!(caught.stopped, Vec::new());
+    }
+
+    #[test]
+    fn when_another_machine_catches_up_then_its_copy_is_the_writers() {
+        let (writer, other, writer_id, _, _) = act();
+        let copy = orcnotes::copies::copy_dir(&other.data, &writer_id);
+        let writer = rusqlite::Connection::open(writer.data.join("orcnotes.db")).unwrap();
+        let copy = rusqlite::Connection::open(copy.join("orcnotes.db")).unwrap();
+        let (writer, copy) = (rows(&writer), rows(&copy));
+        let differing: Vec<&String> = writer
+            .iter()
+            .zip(&copy)
+            .filter(|(a, b)| a != b)
+            .map(|((table, _), _)| table)
+            .collect();
+        assert!(differing.is_empty(), "differing tables: {differing:?}");
+    }
+}
+
 /// A machine that did part of its work before it connected: its workspace,
 /// a session, and an entry with its versions, log line, and checklist.
 fn recorded_after_sharing() -> (

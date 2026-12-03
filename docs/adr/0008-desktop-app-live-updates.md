@@ -8,6 +8,8 @@ status: accepted
 
 > Amended on 2026-12-01: the same poller also reads the sync settings, `sync.json` and `sync-token`, on each tick, and tells the sync worker when what they hold changed, so a connect or a disconnect made with the CLI opens or drops the app's live stream too. They're a few hundred bytes, read whole, so a change can't hide behind an unchanged size or time (sync-service FR-013, [ADR 0016](0016-sync-transport.md)).
 
+> Amended on 2026-12-03: other machines' work doesn't come through this poller. Phase 3 of the `sync-service` track applies it into read-only copies in `sync/machines/` in the data folder, which the main database's `data_version` doesn't see, so the sync worker emits `sync-changed` after it applies any, and the Other machines page reloads on that event. A day of another machine's work, over 40 kinds of write, catches up into its copy in seconds (`orcnotes::copies::catch_up`, tested in `crates/orcnotes/tests/replay.rs`), and nothing machine-local reaches an operation (`crates/orcnotes/tests/sync_local.rs`).
+
 The desktop app shows every new entry and every change within a second, without the person refreshing ([decision](../product-decisions.md#keep-the-desktop-app-live-with-a-manual-refresh)). The CLI writes from other processes and keeps no state between calls, so the app has to notice another process's commits on its own.
 
 ## Decision

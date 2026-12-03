@@ -23,6 +23,9 @@ pub const SKIP_AFTER_FAILURE: Duration = Duration::from_secs(30);
 /// The most operations one send holds, as the service takes.
 pub const PER_SEND: usize = 100;
 
+/// The most operations one catch-up page holds, as the service gives.
+pub const CATCH_UP_PAGE: usize = 500;
+
 /// What became of a write's operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
