@@ -89,6 +89,11 @@ impl SyncService {
             .unwrap();
     }
 
+    /// The last operation's `seq` the service holds, 0 before the first.
+    pub fn last_seq(&self) -> i64 {
+        self.running().state.store.last_seq().unwrap()
+    }
+
     /// Stops the service, so it no longer answers.
     pub fn stop(&mut self) {
         if let Some(running) = self.running.take() {

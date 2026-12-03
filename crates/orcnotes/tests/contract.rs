@@ -710,9 +710,10 @@ mod given_every_command {
 mod given_the_envelopes {
     use super::*;
 
-    // The envelope keys are the contract every agent parses first.
+    // The envelope keys are the contract every agent parses first; `sync`
+    // joined them with sync's phase 3 (sync-service FR-017).
     #[test]
-    fn then_a_success_envelope_has_exactly_ok_data_instructions_friction_due_checkpoint_notices_session_and_data_moved()
+    fn then_a_success_envelope_has_exactly_ok_data_instructions_friction_due_checkpoint_notices_session_data_moved_and_sync()
      {
         let env = Env::with_session();
 
@@ -730,8 +731,23 @@ mod given_the_envelopes {
                 "instructions",
                 "notices",
                 "ok",
-                "session"
+                "session",
+                "sync"
             ]
+        );
+    }
+
+    // A write's `sync` field is part of the envelope contract (sync-service
+    // FR-017).
+    #[test]
+    fn then_a_writes_sync_field_has_exactly_state_seq_waiting_and_reason() {
+        let env = Env::with_session();
+
+        let envelope = env.json(&["machine", "add", "box", "--reason", "A build box."]);
+
+        assert_eq!(
+            shape(&envelope["sync"]),
+            "{reason:_,seq:_,state:_,waiting:_}"
         );
     }
 

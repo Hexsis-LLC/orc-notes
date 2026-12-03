@@ -9,6 +9,7 @@
 //! connection there is no address to reach.
 
 pub mod connection;
+pub mod send;
 pub mod stream;
 
 use serde::{Deserialize, Serialize};

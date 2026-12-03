@@ -158,6 +158,21 @@ fn main() -> ExitCode {
         && commands::skills::acknowledged(&mut ctx).unwrap_or(false);
     notices.extend(refresh.notice(acknowledged));
     let mut result = commands::run(&cli.command, &mut ctx);
+    // A write that committed sends what this machine queued, within 1.5
+    // seconds; a service that doesn't answer leaves it queued, and says so
+    // (sync-service FR-017).
+    if kind == cli::Kind::Write
+        && let Ok(output) = &mut result
+    {
+        drop(ctx);
+        output.sync = Some(
+            orcnotes_core::sync::settings::Files::default_location()
+                .map(|files| orcnotes_sync_client::send::after_write(&files))
+                .unwrap_or_else(|error| {
+                    orcnotes_sync_client::send::Report::queued_because(error.message)
+                }),
+        );
+    }
     if let Err(failure) = &mut result
         && failure.error.code == orcnotes_core::ErrorCode::ReferenceSchemeRenamed
     {

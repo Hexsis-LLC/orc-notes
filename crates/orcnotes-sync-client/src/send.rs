@@ -1,0 +1,263 @@
+//! Sending the outbox (sync-service FR-017): after each write commits, the
+//! CLI sends this machine's unsent operations, up to 100 in one POST, within
+//! 1.5 seconds, 1 of them to connect. A send that fails is never an error:
+//! the write stands, its operation stays queued, and the CLI skips the
+//! network for 30 seconds, so a service that doesn't answer slows only one
+//! write in that time.
+
+use crate::{Client, Failure, ServiceUrl, Timeouts};
+use orcnotes_core::sync::outbox;
+use orcnotes_core::sync::settings::Files;
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
+/// A write's time limits for its send.
+pub const AFTER_WRITE: Timeouts = Timeouts {
+    whole: Duration::from_millis(1500),
+    connect: Duration::from_millis(1000),
+};
+
+/// How long the CLI skips the network after a send fails.
+pub const SKIP_AFTER_FAILURE: Duration = Duration::from_secs(30);
+
+/// The most operations one send holds, as the service takes.
+pub const PER_SEND: usize = 100;
+
+/// What became of a write's operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    /// Sent: nothing waits.
+    Sent,
+    /// Kept to send later: the reason says why.
+    Queued,
+    /// This machine isn't connected to a sync service.
+    Off,
+}
+
+/// The `sync` field of a write's JSON, and its last text line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Report {
+    pub state: State,
+    /// The `seq` the service gave the last operation sent.
+    pub seq: Option<i64>,
+    /// How many operations still wait to be sent.
+    pub waiting: u64,
+    /// Why they wait, when they do.
+    pub reason: Option<String>,
+}
+
+impl Report {
+    fn off() -> Report {
+        Report {
+            state: State::Off,
+            seq: None,
+            waiting: 0,
+            reason: None,
+        }
+    }
+
+    /// Queued for `reason`, when even the sync settings couldn't be read.
+    pub fn queued_because(reason: String) -> Report {
+        Report {
+            state: State::Queued,
+            seq: None,
+            waiting: 0,
+            reason: Some(reason),
+        }
+    }
+
+    /// The last text line of a write, or `None` when sync is off, so a
+    /// machine that never connected prints what it always did.
+    pub fn line(&self) -> Option<String> {
+        match self.state {
+            State::Off => None,
+            State::Sent => Some("Sync: sent.".to_owned()),
+            State::Queued => Some(format!(
+                "Sync: queued, {} waiting: {}.",
+                self.waiting,
+                self.reason.as_deref().unwrap_or("not sent yet")
+            )),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct SentOp {
+    op: String,
+    seq: i64,
+}
+
+#[derive(Deserialize)]
+struct SendAnswer {
+    ops: Vec<SentOp>,
+}
+
+impl Client {
+    /// `POST /v1/ops` with envelopes as recorded, oldest first.
+    fn send_ops(&self, machine_token: &str, envelopes: &[String]) -> Result<SendAnswer, Failure> {
+        let body = format!("{{\"ops\":[{}]}}", envelopes.join(","));
+        self.send(|agent| {
+            agent
+                .post(self.url().join("/v1/ops"))
+                .header("authorization", format!("Bearer {machine_token}"))
+                .header("orcnotes-version", orcnotes_core::VERSION)
+                .header("content-type", "application/json")
+                .send(body.as_str())
+        })
+    }
+}
+
+/// Sends after a write: [`send`] within [`AFTER_WRITE`], skipping the
+/// network for [`SKIP_AFTER_FAILURE`] after a failed send.
+pub fn after_write(files: &Files) -> Report {
+    send(files, AFTER_WRITE, false)
+}
+
+/// Sends this machine's unsent operations, up to [`PER_SEND`] in one POST,
+/// within `timeouts`, and says what became of them. Never an error: what
+/// couldn't be sent stays queued, with the reason. `ignore_skip` sends even
+/// within [`SKIP_AFTER_FAILURE`] of a failed send.
+pub fn send(files: &Files, timeouts: Timeouts, ignore_skip: bool) -> Report {
+    match try_send(files, timeouts, ignore_skip) {
+        Ok(report) => report,
+        Err(error) => Report {
+            state: State::Queued,
+            seq: None,
+            waiting: waiting(files),
+            reason: Some(error.message),
+        },
+    }
+}
+
+fn waiting(files: &Files) -> u64 {
+    open(files)
+        .and_then(|store| outbox::waiting(store.connection()))
+        .unwrap_or(0)
+}
+
+fn open(files: &Files) -> orcnotes_core::Result<orcnotes_core::Store> {
+    orcnotes_core::Store::open(files.dir())
+}
+
+fn queued(waiting: u64, reason: String) -> Report {
+    Report {
+        state: State::Queued,
+        seq: None,
+        waiting,
+        reason: Some(reason),
+    }
+}
+
+fn try_send(files: &Files, timeouts: Timeouts, ignore_skip: bool) -> orcnotes_core::Result<Report> {
+    let settings = files.read()?;
+    let Some(connection) = settings.connection else {
+        if settings
+            .last_disconnect
+            .as_ref()
+            .is_some_and(|last| last.paused.is_some())
+        {
+            let store = open(files)?;
+            let waiting = outbox::waiting(store.connection())?;
+            return Ok(queued(
+                waiting,
+                "this machine is disconnected, so it sends them when it connects again".to_owned(),
+            ));
+        }
+        return Ok(Report::off());
+    };
+    let mut store = open(files)?;
+    let waiting_now = outbox::waiting(store.connection())?;
+    if connection.removed_at.is_some() {
+        return Ok(queued(
+            waiting_now,
+            "the admin removed this machine from the sync service".to_owned(),
+        ));
+    }
+    let Some(token) = files.token()? else {
+        return Ok(queued(
+            waiting_now,
+            "this machine has no token; run `orcnotes sync status`".to_owned(),
+        ));
+    };
+    if !ignore_skip && let Some(failed) = outbox::send_failed_at(store.connection())? {
+        let since = orcnotes_core::clock::seconds_since(&failed).unwrap_or(i64::MAX);
+        if (0..SKIP_AFTER_FAILURE.as_secs() as i64).contains(&since) {
+            return Ok(queued(
+                waiting_now,
+                format!(
+                    "a send failed {since} seconds ago, so this write skipped the network; the next write after {} seconds sends them, or run `orcnotes sync now`",
+                    SKIP_AFTER_FAILURE.as_secs()
+                ),
+            ));
+        }
+    }
+    let unsent = outbox::unsent(store.connection(), &connection.machine.id, PER_SEND)?;
+    if unsent.is_empty() {
+        return Ok(Report {
+            state: if waiting_now == 0 {
+                State::Sent
+            } else {
+                State::Queued
+            },
+            seq: None,
+            waiting: waiting_now,
+            reason: (waiting_now > 0).then(|| "they were recorded by another identity".to_owned()),
+        });
+    }
+    let url = ServiceUrl::parse(&connection.service.url)
+        .map_err(|why| orcnotes_core::Error::new(orcnotes_core::ErrorCode::Storage, why))?;
+    let envelopes: Vec<String> = unsent.iter().map(|op| op.envelope.clone()).collect();
+    let now = orcnotes_core::clock::system_now();
+    match Client::new(&url, timeouts).send_ops(&token, &envelopes) {
+        Ok(answer) => {
+            let sent: Vec<(String, i64)> =
+                answer.ops.into_iter().map(|op| (op.op, op.seq)).collect();
+            let seq = sent.last().map(|(_, seq)| *seq);
+            store.write(|tx| {
+                outbox::mark_sent(tx, &sent, &now)?;
+                outbox::set_send_failed_at(tx, None)
+            })?;
+            let waiting = outbox::waiting(store.connection())?;
+            Ok(Report {
+                state: if waiting == 0 {
+                    State::Sent
+                } else {
+                    State::Queued
+                },
+                seq,
+                waiting,
+                reason: (waiting > 0).then(|| {
+                    format!("a send holds at most {PER_SEND}; the next write sends more, or run `orcnotes sync now`")
+                }),
+            })
+        }
+        Err(failure) => {
+            store.write(|tx| outbox::set_send_failed_at(tx, Some(&now)))?;
+            if let Failure::Refused { code, .. } = &failure
+                && code == "MACHINE_REMOVED"
+            {
+                crate::connection::mark_removed(files)?;
+            }
+            Ok(queued(waiting_now, reason(&failure)))
+        }
+    }
+}
+
+/// Why a send failed, as the CLI's line says it.
+fn reason(failure: &Failure) -> String {
+    match failure {
+        Failure::Unreachable(why) => format!("the sync service didn't answer ({why})"),
+        Failure::Refused { code, .. } if code == "MACHINE_REMOVED" => {
+            "the admin removed this machine from the sync service".to_owned()
+        }
+        Failure::Refused { code, .. } if code == "TOKEN_INVALID" => {
+            "the sync service no longer knows this machine's token; run `orcnotes sync status`"
+                .to_owned()
+        }
+        Failure::Refused { code, message, .. } => {
+            format!("the sync service refused them ({code}: {message})")
+        }
+        Failure::Invalid(why) => format!("the sync service's answer wasn't understood ({why})"),
+    }
+}

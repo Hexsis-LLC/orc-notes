@@ -2,7 +2,7 @@
 
 How to deploy `orcnotes-sync`, the service you host so your own machines sync through it, on Coolify, on Dokploy, or with plain Docker Compose, and how to back it up, restore it, upgrade it, and change its secret. Read this before you deploy the service or change `deploy/sync/`. The decisions behind it are in [product-decisions.md](../product-decisions.md#self-host-the-sync-service-with-docker-and-docker-compose), and the design in [ADR 0017](../adr/0017-sync-service-stores-and-relays.md) and [ADR 0018](../adr/0018-sync-machine-tokens-and-admin-secret.md).
 
-The service has its web UI, machines and their tokens, and the live stream. From 0.4.0, Orc Notes on your machines connects to it with `orcnotes sync connect` or Settings › Sync, but sends it no work yet: sending comes in a later release. Anyone can host it: it serves one person's machines, and there's no hosted Orc Notes service or account.
+The service has its web UI, machines and their tokens, and the live stream. From 0.4.0, Orc Notes on your machines connects to it with `orcnotes sync connect` or Settings › Sync. From the release with sync's phase 3, each machine sends it the work it records, and shows the others' read-only. Anyone can host it: it serves one person's machines, and there's no hosted Orc Notes service or account.
 
 ## Which version to deploy
 

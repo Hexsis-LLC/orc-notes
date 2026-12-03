@@ -1,10 +1,11 @@
 //! The outbox: the operations this machine recorded and hasn't sent yet
 //! (ADR 0015). Every write on a connected machine records its operation
-//! here in its own transaction; sending comes in phase 3 of the
-//! `sync-service` track.
+//! here in its own transaction; the CLI and the app send it (phase 3 of the
+//! `sync-service` track), and mark each operation sent with the `seq` the
+//! service gave it.
 
 use crate::error::Result;
-use rusqlite::Transaction;
+use rusqlite::{Connection, OptionalExtension, Transaction};
 
 /// How many operations wait in the outbox, unsent.
 pub fn queued(tx: &Transaction<'_>) -> Result<u64> {
@@ -163,4 +164,86 @@ pub fn all(tx: &Transaction<'_>) -> Result<Vec<crate::sync::operation::Envelope>
     let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
     rows.map(|row| crate::sync::operation::Envelope::from_json(&row?))
         .collect()
+}
+
+/// An operation waiting to be sent: its ID and its envelope as recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unsent {
+    pub op: String,
+    pub envelope: String,
+}
+
+/// Up to `limit` of the machine `machine`'s unsent operations, oldest first.
+pub fn unsent(conn: &Connection, machine: &str, limit: usize) -> Result<Vec<Unsent>> {
+    let mut stmt = conn.prepare(
+        "SELECT op, envelope FROM sync_outbox
+          WHERE sent_at IS NULL AND machine = ?1 ORDER BY machine_seq LIMIT ?2",
+    )?;
+    let rows = stmt
+        .query_map(rusqlite::params![machine, limit as i64], |row| {
+            Ok(Unsent {
+                op: row.get(0)?,
+                envelope: row.get(1)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
+/// How many operations wait to be sent, read outside a write.
+pub fn waiting(conn: &Connection) -> Result<u64> {
+    let exists: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_outbox')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !exists {
+        return Ok(0);
+    }
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sync_outbox WHERE sent_at IS NULL",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(count as u64)
+}
+
+/// Marks each `(op, seq)` sent at `at`, with the `seq` the service gave it.
+pub fn mark_sent(tx: &Transaction<'_>, sent: &[(String, i64)], at: &str) -> Result<()> {
+    for (op, seq) in sent {
+        tx.execute(
+            "UPDATE sync_outbox SET sent_at = ?2, seq = ?3 WHERE op = ?1 AND sent_at IS NULL",
+            rusqlite::params![op, at, seq],
+        )?;
+    }
+    Ok(())
+}
+
+/// The `sync_state` key holding when a send last failed, so the CLI skips
+/// the network for a while after (spec FR-017). It's this machine's own and
+/// never sent (FR-022).
+pub const SEND_FAILED_KEY: &str = "send_failed_at";
+
+/// When a send last failed, if one has since none succeeded.
+pub fn send_failed_at(conn: &Connection) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = ?1",
+            [SEND_FAILED_KEY],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// Records that a send failed at `at`, or, with `None`, that one succeeded.
+pub fn set_send_failed_at(tx: &Transaction<'_>, at: Option<&str>) -> Result<()> {
+    match at {
+        Some(at) => tx.execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params![SEND_FAILED_KEY, at],
+        )?,
+        None => tx.execute("DELETE FROM sync_state WHERE key = ?1", [SEND_FAILED_KEY])?,
+    };
+    Ok(())
 }
