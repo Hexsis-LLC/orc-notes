@@ -912,6 +912,22 @@ pub fn share_all(
     };
     store.set_writer(Some(writer.clone()));
     store.write(|tx| {
+        // A fresh connect forgets what this machine shared with `service`
+        // and shares it again; the service had it, so it needs no new say.
+        let had: BTreeSet<String> = unshared_rows(tx, None)?
+            .into_iter()
+            .filter(|(_, gid, _)| {
+                tx.query_row(
+                    "SELECT 1 FROM sync_state WHERE key = ?1",
+                    [format!("shared:{service}:{gid}")],
+                    |_| Ok(()),
+                )
+                .optional()
+                .is_ok_and(|found| found.is_some())
+            })
+            .map(|(_, _, name)| name)
+            .collect();
+        let machine_had = machine_shared(tx, Some(service))?;
         // What this machine recorded while it wasn't connected goes first,
         // as the owner's "Disconnecting is a pause" has it.
         crate::sync::outbox::settle_backlog(tx, backlog)?;
@@ -928,17 +944,20 @@ pub fn share_all(
             let machine_unshown = machine
                 .instructions
                 .iter()
+                .filter(|_| !machine_had)
                 .filter(|id| !shown.machine.instructions.contains(id))
                 .chain(
                     machine
                         .friction_policies
                         .iter()
+                        .filter(|_| !machine_had)
                         .filter(|policy| !shown.machine.friction_policies.contains(policy)),
                 )
                 .map(String::as_str);
             let unshown: Vec<&str> = to_share
                 .iter()
                 .map(|(_, _, name)| name.as_str())
+                .filter(|name| !had.contains(*name))
                 .filter(|name| !shown.workspaces.iter().any(|shown| shown == name))
                 .chain(
                     renumbered

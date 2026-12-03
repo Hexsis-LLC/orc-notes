@@ -121,14 +121,16 @@ pub enum Backlog {
     /// They wait to be sent, as written: the same machine on the same
     /// service, which keeps its identity, or a first connect.
     Keep,
-    /// They're sent as the machine `to`, numbered on from its count: the
-    /// same service, after the admin removed this machine and added it
-    /// again with a new identity, `from`.
-    Adopt { from: String, to: String },
     /// They're dropped: another service, which the connect's snapshots
     /// bring up to date instead, so sending them too would apply them
     /// twice.
     Drop,
+    /// A fresh first connect, as after the admin removed this machine
+    /// (issue #83's ruling): every unsent operation is dropped, and the
+    /// shares and counts of every identity this machine had are forgotten,
+    /// so it shares everything again, with a full snapshot, and its new
+    /// identity counts from 1.
+    Fresh,
 }
 
 /// Applies `backlog` to the outbox's unsent operations, in `tx`.
@@ -139,30 +141,12 @@ pub fn settle_backlog(tx: &Transaction<'_>, backlog: &Backlog) -> Result<()> {
             tx.execute("DELETE FROM sync_outbox WHERE sent_at IS NULL", [])?;
             Ok(())
         }
-        Backlog::Adopt { from, to } => {
-            let rows: Vec<(i64, String)> = {
-                let mut stmt = tx.prepare(
-                    "SELECT id, envelope FROM sync_outbox
-                      WHERE sent_at IS NULL AND machine = ?1 ORDER BY machine_seq",
-                )?;
-                stmt.query_map([from], |row| Ok((row.get(0)?, row.get(1)?)))?
-                    .collect::<rusqlite::Result<_>>()?
-            };
-            for (id, text) in rows {
-                let mut envelope = crate::sync::operation::Envelope::from_json(&text)?;
-                envelope.machine = to.clone();
-                envelope.machine_seq = next_seq(tx, to)?;
-                tx.execute(
-                    "UPDATE sync_outbox SET machine = ?2, machine_seq = ?3, envelope = ?4
-                      WHERE id = ?1",
-                    rusqlite::params![
-                        id,
-                        envelope.machine,
-                        envelope.machine_seq,
-                        serde_json::to_string(&envelope)?
-                    ],
-                )?;
-            }
+        Backlog::Fresh => {
+            tx.execute("DELETE FROM sync_outbox WHERE sent_at IS NULL", [])?;
+            tx.execute(
+                "DELETE FROM sync_state WHERE key LIKE 'shared:%' OR key LIKE 'machine_seq:%'",
+                [],
+            )?;
             Ok(())
         }
     }

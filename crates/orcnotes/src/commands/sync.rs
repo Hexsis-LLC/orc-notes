@@ -87,15 +87,23 @@ pub fn run(command: &SyncCommand) -> CommandResult {
         SyncCommand::Status => status(&files),
         SyncCommand::Disconnect { reason } => {
             let disconnect = connection::disconnect(&files, reason)?;
-            Ok(Output::new(
-                json!({ "disconnected": disconnect_json(&disconnect) }),
+            let text = if disconnect.paused.is_some() {
                 format!(
                     "Disconnected this machine, {}, from {}, and forgot its token. It's paused, not gone: it keeps recording its writes, in its slot, to send when it connects again to {}, as it was; connecting to another service shares every workspace there afresh instead. To connect again, make a new connect token for it in the service's web UI and run `orcnotes sync connect {} --token <connect-token>`.",
                     disconnect.machine_name,
                     disconnect.service_url,
                     disconnect.service_url,
                     disconnect.service_url
-                ),
+                )
+            } else {
+                format!(
+                    "Disconnected this machine, {}, from {}, which had removed it, and forgot its token. It has left sync: it records nothing to send, and numbers its short IDs as a machine that never connected. To sync it again, add it again in the service's web UI and run `orcnotes sync connect {} --token <connect-token>`; it then shares every workspace again, as a new machine.",
+                    disconnect.machine_name, disconnect.service_url, disconnect.service_url
+                )
+            };
+            Ok(Output::new(
+                json!({ "disconnected": disconnect_json(&disconnect) }),
+                text,
             ))
         }
     }

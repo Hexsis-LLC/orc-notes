@@ -343,3 +343,45 @@ describe('Given a machine whose last disconnect paused it', () => {
 		expect(row?.previousElementSibling?.classList.contains('row')).toBe(true);
 	});
 });
+
+describe('Given a machine that left sync, disconnecting after the admin removed it', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => ({
+				...notConnected,
+				last_disconnect: {
+					at: '2026-12-03T10:00:00.000Z',
+					reason: 'Removed from sync.',
+					service_url: 'https://sync.example.com',
+					machine_name: 'mac',
+					paused: null
+				}
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says the machine left sync', () => {
+		expect(screen.getByText(/Left sync/)).toBeTruthy();
+	});
+});
+
+describe('Given a connected machine the admin removed', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => ({
+				...live(),
+				connection: { ...connection, removed_at: '2026-12-03T10:00:00.000Z' }
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says disconnecting leaves sync', () => {
+		expect(screen.getByText(/Disconnecting\s+leaves sync/)).toBeTruthy();
+	});
+});

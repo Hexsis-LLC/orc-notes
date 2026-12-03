@@ -559,6 +559,44 @@ mod given_a_machine_with_a_workspace_that_isnt_connected {
     }
 }
 
+/// Issue #83's ruling: a machine the admin removed and added again connects
+/// afresh and shares every workspace again, which needs no new consent for
+/// what the same service already had.
+#[test]
+fn given_a_paused_machine_the_admin_removed_and_added_again_when_it_connects_listing_what_it_was_shown_then_it_connects()
+ {
+    let service = SyncService::start();
+    let (uid, token) = service.add_machine("mac");
+    let (_dir, _home, state) = app();
+    with_workspace(&state);
+    commands::sync_connect(
+        &state,
+        &service.url(),
+        &token,
+        vec!["orc-notes".to_owned()],
+        Default::default(),
+        Vec::new(),
+    )
+    .unwrap();
+    commands::sync_disconnect(&state, "Travelling.").unwrap();
+    service.remove(&uid);
+    let (_again, token) = service.add_machine("mac");
+    let shown = commands::sync_status(&state).unwrap();
+    let listed: Vec<String> = serde_json::from_value(shown["to_share"].clone()).unwrap();
+
+    let status = commands::sync_connect(
+        &state,
+        &service.url(),
+        &token,
+        listed,
+        Default::default(),
+        Vec::new(),
+    )
+    .unwrap();
+
+    assert_eq!(status["connected"], true);
+}
+
 #[test]
 fn given_a_database_it_cant_read_when_its_status_is_read_then_it_says_so() {
     let (_dir, _home, state) = app();

@@ -139,8 +139,9 @@
 			{/snippet}
 			{#snippet note()}
 				{#if stream.state === 'removed'}
-					The admin removed this machine, so agents' writes here are refused. Disconnect to keep
-					working without sync, or add it again in the web UI and connect with its new token.
+					The admin removed this machine, so agents' writes here are refused. Disconnect to leave
+					sync and keep working here, or add it again in the web UI and connect with its new token;
+					either way it starts afresh, as a new machine.
 				{:else if stream.state === 'token_replaced'}
 					Disconnect, then connect again with a new connect token from the web UI.
 				{:else if stream.state === 'retrying'}
@@ -193,8 +194,10 @@
 				<ActionButton disabled={busy} onclick={() => void disconnect()}>Disconnect</ActionButton>
 			{/snippet}
 			{#snippet note()}
-				{#if error}<span role="alert">{error}</span>{:else}Disconnecting pauses sync: this machine
-					forgets its token and keeps recording its writes, to send when it connects again.{/if}
+				{#if error}<span role="alert">{error}</span>{:else if connection.removed_at}Disconnecting
+					leaves sync: this machine forgets its token and records nothing to send.{:else}Disconnecting
+					pauses sync: this machine forgets its token and keeps recording its writes, to send when
+					it connects again.{/if}
 			{/snippet}
 		</SettingsRow>
 	{:else if status.value}
@@ -300,6 +303,9 @@
 						{#if last.paused}
 							Paused: this machine keeps recording its writes, to send when it connects again to the
 							same service. Connecting to another service shares every workspace there afresh.
+						{:else}
+							Left sync: the service had removed this machine. Connecting again shares every
+							workspace afresh, as a new machine.
 						{/if}
 					{/snippet}
 				</SettingsRow>
