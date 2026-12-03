@@ -121,15 +121,14 @@ pub enum Backlog {
     /// They wait to be sent, as written: the same machine on the same
     /// service, which keeps its identity, or a first connect.
     Keep,
-    /// They're dropped: another service, which the connect's snapshots
-    /// bring up to date instead, so sending them too would apply them
-    /// twice.
-    Drop,
-    /// A fresh first connect, as after the admin removed this machine
-    /// (issue #83's ruling): every unsent operation is dropped, and the
-    /// shares and counts of every identity this machine had are forgotten,
-    /// so it shares everything again, with a full snapshot, and its new
-    /// identity counts from 1.
+    /// A fresh first connect: another service, or the same one after the
+    /// admin removed this machine (issues #83 and #84). Every unsent
+    /// operation is dropped, since the connect's snapshots carry what they
+    /// did, and what this machine shared with every service is forgotten, so
+    /// it shares everything again, with full snapshots, and a later return to
+    /// a service it left is fresh too. Each identity's count goes back to the
+    /// last operation it sent, so the next follows it with no gap or repeat,
+    /// and a new identity counts from 1.
     Fresh,
 }
 
@@ -137,14 +136,20 @@ pub enum Backlog {
 pub fn settle_backlog(tx: &Transaction<'_>, backlog: &Backlog) -> Result<()> {
     match backlog {
         Backlog::Keep => Ok(()),
-        Backlog::Drop => {
-            tx.execute("DELETE FROM sync_outbox WHERE sent_at IS NULL", [])?;
-            Ok(())
-        }
         Backlog::Fresh => {
             tx.execute("DELETE FROM sync_outbox WHERE sent_at IS NULL", [])?;
+            tx.execute("DELETE FROM sync_state WHERE key LIKE 'shared:%'", [])?;
             tx.execute(
-                "DELETE FROM sync_state WHERE key LIKE 'shared:%' OR key LIKE 'machine_seq:%'",
+                "DELETE FROM sync_state WHERE key LIKE 'machine_seq:%'
+                   AND NOT EXISTS (SELECT 1 FROM sync_outbox
+                                    WHERE machine = substr(key, length('machine_seq:') + 1))",
+                [],
+            )?;
+            tx.execute(
+                "UPDATE sync_state
+                    SET value = (SELECT CAST(MAX(machine_seq) AS TEXT) FROM sync_outbox
+                                  WHERE machine = substr(key, length('machine_seq:') + 1))
+                  WHERE key LIKE 'machine_seq:%'",
                 [],
             )?;
             Ok(())

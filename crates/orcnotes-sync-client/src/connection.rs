@@ -204,11 +204,11 @@ pub fn connect_with(
 
 /// What becomes of the operations this machine recorded since it was last
 /// connected (owner decision "Disconnecting is a pause"): the same machine
-/// on the same service keeps them to send; another service drops them,
-/// since connecting there shares every workspace afresh. A machine that
-/// left sync, by disconnecting after the admin removed it, or that the
-/// admin removed and added again, gives it a new identity, connects
-/// afresh, as a first connect does (issue #83's ruling).
+/// on the same service keeps them to send. Anything else is a fresh first
+/// connect ([`Backlog::Fresh`]): another service (issue #84), a machine
+/// that left sync by disconnecting after the admin removed it, or one the
+/// admin removed and added again, which gives it a new identity (issue
+/// #83's ruling).
 fn backlog(current: &settings::Settings, now: &Connection) -> Backlog {
     let before = current.connection.as_ref().or(current
         .last_disconnect
@@ -217,7 +217,7 @@ fn backlog(current: &settings::Settings, now: &Connection) -> Backlog {
     match before {
         None if current.last_disconnect.is_some() => Backlog::Fresh,
         None => Backlog::Keep,
-        Some(before) if before.service.id != now.service.id => Backlog::Drop,
+        Some(before) if before.service.id != now.service.id => Backlog::Fresh,
         Some(before) if before.machine.id == now.machine.id => Backlog::Keep,
         Some(_) => Backlog::Fresh,
     }

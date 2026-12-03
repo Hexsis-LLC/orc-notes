@@ -954,6 +954,55 @@ mod given_a_machine_that_disconnected_after_sharing_a_workspace {
             );
         }
     }
+
+    /// Issue #84: S1, then S2, then S1 again, as the same machine there.
+    mod when_it_connects_to_another_service_and_then_back {
+        use super::*;
+
+        /// The machine's ID on S1, what the return connect returned, and
+        /// the outbox after.
+        fn act() -> (String, Value, Vec<Value>) {
+            let (service, env, uid) = setup();
+            let other = SyncService::start();
+            let (_, token) = other.add_machine("mac");
+            env.ok(&[
+                "sync",
+                "connect",
+                &other.url(),
+                "--token",
+                &token,
+                "--share-workspaces",
+            ]);
+            env.ok(&["sync", "disconnect", "--reason", "Back to the first."]);
+            let back = env.json(&[
+                "sync",
+                "connect",
+                &service.url(),
+                "--token",
+                &service.new_token(&uid),
+                "--share-workspaces",
+            ]);
+            (uid, back, outbox(&env))
+        }
+
+        #[test]
+        fn then_it_shares_every_workspace_there_again() {
+            let (_, back, _) = act();
+            assert_eq!(back["data"]["shared"], serde_json::json!(["repo"]));
+        }
+
+        #[test]
+        fn then_its_operations_there_follow_on_with_no_gap() {
+            let (uid, _, outbox) = act();
+            let mut seqs: Vec<i64> = outbox
+                .iter()
+                .filter(|envelope| envelope["machine"] == uid.as_str())
+                .map(|envelope| envelope["machine_seq"].as_i64().unwrap())
+                .collect();
+            seqs.sort_unstable();
+            assert_eq!(seqs, (1..=seqs.len() as i64).collect::<Vec<_>>());
+        }
+    }
 }
 
 /// Issue #83's ruling, under decision 12 of "Build sync to the approved
