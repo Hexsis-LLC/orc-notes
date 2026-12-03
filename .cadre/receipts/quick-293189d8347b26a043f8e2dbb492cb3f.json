@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-293189d8347b26a043f8e2dbb492cb3f",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "f6d47b3c7b87aa4aa122c7a4641997c5bc9538f89f9547da3ba890e6058df2ae",
+  "baseCommit": "0f6e05084039dadef7aac3cd2d85614c168fc382",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/collapse-renumbered-list-review.json",
+      "sha256": "faba5e2bc1ca3325afeae07aecdaa155b39d33a1e77dca2506de8228019b7c28"
+    }
+  ]
+}

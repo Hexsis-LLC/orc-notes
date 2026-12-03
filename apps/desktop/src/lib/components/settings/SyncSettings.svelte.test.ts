@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { emit } from '@tauri-apps/api/event';
 import { flushSync } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SyncStatus } from '$lib/api';
 import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
 import { settle } from '$lib/testing/entries';
@@ -253,7 +253,8 @@ describe('Given a machine whose instructions connecting renumbers', () => {
 
 	afterEach(() => clearMocks());
 
-	it('Then it lists each instruction, old number to new', () => {
+	it('When the renumbering is expanded, then it lists each instruction, old number to new', async () => {
+		await userEvent.setup().click(screen.getByText('1 instruction gets a new number'));
 		expect(
 			screen.getByRole('list', { name: 'Instructions renumbered on connect' }).textContent
 		).toContain('i3 → i10');
@@ -271,8 +272,10 @@ describe('Given a machine whose instructions connecting renumbers', () => {
 
 	it('Then Connect and share comes after the lists', () => {
 		const button = screen.getByRole('button', { name: 'Connect and share' });
-		const list = screen.getByRole('list', { name: 'Instructions renumbered on connect' });
-		expect(list.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		const renumbering = screen.getByText('1 instruction gets a new number');
+		expect(
+			renumbering.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
 	});
 
 	describe('When Connect and share is pressed', () => {
@@ -308,10 +311,212 @@ describe('Given a connected machine whose instructions connecting renumbered', (
 
 	afterEach(() => clearMocks());
 
-	it('Then it lists each instruction, old number to new', () => {
+	it('When the renumbering is expanded, then it lists each instruction, old number to new', async () => {
+		await userEvent.setup().click(screen.getByText('1 instruction got a new number'));
 		expect(
 			screen.getByRole('list', { name: 'Instructions renumbered on connect' }).textContent
 		).toContain('i3 → i10');
+	});
+});
+
+describe('Given a machine that isn’t connected, with 25 instructions connecting renumbers', () => {
+	let backend: Backend;
+
+	beforeEach(async () => {
+		observeIntersections();
+		backend = mockBackend({
+			sync_status: () => ({ ...notConnected, to_share: ['orc-notes'], to_renumber: moves(25) }),
+			sync_connect: () => live()
+		});
+		await show();
+	});
+
+	afterEach(() => {
+		clearMocks();
+		vi.unstubAllGlobals();
+	});
+
+	it('Then it says how many instructions get new numbers', () => {
+		expect(screen.getByText('25 instructions get new numbers')).toBeTruthy();
+	});
+
+	it('Then the list starts collapsed', () => {
+		expect(screen.queryByRole('list', { name: 'Instructions renumbered on connect' })).toBeNull();
+	});
+
+	it('Then the explanation shows while the list is collapsed', () => {
+		expect(screen.getByText(/Connecting gives these instructions new numbers first/)).toBeTruthy();
+	});
+
+	describe('When the renumbering is expanded', () => {
+		beforeEach(async () => {
+			await userEvent.setup().click(screen.getByText('25 instructions get new numbers'));
+		});
+
+		it('Then it shows the first 20 instructions only', () => {
+			expect(renumberedLines()).toHaveLength(20);
+		});
+
+		it('Then its lines scroll in a box the keyboard can reach', () => {
+			expect(
+				screen.getByRole('region', { name: 'Renumbered instructions' }).getAttribute('tabindex')
+			).toBe('0');
+		});
+	});
+
+	describe('When Connect and share is pressed with the list collapsed', () => {
+		beforeEach(async () => {
+			const user = userEvent.setup();
+			await user.type(
+				screen.getByRole('textbox', { name: 'Service address' }),
+				'https://sync.example.com'
+			);
+			await user.type(screen.getByLabelText('Connect token'), 'ocs_connect_abc');
+			await user.click(screen.getByRole('button', { name: 'Connect and share' }));
+			await settle();
+		});
+
+		it('Then it connects renumbering every instruction it listed', () => {
+			const call = backend.calls.find((made) => made.command === 'sync_connect');
+			expect(call?.args.renumber).toEqual(moves(25));
+		});
+	});
+});
+
+describe('Given an expanded renumbering of 25 instructions before connecting', () => {
+	let intersections: Intersections;
+
+	beforeEach(async () => {
+		intersections = observeIntersections();
+		mockBackend({ sync_status: () => ({ ...notConnected, to_renumber: moves(25) }) });
+		await show();
+		await userEvent.setup().click(screen.getByText('25 instructions get new numbers'));
+	});
+
+	afterEach(() => {
+		clearMocks();
+		vi.unstubAllGlobals();
+	});
+
+	it('When the end of the list scrolls into view, then it shows the next instructions', async () => {
+		intersections.reveal();
+		await settle();
+		flushSync();
+		expect(renumberedLines()).toHaveLength(25);
+	});
+
+	describe('When Show 5 more is pressed', () => {
+		beforeEach(async () => {
+			await userEvent.setup().click(screen.getByRole('button', { name: 'Show 5 more' }));
+			await settle();
+			flushSync();
+		});
+
+		it('Then it shows all 25 instructions', () => {
+			expect(renumberedLines()).toHaveLength(25);
+		});
+
+		it('Then the first new line has focus', () => {
+			expect(document.activeElement?.textContent).toBe('i21 → i121');
+		});
+	});
+});
+
+describe('Given a machine that isn’t connected, with workspaces to share and nothing to renumber', () => {
+	beforeEach(async () => {
+		mockBackend({ sync_status: () => ({ ...notConnected, to_share: ['orc-notes'] }) });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the Connect row says it shares what’s listed, without renumbering', () => {
+		expect(screen.getByText('Connecting shares what’s listed above, once.')).toBeTruthy();
+	});
+});
+
+describe('Given a machine that isn’t connected, with 3 instructions connecting renumbers', () => {
+	beforeEach(async () => {
+		observeIntersections();
+		mockBackend({ sync_status: () => ({ ...notConnected, to_renumber: moves(3) }) });
+		await show();
+	});
+
+	afterEach(() => {
+		clearMocks();
+		vi.unstubAllGlobals();
+	});
+
+	describe('When the renumbering is expanded', () => {
+		beforeEach(async () => {
+			await userEvent.setup().click(screen.getByText('3 instructions get new numbers'));
+		});
+
+		it('Then it shows all three instructions', () => {
+			expect(renumberedLines()).toHaveLength(3);
+		});
+
+		it('Then it offers no more to show', () => {
+			expect(screen.queryByRole('button', { name: /^Show \d+ more$/ })).toBeNull();
+		});
+	});
+});
+
+describe('Given a connected machine whose connect renumbered 25 instructions', () => {
+	beforeEach(async () => {
+		observeIntersections();
+		mockBackend({ sync_status: () => ({ ...live(), renumbered: moves(25) }) });
+		await show();
+	});
+
+	afterEach(() => {
+		clearMocks();
+		vi.unstubAllGlobals();
+	});
+
+	it('Then it says how many instructions got new numbers', () => {
+		expect(screen.getByText('25 instructions got new numbers')).toBeTruthy();
+	});
+
+	it('Then the list starts collapsed', () => {
+		expect(screen.queryByRole('list', { name: 'Instructions renumbered on connect' })).toBeNull();
+	});
+
+	it('Then the note shows while the list is collapsed', () => {
+		expect(screen.getByText(/An old number answers with its new one/)).toBeTruthy();
+	});
+
+	describe('When the renumbering is expanded', () => {
+		beforeEach(async () => {
+			await userEvent.setup().click(screen.getByText('25 instructions got new numbers'));
+		});
+
+		it('Then it shows the first 20 instructions only', () => {
+			expect(renumberedLines()).toHaveLength(20);
+		});
+	});
+});
+
+describe('Given a connected machine whose expanded renumbering holds 25 instructions', () => {
+	let intersections: Intersections;
+
+	beforeEach(async () => {
+		intersections = observeIntersections();
+		mockBackend({ sync_status: () => ({ ...live(), renumbered: moves(25) }) });
+		await show();
+		await userEvent.setup().click(screen.getByText('25 instructions got new numbers'));
+	});
+
+	afterEach(() => {
+		clearMocks();
+		vi.unstubAllGlobals();
+	});
+
+	it('When the end of the list scrolls into view, then it shows the next instructions', async () => {
+		intersections.reveal();
+		await settle();
+		flushSync();
+		expect(renumberedLines()).toHaveLength(25);
 	});
 });
 
@@ -343,3 +548,51 @@ describe('Given a machine whose last disconnect paused it', () => {
 		expect(row?.previousElementSibling?.classList.contains('row')).toBe(true);
 	});
 });
+
+/** `count` renumberings, i1 → i101 onward. */
+function moves(count: number) {
+	return Array.from({ length: count }, (_, n) => ({ from: `i${n + 1}`, to: `i${n + 101}` }));
+}
+
+function renumberedLines() {
+	return screen
+		.getByRole('list', { name: 'Instructions renumbered on connect' })
+		.querySelectorAll('li');
+}
+
+type Intersections = { reveal: () => void };
+
+/**
+ * Stands in for IntersectionObserver, which jsdom lacks: `reveal` tells every
+ * observer still watching that its elements scrolled into view.
+ */
+function observeIntersections(): Intersections {
+	const observers: Stub[] = [];
+	class Stub {
+		targets: Element[] = [];
+		constructor(readonly callback: IntersectionObserverCallback) {
+			observers.push(this);
+		}
+		observe(target: Element) {
+			this.targets.push(target);
+		}
+		unobserve() {}
+		disconnect() {
+			this.targets = [];
+		}
+		takeRecords() {
+			return [];
+		}
+	}
+	vi.stubGlobal('IntersectionObserver', Stub);
+	return {
+		reveal() {
+			for (const observer of observers) {
+				const seen = observer.targets.map(
+					(target) => ({ target, isIntersecting: true }) as IntersectionObserverEntry
+				);
+				if (seen.length > 0) observer.callback(seen, observer as unknown as IntersectionObserver);
+			}
+		}
+	};
+}

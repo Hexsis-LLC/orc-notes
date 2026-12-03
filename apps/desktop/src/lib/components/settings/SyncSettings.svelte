@@ -12,6 +12,7 @@
 	import { onMount } from 'svelte';
 	import { api, ApiError, live, onSyncChanged, type SyncMachine, type SyncStream } from '$lib/api';
 	import ActionButton from '$lib/components/settings/ActionButton.svelte';
+	import RenumberedList from '$lib/components/settings/RenumberedList.svelte';
 	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
@@ -173,13 +174,7 @@
 		</SettingsRow>
 		{#if renumbered.length > 0}
 			<SettingsRow label="Renumbered on connect">
-				{#snippet value()}
-					<ul class="moves" aria-label="Instructions renumbered on connect">
-						{#each renumbered as moved (moved.from)}
-							<li><span class="id">{moved.from}</span> → <span class="id">{moved.to}</span></li>
-						{/each}
-					</ul>
-				{/snippet}
+				{#snippet value()}<RenumberedList moves={renumbered} done />{/snippet}
 				{#snippet note()}
 					An old number answers with its new one.
 				{/snippet}
@@ -263,13 +258,7 @@
 			{/if}
 			{#if toRenumber.length > 0}
 				<SettingsRow label="Renumbered on connect">
-					{#snippet value()}
-						<ul id="sync-renumber" class="moves" aria-label="Instructions renumbered on connect">
-							{#each toRenumber as moved (moved.from)}
-								<li><span class="id">{moved.from}</span> → <span class="id">{moved.to}</span></li>
-							{/each}
-						</ul>
-					{/snippet}
+					{#snippet value()}<RenumberedList id="sync-renumber" moves={toRenumber} />{/snippet}
 					{#snippet note()}
 						Connecting gives these instructions new numbers first, once, so this machine's own
 						instructions never share a number with synced ones. It backs the database up before, and
@@ -281,7 +270,9 @@
 				{#snippet value()}
 					<span>
 						{shares
-							? 'Connecting shares and renumbers what’s listed above, once.'
+							? toRenumber.length > 0
+								? 'Connecting shares and renumbers everything listed above once, including lines not shown.'
+								: 'Connecting shares what’s listed above, once.'
 							: 'Connecting shares nothing yet: this machine has no workspaces.'}
 					</span>
 				{/snippet}
@@ -329,15 +320,10 @@
 		color: var(--text-3);
 		overflow-wrap: anywhere;
 	}
-	.machines,
-	.moves {
+	.machines {
 		margin: 0;
 		padding: 0;
 		list-style: none;
-	}
-	.id {
-		font: var(--type-id);
-		color: var(--text);
 	}
 	.machines li {
 		display: flex;
