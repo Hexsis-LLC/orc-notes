@@ -270,7 +270,9 @@
 				{#snippet value()}
 					<span>
 						{shares
-							? 'Connecting shares and renumbers everything listed above once, including lines not shown.'
+							? toRenumber.length > 0
+								? 'Connecting shares and renumbers everything listed above once, including lines not shown.'
+								: 'Connecting shares what’s listed above, once.'
 							: 'Connecting shares nothing yet: this machine has no workspaces.'}
 					</span>
 				{/snippet}

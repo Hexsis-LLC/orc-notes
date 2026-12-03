@@ -3,11 +3,13 @@
 	each, behind their count. The list has no upper bound, so it starts
 	collapsed, and once opened it shows its lines a batch at a time inside a
 	box that scrolls, adding the next batch as its end scrolls into view. A
-	button at the end does the same for the keyboard. Showing fewer lines
-	never changes what connecting renumbers: that's the whole list the form
-	was given.
+	button at the end does the same for the keyboard, and when focus was on
+	it, focus moves to the first new line, so it isn't lost when the last
+	batch removes the button. Showing fewer lines never changes what
+	connecting renumbers: that's the whole list the form was given.
 -->
 <script lang="ts">
+	import { tick } from 'svelte';
 	import type { Renumbered } from '$lib/api';
 	import { loadWhenVisible } from '$lib/components/feed/paged.svelte';
 	import Icon from '$lib/components/Icon.svelte';
@@ -36,11 +38,33 @@
 			: `${moves.length} instructions ${done ? 'got' : 'get'} new numbers`
 	);
 
-	/** Shows the batch after the first `from` lines, once, when its end is in view. */
+	let list: HTMLElement | undefined;
+	let end: HTMLElement | undefined;
+
+	/** Keeps `element` in `keep` while it's in the DOM. */
+	function ref(keep: (element: HTMLElement | undefined) => void) {
+		return (element: HTMLElement) => {
+			keep(element);
+			return () => keep(undefined);
+		};
+	}
+
+	/**
+	 * Shows the batch after the first `from` lines. When focus was on the end
+	 * marker's button, it moves to the batch's first line.
+	 */
+	async function more(from: number) {
+		if (count >= from + BATCH) return;
+		const focused = end?.contains(document.activeElement) ?? false;
+		count = from + BATCH;
+		if (!focused) return;
+		await tick();
+		list?.querySelectorAll('li')[from]?.focus();
+	}
+
+	/** Shows the batch after the first `from` lines when the end is in view. */
 	function showAfter(from: number) {
-		return loadWhenVisible(() => {
-			count = Math.max(count, from + BATCH);
-		});
+		return loadWhenVisible(() => void more(from));
 	}
 </script>
 
@@ -50,15 +74,19 @@
 		<span {id}>{summary}</span>
 	</summary>
 	{#if open}
-		<div class="scroll">
-			<ul aria-label="Instructions renumbered on connect">
+		<!-- Read-only lines in a region that takes focus, so it scrolls by keyboard in WebKit. -->
+		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+		<div class="scroll" role="region" aria-label="Renumbered instructions" tabindex="0">
+			<ul {@attach ref((e) => (list = e))} aria-label="Instructions renumbered on connect">
 				{#each shown as moved (moved.from)}
-					<li><span class="id">{moved.from}</span> → <span class="id">{moved.to}</span></li>
+					<li tabindex="-1">
+						<span class="id">{moved.from}</span> → <span class="id">{moved.to}</span>
+					</li>
 				{/each}
 			</ul>
 			{#if rest > 0}
-				<div class="more" {@attach showAfter(count)}>
-					<button type="button" onclick={() => (count += BATCH)}>Show {rest} more</button>
+				<div class="more" {@attach ref((e) => (end = e))} {@attach showAfter(count)}>
+					<button type="button" onclick={() => void more(count)}>Show {rest} more</button>
 				</div>
 			{/if}
 		</div>

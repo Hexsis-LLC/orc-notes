@@ -321,10 +321,9 @@ describe('Given a connected machine whose instructions connecting renumbered', (
 
 describe('Given a machine that isn’t connected, with 25 instructions connecting renumbers', () => {
 	let backend: Backend;
-	let intersections: Intersections;
 
 	beforeEach(async () => {
-		intersections = observeIntersections();
+		observeIntersections();
 		backend = mockBackend({
 			sync_status: () => ({ ...notConnected, to_share: ['orc-notes'], to_renumber: moves(25) }),
 			sync_connect: () => live()
@@ -358,11 +357,10 @@ describe('Given a machine that isn’t connected, with 25 instructions connectin
 			expect(renumberedLines()).toHaveLength(20);
 		});
 
-		it('When the end of the list scrolls into view, then it shows the next instructions', async () => {
-			intersections.reveal();
-			await settle();
-			flushSync();
-			expect(renumberedLines()).toHaveLength(25);
+		it('Then its lines scroll in a box the keyboard can reach', () => {
+			expect(
+				screen.getByRole('region', { name: 'Renumbered instructions' }).getAttribute('tabindex')
+			).toBe('0');
 		});
 	});
 
@@ -382,6 +380,58 @@ describe('Given a machine that isn’t connected, with 25 instructions connectin
 			const call = backend.calls.find((made) => made.command === 'sync_connect');
 			expect(call?.args.renumber).toEqual(moves(25));
 		});
+	});
+});
+
+describe('Given an expanded renumbering of 25 instructions before connecting', () => {
+	let intersections: Intersections;
+
+	beforeEach(async () => {
+		intersections = observeIntersections();
+		mockBackend({ sync_status: () => ({ ...notConnected, to_renumber: moves(25) }) });
+		await show();
+		await userEvent.setup().click(screen.getByText('25 instructions get new numbers'));
+	});
+
+	afterEach(() => {
+		clearMocks();
+		vi.unstubAllGlobals();
+	});
+
+	it('When the end of the list scrolls into view, then it shows the next instructions', async () => {
+		intersections.reveal();
+		await settle();
+		flushSync();
+		expect(renumberedLines()).toHaveLength(25);
+	});
+
+	describe('When Show 5 more is pressed', () => {
+		beforeEach(async () => {
+			await userEvent.setup().click(screen.getByRole('button', { name: 'Show 5 more' }));
+			await settle();
+			flushSync();
+		});
+
+		it('Then it shows all 25 instructions', () => {
+			expect(renumberedLines()).toHaveLength(25);
+		});
+
+		it('Then the first new line has focus', () => {
+			expect(document.activeElement?.textContent).toBe('i21 → i121');
+		});
+	});
+});
+
+describe('Given a machine that isn’t connected, with workspaces to share and nothing to renumber', () => {
+	beforeEach(async () => {
+		mockBackend({ sync_status: () => ({ ...notConnected, to_share: ['orc-notes'] }) });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the Connect row says it shares what’s listed, without renumbering', () => {
+		expect(screen.getByText('Connecting shares what’s listed above, once.')).toBeTruthy();
 	});
 });
 
@@ -413,10 +463,8 @@ describe('Given a machine that isn’t connected, with 3 instructions connecting
 });
 
 describe('Given a connected machine whose connect renumbered 25 instructions', () => {
-	let intersections: Intersections;
-
 	beforeEach(async () => {
-		intersections = observeIntersections();
+		observeIntersections();
 		mockBackend({ sync_status: () => ({ ...live(), renumbered: moves(25) }) });
 		await show();
 	});
@@ -446,13 +494,29 @@ describe('Given a connected machine whose connect renumbered 25 instructions', (
 		it('Then it shows the first 20 instructions only', () => {
 			expect(renumberedLines()).toHaveLength(20);
 		});
+	});
+});
 
-		it('When the end of the list scrolls into view, then it shows the next instructions', async () => {
-			intersections.reveal();
-			await settle();
-			flushSync();
-			expect(renumberedLines()).toHaveLength(25);
-		});
+describe('Given a connected machine whose expanded renumbering holds 25 instructions', () => {
+	let intersections: Intersections;
+
+	beforeEach(async () => {
+		intersections = observeIntersections();
+		mockBackend({ sync_status: () => ({ ...live(), renumbered: moves(25) }) });
+		await show();
+		await userEvent.setup().click(screen.getByText('25 instructions got new numbers'));
+	});
+
+	afterEach(() => {
+		clearMocks();
+		vi.unstubAllGlobals();
+	});
+
+	it('When the end of the list scrolls into view, then it shows the next instructions', async () => {
+		intersections.reveal();
+		await settle();
+		flushSync();
+		expect(renumberedLines()).toHaveLength(25);
 	});
 });
 
