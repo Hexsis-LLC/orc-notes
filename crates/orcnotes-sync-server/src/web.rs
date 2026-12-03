@@ -266,9 +266,12 @@ pub struct MachineRow {
     pub status: String,
     pub status_class: &'static str,
     pub version: Option<String>,
+    /// How many of the service's operations it hasn't applied, as its
+    /// cursor says: "Up to date" or "N behind".
+    pub received: String,
 }
 
-fn rows(state: &AppState, machines: Vec<Machine>) -> Vec<MachineRow> {
+fn rows(state: &AppState, machines: Vec<Machine>, last_seq: i64) -> Vec<MachineRow> {
     let now = state.clock.now();
     machines
         .into_iter()
@@ -295,6 +298,10 @@ fn rows(state: &AppState, machines: Vec<Machine>) -> Vec<MachineRow> {
                 status,
                 status_class,
                 version: machine.version,
+                received: match last_seq - machine.cursor {
+                    behind if behind > 0 => format!("{behind} behind"),
+                    _ => "Up to date".to_string(),
+                },
             }
         })
         .collect()
@@ -334,6 +341,7 @@ struct OverviewPage {
     csrf_value: String,
     actions: bool,
     machines: Vec<MachineRow>,
+    workspaces: Vec<crate::store::WorkspaceCount>,
     version: &'static str,
     service_id: String,
     wrong_sign_ins: i64,
@@ -346,20 +354,29 @@ pub async fn overview(State(state): State<Arc<AppState>>, headers: HeaderMap) ->
         Err(response) => return response,
     };
     let now = state.clock.now();
-    let (machines, service_id, wrong_sign_ins) = match (
+    let (machines, service_id, wrong_sign_ins, workspaces, last_seq) = match (
         state.store.machines(),
         state.store.service_id(),
         state.store.wrong_sign_ins(now, 7),
+        state.store.workspace_counts(),
+        state.store.last_seq(),
     ) {
-        (Ok(machines), Ok(id), Ok(wrong)) => (machines, id, wrong),
-        (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => return failed(error),
+        (Ok(machines), Ok(id), Ok(wrong), Ok(workspaces), Ok(last)) => {
+            (machines, id, wrong, workspaces, last)
+        }
+        (Err(error), ..)
+        | (_, Err(error), ..)
+        | (_, _, Err(error), ..)
+        | (.., Err(error), _)
+        | (.., Err(error)) => return failed(error),
     };
     render(OverviewPage {
         title: "Overview",
         csrf_value: admin.csrf.clone(),
         csrf: Some(admin.csrf),
         actions: false,
-        machines: rows(&state, machines),
+        machines: rows(&state, machines, last_seq),
+        workspaces,
         version: VERSION,
         service_id,
         wrong_sign_ins,
@@ -384,16 +401,16 @@ fn machines_page_with(
     message: Option<String>,
     name: String,
 ) -> Response {
-    let machines = match state.store.machines() {
-        Ok(machines) => machines,
-        Err(error) => return failed(error),
+    let (machines, last_seq) = match (state.store.machines(), state.store.last_seq()) {
+        (Ok(machines), Ok(last)) => (machines, last),
+        (Err(error), _) | (_, Err(error)) => return failed(error),
     };
     render(MachinesPage {
         title: "Machines",
         csrf_value: admin.csrf.clone(),
         csrf: Some(admin.csrf),
         actions: true,
-        machines: rows(state, machines),
+        machines: rows(state, machines, last_seq),
         message,
         name,
     })

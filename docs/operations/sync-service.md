@@ -102,6 +102,10 @@ Cloudflare's proxy can also hold back the live stream; see [Check it](#check-it)
 - **New connect token** on Machines replaces a machine's unused token. Using it replaces the machine's own token, so a machine that lost its token reconnects this way.
 - **Remove** stops the machine's token at once, closes its live connection, and frees its slot. A removed machine must be added again.
 
+## Operations
+
+Once your machines run a release with sync's phase 3, they send the service every change they make, as operations, and fetch each other's. The service numbers and keeps every one, and never applies them. The overview lists each workspace the operations name, with how many there are, and each machine's Operations column says how many it hasn't applied yet ("Up to date" or "N behind"). The service's database, and so each nightly backup, grows with the work your machines do; it keeps every operation for now.
+
 ## Change the secret
 
 Set a new `ORCNOTES_SYNC_ADMIN_SECRET` and redeploy. Every browser is signed out. Machines aren't affected: they use their own tokens.
@@ -157,7 +161,7 @@ Then copy `~/orcnotes-sync-backups` to another machine or to storage of your own
 
 ## Upgrade
 
-Point Coolify or Dokploy at the new release tag ([which version](#which-version-to-deploy)), and redeploy. The service is down for a few seconds. It upgrades its own database at start, after the backup above, and refuses a database newer than itself, so to go back to an older release, restore the backup it took. Upgrade the service before your machines.
+Point Coolify or Dokploy at the new release tag ([which version](#which-version-to-deploy)), and redeploy. The service is down for a few seconds. It upgrades its own database at start, after the backup above, and refuses a database newer than itself, so to go back to an older release, restore the backup it took. Upgrade the service before your machines. Upgrading to the first release with operations adds them to its database (schema 2), after that backup; machines still on 0.4.0 keep connecting and showing Live as before, and send nothing until they're upgraded.
 
 ## When it won't start
 

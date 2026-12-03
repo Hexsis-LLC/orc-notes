@@ -70,8 +70,36 @@ CREATE TABLE events (
 );
 "#;
 
+/// Schema version 2 (phase 3): the operations machines send, numbered by
+/// `seq` in the order the service received them and stored as sent; each
+/// machine's cursor, the last `seq` it applied; and each workspace's name,
+/// for the web UI. An operation's row is never deleted, and nothing ties its
+/// envelope's text to its other columns, so a later erasure can replace the
+/// envelope in place under the same `seq`, `op`, and `machine_seq`.
+const SCHEMA_2: &str = r#"
+CREATE TABLE operations (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    op TEXT NOT NULL UNIQUE,
+    machine_id INTEGER NOT NULL REFERENCES machines (id),
+    machine_seq INTEGER NOT NULL,
+    workspace TEXT,
+    kind TEXT NOT NULL,
+    envelope TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    received_at TEXT NOT NULL,
+    UNIQUE (machine_id, machine_seq)
+);
+CREATE INDEX operations_workspace ON operations (workspace);
+CREATE TABLE workspaces (
+    gid TEXT PRIMARY KEY,
+    name TEXT NOT NULL
+);
+ALTER TABLE machines ADD COLUMN cursor INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE machines ADD COLUMN cursor_at TEXT;
+"#;
+
 /// Every migration, in order; migration `n` brings the schema to version `n`.
-pub const MIGRATIONS: &[&str] = &[SCHEMA_1];
+pub const MIGRATIONS: &[&str] = &[SCHEMA_1, SCHEMA_2];
 
 /// A failure reading or writing the database.
 #[derive(Debug)]
@@ -105,6 +133,24 @@ pub struct Machine {
     pub connected_at: Option<String>,
     pub last_seen_at: Option<String>,
     pub removed_at: Option<String>,
+    /// The last operation's `seq` the machine said it applied.
+    pub cursor: i64,
+}
+
+/// An operation as the service stores it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredOp {
+    pub seq: i64,
+    pub received_at: String,
+    /// The envelope's JSON, as the machine sent it.
+    pub envelope: String,
+}
+
+/// A workspace the operations name, by name, with how many there are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceCount {
+    pub name: String,
+    pub operations: i64,
 }
 
 /// A signed-in browser.
@@ -389,6 +435,170 @@ impl Store {
             .optional()?)
     }
 
+    // Operations -------------------------------------------------------------
+
+    /// Stores a send of the machine `machine`'s operations, oldest first, in
+    /// one transaction: each takes the next `seq`, and a repeat of one it
+    /// already has gets that one's `seq` again. Each must follow the machine's
+    /// last `machine_seq`; a refused send stores none of it. Returns each
+    /// operation's `seq`, and whether any was new.
+    pub fn store_ops(
+        &self,
+        machine: &Machine,
+        ops: &[crate::ops::Incoming],
+        now: OffsetDateTime,
+    ) -> Result<std::result::Result<(Vec<i64>, bool), crate::ops::Refusal>> {
+        use crate::ops::Refusal;
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let mut last: i64 = tx.query_row(
+            "SELECT IFNULL(MAX(machine_seq), 0) FROM operations WHERE machine_id = ?1",
+            params![machine.id],
+            |row| row.get(0),
+        )?;
+        let received_at = clock::format(now);
+        let mut seqs = Vec::with_capacity(ops.len());
+        let mut stored_any = false;
+        for op in ops {
+            let same_op: Option<(i64, i64, i64)> = tx
+                .query_row(
+                    "SELECT seq, machine_id, machine_seq FROM operations WHERE op = ?1",
+                    params![op.op],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()?;
+            if let Some((seq, machine_id, machine_seq)) = same_op {
+                if machine_id == machine.id && machine_seq == op.machine_seq {
+                    seqs.push(seq);
+                    continue;
+                }
+                return Ok(Err(Refusal::conflict(
+                    "OP_CONFLICT",
+                    format!(
+                        "The operation {} was already received with another machine_seq or from another machine; nothing in this send was stored.",
+                        op.op
+                    ),
+                )));
+            }
+            if op.machine_seq <= last {
+                return Ok(Err(Refusal::conflict(
+                    "SEQ_CONFLICT",
+                    format!(
+                        "This machine already sent another operation as machine_seq {}; nothing in this send was stored.",
+                        op.machine_seq
+                    ),
+                )));
+            }
+            if op.machine_seq != last + 1 {
+                return Ok(Err(Refusal::conflict(
+                    "SEQ_GAP",
+                    format!(
+                        "The operation {} is machine_seq {}, but the service expects {} next from this machine; send the operations in between first. Nothing in this send was stored.",
+                        op.op,
+                        op.machine_seq,
+                        last + 1
+                    ),
+                )
+                .with_details(serde_json::json!({ "expected": last + 1 }))));
+            }
+            tx.execute(
+                "INSERT INTO operations (op, machine_id, machine_seq, workspace, kind, envelope, size, received_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    op.op,
+                    machine.id,
+                    op.machine_seq,
+                    op.workspace,
+                    op.kind,
+                    op.envelope,
+                    op.envelope.len() as i64,
+                    received_at
+                ],
+            )?;
+            seqs.push(tx.last_insert_rowid());
+            stored_any = true;
+            last = op.machine_seq;
+            if let (Some(gid), Some(name)) = (&op.workspace, &op.workspace_name) {
+                tx.execute(
+                    "INSERT INTO workspaces (gid, name) VALUES (?1, ?2)
+                     ON CONFLICT(gid) DO UPDATE SET name = excluded.name",
+                    params![gid, name],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(Ok((seqs, stored_any)))
+    }
+
+    /// Up to `limit` operations after `seq` `after`, in order.
+    pub fn ops_after(&self, after: i64, limit: i64) -> Result<Vec<StoredOp>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT seq, received_at, envelope FROM operations WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+        )?;
+        let rows = stmt
+            .query_map(params![after, limit], |row| {
+                Ok(StoredOp {
+                    seq: row.get(0)?,
+                    received_at: row.get(1)?,
+                    envelope: row.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
+    /// The last operation's `seq`, or 0 before the first.
+    pub fn last_seq(&self) -> Result<i64> {
+        Ok(self
+            .conn()
+            .query_row("SELECT IFNULL(MAX(seq), 0) FROM operations", [], |row| {
+                row.get(0)
+            })?)
+    }
+
+    /// Records the last `seq` the machine applied. One past the last
+    /// operation is refused.
+    pub fn set_cursor(
+        &self,
+        machine_id: i64,
+        seq: i64,
+        now: OffsetDateTime,
+    ) -> Result<std::result::Result<(), crate::ops::Refusal>> {
+        let last = self.last_seq()?;
+        if seq < 0 || seq > last {
+            return Ok(Err(crate::ops::Refusal::conflict(
+                "CURSOR_AHEAD",
+                format!("The cursor {seq} isn't an operation the service has; the last is {last}."),
+            )));
+        }
+        self.conn().execute(
+            "UPDATE machines SET cursor = ?2, cursor_at = ?3 WHERE id = ?1",
+            params![machine_id, seq, clock::format(now)],
+        )?;
+        Ok(Ok(()))
+    }
+
+    /// Every workspace the operations name, by name, with how many
+    /// operations each has.
+    pub fn workspace_counts(&self) -> Result<Vec<WorkspaceCount>> {
+        let conn = self.conn();
+        let mut stmt = conn.prepare(
+            "SELECT w.name, COUNT(o.seq) FROM workspaces w
+               LEFT JOIN operations o ON o.workspace = w.gid
+              GROUP BY w.gid ORDER BY w.name COLLATE NOCASE",
+        )?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(WorkspaceCount {
+                    name: row.get(0)?,
+                    operations: row.get(1)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(rows)
+    }
+
     // Admin sessions ---------------------------------------------------------
 
     /// Records a good sign-in and its session, by the cookie's hash.
@@ -536,7 +746,7 @@ fn day(at: OffsetDateTime) -> String {
 }
 
 const MACHINE_COLUMNS: &str =
-    "id, uid, name, slot, version, added_at, connected_at, last_seen_at, removed_at";
+    "id, uid, name, slot, version, added_at, connected_at, last_seen_at, removed_at, cursor";
 
 fn machine_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Machine> {
     Ok(Machine {
@@ -549,6 +759,7 @@ fn machine_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Machine> {
         connected_at: row.get(6)?,
         last_seen_at: row.get(7)?,
         removed_at: row.get(8)?,
+        cursor: row.get(9)?,
     })
 }
 

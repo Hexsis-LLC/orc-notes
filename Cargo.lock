@@ -3296,6 +3296,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hyper",
  "hyper-util",
+ "orcnotes-core",
  "reqwest",
  "rusqlite",
  "serde",

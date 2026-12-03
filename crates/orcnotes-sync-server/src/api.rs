@@ -1,12 +1,13 @@
-//! The machine API under `/v1/`: connect, hello, and the live stream
-//! ([ADR 0016](../../../docs/adr/0016-sync-transport.md)). Operations come in
-//! phase 3.
+//! The machine API under `/v1/`: connect, hello, the live stream, and
+//! operations: sending them, catching up, and reporting a cursor
+//! ([ADR 0016](../../../docs/adr/0016-sync-transport.md),
+//! [ADR 0017](../../../docs/adr/0017-sync-service-stores-and-relays.md)).
 
 use crate::live::OpenError;
 use crate::store::Machine;
 use crate::{AppState, LoggedMachine, VERSION, clock, secrets};
 use axum::Json;
-use axum::extract::{ConnectInfo, State};
+use axum::extract::{ConnectInfo, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
@@ -82,6 +83,15 @@ fn version(headers: &HeaderMap) -> Result<Option<String>, Response> {
     }
 }
 
+/// A refusal of an operation, a send, or a cursor, as JSON.
+fn refused(refusal: crate::ops::Refusal) -> Response {
+    let mut body = serde_json::json!({"error": {"code": refusal.code, "message": refusal.message}});
+    if let Some(details) = refusal.details {
+        body["error"]["details"] = details;
+    }
+    (refusal.status, Json(body)).into_response()
+}
+
 fn token_unknown() -> Response {
     error(
         StatusCode::UNAUTHORIZED,
@@ -138,6 +148,8 @@ struct ServiceView {
     id: String,
     version: &'static str,
     time: String,
+    /// The last operation's `seq`, or 0 before the first.
+    last_seq: i64,
 }
 
 #[derive(Serialize)]
@@ -192,6 +204,7 @@ fn service_view(state: &AppState) -> Result<ServiceView, Response> {
         id: state.store.service_id().map_err(store_failed)?,
         version: VERSION,
         time: clock::format(state.clock.now()),
+        last_seq: state.store.last_seq().map_err(store_failed)?,
     })
 }
 
@@ -308,11 +321,36 @@ fn hello_body(state: &AppState, machine: &Machine) -> Result<Hello, Response> {
     })
 }
 
+/// `GET /v1/stream`'s query: the `seq` to relay operations after, for a
+/// client that can't send `Last-Event-ID`.
+#[derive(serde::Deserialize)]
+pub struct StreamQuery {
+    after: Option<i64>,
+}
+
+/// The `seq` a stream relays operations after: `Last-Event-ID`, or `?after=`.
+/// `None` relays none, as a 0.4.0 machine, which asks for neither, expects.
+fn relay_after(headers: &HeaderMap, query: &StreamQuery) -> Option<i64> {
+    headers
+        .get("last-event-id")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|text| text.trim().parse::<i64>().ok())
+        .or(query.after)
+        .map(|after| after.max(0))
+}
+
 /// `GET /v1/stream`: the live stream. It sends `hello`, then `machines`
 /// whenever a machine is added, removed, connects, goes live, or drops, with
-/// keep-alives between. It ends when the machine is removed or the service
-/// stops.
-pub async fn stream(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Response {
+/// keep-alives between. A client that asks with `Last-Event-ID` or `?after=`
+/// also gets every operation after that `seq` as an `op` event whose ID is its
+/// `seq`, then each new one as it's stored. It ends when the machine is
+/// removed or the service stops.
+pub async fn stream(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<StreamQuery>,
+) -> Response {
+    let after = relay_after(&headers, &query);
     let machine = match authenticate(&state, &headers) {
         Ok(machine) => machine,
         Err(response) => return response,
@@ -321,6 +359,7 @@ pub async fn stream(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
         hook(&state, &machine);
     }
     let changes = state.live.subscribe();
+    let new_ops = state.live.subscribe_ops();
     let guard = match state.live.open(machine.id) {
         Ok(guard) => guard,
         Err(OpenError::MachineLimit) => {
@@ -371,9 +410,15 @@ pub async fn stream(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
         state: Arc<AppState>,
         machine: Machine,
         changes: tokio::sync::broadcast::Receiver<()>,
+        new_ops: tokio::sync::broadcast::Receiver<()>,
         guard: crate::live::StreamGuard,
         shutdown: tokio::sync::watch::Receiver<bool>,
         first: Option<Event>,
+        /// The last `seq` relayed, for a stream that relays operations.
+        after: Option<i64>,
+        /// Whether operations may wait to be relayed.
+        behind: bool,
+        pending: std::collections::VecDeque<Event>,
     }
     // A machine was last seen when its stream ended, not when it opened, so
     // an app that held its stream for days and dropped a minute ago shows
@@ -393,8 +438,12 @@ pub async fn stream(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
         state: Arc::clone(&state),
         machine: machine.clone(),
         changes,
+        new_ops,
         guard,
         first: Some(first),
+        behind: after.is_some(),
+        after,
+        pending: std::collections::VecDeque::new(),
     };
     let events = futures_util::stream::unfold(feed, |mut feed| async move {
         if let Some(first) = feed.first.take() {
@@ -404,7 +453,35 @@ pub async fn stream(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
             if *feed.guard.closed.borrow() || *feed.shutdown.borrow() {
                 return None;
             }
+            if let Some(event) = feed.pending.pop_front() {
+                return Some((Ok(event), feed));
+            }
+            if let (true, Some(after)) = (feed.behind, feed.after) {
+                let ops = feed
+                    .state
+                    .store
+                    .ops_after(after, crate::ops::MAX_CATCH_UP)
+                    .ok()?;
+                feed.behind = ops.len() as i64 == crate::ops::MAX_CATCH_UP;
+                for op in ops {
+                    feed.after = Some(op.seq);
+                    let id = op.seq.to_string();
+                    let event = Event::default()
+                        .event("op")
+                        .id(id)
+                        .json_data(Relayed::of(op))
+                        .ok()?;
+                    feed.pending.push_back(event);
+                }
+                continue;
+            }
             tokio::select! {
+                stored = feed.new_ops.recv() => {
+                    if let Err(tokio::sync::broadcast::error::RecvError::Closed) = stored {
+                        return None;
+                    }
+                    feed.behind = feed.after.is_some();
+                }
                 changed = feed.changes.recv() => {
                     if let Err(tokio::sync::broadcast::error::RecvError::Closed) = changed {
                         return None;
@@ -433,4 +510,157 @@ pub async fn stream(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
         .headers_mut()
         .insert("x-accel-buffering", HeaderValue::from_static("no"));
     tagged(&machine, response)
+}
+
+#[derive(Serialize)]
+struct SentOp {
+    op: String,
+    seq: i64,
+}
+
+#[derive(Serialize)]
+struct Sent {
+    ops: Vec<SentOp>,
+    service: ServiceView,
+}
+
+/// `POST /v1/ops`: stores up to 100 of this machine's operations, oldest
+/// first, and wakes every stream that relays them. A repeat gets the same
+/// `seq`; a refused send stores none of it.
+pub async fn send_ops(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let machine = match authenticate(&state, &headers) {
+        Ok(machine) => machine,
+        Err(response) => return response,
+    };
+    let ops = match crate::ops::read_send(&body, &machine.uid) {
+        Ok(ops) => ops,
+        Err(refusal) => return tagged(&machine, refused(refusal)),
+    };
+    let (seqs, stored_any) = match state.store.store_ops(&machine, &ops, state.clock.now()) {
+        Ok(Ok(stored)) => stored,
+        Ok(Err(refusal)) => return tagged(&machine, refused(refusal)),
+        Err(failure) => return store_failed(failure),
+    };
+    if stored_any {
+        state.live.notify_ops();
+    }
+    let service = match service_view(&state) {
+        Ok(service) => service,
+        Err(response) => return response,
+    };
+    let ops = ops
+        .into_iter()
+        .zip(seqs)
+        .map(|(op, seq)| SentOp { op: op.op, seq })
+        .collect();
+    tagged(&machine, Json(Sent { ops, service }))
+}
+
+/// `GET /v1/ops`'s query: the `seq` to read after, and how many at most.
+#[derive(serde::Deserialize)]
+pub struct CatchUp {
+    #[serde(default)]
+    after: i64,
+    limit: Option<i64>,
+}
+
+#[derive(Serialize)]
+struct Relayed {
+    seq: i64,
+    received_at: String,
+    envelope: serde_json::Value,
+}
+
+impl Relayed {
+    fn of(op: crate::store::StoredOp) -> Relayed {
+        Relayed {
+            seq: op.seq,
+            received_at: op.received_at,
+            envelope: serde_json::from_str(&op.envelope).unwrap_or(serde_json::Value::Null),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct CaughtUp {
+    ops: Vec<Relayed>,
+    service: ServiceView,
+}
+
+/// `GET /v1/ops?after=N&limit=M`: up to 500 operations after `seq` `N`, in
+/// order, each with its `seq` and when the service received it beside its
+/// envelope as sent.
+pub async fn catch_up(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<CatchUp>,
+) -> Response {
+    let machine = match authenticate(&state, &headers) {
+        Ok(machine) => machine,
+        Err(response) => return response,
+    };
+    let limit = query
+        .limit
+        .unwrap_or(crate::ops::MAX_CATCH_UP)
+        .clamp(1, crate::ops::MAX_CATCH_UP);
+    let ops = match state.store.ops_after(query.after, limit) {
+        Ok(ops) => ops,
+        Err(failure) => return store_failed(failure),
+    };
+    let service = match service_view(&state) {
+        Ok(service) => service,
+        Err(response) => return response,
+    };
+    tagged(
+        &machine,
+        Json(CaughtUp {
+            ops: ops.into_iter().map(Relayed::of).collect(),
+            service,
+        }),
+    )
+}
+
+/// `POST /v1/cursor`'s body.
+#[derive(serde::Deserialize)]
+pub struct Cursor {
+    seq: i64,
+}
+
+/// `POST /v1/cursor`: records the last `seq` this machine applied, which the
+/// web UI shows as how far behind it is.
+pub async fn cursor(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let machine = match authenticate(&state, &headers) {
+        Ok(machine) => machine,
+        Err(response) => return response,
+    };
+    let Ok(Cursor { seq }) = serde_json::from_slice(&body) else {
+        return tagged(
+            &machine,
+            error(
+                StatusCode::BAD_REQUEST,
+                "INVALID_REQUEST",
+                "Send the cursor as a JSON object {\"seq\": N}.",
+            ),
+        );
+    };
+    match state.store.set_cursor(machine.id, seq, state.clock.now()) {
+        Ok(Ok(())) => {}
+        Ok(Err(refusal)) => return tagged(&machine, refused(refusal)),
+        Err(failure) => return store_failed(failure),
+    }
+    match service_view(&state) {
+        Ok(service) => tagged(
+            &machine,
+            Json(serde_json::json!({ "seq": seq, "service": service })),
+        ),
+        Err(response) => response,
+    }
 }

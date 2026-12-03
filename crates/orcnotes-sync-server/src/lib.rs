@@ -3,9 +3,10 @@
 //! operations and never runs the rules
 //! ([ADR 0017](../../../docs/adr/0017-sync-service-stores-and-relays.md)).
 //!
-//! Phase 1 of the `sync-service` track builds the service without
-//! operations: machines and their tokens, the machine API's connect, hello,
-//! and live stream, the web UI, health, limits, and backups.
+//! Phase 1 of the `sync-service` track built machines and their tokens, the
+//! machine API's connect, hello, and live stream, the web UI, health,
+//! limits, and backups; phase 3 adds operations: machines send them, and the
+//! service numbers, stores, and relays them.
 
 // Handlers refuse by returning the finished `Response` as the error, which is
 // what axum sends; boxing it would only add an allocation per refusal.
@@ -17,6 +18,7 @@ pub mod clock;
 pub mod config;
 pub mod limits;
 pub mod live;
+pub mod ops;
 pub mod secrets;
 pub mod store;
 pub mod web;
@@ -336,6 +338,16 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/connect", get(web::connect_page))
         .route("/v1/connect", post(api::connect))
         .route("/v1/hello", get(api::hello))
+        .route(
+            "/v1/ops",
+            post(api::send_ops)
+                .get(api::catch_up)
+                // A send may hold up to 100 operations of up to 256 KiB each,
+                // within 2 MiB in all; every other request keeps the smaller
+                // limit.
+                .layer(DefaultBodyLimit::max(ops::MAX_SEND_BYTES)),
+        )
+        .route("/v1/cursor", post(api::cursor))
         .fallback(web::not_found)
         .layer(middleware::from_fn(timeout));
     Router::new()

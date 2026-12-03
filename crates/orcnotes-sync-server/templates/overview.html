@@ -7,6 +7,24 @@
 {% else %}
 {% include "machine_table.html" %}
 {% endif %}
+<h2>Workspaces</h2>
+{% if workspaces.is_empty() %}
+<p>No workspaces yet. A machine shares its workspaces when it connects and sends them.</p>
+{% else %}
+<table>
+  <thead>
+    <tr><th scope="col">Workspace</th><th scope="col" class="num">Operations</th></tr>
+  </thead>
+  <tbody>
+  {% for workspace in workspaces %}
+    <tr>
+      <td>{{ workspace.name }}</td>
+      <td class="num">{{ workspace.operations }} {% if workspace.operations == 1 %}operation{% else %}operations{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
 <p>Wrong sign-in tries in the last 7 days: {{ wrong_sign_ins }}.{% if wrong_sign_ins > 0 %} Sign-in never locks; a secret from <code>openssl rand -hex 32</code> keeps guessing out.{% endif %}</p>
 <p class="meta">Service ID <code>{{ service_id }}</code></p>
 {% endblock %}

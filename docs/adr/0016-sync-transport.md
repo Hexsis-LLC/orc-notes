@@ -6,6 +6,8 @@ status: accepted
 
 > Amended on 2026-12-01: the waits start again from 1 second only after a stream that was proven, by its `hello` or by sending anything after staying up longer than the silence limit. A stream that opens and drops before then counts as a failed attempt, so a service or proxy that accepts the stream and closes it at once is retried with growing waits, not every second (review round 1 of [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
 
+> Amended on 2026-12-03: phase 3 relays operations on the stream only to a client that asks, with `Last-Event-ID` or `?after=`: it sends every operation after that `seq` as an `op` event whose ID is its `seq`, with data `{seq, received_at, envelope}`, then each new one as it's stored. A client that asks for neither, as 0.4.0's app doesn't, gets `hello`, `machines`, and keep-alives as before. `POST /v1/ops` takes up to 100 operations in up to 2 MiB, each up to 256 KiB; `GET /v1/ops?after=N&limit=M` returns up to 500; `POST /v1/cursor` records the last `seq` a machine applied. Every answer's `service` gains `last_seq`.
+
 The owner decided that both the app and the CLI talk to the sync service: each write sends its change at once, best-effort, and a change that can't be sent is queued; the app keeps a live connection ([decision](../product-decisions.md#sync-from-the-app-and-the-cli)). This records how they talk to it. The service side of the stream is built in phase 1 of the Cadre track `sync-service`; the clients in its phases 2 and 3 ([spec](../../.cadre/tracks/sync-service/spec.md)).
 
 ## The live stream: Server-Sent Events
