@@ -675,6 +675,10 @@ The context check now comes due after 25 session writes or 60 minutes of active 
 
 Changed on 2026-12-02: print first, then answer. `--have-all` is refused until a plain `orcnotes session check` has printed the list since the session's last write, so an agent can't confirm instructions it hasn't just read; `--missing` and `--reload` print the text themselves. The orchestrator proposed it after PR #87's second review, and the owner confirmed: "Keep the stricter --have-all rule".
 
+## Start sync's phase 3 with two parts of phase 2's check not checked
+
+Accepted on 2026-12-03. Phase 2's manual check of sync (the Cadre track `sync-service`, T2.6, AC-013) found both of the owner's machines, the MacBook Pro in slot 1 and Omarchy in slot 2, Live on 0.4.0 through the service at `https://orc.ex3.dev`, itself on 0.4.0: `orcnotes sync status` showed it on both machines, and the Mac app's Settings › Sync showed both Live. Both were connected from the CLI, after the owner approved each one's share lists. Two parts weren't checked: connecting and disconnecting from Settings › Sync, and the web UI's Machines page. Told they were left, the owner said: "Well, start that. What are we waiting for?", relayed by the orchestrator. So T2.6 is recorded as passed on what was checked, with those two parts not checked, deferred on the owner's instruction to start phase 3; they are never counted as checked. Until a person checks them, the in-process tests of the app's sync worker (`apps/desktop/src-tauri/tests/sync.rs`) and of the web UI (`crates/orcnotes-sync-server/tests/web.rs`) are what covers them. The track's learning records the deferral, as it did [T1.8's waiver](#accept-the-sync-services-deploy-check-with-two-parts-waived).
+
 ## Open
 
 Nothing is open.
