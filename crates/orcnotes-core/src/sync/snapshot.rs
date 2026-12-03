@@ -777,6 +777,178 @@ pub fn apply(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
     Ok(())
 }
 
+/// Removes a workspace this database received from another machine, by its
+/// global ID, with every row a snapshot of it carries, so a newer snapshot of
+/// it can replace it: in a read-only copy of another machine, a snapshot of a
+/// workspace the copy holds means that machine connected afresh (issue #84).
+/// A workspace this machine made itself is refused, and nothing is removed.
+pub fn remove_received(conn: &Connection, gid: &str) -> Result<()> {
+    let found: Option<(i64, Option<String>)> = conn
+        .query_row(
+            "SELECT id, received_at FROM workspaces WHERE gid = ?1",
+            [gid],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let workspace = match found {
+        Some((id, Some(_))) => id,
+        Some((_, None)) => {
+            return Err(refused(
+                "it would remove a workspace this machine made, not one it received",
+            ));
+        }
+        None => return Ok(()),
+    };
+    conn.pragma_update(None, "defer_foreign_keys", true)?;
+    conn.execute(
+        "DELETE FROM session_check_prints WHERE session_id IN (
+             SELECT id FROM sessions WHERE workspace_id = ?1)",
+        [workspace],
+    )?;
+    conn.execute(
+        "DELETE FROM instruction_renumbers WHERE workspace_id = ?1",
+        [workspace],
+    )?;
+    for (name, select) in TABLES.iter().rev() {
+        if *name == "machines" {
+            continue;
+        }
+        let rows = select.replacen("SELECT *", "SELECT rowid", 1);
+        conn.execute(
+            &format!("DELETE FROM {name} WHERE rowid IN ({rows})"),
+            [workspace],
+        )?;
+    }
+    Ok(())
+}
+
+/// Mirrors another machine's share in `conn` as rows: its global and
+/// harness instructions and global friction policies, with their history,
+/// as that machine holds them. Only a read-only copy of that machine does
+/// this, so the machine's later changes to them replay there (phase 3); any
+/// rows an earlier share mirrored are replaced. Every table must be one a
+/// share carries, every column one the table has, and every instruction
+/// global or harness, every policy global.
+pub fn mirror_machine(conn: &Connection, share: &MachineSnapshot) -> Result<()> {
+    for table in &share.tables {
+        if !MACHINE_TABLES.iter().any(|(name, _)| *name == table.table) {
+            return Err(refused(format!(
+                "a machine's share names '{}'",
+                table.table
+            )));
+        }
+        let own = columns_of(conn, &table.table)?;
+        if let Some(column) = table
+            .columns
+            .iter()
+            .find(|column| !own.contains(*column) || LOCAL_COLUMNS.contains(&column.as_str()))
+        {
+            return Err(refused(format!(
+                "'{}' has no column '{column}' it may set",
+                table.table
+            )));
+        }
+        if table
+            .rows
+            .iter()
+            .any(|row| row.len() != table.columns.len())
+        {
+            return Err(refused(format!(
+                "a row of '{}' doesn't match its columns",
+                table.table
+            )));
+        }
+        let all = |column: &str, allowed: &[&str]| {
+            let index = table.columns.iter().position(|c| c == column);
+            table.rows.iter().all(|row| {
+                index.is_some_and(|index| {
+                    row[index]
+                        .as_str()
+                        .is_some_and(|value| allowed.contains(&value))
+                })
+            })
+        };
+        let fits = match table.table.as_str() {
+            "instructions" => all("layer", &["global", "harness"]),
+            "friction_policies" | "friction_policy_events" => all("scope", &["global"]),
+            _ => true,
+        };
+        if !fits {
+            return Err(refused(format!(
+                "'{}' holds a row that isn't machine-level",
+                table.table
+            )));
+        }
+    }
+    conn.pragma_update(None, "defer_foreign_keys", true)?;
+    for (name, select) in MACHINE_TABLES.iter().rev() {
+        let rows = select.replacen("SELECT *", "SELECT rowid", 1);
+        conn.execute(&format!("DELETE FROM {name} WHERE rowid IN ({rows})"), [])?;
+    }
+    // Each row moves past this database's own; a reference to a row the
+    // share holds follows it, and one to a row it doesn't is dropped.
+    let mut moved: BTreeMap<String, BTreeMap<i64, i64>> = BTreeMap::new();
+    for (name, _) in MACHINE_TABLES {
+        let Some(table) = share.tables.iter().find(|table| table.table == *name) else {
+            continue;
+        };
+        let refs = references(conn, name)?;
+        let id_index = table.columns.iter().position(|c| c == "id");
+        let offset: i64 = if has_id(conn, name)? {
+            conn.query_row(
+                &format!("SELECT IFNULL(MAX(id), 0) FROM {name}"),
+                [],
+                |row| row.get(0),
+            )?
+        } else {
+            0
+        };
+        let columns = table
+            .columns
+            .iter()
+            .map(|c| format!("\"{c}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let marks = vec!["?"; table.columns.len()].join(", ");
+        for row in &table.rows {
+            let mut values: Vec<rusqlite::types::Value> = row.iter().map(sql_value).collect();
+            if let Some(index) = id_index
+                && let Some(old) = row[index].as_i64()
+            {
+                let new = shift(old, offset)?;
+                values[index] = rusqlite::types::Value::Integer(new);
+                moved
+                    .entry((*name).to_owned())
+                    .or_default()
+                    .insert(old, new);
+            }
+            for (column, target, nullable) in &refs {
+                let Some(index) = table.columns.iter().position(|c| c == column) else {
+                    continue;
+                };
+                let Some(old) = row[index].as_i64() else {
+                    continue;
+                };
+                match moved.get(target).and_then(|ids| ids.get(&old)) {
+                    Some(new) => values[index] = rusqlite::types::Value::Integer(*new),
+                    None if *nullable => values[index] = rusqlite::types::Value::Null,
+                    None => {
+                        return Err(refused(format!(
+                            "'{}.{column}' names a row outside the share",
+                            name
+                        )));
+                    }
+                }
+            }
+            conn.execute(
+                &format!("INSERT INTO {name} ({columns}) VALUES ({marks})"),
+                params_from_iter(values.iter()),
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// Refuses renumbering that no backup came before. The backup is taken
 /// before the share's transaction, from a plan read outside it, since
 /// `VACUUM INTO` can't run inside one; an instruction added in between can

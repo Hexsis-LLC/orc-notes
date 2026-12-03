@@ -15,6 +15,17 @@ pub struct SyncService {
 
 impl SyncService {
     pub fn start() -> SyncService {
+        SyncService::start_with_clock(Arc::new(orcnotes_sync_server::clock::SystemClock))
+    }
+
+    /// [`SyncService::start`] with a clock `behind` the system's.
+    pub fn start_behind(behind: std::time::Duration) -> SyncService {
+        let clock = orcnotes_sync_server::clock::ShiftedClock::default();
+        clock.advance(-time::Duration::try_from(behind).unwrap());
+        SyncService::start_with_clock(Arc::new(clock))
+    }
+
+    fn start_with_clock(clock: Arc<dyn orcnotes_sync_server::clock::Clock>) -> SyncService {
         let data = TempDir::new().unwrap();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let secret = secrets::random_hex();
@@ -30,6 +41,7 @@ impl SyncService {
         let config = Config { port: 0, ..config };
         let options = Options {
             log: Arc::new(|_: &str| {}),
+            clock,
             ..Options::default()
         };
         let running = runtime

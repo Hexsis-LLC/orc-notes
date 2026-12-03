@@ -335,6 +335,10 @@ export type SyncStatus = {
 	to_renumber: Renumbered[];
 	/** The instructions connecting renumbered, old number to now; empty until connected. */
 	renumbered: Renumbered[];
+	/** How many seconds this machine's clock is ahead of the service's, from its last `hello`; null before one (sync-service FR-018). */
+	skew_seconds: number | null;
+	/** The read-only copies of other machines that stopped at an operation they couldn't apply. */
+	stopped: { machine: string; seq: number; why: string }[];
 };
 
 /** A machine's own global and harness instructions, by short ID, and global friction policies, as `<kind>: <mode>`. */

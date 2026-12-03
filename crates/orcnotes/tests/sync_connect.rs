@@ -1096,3 +1096,38 @@ mod given_a_machine_the_admin_removed_that_disconnects {
         }
     }
 }
+
+/// Clock skew (sync-service FR-018): `sync status` warns when this machine's
+/// clock is more than a minute off the service's.
+mod given_a_machine_connected_to_a_service_whose_clock_is_two_minutes_behind {
+    use super::*;
+
+    fn setup() -> (SyncService, Env) {
+        let service = SyncService::start_behind(std::time::Duration::from_secs(120));
+        let (_, token) = service.add_machine("mac");
+        let env = Env::new();
+        env.ok(&["sync", "connect", &service.url(), "--token", &token]);
+        (service, env)
+    }
+
+    #[test]
+    fn when_its_status_is_read_then_it_warns_about_the_clock() {
+        let (_service, env) = setup();
+
+        let run = env.ok(&["sync", "status"]);
+
+        assert!(run.stdout.contains("clock is"), "{}", run.stdout);
+    }
+
+    #[test]
+    fn when_its_status_is_read_as_json_then_it_gives_the_skew() {
+        let (_service, env) = setup();
+
+        let status = env.json(&["sync", "status"]);
+
+        let skew = status["data"]["service"]["skew_seconds"]
+            .as_i64()
+            .unwrap_or_default();
+        assert!(skew > 60, "{status}");
+    }
+}

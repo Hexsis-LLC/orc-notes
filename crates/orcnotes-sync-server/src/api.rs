@@ -140,8 +140,28 @@ fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<Machine, Respon
         .store
         .touch(machine.id, version.as_deref(), now)
         .map_err(store_failed)?;
+    // The machine's clock, when it sent it, for the web UI's warning; a
+    // 0.4.0 machine sends none.
+    if let Some(theirs) = headers
+        .get(crate::api::TIME_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(clock::parse)
+    {
+        state
+            .skews
+            .lock()
+            .expect("the skews lock")
+            .insert(machine.id, (theirs - now).whole_seconds());
+    }
     Ok(machine)
 }
+
+/// The header a machine sends its clock in.
+pub const TIME_HEADER: &str = "orcnotes-time";
+
+/// How far a machine's clock may be off the service's before the web UI
+/// warns.
+pub const SKEW_WARNING_SECONDS: i64 = 60;
 
 #[derive(Serialize)]
 struct ServiceView {

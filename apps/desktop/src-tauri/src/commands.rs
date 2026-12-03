@@ -728,6 +728,8 @@ pub fn sync_status(state: &AppState) -> CommandResult {
         "stream": live.stream,
         "machines": live.machines,
         "service_version": live.service_version,
+        "skew_seconds": live.skew_seconds,
+        "stopped": live.stopped,
         "to_share": preview.workspaces,
         "to_share_machine": preview.machine,
         "to_renumber": preview.renumbered,

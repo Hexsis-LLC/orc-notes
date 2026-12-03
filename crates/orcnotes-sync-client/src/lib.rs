@@ -16,6 +16,20 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// The header every request carries this machine's clock in, so the
+/// service can warn when it's off (sync-service FR-018).
+pub const TIME_HEADER: &str = "orcnotes-time";
+
+/// How far the service's clock and this machine's may differ before Orc
+/// Notes warns (sync-service FR-018).
+pub const SKEW_WARNING_SECONDS: i64 = 60;
+
+/// How many seconds this machine's clock is ahead of the service's, from
+/// the service's `time` in an answer, or `None` when it can't be read.
+pub fn skew_seconds(service_time: &str) -> Option<i64> {
+    orcnotes_core::clock::seconds_since(service_time)
+}
+
 /// Time limits for one request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timeouts {
@@ -175,6 +189,13 @@ pub struct Hello {
     pub machines: Vec<MachineView>,
 }
 
+/// `GET /v1/ops`'s answer: the operations, each as JSON, and the service.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CaughtUp {
+    pub ops: Vec<serde_json::Value>,
+    pub service: ServiceView,
+}
+
 /// `POST /v1/connect`'s answer.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Connected {
@@ -223,6 +244,7 @@ impl Client {
                 .post(self.url.join("/v1/connect"))
                 .header("authorization", format!("Bearer {connect_token}"))
                 .header("orcnotes-version", orcnotes_core::VERSION)
+                .header(TIME_HEADER, orcnotes_core::clock::system_now())
                 .send_empty()
         })
     }
@@ -234,6 +256,35 @@ impl Client {
                 .get(self.url.join("/v1/hello"))
                 .header("authorization", format!("Bearer {machine_token}"))
                 .header("orcnotes-version", orcnotes_core::VERSION)
+                .header(TIME_HEADER, orcnotes_core::clock::system_now())
+                .call()
+        })
+    }
+
+    /// `POST /v1/cursor`: the last `seq` this machine applied.
+    pub fn report_cursor(&self, machine_token: &str, seq: i64) -> Result<(), Failure> {
+        let body = format!("{{\"seq\":{seq}}}");
+        self.send::<serde_json::Value>(|agent| {
+            agent
+                .post(self.url.join("/v1/cursor"))
+                .header("authorization", format!("Bearer {machine_token}"))
+                .header("orcnotes-version", orcnotes_core::VERSION)
+                .header(TIME_HEADER, orcnotes_core::clock::system_now())
+                .header("content-type", "application/json")
+                .send(body.as_str())
+        })
+        .map(|_| ())
+    }
+
+    /// `GET /v1/ops?after=N`: up to 500 operations after the `seq` `after`,
+    /// as JSON, each `{seq, received_at, envelope}`.
+    pub fn catch_up(&self, machine_token: &str, after: i64) -> Result<CaughtUp, Failure> {
+        self.send(|agent| {
+            agent
+                .get(self.url.join(&format!("/v1/ops?after={after}")))
+                .header("authorization", format!("Bearer {machine_token}"))
+                .header("orcnotes-version", orcnotes_core::VERSION)
+                .header(TIME_HEADER, orcnotes_core::clock::system_now())
                 .call()
         })
     }

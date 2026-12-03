@@ -84,6 +84,9 @@ pub struct AppState {
     pub log: LogSink,
     pub shutdown: watch::Receiver<bool>,
     pub keep_alive: Duration,
+    /// How many seconds each machine's clock was ahead of the service's at
+    /// its last request, by machine; kept in memory only, never stored.
+    pub skews: std::sync::Mutex<std::collections::HashMap<i64, i64>>,
     /// Runs between a stream's sign-in and its registration, so a test can
     /// make a removal or a reconnect land there.
     #[doc(hidden)]
@@ -190,6 +193,7 @@ pub async fn start(config: Config, options: Options) -> Result<Running, StartErr
         log: options.log,
         shutdown: shutdown_rx.clone(),
         keep_alive: options.keep_alive,
+        skews: Default::default(),
         before_stream_registers: options.before_stream_registers,
     });
 

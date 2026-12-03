@@ -651,6 +651,8 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		stream: { state: 'off' },
 		machines: [],
 		service_version: null,
+		skew_seconds: null,
+		stopped: [],
 		to_share: [],
 		to_share_machine: { instructions: [], friction_policies: [] },
 		to_renumber: [],

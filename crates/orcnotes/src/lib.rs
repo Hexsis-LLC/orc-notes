@@ -7,6 +7,7 @@ pub mod cli;
 pub mod commands;
 pub mod context;
 pub mod contract;
+pub mod copies;
 pub mod expect;
 pub mod operations;
 pub mod output;

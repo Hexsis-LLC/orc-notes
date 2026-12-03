@@ -643,3 +643,152 @@ mod given_a_live_worker_whose_machine_the_cli_disconnects {
         assert!(changed);
     }
 }
+
+/// Phase 3 (sync-service FR-017, FR-018): the worker sends what this machine
+/// queued, and applies the other machines' operations into a read-only copy
+/// of each, reporting its cursor.
+mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
+    use super::*;
+
+    /// The connected app, live, after the machine `omarchy` sent a snapshot
+    /// of its workspace `theirs`: also omarchy's ID.
+    fn setup() -> (Connected, String) {
+        let connected = connected();
+        let (omarchy, _) = connected.service.add_machine("omarchy");
+        connected.service.send_snapshot_as(&omarchy, "theirs");
+        start_worker(&connected.state);
+        wait_for(&connected.state, is_live);
+        (connected, omarchy)
+    }
+
+    fn copy_names(state: &AppState, machine: &str) -> Vec<String> {
+        let dir = orcnotes::copies::copy_dir(state.dir(), machine);
+        if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+            return Vec::new();
+        }
+        let mut store = orcnotes_core::Store::open(&dir).unwrap();
+        store
+            .read(|tx| {
+                let mut stmt = tx.prepare("SELECT name FROM workspaces")?;
+                let names = stmt
+                    .query_map([], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                Ok(names)
+            })
+            .unwrap()
+    }
+
+    /// Waits up to ten seconds for `done`.
+    fn eventually(done: impl Fn() -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if done() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        done()
+    }
+
+    #[test]
+    fn when_the_worker_holds_the_stream_then_its_copy_of_the_other_machine_holds_its_workspace() {
+        let (connected, omarchy) = setup();
+
+        let arrived = eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
+
+        assert!(arrived, "{:?}", copy_names(&connected.state, &omarchy));
+    }
+
+    #[test]
+    fn when_the_worker_holds_the_stream_then_the_service_learns_its_cursor() {
+        let (connected, _) = setup();
+        let last = connected.service.last_seq();
+
+        let reported = eventually(|| connected.service.cursor_of(&connected.uid) == last);
+
+        assert!(reported, "{}", connected.service.cursor_of(&connected.uid));
+    }
+
+    #[test]
+    fn when_another_operation_comes_while_live_then_the_copy_holds_it_too() {
+        let (connected, omarchy) = setup();
+        eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
+
+        connected
+            .service
+            .send_snapshot_as_next(&omarchy, "later", 2);
+
+        let arrived = eventually(|| copy_names(&connected.state, &omarchy).len() == 2);
+        assert!(arrived, "{:?}", copy_names(&connected.state, &omarchy));
+    }
+
+    #[test]
+    fn when_the_worker_is_live_then_it_holds_the_live_lock() {
+        let (connected, _) = setup();
+
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(connected.state.dir().join("sync-live.lock"))
+            .unwrap();
+
+        assert!(lock.try_lock().is_err());
+    }
+
+    #[test]
+    fn when_the_worker_is_live_then_its_own_database_holds_only_its_workspaces() {
+        let (connected, omarchy) = setup();
+        eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
+
+        let mut store = orcnotes_core::Store::open(connected.state.dir()).unwrap();
+        let names: Vec<String> = store
+            .read(|tx| {
+                let mut stmt = tx.prepare("SELECT name FROM workspaces")?;
+                let names = stmt
+                    .query_map([], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                Ok(names)
+            })
+            .unwrap();
+        assert!(!names.contains(&"theirs".to_owned()), "{names:?}");
+    }
+}
+
+/// The worker sends what the app's machine queued when its stream goes
+/// live (sync-service FR-017).
+#[test]
+fn given_a_machine_that_connected_sharing_a_workspace_when_its_worker_goes_live_then_the_service_holds_the_share()
+ {
+    let service = SyncService::start();
+    let (_uid, token) = service.add_machine("mac");
+    let (_dir, _home, state) = app();
+    with_workspace(&state);
+    commands::sync_connect(
+        &state,
+        &service.url(),
+        &token,
+        vec!["orc-notes".to_owned()],
+        Default::default(),
+        Vec::new(),
+    )
+    .unwrap();
+
+    start_worker(&state);
+    wait_for(&state, is_live);
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while service.last_seq() == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(service.last_seq(), 1);
+}
+
+#[test]
+fn given_a_service_clock_two_minutes_behind_this_machines_then_the_skew_is_over_the_warning() {
+    let behind = orcnotes_core::clock::seconds_ago(120);
+
+    let skew = orcnotes_sync_client::skew_seconds(&behind).unwrap();
+
+    assert!(skew > orcnotes_sync_client::SKEW_WARNING_SECONDS, "{skew}");
+}

@@ -53,6 +53,17 @@
 			.join(' ') || undefined
 	);
 	let others = $derived((status.value?.machines ?? []).filter((machine) => !machine.this));
+	// Past a minute either way, other machines show this machine's work at
+	// the wrong times (sync-service FR-018).
+	let skew = $derived(status.value?.skew_seconds ?? null);
+	let skewed = $derived(skew !== null && Math.abs(skew) > 60);
+	let stopped = $derived(
+		(status.value?.stopped ?? []).map((copy) => ({
+			...copy,
+			name:
+				status.value?.machines.find((machine) => machine.id === copy.machine)?.name ?? copy.machine
+		}))
+	);
 
 	function streamText(stream: SyncStream): string {
 		switch (stream.state) {
@@ -149,6 +160,20 @@
 				{/if}
 			{/snippet}
 		</SettingsRow>
+		{#if skewed && skew !== null}
+			<SettingsRow label="Clock">
+				{#snippet value()}
+					<span class="v" role="alert">
+						This machine's clock is {Math.abs(skew)} seconds {skew > 0 ? 'ahead of' : 'behind'} the sync
+						service's.
+					</span>
+				{/snippet}
+				{#snippet note()}
+					Set it right, such as by turning on automatic time in the system's settings: other
+					machines show this machine's work at the time it was written.
+				{/snippet}
+			</SettingsRow>
+		{/if}
 		<SettingsRow label="Other machines">
 			{#snippet value()}
 				{#if others.length === 0}
@@ -172,6 +197,21 @@
 				{/if}
 			{/snippet}
 		</SettingsRow>
+		{#if stopped.length > 0}
+			<SettingsRow label="Copies stopped">
+				{#snippet value()}
+					<ul class="machines" aria-label="Copies of other machines that stopped">
+						{#each stopped as copy (copy.machine)}
+							<li>{copy.name} stopped at operation {copy.seq}: {copy.why}</li>
+						{/each}
+					</ul>
+				{/snippet}
+				{#snippet note()}
+					This app shows that machine's work as it was then. Updating Orc Notes here may let it go
+					on.
+				{/snippet}
+			</SettingsRow>
+		{/if}
 		{#if renumbered.length > 0}
 			<SettingsRow label="Renumbered on connect">
 				{#snippet value()}

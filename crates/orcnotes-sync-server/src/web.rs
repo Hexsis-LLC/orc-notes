@@ -269,6 +269,9 @@ pub struct MachineRow {
     /// How many of the service's operations it hasn't applied, as its
     /// cursor says: "Up to date" or "N behind".
     pub received: String,
+    /// A warning when its clock was more than a minute off the service's at
+    /// its last request: "Clock N s ahead" or "behind".
+    pub clock: Option<String>,
 }
 
 fn rows(state: &AppState, machines: Vec<Machine>, last_seq: i64) -> Vec<MachineRow> {
@@ -298,6 +301,16 @@ fn rows(state: &AppState, machines: Vec<Machine>, last_seq: i64) -> Vec<MachineR
                 status,
                 status_class,
                 version: machine.version,
+                clock: state
+                    .skews
+                    .lock()
+                    .expect("the skews lock")
+                    .get(&machine.id)
+                    .filter(|skew| skew.abs() > api::SKEW_WARNING_SECONDS)
+                    .map(|skew| {
+                        let way = if *skew > 0 { "ahead" } else { "behind" };
+                        format!("Clock {} s {way}", skew.abs())
+                    }),
                 received: match last_seq - machine.cursor {
                     behind if behind > 0 => format!("{behind} behind"),
                     _ => "Up to date".to_string(),

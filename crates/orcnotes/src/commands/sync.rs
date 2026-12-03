@@ -165,6 +165,7 @@ fn status(files: &Files) -> CommandResult {
                         "id": hello.service.id,
                         "version": hello.service.version,
                         "time": hello.service.time,
+                        "skew_seconds": orcnotes_sync_client::skew_seconds(&hello.service.time),
                     })),
                     "machines": machines,
                     "queued": queued()?,
@@ -209,6 +210,15 @@ fn status_text(connection: &Connection, reach: &Reach) -> String {
                 "The service answered: version {}.",
                 hello.service.version
             ));
+            if let Some(skew) = orcnotes_sync_client::skew_seconds(&hello.service.time)
+                .filter(|skew| skew.abs() > orcnotes_sync_client::SKEW_WARNING_SECONDS)
+            {
+                let way = if skew > 0 { "ahead of" } else { "behind" };
+                lines.push(format!(
+                    "Warning: this machine's clock is {} seconds {way} the service's. Set it right, such as by turning on automatic time in the system's settings: operations carry the time they were written, and other machines show them at that time.",
+                    skew.abs()
+                ));
+            }
             lines.push("Machines:".to_owned());
             for machine in &hello.machines {
                 lines.push(format!("  {}", machine_line(machine)));

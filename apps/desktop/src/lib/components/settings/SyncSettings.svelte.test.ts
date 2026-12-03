@@ -15,6 +15,8 @@ const notConnected: SyncStatus = {
 	stream: { state: 'off' },
 	machines: [],
 	service_version: null,
+	skew_seconds: null,
+	stopped: [],
 	to_share: [],
 	to_share_machine: { instructions: [], friction_policies: [] },
 	to_renumber: [],
@@ -47,6 +49,8 @@ const live = (others: SyncStatus['machines'] = []): SyncStatus => ({
 		...others
 	],
 	service_version: '0.4.0',
+	skew_seconds: 0,
+	stopped: [],
 	to_share: [],
 	to_share_machine: { instructions: [], friction_policies: [] },
 	to_renumber: [],
@@ -383,5 +387,36 @@ describe('Given a connected machine the admin removed', () => {
 
 	it('Then it says disconnecting leaves sync', () => {
 		expect(screen.getByText(/Disconnecting\s+leaves sync/)).toBeTruthy();
+	});
+});
+
+describe('Given a connected machine whose clock is two minutes ahead of the service', () => {
+	beforeEach(async () => {
+		mockBackend({ sync_status: () => ({ ...live(), skew_seconds: 120 }) });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it warns that the clock is off', () => {
+		expect(screen.getByText(/clock is 120 seconds ahead/)).toBeTruthy();
+	});
+});
+
+describe('Given a connected machine whose copy of another machine stopped', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => ({
+				...live([omarchy]),
+				stopped: [{ machine: 'm2', seq: 7, why: 'its body is version 9' }]
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says which machine stopped, and why', () => {
+		expect(screen.getByText(/omarchy stopped at operation 7: its body is version 9/)).toBeTruthy();
 	});
 });

@@ -83,6 +83,89 @@ impl SyncService {
         token
     }
 
+    /// Stores, as if the machine `uid` sent it, a snapshot of a workspace
+    /// named `name` made on a machine of its own, and wakes every stream:
+    /// the workspace's global ID.
+    pub fn send_snapshot_as(&self, uid: &str, name: &str) -> String {
+        self.send_snapshot_as_next(uid, name, 1)
+    }
+
+    /// [`SyncService::send_snapshot_as`], as the machine's `machine_seq`th
+    /// operation.
+    pub fn send_snapshot_as_next(&self, uid: &str, name: &str, machine_seq: i64) -> String {
+        use orcnotes_core::sync::operation::{
+            BODY_VERSION, Body, ENVELOPE_VERSION, Envelope, Operation, Writer,
+        };
+        let theirs = TempDir::new().unwrap();
+        let mut store = orcnotes_core::Store::open(theirs.path()).unwrap();
+        let workspace = store
+            .write(|tx| {
+                orcnotes_core::workspace::init(
+                    tx,
+                    &orcnotes_core::detect::Locator::Named(name.to_owned()),
+                    None,
+                    &orcnotes_core::workspace::InitSource::Empty,
+                )
+            })
+            .unwrap();
+        let snapshot = store
+            .read(|tx| orcnotes_core::sync::snapshot::take(tx, workspace.id))
+            .unwrap();
+        let gid = snapshot.workspace_gid().unwrap().to_owned();
+        let envelope = Envelope {
+            v: ENVELOPE_VERSION,
+            op: orcnotes_core::sync::scope::new_gid(),
+            machine: uid.to_owned(),
+            machine_seq,
+            workspace: Some(gid.clone()),
+            schema: orcnotes_core::schema::SCHEMA_VERSION,
+            written_by: orcnotes_core::VERSION.to_owned(),
+            written_at: orcnotes_core::clock::system_now(),
+            base_seq: 0,
+            operation: Operation::WorkspaceSnapshot(Body {
+                v: BODY_VERSION,
+                session: None,
+                carry_out: Vec::new(),
+                args: snapshot,
+                new: Default::default(),
+                writer: Writer {
+                    name: "omarchy".to_owned(),
+                    slot: 2,
+                    known: Vec::new(),
+                },
+                expect: Default::default(),
+                effects: Default::default(),
+            }),
+        };
+        let state = &self.running().state;
+        let machine = state.store.live_machine(uid).unwrap().unwrap();
+        let op =
+            orcnotes_sync_server::ops::read(&serde_json::to_value(envelope).unwrap(), uid).unwrap();
+        state
+            .store
+            .store_ops(&machine, &[op], time::OffsetDateTime::now_utc())
+            .unwrap()
+            .unwrap();
+        state.live.notify_ops();
+        gid
+    }
+
+    /// The last operation's `seq` the service holds.
+    pub fn last_seq(&self) -> i64 {
+        self.running().state.store.last_seq().unwrap()
+    }
+
+    /// The cursor the machine `uid` last reported.
+    pub fn cursor_of(&self, uid: &str) -> i64 {
+        self.running()
+            .state
+            .store
+            .live_machine(uid)
+            .unwrap()
+            .unwrap()
+            .cursor
+    }
+
     /// Removes a machine, as the web UI does.
     pub fn remove(&self, uid: &str) {
         let now = time::OffsetDateTime::now_utc();

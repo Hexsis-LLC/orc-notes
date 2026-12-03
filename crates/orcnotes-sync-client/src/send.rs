@@ -102,6 +102,7 @@ impl Client {
                 .post(self.url().join("/v1/ops"))
                 .header("authorization", format!("Bearer {machine_token}"))
                 .header("orcnotes-version", orcnotes_core::VERSION)
+                .header(crate::TIME_HEADER, orcnotes_core::clock::system_now())
                 .header("content-type", "application/json")
                 .send(body.as_str())
         })

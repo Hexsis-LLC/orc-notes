@@ -7,7 +7,7 @@
     <tr>
       <td>{{ machine.name }}</td>
       <td class="num">{{ machine.slot }}</td>
-      <td><span class="status {{ machine.status_class }}">{{ machine.status }}</span></td>
+      <td><span class="status {{ machine.status_class }}">{{ machine.status }}</span>{% if let Some(clock) = machine.clock %} <span class="warn">{{ clock }}</span>{% endif %}</td>
       <td>{% if let Some(version) = machine.version %}{{ version }}{% else %}<span class="muted">Not reported</span>{% endif %}</td>
       <td>{{ machine.received }}</td>
       {% if actions %}
