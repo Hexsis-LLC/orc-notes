@@ -1,0 +1,135 @@
+import { render, screen } from '@testing-library/svelte';
+import { flushSync } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { OtherMachine } from '$lib/api';
+import { clearMocks, mockBackend } from '$lib/api/testing';
+import { settle } from '$lib/testing/entries';
+import Page from './+page.svelte';
+
+async function show() {
+	render(Page);
+	await settle();
+	flushSync();
+}
+
+const omarchy: OtherMachine = {
+	id: 'm2',
+	name: 'omarchy',
+	slot: 2,
+	status: 'live',
+	stopped: null,
+	workspaces: [
+		{
+			workspace: {
+				name: 'orc-notes',
+				repo_root: null,
+				created_at: '2026-12-03T10:00:00.000Z',
+				last_activity_at: null
+			},
+			sessions: [
+				{
+					name: 'orchestrator',
+					harness: 'claude-code',
+					state: 'open',
+					created_at: '2026-12-03T10:00:00.000Z',
+					last_activity_at: null,
+					closed_at: null,
+					unfinished_count: 1,
+					fog_count: 0
+				}
+			],
+			entries: [
+				{
+					id: 'e12',
+					title: 'Ship the parser',
+					workflow: 'work',
+					status: 'doing',
+					status_group: 'in_progress',
+					needs_human: false,
+					session: 'orchestrator',
+					parent: null,
+					version: 1,
+					updated_at: '2026-12-03T10:00:00.000Z',
+					deleted: false,
+					has_human_note: false
+				}
+			]
+		}
+	],
+	instructions: {
+		global: [
+			{
+				id: 'i20',
+				layer: 'global',
+				harness: null,
+				cadence: 'start',
+				text: 'Check the board.',
+				reference: 'orcnotes:///instruction/i20'
+			}
+		],
+		harness: []
+	}
+};
+
+describe('Given another machine whose copy holds a workspace', () => {
+	beforeEach(async () => {
+		mockBackend({ other_machines: () => ({ machines: [omarchy] }) });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it names the machine', () => {
+		expect(screen.getByRole('heading', { level: 2, name: /omarchy/ })).toBeTruthy();
+	});
+
+	it('Then it lists the workspace', () => {
+		expect(screen.getByRole('heading', { name: /orc-notes/ })).toBeTruthy();
+	});
+
+	it("Then it lists the machine's entry", () => {
+		expect(screen.getByText('Ship the parser')).toBeTruthy();
+	});
+
+	it("Then it lists the machine's own instructions", () => {
+		expect(screen.getByText('Check the board.')).toBeTruthy();
+	});
+
+	it('Then it says the view is read-only', () => {
+		expect(screen.getAllByText(/read-only/i).length).toBeGreaterThan(0);
+	});
+
+	it('Then it offers no action on the entry', () => {
+		expect(screen.queryAllByRole('button')).toEqual([]);
+	});
+});
+
+describe('Given a copy that stopped', () => {
+	beforeEach(async () => {
+		mockBackend({
+			other_machines: () => ({
+				machines: [{ ...omarchy, stopped: { machine: 'm2', seq: 7, why: 'its body is version 9' } }]
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says where it stopped, and why', () => {
+		expect(screen.getByText(/stopped at operation 7: its body is version 9/)).toBeTruthy();
+	});
+});
+
+describe('Given no other machine', () => {
+	beforeEach(async () => {
+		mockBackend({ other_machines: () => ({ machines: [] }) });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says so', () => {
+		expect(screen.getByText(/No other machine's work here yet/)).toBeTruthy();
+	});
+});

@@ -17,7 +17,8 @@
 		waitingCount = 0,
 		waitingError = null,
 		workspaces = [],
-		version = null
+		version = null,
+		otherMachines = 0
 	}: {
 		children?: Snippet;
 		/** The drawer's Menu button, while the sidebar is a drawer. */
@@ -27,13 +28,17 @@
 		waitingError?: string | null;
 		workspaces?: SidebarWorkspace[];
 		version?: string | null;
+		/** How many other machines' work this machine holds; Other machines shows only when some is. */
+		otherMachines?: number;
 	} = $props();
 
-	const main = [
+	const always = [
 		{ route: '/', label: 'Workspaces', icon: 'workspaces' },
 		{ route: '/waiting', label: 'Waiting on you', icon: 'inbox' },
 		{ route: '/instructions', label: 'Instructions', icon: 'book' }
 	] as const satisfies readonly { route: string; label: string; icon: IconName }[];
+	const synced = { route: '/machines', label: 'Other machines', icon: 'globe' } as const;
+	let main = $derived(otherMachines > 0 ? [...always, synced] : always);
 
 	function current(href: string): boolean {
 		const path = page.url.pathname;

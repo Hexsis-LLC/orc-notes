@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 /// Every command the app registers, in the contract's order. The front end
 /// pins the same list (ADR 0007): adding one needs review against the
 /// read-only boundary.
-pub const COMMANDS: [&str; 34] = [
+pub const COMMANDS: [&str; 35] = [
     "database_status",
     "workspaces",
     "waiting_on_you",
@@ -47,6 +47,7 @@ pub const COMMANDS: [&str; 34] = [
     "sync_status",
     "sync_connect",
     "sync_disconnect",
+    "other_machines",
 ];
 
 #[tauri::command(rename_all = "snake_case")]
@@ -315,6 +316,11 @@ pub async fn sync_status(state: State<'_, AppState>) -> CommandResult {
     commands::sync_status(&state)
 }
 
+#[tauri::command(rename_all = "snake_case")]
+pub async fn other_machines(state: State<'_, AppState>) -> CommandResult {
+    commands::other_machines(&state)
+}
+
 /// Connects this machine to the sync service, on a blocking thread, since
 /// the connect waits on the network.
 #[tauri::command(rename_all = "snake_case")]
@@ -391,5 +397,6 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         sync_status,
         sync_connect,
         sync_disconnect,
+        other_machines,
     ]
 }

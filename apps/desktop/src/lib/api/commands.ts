@@ -10,6 +10,7 @@ import type {
 	FogItem,
 	Instruction,
 	LogLine,
+	OtherMachine,
 	MapResult,
 	MapScope,
 	ReferenceTarget,
@@ -69,7 +70,8 @@ export const commandNames = [
 	'quit_app',
 	'sync_status',
 	'sync_connect',
-	'sync_disconnect'
+	'sync_disconnect',
+	'other_machines'
 ] as const;
 
 export type CommandName = (typeof commandNames)[number];
@@ -172,5 +174,7 @@ export const api = {
 		machine: MachineShare,
 		renumber: Renumbered[]
 	) => call<SyncStatus>('sync_connect', { url, token, workspaces, machine, renumber }),
-	syncDisconnect: (reason: string) => call<SyncStatus>('sync_disconnect', { reason })
+	syncDisconnect: (reason: string) => call<SyncStatus>('sync_disconnect', { reason }),
+	/** The other machines' work, from this machine's read-only copies. */
+	otherMachines: () => call<{ machines: OtherMachine[] }>('other_machines')
 };

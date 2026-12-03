@@ -722,6 +722,31 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
         assert!(arrived, "{:?}", copy_names(&connected.state, &omarchy));
     }
 
+    /// FR-018: the app shows the other machines' work, labelled with
+    /// their machine, read-only (T3.7).
+    #[test]
+    fn when_other_machines_are_read_then_the_other_machine_is_named() {
+        let (connected, omarchy) = setup();
+        eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
+
+        let others = commands::other_machines(&connected.state).unwrap();
+
+        assert_eq!(others["machines"][0]["name"], "omarchy", "{others}");
+    }
+
+    #[test]
+    fn when_other_machines_are_read_then_its_workspace_is_listed() {
+        let (connected, omarchy) = setup();
+        eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
+
+        let others = commands::other_machines(&connected.state).unwrap();
+
+        assert_eq!(
+            others["machines"][0]["workspaces"][0]["workspace"]["name"], "theirs",
+            "{others}"
+        );
+    }
+
     #[test]
     fn when_the_worker_is_live_then_it_holds_the_live_lock() {
         let (connected, _) = setup();
@@ -791,4 +816,14 @@ fn given_a_service_clock_two_minutes_behind_this_machines_then_the_skew_is_over_
     let skew = orcnotes_sync_client::skew_seconds(&behind).unwrap();
 
     assert!(skew > orcnotes_sync_client::SKEW_WARNING_SECONDS, "{skew}");
+}
+
+#[test]
+fn given_a_machine_that_isnt_connected_when_other_machines_are_read_then_there_are_none() {
+    let (_dir, _home, state) = app();
+    with_workspace(&state);
+
+    let others = commands::other_machines(&state).unwrap();
+
+    assert_eq!(others["machines"], serde_json::json!([]));
 }

@@ -658,6 +658,8 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		to_renumber: [],
 		renumbered: []
 	}),
+	// No other machine's copy: this one isn't connected.
+	other_machines: () => ({ machines: [] }),
 	'plugin:clipboard-manager|write_text': () => null
 };
 

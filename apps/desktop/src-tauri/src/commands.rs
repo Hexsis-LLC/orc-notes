@@ -737,6 +737,59 @@ pub fn sync_status(state: &AppState) -> CommandResult {
     }))
 }
 
+/// The other machines' work, read-only (sync-service FR-018): for each
+/// machine whose copy this machine holds, its name, slot, and status as the
+/// service last sent them, its workspaces with their sessions and entries,
+/// its global and harness instructions and global friction policies, and,
+/// when its copy stopped, why. Each copy is read through a read-only
+/// connection; nothing here writes. A machine that isn't connected has none.
+pub fn other_machines(state: &AppState) -> CommandResult {
+    let live = state.sync().live();
+    let stopped = orcnotes::copies::stopped(state.dir()).unwrap_or_default();
+    let mut machines = Vec::new();
+    let Ok(entries) = std::fs::read_dir(orcnotes::copies::copies_dir(state.dir())) else {
+        return Ok(json!({ "machines": machines }));
+    };
+    let mut dirs: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    dirs.sort();
+    for dir in dirs {
+        let Some(id) = dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        let store = match orcnotes_core::read_only::open(&dir)? {
+            orcnotes_core::read_only::Opened::Ready(store) => store,
+            orcnotes_core::read_only::Opened::Unavailable(_) => continue,
+        };
+        let mut store = store;
+        let known = live.machines.iter().find(|machine| machine.id == id);
+        let (workspaces, instructions) = store.read(|tx| {
+            let mut workspaces = Vec::new();
+            for found in workspace::list(tx)? {
+                workspaces.push(json!({
+                    "sessions": session::list(tx, &found, true)?,
+                    "entries": entry::list(tx, &found, &ListFilter::default())?,
+                    "workspace": found,
+                }));
+            }
+            Ok((workspaces, instruction_read::machine_instructions(tx)?))
+        })?;
+        machines.push(json!({
+            "id": id,
+            "name": known.map_or(id.as_str(), |machine| machine.name.as_str()),
+            "slot": known.map(|machine| machine.slot),
+            "status": known.map(|machine| machine.status.as_str()),
+            "stopped": stopped.iter().find(|copy| copy.machine == id),
+            "workspaces": workspaces,
+            "instructions": instructions,
+        }));
+    }
+    Ok(json!({ "machines": machines }))
+}
+
 /// Connects this machine to the sync service at `url` with a connect token
 /// from its web UI, through the same code as `orcnotes sync connect`, and
 /// wakes the sync worker. `workspaces`, `machine`, and `renumber` are what

@@ -42,7 +42,8 @@ describe('Given the command list', () => {
 			'quit_app',
 			'sync_status',
 			'sync_connect',
-			'sync_disconnect'
+			'sync_disconnect',
+			'other_machines'
 		]);
 	});
 });

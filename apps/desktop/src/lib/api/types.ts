@@ -346,3 +346,20 @@ export type MachineShare = { instructions: string[]; friction_policies: string[]
 
 /** An instruction connecting gives a new number (ADR 0003). */
 export type Renumbered = { from: string; to: string };
+
+/** One other machine's work, from this machine's read-only copy of it (sync-service FR-018). */
+export type OtherMachine = {
+	id: string;
+	/** Its name as the sync service last gave it, or its ID when the service hasn't. */
+	name: string;
+	slot: number | null;
+	status: SyncMachine['status'] | null;
+	/** Set when the copy stopped at an operation it couldn't apply. */
+	stopped: { machine: string; seq: number; why: string } | null;
+	workspaces: { workspace: Workspace; sessions: Session[]; entries: EntrySummary[] }[];
+	/** Its global and harness instructions, as `machine_instructions` gives them here. */
+	instructions: {
+		global: Instruction[];
+		harness: { harness: string; instructions: Instruction[] }[];
+	};
+};
