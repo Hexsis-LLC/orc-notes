@@ -6,17 +6,17 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":4,"planRevision":4,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":5,"planRevision":5,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 4
-- Plan revision: 4
+- Spec revision: 5
+- Plan revision: 5
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
-| `patterns/actionable-refusals.md` | Five new refusals: `HUMAN_ONLY`, `DELETE_NOT_CONFIRMED`, `WORKSPACE_DELETED`, `WORKSPACE_ON_OTHER_MACHINE`, and `SYNC_DELETE_UNSENT` (the owner's "Refuse the switch", with `--abandon-deletes`). | `HUMAN_ONLY`'s advice is for the person only (run the command in their own terminal, or use the app), so pin its exact text and say in the test why it isn't run. Give agents no command that could get around it. Run `WORKSPACE_DELETED`'s `orcnotes init` advice in a test, in temporary folders and `PATH`. `SYNC_DELETE_UNSENT`'s advice names the old service and `--abandon-deletes`, which only the user may choose, so pin it by text. No refusal may block the only command that clears it: the `Person` kind skips the skill gate, the session protocol, and the context check; `SYNC_MACHINE_REMOVED` still holds a shared workspace (FR-015). List the new codes between `NOT_INSTALLED_CLI` and `STALE_SESSIONS` so the skill test reads them. |
+| `patterns/actionable-refusals.md` | Six new refusals: `HUMAN_ONLY`, `DELETE_NOT_CONFIRMED`, `WORKSPACE_DELETED`, `WORKSPACE_ON_OTHER_MACHINE`, `WORKSPACE_COPY_SOURCE`, and `SYNC_DELETE_UNSENT` (the owner's "Refuse the switch", with `--abandon-deletes`), and the temporary `WORKSPACE_SHARED` of plan phase 1. | `HUMAN_ONLY`'s advice is for the person only (run the command in their own terminal, or use the app), so pin its exact text and say in the test why it isn't run. Give agents no command that could get around it. Run `WORKSPACE_DELETED`'s `orcnotes init` advice in a test, in temporary folders and `PATH`. `SYNC_DELETE_UNSENT`'s advice names the old service and `--abandon-deletes`, which only the user may choose, so pin it by text. No refusal may block the only command that clears it: the `Person` kind skips the skill gate, the session protocol, and the context check; `SYNC_MACHINE_REMOVED` still holds a shared workspace (FR-015). List the new codes between `NOT_INSTALLED_CLI` and `STALE_SESSIONS` so the skill test reads them. |
 | `patterns/core-invariant-guards.md` | `workspace::delete`, its operations, and the `WORKSPACE_ON_OTHER_MACHINE` guard live in the core, shared by the CLI and the app. | Put every check in the core, never the CLI or the app. Refuse before the change when the refusal depends only on state the change doesn't touch (`received_at`, the removed connection). Test every refusal leaves nothing changed. Cover every path that holds workspace rows: FR-006's explicit table map over `sqlite_master` fails on a table it doesn't place, and covers rows with no foreign key (`refusals`), rows keyed by global ID (`sync_outbox`, `sync_state`), and global rows whose session references are set to NULL rather than deleted. |
 | `patterns/scope-guards-to-the-change.md` | A delete rewrites outbox rows, and the service and receiving machines rewrite stored operations, for one workspace only. | Turn into erased operations only the deleted workspace's operations, keeping every `machine_seq` and `seq`, and leave every other workspace's and machine's rows alone. A receiving machine applies a delete only from the workspace's own machine. Test both ways: interleaved operations of two workspaces where only one becomes erased operations, with no `SEQ_GAP` afterwards; and a delete sent by another machine, a repeat, and a delete for an unknown workspace, each changing nothing. |
 
@@ -67,6 +67,15 @@ Reassessed in revision 4: the three patterns, their hashes, and their applicabil
 - **Ownership on the service.** The service erases only for the workspace's first sender, and a machine refuses a workspace it shared under an earlier identity.
 - **More row groups.** `refusals`, `sync_outbox`, and `sync_state` join the table map's row groups.
 - **Local storage and `app:dev`.** The app's `orcnotes.view.<workspace>` key goes with the workspace, and `task app:dev` refuses without `ORCNOTES_DATA_DIR`.
+
+### Review round 4 of PR #97 (revision 5)
+
+Reassessed in revision 5: the three patterns, their hashes, and their applicability are unchanged. The owner chose "Fix, light check, merge": the orchestrator checks this revision's fixes, and no fifth full round follows. The constraints gain:
+- **Replay matches `new` too.** `scope::replay` fails when a replay makes fewer rows than `new` recorded. So a scrubbed operation drops from `new` the rows the session write made in the session, such as `--for`'s acknowledgements, as well as all of `carry_out` and `effects`.
+- **The service stays body-blind.** The deleting machine computes the scrubbed envelopes, because only it knows which `new` IDs were session rows. `workspace.delete` carries them, in parts under the 256 KiB limit, and the service replaces stored copies by op ID, checking envelope fields only.
+- **A friction settlement's global instruction is kept.** `friction settle --add-instruction --layer global` makes a global instruction from a workspace-scoped operation, so it is kept as a scrubbed `instructions.add`.
+- **`shared:` keys hold a time.** Their value is a timestamp, not an identity, so identities are recorded per service in `identity:<machine id>` keys for the earlier-identity check.
+- **A TRUNCATE checkpoint can fail while a reader holds the log.** It is retried, and recorded as owed until it succeeds.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: Decisions, the local delete, the CLI, and the release check

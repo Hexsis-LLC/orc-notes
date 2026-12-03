@@ -1,8 +1,8 @@
 # Plan: Let a person delete a workspace
 
 - Track: `workspace-delete`
-- Spec revision: 4
-- Plan revision: 4
+- Spec revision: 5
+- Plan revision: 5
 - Status: proposed
 
 The track declares no Cadre dependency. The plan gates on `sync-service` instead. Here "phase N" means a phase of this plan, and "`sync-service` phase N" a phase of that track.
@@ -67,7 +67,7 @@ Manual verification:
   - `workspace::delete` in one `BEGIN IMMEDIATE` transaction, with foreign keys on and `PRAGMA secure_delete = ON`, removing every row FR-005 lists, the refusal log's rows included, with no backup;
   - the temporary `WORKSPACE_SHARED` refusal for a workspace with a `shared:` key or any outbox row, with FR-010's message, which T2.1 removes;
   - setting `instruction_events.session_id`, `instructions.removed_session_id`, and the global rows' `friction_policies.session_id` and `friction_policy_events.session_id` to NULL first;
-  - `PRAGMA wal_checkpoint(TRUNCATE)` after the commit;
+  - `PRAGMA wal_checkpoint(TRUNCATE)` after the commit, retried within the busy timeout; with a reader holding the log, the one-line notice, `checkpointed: false` in the record of deletions, and a later read-write command completing the checkpoint and marking the entry (FR-005, FR-007);
   - FR-006's table map over every table in `sqlite_master` but SQLite's own `sqlite_%`, in the four kinds:
     - row groups for `instructions`, `instruction_events`, `friction_policies`, `friction_policy_events`, and `instruction_renumbers`;
     - row groups for `refusals` (the workspace's rows owned; NULL or another `workspace_id` machine-local or another workspace's), `sync_outbox` (the workspace's global ID: sync bookkeeping, refused for now by `WORKSPACE_SHARED`; NULL `workspace`: machine-level operations, kept), and `sync_state` (`shared:<service>:<gid>` keys: sync bookkeeping; every other key: machine-local);
@@ -95,7 +95,7 @@ Manual verification:
   - on `WORKSPACE_DELETED`, ask the user before `orcnotes init`;
   - on `SYNC_DELETE_UNSENT`, ask the user.
 
-  Add a row for each of the six codes, and check that the skill text test covers them. Add "Delete a workspace" to `docs/development/cli.md`: the command, the confirmation, and that it can't be undone. It covers what happens on the other machines, and what still holds the data: `orcnotes.db.backup-v<N>-*` and `orcnotes.db.backup-<label>-*` beside the database, which the person removes by hand, and the service's nightly backups (FR-024, AC-015).
+  Add a row for each of the six codes, and check that the skill text test covers them. Add "Delete a workspace" to `docs/development/cli.md`: the command, the confirmation, and that it can't be undone. It covers what happens on the other machines, and what still holds the data: `orcnotes.db.backup-v<N>-*` and `orcnotes.db.backup-<label>-*` beside the database; on a machine moved from before the rename, the old data folder the move kept, `<old identifier>.backup-<stamp>` (`data_move::backup_path`); and the record of deletions, `deleted-workspaces.json`, with each deleted workspace's name and repository path. The person removes all of these by hand. The doc also names the service's nightly backups. It says a service this machine left keeps the workspace for good (FR-007, FR-024, AC-015).
   - Task dependencies: T1.3
   - Commit group: cli-docs
 - [ ] T1.5 Test first, after reading `docs/operations/release.md`: the release check in the preflight of `scripts/release/build-macos.sh` and `build-linux.sh`, which their dry runs reach. It reads the tree for FR-025's four exact markers:
@@ -146,23 +146,26 @@ Manual verification:
     - recording one `workspace.delete`;
     - deleting its `shared:` keys (FR-010);
   - machine-level operations written in the workspace's sessions (a global or harness instruction's add, edit, or remove, a global friction policy's set or clear, and `machine add`), sent or unsent:
-    - each rewritten into FR-010's scrubbed form at a new body version of its kind, keeping its change and the carve-out, and losing `effects.checkpoints`, the workspace-layer `effects.pending` and `carry_out`, and the workspace's `effects.friction_pending`;
-    - their op IDs listed in the `workspace.delete`;
-    - a scrubbed operation replaying into an empty database with no acting session, raising no holds and comparing no `effects`;
+    - each rewritten into FR-010's scrubbed form at a new body version of its kind, keeping its machine-level change, the machine-level rows' IDs in `new`, and the `session` Ref, and dropping all of `carry_out`, all of `effects`, and the IDs of rows made in the session (such as `--for`'s acknowledgements) from `new`;
+    - a `friction settle --add-instruction … --layer global` kept as a scrubbed machine-level `instructions.add` with the instruction's global ID and number, and no key, note, outcome, or workspace;
+    - their scrubbed envelopes carried in the `workspace.delete`, split into numbered parts when they'd pass the 256 KiB limit;
+    - ordinary writes kept at the current body version with `scrubbed` left out, so `Envelope::from_json` round-trips them;
+    - the whole stream, scrubbed operations included, replaying in stream order into a fresh database;
     - readers of the earlier body versions kept;
   - a `machine.snapshot` checked to carry nothing of the workspace beyond the carve-out, and scrubbed the same way if it does;
-  - `WORKSPACE_COPY_SOURCE` for a shared workspace that a live workspace was copied from, by a `workspace.create` in the outbox or among received operations, naming the copies, and an unshared source deleting;
-  - `WORKSPACE_ON_OTHER_MACHINE` for a workspace whose earliest outbox row or `shared:` key names an earlier identity of this machine, explaining it (FR-015);
+  - `WORKSPACE_COPY_SOURCE` for a shared workspace that a live workspace (or a read-only copy) was copied from, by a `workspace.create` in the outbox or among received operations, naming each copy and its machine, and an unshared source deleting;
+  - `identity:<machine id>` keys in `sync_state`, written on connecting and kept through a switch of service, and `WORKSPACE_ON_OTHER_MACHINE` for a workspace whose earliest outbox row came from an earlier identity of this machine on the current service, explaining it, with an identity on another service not counting (FR-015);
   - a workspace never shared recording nothing;
   - a removed machine refusing a shared workspace with `SYNC_MACHINE_REMOVED` and deleting an unshared one (FR-015).
 
-  Amend ADRs 0015 and 0019: the two kinds, the scrubbed body versions, and how replay applies a scrubbed operation (FR-009, FR-010, FR-015, AC-005, AC-007, AC-008, AC-010).
+  Amend ADRs 0015 and 0019: the two kinds, `workspace.delete`'s scrubbed envelopes and parts, the scrubbed body versions, and how replay applies a scrubbed operation (FR-009, FR-010, FR-015, AC-005, AC-007, AC-008, AC-010).
   - Task dependencies: none
   - Commit group: sync-operations
 - [ ] T2.2 Test first, in `crates/orcnotes-sync-server`, against the service in process. `erase_workspace` stores a `workspace.delete` and, in the same transaction, turns every stored operation of that workspace into an erased operation that keeps `seq`, `received_at`, `op`, `machine`, and `machine_seq`. Cover:
   - erasing only for the machine that first sent the workspace's operations, and refusing a `workspace.delete` from any other with `WORKSPACE_ON_OTHER_MACHINE`, erasing nothing, and the sending machine stopping at it and reporting it in `sync status`;
-  - scrubbing the stored copy of every operation the `workspace.delete` lists;
-  - `PRAGMA secure_delete = ON` for the transaction, and `PRAGMA wal_checkpoint(TRUNCATE)` after it;
+  - replacing the stored copy of each operation the `workspace.delete` carries in scrubbed form, by op ID, checking only envelope fields (the sender's `machine`, a stored `op`, and a `workspace` that is none or the deleted one), and keeping a listed friction settlement's scrubbed `instructions.add` rather than erasing it;
+  - erasing only on the last part of a split `workspace.delete`;
+  - `PRAGMA secure_delete = ON` for the transaction, and a TRUNCATE checkpoint retried after it until one succeeds;
   - keeping the tombstone, and storing and relaying any later operation for the workspace as an erased operation;
   - no `SEQ_GAP`, repeat, or cursor change for any machine afterwards;
   - the web UI no longer listing the workspace, and the erase event holding only its global ID and the count;
@@ -174,8 +177,10 @@ Manual verification:
 - [ ] T2.3 Test first, on a receiving machine: `orcnotes_core::sync::apply_workspace_delete` applies a `workspace.delete` from the workspace's own machine in one transaction. Cover:
   - removing that workspace's every row from the read-only copy where `sync-service` phase 3 keeps the sender's work;
   - turning every received operation of it, in whatever store `sync-service` phase 3 adds, and any of this machine's own outbox rows for it, into erased operations;
-  - scrubbing every operation the `workspace.delete` lists, among its received operations and in its read-only share;
-  - `PRAGMA secure_delete = ON` for the transaction, and `PRAGMA wal_checkpoint(TRUNCATE)` after it;
+  - replacing each operation the `workspace.delete` carries in scrubbed form, among its received operations and in its read-only share, by op ID, taking only the sender's envelopes;
+  - blanking the `was` name of every `CopyFrom` reference to the workspace;
+  - `PRAGMA secure_delete = ON` for the transaction, and the TRUNCATE checkpoint retried as FR-005 does;
+  - a `workspace.delete` from another machine ignored, tested by applying it here directly (AC-008);
   - recording it in `deleted-workspaces.json`, so a checkout linked to it gets `WORKSPACE_DELETED`;
   - ignoring and logging a delete sent by any other machine;
   - an erased operation being a no-op;
@@ -191,15 +196,16 @@ Manual verification:
   - `SYNC_DELETE_UNSENT`, naming the workspaces and the service. `--abandon-deletes` refuses with `HUMAN_ONLY` off a terminal or with `--json`. At a terminal, through the pseudo-terminal crate, it goes ahead once each workspace's name is typed, after saying what stays for good, and a wrong name refuses with `DELETE_NOT_CONFIRMED`. Cover this for:
     - `sync connect` to another service with a `workspace.delete` unsent (FR-014, AC-009);
     - `sync disconnect` of a removed connection, and a fresh connect to the same service under a new identity (FR-015, AC-010);
-  - a check over every table on the service and each machine that nothing holds the workspace's name or work (NFR-006). One of each kind of machine-level operation is seeded in the workspace's sessions, among them a global instruction change made with `--session` that opens a checkpoint with a `blocker_finished` item. A test checks four things (AC-005):
-    - the carve-out is exactly the `session` field and each kept effect's `session` Ref, and nothing more;
-    - the checkpoint, its items, and the entry titles are gone;
-    - the service and the other machine hold the same scrubbed forms;
-    - each scrubbed operation replays;
+  - a check over every table on the service and each machine that nothing holds the workspace's name or work (NFR-006). AC-005's seeds go in the workspace's sessions: one of each kind of machine-level operation, a global instruction change made with `--session` that opens a checkpoint with a `blocker_finished` item, one made with `--for`, and a `friction settle --add-instruction … --layer global`. A test checks AC-005's five things:
+    - the carve-out is exactly the `session` field, and nothing more;
+    - `carry_out`, `effects`, the session's rows in `new`, the checkpoint, its items, and the entry titles are gone;
+    - the friction settlement is kept as a scrubbed `instructions.add`;
+    - the service and the other machine hold the same scrubbed envelopes;
+    - the whole stream replays in stream order into a fresh database;
   - a shared copy source refused with `WORKSPACE_COPY_SOURCE` across machines (AC-007);
-  - the service refusing a `workspace.delete` from a machine other than the workspace's first sender (AC-008), and a re-added machine refusing a workspace it shared under its earlier identity (AC-010).
+  - the service refusing a `workspace.delete` from a machine other than the workspace's first sender (AC-008), a re-added machine refusing a workspace it shared under its earlier identity, and a switch of service not tripping that check (AC-010).
 
-  Amend ADR 0004 for the flag, and the skill and `docs/development/cli.md`, saying an abandoned workspace stays on the old service for good (FR-010 to FR-016, FR-024, AC-005 to AC-010, NFR-006).
+  Amend ADR 0004 for the flag, and the skill and `docs/development/cli.md`, saying a service this machine left, by a switch or `--abandon-deletes`, keeps the workspace for good (FR-010 to FR-016, FR-024, AC-005 to AC-010, NFR-006).
   - Task dependencies: T2.2, T2.3
   - Commit group: sync-round-trip
 - [ ] T2.5 File a follow-up issue in `Hexsis-LLC/orc-notes`, labelled `needs-triage`, asking for an admin erase of a workspace from the sync service's web UI. That would cover a workspace a machine abandoned with `--abandon-deletes`, which nothing in Orc Notes can erase from the old service. Link the issue from `docs/development/cli.md`'s note on `--abandon-deletes` (FR-014).
@@ -332,6 +338,7 @@ Pending. The orchestrator approves the track under the owner's standing rules. E
 - Plan revision 2, 2026-12-03: review round 1 of PR #97. See `revisions/revision-2.md`.
 - Plan revision 3, 2026-12-03: review round 2 of PR #97. See `revisions/revision-3.md`.
 - Plan revision 4, 2026-12-03: review round 3 of PR #97. See `revisions/revision-4.md`.
+- Plan revision 5, 2026-12-04: review round 4 of PR #97. See `revisions/revision-5.md`.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->
