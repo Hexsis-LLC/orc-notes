@@ -1,8 +1,8 @@
 # Plan: Let a person delete a workspace
 
 - Track: `workspace-delete`
-- Spec revision: 3
-- Plan revision: 3
+- Spec revision: 4
+- Plan revision: 4
 - Status: proposed
 
 The track declares no Cadre dependency. The plan gates on `sync-service` instead. Here "phase N" means a phase of this plan, and "`sync-service` phase N" a phase of that track.
@@ -57,10 +57,10 @@ Manual verification:
 - `task check` passes.
 
 - [ ] T1.1 Record the wisp's result in the phase learning, and stop if it reported a failure (FR-026, AC-016). Load the `docs-governance` and `domain-modeling` skills. Then do the docs work:
-  - **The register.** Add the entry "Let only a person delete a workspace", quoting the owner's six answers of 2026-12-03 exactly and recording the orchestrator's three decisions. Add the seven dated Changed notes FR-022 lists. The note on "Build sync to the approved plan" records decision 13's exception, quoting "Erase it there too".
+  - **The register.** Add the entry "Let only a person delete a workspace", quoting the owner's six answers of 2026-12-03 exactly and recording the orchestrator's decisions (the spec's Goal and its Settled section). Add the six dated Changed notes FR-022 names, plus any the agreement search finds. The note on "Build sync to the approved plan" records decision 13's exception, quoting "Erase it there too".
   - **The agreement search.** Run it and record each outcome in the phase learning, with what the next Cadre refresh must change in `.cadre/`.
   - **The glossary.** Update `GLOSSARY.md`'s Workspace and Outbox, and add Erased operation, Tombstone, Record of deletions, and Read-only copy.
-  - **The ADRs.** Check `docs/adr/` on `main` for the next free number, write the ADR of FR-023 with its options considered, and list it in `docs/adr/README.md`. Amend ADR 0004 with the command, the `Person` kind, the flag `--abandon-deletes`, the five codes, and where `WORKSPACE_DELETED` takes over (FR-022, FR-023, FR-024, AC-015).
+  - **The ADRs.** Check `docs/adr/` on `main` for the next free number, write the ADR of FR-023 with its options considered, and list it in `docs/adr/README.md`. Amend ADR 0004 with the command, the `Person` kind, the flag `--abandon-deletes`, the six codes, and where `WORKSPACE_DELETED` takes over (FR-022, FR-023, FR-024, AC-015).
   - Task dependencies: none
   - Commit group: decisions
 - [ ] T1.2 Test first, in `orcnotes-core`, covering:
@@ -70,7 +70,7 @@ Manual verification:
   - `PRAGMA wal_checkpoint(TRUNCATE)` after the commit;
   - FR-006's table map over every table in `sqlite_master` but SQLite's own `sqlite_%`, in the four kinds:
     - row groups for `instructions`, `instruction_events`, `friction_policies`, `friction_policy_events`, and `instruction_renumbers`;
-    - `sync_outbox` and `sync_state` placed already as sync bookkeeping;
+    - row groups for `refusals` (the workspace's rows owned; NULL or another `workspace_id` machine-local or another workspace's), `sync_outbox` (the workspace's global ID: sync bookkeeping, refused for now by `WORKSPACE_SHARED`; NULL `workspace`: machine-level operations, kept), and `sync_state` (`shared:<service>:<gid>` keys: sync bookkeeping; every other key: machine-local);
     - failing on a table or row group missing from it.
 
     Two workspaces are seeded across every table, and the test checks four things after deleting one: no owned row left, the nulled references NULL, the global rows otherwise unchanged, and the other workspace's rows the same as before;
@@ -78,7 +78,7 @@ Manual verification:
   - `deleted-workspaces.json` written whole through a temporary file, readable only by the user, after the commit (FR-007);
   - `workspace::find` refusing with `WORKSPACE_DELETED` in place of `WORKSPACE_NOT_INITIALISED` for a recorded repository path and of `WORKSPACE_NOT_FOUND` for a recorded name, with a live workspace and `WORKSPACE_NOT_LINKED` taking precedence, and both codes unchanged elsewhere (FR-008).
 
-  Add the five `ErrorCode`s between `NOT_INSTALLED_CLI` and `STALE_SESSIONS`, and the temporary `WORKSPACE_SHARED`. Check that no backup file appears. Time a delete of the reference workspace and record it in the learning (FR-005 to FR-008, FR-013, AC-003, AC-004, NFR-002, NFR-005).
+  Add the six `ErrorCode`s between `NOT_INSTALLED_CLI` and `STALE_SESSIONS`, and the temporary `WORKSPACE_SHARED` after `STALE_SESSIONS` in `ErrorCode::ALL`, outside the range `tests/skill_text.rs` reads, with no skill row. Pin it in `tests/contract.rs` for now. Check that no backup file appears. Time a delete of the reference workspace and record it in the learning (FR-005 to FR-008, FR-013, AC-003, AC-004, NFR-002, NFR-005).
   - Task dependencies: T1.1
   - Commit group: core-delete
 - [ ] T1.3 Test first, in `crates/orcnotes`:
@@ -95,11 +95,11 @@ Manual verification:
   - on `WORKSPACE_DELETED`, ask the user before `orcnotes init`;
   - on `SYNC_DELETE_UNSENT`, ask the user.
 
-  Add a row for each of the five codes, and check that the skill text test covers them. Add "Delete a workspace" to `docs/development/cli.md`: the command, the confirmation, and that it can't be undone. It covers what happens on the other machines, and what still holds the data: `orcnotes.db.backup-v<N>-*` and `orcnotes.db.backup-<label>-*` beside the database, which the person removes by hand, and the service's nightly backups (FR-024, AC-015).
+  Add a row for each of the six codes, and check that the skill text test covers them. Add "Delete a workspace" to `docs/development/cli.md`: the command, the confirmation, and that it can't be undone. It covers what happens on the other machines, and what still holds the data: `orcnotes.db.backup-v<N>-*` and `orcnotes.db.backup-<label>-*` beside the database, which the person removes by hand, and the service's nightly backups (FR-024, AC-015).
   - Task dependencies: T1.3
   - Commit group: cli-docs
 - [ ] T1.5 Test first, after reading `docs/operations/release.md`: the release check in the preflight of `scripts/release/build-macos.sh` and `build-linux.sh`, which their dry runs reach. It reads the tree for FR-025's four exact markers:
-  - the `Delete` variant of `WorkspaceCommand` in `crates/orcnotes/src/cli.rs`;
+  - a `Delete` variant inside the `pub enum WorkspaceCommand {` block of `crates/orcnotes/src/cli.rs`, read to its closing `}` at the same indentation, with a test that a `Delete` in another enum doesn't count;
   - `#[serde(rename = "workspace.delete")]` in `crates/orcnotes-core/src/sync/operation.rs`;
   - `fn erase_workspace` in `crates/orcnotes-sync-server/src/`;
   - `fn apply_workspace_delete` in `crates/orcnotes-core/src/sync/`.
@@ -139,20 +139,30 @@ Manual verification:
 - the release check now passes on this tree;
 - `task check` passes.
 
-- [ ] T2.1 **Gate.** First check that `sync-service` phase 3 (its T3.1 to T3.8: relayed operations, sending, the stream, and the read-only view) is merged on `main`, and merge `main` into `track/workspace-delete`. Until it is, stop and report; build nothing. Then remove the temporary `WORKSPACE_SHARED` refusal and its code, and, test first, in `orcnotes-core`, cover:
+- [ ] T2.1 **Gate.** First check that `sync-service` phase 3 (its T3.1 to T3.8: relayed operations, sending, the stream, and the read-only view) is merged on `main`, and merge `main` into `track/workspace-delete`. Until it is, stop and report; build nothing. Then remove the temporary `WORKSPACE_SHARED` refusal, its code from `ErrorCode::ALL`, and its pin in `tests/contract.rs`. Change FR-006's map entry for the workspace's `sync_outbox` rows from refused to erased. Then, test first, in `orcnotes-core`, cover:
   - the `workspace.delete` and `operation.erased` kinds in `Operation`, with their body versions, and a reader that doesn't know them stopping as `sync-service` phase 3 or 4 does (FR-009);
   - `delete` of a shared workspace (one with a `shared:` key or any outbox row), in the delete's transaction:
     - turning **every** outbox row of the workspace, sent or unsent, the sent snapshot included, into an erased operation that keeps `op`, `machine`, `machine_seq`, `workspace`, `seq`, and `sent_at`;
     - recording one `workspace.delete`;
     - deleting its `shared:` keys (FR-010);
-  - machine-level operations written in the workspace's sessions (a global or harness instruction's add, edit, or remove, a global friction policy's set or clear, and `machine add`) left whole, as FR-010 says;
+  - machine-level operations written in the workspace's sessions (a global or harness instruction's add, edit, or remove, a global friction policy's set or clear, and `machine add`), sent or unsent:
+    - each rewritten into FR-010's scrubbed form at a new body version of its kind, keeping its change and the carve-out, and losing `effects.checkpoints`, the workspace-layer `effects.pending` and `carry_out`, and the workspace's `effects.friction_pending`;
+    - their op IDs listed in the `workspace.delete`;
+    - a scrubbed operation replaying into an empty database with no acting session, raising no holds and comparing no `effects`;
+    - readers of the earlier body versions kept;
+  - a `machine.snapshot` checked to carry nothing of the workspace beyond the carve-out, and scrubbed the same way if it does;
+  - `WORKSPACE_COPY_SOURCE` for a shared workspace that a live workspace was copied from, by a `workspace.create` in the outbox or among received operations, naming the copies, and an unshared source deleting;
+  - `WORKSPACE_ON_OTHER_MACHINE` for a workspace whose earliest outbox row or `shared:` key names an earlier identity of this machine, explaining it (FR-015);
   - a workspace never shared recording nothing;
   - a removed machine refusing a shared workspace with `SYNC_MACHINE_REMOVED` and deleting an unshared one (FR-015).
 
-  Add the outbox to FR-006's table map as sync bookkeeping. Amend ADRs 0015 and 0019 (FR-009, FR-010, FR-015, AC-005, AC-008).
+  Amend ADRs 0015 and 0019: the two kinds, the scrubbed body versions, and how replay applies a scrubbed operation (FR-009, FR-010, FR-015, AC-005, AC-007, AC-008, AC-010).
   - Task dependencies: none
   - Commit group: sync-operations
 - [ ] T2.2 Test first, in `crates/orcnotes-sync-server`, against the service in process. `erase_workspace` stores a `workspace.delete` and, in the same transaction, turns every stored operation of that workspace into an erased operation that keeps `seq`, `received_at`, `op`, `machine`, and `machine_seq`. Cover:
+  - erasing only for the machine that first sent the workspace's operations, and refusing a `workspace.delete` from any other with `WORKSPACE_ON_OTHER_MACHINE`, erasing nothing, and the sending machine stopping at it and reporting it in `sync status`;
+  - scrubbing the stored copy of every operation the `workspace.delete` lists;
+  - `PRAGMA secure_delete = ON` for the transaction, and `PRAGMA wal_checkpoint(TRUNCATE)` after it;
   - keeping the tombstone, and storing and relaying any later operation for the workspace as an erased operation;
   - no `SEQ_GAP`, repeat, or cursor change for any machine afterwards;
   - the web UI no longer listing the workspace, and the erase event holding only its global ID and the count;
@@ -164,6 +174,8 @@ Manual verification:
 - [ ] T2.3 Test first, on a receiving machine: `orcnotes_core::sync::apply_workspace_delete` applies a `workspace.delete` from the workspace's own machine in one transaction. Cover:
   - removing that workspace's every row from the read-only copy where `sync-service` phase 3 keeps the sender's work;
   - turning every received operation of it, in whatever store `sync-service` phase 3 adds, and any of this machine's own outbox rows for it, into erased operations;
+  - scrubbing every operation the `workspace.delete` lists, among its received operations and in its read-only share;
+  - `PRAGMA secure_delete = ON` for the transaction, and `PRAGMA wal_checkpoint(TRUNCATE)` after it;
   - recording it in `deleted-workspaces.json`, so a checkout linked to it gets `WORKSPACE_DELETED`;
   - ignoring and logging a delete sent by any other machine;
   - an erased operation being a no-op;
@@ -179,7 +191,13 @@ Manual verification:
   - `SYNC_DELETE_UNSENT`, naming the workspaces and the service. `--abandon-deletes` refuses with `HUMAN_ONLY` off a terminal or with `--json`. At a terminal, through the pseudo-terminal crate, it goes ahead once each workspace's name is typed, after saying what stays for good, and a wrong name refuses with `DELETE_NOT_CONFIRMED`. Cover this for:
     - `sync connect` to another service with a `workspace.delete` unsent (FR-014, AC-009);
     - `sync disconnect` of a removed connection, and a fresh connect to the same service under a new identity (FR-015, AC-010);
-  - a check over every table on the service and each machine that nothing holds the workspace's name or work (NFR-006). One of each kind of machine-level operation is seeded in the workspace's sessions, and a test checks that the carve-out is exactly the acting session's ID and name in those operations' `session` and pending-instruction session fields, and nothing more (AC-005).
+  - a check over every table on the service and each machine that nothing holds the workspace's name or work (NFR-006). One of each kind of machine-level operation is seeded in the workspace's sessions, among them a global instruction change made with `--session` that opens a checkpoint with a `blocker_finished` item. A test checks four things (AC-005):
+    - the carve-out is exactly the `session` field and each kept effect's `session` Ref, and nothing more;
+    - the checkpoint, its items, and the entry titles are gone;
+    - the service and the other machine hold the same scrubbed forms;
+    - each scrubbed operation replays;
+  - a shared copy source refused with `WORKSPACE_COPY_SOURCE` across machines (AC-007);
+  - the service refusing a `workspace.delete` from a machine other than the workspace's first sender (AC-008), and a re-added machine refusing a workspace it shared under its earlier identity (AC-010).
 
   Amend ADR 0004 for the flag, and the skill and `docs/development/cli.md`, saying an abandoned workspace stays on the old service for good (FR-010 to FR-016, FR-024, AC-005 to AC-010, NFR-006).
   - Task dependencies: T2.2, T2.3
@@ -234,8 +252,9 @@ Settings › Workspaces lists the workspaces, labelling another machine's. Its D
 Settings › Sync shows `SYNC_DELETE_UNSENT` for Connect and Disconnect, with the abandon choice. `workspace_delete_preview`, `workspace_delete`, and the `abandon_deletes` argument are the only additions to ADR 0007's pinned lists. A view of a deleted workspace returns to the workspace list with a toast, whoever deleted it. The design doc and ADR 0007 describe it. The one pull request from `track/workspace-delete` to `main` is open, and merges after this phase's manual verification.
 
 Manual verification (AC-018), the owner's last check before the merge, on this Mac with builds from the integration branch, following AC-018's steps:
-- a service started on loopback with a temporary data folder and a secret made at runtime, with machines A and B added in its web UI;
-- machine A: the app (`task app:dev`) and its CLI, with temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`;
+- a service started with `ORCNOTES_SYNC_BIND=127.0.0.1`, its own `ORCNOTES_SYNC_PORT`, `ORCNOTES_SYNC_PUBLIC_URL=http://localhost:<port>`, a temporary data folder, and a secret made at runtime, with machines A and B added in its web UI at `localhost`;
+- `orcnotes skills install` and `orcnotes skills ack` for each machine's fresh `CLAUDE_CONFIG_DIR`;
+- machine A: the app (`task app:dev`, the one app the dev server's fixed port allows) and its CLI, with temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`;
 - machine B: a second CLI with its own temporary folders;
 - a workspace made on each, and seen on the other;
 - `HUMAN_ONLY` from a pipe;
@@ -252,13 +271,13 @@ Manual verification (AC-018), the owner's last check before the merge, on this M
   - the sync worker sending the operation;
   - the two commands and the argument in `AppManifest::commands`, `capabilities/default.json`, and `tests/boundary.rs`'s pinned lists, and the views' store still read-only.
 
-  Amend ADR 0007, and add the commands and the argument to `docs/design/desktop-app.md`'s command contract (FR-014, FR-015, FR-017, FR-023, AC-011).
+  Make `task app:dev` in `Taskfile.yml` refuse to start unless `ORCNOTES_DATA_DIR` is set, naming the variable and the temporary-folder commands, and stop calling it safe on real data there and in `docs/development/desktop-app.md`'s "Run it". Amend ADR 0007, and add the commands and the argument to `docs/design/desktop-app.md`'s command contract (FR-014, FR-015, FR-017, FR-023, FR-024, AC-011, AC-015).
   - Task dependencies: none
   - Commit group: app-commands
 - [ ] T4.2 Test first, in the front end:
   - the typed client functions and fixture answers for both commands and the argument;
   - Settings › Workspaces between Sync and Versions;
-  - the dialog: the typed-name field, the button disabled until it matches, Cancel and Escape, the focus trap and its return, refusals in the CLI's words, and the toasts;
+  - the dialog: the typed-name field, the button disabled until it matches, Cancel and Escape, the focus trap and its return, refusals in the CLI's words, the toasts, and removing the workspace's `orcnotes.view.<workspace>` key with its storage access wrapped;
   - Settings › Sync's `SYNC_DELETE_UNSENT` refusal and abandon choice for Connect and Disconnect, whose confirmation names each workspace that stays for good and needs each one's name typed;
   - the view test exempting exactly this one Settings button from "no action on work", with every view still checked;
   - the layout tests covering the group and the dialog at every width, with axe-core reporting nothing.
@@ -266,7 +285,7 @@ Manual verification (AC-018), the owner's last check before the merge, on this M
   Follow the approved prototype and the owner's comments, and run `svelte-autofixer` on every changed component. Add the group and the dialog to `docs/design/desktop-app.md`'s Settings (FR-014, FR-015, FR-018, FR-019, AC-009, AC-010, AC-012, NFR-007).
   - Task dependencies: T4.1
   - Commit group: app-settings
-- [ ] T4.3 Test first: when the workspace a view shows disappears, the app goes to the workspace list within the watcher's interval with "The workspace <name> was deleted". This holds whether the app's delete, the CLI in another process, or another machine's delete removed it. A route or `orcnotes://` reference to a deleted workspace does the same, never showing an error screen (FR-020, AC-013).
+- [ ] T4.3 Test first: when the workspace a view shows disappears, the app goes to the workspace list within the watcher's interval with "The workspace <name> was deleted". This holds whether the app's delete, the CLI in another process, or another machine's delete removed it. A route or `orcnotes://` reference to a deleted workspace does the same, never showing an error screen. Either way the app removes the workspace's `orcnotes.view.<workspace>` key (FR-020, AC-013).
   - Task dependencies: T4.1
   - Commit group: app-deleted-view
 - [ ] T4.4 Merge `main` into `track/workspace-delete`, run `task check`, and run the release dry run, which must pass the release check. Then open the one pull request from `track/workspace-delete` to `main`, with the whole track and this track's Cadre state, journals, and receipts, for review under `docs/agents/review.md`. Earlier rounds may review it as it stands. The final round runs only after T4.5 and phase 4's completion commit are on the branch, so the reviewed head is the head that merges, and it is a full round over the whole track, because the change deletes data. The pull request merges only after that round (FR-025, FR-026).
@@ -312,6 +331,7 @@ Pending. The orchestrator approves the track under the owner's standing rules. E
 
 - Plan revision 2, 2026-12-03: review round 1 of PR #97. See `revisions/revision-2.md`.
 - Plan revision 3, 2026-12-03: review round 2 of PR #97. See `revisions/revision-3.md`.
+- Plan revision 4, 2026-12-03: review round 3 of PR #97. See `revisions/revision-4.md`.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->

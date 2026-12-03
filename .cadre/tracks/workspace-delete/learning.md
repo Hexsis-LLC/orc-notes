@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":3,"planRevision":3,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":4,"planRevision":4,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 3
-- Plan revision: 3
+- Spec revision: 4
+- Plan revision: 4
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -58,6 +58,15 @@ Reassessed in revision 3: the three patterns, their hashes, and their applicabil
 - the term "erased operation" in place of "placeholder", which the glossary avoids for fog items.
 
 The data folder the rename kept is named by its old identifier, which `scripts/check-names.sh` forbids in tracked files outside its allowlist, so the track's files name it as `<old identifier>.backup-<stamp>` and cite `data_move::backup_path`.
+
+### Review round 3 of PR #97 (revision 4)
+
+Reassessed in revision 4: the three patterns, their hashes, and their applicability are unchanged. Round 3 was a full round, and the owner chose "Fix, then one more review". The constraints gain:
+- **Replay checks holds.** Replay checks that a replayed write raises exactly the holds its operation recorded (`operations::reconcile` in `crates/orcnotes/src/operations/mod.rs`). So a machine-level operation run with `--session` can't simply lose its `effects`: scrubbing it needs a new body version, and replay applies a scrubbed operation with no session and no holds.
+- **Copy sources.** A copy's `workspace.create` names its source by global ID, so a shared source is refused.
+- **Ownership on the service.** The service erases only for the workspace's first sender, and a machine refuses a workspace it shared under an earlier identity.
+- **More row groups.** `refusals`, `sync_outbox`, and `sync_state` join the table map's row groups.
+- **Local storage and `app:dev`.** The app's `orcnotes.view.<workspace>` key goes with the workspace, and `task app:dev` refuses without `ORCNOTES_DATA_DIR`.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: Decisions, the local delete, the CLI, and the release check
