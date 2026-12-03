@@ -215,3 +215,39 @@ fn given_an_operation_naming_a_machine_that_isnt_an_id_when_b_applies_it_then_it
 
     assert!(!b.data.join("sync").join("escaped").exists() && !b.data.join("escaped").exists());
 }
+
+/// The app's worker and a Sync now may apply the same operations at once:
+/// a copy applies each once and never stops over it.
+mod given_four_appliers_at_once {
+    use super::*;
+
+    fn act() -> (Env, String) {
+        let (_service, _a, uid, ops) = machine_a();
+        let b = machine_b();
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| copies::apply(&b.data, B, &ops).unwrap());
+            }
+        });
+        (b, uid)
+    }
+
+    #[test]
+    fn when_they_apply_the_same_operations_then_the_copy_holds_each_once() {
+        let (b, uid) = act();
+        let texts = log_texts_in(&copies::copy_dir(&b.data, &uid));
+        assert_eq!(
+            texts
+                .iter()
+                .filter(|text| *text == "Shipped the parser.")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn when_they_apply_the_same_operations_then_no_copy_stops() {
+        let (b, _) = act();
+        assert_eq!(copies::stopped(&b.data).unwrap(), Vec::new());
+    }
+}

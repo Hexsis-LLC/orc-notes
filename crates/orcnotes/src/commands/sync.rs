@@ -85,6 +85,10 @@ pub fn run(command: &SyncCommand) -> CommandResult {
             ))
         }
         SyncCommand::Status => status(&files),
+        SyncCommand::Now => {
+            let synced = crate::sync_now::sync_now(&files, orcnotes_sync_client::INTERACTIVE)?;
+            Ok(Output::new(json!(synced), synced.summary()))
+        }
         SyncCommand::Disconnect { reason } => {
             let disconnect = connection::disconnect(&files, reason)?;
             let text = if disconnect.paused.is_some() {

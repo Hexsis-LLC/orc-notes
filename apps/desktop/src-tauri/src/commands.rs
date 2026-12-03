@@ -737,6 +737,20 @@ pub fn sync_status(state: &AppState) -> CommandResult {
     }))
 }
 
+/// Sync now (sync-service FR-024): sends everything this machine queued and
+/// fetches and applies the other machines' operations at once, through the
+/// same code as `orcnotes sync now`, and wakes a stream waiting to reconnect.
+/// What it did, `{ sent, received, applied, waiting, seq, stopped, summary }`,
+/// or why it couldn't.
+pub fn sync_now(state: &AppState) -> CommandResult {
+    let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
+    let synced = orcnotes::sync_now::sync_now(&files, orcnotes_sync_client::INTERACTIVE)?;
+    state.sync().reconnect_now();
+    let mut value = serde_json::to_value(&synced).map_err(orcnotes_core::Error::from)?;
+    value["summary"] = Value::String(synced.summary());
+    Ok(value)
+}
+
 /// The other machines' work, read-only (sync-service FR-018): for each
 /// machine whose copy this machine holds, its name, slot, and status as the
 /// service last sent them, its workspaces with their sessions and entries,

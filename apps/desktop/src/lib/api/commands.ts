@@ -11,6 +11,7 @@ import type {
 	Instruction,
 	LogLine,
 	OtherMachine,
+	SyncedNow,
 	MapResult,
 	MapScope,
 	ReferenceTarget,
@@ -71,7 +72,8 @@ export const commandNames = [
 	'sync_status',
 	'sync_connect',
 	'sync_disconnect',
-	'other_machines'
+	'other_machines',
+	'sync_now'
 ] as const;
 
 export type CommandName = (typeof commandNames)[number];
@@ -176,5 +178,7 @@ export const api = {
 	) => call<SyncStatus>('sync_connect', { url, token, workspaces, machine, renumber }),
 	syncDisconnect: (reason: string) => call<SyncStatus>('sync_disconnect', { reason }),
 	/** The other machines' work, from this machine's read-only copies. */
-	otherMachines: () => call<{ machines: OtherMachine[] }>('other_machines')
+	otherMachines: () => call<{ machines: OtherMachine[] }>('other_machines'),
+	/** Sends what's queued and fetches the other machines' work at once. */
+	syncNow: () => call<SyncedNow>('sync_now')
 };

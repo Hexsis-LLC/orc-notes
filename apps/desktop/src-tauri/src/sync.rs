@@ -196,6 +196,20 @@ impl SyncWorker {
         changed
     }
 
+    /// Reconnects at once a stream that's waiting to after a failure, as
+    /// Sync now asks; a live stream is left as it is.
+    pub fn reconnect_now(&self) {
+        let waiting = matches!(
+            self.shared.live.lock().expect("sync state lock").stream,
+            Stream::Retrying { .. }
+        );
+        if waiting {
+            let mut generation = self.shared.generation.lock().expect("sync generation lock");
+            *generation += 1;
+            self.shared.wake.notify_all();
+        }
+    }
+
     fn generation(&self) -> u64 {
         *self.shared.generation.lock().expect("sync generation lock")
     }

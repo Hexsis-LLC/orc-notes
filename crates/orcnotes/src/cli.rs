@@ -235,7 +235,8 @@ impl Command {
             Command::Sync(command) => match command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
-                | SyncCommand::Disconnect { .. } => Kind::Skills,
+                | SyncCommand::Disconnect { .. }
+                | SyncCommand::Now => Kind::Skills,
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => Kind::Write,
@@ -370,7 +371,8 @@ impl Command {
             Command::Sync(command) => match command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
-                | SyncCommand::Disconnect { .. } => uses(false),
+                | SyncCommand::Disconnect { .. }
+                | SyncCommand::Now => uses(false),
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => uses(false),
@@ -505,7 +507,8 @@ impl Command {
             Command::Sync(command) => match command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
-                | SyncCommand::Disconnect { .. } => takes(false),
+                | SyncCommand::Disconnect { .. }
+                | SyncCommand::Now => takes(false),
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => takes(false),
@@ -1817,6 +1820,9 @@ pub enum SyncCommand {
         #[arg(long, value_name = "TEXT")]
         reason: String,
     },
+    /// Send everything this machine queued and fetch the other machines'
+    /// work now, without waiting after a failed send.
+    Now,
 }
 
 /// An on-or-off switch.

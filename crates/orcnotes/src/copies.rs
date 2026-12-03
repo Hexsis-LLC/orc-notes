@@ -165,6 +165,15 @@ enum Outcome {
 fn apply_one(data: &Path, op: &Relayed) -> Result<Outcome> {
     let dir = copy_dir(data, &op.envelope.machine);
     std::fs::create_dir_all(&dir)?;
+    // One applier at a time per copy, across processes: the app's worker and
+    // a Sync now may both apply the same operation, and the cursor is read
+    // before the operation's own transaction. Released when dropped.
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("apply.lock"))?;
+    lock.lock()?;
     let store = Store::open(&dir)?;
     if read_key(store.connection(), COPY_CURSOR)?.is_some_and(|seq| op.seq <= seq) {
         return Ok(Outcome::Skipped);

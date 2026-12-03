@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 /// Every command the app registers, in the contract's order. The front end
 /// pins the same list (ADR 0007): adding one needs review against the
 /// read-only boundary.
-pub const COMMANDS: [&str; 35] = [
+pub const COMMANDS: [&str; 36] = [
     "database_status",
     "workspaces",
     "waiting_on_you",
@@ -48,6 +48,7 @@ pub const COMMANDS: [&str; 35] = [
     "sync_connect",
     "sync_disconnect",
     "other_machines",
+    "sync_now",
 ];
 
 #[tauri::command(rename_all = "snake_case")]
@@ -321,6 +322,21 @@ pub async fn other_machines(state: State<'_, AppState>) -> CommandResult {
     commands::other_machines(&state)
 }
 
+#[tauri::command(rename_all = "snake_case")]
+pub async fn sync_now<R: Runtime>(app: AppHandle<R>) -> CommandResult {
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = commands::sync_now(&app.state::<AppState>());
+        if result.is_ok() {
+            crate::applog::line("synced now");
+            // The views of the other machines read what it applied.
+            let _ = app.emit("sync-changed", ());
+        }
+        result
+    })
+    .await
+    .map_err(|error| CommandError::new("IO", error.to_string()))?
+}
+
 /// Connects this machine to the sync service, on a blocking thread, since
 /// the connect waits on the network.
 #[tauri::command(rename_all = "snake_case")]
@@ -398,5 +414,6 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         sync_connect,
         sync_disconnect,
         other_machines,
+        sync_now,
     ]
 }

@@ -827,3 +827,45 @@ fn given_a_machine_that_isnt_connected_when_other_machines_are_read_then_there_a
 
     assert_eq!(others["machines"], serde_json::json!([]));
 }
+
+/// Sync now (sync-service FR-024, AC-021): Settings › Sync sends what's
+/// queued and fetches the other machines' operations at once.
+mod given_a_connected_app_whose_worker_isnt_running_and_another_machines_workspace {
+    use super::*;
+
+    #[test]
+    fn when_it_syncs_now_then_it_says_it_received_the_operation() {
+        let connected = connected();
+        let (omarchy, _) = connected.service.add_machine("omarchy");
+        connected.service.send_snapshot_as(&omarchy, "theirs");
+
+        let synced = commands::sync_now(&connected.state).unwrap();
+
+        assert_eq!(synced["received"], 1, "{synced}");
+    }
+
+    #[test]
+    fn when_it_syncs_now_then_its_copy_of_the_other_machine_holds_the_workspace() {
+        let connected = connected();
+        let (omarchy, _) = connected.service.add_machine("omarchy");
+        connected.service.send_snapshot_as(&omarchy, "theirs");
+
+        commands::sync_now(&connected.state).unwrap();
+
+        let others = commands::other_machines(&connected.state).unwrap();
+        assert_eq!(
+            others["machines"][0]["workspaces"][0]["workspace"]["name"], "theirs",
+            "{others}"
+        );
+    }
+}
+
+#[test]
+fn given_a_machine_that_isnt_connected_when_it_syncs_now_then_it_is_refused_as_not_connected() {
+    let (_dir, _home, state) = app();
+    with_workspace(&state);
+
+    let refused = commands::sync_now(&state).unwrap_err();
+
+    assert_eq!(refused.code, "SYNC_NOT_CONNECTED");
+}

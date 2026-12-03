@@ -660,6 +660,15 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	}),
 	// No other machine's copy: this one isn't connected.
 	other_machines: () => ({ machines: [] }),
+	sync_now: () => ({
+		sent: 0,
+		received: 0,
+		applied: 0,
+		waiting: 0,
+		seq: 0,
+		stopped: [],
+		summary: 'Sent 0 and received 0 operations.'
+	}),
 	'plugin:clipboard-manager|write_text': () => null
 };
 

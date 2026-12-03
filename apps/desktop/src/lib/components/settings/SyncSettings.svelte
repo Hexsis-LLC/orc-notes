@@ -29,6 +29,9 @@
 	let token = $state('');
 	let busy = $state(false);
 	let error = $state<string | null>(null);
+	// What the last Sync now did, or why it couldn't (sync-service FR-024).
+	let syncing = $state(false);
+	let synced = $state<{ text: string; failed: boolean } | null>(null);
 
 	let connection = $derived(status.value?.connection ?? null);
 	let canConnect = $derived(url.trim() !== '' && token.trim() !== '' && !busy);
@@ -110,6 +113,20 @@
 			error = ApiError.from(reason).message;
 		} finally {
 			busy = false;
+		}
+	}
+
+	async function syncNow() {
+		syncing = true;
+		synced = null;
+		try {
+			const result = await api.syncNow();
+			synced = { text: result.summary, failed: false };
+			void status.refetch();
+		} catch (reason) {
+			synced = { text: ApiError.from(reason).message, failed: true };
+		} finally {
+			syncing = false;
 		}
 	}
 
@@ -226,6 +243,23 @@
 				{/snippet}
 			</SettingsRow>
 		{/if}
+		<SettingsRow label="Sync now">
+			{#snippet value()}
+				{#if synced}
+					<span role={synced.failed ? 'alert' : 'status'}>{synced.text}</span>
+				{:else}
+					<span>Send what's queued and fetch the other machines' work.</span>
+				{/if}
+			{/snippet}
+			{#snippet control()}
+				<ActionButton disabled={syncing || busy} onclick={() => void syncNow()}>
+					Sync now
+				</ActionButton>
+			{/snippet}
+			{#snippet note()}
+				It doesn't wait after a failed send, as writes do.
+			{/snippet}
+		</SettingsRow>
 		<SettingsRow label="Connection">
 			{#snippet value()}
 				<span>Connected <RelativeTime iso={connection.connected_at} />.</span>

@@ -61,6 +61,7 @@
 		"allow-sync-status",
 		"allow-sync-connect",
 		"allow-sync-disconnect",
-		"allow-other-machines"
+		"allow-other-machines",
+		"allow-sync-now"
 	]
 }

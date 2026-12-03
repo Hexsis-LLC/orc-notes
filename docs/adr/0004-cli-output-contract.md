@@ -4,6 +4,8 @@ status: accepted
 
 # Print text by default and one JSON envelope with `--json`
 
+> Amended on 2026-12-03: `orcnotes sync now` (sync-service FR-024) joins the commands: it sends everything queued and fetches the other machines' operations at once, and its `data` is `{sent, received, applied, waiting, seq, stopped}`, `stopped` listing each other machine's copy that stopped as `{machine, seq, why}`. A new code, `SYNC_NOT_CONNECTED`, refuses it on a machine that isn't connected; it also refuses with `SYNC_SERVICE_UNREACHABLE` and `SYNC_MACHINE_REMOVED`, keeping what's queued.
+
 > Amended on 2026-12-03: phase 3 of the `sync-service` track adds `sync` to the success envelope (spec FR-017): `null` for a command that isn't a write, and for a write `{state, seq, waiting, reason}`, where `state` is `sent`, `queued`, or `off` on a machine that isn't connected, `seq` the service's number for the last operation sent, `waiting` how many still wait, and `reason` why they wait. On a connected machine a write's text ends with `Sync: sent.` or `Sync: queued, <N> waiting: <reason>.`; a machine that isn't connected prints what it always did. The error envelope doesn't change.
 
 > Amended on 2026-11-29: `FOG_PARENT_HAS_NO_CHILDREN` is no longer a code, because any entry can now hold fog items ([decision](../product-decisions.md#borrow-wayfinders-map-and-fog-without-its-workflow)).

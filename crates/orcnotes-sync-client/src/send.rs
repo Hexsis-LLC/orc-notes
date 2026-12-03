@@ -48,6 +48,10 @@ pub struct Report {
     pub waiting: u64,
     /// Why they wait, when they do.
     pub reason: Option<String>,
+    /// The service's failure, when a send failed, for `sync now` to refuse
+    /// with; never part of a write's JSON.
+    #[serde(skip)]
+    pub failure: Option<Failure>,
 }
 
 impl Report {
@@ -57,6 +61,7 @@ impl Report {
             seq: None,
             waiting: 0,
             reason: None,
+            failure: None,
         }
     }
 
@@ -67,6 +72,7 @@ impl Report {
             seq: None,
             waiting: 0,
             reason: Some(reason),
+            failure: None,
         }
     }
 
@@ -130,6 +136,7 @@ pub fn send(files: &Files, timeouts: Timeouts, ignore_skip: bool) -> Report {
             seq: None,
             waiting: waiting(files),
             reason: Some(error.message),
+            failure: None,
         },
     }
 }
@@ -150,6 +157,7 @@ fn queued(waiting: u64, reason: String) -> Report {
         seq: None,
         waiting,
         reason: Some(reason),
+        failure: None,
     }
 }
 
@@ -207,6 +215,7 @@ fn try_send(files: &Files, timeouts: Timeouts, ignore_skip: bool) -> orcnotes_co
             seq: None,
             waiting: waiting_now,
             reason: (waiting_now > 0).then(|| "they were recorded by another identity".to_owned()),
+            failure: None,
         });
     }
     let url = ServiceUrl::parse(&connection.service.url)
@@ -234,6 +243,7 @@ fn try_send(files: &Files, timeouts: Timeouts, ignore_skip: bool) -> orcnotes_co
                 reason: (waiting > 0).then(|| {
                     format!("a send holds at most {PER_SEND}; the next write sends more, or run `orcnotes sync now`")
                 }),
+                failure: None,
             })
         }
         Err(failure) => {
@@ -243,7 +253,10 @@ fn try_send(files: &Files, timeouts: Timeouts, ignore_skip: bool) -> orcnotes_co
             {
                 crate::connection::mark_removed(files)?;
             }
-            Ok(queued(waiting_now, reason(&failure)))
+            Ok(Report {
+                failure: Some(failure.clone()),
+                ..queued(waiting_now, reason(&failure))
+            })
         }
     }
 }

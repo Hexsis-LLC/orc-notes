@@ -420,3 +420,55 @@ describe('Given a connected machine whose copy of another machine stopped', () =
 		expect(screen.getByText(/omarchy stopped at operation 7: its body is version 9/)).toBeTruthy();
 	});
 });
+
+describe('Given a connected machine', () => {
+	describe('When Sync now is pressed and the service answers', () => {
+		beforeEach(async () => {
+			mockBackend({
+				sync_status: () => live(),
+				sync_now: () => ({
+					sent: 1,
+					received: 2,
+					applied: 2,
+					waiting: 0,
+					seq: 3,
+					stopped: [],
+					summary: 'Sent 1 and received 2 operations.'
+				})
+			});
+			await show();
+			await userEvent.setup().click(screen.getByRole('button', { name: 'Sync now' }));
+			await settle();
+		});
+
+		afterEach(() => clearMocks());
+
+		it('Then it says how many it sent and received', () => {
+			expect(screen.getByText('Sent 1 and received 2 operations.')).toBeTruthy();
+		});
+	});
+
+	describe("When Sync now is pressed and the service doesn't answer", () => {
+		beforeEach(async () => {
+			mockBackend({
+				sync_status: () => live(),
+				sync_now: () => {
+					throw {
+						code: 'SYNC_SERVICE_UNREACHABLE',
+						message: "the sync service at https://sync.example.com didn't answer",
+						details: null
+					};
+				}
+			});
+			await show();
+			await userEvent.setup().click(screen.getByRole('button', { name: 'Sync now' }));
+			await settle();
+		});
+
+		afterEach(() => clearMocks());
+
+		it('Then it says why it couldn’t', () => {
+			expect(screen.getByText(/didn't answer/)).toBeTruthy();
+		});
+	});
+});

@@ -363,3 +363,15 @@ export type OtherMachine = {
 		harness: { harness: string; instructions: Instruction[] }[];
 	};
 };
+
+/** What Sync now did (sync-service FR-024). */
+export type SyncedNow = {
+	sent: number;
+	received: number;
+	applied: number;
+	waiting: number;
+	seq: number;
+	stopped: { machine: string; seq: number; why: string }[];
+	/** What it did, as a sentence. */
+	summary: string;
+};

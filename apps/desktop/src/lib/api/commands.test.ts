@@ -43,7 +43,8 @@ describe('Given the command list', () => {
 			'sync_status',
 			'sync_connect',
 			'sync_disconnect',
-			'other_machines'
+			'other_machines',
+			'sync_now'
 		]);
 	});
 });

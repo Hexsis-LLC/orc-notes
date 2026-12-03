@@ -43,9 +43,10 @@ mod given_the_registered_commands {
     // Pinned: every command is a door through the read-only boundary. The
     // three sync commands manage the sync connection, Orc Notes' own
     // management (ADR 0007's 2026-12-01 note); `other_machines` only reads
-    // the other machines' read-only copies (its 2026-12-03 note).
+    // the other machines' read-only copies, and `sync_now` sends and fetches
+    // at once, as the worker does (its 2026-12-03 note).
     #[test]
-    fn then_they_are_exactly_the_contracts_35() {
+    fn then_they_are_exactly_the_contracts_36() {
         assert_eq!(
             COMMANDS,
             [
@@ -84,6 +85,7 @@ mod given_the_registered_commands {
                 "sync_connect",
                 "sync_disconnect",
                 "other_machines",
+                "sync_now",
             ]
         );
     }
