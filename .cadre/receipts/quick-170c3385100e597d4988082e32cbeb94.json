@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-170c3385100e597d4988082e32cbeb94",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "b7c4176bdbf23d9b6e9e027573462bd4ac2f5bd03bf0ee255f8d055295fe2cd7",
+  "baseCommit": "0ffca511c1fc5db51ae97a3a95eb32a1944914bd",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/settle-test-waits-for-transition.json",
+      "sha256": "cf8eba47669d9330e3a926394988cf4cb196115d34b353258e02bc097c7ed1f9"
+    }
+  ]
+}

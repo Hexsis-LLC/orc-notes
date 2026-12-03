@@ -4,7 +4,7 @@
 // nothing shifts, and the window has nothing to scroll, so no scroll bar
 // shows for it.
 import { expect, test, type Page } from '@playwright/test';
-import { openView } from './support/open';
+import { openView, settle } from './support/open';
 
 type Watch = { animations: string[]; moved: boolean; scrolls: boolean };
 
@@ -33,8 +33,7 @@ for (const [to, from, go] of switches) {
 		test.beforeEach(async ({ page }) => {
 			await openView(page, from, 'linux', 1200);
 			await go(page);
-			// The documented transition is 220 ms; past 400 ms nothing may move.
-			await page.waitForTimeout(400);
+			await arrives(page, from);
 			watched = await watch(page, 1100);
 		});
 
@@ -68,6 +67,26 @@ test.describe('Given an entry opened from the list on Linux at 1200 px', () => {
 		expect([during.every((name) => name === 'returned'), await names(page)]).toEqual([true, []]);
 	});
 });
+
+/**
+ * Waits until the page that left `from` has arrived and its open transition
+ * has ended: the address has changed, its data has loaded, and the still copy
+ * of the page it opened from, which the transition takes away once it has
+ * run, is gone. The 220 ms transition starts only once the new page has
+ * loaded, which on a busy machine can be well after the click, so a fixed
+ * wait would catch it running. A transition that never ends fails the wait,
+ * and any other animation is left for the test to see.
+ */
+async function arrives(page: Page, from: string): Promise<void> {
+	await page.waitForURL((url) => url.pathname !== from);
+	await page.waitForLoadState('networkidle');
+	await page.waitForFunction(
+		() => !document.querySelector('body > [inert][aria-hidden="true"]'),
+		undefined,
+		{ timeout: 5_000 }
+	);
+	await settle(page);
+}
 
 /** The names of the animations running now. */
 function names(page: Page): Promise<string[]> {
