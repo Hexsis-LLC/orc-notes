@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 2,
+  "trackId": "workspace-locations",
+  "title": "Show where each workspace lives, on every machine",
+  "type": "feature",
+  "status": "in_progress",
+  "checkpoint": "ready",
+  "revision": 3,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:revise-83a893c11612691ff4fd9a542bf667de",
+    "plan": "op:revise-83a893c11612691ff4fd9a542bf667de",
+    "dependencyContext": "op:revise-83a893c11612691ff4fd9a542bf667de"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-04T13-49-51-750Z",
+    "journal": "executions/execution-2026-12-04T13-49-51-750Z.json",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "planRevision": 2,
+    "graphDigest": "34f9462ae408a1e124c4dc202180da9a1f8a3e1b41f5ef36570c61dcb66982c2"
+  },
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-9990168d63d47faf164b3f62a2027bbb"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-535c5da1388cbd439998d27d003b6b1e",
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "c644f1a1ee4e4fdc8d0a061aae14ab2bbe384cca",
+        "expectedCommit": "cadre(implement): start workspace-locations",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-04T06-06-58-686Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-04T06:06:58.686Z",
+        "executionId": "2026-12-04T06-06-58-686Z",
+        "journal": "executions/execution-2026-12-04T06-06-58-686Z.json",
+        "mode": "sequential",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "7c2ab28be7a7d015e609e35ecd229c06dd6988eda53eaeb5ce9c3d723fffd8dc",
+        "planRevision": 1
+      }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-83a893c11612691ff4fd9a542bf667de",
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "72c0b6e7dd0574ce02d6e0a400f90f2434069b14",
+        "expectedCommit": "cadre(implement): start workspace-locations",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-04T13-49-51-750Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-04T13:49:51.750Z",
+        "executionId": "2026-12-04T13-49-51-750Z",
+        "journal": "executions/execution-2026-12-04T13-49-51-750Z.json",
+        "mode": "sequential",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "34f9462ae408a1e124c4dc202180da9a1f8a3e1b41f5ef36570c61dcb66982c2",
+        "planRevision": 2
+      },
+      "previousLastExecution": {
+        "executionId": "2026-12-04T06-06-58-686Z",
+        "journal": "executions/execution-2026-12-04T06-06-58-686Z.json",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "planRevision": 1,
+        "graphDigest": "7c2ab28be7a7d015e609e35ecd229c06dd6988eda53eaeb5ce9c3d723fffd8dc"
+      }
+    }
+  ]
+}

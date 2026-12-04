@@ -1,7 +1,8 @@
 //! What stays on a machine (sync-service FR-022, AC-015): update settings,
-//! the skill and its acknowledgements, the sync bookkeeping, the checkout's
-//! path, and the connection's own files never enter an operation, and the
-//! commands that change only them record none.
+//! the skill and its acknowledgements, the sync bookkeeping, and the
+//! connection's own files never enter an operation, and the commands that
+//! change only them record none. The checkout's path enters only the
+//! workspace's location (workspace-locations FR-010).
 
 mod support;
 
@@ -62,9 +63,16 @@ mod given_a_connected_machines_operations {
     }
 
     #[test]
-    fn then_none_holds_the_checkouts_path() {
-        let (env, text) = all_text();
-        assert!(!text.contains(&env.repo.display().to_string()));
+    fn then_none_but_its_location_holds_the_checkouts_path() {
+        let (_service, env) = connected();
+        // The path the CLI records: the repository's canonical root.
+        let path = env.repo.canonicalize().unwrap().display().to_string();
+        let holding: Vec<String> = recorded(&env)
+            .into_iter()
+            .filter(|text| text.contains(&path))
+            .filter(|text| !text.contains("\"kind\":\"workspace.locate\""))
+            .collect();
+        assert!(holding.is_empty(), "{holding:?}");
     }
 
     #[test]
