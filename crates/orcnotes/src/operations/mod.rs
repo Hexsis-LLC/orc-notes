@@ -531,7 +531,25 @@ pub fn replay(
                 applied_at.to_owned(),
                 Some(writer),
                 Recorded::default(),
-                || orcnotes_core::sync::snapshot::apply(tx, &body.args),
+                || {
+                    // A newer snapshot of a workspace received from another
+                    // machine replaces it, in this one transaction, so a
+                    // snapshot that can't apply leaves the old one (issue
+                    // #84, review B M1 of PR #101).
+                    if let Some(gid) = &envelope.workspace {
+                        let received: Option<Option<String>> = tx
+                            .query_row(
+                                "SELECT received_at FROM workspaces WHERE gid = ?1",
+                                [gid],
+                                |row| row.get(0),
+                            )
+                            .ok();
+                        if matches!(received, Some(Some(_))) {
+                            orcnotes_core::sync::snapshot::remove_received(tx, gid)?;
+                        }
+                    }
+                    orcnotes_core::sync::snapshot::apply(tx, &body.args)
+                },
             )
         });
         return (store, result);

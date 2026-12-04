@@ -229,6 +229,8 @@ const ALLOWED_COMMANDS = new Set([
 	'sync_status',
 	'sync_connect',
 	'sync_disconnect',
+	'other_machines',
+	'sync_now',
 	'plugin:clipboard-manager|write_text',
 	'plugin:opener|open_url',
 	'plugin:deep-link|get_current',

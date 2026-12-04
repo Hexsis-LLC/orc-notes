@@ -4,7 +4,7 @@ import { emit } from '@tauri-apps/api/event';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SyncStatus } from '$lib/api';
-import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
+import { clearMocks, mockBackend, type Backend, type Handlers } from '$lib/api/testing';
 import { settle } from '$lib/testing/entries';
 import SyncSettings from './SyncSettings.svelte';
 
@@ -15,6 +15,8 @@ const notConnected: SyncStatus = {
 	stream: { state: 'off' },
 	machines: [],
 	service_version: null,
+	skew_seconds: null,
+	stopped: [],
 	to_share: [],
 	to_share_machine: { instructions: [], friction_policies: [] },
 	to_renumber: [],
@@ -47,6 +49,8 @@ const live = (others: SyncStatus['machines'] = []): SyncStatus => ({
 		...others
 	],
 	service_version: '0.4.0',
+	skew_seconds: 0,
+	stopped: [],
 	to_share: [],
 	to_share_machine: { instructions: [], friction_policies: [] },
 	to_renumber: [],
@@ -549,6 +553,139 @@ describe('Given a machine whose last disconnect paused it', () => {
 	});
 });
 
+describe('Given a machine that left sync, disconnecting after the admin removed it', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => ({
+				...notConnected,
+				last_disconnect: {
+					at: '2026-12-03T10:00:00.000Z',
+					reason: 'Removed from sync.',
+					service_url: 'https://sync.example.com',
+					machine_name: 'mac',
+					paused: null
+				}
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says the machine left sync', () => {
+		expect(screen.getByText(/Left sync/)).toBeTruthy();
+	});
+});
+
+describe('Given a connected machine the admin removed', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => ({
+				...live(),
+				connection: { ...connection, removed_at: '2026-12-03T10:00:00.000Z' }
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says disconnecting leaves sync', () => {
+		expect(screen.getByText(/Disconnecting\s+leaves sync/)).toBeTruthy();
+	});
+});
+
+describe('Given a connected machine whose clock is two minutes ahead of the service', () => {
+	beforeEach(async () => {
+		mockBackend({ sync_status: () => ({ ...live(), skew_seconds: 120 }) });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it warns that the clock is off', () => {
+		expect(screen.getByText(/clock is 120 seconds ahead/)).toBeTruthy();
+	});
+});
+
+describe('Given a connected machine whose copy of another machine stopped', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => ({
+				...live([omarchy]),
+				stopped: [{ machine: 'm2', seq: 7, why: 'its body is version 9' }]
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says which machine stopped, and why', () => {
+		expect(screen.getByText(/omarchy stopped at operation 7: its body is version 9/)).toBeTruthy();
+	});
+
+	it('Then it says the copy starts again on another version, at the next Sync now', () => {
+		expect(
+			screen.getByText(/starts again once this machine runs another version of Orc Notes/)
+		).toBeTruthy();
+	});
+});
+
+describe('Given a connected machine', () => {
+	describe('When Sync now is pressed and the service answers', () => {
+		beforeEach(async () => {
+			mockBackend({
+				sync_status: () => live(),
+				sync_now: () => ({
+					sent: 1,
+					received: 2,
+					applied: 2,
+					waiting: 0,
+					seq: 3,
+					stopped: [],
+					rebuilt: false,
+					resent: 0,
+					summary: 'Sent 1 and received 2 operations.'
+				})
+			});
+			await show();
+			await userEvent.setup().click(screen.getByRole('button', { name: 'Sync now' }));
+			await settle();
+		});
+
+		afterEach(() => clearMocks());
+
+		it('Then it says how many it sent and received', () => {
+			expect(screen.getByText('Sent 1 operation and received 2 operations.')).toBeTruthy();
+		});
+	});
+
+	describe("When Sync now is pressed and the service doesn't answer", () => {
+		beforeEach(async () => {
+			mockBackend({
+				sync_status: () => live(),
+				sync_now: () => {
+					throw {
+						code: 'SYNC_SERVICE_UNREACHABLE',
+						message: "the sync service at https://sync.example.com didn't answer",
+						details: null
+					};
+				}
+			});
+			await show();
+			await userEvent.setup().click(screen.getByRole('button', { name: 'Sync now' }));
+			await settle();
+		});
+
+		afterEach(() => clearMocks());
+
+		it('Then it says why it couldn’t', () => {
+			expect(screen.getByText(/didn't answer/)).toBeTruthy();
+		});
+	});
+});
+
 /** `count` renumberings, i1 → i101 onward. */
 function moves(count: number) {
 	return Array.from({ length: count }, (_, n) => ({ from: `i${n + 1}`, to: `i${n + 101}` }));
@@ -596,3 +733,178 @@ function observeIntersections(): Intersections {
 		}
 	};
 }
+
+describe('Given a connected machine whose Sync now is still running', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => live(),
+			sync_now: () => new Promise(() => {})
+		});
+		await show();
+		await userEvent.setup().click(screen.getByRole('button', { name: 'Sync now' }));
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then its button says Syncing… and is disabled', () => {
+		const button = screen.getByRole('button', { name: 'Syncing…' }) as HTMLButtonElement;
+		expect(button.disabled).toBe(true);
+	});
+
+	it('Then Disconnect is disabled', () => {
+		const button = screen.getByRole('button', { name: 'Disconnect' }) as HTMLButtonElement;
+		expect(button.disabled).toBe(true);
+	});
+});
+
+describe('Given a Sync now that found a copy of another machine stopped', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => live([omarchy]),
+			sync_now: () => ({
+				sent: 0,
+				received: 1,
+				applied: 0,
+				waiting: 0,
+				seq: 3,
+				stopped: [{ machine: 'm2', seq: 3, why: 'its body is version 9' }],
+				rebuilt: false,
+				resent: 0,
+				summary: 'unused'
+			})
+		});
+		await show();
+		await userEvent.setup().click(screen.getByRole('button', { name: 'Sync now' }));
+		await settle();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it names the machine, not its ID', () => {
+		expect(
+			screen.getByText(/omarchy's work stopped updating here: its body is version 9/)
+		).toBeTruthy();
+	});
+});
+
+/** What a Sync now did, with nothing sent or received unless `changes` says. */
+function syncedNow(changes: Record<string, unknown> = {}) {
+	return {
+		sent: 0,
+		received: 0,
+		applied: 0,
+		waiting: 0,
+		seq: 3,
+		stopped: [],
+		rebuilt: false,
+		resent: 0,
+		summary: 'unused',
+		...changes
+	};
+}
+
+/** Shows Settings › Sync with Sync now answering `syncNow`, and presses it. */
+async function pressSyncNow(syncNow: Handlers['sync_now']) {
+	mockBackend({ sync_status: () => live(), sync_now: syncNow });
+	await show();
+	await userEvent.setup().click(screen.getByRole('button', { name: 'Sync now' }));
+	await settle();
+}
+
+describe('Given a Sync now that left one operation waiting', () => {
+	beforeEach(() => pressSyncNow(() => syncedNow({ waiting: 1 })));
+
+	afterEach(() => clearMocks());
+
+	it('Then it says it in the singular', () => {
+		expect(screen.getByText(/1 operation still waits to be sent\./)).toBeTruthy();
+	});
+});
+
+describe('Given a Sync now that sent again what the service had lost', () => {
+	beforeEach(() => pressSyncNow(() => syncedNow({ sent: 2, resent: 2 })));
+
+	afterEach(() => clearMocks());
+
+	it('Then it says how many the service had lost', () => {
+		expect(screen.getByText(/had lost 2 of this machine's operations/)).toBeTruthy();
+	});
+});
+
+describe('Given a Sync now that rebuilt the copies of the other machines', () => {
+	beforeEach(() => pressSyncNow(() => syncedNow({ received: 4, rebuilt: true })));
+
+	afterEach(() => clearMocks());
+
+	it('Then it says it fetched the other machines’ work again', () => {
+		expect(screen.getByText(/fetched the other machines' work again/)).toBeTruthy();
+	});
+});
+
+describe('Given a Sync now the service refused for an operation it doesn’t read', () => {
+	beforeEach(() =>
+		pressSyncNow(() => {
+			throw {
+				code: 'SYNC_OPERATION_REFUSED',
+				message: 'refused (UNSUPPORTED_OPERATION)',
+				details: { service_code: 'UNSUPPORTED_OPERATION' }
+			};
+		})
+	);
+
+	afterEach(() => clearMocks());
+
+	it('Then it says the service needs upgrading', () => {
+		expect(screen.getByText(/needs upgrading/)).toBeTruthy();
+	});
+});
+
+describe('Given a Sync now the service refused for disagreeing about what was sent', () => {
+	beforeEach(() =>
+		pressSyncNow(() => {
+			throw {
+				code: 'SYNC_OPERATION_REFUSED',
+				message: 'refused (SEQ_CONFLICT)',
+				details: { service_code: 'SEQ_CONFLICT' }
+			};
+		})
+	);
+
+	afterEach(() => clearMocks());
+
+	it('Then it says this machine and the service disagree', () => {
+		expect(screen.getByText(/disagree about what this machine sent/)).toBeTruthy();
+	});
+
+	it('Then it names where to report it', () => {
+		expect(screen.getByText(/github\.com\/Hexsis-LLC\/orc-notes\/issues/)).toBeTruthy();
+	});
+});
+
+describe('Given a Sync now the service refused because the admin removed this machine', () => {
+	let statusReads = 0;
+
+	beforeEach(async () => {
+		statusReads = 0;
+		mockBackend({
+			sync_status: () => {
+				statusReads += 1;
+				return live();
+			},
+			sync_now: () => {
+				throw { code: 'SYNC_MACHINE_REMOVED', message: 'removed', details: null };
+			}
+		});
+		await show();
+		statusReads = 0;
+		await userEvent.setup().click(screen.getByRole('button', { name: 'Sync now' }));
+		await settle();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it reads the sync status again', () => {
+		expect(statusReads).toBeGreaterThan(0);
+	});
+});

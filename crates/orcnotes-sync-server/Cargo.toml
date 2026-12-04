@@ -21,6 +21,9 @@ futures-util = { version = "0.3.34", default-features = false, features = ["std"
 getrandom = "0.4.3"
 hyper = { version = "1.13.0", features = ["http1", "server"] }
 hyper-util = { version = "0.1.21", features = ["server", "service", "tokio"] }
+# The operation envelope's types only: the service reads envelopes and
+# never applies a body (ADR 0017).
+orcnotes-core.workspace = true
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

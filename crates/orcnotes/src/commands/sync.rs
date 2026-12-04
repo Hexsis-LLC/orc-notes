@@ -85,17 +85,29 @@ pub fn run(command: &SyncCommand) -> CommandResult {
             ))
         }
         SyncCommand::Status => status(&files),
+        SyncCommand::Now => {
+            let synced = crate::sync_now::sync_now(&files, orcnotes_sync_client::INTERACTIVE)?;
+            Ok(Output::new(json!(synced), synced.summary()))
+        }
         SyncCommand::Disconnect { reason } => {
             let disconnect = connection::disconnect(&files, reason)?;
-            Ok(Output::new(
-                json!({ "disconnected": disconnect_json(&disconnect) }),
+            let text = if disconnect.paused.is_some() {
                 format!(
                     "Disconnected this machine, {}, from {}, and forgot its token. It's paused, not gone: it keeps recording its writes, in its slot, to send when it connects again to {}, as it was; connecting to another service shares every workspace there afresh instead. To connect again, make a new connect token for it in the service's web UI and run `orcnotes sync connect {} --token <connect-token>`.",
                     disconnect.machine_name,
                     disconnect.service_url,
                     disconnect.service_url,
                     disconnect.service_url
-                ),
+                )
+            } else {
+                format!(
+                    "Disconnected this machine, {}, from {}, which had removed it, and forgot its token. It has left sync: it records nothing to send, and numbers its short IDs as a machine that never connected. To sync it again, add it again in the service's web UI and run `orcnotes sync connect {} --token <connect-token>`; it then shares every workspace again, as a new machine.",
+                    disconnect.machine_name, disconnect.service_url, disconnect.service_url
+                )
+            };
+            Ok(Output::new(
+                json!({ "disconnected": disconnect_json(&disconnect) }),
+                text,
             ))
         }
     }
@@ -157,6 +169,7 @@ fn status(files: &Files) -> CommandResult {
                         "id": hello.service.id,
                         "version": hello.service.version,
                         "time": hello.service.time,
+                        "skew_seconds": orcnotes_sync_client::skew_seconds(&hello.service.time),
                     })),
                     "machines": machines,
                     "queued": queued()?,
@@ -201,6 +214,15 @@ fn status_text(connection: &Connection, reach: &Reach) -> String {
                 "The service answered: version {}.",
                 hello.service.version
             ));
+            if let Some(skew) = orcnotes_sync_client::skew_seconds(&hello.service.time)
+                .filter(|skew| skew.abs() > orcnotes_sync_client::SKEW_WARNING_SECONDS)
+            {
+                let way = if skew > 0 { "ahead of" } else { "behind" };
+                lines.push(format!(
+                    "Warning: this machine's clock is {} seconds {way} the service's. Set it right, such as by turning on automatic time in the system's settings: operations carry the time they were written, and other machines show them at that time.",
+                    skew.abs()
+                ));
+            }
             lines.push("Machines:".to_owned());
             for machine in &hello.machines {
                 lines.push(format!("  {}", machine_line(machine)));

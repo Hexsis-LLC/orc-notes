@@ -59,6 +59,8 @@
 	const database = live(() => api.databaseStatus());
 	const cards = live(() => api.workspaces());
 	const waiting = live(() => api.waitingOnYou());
+	// The other machines' work this machine holds, so the sidebar offers it only then.
+	const others = live(() => api.otherMachines());
 
 	// The sidebar's count is announced politely when it changes (FR-015).
 	announceCountChanges(
@@ -161,6 +163,7 @@
 			waitingCount={waiting.value?.total ?? 0}
 			waitingError={waiting.error?.message ?? null}
 			workspaces={sidebarWorkspaces}
+			otherMachines={others.value?.machines.length ?? 0}
 		>
 			<OpenReference focusRequest={focusOpenReference} />
 		</Sidebar>

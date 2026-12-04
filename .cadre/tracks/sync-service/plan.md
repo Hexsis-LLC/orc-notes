@@ -1,8 +1,8 @@
 # Plan: Sync the owner's machines through a self-hosted service
 
 - Track: `sync-service`
-- Spec revision: 3
-- Plan revision: 4
+- Spec revision: 4
+- Plan revision: 5
 - Status: proposed
 
 The phases run in order, each on the last:
@@ -83,9 +83,9 @@ The CLI and the app connect to the service, show every machine's status, and dis
 - [x] T2.5 Test first: replaying a recorded stream into an empty database reproduces rows, versions, and events, local IDs aside; without sync every existing test passes unchanged (FR-015, AC-014, NFR-002). <!-- commit: 65cb15d -->
   - Task dependencies: T2.4
   - Commit group: operations
-- [ ] T2.6 User Manual Verification
+- [x] T2.6 User Manual Verification <!-- commit: b14956e05bf6c0abfd1756e67447ae3c7006acab -->
 
-- Phase completion commit: pending
+- Phase completion commit: `b14956e05bf6c0abfd1756e67447ae3c7006acab`
 
 ## Phase 3: A live, read-only view of the other machines
 
@@ -93,7 +93,7 @@ The CLI and the app connect to the service, show every machine's status, and dis
 
 ### Outcome
 
-Machines send their operations; the service stores, numbers, and relays them; each machine applies the others' into a read-only copy per machine, and the app shows every machine's sessions and entries live, labelled, with other machines' machine-level instructions and policies read-only. Agents write only to their own machine's workspaces. Manual verification: the owner measures a write showing in the other app within a second, a day offline catching up in seconds, and the CLI's added time when the service is down, and decides with the measurements whether phase 4 starts.
+Machines send their operations; the service stores, numbers, and relays them; each machine applies the others' into a read-only copy per machine, and the app shows every machine's sessions and entries live, labelled, with other machines' machine-level instructions and policies read-only. Agents write only to their own machine's workspaces. Sync now, in Settings › Sync and as `orcnotes sync now`, sends and fetches at once and says what happened. Manual verification: the owner uses Sync now in Settings › Sync on each machine, and measures a write showing in the other app within a second, a day offline catching up in seconds, and the CLI's added time when the service is down, and decides with the measurements whether phase 4 starts.
 
 - [ ] T3.1 Test first, from PR #77's fix round ([#82](https://github.com/Hexsis-LLC/orc-notes/issues/82)): a workspace created after connecting, or while paused, gets no instruction floor, so another machine can take an old global number there and on this machine the number points at the global instruction. Either count a global renumber record in a workspace only when the workspace existed when it renumbered (`created_at <= renumbered_at`), or give a new workspace the floor and carry it in `workspace.create`; test the issue's case, and correct ADR 0003's note and `ensure_current`'s comment (FR-014, AC-014).
   - Task dependencies: none
@@ -119,7 +119,10 @@ Machines send their operations; the service stores, numbers, and relays them; ea
 - [ ] T3.8 Test first: nothing on the machine-local list enters the outbox; a day of recorded operations catches up in seconds; amend ADR 0008 (FR-022, AC-015, NFR-004).
   - Task dependencies: T3.5, T3.6
   - Commit group: view-checks
-- [ ] T3.9 User Manual Verification
+- [ ] T3.9 Test first, against the service started in process: `orcnotes sync now` sends every queued operation and fetches and applies the other machines' new ones at once, ignoring the 30-second skip after a failed send, which a success ends and a failure starts again; it says how many it sent and received, in text and JSON, or why it couldn't, keeping what's queued; it refuses with `SYNC_NOT_CONNECTED`, `SYNC_SERVICE_UNREACHABLE`, and `SYNC_MACHINE_REMOVED`, each with advice a test follows; run beside the app's sync worker it applies nothing twice. Settings › Sync's Sync now button does the same through the same code with `sync_now`, added to ADR 0007's pinned lists, reconnects a stream that's waiting to, and shows the counts or the reason; run `svelte-autofixer` on every changed component. Update the skill and amend ADRs 0004 and 0007 (FR-024, AC-021).
+  - Task dependencies: T3.5, T3.6
+  - Commit group: sync-now
+- [ ] T3.10 User Manual Verification
 
 - Phase completion commit: pending
 
@@ -188,6 +191,7 @@ Pending. The owner pre-approved the plan on 2026-11-30; the orchestrator approve
 - Revision 2, 2026-11-30: spec revision 2 makes sign-in never lock, as the owner answered "No lock", with a secret of at least 64 characters, per-day counts of wrong tries, and a sign-in rate limit; the graph is unchanged. Approved by the orchestrator under the owner's standing rule 2.
 - Revision 3, 2026-12-01: spec revision 3 compares the secret before the sign-in rate limit; the graph is unchanged. T1.5's completed text still names the lockouts it first built, which round 2 removed (`07cba87`): Cadre refuses to change a completed task's text, and spec revision 3 governs. Approved by the orchestrator under the owner's standing rule 2.
 - Revision 4, 2026-12-02: plan revision 4 adds T3.1 to T3.3, PR #77's fix-round Mediums (#82, #83, #84), as phase 3's first tasks, and renumbers phase 3's other tasks after them; the specification is unchanged. Phase 1's and phase 2's completed tasks carry their commits from the execution journal. The owner chose "Merge now, fix first in phase 3"; the orchestrator approves the revision.
+- Revision 5, 2026-12-03: spec revision 4 adds Sync now (FR-024, AC-021), which the owner asked for on 2026-12-03; plan revision 5 adds it as T3.9, after T3.5 and T3.6, in a new commit group (`sync-now`), and phase 3's manual verification moves to T3.10. T2.6 and phase 2's completion carry `b14956e`, as the execution journal records them. Approved by the orchestrator under the owner's standing rules.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->

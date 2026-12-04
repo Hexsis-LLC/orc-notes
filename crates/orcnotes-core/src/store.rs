@@ -171,11 +171,13 @@ impl Store {
         // A replay sets its own scope, the operation's, around its writes.
         if crate::sync::scope::time().is_some() {
             let value = f(&tx)?;
+            crate::sync::scope::store_cursor(&tx)?;
             tx.commit()?;
             return Ok(value);
         }
         let (value, _) = crate::sync::scope::record(clock::system_now(), writer, || f(&tx));
         let value = value?;
+        crate::sync::scope::store_cursor(&tx)?;
         tx.commit()?;
         Ok(value)
     }
@@ -190,6 +192,7 @@ impl Store {
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let value = f(&tx)?;
+        crate::sync::scope::store_cursor(&tx)?;
         tx.commit()?;
         Ok(value)
     }

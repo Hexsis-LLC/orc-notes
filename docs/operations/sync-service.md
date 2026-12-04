@@ -2,7 +2,7 @@
 
 How to deploy `orcnotes-sync`, the service you host so your own machines sync through it, on Coolify, on Dokploy, or with plain Docker Compose, and how to back it up, restore it, upgrade it, and change its secret. Read this before you deploy the service or change `deploy/sync/`. The decisions behind it are in [product-decisions.md](../product-decisions.md#self-host-the-sync-service-with-docker-and-docker-compose), and the design in [ADR 0017](../adr/0017-sync-service-stores-and-relays.md) and [ADR 0018](../adr/0018-sync-machine-tokens-and-admin-secret.md).
 
-The service has its web UI, machines and their tokens, and the live stream. From 0.4.0, Orc Notes on your machines connects to it with `orcnotes sync connect` or Settings › Sync, but sends it no work yet: sending comes in a later release. Anyone can host it: it serves one person's machines, and there's no hosted Orc Notes service or account.
+The service has its web UI, machines and their tokens, and the live stream. From 0.4.0, Orc Notes on your machines connects to it with `orcnotes sync connect` or Settings › Sync. From the release with sync's phase 3, each machine sends it the work it records, and shows the others' read-only. Anyone can host it: it serves one person's machines, and there's no hosted Orc Notes service or account.
 
 ## Which version to deploy
 
@@ -102,6 +102,10 @@ Cloudflare's proxy can also hold back the live stream; see [Check it](#check-it)
 - **New connect token** on Machines replaces a machine's unused token. Using it replaces the machine's own token, so a machine that lost its token reconnects this way.
 - **Remove** stops the machine's token at once, closes its live connection, and frees its slot. A removed machine must be added again.
 
+## Operations
+
+Once your machines run a release with sync's phase 3, they send the service every change they make, as operations, and fetch each other's. The service numbers and keeps every one, and never applies them. The overview lists each workspace the operations name, with how many there are, and each machine's Operations column says how many it hasn't applied yet ("Up to date" or "N behind"). The service's database, and so each nightly backup, grows with the work your machines do; it keeps every operation for now.
+
 ## Change the secret
 
 Set a new `ORCNOTES_SYNC_ADMIN_SECRET` and redeploy. Every browser is signed out. Machines aren't affected: they use their own tokens.
@@ -155,9 +159,18 @@ Then copy `~/orcnotes-sync-backups` to another machine or to storage of your own
 
    If you're unsure what changed, make a new connect token for every machine and reconnect each one: that replaces every machine token the backup brought back.
 
+### What a restore does to your machines' work
+
+The backup holds the operations your machines had sent when it was taken, and nothing after. The machines catch it up on their own; you needn't do anything for this part:
+
+- Each machine still holds every operation it sent, and the service knows the highest of each machine's `machine_seq`s it holds. Every `hello` says it: the one `orcnotes sync now` asks for before it sends, and the one the app's live stream opens with. When the machine sent more than that, it marks every operation it sent after that number as unsent and sends them again, in order, then what it had queued. This covers a machine with nothing queued; `sync now` says how many in `data.resent`.
+- A CLI write doesn't ask for a `hello`. Its new operation's `machine_seq` follows the last one the machine sent, so the service answers `SEQ_GAP` with the `machine_seq` it expects; the machine marks what it sent from there as unsent and sends it again, then the write. A write sends at most about 256 KiB, so what doesn't fit goes with its next writes, or at once with `orcnotes sync now`.
+- Each machine checks, before it catches up and before its app opens the live stream, that the service still holds the operation at its cursor. When it doesn't, as after a restore, the machine forgets its read-only copies of the other machines and rebuilds them from the service's first operation, so nothing numbered again after the restore is skipped; `sync now` says so in `data.rebuilt`.
+- So once each machine has had its app open, run `orcnotes sync now`, or written once, the service holds everything again, in a new order. A machine whose app and CLI both stay off catches up the next time either runs. The other machines see what was sent again as it arrives.
+
 ## Upgrade
 
-Point Coolify or Dokploy at the new release tag ([which version](#which-version-to-deploy)), and redeploy. The service is down for a few seconds. It upgrades its own database at start, after the backup above, and refuses a database newer than itself, so to go back to an older release, restore the backup it took. Upgrade the service before your machines.
+Point Coolify or Dokploy at the new release tag ([which version](#which-version-to-deploy)), and redeploy. The service is down for a few seconds. It upgrades its own database at start, after the backup above, and refuses a database newer than itself, so to go back to an older release, restore the backup it took. Upgrade the service before your machines. Upgrading to the first release with operations adds them to its database (schema 2), after that backup; machines still on 0.4.0 keep connecting and showing Live as before, and send nothing until they're upgraded.
 
 ## When it won't start
 

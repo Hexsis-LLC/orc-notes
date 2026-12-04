@@ -4,23 +4,41 @@
   "title": "Sync the owner's machines through a self-hosted service",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "ready",
-  "revision": 4,
+  "checkpoint": "executing",
+  "revision": 5,
   "dependencies": [],
   "commits": {
-    "spec": "op:revise-7b2c962a0d894d9db970d1b30d0dbcde",
-    "plan": "op:revise-66733e7e5c6c7722ef095e58b5f84cf0",
-    "dependencyContext": "op:revise-66733e7e5c6c7722ef095e58b5f84cf0"
+    "spec": "op:revise-641733a7070f6703644a556078e04225",
+    "plan": "op:revise-641733a7070f6703644a556078e04225",
+    "dependencyContext": "op:revise-641733a7070f6703644a556078e04225"
   },
   "artifactProgress": [],
-  "operation": null,
-  "lastExecution": {
-    "executionId": "2026-11-30T19-55-25-272Z",
-    "journal": "executions/execution-2026-11-30T19-55-25-272Z.json",
+  "operation": {
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "31543b5b86beefc4308ab7763590d1149637aae5",
+    "expectedCommit": "cadre(implement): start sync-service",
+    "approvedArtifacts": [
+      "executions/execution-2026-12-03T11-50-39-999Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-12-03T11:50:39.999Z",
+    "executionId": "2026-12-03T11-50-39-999Z",
+    "journal": "executions/execution-2026-12-03T11-50-39-999Z.json",
+    "mode": "sequential",
     "approvalMode": "phase",
     "approvalPolicyVersion": 2,
-    "planRevision": 3,
-    "graphDigest": "01788cbe5b831134a6fd199f57413ec39a02fb0a576992e7eb04b57cff9fd911"
+    "graphDigest": "3807c594d37d01dbaaae8e9254607ef23d69e7b819586c2ae0d75a8733600b3b",
+    "planRevision": 5
+  },
+  "lastExecution": {
+    "executionId": "2026-12-03T10-25-48-619Z",
+    "journal": "executions/execution-2026-12-03T10-25-48-619Z.json",
+    "approvalMode": "phase",
+    "approvalPolicyVersion": 2,
+    "planRevision": 4,
+    "graphDigest": "05ee5017d3d2ced9376b73e8006f730a40aae1332f162432990c9d163c431472"
   },
   "reviewCycles": [],
   "history": [
@@ -96,6 +114,37 @@
         "approvalPolicyVersion": 2,
         "planRevision": 1,
         "graphDigest": "6657c832b1f4075e64e22d8490f803c96ce0c8c8a1fdfd0b9d08e1e1c840ba9a"
+      }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-641733a7070f6703644a556078e04225",
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "0ffca511c1fc5db51ae97a3a95eb32a1944914bd",
+        "expectedCommit": "cadre(implement): start sync-service",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-03T10-25-48-619Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-03T10:25:48.619Z",
+        "executionId": "2026-12-03T10-25-48-619Z",
+        "journal": "executions/execution-2026-12-03T10-25-48-619Z.json",
+        "mode": "sequential",
+        "approvalMode": "phase",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "05ee5017d3d2ced9376b73e8006f730a40aae1332f162432990c9d163c431472",
+        "planRevision": 4
+      },
+      "previousLastExecution": {
+        "executionId": "2026-11-30T19-55-25-272Z",
+        "journal": "executions/execution-2026-11-30T19-55-25-272Z.json",
+        "approvalMode": "phase",
+        "approvalPolicyVersion": 2,
+        "planRevision": 3,
+        "graphDigest": "01788cbe5b831134a6fd199f57413ec39a02fb0a576992e7eb04b57cff9fd911"
       }
     }
   ]

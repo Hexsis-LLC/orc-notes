@@ -10,7 +10,15 @@
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api, ApiError, live, onSyncChanged, type SyncMachine, type SyncStream } from '$lib/api';
+	import {
+		api,
+		ApiError,
+		live,
+		onSyncChanged,
+		type SyncedNow,
+		type SyncMachine,
+		type SyncStream
+	} from '$lib/api';
 	import ActionButton from '$lib/components/settings/ActionButton.svelte';
 	import RenumberedList from '$lib/components/settings/RenumberedList.svelte';
 	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
@@ -30,6 +38,9 @@
 	let token = $state('');
 	let busy = $state(false);
 	let error = $state<string | null>(null);
+	// What the last Sync now did, or why it couldn't (sync-service FR-024).
+	let syncing = $state(false);
+	let synced = $state<{ text: string; failed: boolean } | null>(null);
 
 	let connection = $derived(status.value?.connection ?? null);
 	let canConnect = $derived(url.trim() !== '' && token.trim() !== '' && !busy);
@@ -54,6 +65,17 @@
 			.join(' ') || undefined
 	);
 	let others = $derived((status.value?.machines ?? []).filter((machine) => !machine.this));
+	// Past a minute either way, other machines show this machine's work at
+	// the wrong times (sync-service FR-018).
+	let skew = $derived(status.value?.skew_seconds ?? null);
+	let skewed = $derived(skew !== null && Math.abs(skew) > 60);
+	let stopped = $derived(
+		(status.value?.stopped ?? []).map((copy) => ({
+			...copy,
+			name:
+				status.value?.machines.find((machine) => machine.id === copy.machine)?.name ?? copy.machine
+		}))
+	);
 
 	function streamText(stream: SyncStream): string {
 		switch (stream.state) {
@@ -103,6 +125,71 @@
 		}
 	}
 
+	/** What Sync now did, for people: counts, and copies that stopped, by machine name. */
+	function syncedText(result: SyncedNow): string {
+		const operations = (n: number) => (n === 1 ? '1 operation' : `${n} operations`);
+		const parts = [`Sent ${operations(result.sent)} and received ${operations(result.received)}.`];
+		if (result.resent > 0)
+			parts.push(
+				`The sync service had lost ${result.resent} of this machine's ${result.resent === 1 ? 'operation' : 'operations'}, which it sent again.`
+			);
+		if (result.rebuilt)
+			parts.push(
+				"The sync service had lost what this machine had seen, so it fetched the other machines' work again."
+			);
+		if (result.waiting > 0)
+			parts.push(
+				`${operations(result.waiting)} still ${result.waiting === 1 ? 'waits' : 'wait'} to be sent.`
+			);
+		for (const copy of result.stopped) {
+			const name =
+				status.value?.machines.find((m) => m.id === copy.machine)?.name ?? 'Another machine';
+			parts.push(`${name}'s work stopped updating here: ${copy.why}.`);
+		}
+		return parts.join(' ');
+	}
+
+	/** Why Sync now couldn't, for people rather than as the CLI's advice (review A M4 of PR #101). */
+	function refusedText(error: ApiError): string {
+		switch (error.code) {
+			case 'SYNC_SERVICE_UNREACHABLE':
+				return "The sync service didn't answer. Check that it's up, then press Sync now. Nothing queued here was lost.";
+			case 'SYNC_MACHINE_REMOVED':
+				return 'The admin removed this machine from the sync service. Disconnect to leave sync, or add it again in the web UI and connect with its new token.';
+			case 'SYNC_TOKEN_INVALID':
+				return "The sync service no longer knows this machine's token. Make a new connect token for it in the web UI, then disconnect and connect again.";
+			case 'SYNC_NOT_CONNECTED':
+				return "This machine isn't connected to a sync service.";
+			case 'SYNC_OPERATION_REFUSED':
+				switch (error.details?.service_code) {
+					case 'UNSUPPORTED_OPERATION':
+					case 'UNKNOWN_KIND':
+					case 'INVALID_OPERATION':
+						return "The sync service refused one of this machine's changes, which trying again won't fix: it's older than this version of Orc Notes and needs upgrading.";
+					default:
+						return "The sync service refused one of this machine's changes, which trying again won't fix: this machine and the service disagree about what this machine sent. Please report it at https://github.com/Hexsis-LLC/orc-notes/issues, saying what this page shows.";
+				}
+			default:
+				return error.message;
+		}
+	}
+
+	async function syncNow() {
+		syncing = true;
+		synced = null;
+		try {
+			const result = await api.syncNow();
+			synced = { text: syncedText(result), failed: false };
+			void status.refetch();
+		} catch (reason) {
+			synced = { text: refusedText(ApiError.from(reason)), failed: true };
+			// A refusal may change the connection, as a removed machine does.
+			void status.refetch();
+		} finally {
+			syncing = false;
+		}
+	}
+
 	async function disconnect() {
 		busy = true;
 		error = null;
@@ -140,8 +227,9 @@
 			{/snippet}
 			{#snippet note()}
 				{#if stream.state === 'removed'}
-					The admin removed this machine, so agents' writes here are refused. Disconnect to keep
-					working without sync, or add it again in the web UI and connect with its new token.
+					The admin removed this machine, so agents' writes here are refused. Disconnect to leave
+					sync and keep working here, or add it again in the web UI and connect with its new token;
+					either way it starts afresh, as a new machine.
 				{:else if stream.state === 'token_replaced'}
 					Disconnect, then connect again with a new connect token from the web UI.
 				{:else if stream.state === 'retrying'}
@@ -149,6 +237,20 @@
 				{/if}
 			{/snippet}
 		</SettingsRow>
+		{#if skewed && skew !== null}
+			<SettingsRow label="Clock">
+				{#snippet value()}
+					<span class="v" role="alert">
+						This machine's clock is {Math.abs(skew)} seconds {skew > 0 ? 'ahead of' : 'behind'} the sync
+						service's.
+					</span>
+				{/snippet}
+				{#snippet note()}
+					Set it right, such as by turning on automatic time in the system's settings: other
+					machines show this machine's work at the time it was written.
+				{/snippet}
+			</SettingsRow>
+		{/if}
 		<SettingsRow label="Other machines">
 			{#snippet value()}
 				{#if others.length === 0}
@@ -172,6 +274,21 @@
 				{/if}
 			{/snippet}
 		</SettingsRow>
+		{#if stopped.length > 0}
+			<SettingsRow label="Copies stopped">
+				{#snippet value()}
+					<ul class="machines" aria-label="Copies of other machines that stopped">
+						{#each stopped as copy (copy.machine)}
+							<li>{copy.name} stopped at operation {copy.seq}: {copy.why}</li>
+						{/each}
+					</ul>
+				{/snippet}
+				{#snippet note()}
+					This app shows that machine's work as it was then. The copy starts again once this machine
+					runs another version of Orc Notes, such as after an update, when you press Sync now.
+				{/snippet}
+			</SettingsRow>
+		{/if}
 		{#if renumbered.length > 0}
 			<SettingsRow label="Renumbered on connect">
 				{#snippet value()}<RenumberedList moves={renumbered} done />{/snippet}
@@ -180,16 +297,40 @@
 				{/snippet}
 			</SettingsRow>
 		{/if}
+		<SettingsRow label="Sync now">
+			{#snippet value()}
+				{#if synced?.failed}
+					<span role="alert">{synced.text}</span>
+				{:else}
+					<span aria-live="polite">
+						{#if syncing}Syncing…{:else if synced}{synced.text}{:else}Send what's queued and fetch
+							the other machines' work.{/if}
+					</span>
+				{/if}
+			{/snippet}
+			{#snippet control()}
+				<ActionButton disabled={syncing || busy} onclick={() => void syncNow()}>
+					{syncing ? 'Syncing…' : 'Sync now'}
+				</ActionButton>
+			{/snippet}
+			{#snippet note()}
+				It doesn't wait after a failed send, as writes do.
+			{/snippet}
+		</SettingsRow>
 		<SettingsRow label="Connection">
 			{#snippet value()}
 				<span>Connected <RelativeTime iso={connection.connected_at} />.</span>
 			{/snippet}
 			{#snippet control()}
-				<ActionButton disabled={busy} onclick={() => void disconnect()}>Disconnect</ActionButton>
+				<ActionButton disabled={busy || syncing} onclick={() => void disconnect()}>
+					Disconnect
+				</ActionButton>
 			{/snippet}
 			{#snippet note()}
-				{#if error}<span role="alert">{error}</span>{:else}Disconnecting pauses sync: this machine
-					forgets its token and keeps recording its writes, to send when it connects again.{/if}
+				{#if error}<span role="alert">{error}</span>{:else if connection.removed_at}Disconnecting
+					leaves sync: this machine forgets its token and records nothing to send.{:else}Disconnecting
+					pauses sync: this machine forgets its token and keeps recording its writes, to send when
+					it connects again.{/if}
 			{/snippet}
 		</SettingsRow>
 	{:else if status.value}
@@ -291,6 +432,9 @@
 						{#if last.paused}
 							Paused: this machine keeps recording its writes, to send when it connects again to the
 							same service. Connecting to another service shares every workspace there afresh.
+						{:else}
+							Left sync: the service had removed this machine. Connecting again shares every
+							workspace afresh, as a new machine.
 						{/if}
 					{/snippet}
 				</SettingsRow>
