@@ -151,3 +151,33 @@ Searched every doc, ADR, the skill, `README.md`, `AGENTS.md`, `GLOSSARY.md`, and
   - the CLI tests, run against temporary `HOME`, `ORCNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and `PATH`: `HUMAN_ONLY` from a pipe, with standard input closed, and with `--json`; the typed name deleting it at a pseudo-terminal; `WORKSPACE_DELETED`, then `orcnotes init` making a new workspace;
   - the release check refusing this tree, and the script tests showing a dry run stops at it. `scripts/release/dry-run.sh` itself wasn't run, because it reads the owner's updater key in `~/.orcnotes-release`;
   - `task check` passing before the push.
+
+## Phase 3: The app's prototype
+
+### Inputs read
+
+- The Pattern Seed; `docs/design/desktop-app.md` (Settings, Toasts, Visual design); the app's `tokens.css`, `fonts.css`, `SettingsGroup.svelte`, `SettingsRow.svelte`, `ActionButton.svelte`, `SkillManager.svelte`'s Remove… dialog, `Toaster.svelte`, and the Settings page's styles; the `quiet-neutral` prototype's README.
+
+### Task observations
+
+- T3.1 (`4103030`): a static page in `docs/design/prototypes/workspace-delete/`. It takes the app's own tokens and bundled fonts, copies the rules of the Settings group and row, the `danger` action button, the Remove… dialog, and the toasts, and switches between seven states with `?state=`. `shoot.mjs` screenshots each in headless Chromium, in light and dark at 360 and 1200 px: 28 PNGs over `file://`, with nothing served or opened on the desktop.
+  - The first screenshots showed two things to fix: a fixed 120 px label column in the dialog's summary wasted width at 360 px, and a per-row `max-content` misaligned the values. A subgrid fixed both.
+  - Two labels that aren't paths ("No repository" and "On arch-laptop") left the mono face, and the toast's two sentences went into one wrapping span.
+
+### Decisions and corrections
+
+- The prototype is static HTML on the app's tokens, not the app's components, so plan phase 4 builds the real components to it.
+- The destructive button is the app's existing `danger` style, in the text colour, never the accent.
+
+### The owner's review (T3.2, AC-017)
+
+On 2026-12-04 the orchestrator showed the owner the list, the matched dialog, the toasts, and the sync refusal, and the owner answered: "Looks good, build it". There are no change comments, so plan phase 4 builds to the prototype as it stands.
+
+### Reusable pattern candidates
+
+- None beyond phase 1's.
+
+### Phase completion
+
+- Commit: `4103030` (T3.1).
+- Human verification: passed. The owner reviewed the prototype on 2026-12-04, relayed by the orchestrator: "Looks good, build it".
