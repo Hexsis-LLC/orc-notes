@@ -121,15 +121,29 @@ impl Client {
 /// Sends after a write: [`send`] within [`AFTER_WRITE`], skipping the
 /// network for [`SKIP_AFTER_FAILURE`] after a failed send.
 pub fn after_write(files: &Files) -> Report {
-    send(files, AFTER_WRITE, false)
+    match try_send(files, AFTER_WRITE, false, AFTER_WRITE_BYTES) {
+        Ok(report) => report,
+        Err(error) => Report {
+            state: State::Queued,
+            seq: None,
+            waiting: waiting(files),
+            reason: Some(error.message),
+            failure: None,
+        },
+    }
 }
+
+/// The most bytes a send after a write holds, so a slow link still sends
+/// within the write's 1.5 seconds; `sync now` and the app send up to
+/// [`SEND_BYTES`] at once (review round 2 of PR #101).
+pub const AFTER_WRITE_BYTES: usize = 256 * 1024 + 4 * 1024;
 
 /// Sends this machine's unsent operations, up to [`PER_SEND`] in one POST,
 /// within `timeouts`, and says what became of them. Never an error: what
 /// couldn't be sent stays queued, with the reason. `ignore_skip` sends even
 /// within [`SKIP_AFTER_FAILURE`] of a failed send.
 pub fn send(files: &Files, timeouts: Timeouts, ignore_skip: bool) -> Report {
-    match try_send(files, timeouts, ignore_skip) {
+    match try_send(files, timeouts, ignore_skip, SEND_BYTES) {
         Ok(report) => report,
         Err(error) => Report {
             state: State::Queued,
@@ -161,7 +175,12 @@ fn queued(waiting: u64, reason: String) -> Report {
     }
 }
 
-fn try_send(files: &Files, timeouts: Timeouts, ignore_skip: bool) -> orcnotes_core::Result<Report> {
+fn try_send(
+    files: &Files,
+    timeouts: Timeouts,
+    ignore_skip: bool,
+    max_bytes: usize,
+) -> orcnotes_core::Result<Report> {
     let settings = files.read()?;
     let Some(connection) = settings.connection else {
         if settings
@@ -231,7 +250,7 @@ fn try_send(files: &Files, timeouts: Timeouts, ignore_skip: bool) -> orcnotes_co
                 failure: None,
             });
         }
-        let envelopes = batch(&unsent, cap);
+        let envelopes = batch(&unsent, cap, max_bytes);
         match client.send_ops(&token, &envelopes) {
             Ok(answer) => {
                 let sent: Vec<(String, i64)> =
@@ -251,7 +270,7 @@ fn try_send(files: &Files, timeouts: Timeouts, ignore_skip: bool) -> orcnotes_co
                     seq,
                     waiting,
                     reason: (waiting > 0).then(|| {
-                        format!("a send holds at most {PER_SEND} operations and {SEND_BYTES} bytes; the next write sends more, or run `orcnotes sync now`")
+                        format!("a send holds at most {PER_SEND} operations and {max_bytes} bytes; the next write sends more, or run `orcnotes sync now`")
                     }),
                     failure: None,
                 });
@@ -300,13 +319,13 @@ fn try_send(files: &Files, timeouts: Timeouts, ignore_skip: bool) -> orcnotes_co
 /// the wrapper.
 pub const SEND_BYTES: usize = 2 * 1024 * 1024 - 64 * 1024;
 
-/// The oldest of `unsent`, up to `cap` and [`SEND_BYTES`] together, and at
-/// least one.
-fn batch(unsent: &[outbox::Unsent], cap: usize) -> Vec<String> {
+/// The oldest of `unsent`, up to `cap` and `max_bytes` together, and at
+/// least one, which is never over the service's 256 KiB.
+fn batch(unsent: &[outbox::Unsent], cap: usize, max_bytes: usize) -> Vec<String> {
     let mut total = 0;
     let mut envelopes = Vec::new();
     for op in unsent.iter().take(cap) {
-        if !envelopes.is_empty() && total + op.envelope.len() + 1 > SEND_BYTES {
+        if !envelopes.is_empty() && total + op.envelope.len() + 1 > max_bytes {
             break;
         }
         total += op.envelope.len() + 1;
@@ -377,5 +396,38 @@ fn reason(failure: &Failure) -> String {
             format!("the sync service refused them ({code}: {message})")
         }
         Failure::Invalid(why) => format!("the sync service's answer wasn't understood ({why})"),
+    }
+}
+
+/// Marks again as unsent what this machine sent that the service no longer
+/// holds: `service_seq` is the highest `machine_seq` of this machine the
+/// service holds, as its `hello` says. A service restored from an earlier
+/// backup lost the rest, and a machine with nothing queued would never meet
+/// the `SEQ_GAP` that says so (review round 2 of PR #101). Returns how many
+/// it marked.
+pub fn resend_lost(files: &Files, service_seq: i64) -> orcnotes_core::Result<usize> {
+    let Some(connection) = files.connection()? else {
+        return Ok(0);
+    };
+    let mut store = open(files)?;
+    let machine = connection.machine.id;
+    store.write(|tx| outbox::resend_from(tx, &machine, service_seq + 1))
+}
+
+/// Asks the service for this machine's highest `machine_seq` it holds and
+/// marks what it lost as unsent ([`resend_lost`]). Returns how many.
+pub fn recover_lost(files: &Files, timeouts: Timeouts) -> Result<usize, Failure> {
+    let local = |error: orcnotes_core::Error| Failure::Invalid(error.message);
+    let Some(connection) = files.connection().map_err(local)? else {
+        return Ok(0);
+    };
+    let Some(token) = files.token().map_err(local)? else {
+        return Ok(0);
+    };
+    let url = ServiceUrl::parse(&connection.service.url).map_err(Failure::Invalid)?;
+    let hello = Client::new(&url, timeouts).hello(&token)?;
+    match hello.machine.machine_seq {
+        Some(service_seq) => resend_lost(files, service_seq).map_err(local),
+        None => Ok(0),
     }
 }

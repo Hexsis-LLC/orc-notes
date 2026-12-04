@@ -548,6 +548,16 @@ impl Store {
         Ok(rows)
     }
 
+    /// The highest `machine_seq` the service holds of the machine
+    /// `machine_id`, or 0 when it holds none.
+    pub fn last_machine_seq(&self, machine_id: i64) -> Result<i64> {
+        Ok(self.conn().query_row(
+            "SELECT IFNULL(MAX(machine_seq), 0) FROM operations WHERE machine_id = ?1",
+            params![machine_id],
+            |row| row.get(0),
+        )?)
+    }
+
     /// The last operation's `seq`, or 0 before the first.
     pub fn last_seq(&self) -> Result<i64> {
         Ok(self

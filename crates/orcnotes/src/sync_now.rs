@@ -23,8 +23,14 @@ pub struct Synced {
     pub waiting: u64,
     /// This machine's cursor after.
     pub seq: i64,
-    /// The copies of other machines that stopped, and why.
+    /// The copies of other machines that are stopped, and why.
     pub stopped: Vec<Stopped>,
+    /// Whether it rebuilt every copy, because the service no longer held
+    /// the operation at this machine's cursor, as after a restore.
+    pub rebuilt: bool,
+    /// How many of this machine's sent operations it marked to send again,
+    /// because the service no longer held them.
+    pub resent: usize,
 }
 
 impl Synced {
@@ -37,16 +43,27 @@ impl Synced {
             self.received,
             operations(self.received as u64)
         );
-        if self.waiting > 0 {
+        if self.resent > 0 {
             text.push_str(&format!(
-                " {} {} still wait to be sent.",
+                " The sync service had lost {} of this machine's {}, which it sent again.",
+                self.resent,
+                operations(self.resent as u64)
+            ));
+        }
+        if self.rebuilt {
+            text.push_str(" The sync service no longer held what this machine had seen, so it rebuilt its copies of the other machines.");
+        }
+        if self.waiting > 0 {
+            let verb = if self.waiting == 1 { "waits" } else { "wait" };
+            text.push_str(&format!(
+                " {} {} still {verb} to be sent.",
                 self.waiting,
                 operations(self.waiting)
             ));
         }
         for stopped in &self.stopped {
             text.push_str(&format!(
-                " The copy of the machine {} stopped at operation {}: {}. If this machine's Orc Notes is older than that machine's, update it here; the next `orcnotes sync now` starts the copy again.",
+                " The copy of the machine {} stopped at operation {}: {}. It starts again once this machine runs another version of Orc Notes, such as after an update, at the next `orcnotes sync now`.",
                 stopped.machine, stopped.seq, stopped.why
             ));
         }
@@ -80,6 +97,10 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         return Err(settings::machine_removed(&connection));
     }
     let url = connection.service.url.clone();
+    // What the service lost, as after a restore from an earlier backup, is
+    // sent again, even with nothing new queued (review round 2 of PR #101).
+    let resent = send::recover_lost(files, timeouts)
+        .map_err(|failure| refusal(files, &url, failure, None))?;
     let waiting_before = waiting(files)?;
     let mut report;
     loop {
@@ -92,18 +113,22 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
             break;
         }
     }
-    // A copy that stopped starts again from the first operation, so one
-    // this build can now read or apply goes on (review B L3 of PR #101).
-    copies::restart_stopped(files.dir())?;
+    // A copy another version stopped starts again from the first
+    // operation, so one this version can read or apply goes on.
+    copies::restart_stopped(files, timeouts)?;
     let caught = copies::catch_up(files, timeouts)?;
     let waiting = waiting(files)?;
     Ok(Synced {
-        sent: waiting_before.saturating_sub(waiting),
+        sent: (waiting_before + resent as u64).saturating_sub(waiting),
         received: caught.received,
         applied: caught.applied,
         waiting,
         seq: caught.cursor,
-        stopped: caught.stopped,
+        // Every copy still stopped, not only those this run stopped, so the
+        // reason shows each time.
+        stopped: copies::stopped(files.dir())?,
+        rebuilt: caught.rebuilt,
+        resent,
     })
 }
 
@@ -121,11 +146,15 @@ fn waiting(files: &Files) -> Result<u64> {
 /// machine's operations stay queued, when it was sending.
 pub(crate) fn refusal(files: &Files, url: &str, failure: Failure, waiting: Option<u64>) -> Error {
     let kept = match waiting {
+        Some(1) => "the 1 operation queued here stays queued".to_owned(),
         Some(n) => format!("the {n} operations queued here stay queued"),
         None => "what was sent stays sent".to_owned(),
     };
     match &failure {
         Failure::Refused { code, .. } if code == "MACHINE_REMOVED" => {
+            // Writes refuse from now on, until it disconnects or connects
+            // again, as when a send meets it.
+            let _ = orcnotes_sync_client::connection::mark_removed(files);
             match files.connection().ok().flatten() {
                 Some(connection) => settings::machine_removed(&connection),
                 None => Error::new(ErrorCode::SyncMachineRemoved, failure.to_string()),

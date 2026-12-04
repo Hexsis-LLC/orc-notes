@@ -189,6 +189,10 @@ struct ThisMachine {
     id: String,
     name: String,
     slot: u8,
+    /// The highest `machine_seq` the service holds of this machine, so a
+    /// machine can tell the service lost what it sent, as after a restore
+    /// from a backup (review round 2 of PR #101).
+    machine_seq: i64,
 }
 
 #[derive(Serialize)]
@@ -246,12 +250,16 @@ fn machine_views(state: &AppState, this: &Machine) -> Result<Vec<MachineView>, R
         .collect())
 }
 
-fn this_machine(machine: &Machine) -> ThisMachine {
-    ThisMachine {
+fn this_machine(state: &AppState, machine: &Machine) -> Result<ThisMachine, Response> {
+    Ok(ThisMachine {
         id: machine.uid.clone(),
         name: machine.name.clone(),
         slot: machine.slot,
-    }
+        machine_seq: state
+            .store
+            .last_machine_seq(machine.id)
+            .map_err(store_failed)?,
+    })
 }
 
 fn tagged(machine: &Machine, response: impl IntoResponse) -> Response {
@@ -312,7 +320,10 @@ pub async fn connect(
     let body = match (service_view(&state), machine_views(&state, &machine)) {
         (Ok(service), Ok(machines)) => Connected {
             service,
-            machine: this_machine(&machine),
+            machine: match this_machine(&state, &machine) {
+                Ok(this) => this,
+                Err(response) => return response,
+            },
             token: machine_token,
             machines,
         },
@@ -336,7 +347,7 @@ pub async fn hello(State(state): State<Arc<AppState>>, headers: HeaderMap) -> Re
 fn hello_body(state: &AppState, machine: &Machine) -> Result<Hello, Response> {
     Ok(Hello {
         service: service_view(state)?,
-        machine: this_machine(machine),
+        machine: this_machine(state, machine)?,
         machines: machine_views(state, machine)?,
     })
 }

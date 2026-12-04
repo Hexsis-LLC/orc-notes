@@ -70,6 +70,86 @@ fn copied_log_lengths(env: &Env, machine: &str) -> Vec<i64> {
         .unwrap()
 }
 
+/// The sizes in bytes of the log lines the copy of `machine` on `env` holds.
+fn copied_log_bytes(env: &Env, machine: &str) -> Vec<i64> {
+    let dir = orcnotes::copies::copy_dir(&env.data, machine);
+    let mut store = orcnotes_core::Store::open(&dir).unwrap();
+    store
+        .read(|tx| {
+            let mut stmt =
+                tx.prepare("SELECT length(CAST(text AS BLOB)) FROM log_lines ORDER BY id")?;
+            let sizes = stmt
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(sizes)
+        })
+        .unwrap()
+}
+
+/// A machine whose workspace holds a log line of `pieces` times "—界😀",
+/// 10 bytes and 3 characters each, when it connects: the service, the
+/// machine, and the result of its next write. The service measures bytes
+/// (review round 2 of PR #101).
+fn with_non_ascii_snapshot_of(pieces: usize) -> (SyncService, Env, Value) {
+    let service = SyncService::start();
+    let env = Env::with_session();
+    env.write(&["log", "add", "A big line."]);
+    env.sql(&format!(
+        "UPDATE log_lines SET text = replace(hex(zeroblob({pieces})), '00', '—界😀')"
+    ));
+    connect(&service, &env, "mac");
+    let written = env.json(&["machine", "add", "box", "--reason", "A build box."]);
+    (service, env, written)
+}
+
+/// 400 KiB in bytes, about 137,000 characters.
+const NON_ASCII_400_KIB: usize = 400 * 1024 / 10;
+/// About 3 MiB in bytes, about 944,000 characters.
+const NON_ASCII_3_MIB: usize = 3 * 1024 * 1024 / 10 + 1;
+
+mod given_a_queued_non_ascii_snapshot_of_400_kib_in_bytes {
+    use super::*;
+
+    #[test]
+    fn when_the_machine_syncs_now_after_its_write_then_nothing_waits() {
+        let (_service, env, _) = with_non_ascii_snapshot_of(NON_ASCII_400_KIB);
+        let synced = env.json(&["sync", "now"]);
+        assert_eq!(synced["data"]["waiting"], 0, "{synced}");
+    }
+
+    #[test]
+    fn when_another_machine_catches_up_then_its_copy_holds_the_whole_line() {
+        let (service, env, _) = with_non_ascii_snapshot_of(NON_ASCII_400_KIB);
+        env.ok(&["sync", "now"]);
+        let other = caught_up(&service);
+        let sizes = copied_log_bytes(&other, &machine_id(&env));
+        assert!(
+            sizes.contains(&(NON_ASCII_400_KIB as i64 * 10)),
+            "{sizes:?}"
+        );
+    }
+}
+
+mod given_a_queued_non_ascii_snapshot_of_3_mib_in_bytes {
+    use super::*;
+
+    #[test]
+    fn when_the_machine_syncs_now_after_its_write_then_nothing_waits() {
+        let (_service, env, _) = with_non_ascii_snapshot_of(NON_ASCII_3_MIB);
+        let synced = env.json(&["sync", "now"]);
+        assert_eq!(synced["data"]["waiting"], 0, "{synced}");
+    }
+
+    #[test]
+    fn when_another_machine_catches_up_then_its_copy_holds_the_whole_line() {
+        let (service, env, _) = with_non_ascii_snapshot_of(NON_ASCII_3_MIB);
+        env.ok(&["sync", "now"]);
+        let other = caught_up(&service);
+        let sizes = copied_log_bytes(&other, &machine_id(&env));
+        assert!(sizes.contains(&(NON_ASCII_3_MIB as i64 * 10)), "{sizes:?}");
+    }
+}
+
 /// A machine whose workspace holds a log line of `bytes` characters when it
 /// connects, as the owner's did, so its queued snapshot is that big: the
 /// service, the machine, and the result of its next write.
@@ -98,15 +178,25 @@ fn caught_up(service: &SyncService) -> Env {
 mod given_a_queued_snapshot_over_256_kib {
     use super::*;
 
+    /// A write sends at most about 256 KiB, so it stays quick (review round
+    /// 2 of PR #101): the snapshot's parts that don't fit wait.
     #[test]
-    fn when_the_machine_writes_then_everything_is_sent() {
+    fn when_the_machine_writes_then_some_of_it_waits() {
         let (_service, _env, written) = with_snapshot_of(400 * 1024);
-        assert_eq!(written["sync"]["state"], "sent", "{written}");
+        assert_eq!(written["sync"]["state"], "queued", "{written}");
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_after_its_write_then_nothing_waits() {
+        let (_service, env, _) = with_snapshot_of(400 * 1024);
+        let synced = env.json(&["sync", "now"]);
+        assert_eq!(synced["data"]["waiting"], 0, "{synced}");
     }
 
     #[test]
     fn when_another_machine_catches_up_then_its_copy_holds_the_whole_line() {
         let (service, env, _) = with_snapshot_of(400 * 1024);
+        env.ok(&["sync", "now"]);
         let other = caught_up(&service);
         assert!(
             copied_log_lengths(&other, &machine_id(&env)).contains(&(400 * 1024)),
@@ -119,7 +209,7 @@ mod given_a_queued_snapshot_over_256_kib {
 mod given_a_queued_snapshot_over_2_mib {
     use super::*;
 
-    /// One write sends one send of at most 2 MiB; Sync now sends the rest.
+    /// One write sends at most about 256 KiB; Sync now sends the rest.
     #[test]
     fn when_the_machine_syncs_now_after_its_write_then_nothing_waits() {
         let (_service, env, _) = with_snapshot_of(3 * 1024 * 1024);
@@ -330,5 +420,24 @@ mod given_a_service_restored_from_an_earlier_backup {
             })
             .unwrap();
         assert!(names.contains(&"third".to_owned()), "{names:?}");
+    }
+
+    /// The reviewer's case: nothing queued, so no send meets a `SEQ_GAP`.
+    #[test]
+    fn when_the_machine_syncs_now_with_nothing_queued_then_the_service_holds_all_it_sent() {
+        let (service, env) = setup();
+
+        env.ok(&["sync", "now"]);
+
+        assert_eq!(service.last_seq(), 3);
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_with_nothing_queued_then_it_says_how_many_it_sent_again() {
+        let (_service, env) = setup();
+
+        let synced = env.json(&["sync", "now"]);
+
+        assert_eq!(synced["data"]["resent"], 2, "{synced}");
     }
 }

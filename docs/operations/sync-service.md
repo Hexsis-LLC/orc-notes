@@ -163,9 +163,10 @@ Then copy `~/orcnotes-sync-backups` to another machine or to storage of your own
 
 The backup holds the operations your machines had sent when it was taken, and nothing after. The machines catch it up on their own; you needn't do anything for this part:
 
-- Each machine still holds every operation it sent. When its next send gets `SEQ_GAP` because the service expects an earlier one, it marks what it sent from there as unsent and sends it again, then carries on.
-- Each machine checks, before it catches up and before its app opens the live stream, that the service still holds the operation at its cursor. When it doesn't, as after a restore, the machine forgets its read-only copies of the other machines and rebuilds them from the service's first operation, so nothing numbered again after the restore is skipped.
-- So once each machine has written once, or run `orcnotes sync now`, or had its app open, the service holds everything again, in a new order. A machine whose app and CLI both stay off catches up the next time either runs.
+- Each machine still holds every operation it sent, and the service knows the highest of each machine's `machine_seq`s it holds. Every `hello` says it: the one `orcnotes sync now` asks for before it sends, and the one the app's live stream opens with. When the machine sent more than that, it marks every operation it sent after that number as unsent and sends them again, in order, then what it had queued. This covers a machine with nothing queued; `sync now` says how many in `data.resent`.
+- A CLI write doesn't ask for a `hello`. Its new operation's `machine_seq` follows the last one the machine sent, so the service answers `SEQ_GAP` with the `machine_seq` it expects; the machine marks what it sent from there as unsent and sends it again, then the write. A write sends at most about 256 KiB, so what doesn't fit goes with its next writes, or at once with `orcnotes sync now`.
+- Each machine checks, before it catches up and before its app opens the live stream, that the service still holds the operation at its cursor. When it doesn't, as after a restore, the machine forgets its read-only copies of the other machines and rebuilds them from the service's first operation, so nothing numbered again after the restore is skipped; `sync now` says so in `data.rebuilt`.
+- So once each machine has had its app open, run `orcnotes sync now`, or written once, the service holds everything again, in a new order. A machine whose app and CLI both stay off catches up the next time either runs. The other machines see what was sent again as it arrives.
 
 ## Upgrade
 

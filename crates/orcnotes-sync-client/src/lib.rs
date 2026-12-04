@@ -171,6 +171,11 @@ pub struct ThisMachine {
     pub id: String,
     pub name: String,
     pub slot: u8,
+    /// The highest `machine_seq` the service holds of this machine, 0 before
+    /// its first; `None` from a service before it said, such as 0.4.0, so
+    /// nothing is sent again on its account.
+    #[serde(default)]
+    pub machine_seq: Option<i64>,
 }
 
 /// A machine and its status, as the service reports it.
@@ -434,5 +439,14 @@ mod tests {
         fn when_localhost_is_only_its_user_then_it_is_refused() {
             assert!(ServiceUrl::parse("http://localhost@sync.example.com").is_err());
         }
+    }
+
+    /// A 0.4.0 service's `hello` names no `machine_seq` (review round 2 of
+    /// PR #101), so nothing is sent again on its account.
+    #[test]
+    fn given_a_hello_without_machine_seq_when_it_is_read_then_its_machine_seq_is_none() {
+        let machine: ThisMachine =
+            serde_json::from_str(r#"{"id":"m1","name":"mac","slot":1}"#).unwrap();
+        assert_eq!(machine.machine_seq, None);
     }
 }

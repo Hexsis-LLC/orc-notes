@@ -40,6 +40,21 @@ pub struct Stopped {
     pub machine: String,
     pub seq: i64,
     pub why: String,
+    /// The Orc Notes version that stopped it: a copy starts again only on
+    /// another version, which may read or apply what this one couldn't.
+    #[serde(default)]
+    pub version: String,
+}
+
+impl Stopped {
+    fn new(machine: &str, seq: i64, why: impl Into<String>) -> Stopped {
+        Stopped {
+            machine: machine.to_owned(),
+            seq,
+            why: why.into(),
+            version: orcnotes_core::VERSION.to_owned(),
+        }
+    }
 }
 
 /// What applying a batch did.
@@ -146,11 +161,11 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
             continue;
         }
         if !is_machine_id(machine) {
-            applied.stopped.push(Stopped {
-                machine: machine.to_owned(),
-                seq: op.seq,
-                why: "the operation names a machine that isn't a machine's ID".to_owned(),
-            });
+            applied.stopped.push(Stopped::new(
+                machine,
+                op.seq,
+                "the operation names a machine that isn't a machine's ID",
+            ));
             continue;
         }
         match apply_one(data, op)? {
@@ -186,17 +201,28 @@ enum Outcome {
 
 fn apply_one(data: &Path, op: &Relayed) -> Result<Outcome> {
     let dir = copy_dir(data, &op.envelope.machine);
-    std::fs::create_dir_all(&dir)?;
-    // One applier at a time per copy, across processes: the app's worker and
-    // a Sync now may both apply the same operation, and the cursor is read
-    // before the operation's own transaction. Released when dropped.
+    let _lock = lock_copy(&dir)?;
+    apply_locked(&dir, op)
+}
+
+/// Takes the copy in `dir`'s `apply.lock`: one applier at a time per copy,
+/// across processes and threads, since the app's worker and a Sync now may
+/// both apply the same operation, and the cursor is read before the
+/// operation's own transaction. Released when the file is dropped.
+fn lock_copy(dir: &Path) -> Result<std::fs::File> {
+    std::fs::create_dir_all(dir)?;
     let lock = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
         .open(dir.join("apply.lock"))?;
     lock.lock()?;
-    let mut store = Store::open(&dir)?;
+    Ok(lock)
+}
+
+/// Applies `op` into the copy in `dir`, whose `apply.lock` the caller holds.
+fn apply_locked(dir: &Path, op: &Relayed) -> Result<Outcome> {
+    let mut store = Store::open(dir)?;
     if read_key(store.connection(), COPY_CURSOR)?.is_some_and(|seq| op.seq <= seq) {
         return Ok(Outcome::Skipped);
     }
@@ -239,6 +265,19 @@ fn apply_one(data: &Path, op: &Relayed) -> Result<Outcome> {
             }
             text.push_str(&part.text);
             match Envelope::from_json(&text) {
+                // A whole is the sending machine's own operation; one that
+                // names another machine is refused (review round 2).
+                Ok(whole) if whole.machine != envelope.machine => {
+                    return stop_copy(
+                        store,
+                        envelope,
+                        op.seq,
+                        format!(
+                            "the operation {} sent in parts names the machine {}, not the one that sent its parts",
+                            part.of, whole.machine
+                        ),
+                    );
+                }
                 Ok(whole) => Some(whole),
                 Err(error) => return stop_copy(store, envelope, op.seq, error.message),
             }
@@ -284,11 +323,7 @@ fn apply_one(data: &Path, op: &Relayed) -> Result<Outcome> {
 
 /// Stops the copy in `store` at `seq`, for `why`.
 fn stop_copy(mut store: Store, envelope: &Envelope, seq: i64, why: String) -> Result<Outcome> {
-    let stopped = Stopped {
-        machine: envelope.machine.clone(),
-        seq,
-        why,
-    };
+    let stopped = Stopped::new(&envelope.machine, seq, why);
     let text = serde_json::to_string(&stopped)?;
     store.write_unscoped(|tx| {
         tx.execute(
@@ -331,29 +366,92 @@ pub fn reset(data: &Path) -> Result<()> {
     })
 }
 
-/// Lets every copy that stopped start again: removes it and moves this
-/// machine's cursor back to the start, so the next catch-up rebuilds it,
-/// as an update that reads what it stopped on can (review B L3 of PR #101).
-/// The other copies skip what they already applied. Returns how many it
+/// The copies that stopped under another Orc Notes version than this one,
+/// which may read or apply what stopped them: each is cleared and rebuilt
+/// from the service's first operation with its own cursor, holding its
+/// `apply.lock` throughout, so the app's worker waits rather than applying a
+/// later operation into an empty copy. This machine's cursor stays where it
+/// is, so nothing the app moved past is missed (review round 2 of PR #101).
+/// A copy this version stopped stays stopped. Returns the machines it
 /// restarted.
-pub fn restart_stopped(data: &Path) -> Result<usize> {
-    let stopped = stopped(data)?;
-    for copy in &stopped {
-        if is_machine_id(&copy.machine) {
-            std::fs::remove_dir_all(copy_dir(data, &copy.machine))?;
+pub fn restart_stopped(
+    files: &orcnotes_core::sync::settings::Files,
+    timeouts: orcnotes_sync_client::Timeouts,
+) -> Result<Vec<String>> {
+    let data = files.dir();
+    let mut restarted = Vec::new();
+    for copy in stopped(data)? {
+        if copy.version == orcnotes_core::VERSION || !is_machine_id(&copy.machine) {
+            continue;
+        }
+        let dir = copy_dir(data, &copy.machine);
+        let _lock = lock_copy(&dir)?;
+        for suffix in ["", "-wal", "-shm"] {
+            let path = dir.join(format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE));
+            match std::fs::remove_file(&path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+        if let Err(error) = rebuild_copy(files, timeouts, &copy.machine, &dir) {
+            // Stopped again as it was, so the next Sync now tries again
+            // rather than applying later operations into a part-built copy.
+            write_stopped(&dir, &copy)?;
+            return Err(error);
+        }
+        restarted.push(copy.machine);
+    }
+    Ok(restarted)
+}
+
+/// Applies every operation of `machine` the service holds into its copy in
+/// `dir`, from the first, leaving this machine's cursor where it is. The
+/// caller holds the copy's `apply.lock`.
+fn rebuild_copy(
+    files: &orcnotes_core::sync::settings::Files,
+    timeouts: orcnotes_sync_client::Timeouts,
+    machine: &str,
+    dir: &Path,
+) -> Result<()> {
+    use orcnotes_core::{Error, ErrorCode};
+    use orcnotes_sync_client::{Client, ServiceUrl};
+    let (Some(connection), Some(token)) = (files.connection()?, files.token()?) else {
+        return Ok(());
+    };
+    let url = ServiceUrl::parse(&connection.service.url)
+        .map_err(|why| Error::new(ErrorCode::Storage, why))?;
+    let client = Client::new(&url, timeouts);
+    let mut after = 0;
+    loop {
+        let answer = client
+            .catch_up(&token, after)
+            .map_err(|failure| crate::sync_now::refusal(files, url.as_str(), failure, None))?;
+        let count = answer.ops.len();
+        for raw in answer.ops {
+            after = raw["seq"].as_i64().unwrap_or(after);
+            if raw["envelope"]["machine"].as_str() != Some(machine) {
+                continue;
+            }
+            let op = match Envelope::from_json(&raw["envelope"].to_string()) {
+                Ok(envelope) => Relayed {
+                    seq: after,
+                    received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
+                    envelope,
+                },
+                Err(error) => {
+                    write_stopped(dir, &Stopped::new(machine, after, error.message))?;
+                    return Ok(());
+                }
+            };
+            if let Outcome::Stopped(_) = apply_locked(dir, &op)? {
+                return Ok(());
+            }
+        }
+        if count < orcnotes_sync_client::send::CATCH_UP_PAGE {
+            return Ok(());
         }
     }
-    if !stopped.is_empty() {
-        let mut store = Store::open(data)?;
-        store.write(|tx| {
-            tx.execute(
-                "DELETE FROM sync_state WHERE key IN (?1, ?2)",
-                rusqlite::params![CURSOR, CURSOR_OP],
-            )?;
-            Ok(())
-        })?;
-    }
-    Ok(stopped.len())
 }
 
 /// What a catch-up did: how many of the other machines' operations it
@@ -399,6 +497,9 @@ pub fn catch_up(
         .map_err(|why| Error::new(ErrorCode::Storage, why))?;
     let client = Client::new(&url, timeouts);
     let failed = |failure| crate::sync_now::refusal(files, url.as_str(), failure, None);
+    // Only what's past the cursor counts as received: a rebuild fetches
+    // again what this machine had already seen.
+    let seen = cursor(data)?;
     let mut caught = CaughtUp {
         rebuilt: ensure_cursor_current(data, &client, &token).map_err(failed)?,
         ..CaughtUp::default()
@@ -411,7 +512,7 @@ pub fn catch_up(
         for raw in answer.ops {
             let seq = raw["seq"].as_i64().unwrap_or(after);
             let machine = raw["envelope"]["machine"].as_str().unwrap_or_default();
-            if machine != connection.machine.id {
+            if machine != connection.machine.id && seq > seen {
                 caught.received += 1;
             }
             match Envelope::from_json(&raw["envelope"].to_string()) {
@@ -426,7 +527,10 @@ pub fn catch_up(
                             .stopped
                             .push(stop(data, machine, seq, &error.message)?);
                     }
-                    set_cursor(data, seq)?;
+                    // The cursor moves past it, naming it, so the next check finds
+                    // it and rebuilds nothing (review round 2).
+                    let op = raw["envelope"]["op"].as_str().unwrap_or_default();
+                    set_cursor(data, seq, op)?;
                 }
             }
         }
@@ -481,22 +585,36 @@ pub fn ensure_cursor_current(
     Ok(true)
 }
 
-fn set_cursor(data: &Path, seq: i64) -> Result<()> {
+/// Moves this machine's cursor to `seq`, the operation `op`, unless it's
+/// already past it.
+fn set_cursor(data: &Path, seq: i64, op: &str) -> Result<()> {
     let mut store = Store::open(data)?;
-    store.write(|tx| advance(tx, CURSOR, seq))
+    store.write(|tx| {
+        let before = read_key(tx, CURSOR)?.unwrap_or(0);
+        advance(tx, CURSOR, seq)?;
+        if seq >= before {
+            tx.execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![CURSOR_OP, op],
+            )?;
+        }
+        Ok(())
+    })
 }
 
 /// Stops the copy of `machine` at `seq`, for `why`.
 fn stop(data: &Path, machine: &str, seq: i64, why: &str) -> Result<Stopped> {
-    let stopped = Stopped {
-        machine: machine.to_owned(),
-        seq,
-        why: why.to_owned(),
-    };
-    let dir = copy_dir(data, machine);
-    std::fs::create_dir_all(&dir)?;
-    let mut store = Store::open(&dir)?;
-    let text = serde_json::to_string(&stopped)?;
+    let stopped = Stopped::new(machine, seq, why);
+    write_stopped(&copy_dir(data, machine), &stopped)?;
+    Ok(stopped)
+}
+
+/// Records `stopped` in the copy in `dir`.
+fn write_stopped(dir: &Path, stopped: &Stopped) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let mut store = Store::open(dir)?;
+    let text = serde_json::to_string(stopped)?;
     store.write_unscoped(|tx| {
         tx.execute(
             "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
@@ -504,6 +622,5 @@ fn stop(data: &Path, machine: &str, seq: i64, why: &str) -> Result<Stopped> {
             rusqlite::params![STOPPED, text],
         )?;
         Ok(())
-    })?;
-    Ok(stopped)
+    })
 }

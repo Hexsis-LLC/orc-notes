@@ -374,6 +374,10 @@ export type SyncedNow = {
 	waiting: number;
 	seq: number;
 	stopped: { machine: string; seq: number; why: string }[];
+	/** Whether it fetched the other machines' work again, as the service no longer held what this machine had seen. */
+	rebuilt: boolean;
+	/** How many of this machine's operations it sent again, as the service had lost them. */
+	resent: number;
 	/** What it did, as a sentence. */
 	summary: string;
 };

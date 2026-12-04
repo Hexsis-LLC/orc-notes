@@ -298,3 +298,69 @@ fn given_a_machine_caught_up_when_an_older_batch_comes_again_then_its_cursor_sta
 
     assert_eq!(copies::cursor(&b.data).unwrap(), ops.len() as i64);
 }
+
+/// Review round 2 of PR #101: a whole sent in parts is the sending
+/// machine's own operation, so parts from one machine carrying another's
+/// whole stop the copy rather than writing as that other machine.
+mod given_parts_whose_whole_names_another_machine {
+    use super::*;
+
+    const X: &str = "0193a1b2-0000-7000-8000-0000000000cc";
+
+    /// A's queued snapshot of a 400 KiB log line, split into parts, each
+    /// part then claiming to come from X.
+    fn act() -> (Env, copies::Applied) {
+        let service = SyncService::start();
+        let (_, token) = service.add_machine("mac");
+        let a = Env::with_session();
+        a.write(&["log", "add", "A big line."]);
+        a.sql("UPDATE log_lines SET text = hex(zeroblob(200 * 1024))");
+        a.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        let machine = {
+            let settings: serde_json::Value =
+                serde_json::from_str(&std::fs::read_to_string(a.data.join("sync.json")).unwrap())
+                    .unwrap();
+            settings["connection"]["machine"]["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let mut store = orcnotes_core::Store::open(&a.data).unwrap();
+        store
+            .write_unscoped(|tx| orcnotes_core::sync::outbox::split_oversized(tx, &machine))
+            .unwrap();
+        let parts: Vec<Relayed> = relayed(&a, 0)
+            .into_iter()
+            .filter(|op| op.envelope.operation.kind() == "operation.part")
+            .map(|mut op| {
+                op.envelope.machine = X.to_owned();
+                op
+            })
+            .collect();
+        let b = machine_b();
+        let applied = copies::apply(&b.data, B, &parts).unwrap();
+        (b, applied)
+    }
+
+    #[test]
+    fn when_b_applies_them_then_the_copy_stops() {
+        let (_, applied) = act();
+        assert_eq!(applied.stopped[0].machine, X);
+    }
+
+    #[test]
+    fn when_b_applies_them_then_the_copy_holds_no_workspace() {
+        let (b, _) = act();
+        assert_eq!(
+            names_in(&copies::copy_dir(&b.data, X)),
+            Vec::<String>::new()
+        );
+    }
+}

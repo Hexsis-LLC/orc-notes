@@ -667,6 +667,8 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		waiting: 0,
 		seq: 0,
 		stopped: [],
+		rebuilt: false,
+		resent: 0,
 		summary: 'Sent 0 and received 0 operations.'
 	}),
 	'plugin:clipboard-manager|write_text': () => null

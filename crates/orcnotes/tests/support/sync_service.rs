@@ -120,6 +120,12 @@ impl SyncService {
             .unwrap();
     }
 
+    /// Runs `sql` on the service's database, as a test that injects
+    /// operations does.
+    pub fn execute(&self, sql: &str) {
+        self.running().state.store.execute_for_tests(sql).unwrap();
+    }
+
     /// Stops the service, so it no longer answers.
     pub fn stop(&mut self) {
         if let Some(running) = self.running.take() {

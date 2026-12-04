@@ -436,6 +436,25 @@ impl SyncWorker {
                     "hello" => {
                         proven = true;
                         if let Ok(hello) = serde_json::from_str::<Hello>(&event.data) {
+                            // What the service lost, as after a restore from
+                            // a backup, is sent again (review round 2).
+                            let lost = match hello.machine.machine_seq {
+                                Some(service_seq) => {
+                                    orcnotes_sync_client::send::resend_lost(&files, service_seq)
+                                }
+                                // A service before it said, such as 0.4.0.
+                                None => Ok(0),
+                            };
+                            match lost {
+                                Ok(0) => {}
+                                Ok(resent) => crate::applog::line(format!(
+                                    "sync: the service had lost {resent} of this machine's operations; sending them again"
+                                )),
+                                Err(error) => crate::applog::line(format!(
+                                    "sync: couldn't check what the service lost: {}",
+                                    error.message
+                                )),
+                            }
                             let skew = orcnotes_sync_client::skew_seconds(&hello.service.time);
                             self.set(on_change, |live| {
                                 live.machines = hello.machines;

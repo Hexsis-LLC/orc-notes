@@ -248,9 +248,11 @@ pub fn set_send_failed_at(tx: &Transaction<'_>, at: Option<&str>) -> Result<()> 
     Ok(())
 }
 
-/// The most an operation may be, as JSON, before it's sent in parts: under
-/// the service's 256 KiB per operation, with room for a part's envelope.
-pub const SPLIT_OVER: usize = 240 * 1024;
+/// The most an operation may be, in bytes of JSON, as the service measures
+/// it: one over this is sent in parts. The service never stored one this
+/// large, so splitting it never renumbers an operation the service holds
+/// (review round 2 of PR #101).
+pub const SPLIT_OVER: usize = 256 * 1024;
 
 /// The most of the whole's text one part carries, as its JSON string with
 /// escapes counted.
@@ -271,7 +273,8 @@ pub fn split_oversized(tx: &Transaction<'_>, machine: &str) -> Result<usize> {
         let found: Option<(i64, i64, String, String)> = tx
             .query_row(
                 "SELECT id, machine_seq, envelope, recorded_at FROM sync_outbox
-                  WHERE sent_at IS NULL AND machine = ?1 AND length(envelope) > ?2
+                  WHERE sent_at IS NULL AND machine = ?1
+                    AND length(CAST(envelope AS BLOB)) > ?2
                   ORDER BY machine_seq LIMIT 1",
                 rusqlite::params![machine, SPLIT_OVER as i64],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),

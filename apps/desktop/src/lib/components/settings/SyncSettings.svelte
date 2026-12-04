@@ -129,7 +129,18 @@
 	function syncedText(result: SyncedNow): string {
 		const operations = (n: number) => (n === 1 ? '1 operation' : `${n} operations`);
 		const parts = [`Sent ${operations(result.sent)} and received ${operations(result.received)}.`];
-		if (result.waiting > 0) parts.push(`${operations(result.waiting)} still waiting to be sent.`);
+		if (result.resent > 0)
+			parts.push(
+				`The sync service had lost ${result.resent} of this machine's ${result.resent === 1 ? 'operation' : 'operations'}, which it sent again.`
+			);
+		if (result.rebuilt)
+			parts.push(
+				"The sync service had lost what this machine had seen, so it fetched the other machines' work again."
+			);
+		if (result.waiting > 0)
+			parts.push(
+				`${operations(result.waiting)} still ${result.waiting === 1 ? 'waits' : 'wait'} to be sent.`
+			);
 		for (const copy of result.stopped) {
 			const name =
 				status.value?.machines.find((m) => m.id === copy.machine)?.name ?? 'Another machine';
@@ -150,7 +161,14 @@
 			case 'SYNC_NOT_CONNECTED':
 				return "This machine isn't connected to a sync service.";
 			case 'SYNC_OPERATION_REFUSED':
-				return "The sync service refused one of this machine's changes, which trying again won't fix. It may need upgrading to this version of Orc Notes.";
+				switch (error.details?.service_code) {
+					case 'UNSUPPORTED_OPERATION':
+					case 'UNKNOWN_KIND':
+					case 'INVALID_OPERATION':
+						return "The sync service refused one of this machine's changes, which trying again won't fix: it's older than this version of Orc Notes and needs upgrading.";
+					default:
+						return "The sync service refused one of this machine's changes, which trying again won't fix: this machine and the service disagree about what this machine sent. Run `orcnotes sync status` and report it with that output.";
+				}
 			default:
 				return error.message;
 		}
@@ -165,6 +183,8 @@
 			void status.refetch();
 		} catch (reason) {
 			synced = { text: refusedText(ApiError.from(reason)), failed: true };
+			// A refusal may change the connection, as a removed machine does.
+			void status.refetch();
 		} finally {
 			syncing = false;
 		}
@@ -264,8 +284,8 @@
 					</ul>
 				{/snippet}
 				{#snippet note()}
-					This app shows that machine's work as it was then. Updating Orc Notes here may let it go
-					on.
+					This app shows that machine's work as it was then. The copy starts again once this machine
+					runs another version of Orc Notes, such as after an update, when you press Sync now.
 				{/snippet}
 			</SettingsRow>
 		{/if}
