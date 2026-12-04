@@ -406,29 +406,14 @@ impl Command {
     /// (sync-service FR-028). The list is pinned by a test.
     pub fn takes_machine(&self) -> bool {
         match self {
-            Command::Workspace(command) => {
-                matches!(
-                    command,
-                    WorkspaceCommand::Show | WorkspaceCommand::List { .. }
-                )
+            // A reference names its own machine; a context check and the
+            // instructions due in a session belong to this machine's
+            // sessions.
+            Command::Show(_) | Command::Session(SessionCommand::Check { .. }) => false,
+            Command::Instructions(args) => {
+                matches!(args.command, Some(InstructionsCommand::List { .. }))
             }
-            Command::Session(command) => {
-                matches!(
-                    command,
-                    SessionCommand::List { .. } | SessionCommand::Show { .. }
-                )
-            }
-            Command::Entry(command) => matches!(
-                command,
-                EntryCommand::Show { .. }
-                    | EntryCommand::List(_)
-                    | EntryCommand::History { .. }
-                    | EntryCommand::Diff { .. }
-                    | EntryCommand::Transitions { .. }
-            ),
-            Command::Map(_) | Command::Changes(_) | Command::Link(_) => true,
-            Command::Log(args) => args.command.is_none(),
-            _ => false,
+            _ => self.kind() == Kind::Read,
         }
     }
 

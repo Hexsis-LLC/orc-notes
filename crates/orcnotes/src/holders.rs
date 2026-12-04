@@ -39,20 +39,34 @@ pub struct Copy {
     pub as_of: Option<String>,
     /// Why the copy stopped, when it has.
     pub stopped: Option<Stopped>,
+    /// Whether the sync service listed its machine when it last answered.
+    /// A copy left from a machine removed and added again isn't listed.
+    #[serde(skip)]
+    pub listed: bool,
 }
 
 impl Copy {
     /// Opens the copy read-only.
     pub fn open(&self) -> Result<ReadOnlyStore> {
+        use orcnotes_core::read_only::DatabaseState;
+        let name = &self.machine.name;
         match read_only::open(&self.dir)? {
             Opened::Ready(store) => Ok(store),
             Opened::Unavailable(status) => Err(Error::new(
                 ErrorCode::WorkspaceNotFound,
-                format!(
-                    "{}'s copy can't be read here now ({:?}); run `orcnotes sync now`, then try again",
-                    self.machine.name, status.state
-                ),
-            )),
+                match status.state {
+                    DatabaseState::Newer => format!(
+                        "{name}'s copy here was written by a newer Orc Notes than this one; update Orc Notes on this machine to read it"
+                    ),
+                    DatabaseState::Older => format!(
+                        "{name}'s copy here is from an older Orc Notes and is brought up to date when this machine next applies {name}'s work; run `orcnotes sync now`, then try again"
+                    ),
+                    _ => format!(
+                        "this machine holds no copy of {name}'s work yet; run `orcnotes sync now`, then try again"
+                    ),
+                },
+            )
+            .with_details(json!({"machine": name}))),
         }
     }
 
@@ -130,7 +144,6 @@ impl Holdings {
             id: connection.machine.id.clone(),
             name: connection.machine.name.clone(),
         });
-        let stopped = copies::stopped(data).unwrap_or_default();
         let mut found = Vec::new();
         if let Ok(entries) = std::fs::read_dir(copies::copies_dir(data)) {
             for entry in entries.flatten() {
@@ -144,17 +157,21 @@ impl Holdings {
                 if this.as_ref().is_some_and(|this| this.id == id) {
                     continue;
                 }
+                // A machine the service doesn't list, such as one removed and
+                // added again, whose old copy is left, is named by its global
+                // ID (FR-026).
                 let listed = connection
                     .and_then(|c| c.machines.iter().find(|machine| machine.id == id))
                     .map(|machine| machine.name.clone());
-                let (own_name, as_of) = copy_details(&dir, id);
+                let (as_of, stopped) = copy_details(&dir);
                 found.push(Copy {
                     machine: Machine {
                         id: id.to_owned(),
-                        name: listed.or(own_name).unwrap_or_else(|| id.to_owned()),
+                        name: listed.clone().unwrap_or_else(|| id.to_owned()),
                     },
                     as_of,
-                    stopped: stopped.iter().find(|copy| copy.machine == id).cloned(),
+                    stopped,
+                    listed: listed.is_some(),
                     dir,
                 });
             }
@@ -181,7 +198,12 @@ impl Holdings {
         if self.this.as_ref().is_some_and(matches) {
             return Ok(Holder::Here);
         }
-        let named: Vec<&Copy> = self.copies.iter().filter(|c| matches(&c.machine)).collect();
+        let mut named: Vec<&Copy> = self.copies.iter().filter(|c| matches(&c.machine)).collect();
+        // A machine the service lists comes before a left-over copy of the
+        // same name.
+        if named.iter().any(|copy| copy.listed) {
+            named.retain(|copy| copy.listed);
+        }
         match named.as_slice() {
             [copy] => Ok(Holder::Copy((*copy).clone())),
             [] => {
@@ -246,7 +268,7 @@ impl Holdings {
             let Ok(mut store) = copy.open() else {
                 continue;
             };
-            if store.read(|tx| find_named(tx, name))?.is_some() {
+            if store.read(|tx| Ok(holds_name(tx, name))).unwrap_or(false) {
                 holding.push(copy.clone());
             }
         }
@@ -256,7 +278,7 @@ impl Holdings {
     /// Whether this machine's own database holds a workspace named `name`.
     pub fn here_holds(&self, name: &str) -> Result<bool> {
         match read_only::open(&self.data)? {
-            Opened::Ready(mut store) => Ok(store.read(|tx| find_named(tx, name))?.is_some()),
+            Opened::Ready(mut store) => Ok(store.read(|tx| Ok(holds_name(tx, name)))?),
             Opened::Unavailable(_) => Ok(false),
         }
     }
@@ -284,8 +306,9 @@ impl Holdings {
                 elsewhere: Vec::new(),
             });
         }
+        let here = self.here_holds(name)?;
         let elsewhere = self.copies_holding(name)?;
-        if self.here_holds(name)? {
+        if here {
             return Ok(Located {
                 holder: Holder::Here,
                 elsewhere,
@@ -445,6 +468,20 @@ impl Holdings {
     }
 }
 
+/// The refusal for a reference only another machine's read-only copy
+/// holds, where the reader can't open a copy yet: it never opens this
+/// machine's item of the same name instead (review round 1, M3).
+pub fn not_readable_here(reference: &Reference, copy: &Copy) -> Error {
+    Error::new(
+        ErrorCode::WorkspaceOnOtherMachine,
+        format!(
+            "{reference} names {}'s work, which this machine holds only as a read-only copy, and this command can't open a copy yet",
+            copy.machine.name
+        ),
+    )
+    .with_details(json!({"workspace": reference.workspace, "machine": copy.machine.name}))
+}
+
 /// Where a workspace or reference resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Located {
@@ -515,25 +552,39 @@ fn find_named(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<Option<Works
     }
 }
 
+/// Whether the database `tx` reads holds a workspace named `name`, now or,
+/// once `workspace-rename` lands, as a former name (`WORKSPACE_RENAMED`), so
+/// a renamed workspace is still found where it is (review round 1, L1).
+fn holds_name(tx: &rusqlite::Transaction<'_>, name: &str) -> bool {
+    match workspace::find_by_name(tx, name) {
+        Ok(_) => true,
+        Err(error) => error.code.as_str() == "WORKSPACE_RENAMED",
+    }
+}
+
 fn find_in(copy: &Copy, name: &str) -> Result<Option<Workspace>> {
     let mut store = copy.open()?;
     store.read(|tx| find_named(tx, name))
 }
 
-/// A copy's own name for its machine, from its `machines` rows, and when
-/// the service received the last operation it applied.
-fn copy_details(dir: &Path, id: &str) -> (Option<String>, Option<String>) {
+/// When the service received the last operation a copy applied, and why
+/// it stopped, read through a read-only connection that never migrates or
+/// writes the copy (review round 1, H1).
+fn copy_details(dir: &Path) -> (Option<String>, Option<Stopped>) {
     let Ok(Opened::Ready(store)) = read_only::open(dir) else {
         return (None, None);
     };
     let conn = store.connection();
-    let name = conn
-        .query_row("SELECT name FROM machines WHERE gid = ?1", [id], |row| {
-            row.get(0)
-        })
+    let stopped = conn
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = ?1",
+            [copies::STOPPED],
+            |row| row.get::<_, String>(0),
+        )
         .optional()
         .ok()
-        .flatten();
+        .flatten()
+        .and_then(|text| serde_json::from_str(&text).ok());
     let as_of = conn
         .query_row(
             "SELECT value FROM sync_state WHERE key = ?1",
@@ -543,7 +594,7 @@ fn copy_details(dir: &Path, id: &str) -> (Option<String>, Option<String>) {
         .optional()
         .ok()
         .flatten();
-    (name, as_of)
+    (as_of, stopped)
 }
 
 /// The machine whose work this command reads: the copy's machine with
