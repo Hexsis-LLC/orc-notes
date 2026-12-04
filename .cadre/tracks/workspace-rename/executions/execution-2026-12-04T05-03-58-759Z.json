@@ -4,7 +4,7 @@
   "executionId": "2026-12-04T05-03-58-759Z",
   "trackId": "workspace-rename",
   "status": "in_progress",
-  "checkpoint": "T1.4:completed",
+  "checkpoint": "T1.5:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -229,16 +229,39 @@
       "dependencies": [
         "T1.4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "fccf4758",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: the four schema 7 fixture tests in tests/replay.rs were seen red (3 failed: the snapshot was refused at schema 7) before migrate existed, then passed. The pinned test is now when_its_snapshot_is_from_a_newer_schema_then_replaying_it_is_refused, plus a schema 6 refusal. New core tests/snapshot_migrate.rs (6) cover OLDEST_MIGRATABLE, a 7 snapshot unchanged, a 7 snapshot carrying workspace_renames refused, the current schema unchanged, newer and 6 refused. Affected tests: cargo test -p orcnotes -p orcnotes-core --no-fail-fast all pass; clippy -D warnings clean; task fmt applied. CI runs the full task check.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "No step from 6 to 7: machines first connected at schema 7 (0.4.0), so no schema 6 snapshot exists, and a step would have to repeat schema 7's migration, which adds the baseline's reopen transitions to baseline workflows. Recorded as OLDEST_MIGRATABLE = 7.",
+          "Migration runs in operations::replay, which phase 3's copies use too, so a copy rebuilding across the bump migrates the older snapshot."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.6: the skill and docs/development/cli.md (the release.md gate was dropped in revision 4); then T1.7, phase 1's verification.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "b8059208cca8c0a83a85c9455b15fbd9df07f203d78da106bdb0efa87ec3de38"
+          },
+          {
+            "path": "crates/orcnotes/tests/replay.rs",
+            "sha256": "9c106260a4d5c4b001675b44d084a450c0d6efb61e831d120c7985f16e7b8ada"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/snapshot_migrate.rs",
+            "sha256": "b680b674ce9e8691383afafe547b10ddad5bcaa9f4e82cac2c0eccc0696c383e"
+          }
+        ]
+      }
     },
     "T1.6": {
       "commitGroup": "cli-docs",
