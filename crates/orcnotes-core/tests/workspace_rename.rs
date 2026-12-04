@@ -604,3 +604,78 @@ mod given_an_identity_recorded_for_s1 {
         assert_eq!(service.as_deref(), Some("s1"));
     }
 }
+
+mod given_test_renamed_to_new_name_with_a_workspace_instruction {
+    use super::*;
+
+    #[test]
+    fn when_an_instruction_reference_names_test_then_it_is_refused_with_workspace_renamed() {
+        let mut test = TestWorkspace::new();
+        let session = start_session(&mut test, "s1");
+        rename(&mut test, &session, "new-name");
+        let reference = orcnotes_core::reference::parse("orcnotes://test/instruction/i1").unwrap();
+
+        let error = test
+            .test
+            .store
+            .read(|tx| orcnotes_core::instruction_read::resolve(tx, &reference))
+            .unwrap_err();
+
+        assert_eq!(
+            (error.code, error.details.unwrap()["now"].clone()),
+            (ErrorCode::WorkspaceRenamed, serde_json::json!("new-name"))
+        );
+    }
+}
+
+mod given_test_was_a_former_name_twice {
+    use super::*;
+
+    /// test → first-name (reason "first"), back to test ("second"), then
+    /// test → last-name ("third"): test is a former name from two renames.
+    fn setup() -> TestWorkspace {
+        let mut test = TestWorkspace::new();
+        let session = start_session(&mut test, "s1");
+        for (to, why) in [
+            ("first-name", "first"),
+            ("test", "second"),
+            ("last-name", "third"),
+        ] {
+            let current = current(&mut test);
+            test.write(|tx| workspace::rename(tx, &current, &session, to, &reason(why)));
+        }
+        test
+    }
+
+    #[test]
+    fn when_test_is_looked_up_then_the_refusal_gives_the_latest_renames_reason() {
+        let mut test = setup();
+        let error = test
+            .test
+            .store
+            .read(|tx| workspace::find_by_name(tx, "test"))
+            .unwrap_err();
+        assert!(error.message.contains("(third)"), "{}", error.message);
+    }
+
+    #[test]
+    fn when_test_is_looked_up_then_the_refusal_gives_the_latest_renames_time() {
+        let mut test = setup();
+        let latest: String = test.read(|tx| {
+            Ok(tx.query_row(
+                "SELECT renamed_at FROM workspace_renames ORDER BY id DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )?)
+        });
+        let error = test
+            .test
+            .store
+            .read(|tx| workspace::find_by_name(tx, "test"))
+            .unwrap_err();
+        assert_eq!(
+            error.details.unwrap()["renamed_at"],
+            serde_json::json!(latest)
+        );
+    }
+}

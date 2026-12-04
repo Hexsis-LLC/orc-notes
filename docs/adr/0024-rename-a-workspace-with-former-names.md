@@ -4,7 +4,7 @@ status: accepted
 
 # Rename a workspace and answer its former names with a pointer
 
-The owner asked on 2026-12-04 for agents to be able to rename a workspace ([decision](../product-decisions.md#let-agents-rename-a-workspace)). A workspace's name is in references already handed out, in `--workspace`, in `workspace link` and `init --copy-from`, in the desktop app's routes and stored views, and on the sync service and the owner's other machines. This records how a rename treats all of them. The Cadre track `workspace-rename` builds it ([spec](../../.cadre/tracks/workspace-rename/spec.md)).
+The owner asked on 2026-12-04 for agents to be able to rename a workspace ([decision](../product-decisions.md#let-agents-rename-a-workspace)). A workspace's name is in references already handed out, in `--workspace`, in `workspace link` and `init --from`, in the desktop app's routes and stored views, and on the sync service and the owner's other machines. This records how a rename treats all of them. The Cadre track `workspace-rename` builds it ([spec](../../.cadre/tracks/workspace-rename/spec.md)).
 
 ## Schema version 8
 
