@@ -318,18 +318,13 @@ pub(crate) fn erase(
     )?;
     // With every row scrubbed, an unsent one the marker took over the limit
     // is split now, as a send would, so what the delete carries keeps its
-    // `machine_seq` when a paused machine sends later (FR-010).
-    // A row kept whole that's unsent and too large to share a
-    // `workspace.delete` is split too: its parts go already scrubbed, and
-    // the service never held it (revision 9's option 1).
+    // `machine_seq` when a paused machine sends later (FR-010). Its first
+    // part keeps its op ID, so a service that stored it after a send that
+    // timed out takes the part as a repeat, and the delete replaces it. An
+    // unsent row within the limit stays whole and is carried, as a sent one
+    // is, so a service that holds it has it replaced by op ID.
     if let Some(writer) = crate::sync::scope::writer() {
         crate::sync::outbox::split_oversized(tx, &writer.this.gid)?;
-        crate::sync::outbox::split_over(
-            tx,
-            &writer.this.gid,
-            DELETE_SHARE,
-            Some(&erasing.carried),
-        )?;
     }
     erasing.scrubbed = carried(tx, &erasing.carried)?;
     record_delete(tx, gid, erasing)
@@ -751,7 +746,15 @@ fn record_delete(tx: &Transaction<'_>, gid: &str, erasing: Erasing) -> Result<bo
         } else {
             crate::sync::scope::new_gid()
         };
-        let operation = Operation::WorkspaceDelete(empty_body(args));
+        let mut body = empty_body(args);
+        if let Some(writer) = crate::sync::scope::writer() {
+            body.writer = Writer {
+                name: writer.this.name,
+                slot: writer.this.slot,
+                known: Vec::new(),
+            };
+        }
+        let operation = Operation::WorkspaceDelete(body);
         let recorded =
             crate::sync::outbox::record_with_op(tx, Some(gid.to_owned()), operation, op)?;
         if let Some(envelope) = recorded

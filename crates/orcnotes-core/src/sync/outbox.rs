@@ -349,7 +349,14 @@ pub fn split_over(
         for (index, chunk) in chunks.into_iter().enumerate() {
             let envelope = Envelope {
                 v: crate::sync::operation::ENVELOPE_VERSION,
-                op: crate::sync::scope::new_gid(),
+                // The first part keeps the whole's op ID: a service that
+                // stored the whole after a send that timed out takes it as a
+                // repeat rather than a conflict (workspace-delete revision 11).
+                op: if index == 0 && !of.is_empty() {
+                    of.clone()
+                } else {
+                    crate::sync::scope::new_gid()
+                },
                 machine: machine.to_owned(),
                 machine_seq: machine_seq + index as i64,
                 workspace: workspace.clone(),
