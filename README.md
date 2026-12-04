@@ -119,7 +119,11 @@ On Linux the app doesn't update itself: your package manager does. `orcnotes upd
 
 Sync keeps your machines, such as a Mac and a Linux box, up to date with each other within seconds. They sync through a small service you host yourself with Docker Compose: on Coolify, on Dokploy, or on any server with Docker. Its web UI, behind a secret you choose, shows your machines and gives each one its connect command. Nothing goes through Hexsis.
 
-> **Sync is in progress.** From 0.4.0, a machine connects to your service with `orcnotes sync connect <your address> --token <connect token>`, or in the app's Settings › Sync, using the connect token the service's web UI gives for that machine. Connecting asks you to confirm the workspaces it shares. Nothing is sent to the service yet: sending comes in a later release. Deploy the service from the release tag `v0.4.0` or a later one.
+A machine connects to your service with `orcnotes sync connect <your address> --token <connect token>`, or in the app's Settings › Sync, using the connect token the service's web UI gives for that machine. Connecting asks you to confirm the workspaces it shares.
+
+From 0.5.0, each connected machine sends its work to your service as operations, as soon as the CLI saves each write, and queues it when the service doesn't answer. The app's **Other machines** page shows each other machine's sessions, entries, and machine-level instructions and friction policies, each labelled with its machine and kept up to date as that machine works. **Sync now**, in Settings › Sync, or `orcnotes sync now`, sends what this machine has queued and fetches the other machines' work at once.
+
+> **Sync is in progress.** Other machines' work is read-only: an agent changes work only on the machine it belongs to, and you can't yet edit another machine's work from this one. Deploy the service from the release tag `v0.5.0` or a later one, and upgrade the service before your machines: a machine still on 0.4.0 connects but sends nothing.
 
 ### Deploy the sync service
 
@@ -131,14 +135,14 @@ openssl rand -hex 32
 
 **On Dokploy**
 
-1. Create a **Compose** service (not Stack) from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.4.0` or a later one, with the compose path `./deploy/sync/docker-compose.yml`.
+1. Create a **Compose** service (not Stack) from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.5.0` or a later one, with the compose path `./deploy/sync/docker-compose.yml`.
 2. Under **Domains**, add your domain for the service `orcnotes-sync`, container port `8080`, with Let's Encrypt.
 3. Under **Environment**, set `ORCNOTES_SYNC_ADMIN_SECRET` to your secret and `ORCNOTES_SYNC_PUBLIC_URL` to your address, such as `https://sync.example.com`.
 4. Deploy.
 
 **On Coolify**
 
-1. Add a resource from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.4.0` or a later one, with the **Docker Compose** build pack. Set **Base Directory** to `/deploy/sync` and **Docker Compose Location** to `/docker-compose.yml`.
+1. Add a resource from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.5.0` or a later one, with the **Docker Compose** build pack. Set **Base Directory** to `/deploy/sync` and **Docker Compose Location** to `/docker-compose.yml`.
 2. Set the domain on the service `orcnotes-sync` with its port, such as `https://sync.example.com:8080`.
 3. Set `ORCNOTES_SYNC_ADMIN_SECRET` to your secret and `ORCNOTES_SYNC_PUBLIC_URL` to your address, without the port.
 4. Deploy.
@@ -157,9 +161,9 @@ Orc Notes was called OR Notes before 0.3.0. The first `orcnotes` command, or the
 
 ## Privacy
 
-Orc Notes works offline. It has no accounts and no telemetry, and nothing about your work leaves your machine. On macOS it uses the network for the update check, at most once a day, which you can turn off in the app's Settings or with `orcnotes update checks off`. On Linux it never checks for updates.
+Orc Notes works offline. It has no accounts and no telemetry, and nothing about your work leaves your machine unless you connect it to your own sync service. On macOS it uses the network for the update check, at most once a day, which you can turn off in the app's Settings or with `orcnotes update checks off`. On Linux it never checks for updates.
 
-Beyond that, Orc Notes reaches only the sync service you host, and only once you connect a machine to it. Connecting sends the service the one-time connect token and the version of Orc Notes. While the machine is connected, the app keeps a live connection open to the service, and `orcnotes sync status` asks it for every machine's status; each sends this machine's token and the version of Orc Notes. In 0.4.0 none of your work goes to the service. `orcnotes sync disconnect` stops it all, and reaches no network itself.
+Beyond that, Orc Notes reaches only the sync service you host, and only once you connect a machine to it; nothing goes through Hexsis. Every request to the service sends the version of Orc Notes and the machine's clock time, which the service uses to flag a clock that's off. Connecting sends the one-time connect token; after that, each request sends this machine's own token. A connected machine sends its work as operations: a snapshot of each of its workspaces when it first connects to the service, then each write the CLI makes. A workspace's operations carry what Orc Notes records in it, such as its name, Git remote URL, sessions, entries, log, and history, but never the repository's path on your machine. The machine also shares its own global and harness instructions and global friction policies, and tells the service which operations it has applied. It fetches the other machines' operations from the service, keeps a live connection to it while the app runs, and asks it for every machine's status for `orcnotes sync status`. `orcnotes sync disconnect` stops it all, and reaches no network itself.
 
 Your data stays in `~/Library/Application Support/com.hexsis.orcnotes` on macOS, and in `~/.local/share/com.hexsis.orcnotes` on Linux.
 
