@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 2,
+  "trackId": "workspace-delete",
+  "title": "Let a person delete a workspace",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 5,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:revise-d2ad6cadd7db96b515494bf3cfa72a5a",
+    "plan": "op:revise-d2ad6cadd7db96b515494bf3cfa72a5a",
+    "dependencyContext": "op:revise-d2ad6cadd7db96b515494bf3cfa72a5a"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-a4014f99374c7060401f9ee8f6492eb2"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-b7a6971e721672bf63369745cd4879e5"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-7e571163e0bb585ef114bde19478181c"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-270a28b80115d43bfb1e58499c8d7dc8"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-d2ad6cadd7db96b515494bf3cfa72a5a"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "operationId": "revise-d2ad6cadd7db96b515494bf3cfa72a5a",
+  "kind": "revise",
+  "status": "completed",
+  "approvalDigest": "0088652082bf68cbf2f1e57d8e9d1516227d6e3496a9cf3d2fc30bfa85aeb075",
+  "baseCommit": "951bbe11930bc2f0a55e350867408697e39ce0a2",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "b587d5ebfea834ea0f06b9eff8337886b270810e67171cf8ca01b809afabb4a7"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/dependency-context.json",
+      "sha256": "3863cf7f339c489a26ecd0b284b65426e120cbca184234920c3008a631651d08"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/learning.md",
+      "sha256": "5e934c9d2ae3a82e5383bf2c79ddddd0a53298adcea0f0bcbfbd38fb4c12ef15"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/plan.md",
+      "sha256": "7da03a472a7c2fe151240c2bef3e70f7e7421474e8c5472d5e687711ec286c78"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/revisions/revision-5.md",
+      "sha256": "77253ae60d68131efbbd94654210108a987c6a3dc3eb9ac4a2efd422b30d0c81"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/spec.md",
+      "sha256": "1b64879a41370cc5de3832530bd5408095dd9c7ee61a3a96113aaa722d36b098"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "749018f4044b55e0b774cd5b088f209359b58cefc717939f646aa3ef1f052986"
+    }
+  ]
+}
