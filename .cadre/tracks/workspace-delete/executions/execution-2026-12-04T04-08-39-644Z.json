@@ -4,7 +4,7 @@
   "executionId": "2026-12-04T04-08-39-644Z",
   "trackId": "workspace-delete",
   "status": "in_progress",
-  "checkpoint": "approved",
+  "checkpoint": "T2.1:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -284,7 +284,7 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -303,16 +303,44 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "11c03472055a3ccaf78ffe62a0d717348c645d04",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Core workspace_delete tests 56 passed, 1 ignored; CLI workspace_delete_shared 24 passed against the sync service in process through a pseudo-terminal; every crate's tests pass (cargo test --workspace --exclude orcnotes-desktop); clippy with -D warnings clean. task check runs before the push.",
+      "approval": "The orchestrator's approval on 2026-12-04 to start P2 and T2.1 under graph digest f0e79129369c27fcf0eeb86a50c1e47b9661e2852caf2992554a8ec7c15420c9, under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "workspace.delete's list is scrubbed_operations in the JSON, since bodies flatten their arguments and the body's scrubbed marker shares the name",
+          "scrubbed envelopes are carried as JSON values, each checked with Envelope::from_json",
+          "the new IDs a scrubbed operation drops are the global IDs that exist before the delete removes the workspace's rows and not after",
+          "a machine-level write with no acting session replays in no workspace (NOT_IN_WORKSPACE)",
+          "a machine that writes to no service erases and scrubs locally but records no workspace.delete"
+        ],
+        "failedApproaches": [
+          "a typed Vec<Envelope> inside workspace.delete's flattened body, which serde couldn't read back because of the scrubbed name clash"
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.2 and T2.3 (service erase, receiver apply) can start; T2.2 must also delete the service's workspaces row, and T2.3 adapts rebuild_copy for the re-pull.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/delete.rs",
+            "sha256": "eb06934575ff95751aefc98d8a574b1a17f78d942cc220f8c1157835a25544a9"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/identity.rs",
+            "sha256": "8b7c6197463a235dca13d356a8b03f9cfdcbc4902a5d3dc89a1b58e12d3da1e4"
+          },
+          {
+            "path": "crates/orcnotes/tests/workspace_delete_shared.rs",
+            "sha256": "ba843d041e076df6832e02916210862ecdff5004e65d7e44bb9c94a6853af56e"
+          }
+        ]
+      }
     },
     "T2.2": {
       "commitGroup": "service-erase",
