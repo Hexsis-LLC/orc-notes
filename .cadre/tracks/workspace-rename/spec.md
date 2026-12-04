@@ -2,7 +2,7 @@
 
 - Track: `workspace-rename`
 - Type: `feature`
-- Revision: 3
+- Revision: 4
 - Status: proposed
 
 ## Goal and scope
@@ -17,7 +17,8 @@ A workspace's name appears in references already handed out, in `--workspace`, i
 - **The app follows a former name.** It opens the same place under the new name and says so in a toast, as it does for a reference with the scheme from before the rename to Orc Notes (`REFERENCE_SCHEME_RENAMED`). The app is for people, so their experience comes first there.
 - **A former name is never reused.** On the machine that holds the workspace, no other workspace can take a former name, so an old reference never names another workspace. This follows the precedent that "an old number always answers with a pointer, never with another instruction" (ADR 0003).
 - **Shared workspaces rename everywhere.** A shared workspace's rename is a `workspace.rename` operation. The sync service and the other machines' read-only copies show the new name.
-- **Schema 8 doesn't strand older snapshots.** Replay migrates a snapshot from an older schema on arrival, as ADR 0019 planned, so machines on either side of the bump catch up once both are updated (FR-015).
+- **Schema 8 doesn't strand older snapshots.** Replay migrates a snapshot from an older schema on arrival, as ADR 0019 planned, so machines on either side of the bump catch up once both are updated (FR-016).
+- **An integration branch keeps schema 8 off `main` until it's proven.** Plan phases 1 to 3 merge into `track/workspace-rename`, which reaches `main` in one pull request once copies are proven across the schema bump (FR-024).
 
 In this spec, "plan phase N" means a phase of this track's plan, and "`sync-service` phase N" a phase of that track.
 
@@ -27,7 +28,7 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
 - Schema 8, which keeps every rename and its reason, the former-name lookups in the core, and the refusal log's workspace for a former name.
 - What every input that names a workspace does with a former name.
 - The `workspace.rename` operation, its replay, the sync service's workspace name, and other machines' read-only copies.
-- Migrating an older schema's snapshot on arrival, and a release gate until that is proven with copies on both sides of the bump.
+- Migrating an older schema's snapshot on arrival, and an integration branch that keeps schema 8 off `main` until that is proven with copies on both sides of the bump.
 - The refusal of a rename for a workspace this machine first shared under an earlier identity.
 - The app following a rename: views, routes, references, back and forward, and stored views.
 - The register entry, a new ADR, amendments to ADRs 0003, 0004, 0005, 0007, 0015, 0017, and 0019, `GLOSSARY.md`, the skill, and the docs.
@@ -57,6 +58,8 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   4. **The same name:** `NO_CHANGE` ("the workspace is already named '<name>'; nothing changed").
   5. **A taken name:** `WORKSPACE_NAME_TAKEN`, when the name, compared ignoring case, is another workspace's name in this machine's database, or a former name of another workspace here (FR-007). The message names the workspace that has the name. `details` is `{name, workspace}`, where `workspace` is that workspace's current name.
 
+  Refusals 1 and 2 are the CLI's write path only. Replay never makes them (FR-004, FR-012).
+
   A workspace may take back one of its own former names.
 
   Workspace names are slugs, which are lowercase, so comparing them ignoring case changes nothing today. It keeps the check right if the slug rule ever allows capitals, and matches the case rule for every other name ([ADR 0003](../../../docs/adr/0003-references-and-ids.md)).
@@ -68,9 +71,11 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - **Another machine's workspace.** A workspace that came from another machine (`received_at` set), linked here with `workspace link` or not, belongs to the machine that made it. Renaming it here is refused with `WORKSPACE_ON_OTHER_MACHINE`: "The workspace '<name>' belongs to <machine>; rename it there, and the new name reaches every machine." `details` is `{workspace, machine}`.
   - **A workspace first shared under an earlier identity.** After the admin removes this machine and adds it again, it connects under a new identity (`sync-service` T3.2), while the service records the workspace's operations under the old one. Renaming such a workspace is refused with `WORKSPACE_ON_OTHER_MACHINE`. The message explains that this machine first shared the workspace under its earlier identity, which the service still holds as the workspace's owner. It says the workspace can't be renamed until `sync-service` phase 4 decides who owns it, and that the user decides what to do meanwhile. `details` is `{workspace, machine, earlier_identity}`.
     - This is workspace-delete's check (its FR-015), applied to renames as the orchestrator decided. It uses the same mechanism: `identity:<machine id>` keys in `sync_state`, valued with the service's ID, written on connecting and kept through a switch of service.
-    - A workspace counts as first shared under an earlier identity when its earliest outbox row was written by an identity of this machine other than the current one, and that identity belongs to the current service. An identity on another service doesn't count, so a switch of service never trips the check.
-    - Connections made before the keys existed: the machine records its current identity the first time this build reads `sync.json`. An identity with no record counts as the current service's. That can refuse a rename the service would take, with advice, but never stalls the outbox.
+    - An identity of the current service is the current identity, one recorded with the current service's ID, or one with no record. A workspace counts as first shared under an earlier identity when, among its outbox rows written by identities of the current service, the earliest wasn't written by the current identity. Rows written by an identity on another service are passed over, so a switch of service never trips the check.
+    - For example: a machine connected to S2 as I2, then to S1 as I3, then removed and added again to S1 as I4. Its workspace's earliest row overall is I2's, on S2, but its earliest row on S1 is I3's, so renaming it as I4 is refused. S1 would refuse it too.
+    - **Required, whichever track lands first:** for a connection made before the keys existed, the machine records its current identity with the current service's ID the first time this build reads `sync.json`. An identity with no record counts as the current service's. That can refuse a rename the service would take, with advice, but never stalls the outbox.
     - The refusal stays until `sync-service` phase 4 decides ownership.
+  - **Only on the write path.** The CLI's `workspace rename` makes both checks, through a function of the core, before the core's rename runs. Replay never calls that function. Replay sets `received_at` on every workspace it creates or applies (`operations::reconcile` on `main`; `sync::snapshot` on PR #101), so making these checks there would refuse every replayed rename and stop the copy for good. The core's rename still checks the name on every path (FR-012).
   - The workspace-delete track defines the same code and keys. Whichever track reaches `main` first adds them, and the other reuses them with its own message.
 
 ### History
@@ -118,7 +123,7 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   4. Then `WORKSPACE_NOT_FOUND`.
 
   The code joins `ErrorCode::ALL` between `NOT_INSTALLED_CLI` and `STALE_SESSIONS`, so the skill test covers it.
-- FR-009: **The refusal log names the workspace.** When the CLI records a refusal, it finds the workspace the command named so the row names it (`crates/orcnotes/src/main.rs`, which today keeps only a workspace that `workspace::find` returns). For a former name, it records the renamed workspace's ID, so the row counts in that workspace's retro.
+- FR-009: **The refusal log names the workspace.** The CLI keeps a refusal's workspace only when `workspace::find` returns one for the command's locator (`crates/orcnotes/src/main.rs`), which a former name never does. So for `WORKSPACE_RENAMED`, it takes the workspace from the refusal's `details.now`, the current name, and records that workspace's ID. That holds wherever the former name came from: `--workspace` outside a repository, or a reference or `--copy-from` given as an argument outside a repository or inside another repository's checkout. The row then counts in the renamed workspace's retro. Other refusals keep today's lookup.
 - FR-010: **Recorded operations keep their names.** An operation names a workspace by global ID, and keeps the name its writer used only for people to read (`Ref.was`), so a rename never changes what it means ([ADR 0019](../../../docs/adr/0019-typed-sync-operations.md)). `init --copy-from`'s `CopyFrom` keeps the source's name as `was`, and its replay finds the source by global ID, renamed or not. The rename rewrites no recorded operation.
 
 ### Sync
@@ -130,12 +135,12 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - `session` is the acting session.
 
   It is recorded in the outbox in the rename's own transaction, as every write's operation is. Plan phase 1 builds it, because recording and replay are on `main` already (`sync-service` phase 2). An unconnected machine records nothing, as for every write.
-- FR-012: **Replay.** Replay applies `workspace.rename` through the same core function as the CLI, finding the workspace by global ID, as every replayed command does. The function's own refusals run as for any replayed command. Replay judges no hold again ([decision](../../../docs/product-decisions.md#build-sync-to-the-approved-plan)).
+- FR-012: **Replay.** Replay applies `workspace.rename` through the same core function as the CLI, finding the workspace by global ID, as every replayed command does. Its checks of the name, that it is valid and free, run as on any path. FR-004's ownership refusals don't run, because they are the CLI's (FR-004), so a replayed rename of a workspace with `received_at` set applies. Replay judges no hold again ([decision](../../../docs/product-decisions.md#build-sync-to-the-approved-plan)).
   - Replay doesn't check `expect` on `main` or in `sync-service` phase 3. That is `sync-service` T5.1 and T5.2, which this track doesn't change. Likewise, what replaying a rename of a workspace deleted since should do belongs to `sync-service`'s replay (Dependent-track impact).
   - In `sync-service` phase 3, another machine's operations replay into that machine's read-only copy (`orcnotes::copies`), so the copy's workspace takes the new name. The app's Other machines page shows it.
   - A recorded stream with renames replays into a fresh database, reproducing the name and the `workspace_renames` rows.
 - FR-013: **The service's workspace name.** The service names workspaces in its web UI from `workspaces (gid, name)`. It fills that table from the name in a `workspace.create` or a `workspace.snapshot`, the one place it reads a body (`sync-service` phase 3, `ops::read`). It reads a `workspace.rename`'s `to` the same way, and sets `workspaces.name` in the transaction that stores the operation. It still runs no rule and reads no other part of the body. ADR 0017 is amended to say so.
-  - The service takes a new name only from the machine that first sent the workspace's operations, the owner that workspace-delete's FR-012 defines. It refuses a `workspace.rename` from any other machine with `WORKSPACE_ON_OTHER_MACHINE`, as an error of its API, and stores nothing. FR-004's two local refusals keep that from happening. If it happens anyway, the sending machine handles it as it handles any refused send in `sync-service` phase 3: it keeps the operation queued and reports it in `sync status`.
+  - The service takes a workspace's name only from the machine that first sent the workspace's operations, the owner that workspace-delete's FR-012 defines. That holds for every source of a name: `workspace.create`, `workspace.snapshot`, an `operation.part`'s `workspace_name`, and `workspace.rename`. On PR #101, the store takes a name from any machine's create, snapshot, or part (`store.rs`), so plan phase 2 changes that too. A create, snapshot, or part from another machine is still stored, as now, and sets no name. A `workspace.rename` from any other machine is refused with `WORKSPACE_ON_OTHER_MACHINE`, as an error of the service's API, and stores nothing. FR-004's two local refusals keep that from happening. If it happens anyway, the sending machine handles it as it handles any refused send in `sync-service` phase 3: it keeps the operation queued and reports it in `sync status`.
   - A workspace the service has erased (workspace-delete FR-012) is never listed again. A `workspace.rename` that arrives for it is stored as an erased operation, as every later operation for it is, and sets no name.
   - Whichever of this track and workspace-delete builds the first-sender lookup, the other reuses it.
 - FR-014: **Names across machines.** Every machine's database keeps workspace names unique. Two machines can still each have a workspace with the same name, because `init` on each can choose it, and `sync-service` phase 3 keeps other machines' work in separate copies. A rename adds no new kind of clash.
@@ -150,9 +155,9 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - **Migrate on arrival (plan phase 1).** Replay applies a snapshot from an older schema by bringing its tables to this build's schema first, one step per schema, as ADR 0019 planned. The step from 7 to 8 accepts a snapshot without `workspace_renames`, which is right, since schema 7 had no renames. A step from 6 to 7 is built the same way if schema 7's changes to the snapshot's tables allow it. The phase learning records which steps exist. A snapshot from a schema with no step, or from a newer schema, is still refused. The pinned test is inverted for an older schema, and kept for a newer one.
   - **Older operations.** A typed operation written at schema 7 replays on a schema 8 build as it does today.
   - **Newer on older.** A schema 7 machine can't read a schema 8 operation or snapshot. Its read-only copy of that machine stops and says why, and starts again when the machine runs another version (`copies::restart_stopped`). The rebuilt copy then applies the whole stream, older snapshots included, through the migration.
-  - **The service.** A service older than schema 8 refuses an operation written at 8 (`UNSUPPORTED_OPERATION`). The machine keeps it queued and reports it in `sync status`. The service deploys from `main` ([operations/sync-service.md](../../../docs/operations/sync-service.md)), so merging plan phase 1 upgrades it before any release carries schema 8.
-  - **Proven both ways.** Plan phase 2 rebuilds a copy across the bump: a schema 8 machine's copy of a schema 7 machine whose snapshot was queued at connect, and a copy stopped by a schema 8 operation, started again on another version, applying everything.
-  - **The release gate.** No release carries schema 8 until those copy tests pass on `main`. Plan phase 1 adds a line to `docs/operations/release.md`'s release checklist, and plan phase 2 removes it. The release notes for the first release with schema 8 say to update every connected machine.
+  - **The service.** A service older than schema 8 refuses an operation written at 8 (`UNSUPPORTED_OPERATION`). The machine keeps it queued and reports it in `sync status`, and sends it once the service is upgraded. The deploy guide ([operations/sync-service.md](../../../docs/operations/sync-service.md)) says to build the service from a release tag, and to upgrade it before the machines. The owner's own service redeploys from `main`, but that is their setup, not the documented rule. So the notes of the first release with schema 8 say to upgrade the service before the machines.
+  - **Proven both ways.** Plan phase 2 rebuilds a copy across the bump: a schema 8 machine's copy of a schema 7 machine whose snapshot was queued at connect, and a copy stopped by a schema 8 operation, started again on another version, applying everything. Both tests, and AC-007's, read a schema 7 `workspace.snapshot` committed as a test fixture, captured with the schema 7 build before T1.2 bumps the schema, so they use a real older snapshot.
+  - **Kept off `main` until proven.** Plan phases 1 to 3 merge into the integration branch `track/workspace-rename`, never into `main`. It reaches `main` only once those copy tests pass there (FR-024). The notes of the first release with schema 8 say to upgrade the service first, then every connected machine.
 
 ### Interaction with workspace-delete
 
@@ -175,7 +180,7 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
     - a stop in back and forward.
 
     The toast follows the approved pattern ([decision](../../../docs/product-decisions.md#confirm-actions-that-show-nothing-with-a-small-toast)), as does the app's handling of references with the scheme from before the rename to Orc Notes (ADR 0003).
-- FR-019: **The stored view.** The app moves the remembered view, the `orcnotes.view.<old>` key in the webview's storage (`src/lib/prefs/preferences.svelte.ts`), to `orcnotes.view.<new>` when it first sees the rename, unless the new key is already set, and removes the old key. A failure to read or write storage is caught and stops nothing.
+- FR-019: **The stored view.** The app moves the remembered view, the `orcnotes.view.<old>` key in the webview's storage (`src/lib/prefs/preferences.svelte.ts`), to `orcnotes.view.<new>` when it first sees the rename: a `WORKSPACE_RENAMED` refusal, or a `workspaces` card whose `former_names` include a name with a stored key. So a rename the app never met as a refusal moves the key too. It moves it unless the new key is already set, and removes the old key. A failure to read or write storage is caught and stops nothing.
 - FR-020: **No prototype.** The app gains no control and no screen. Its only new visible behaviour is FR-018's toast, whose copy follows the approved toast, so no prototype is needed. The owner chose no rename in the app (Q1).
 
 ### Decisions and docs
@@ -214,7 +219,17 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - `docs/development/cli.md` gains "Rename a workspace": the command, its refusals, former names, what other machines see, and what a rename leaves as it was: text that names the workspace, and the `was` names in recorded operations.
   - `docs/design/desktop-app.md`: following a rename, its toast, and the stored view.
   - `docs/operations/sync-service.md`: the web UI shows a workspace's current name once its rename arrives.
-  - `docs/operations/release.md`: the schema 8 release gate (FR-016), added in plan phase 1 and removed in plan phase 2.
+  - The integration branch's pull request says what the notes of the first release with schema 8 must say: upgrade the service before the machines, then update every connected machine (FR-016).
+
+### Delivery
+
+- FR-024: **The integration branch.** The orchestrator decided after review round 2 of PR #107 that this track uses an integration branch, as workspace-delete does (its FR-025, FR-026). A note in `docs/operations/release.md` would have frozen every release from `main` until plan phase 2, hotfixes included.
+  - **The branch.** `track/workspace-rename` is made from `main` once this spec and plan are on `main`. `implement` runs in a checkout of it, so phase and task worktrees branch from it and integrate back into it. Its execution journals and this track's `state.json` change only there. On `main`, the track stays `planned` until the merge.
+  - **What merges into it.** Plan phases 1 to 3 merge into it, never into `main`. `main` comes in by merge, never rebase, at the start of each phase and before the pull request. A conflict in `.cadre/tracks.md` is resolved by rendering it again with Cadre (`tracks_render`), never by hand. A conflict in this track's own `.cadre/` files stops for an approved Cadre repair.
+  - **The pull request to `main`.** The branch reaches `main` in one pull request, opened in plan phase 4, once plan phase 2's copy tests across the bump (AC-010) pass on it and plan phase 3 is complete. Its final review round runs after plan phase 4's manual verification and completion commit, so the reviewed head is the head that merges.
+  - **Releases meanwhile.** `main` carries no part of this track until then, so releases from `main`, a hotfix included, stay possible and carry no schema 8.
+  - **Cadre on the branch.** Workspace-delete's wisp (its phase 1 learning, 2026-12-04) found that Cadre bases and integrates an execution on such a branch, and continues it from `main` after the merge. If an execution still can't continue from `main` after this merge, the track-level verification starts a new one through `implement`, or the work stops for `revise`.
+  - **No release check in the build scripts.** Schema 8 reaches `main` only through that pull request, after AC-010. Workspace-delete's marker check guards a command that must not ship without its sync half; nothing of this track is on `main` before both halves are.
 
 ## Non-Functional Requirements
 
@@ -238,7 +253,7 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
 - AC-001: In a temporary repository, `orcnotes workspace rename new-name --reason "…" --session s` renames the repository's workspace. It prints FR-003's text and JSON, naming the session, and `workspace show` lists the rename with its reason. Without `--reason` the command is refused by the parser, and without `--session` as every session write is.
 - AC-002: Each FR-002 refusal changes no work and leaves one refusal-log row:
   - another machine's workspace, linked or not: `WORKSPACE_ON_OTHER_MACHINE`;
-  - a workspace whose earliest outbox row came from this machine's earlier identity on the current service: `WORKSPACE_ON_OTHER_MACHINE`, with `earlier_identity`. After a switch to another service, an identity on the old service doesn't trip it. A connection made before the keys existed records its current identity on first read;
+  - a workspace whose earliest outbox row among the current service's identities came from an earlier identity: `WORKSPACE_ON_OTHER_MACHINE`, with `earlier_identity`. That includes FR-004's example: S2 as I2, then S1 as I3, then re-added to S1 as I4. After a switch to another service, an identity on the old service doesn't trip it. A connection made before the keys existed records its current identity on first read;
   - `New-Name` or `a--b`: `INVALID_NAME`;
   - the current name: `NO_CHANGE`;
   - another workspace's name or former name: `WORKSPACE_NAME_TAKEN`, with FR-002's details.
@@ -249,24 +264,24 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - `--workspace old` inside the repository, advising the command without `--workspace`;
   - `orcnotes reference show orcnotes://old/entry/e1`;
   - `orcnotes init --copy-from old`;
-  - `orcnotes workspace link old`, on a machine with a received workspace renamed from `old`.
+  - `orcnotes workspace link old`, on a machine with a received workspace renamed from `old` by a replayed `workspace.rename`.
 
   A test runs each advised command and it succeeds. `orcnotes init --name old` in another repository, and `orcnotes init --workspace old` outside any repository, are refused with `WORKSPACE_NAME_TAKEN`. The renamed checkout still finds its workspace by its repository.
 - AC-004: The schema 8 migration backs up first, adds `workspace_renames` and its index, and changes no other row. The app reads a schema 8 database, and its readable range is pinned at 3 to 8. A schema 7 database still opens in the app through the copy in memory.
-- AC-005: `orcnotes changes --since` lists the rename in "Workspace renames", and with `--session` only that session's renames. `workspace list --json` gives `former_names`. A `WORKSPACE_RENAMED` refusal is logged with the renamed workspace's ID and shows in `orcnotes retro`'s refusals for that workspace.
-- AC-006: On a connected machine, the rename records one `workspace.rename` in the outbox in its own transaction, with `Expect::WorkspaceRename` naming the workspace. A recorded stream with two renames replays into a fresh database, giving the same name and `workspace_renames` rows.
-- AC-007: Replay applies a `workspace.snapshot` written at schema 7, with no `workspace_renames`, into a schema 8 database, and the inverted test passes. A snapshot from a newer schema is still refused.
+- AC-005: `orcnotes changes --since` lists the rename in "Workspace renames", and with `--session` only that session's renames. `workspace list --json` gives `former_names`. A `WORKSPACE_RENAMED` refusal is logged with the renamed workspace's ID, taken from `details.now`, including for a reference given outside any repository, and shows in `orcnotes retro`'s refusals for that workspace.
+- AC-006: On a connected machine, the rename records one `workspace.rename` in the outbox in its own transaction, with `Expect::WorkspaceRename` naming the workspace. A recorded stream with two renames replays into a fresh database, giving the same name and `workspace_renames` rows. A rename replayed into a workspace with `received_at` set, as in a copy, applies.
+- AC-007: Replay applies the committed schema 7 `workspace.snapshot` fixture, with no `workspace_renames`, into a schema 8 database, and the inverted test passes. A snapshot from a newer schema is still refused.
 - AC-008: With two machines and the service in process, A renames a workspace it shares:
   - the service's web UI shows the new name;
   - B's read-only copy and the app's Other machines page show it;
-  - a `workspace.rename` for A's workspace sent by B is refused with `WORKSPACE_ON_OTHER_MACHINE` and stores nothing;
+  - a `workspace.rename` for A's workspace sent by B is refused with `WORKSPACE_ON_OTHER_MACHINE` and stores nothing, and a create, snapshot, or part for it from B is stored and sets no name;
   - a rename that reaches the service after the workspace was erased sets no name, if workspace-delete's erase is on `main`.
 - AC-009: A renames while the service doesn't answer, and again while paused. The rename is local at once and says it's queued. The service and B show the name it had before until A next reaches the service, or connects again to the same service, after which AC-008's end state holds. After a switch to another service, the fresh snapshot carries the new name and the rename rows.
 - AC-010: Across the schema bump, with copies:
   - a schema 8 machine rebuilds its copy of a machine whose schema 7 snapshot was queued at connect, and the copy matches;
   - a copy stopped by a schema 8 operation starts again on another version and applies the whole stream.
 
-  `docs/operations/release.md`'s schema 8 gate is then removed.
+  Both read the committed schema 7 fixture. The integration branch then merges into `main` (FR-024).
 - AC-011: With a view of a workspace open, a rename by the CLI in another process takes the app to the same place under the new name within the watcher's interval, with FR-018's toast. The back stack and an `orcnotes://old/…` reference opened from outside do the same, through the one front-end path. The stored view moves to `orcnotes.view.new`, and a storage failure doesn't stop it. ADR 0007's pinned command and capability lists are unchanged.
 - AC-012: These exist:
   - the register entry and its Changed notes, plus any the agreement search finds;
@@ -287,7 +302,7 @@ None declared in Cadre. Cadre would hold this whole track until `sync-service` c
 
 - **Plan phase 1** (the command, schema 8, former names, the earlier-identity refusal, the operation and its replay, and migrating older snapshots) and **plan phase 3** (the app following a rename) don't depend on `sync-service` phase 3. They can start once this spec and plan are on `main`.
 - **Plan phase 2** (the service's name, copies, and the copy tests across the bump) starts only once `sync-service` phase 3 is merged on `main`. That phase is in [PR #101](https://github.com/Hexsis-LLC/orc-notes/pull/101), not merged yet. T2.1 checks this first.
-- **The release gate (FR-016).** No release carries schema 8 until plan phase 2's copy tests pass on `main`.
+- **The integration branch (FR-024).** Plan phases 1 to 3 merge into `track/workspace-rename`, which reaches `main` in one pull request in plan phase 4, once plan phase 2's copy tests pass there and plan phase 3 is complete.
 
 The `sync-service` and `workspace-delete` constraints this track designs against are kept as reference material in the learning's Pattern Seed, with the hashes of the files they came from.
 
@@ -308,10 +323,12 @@ All questions are settled.
 - **Former names stay reserved (FR-007).** Freeing them was rejected, because an old reference would then name another workspace. That breaks the precedent "an old number always answers with a pointer, never with another instruction" (ADR 0003). The cost: the person can't reuse a former name for another workspace on that machine. The workspace itself can take one back.
 - **`--reason` is required (FR-001).** Every consequential change records why, and standing rule 5 covers a newly required `--reason`.
 - **Schema 8 (FR-005).** Former names must be found, synced, and kept in a snapshot. A table is the only way to do that, because the workspace's own row holds one name. A file outside the database, as workspace-delete's record is, was rejected: it wouldn't sync or replay.
-- **The service's ownership check (FR-013).** It matches delete's. A rename isn't destructive, but a stray operation shouldn't change what the web UI calls a workspace.
-- **The earlier-identity refusal (FR-004).** The orchestrator decided it after review round 1 of PR #107, consistent with workspace-delete's FR-015: otherwise the service would refuse the rename and hold every later operation behind it.
+- **The service's ownership check (FR-013).** It matches delete's. A rename isn't destructive, but a stray operation shouldn't change what the web UI calls a workspace. After review round 2 it covers every source of a name, which is recommended over limiting the claim to renames: otherwise a stray create, snapshot, or part could still change the name.
+- **The earlier-identity refusal (FR-004).** The orchestrator decided it after review round 1 of PR #107, consistent with workspace-delete's FR-015: otherwise the service would refuse the rename and hold every later operation behind it. After review round 2 it counts only the current service's identities, and the record for older connections is required.
+- **Ownership on the write path only (FR-004, FR-012).** Review round 2 found that replay sets `received_at` on every workspace it applies, so the ownership refusals in replay would stop every copy.
 - **No name check against the copies (FR-014).** Recommended after review round 1: a check against copies would be partial and asymmetric with `init`, and `sync-service` phase 4 must settle duplicates anyway. The rejected option was checking `init` and the copies' former names too, which still couldn't see a copy not yet received.
-- **Migrating older snapshots on arrival, and the release gate (FR-016).** Review round 1 found that schema 8 would strand every schema 7 snapshot. Migration on arrival was already ADR 0019's plan, and every later schema bump needs it.
+- **Migrating older snapshots on arrival (FR-016).** Review round 1 found that schema 8 would strand every schema 7 snapshot. Migration on arrival was already ADR 0019's plan, and every later schema bump needs it.
+- **An integration branch, not a note in `release.md` (FR-024).** The orchestrator decided it after review round 2: the note would have frozen every release from `main`.
 - **No refusal of a service switch (FR-015).** A fresh connect's snapshot carries the new name, so nothing is lost, unlike a queued delete.
 - **No prototype (FR-020).** The only visible change is a toast in the approved pattern.
 
@@ -319,6 +336,7 @@ All questions are settled.
 
 - **Built on code in progress.** Plan phase 2 waits for `sync-service` phase 3 on `main`. Its copies, `ops::read`, and the service's `workspaces` table are read from PR #101 at `558e85a`. Each task there reads the merged code first, and a design difference that changes behaviour goes to `revise`.
 - **Two tracks add the same code and keys.** `WORKSPACE_ON_OTHER_MACHINE`, the `identity:` keys, and the service's first-sender lookup are in workspace-delete too. Whichever reaches `main` second reuses them, and a merge conflict in `ErrorCode::ALL` is resolved by keeping both tracks' codes in the skill test's range.
+- **A long-lived branch** drifts from `main`. It takes `main` by merge at every phase's start and before its pull request (FR-024).
 - **An identity with no record** counts as the current service's (FR-004). On a machine that switched services before the keys existed, that can refuse a rename the service would take. The refusal has advice, and the owner has one service today.
 - **Schema numbering.** Another track may add a schema at the same time. T1.2 checks `main` before numbering, and so does the ADR.
 - **Renaming breaks what people hold outside Orc Notes.** References in chat, pull requests, and notes keep the former name. The CLI's pointer and the app's redirect cover them on the machine that renamed. Another machine, once the rename reaches it, follows the copy's current name.
@@ -338,11 +356,12 @@ All questions are settled.
   - the record of deletions keeps `former_names`, FR-008's lookup checks them, and the app removes every name's stored view (FR-017);
   - `workspace delete <former name>` gives `WORKSPACE_RENAMED`;
   - `WORKSPACE_ON_OTHER_MACHINE`, the `identity:` keys, and the first-sender lookup are shared;
+  - the earlier-identity rule counts only the current service's identities, and recording a connection's current identity on the first read of `sync.json` is required, whichever track lands first (FR-004);
   - the service sets no name from a rename of an erased workspace.
 
   Whichever track reaches `main` second wires these in.
 - **`sync-service`:**
-  - phase 3's `ops::read` gains the rename's name (plan phase 2);
+  - phase 3's `ops::read` gains the rename's name, and its store takes a workspace's name, from every source, only from the workspace's first sender (plan phase 2, FR-013);
   - phase 3's T3.2 and T3.3 forget other identities' `shared:` and `machine_seq:` keys, and must keep the `identity:` keys, whichever lands first;
   - **migration on arrival:** replay brings an older snapshot to its schema (FR-016). Every later schema bump must add its step, and phase 4's fold of the copies into the main database must use it;
   - T5.1 and T5.2's `expect` check covers `Expect::WorkspaceRename`, and phase 4's replay decides what a rename of a workspace deleted since means;
@@ -357,3 +376,4 @@ Pending. The orchestrator approves the track under the owner's standing rules, s
 
 - Revision 2, 2026-12-04: `scripts/check-names.sh` refused two lines that named the reference scheme from before the rename to Orc Notes. They now describe it without its name. Wording only. See `revisions/revision-2.md`.
 - Revision 3, 2026-12-04: review round 1 of PR #107 at `17d7438e` found 1 High, 4 Medium, and 6 Low issues. See `revisions/revision-3.md`.
+- Revision 4, 2026-12-04: review round 2 of PR #107 at `766c92b6` found 1 High, 3 Medium, and 7 Low issues. See `revisions/revision-4.md`.

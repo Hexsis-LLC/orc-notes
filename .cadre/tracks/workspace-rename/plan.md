@@ -1,15 +1,17 @@
 # Plan: Let agents rename a workspace
 
 - Track: `workspace-rename`
-- Spec revision: 3
-- Plan revision: 3
+- Spec revision: 4
+- Plan revision: 4
 - Status: proposed
 
 The track declares no Cadre dependency. The plan gates on `sync-service` instead. Here "phase N" means a phase of this plan, and "`sync-service` phase N" a phase of that track.
 
+- **Before phase 1:** once this spec and plan are on `main`, create the integration branch `track/workspace-rename` from `main`, make a checkout of it, and run `implement` there (FR-024).
 - **Now:** phase 1 (the decisions, schema 8, the command, former names, the earlier-identity refusal, the operation, and migrating older snapshots) can start once this spec and plan are on `main`. Phase 3 (the app following a rename) follows phase 1.
 - **Phase 2 gate:** phase 2 (the service's name, copies, and the copy tests across the bump) starts only once `sync-service` phase 3 (PR #101: relayed operations, sending, the stream, and the read-only copies) is merged on `main`. T2.1 checks that first.
-- **The release gate (FR-016):** no release carries schema 8 until phase 2's copy tests (AC-010) pass on `main`. T1.6 adds the gate to `docs/operations/release.md`'s release checklist, and T2.2 removes it. Each phase merges into `main` through its own pull request.
+- **The integration branch (FR-024):** phases 1 to 3 merge into `track/workspace-rename`, never `main`. Phase 4 opens the one pull request from it to `main` once phase 2's copy tests across the bump (AC-010) pass there and phase 3 is complete, and it merges after phase 4's manual verification. Releases from `main`, a hotfix included, stay possible meanwhile and carry no schema 8.
+- **Phase 5:** the owner's track-level check, after the merge.
 - **Q1** (renaming in the app): the owner chose "Agents only (Recommended)" on 2026-12-04, so the app makes no rename.
 
 Rules for every phase:
@@ -19,7 +21,8 @@ Rules for every phase:
 - Before building on `sync-service` phase 3 or workspace-delete code, read it as merged on `main`. A difference from what the spec assumes that changes behaviour goes to `revise`.
 - Every test is Given/When/Then with `gwt-tester`, following `docs/development/writing-tests.md`, and each asserts only what its name says.
 - Every Svelte change goes through the `svelte` MCP server's docs, and `svelte-autofixer` runs on each changed component until it reports nothing.
-- Each phase ends with `task check` passing on its tree, and every push is chained on it (`task check && git push`). Bring `main` into a phase branch by merge, never rebase.
+- Each phase ends with `task check` passing on its tree, and every push is chained on it (`task check && git push`).
+- Phases 1 to 4 run in a checkout of `track/workspace-rename`, and their pull requests target it, never `main`. `main` comes into that branch by merge, never rebase, at the start of each phase and before T4.1. Resolve a `.cadre/tracks.md` conflict with Cadre's `tracks_render`, never by hand. Stop on a conflict in this track's own `.cadre/` files for an approved Cadre repair (FR-024).
 
 ## Phase 1: Decisions, schema 8, the command, and former names
 
@@ -29,13 +32,12 @@ Rules for every phase:
 
 The register, glossary, and a new ADR record that agents may rename a workspace with a reason, that the CLI refuses a former name with a pointer, and that former names stay reserved.
 
-Schema 8 keeps every rename. `orcnotes workspace rename <new-name> --reason --session` renames the current workspace in one transaction, with FR-002's refusals, the earlier-identity refusal included. Every lookup by name answers a former name with `WORKSPACE_RENAMED`, with exact advice, and the refusal log names the renamed workspace. `workspace show`, `workspace list`, and `changes` show renames. The rename records a `workspace.rename` operation, which replays into a fresh database. Replay applies a schema 7 snapshot by migrating it on arrival. The skill, `docs/development/cli.md`, and the release gate describe it.
+Schema 8 keeps every rename. `orcnotes workspace rename <new-name> --reason --session` renames the current workspace in one transaction, with FR-002's refusals, the earlier-identity refusal included. Every lookup by name answers a former name with `WORKSPACE_RENAMED`, with exact advice, and the refusal log names the renamed workspace. `workspace show`, `workspace list`, and `changes` show renames. The rename records a `workspace.rename` operation, which replays into a fresh database. Replay applies a schema 7 snapshot by migrating it on arrival. The skill and `docs/development/cli.md` describe it.
 
 Manual verification (AC-013), by the orchestrator, with temporary folders:
 - a rename;
 - an old reference refused with the pointer, and its advice working;
 - a taken name refused;
-- the release gate in `release.md`;
 - `task check` passes.
 
 - [ ] T1.1 Load the `docs-governance` and `domain-modeling` skills. Then do the docs work:
@@ -45,18 +47,17 @@ Manual verification (AC-013), by the orchestrator, with temporary folders:
   - **The ADRs.** Check `docs/adr/` on `main` for the next free number. Write FR-022's ADR with its options considered, and list it in `docs/adr/README.md`. Amend ADRs 0003, 0004, and 0005 (FR-021, FR-022, FR-023, AC-012).
   - Task dependencies: none
   - Commit group: decisions
-- [ ] T1.2 Test first, in `orcnotes-core`, after checking `main`'s schema number:
+- [ ] T1.2 First, before anything changes the schema, capture a `workspace.snapshot` envelope with this schema 7 build, as connecting records one, and commit it as a test fixture under `crates/orcnotes/tests/fixtures/`, saying in a README beside it how it was made (FR-016, AC-007, AC-010). Then, test first, in `orcnotes-core`, after checking `main`'s schema number:
   - **Schema 8:** `workspace_renames` (FR-005) as a history table like `workspace_setting_events`, with `op`, `written_on`, `applied_at`, its `history_trigger`, no `gid`, and an index on `(from_name COLLATE NOCASE)`. The migration backs up first and changes no row. `read_only`'s readable range moves to 3 to 8, with the app's schema-range pin and a read test on a schema 7 database.
   - **`workspace::rename`,** in the session write's transaction, giving FR-002's refusals in order:
     - `WORKSPACE_ON_OTHER_MACHINE` for `received_at` set, linked or not;
-    - `WORKSPACE_ON_OTHER_MACHINE` with `earlier_identity` for a workspace whose earliest outbox row came from an earlier identity of this machine on the current service. This reuses workspace-delete's `identity:<machine id>` keys if they are on `main`, and otherwise builds them: written on connecting, kept through a switch of service, recorded on first read of `sync.json` for a connection made before them. An identity with no record counts as the current service's. Test that an identity on another service doesn't count (FR-004);
+    - `WORKSPACE_ON_OTHER_MACHINE` with `earlier_identity` for a workspace whose earliest outbox row among the current service's identities wasn't written by the current identity. This reuses workspace-delete's `identity:<machine id>` keys if they are on `main`, and otherwise builds them: written on connecting, kept through a switch of service. The record of a connection made before them, on the first read of `sync.json`, is built here if it isn't on `main`. An identity with no record counts as the current service's. Test FR-004's example (S2 as I2, S1 as I3, re-added as I4) and that an identity on another service alone doesn't count (FR-004);
     - `INVALID_NAME`;
     - `NO_CHANGE`;
     - `WORKSPACE_NAME_TAKEN` for another workspace's name or former name, ignoring case, with FR-002's details.
 
-    Taking back the workspace's own former name succeeds.
+    Taking back the workspace's own former name succeeds. The two ownership refusals are in a function of their own that the CLI's command calls before the rename. The rename itself checks only the name, so replay can use it (FR-004, FR-012).
   - **Lookups:** `find_by_name` and `find` give `WORKSPACE_RENAMED` with FR-008's message, details, and precedence. `RepositoryNamed` gives it in place of `WORKSPACE_MISMATCH` for the repository's own former name. If workspace-delete's record of deletions is on `main`, its `former_names` too (FR-017).
-  - **A lookup for the refusal log:** a function that resolves a name or locator to its workspace, following a former name, so a refusal can name it (FR-009).
   - **Reserving former names:** `init --name`, `init --workspace`, and a taken default name refuse a former name with `WORKSPACE_NAME_TAKEN` (FR-007).
   - **Reading renames:** `workspace_renames` read for `workspace show`, `workspace list`'s `former_names`, and `changes` in a window, filtered by session.
 
@@ -74,7 +75,8 @@ Manual verification (AC-013), by the orchestrator, with temporary folders:
     - `init --copy-from`;
     - `workspace link`;
   - `init --name old` in another repository and `init --workspace old` outside any repository, both refused with `WORKSPACE_NAME_TAKEN`;
-  - the refusal log row of a `WORKSPACE_RENAMED` refusal naming the renamed workspace, and `orcnotes retro` showing it (`main.rs`, FR-009).
+  - the command calling the ownership check before the core's rename;
+  - the refusal log's row of a `WORKSPACE_RENAMED` refusal naming the workspace in `details.now`: for `--workspace` outside a repository, and for a reference given outside any repository and inside another repository's checkout. `orcnotes retro` shows it for that workspace (`main.rs`, FR-009).
 
   Pin the command, its flags, its JSON, and the codes in the contract tests. Time a rename with `task bench`'s reference workspace and record it in the learning (FR-001 to FR-009, AC-001 to AC-003, AC-005, NFR-004, NFR-005).
   - Task dependencies: T1.2
@@ -82,7 +84,7 @@ Manual verification (AC-013), by the orchestrator, with temporary folders:
 - [ ] T1.4 Test first: the `workspace.rename` operation (FR-011, FR-012).
   - Its kind in `Operation`, at body version 1, with `args` `{from, to, reason}`, `expect` recording `Expect::WorkspaceRename { workspace: Ref }`, and the envelope's `workspace` the global ID. It is recorded in the outbox in the rename's transaction on a connected machine, through T1.3's command, and nothing is recorded on an unconnected one.
   - The rename's sync line and `sync` JSON field on a connected machine (FR-003).
-  - Replay through the same core function, by global ID, judging no hold, and checking no `expect`, which `sync-service` T5.1 and T5.2 own.
+  - Replay through the same core function, by global ID, judging no hold, checking no `expect`, which `sync-service` T5.1 and T5.2 own, and making no ownership check. A rename replayed into a workspace with `received_at` set applies (AC-006).
   - A recorded stream with two renames replaying into a fresh database with the same name and `workspace_renames` rows.
   - A workspace's snapshot carrying `workspace_renames`, and applying them.
   - `CopyFrom`'s `was` and other recorded `Ref.was` names left unchanged by a rename.
@@ -91,7 +93,7 @@ Manual verification (AC-013), by the orchestrator, with temporary folders:
   - Task dependencies: T1.3
   - Commit group: rename-operation
 - [ ] T1.5 Test first: migrating an older snapshot on arrival (FR-016).
-  - Replay brings a `workspace.snapshot` from an older schema to this build's schema, one step per schema. The step from 7 to 8 accepts a snapshot without `workspace_renames`.
+  - Replay brings a `workspace.snapshot` from an older schema to this build's schema, one step per schema. The step from 7 to 8 accepts a snapshot without `workspace_renames`, tested with T1.2's schema 7 fixture.
   - Check whether schema 7's changes allow a step from 6 to 7, build it if they do, and record which steps exist in the learning.
   - Invert `tests/replay.rs`'s `when_its_snapshot_is_from_another_schema_then_replaying_it_is_refused` for an older schema, and keep it refusing a newer schema or one with no step.
   - Typed operations written at schema 7 still replay.
@@ -99,7 +101,7 @@ Manual verification (AC-013), by the orchestrator, with temporary folders:
   Amend ADR 0019: the kind, and migrating older snapshots on arrival (FR-016, FR-022, AC-007).
   - Task dependencies: T1.4
   - Commit group: snapshot-migration
-- [ ] T1.6 Update `skills/orcnotes/SKILL.md` with FR-023's rules and a row for each new code, and check that the skill text test covers them. Add "Rename a workspace" to `docs/development/cli.md`: the command, its refusals, former names, what other machines see, and what a rename leaves as it was. Add FR-016's release gate to `docs/operations/release.md`'s release checklist: no release carries schema 8 until AC-010's copy tests pass on `main` (FR-016, FR-023, AC-012).
+- [ ] T1.6 Update `skills/orcnotes/SKILL.md` with FR-023's rules and a row for each new code, and check that the skill text test covers them. Add "Rename a workspace" to `docs/development/cli.md`: the command, its refusals, former names, what other machines see, and what a rename leaves as it was. (FR-023, AC-012).
   - Task dependencies: T1.4, T1.5
   - Commit group: cli-docs
 - [ ] T1.7 User Manual Verification
@@ -116,13 +118,13 @@ A shared workspace's rename reaches the sync service, whose web UI shows the new
 
 Manual verification:
 - the two-machine tests with the service in process pass, and their end state (the service's `workspaces` row, B's copy, and A's outbox) is recorded in the learning;
-- `release.md` no longer holds the schema 8 gate;
+- AC-010's copy tests pass on the integration branch;
 - `task check` passes.
 
 - [ ] T2.1 **Gate.** First check that `sync-service` phase 3 (its T3.1 to T3.9) is merged on `main`, and merge `main` into this phase's branch. Until it is, stop and report; build nothing. Then, test first, in `crates/orcnotes-sync-server`, against the service in process:
   - `ops::read` taking a `workspace.rename`'s `to` as the workspace's name, and the store setting `workspaces.name` in the transaction that stores the operation;
   - the web UI showing the new name;
-  - the service taking the rename only from the workspace's first sender, reusing workspace-delete's lookup if it is on `main`, or building it for both;
+  - the service taking a workspace's name only from its first sender, from every source: `workspace.create`, `workspace.snapshot`, an `operation.part`'s `workspace_name`, and `workspace.rename`, reusing workspace-delete's lookup if it is on `main`, or building it for both. A create, snapshot, or part from another machine is stored and sets no name;
   - a rename from another machine refused with `WORKSPACE_ON_OTHER_MACHINE` as an error of the API, storing nothing, and the sending machine keeping it queued and reporting it in `sync status`;
   - if workspace-delete's erase is on `main`, a rename for an erased workspace stored as an erased operation and setting no name;
   - the service reading no other part of the body.
@@ -132,10 +134,10 @@ Manual verification:
   - Commit group: service-name
 - [ ] T2.2 Test first, on a receiving machine, after reading `copies` and `other_machines` as merged:
   - `copies::apply` replaying a `workspace.rename` into the sender's read-only copy, and the `other_machines` read showing the new name;
-  - a schema 8 machine rebuilding its copy of a machine whose schema 7 snapshot was queued at connect, the copy matching the writer;
+  - a schema 8 machine rebuilding its copy of a machine whose schema 7 snapshot was queued at connect, using T1.2's fixture, the copy matching the writer;
   - a copy stopped by a schema 8 operation starting again on another version (`copies::restart_stopped`) and applying the whole stream.
 
-  Remove the schema 8 gate from `docs/operations/release.md` once these pass (FR-012, FR-016, AC-008, AC-010).
+  These are AC-010, which the integration branch's pull request waits for (FR-012, FR-016, FR-024, AC-008, AC-010).
   - Task dependencies: T2.1
   - Commit group: copies-rename
 - [ ] T2.3 Test first, with two machines and the service in process:
@@ -187,11 +189,31 @@ Manual verification:
 
 - Phase completion commit: pending
 
-## Phase 4: Track-level User Manual Verification
+## Phase 4: The pull request to main
+
+- Phase dependencies: P2, P3
 
 ### Outcome
 
-The owner verifies the complete track against the approved specification and acceptance criteria. On this Mac, with builds from `main`, the service on loopback, and two machines in temporary folders, set up as workspace-delete's AC-018 sets them up (AC-014):
+The integration branch, with `main` merged in, passes `task check`, and its one pull request to `main` is open with the whole track and this track's Cadre state, journals, and receipts. It merges after this phase's manual verification and a final review round at the head that merges.
+
+Manual verification, by the orchestrator, the last check before the merge:
+- AC-010's copy tests and the two-machine tests pass on the integration branch;
+- with temporary folders, a rename, the old reference's refusal, and the app following it;
+- `task check` passes.
+
+- [ ] T4.1 Merge `main` into `track/workspace-rename` and run `task check`. Then open the one pull request from `track/workspace-rename` to `main`, for review under `docs/agents/review.md`. Its description says what the notes of the first release with schema 8 must say: upgrade the service before the machines, then update every connected machine. Earlier rounds may review it as it stands. The final round runs only after T4.2 and phase 4's completion commit are on the branch, so the reviewed head is the head that merges (FR-016, FR-024).
+  - Task dependencies: none
+  - Commit group: integrate
+- [ ] T4.2 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 5: Track-level User Manual Verification
+
+### Outcome
+
+After the merge, in a checkout of `main`, continuing this track's execution or starting a new one through `implement` (FR-024). The owner verifies the complete track against the approved specification and acceptance criteria. On this Mac, with builds from `main`, the service on loopback, and two machines in temporary folders, set up as workspace-delete's AC-018 sets them up (AC-014):
 - A renames a shared workspace from the CLI while A's app shows it;
 - A's app follows with the toast;
 - B's `orcnotes workspace list` and the service's web UI show the new name;
@@ -199,7 +221,7 @@ The owner verifies the complete track against the approved specification and acc
 
 Every temporary folder is removed afterwards.
 
-- [ ] T4.1 User Manual Verification
+- [ ] T5.1 User Manual Verification
 
 - Phase completion commit: pending
 
@@ -209,6 +231,7 @@ Pending. The orchestrator approves the track under the owner's standing rules. T
 
 - Plan revision 2, 2026-12-04: records spec revision 2, a wording fix for the names check. The graph is unchanged. See `revisions/revision-2.md`.
 - Plan revision 3, 2026-12-04: review round 1 of PR #107. See `revisions/revision-3.md`.
+- Plan revision 4, 2026-12-04: review round 2 of PR #107. See `revisions/revision-4.md`.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->
