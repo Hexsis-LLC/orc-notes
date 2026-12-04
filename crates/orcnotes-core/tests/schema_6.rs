@@ -171,6 +171,7 @@ fn writer(slot: u8) -> Writer {
     };
     Writer {
         known: vec![this.clone()],
+        service: None,
         this,
     }
 }

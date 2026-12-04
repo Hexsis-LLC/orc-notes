@@ -122,7 +122,9 @@ impl Command {
             Command::Init(_) => Kind::Write,
             Command::Workspace(command) => match command {
                 WorkspaceCommand::List | WorkspaceCommand::Show => Kind::Read,
-                WorkspaceCommand::Set { .. } | WorkspaceCommand::Link { .. } => Kind::Write,
+                WorkspaceCommand::Set { .. }
+                | WorkspaceCommand::Rename { .. }
+                | WorkspaceCommand::Link { .. } => Kind::Write,
             },
             Command::Session(command) => match command {
                 SessionCommand::List { .. } | SessionCommand::Show { .. } => Kind::Read,
@@ -264,7 +266,7 @@ impl Command {
             Command::Init(_) => uses(false),
             Command::Workspace(command) => match command {
                 WorkspaceCommand::List | WorkspaceCommand::Show => uses(false),
-                WorkspaceCommand::Set { .. } => uses(true),
+                WorkspaceCommand::Set { .. } | WorkspaceCommand::Rename { .. } => uses(true),
                 WorkspaceCommand::Link { .. } => uses(false),
             },
             Command::Session(command) => match command {
@@ -407,7 +409,7 @@ impl Command {
             Command::Init(_) => takes(false),
             Command::Workspace(command) => match command {
                 WorkspaceCommand::List | WorkspaceCommand::Show => takes(false),
-                WorkspaceCommand::Set { .. } => takes(true),
+                WorkspaceCommand::Set { .. } | WorkspaceCommand::Rename { .. } => takes(true),
                 WorkspaceCommand::Link { .. } => takes(false),
             },
             Command::Session(command) => match command {
@@ -542,6 +544,18 @@ pub enum WorkspaceCommand {
     Link {
         /// The synced workspace's name.
         name: String,
+    },
+    /// Rename the workspace, a session write. Its former name is then
+    /// refused with WORKSPACE_RENAMED, naming the new one, and stays
+    /// reserved for it on this machine.
+    Rename {
+        /// The new name: lowercase letters and digits joined by single
+        /// hyphens, at most 63 characters.
+        new_name: String,
+        /// Why it is renamed, kept with the rename; at most 2,000
+        /// characters.
+        #[arg(long)]
+        reason: String,
     },
     /// Set or clear the workspace's idle-after rule and its tracking
     /// thresholds, a session write. Changing a threshold needs the user's

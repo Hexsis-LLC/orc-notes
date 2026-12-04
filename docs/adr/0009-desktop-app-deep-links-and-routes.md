@@ -6,6 +6,8 @@ status: accepted
 
 > Amended on 2026-11-30: references now use `orcnotes://`. The app registers `ornotes://` too: the one router rewrites an old link to `orcnotes://`, opens the same place, and shows a toast with Copy new link ([decision](../product-decisions.md#rename-or-notes-to-orc-notes), [ADR 0012](0012-rename-to-orc-notes.md)).
 
+> Amended on 2026-12-04: routes and references are keyed on a workspace's name, which an agent can now change. A route or an `orcnotes://` reference that names a former name opens the same place under the current name, replacing that history entry, with a toast, since the app's commands answer a former name with `WORKSPACE_RENAMED` and `details.now`, which the front end handles in one place. A rename is never treated as a delete ([decision](../product-decisions.md#let-agents-rename-a-workspace), [ADR 0024](0024-rename-a-workspace-with-former-names.md)).
+
 People paste and click **References** between the CLI, agent chats, and the desktop app ([ADR 0003](0003-references-and-ids.md)). The app has to open one from anywhere in macOS, from its own Open reference field, and from links inside rendered Markdown, and land on the same view each time.
 
 ## Registering the scheme
