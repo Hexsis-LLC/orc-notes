@@ -1,8 +1,8 @@
 # Plan: Let a person delete a workspace
 
 - Track: `workspace-delete`
-- Spec revision: 6
-- Plan revision: 6
+- Spec revision: 7
+- Plan revision: 7
 - Status: proposed
 
 The track declares no Cadre dependency. The plan gates on `sync-service` instead. Here "phase N" means a phase of this plan, and "`sync-service` phase N" a phase of that track.
@@ -149,7 +149,7 @@ Manual verification:
     - each rewritten into FR-010's scrubbed form at a new body version of its kind, keeping its machine-level change, the machine-level rows' IDs in `new`, and the `session` Ref, and dropping all of `carry_out`, all of `effects`, and the IDs of rows made in the session (such as `--for`'s acknowledgements) from `new`;
     - a `friction settle --add-instruction … --layer global` kept as a scrubbed machine-level `instructions.add` with the instruction's global ID and number, and no key, note, outcome, or workspace;
     - their scrubbed envelopes carried in the `workspace.delete`'s `scrubbed`, split into numbered `workspace.delete` parts when they'd pass the 256 KiB limit;
-  - operations sent in parts (`operation.part`, `sync-service` phase 3): every part of the workspace's operations becoming an erased operation; a machine-level operation sent in parts reassembled from the outbox and, when it names one of the workspace's sessions, its parts erased, their op IDs in `erased`, and its scrubbed whole in `scrubbed`; and the `of` of each in `parted`;
+  - operations sent in parts (`operation.part`, `sync-service` phase 3): every part of the workspace's operations becoming an erased operation; a machine-level operation sent in parts reassembled from the outbox and, when it names one of the workspace's sessions, rewritten in place: its scrubbed whole split again into parts that reuse the original parts' op IDs, `machine_seq`s, and `of`, at `operation.part`'s new rewritten body version, carried in `scrubbed`, with any part left over erased and its op ID in `erased`; and the `of` of each in `parted`. First check that `sync-service` phase 3's slice size leaves room for the `scrubbed` marker, so the rewrite never needs more parts than the original; a difference goes to `revise`;
     - ordinary writes kept at the current body version with `scrubbed` left out, so `Envelope::from_json` round-trips them;
     - the whole stream, scrubbed operations included, replaying in stream order into a fresh database;
     - readers of the earlier body versions kept;
@@ -159,12 +159,13 @@ Manual verification:
   - a workspace never shared recording nothing;
   - a removed machine refusing a shared workspace with `SYNC_MACHINE_REMOVED` and deleting an unshared one (FR-015).
 
-  Amend ADRs 0015 and 0019: the two kinds, `workspace.delete`'s scrubbed envelopes and parts, the scrubbed body versions, and how replay applies a scrubbed operation (FR-009, FR-010, FR-015, AC-005, AC-007, AC-008, AC-010).
+  Amend ADRs 0015 and 0019: the two kinds, `workspace.delete`'s scrubbed envelopes and parts, the scrubbed body versions, `operation.part`'s rewritten body version, and how replay applies a scrubbed operation (FR-009, FR-010, FR-015, AC-005, AC-007, AC-008, AC-010).
   - Task dependencies: none
   - Commit group: sync-operations
 - [ ] T2.2 Test first, in `crates/orcnotes-sync-server`, against the service in process. `erase_workspace` stores a `workspace.delete` and, in the same transaction, turns every stored operation of that workspace into an erased operation that keeps `seq`, `received_at`, `op`, `machine`, and `machine_seq`. Cover:
   - erasing only for the machine that first sent the workspace's operations, and refusing a `workspace.delete` from any other with `WORKSPACE_ON_OTHER_MACHINE`, erasing nothing, and the sending machine stopping at it and reporting it in `sync status`;
-  - turning every stored `operation.part` of the workspace, and each one the `workspace.delete` lists in `erased` once checked as the sender's own part on envelope fields, into an erased operation;
+  - turning every stored `operation.part` of the workspace, and each leftover part the `workspace.delete` lists in `erased` once checked as the sender's own part on envelope fields, into an erased operation;
+  - replacing each stored part of a rewritten machine-level operation with the rewritten part of the same op ID, so its `seq`s stay;
   - replacing the stored copy of each operation the `workspace.delete` carries in scrubbed form, by op ID, checking only envelope fields (the sender's `machine`, a stored `op`, and a `workspace` that is none or the deleted one), and keeping a listed friction settlement's scrubbed `instructions.add` rather than erasing it;
   - erasing only on the last part of a split `workspace.delete`;
   - `PRAGMA secure_delete = ON` for the transaction, and a TRUNCATE checkpoint retried after it until one succeeds;
@@ -182,6 +183,8 @@ Manual verification:
   - replacing each operation the `workspace.delete` carries in scrubbed form, among its received operations and in its read-only share, by op ID, taking only the sender's envelopes;
   - blanking the `was` name of every `CopyFrom` reference to the workspace;
   - removing every unfinished part it holds of an operation the `workspace.delete` names in `parted` (the `part:<of>:<n>` keys in the sender's copy's `sync_state`), and turning any stored part in `erased` into an erased operation;
+  - replacing each stored part of a rewritten machine-level operation by op ID, and a reassembled whole kept under its `of` with the whole of the rewritten parts;
+  - keeping each unfinished part's arrival `seq`, and, when a rewritten part arrives for an `of` whose held parts are at the earlier version, dropping them and pulling again from the lowest of those `seq`s, applying nothing twice;
   - `PRAGMA secure_delete = ON` for the transaction, and the TRUNCATE checkpoint retried as FR-005 does;
   - a `workspace.delete` from another machine ignored, tested by applying it here directly (AC-008);
   - recording it in `deleted-workspaces.json`, so a checkout linked to it gets `WORKSPACE_DELETED`;
@@ -205,7 +208,7 @@ Manual verification:
     - the friction settlement is kept as a scrubbed `instructions.add`;
     - the service and the other machine hold the same scrubbed envelopes;
     - the whole stream replays in stream order into a fresh database;
-    - two operations over 256 KiB, one of the workspace and one machine-level naming its session, each with some parts sent and B holding some unfinished: every part is erased on A and the service, B's `part:<of>:<n>` keys for them are gone, and the machine-level one is kept as its scrubbed whole (AC-005);
+    - two operations over 256 KiB, each with some parts sent and B holding some unfinished: one of the workspace, every part of which is erased on A and the service; and a global instruction add of about 300 KiB made with `--session`, followed by a small edit, whose parts keep their op IDs and `seq`s everywhere, rewritten to the scrubbed add, any leftover part erased, B's earlier parts and `part:<of>:<n>` keys gone, and the add replaying before the edit (AC-005);
   - a shared copy source refused with `WORKSPACE_COPY_SOURCE` across machines (AC-007);
   - the service refusing a `workspace.delete` from a machine other than the workspace's first sender (AC-008), a re-added machine refusing a workspace it shared under its earlier identity, and a switch of service not tripping that check (AC-010).
 
@@ -344,6 +347,7 @@ Pending. The orchestrator approves the track under the owner's standing rules. E
 - Plan revision 4, 2026-12-03: review round 3 of PR #97. See `revisions/revision-4.md`.
 - Plan revision 5, 2026-12-04: review round 4 of PR #97. See `revisions/revision-5.md`.
 - Plan revision 6, 2026-12-04: `operation.part`, from `sync-service` phase 3's re-review. Plan phases 1 and 3 are complete, with their commits. See `revisions/revision-6.md`.
+- Plan revision 7, 2026-12-04: a machine-level operation sent in parts is rewritten in place, from the re-review of PR #105. See `revisions/revision-7.md`.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->

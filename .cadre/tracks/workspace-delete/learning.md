@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":6,"planRevision":6,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":7,"planRevision":7,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 6
-- Plan revision: 6
+- Spec revision: 7
+- Plan revision: 7
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -82,6 +82,10 @@ Reassessed in revision 5: the three patterns, their hashes, and their applicabil
 Reassessed in revision 6: the patterns, their hashes, and their applicability are unchanged. `sync-service` phase 3's re-review (PR #101) adds `operation.part`, which sends an operation over 256 KiB as parts, each carrying the whole's ID (`of`) and a slice of its text ([ADR 0015](../../../docs/adr/0015-sync-operations-and-ids.md)'s note of 2026-12-04, on its branch). Two things follow:
 - **Receivers.** A receiver keeps unfinished parts in its copy's `sync_state` under `part:<of>:<n>` keys, which name no workspace, so `workspace.delete` lists the `of` of each part it erased, in `parted`.
 - **Machine-level operations.** A machine-level operation's parts name no workspace either, so the deleting machine reassembles them to scrub them, and lists their op IDs in `erased` for the body-blind service.
+
+### A machine-level operation sent in parts (revision 7)
+
+Reassessed in revision 7: the patterns, their hashes, and their applicability are unchanged. The re-review of PR #105 found that revision 6's handling lost such an operation's place in the stream. The service stores only its parts, so it can't replace the whole by its `of`, and a scrubbed whole sent anew would land after a later edit of the same instruction. So the delete rewrites it in place: the scrubbed whole is split again into parts that reuse the original part IDs, any leftover part is erased, and the service and receivers replace stored parts by op ID. A receiver part-way through it drops its earlier slices and pulls again from their first `seq`.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: Decisions, the local delete, the CLI, and the release check
