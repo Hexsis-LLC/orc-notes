@@ -47,6 +47,16 @@ pub struct Context {
     reading: Option<crate::holders::Copy>,
 }
 
+/// What a session write whose repeat is harmless did (issue #141).
+#[derive(Debug)]
+pub enum Outcome<T> {
+    /// It changed its subject: the work's value and the instructions due.
+    Changed(T, Vec<Instruction>),
+    /// It asked for exactly the state its subject is already in, so it
+    /// wrote nothing: the core's `NO_CHANGE` refusal, saying why.
+    Unchanged(Error),
+}
+
 impl Context {
     pub fn new(cli: &Cli, command: String) -> Context {
         Context {
@@ -419,6 +429,42 @@ impl Context {
         f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
         self.write_in_session(options, f)
+    }
+
+    /// [`Context::session_write_with`] for a write whose repeat is harmless
+    /// (issue #141). When it asks for exactly the state its subject is
+    /// already in, the core refuses it with a `NO_CHANGE` marked as a
+    /// repeat, which rolls the transaction back, so it wrote, counted,
+    /// settled, and acknowledged nothing: it comes back as
+    /// [`Outcome::Unchanged`] with that refusal. The refusal stands for a
+    /// write with `--for`, since a write that changes nothing carries out no
+    /// instruction, and for a replay, whose operation recorded a change.
+    pub fn session_write_or_repeat<T>(
+        &mut self,
+        options: WriteOptions<'_>,
+        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+    ) -> Result<Outcome<T>> {
+        match self.write_in_session(options, f) {
+            Ok((value, due)) => Ok(Outcome::Changed(value, due)),
+            Err(error) if error.code == ErrorCode::NoChange && error.repeat => {
+                if self.is_replaying() {
+                    return Err(error);
+                }
+                if !self.carry_out.is_empty() {
+                    let ids = self.carry_out.join(" ");
+                    let session = self.acting_session().unwrap_or_default();
+                    return Err(Error {
+                        message: format!(
+                            "{}, so this write carries out no instruction; acknowledge what it names with `orcnotes instructions ack {ids} --session {session}` instead",
+                            error.message
+                        ),
+                        ..error
+                    });
+                }
+                Ok(Outcome::Unchanged(error))
+            }
+            Err(error) => Err(error),
+        }
     }
 
     fn write_in_session<T>(
