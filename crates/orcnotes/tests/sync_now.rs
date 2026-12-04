@@ -92,8 +92,10 @@ mod given_a_machine_with_a_queued_write_and_another_machines_work_on_the_service
 
         let synced = mac.json(&["sync", "now"]);
 
-        // Omarchy's share and its log line; mac's own echoes don't count.
-        assert_eq!(synced["data"]["received"], 2, "{synced}");
+        // Omarchy's share, its snapshot and the location that follows it
+        // (workspace-locations FR-003), and its log line; mac's own echoes
+        // don't count.
+        assert_eq!(synced["data"]["received"], 3, "{synced}");
     }
 
     #[test]
@@ -199,7 +201,8 @@ mod given_a_connected_machine_whose_service_doesnt_answer {
     fn when_it_syncs_now_then_its_write_stays_queued() {
         let (_service, env, _) = setup();
         let status = env.json(&["sync", "status"]);
-        assert_eq!(status["data"]["queued"], 2, "{status}");
+        // Its share, the snapshot and its location, and its write.
+        assert_eq!(status["data"]["queued"], 3, "{status}");
     }
 
     #[test]
@@ -211,7 +214,7 @@ mod given_a_connected_machine_whose_service_doesnt_answer {
         let words: Vec<&str> = advice.last().unwrap().split(' ').skip(1).collect();
         let synced = env.json(&words);
 
-        assert_eq!(synced["data"]["sent"], 2, "{synced}");
+        assert_eq!(synced["data"]["sent"], 3, "{synced}");
     }
 }
 

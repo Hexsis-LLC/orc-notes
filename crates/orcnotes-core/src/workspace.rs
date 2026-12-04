@@ -806,6 +806,119 @@ pub fn find_by_name(conn: &Connection, name: &str) -> Result<Workspace> {
     ))
 }
 
+/// What a workspace's location is: its repository's root, or the folder a
+/// workspace outside any repository was made in (workspace-locations FR-001).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocationKind {
+    Repository,
+    Folder,
+}
+
+impl LocationKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LocationKind::Repository => "repository",
+            LocationKind::Folder => "folder",
+        }
+    }
+}
+
+/// Where a workspace lives on the machine whose database, or read-only copy,
+/// holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct Location {
+    pub path: String,
+    pub kind: LocationKind,
+}
+
+/// The `sync_state` key holding the folder of the workspace with global ID
+/// `gid`: machine-local, never sent as rows (ADR 0002's note of 2026-12-04).
+fn folder_key(gid: &str) -> String {
+    format!("folder:{gid}")
+}
+
+/// The workspace's location: `repo_root` when it's set, else the folder
+/// recorded for it, else none. It reads the same way from this machine's
+/// database and from a read-only copy of another machine.
+pub fn location(conn: &Connection, workspace: &Workspace) -> Result<Option<Location>> {
+    if let Some(root) = &workspace.repo_root {
+        return Ok(Some(Location {
+            path: root.clone(),
+            kind: LocationKind::Repository,
+        }));
+    }
+    let Some(gid) = gid(conn, workspace)? else {
+        return Ok(None);
+    };
+    let value = |key: String| -> Result<Option<String>> {
+        Ok(conn
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = ?1",
+                [key],
+                |row| row.get(0),
+            )
+            .optional()?)
+    };
+    if let Some(path) = value(folder_key(&gid))? {
+        return Ok(Some(Location {
+            path,
+            kind: LocationKind::Folder,
+        }));
+    }
+    // What the machine that sent the workspace said, last: a checkout this
+    // machine links, or a folder it records, comes first.
+    Ok(value(sent_key(&gid))?.and_then(|sent| serde_json::from_str(&sent).ok()))
+}
+
+/// The `sync_state` key holding the location the machine that sent the
+/// workspace with global ID `gid` gave it, kept apart from this machine's
+/// own `repo_root` and folder, so a sender's checkout never stands for one
+/// here.
+fn sent_key(gid: &str) -> String {
+    format!("location:{gid}")
+}
+
+/// Records `folder` as the folder of `workspace`, a workspace outside any
+/// repository, when it has no location yet; a folder once recorded never
+/// changes (workspace-locations FR-002). Returns whether it recorded one.
+pub fn record_folder(conn: &Connection, workspace: &Workspace, folder: &Path) -> Result<bool> {
+    if workspace.repo_root.is_some() {
+        return Ok(false);
+    }
+    let Some(gid) = gid(conn, workspace)? else {
+        return Ok(false);
+    };
+    let inserted = conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO NOTHING",
+        params![folder_key(&gid), path_text(folder)],
+    )?;
+    Ok(inserted > 0)
+}
+
+/// Keeps the location of the workspace with global ID `gid`, as another
+/// machine sent it in `workspace.locate`, under its own `location:` key: it
+/// never sets `repo_root` or the `folder:` key, which say where the workspace
+/// lives on the machine whose database this is (workspace-locations FR-004). A location for a workspace the copy doesn't
+/// hold changes nothing and doesn't stop the copy: it says only where a
+/// workspace lives, which the copy can do without.
+pub fn set_location(conn: &Connection, gid: &str, location: &Location) -> Result<()> {
+    let id: Option<i64> = conn
+        .query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    if id.is_none() {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![sent_key(gid), serde_json::to_string(location)?],
+    )?;
+    Ok(())
+}
+
 /// The workspace's global ID.
 pub fn gid(conn: &Connection, workspace: &Workspace) -> Result<Option<String>> {
     Ok(conn.query_row(

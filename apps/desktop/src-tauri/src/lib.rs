@@ -13,6 +13,7 @@ pub mod ipc;
 pub mod macos;
 pub mod menu;
 pub mod navigation;
+pub mod places;
 pub mod state;
 pub mod sync;
 pub mod tray;
