@@ -6,18 +6,18 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":4,"planRevision":4,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":5,"planRevision":5,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 4
-- Plan revision: 4
+- Spec revision: 5
+- Plan revision: 5
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
 | `patterns/actionable-refusals.md` | New and changed refusals: `WORKSPACE_RENAMED`, `WORKSPACE_ON_OTHER_MACHINE` (another machine's workspace, or one first shared under an earlier identity), `WORKSPACE_NAME_TAKEN` for a former name, `NO_CHANGE`, and `WORKSPACE_MISMATCH`'s narrower meaning. | `WORKSPACE_RENAMED`'s advice gives the exact command for each input in backticks (`--workspace <new>`, the command without `--workspace` inside a repository, `orcnotes://<new>/…`, `--copy-from <new>`, `orcnotes workspace link <new>`) and `details.now`. The earlier-identity refusal can't be cleared by the agent, so its advice says the user decides, quoting no command. A test extracts that advice and runs it in temporary folders and `PATH`, then checks the command succeeds. `WORKSPACE_NAME_TAKEN` names the workspace on this machine that holds the name, or held it as a former name, so the agent can choose another. List new codes between `NOT_INSTALLED_CLI` and `STALE_SESSIONS` so the skill test reads them. No refusal may block the command that clears it: a rename never needs the old name to be free. |
-| `patterns/core-invariant-guards.md` | Unique names and reserved former names are core rules that `init`, `workspace rename`, and replay can each break. | Put the checks in the core. The name checks run on every path, replay included. The ownership checks (another machine's workspace, an earlier identity) are a core function the CLI's write path calls and replay never does, because replay sets `received_at` on every workspace it applies. Check uniqueness, ignoring case, against live names and former names on every path that sets a name: `init` (named, `--name`, default), `rename`, and replay of `workspace.rename`. Test that every refused rename leaves nothing changed, with only the refusal log's row written. |
+| `patterns/core-invariant-guards.md` | Unique names and reserved former names are core rules that `init`, `workspace rename`, and replay can each break. | Put the checks in the core. The name checks run on every path, replay included. The ownership checks (another machine's workspace, an earlier identity) are a core function that the rename's command handler calls only when its `Context` isn't replaying (`Context::is_replaying()`). Replay runs the same handler, and sets `received_at` on every workspace it applies. Check uniqueness, ignoring case, against live names and former names on every path that sets a name: `init` (named, `--name`, default), `rename`, and replay of `workspace.rename`. Test that every refused rename leaves nothing changed, with only the refusal log's row written. |
 | `patterns/scope-guards-to-the-change.md` | The former-name lookup and reservation must apply only where the name can still mean the renamed workspace. | A live workspace with the name always wins over a former name, and a former name over the record of deletions. A workspace may take back its own former name. The service's name change applies only to the workspace's first sender, and never to an erased workspace. The earlier-identity check counts only identities on the current service. Test both ways: the guard fires on the renamed workspace's former name, and stays quiet on an unrelated name and on the workspace's own former name. |
 
 ### Reference: constraints from `sync-service` and `workspace-delete`
@@ -28,10 +28,12 @@ The track declares no Cadre dependency: the orchestrator's choice, as for worksp
 | --- | --- |
 | `.cadre/tracks/sync-service/spec.md` | `e542e3cc5ab9d2e74c56a2d922210d34de047897c235d1115b248f678f576b1c` |
 | `.cadre/tracks/sync-service/learning.md` | `b9ee109bb67b7973a8c3a95fd2906a65ef18749094c0ff68857d94b3fba034c4` |
-| `.cadre/tracks/workspace-delete/spec.md`, revision 7, on `wd/p1-core-cli` | `9676f3d42799940dad114e149254aaa9f49753d7ddece92ce0f1f0c63cec20fc` |
-| `.cadre/tracks/workspace-delete/learning.md`, on `wd/p1-core-cli` | `e01a438d75e4da15404cc57b3f29c4c18e2b8961f1bf118d66c46d9782c4ff10` |
+| `.cadre/tracks/workspace-delete/spec.md`, revision 7, on `track/workspace-delete` at `286108b4` | `9676f3d42799940dad114e149254aaa9f49753d7ddece92ce0f1f0c63cec20fc` |
+| `.cadre/tracks/workspace-delete/learning.md`, on `track/workspace-delete` at `286108b4` | `e01a438d75e4da15404cc57b3f29c4c18e2b8961f1bf118d66c46d9782c4ff10` |
+| `.cadre/tracks/workspace-delete/spec.md`, revision 8, on `wd/revise-8` (PR #108) | `9a85adf0ced137fbd9fd69c71c5275b9a37f4d01db8a8107c6e0be659d5c062c` |
+| `.cadre/tracks/workspace-delete/learning.md`, on `wd/revise-8` (PR #108) | `f95a3b0130b7e71637c93c2ecb4c1f0ead5f8e5c59f12ab959b9dcdda6a449c5` |
 
-Workspace-delete's revision 7 is on `wd/p1-core-cli`, merging into `track/workspace-delete`, and not yet on `main`. Its rewrites of `operation.part` operations (its FR-010) apply only to machine-level operations written in a deleted workspace's sessions. A `workspace.rename` is workspace-scoped: a delete turns it into an erased operation whole, sent in parts or not, and never rewrites it.
+Workspace-delete's revision 7 has merged into `track/workspace-delete` (`286108b4`), not yet `main`. Its revision 8, in PR #108, counts only the current service's identities in the earlier-identity check and requires the record for older connections, as this track's FR-004 does; both tracks share one check. Its rewrites of `operation.part` operations (its FR-010) apply only to machine-level operations written in a deleted workspace's sessions. A `workspace.rename` is workspace-scoped: a delete turns it into an erased operation whole, sent in parts or not, and never rewrites it.
 
 | ID | Constraint | Source |
 | --- | --- | --- |
@@ -66,6 +68,14 @@ Reassessed in revision 4: the three patterns, their hashes, and their applicabil
 - **The refusal log reads `details.now`** for `WORKSPACE_RENAMED`, so names given as arguments log the right workspace (spec FR-009).
 - **The service's name, from every source.** On PR #101 the store takes a name from any machine's create, snapshot, or part, so the first-sender rule covers every source (spec FR-013).
 - **A real older snapshot.** A schema 7 snapshot fixture is captured before the schema changes (spec FR-016).
+### Review round 3 of PR #107 (revision 5)
+
+Reassessed in revision 5: the three patterns, their hashes, and their applicability are unchanged. Round 3 was a full round, and the owner chose "Fix, light check, merge": the orchestrator checks this revision's diff, and no fourth full round follows. The constraints gain:
+- **Replay runs the CLI's handler.** `operations::replay` builds the CLI's `Command` and runs `commands::run` in a replaying `Context`, so the ownership check is skipped by the handler when replaying (`Context::is_replaying()`), and tested both ways (spec FR-004, FR-012).
+- **The current identity is the connection's.** It is recorded in the CLI's first write transaction or before a send, never on a read of `sync.json`, which the app also makes (spec FR-004).
+- **One shared identity check**, with the per-service rule, replacing an older one if it reached `main` first (spec FR-004).
+- **A rename is whole.** `--reason` is capped at 2,000 characters, so a rename is never sent in parts and the service can read it (spec FR-001).
+- **A rename is never a delete** in the app: only `WORKSPACE_DELETED` or `WORKSPACE_NOT_FOUND` count (spec FR-017).
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: Decisions, schema 8, the command, and former names
