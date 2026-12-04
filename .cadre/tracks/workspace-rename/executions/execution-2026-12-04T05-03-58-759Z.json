@@ -4,7 +4,7 @@
   "executionId": "2026-12-04T05-03-58-759Z",
   "trackId": "workspace-rename",
   "status": "in_progress",
-  "checkpoint": "P2:completed",
+  "checkpoint": "T3.1:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -494,7 +494,7 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -513,16 +513,35 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "9e27b4f0",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: apps/desktop/src-tauri/tests/renamed.rs (6) seen red on the cards' former_names (the other five already pass, since every app command looks a workspace up through the core's find_by_name) and green after. Covers every read naming 'ws' (every_read) refused with WORKSPACE_RENAMED, details.now on workspace and resolve_reference, 'renamed' answering, cards' former_names ['ws'], and other_machines showing a copy's renamed workspace. scripts/test-desktop.sh (every desktop test, boundary pins unchanged) and cargo test -p orcnotes-core pass; clippy clean on both.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "former_names lives on the core's WorkspaceCard, so the app's card JSON gains it with no app code.",
+          "ADR 0007's and 0009's notes were added here; ADR 0007's pinned lists are unchanged (boundary tests pass)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.2: the front end's one handler for WORKSPACE_RENAMED, the toast, the stored view's key, and the types and fixtures, test first, with svelte-autofixer.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/tests/renamed.rs",
+            "sha256": "4feb64d7c825366baa577e03f2a9d15ceb6e39bc21421706cf4d72b937f111f1"
+          },
+          {
+            "path": "crates/orcnotes-core/src/overview.rs",
+            "sha256": "440f81859e09924f0943a616b3ac3702f2d87bf24a9ba76ca95473bde06b4784"
+          }
+        ]
+      }
     },
     "T3.2": {
       "commitGroup": "app-follow",
