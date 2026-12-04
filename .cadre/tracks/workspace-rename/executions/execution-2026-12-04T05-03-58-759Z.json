@@ -4,7 +4,7 @@
   "executionId": "2026-12-04T05-03-58-759Z",
   "trackId": "workspace-rename",
   "status": "in_progress",
-  "checkpoint": "T1.5:completed",
+  "checkpoint": "P1:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -24,15 +24,15 @@
       "kind": "phase",
       "phaseId": "P1",
       "dependencies": [],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "1ee2beca",
+      "mergeCommit": "1ee2beca",
+      "verification": "Every phase 1 task is complete with its commit (5f97489c, 4b18bf8a, b6c5bd9c, 2bc0206c, fccf4758, 1ee2beca) and T1.7's verification recorded; the phase learning is written. Affected tests pass at each commit; CI's full task check gates each PR before it merges into track/workspace-rename.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5 (T3 thread 1eba98bb, 2026-12-04).",
       "blocker": null
     },
     "T1.1": {
@@ -272,16 +272,35 @@
         "T1.4",
         "T1.5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "1ee2beca",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "skill_text test passes with both new codes' rows (added in T1.2) and the new rules; skill tests in orcnotes-core (skill, skill_ack) and orcnotes (skill_gate, skill_ack, skill_text) all pass; every relative link in docs/development/cli.md resolves. The release.md gate this task once held was dropped in revision 4 (integration branch instead).",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The skill's workspace bullet carries the whole rename rule; the error-code rows came with the codes in T1.2.",
+          "cli.md's section names the code paths (workspace::rename, check_rename_owner, main.rs's advice and refusal log, workspace_renames) and the two test files."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.7: phase 1's manual verification with temporary folders (AC-013), then the phase's completion and learning.",
+        "sources": [
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "ad6f492c8616d44cc4d761ac07c84678ee40478291dd21f9f3de9fea51a782f9"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "cda2c0abd6502c2cc3340e240b78aa9a546d2b87d4860eaf606d9729236d358e"
+          }
+        ]
+      }
     },
     "T1.7": {
       "id": "T1.7",
@@ -295,15 +314,15 @@
         "T1.5",
         "T1.6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "1ee2beca",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "AC-013 by hand with the built CLI and temporary HOME, ORCNOTES_DATA_DIR, CLAUDE_CONFIG_DIR and XDG_DATA_HOME (removed after): a rename printed 'Renamed the workspace 'repo' to 'renamed'.' and the former-name line; `--workspace repo workspace show` outside the repository was refused with WORKSPACE_RENAMED and its advice `orcnotes --workspace renamed workspace show` ran; `--workspace repo init` was refused with WORKSPACE_NAME_TAKEN; workspace show listed the rename. A release-build rename took 11.4 ms. Every group's affected tests pass at its commit, and CI's full task check was green on #111 and #119 when last read; the later PRs' CI is pending.",
+      "approval": "Track approval mode (policy v2): phase verification is performed autonomously under the orchestrator's approval of workspace-rename revision 5 (T3 thread 1eba98bb, 2026-12-04). No human approval is claimed; the orchestrator reviews each PR.",
       "blocker": null
     },
     "P2": {

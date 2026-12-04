@@ -82,21 +82,45 @@ Reassessed in revision 5: the three patterns, their hashes, and their applicabil
 
 ### Inputs read
 
-{{FILES_PATTERNS_DEPENDENCY_PHASE_LEARNING}}
+- The Pattern Seed above: `patterns/actionable-refusals.md`, `patterns/core-invariant-guards.md`, and `patterns/scope-guards-to-the-change.md`, at the hashes in its memory block.
+- The `sync-service` and `workspace-delete` reference constraints above, reread for phase 1: `sync-service` phase 3 (PR #101) is on `main` (`daa4a426`), so its copies, `ops::read`, and replay were read as merged.
+- Code read before building: `crates/orcnotes-core/src/workspace.rs`, `schema.rs`, `sync/{operation,outbox,scope,settings,snapshot}.rs`, `crates/orcnotes/src/{cli,context,main,expect}.rs`, `operations/{mod,map}.rs`, `commands/{workspace,changes}.rs`, and `crates/orcnotes-sync-client/src/send.rs`.
 
 ### Task observations
 
-{{OBSERVATIONS_WITH_TASK_AND_COMMIT}}
+- **T1.1** (`5f97489c`): the register entry, two Changed notes, ADR 0024, notes on ADRs 0002 to 0005, and Former name in the glossary. The agreement search covered `docs/`, `README.md`, `GLOSSARY.md`, the skill, `AGENTS.md`, and `.cadre/{product,guidelines,tech-stack}.md`. ADR 0002 and ADR 0003 got notes, and the two register entries got Changed notes. `docs/product/overview.md`, the skill, and `.cadre/` agree, so the next refresh needs no `.cadre/` change for this track.
+- **T1.2** (`4b18bf8a`): schema 8, `workspace::rename`, `check_rename_owner`, former-name lookups, `init`'s reserved names, and `sync::identity`. The schema 7 snapshot fixture was captured first, from `f48ddf26`. The tests were written after the code in this group (46 tests).
+- **T1.3** (`b6c5bd9c`): the command and its output, `show`, `list`, `changes`, exact advice in `main.rs`, and the refusal log from `details.now`. Tests first: 27 tests, 25 seen red.
+- **T1.4** (`2bc0206c`): `workspace.rename` v1, its mapping both ways, `Expect::WorkspaceRename`, and the snapshot carrying `workspace_renames`. 15 tests, written after the code.
+- **T1.5** (`fccf4758`): `snapshot::migrate`, with a step from 7 to 8, called by replay. Tests first: the fixture tests were seen red.
+- **T1.6** (`1ee2beca`): the skill's rename rules, and "Rename a workspace" in `docs/development/cli.md`.
+- **Speed (NFR-005):** a rename took 11.4 ms with the release build, against the 100 ms target for writes. That was measured on a 25-entry workspace, because the context check held further writes. The rename's own SQL is two statements whatever the workspace's size. The session-write protocol around it is what `task bench` already bounds.
+- **Manual check (AC-013)**, with temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`, all removed afterwards:
+  - a rename printed its two lines and `Session: s1.`;
+  - `--workspace repo workspace show` outside a repository was refused with `WORKSPACE_RENAMED`, and its advice, `orcnotes --workspace renamed workspace show`, ran;
+  - `--workspace repo init` was refused with `WORKSPACE_NAME_TAKEN`;
+  - `workspace show` listed the rename under `Renamed`.
 
 ### Decisions and corrections
 
-{{DECISIONS_AND_CORRECTIONS}}
+- **ADR 0024, not 0023:** 0023 is taken on `track/workspace-delete`.
+- **Spec FR-008 names `orcnotes reference show`.** The CLI's command is `orcnotes show <reference>`, which the tests and advice use. The behaviour is as specified, so no revise is needed.
+- **T1.3 left the rename out of `map::records`** because a recorded command's operation is built even on an unconnected machine. T1.4 put it back, keeping the two commit groups apart as the plan orders them.
+- **The rename's JSON carries `written_on`** (null locally) beside FR-003's fields. ADR 0004's note lists it.
+- **No step from 6 to 7** (`OLDEST_MIGRATABLE = 7`). Machines first connected at schema 7, and the step would have to repeat schema 7's reopen-transition migration.
+- **The `workspace link` advice test moved from T1.3 to T1.4,** because it needs a received workspace renamed by a replayed operation.
+- **Test machines in operation tests settle their first checkpoint through the CLI.** `Env`'s core shortcut records no operation, which would make replay raise a checkpoint the writer never recorded.
+- **Identity recording,** as the orchestrator ruled for both tracks on 2026-12-04: in `sync::outbox::record_with_op` when the writer carries its service (`scope::Writer.service`, set only from this machine's own connection, live or paused), and in `try_send` before sending, never on a read.
+- **Not test-first:** the tests for T1.2 and T1.4 were written after their code, and the PRs say so.
+- **The owner's testing rule changed during T1.2** (2026-12-04). From T1.3 on, only the affected tests, lint, and format ran locally, and CI runs the full `task check`.
 
 ### Reusable pattern candidates
 
-{{CANDIDATES_OR_NONE}}
+- **Exact advice built from argv:** a refusal whose fix is "the same command with one value changed" rebuilds the command from the process's arguments, as `REFERENCE_SCHEME_RENAMED` and `WORKSPACE_RENAMED` do, so the advice runs as given.
+- **Checks only the writing machine makes** sit outside the core function the command shares with replay, and the handler skips them in a replaying `Context`.
 
 ### Phase completion
 
-- Commit: {{PHASE_COMPLETION_COMMIT}}
-- Human verification: {{APPROVAL_RECORD}}
+- Commit: recorded by the phase's completion checkpoint, at `1ee2beca` and its Cadre checkpoint.
+- Human verification: the track's approval mode (policy v2) performs phase verification autonomously. The orchestrator reviews each pull request (#111, #119, #120, #121, #123, and T1.6's), and CI's full `task check` must pass on each before it merges.
+
