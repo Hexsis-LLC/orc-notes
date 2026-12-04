@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 2,
+  "trackId": "workspace-locations",
+  "title": "Show where each workspace lives, on every machine",
+  "type": "feature",
+  "status": "in_progress",
+  "checkpoint": "ready",
+  "revision": 2,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:revise-535c5da1388cbd439998d27d003b6b1e",
+    "plan": "op:revise-535c5da1388cbd439998d27d003b6b1e",
+    "dependencyContext": "op:revise-535c5da1388cbd439998d27d003b6b1e"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-04T06-06-58-686Z",
+    "journal": "executions/execution-2026-12-04T06-06-58-686Z.json",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "planRevision": 1,
+    "graphDigest": "7c2ab28be7a7d015e609e35ecd229c06dd6988eda53eaeb5ce9c3d723fffd8dc"
+  },
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-9990168d63d47faf164b3f62a2027bbb"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-535c5da1388cbd439998d27d003b6b1e",
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "c644f1a1ee4e4fdc8d0a061aae14ab2bbe384cca",
+        "expectedCommit": "cadre(implement): start workspace-locations",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-04T06-06-58-686Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-04T06:06:58.686Z",
+        "executionId": "2026-12-04T06-06-58-686Z",
+        "journal": "executions/execution-2026-12-04T06-06-58-686Z.json",
+        "mode": "sequential",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "7c2ab28be7a7d015e609e35ecd229c06dd6988eda53eaeb5ce9c3d723fffd8dc",
+        "planRevision": 1
+      }
+    }
+  ]
+}

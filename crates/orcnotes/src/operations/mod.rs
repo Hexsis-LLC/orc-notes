@@ -554,6 +554,30 @@ pub fn replay(
         });
         return (store, result);
     }
+    if let Operation::WorkspaceLocate(body) = operation {
+        // Another machine's location of its workspace, set in its copy
+        // through no command (workspace-locations FR-004).
+        let result = store.write_unscoped(|tx| {
+            scope::replay(
+                envelope.op.clone(),
+                envelope.written_at.clone(),
+                applied_at.to_owned(),
+                Some(writer),
+                Recorded::default(),
+                || {
+                    orcnotes_core::workspace::set_location(
+                        tx,
+                        &body.args.workspace.gid,
+                        &orcnotes_core::workspace::Location {
+                            path: body.args.path.clone(),
+                            kind: body.args.kind,
+                        },
+                    )
+                },
+            )
+        });
+        return (store, result);
+    }
     if let Operation::MachineSnapshot(body) = operation {
         // Another machine's own instructions and policies are kept as it
         // sent them, labelled with it, never applied here.

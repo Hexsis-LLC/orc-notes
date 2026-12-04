@@ -1,9 +1,38 @@
 // Invented sample data for the dev-only fixture backend, shaped exactly as
 // the command contract (docs/design/desktop-app.md) and src/lib/api/types.ts
 // define, so swapping in the real commands changes no view code.
-import type { FogItem, Instruction, LogLine, Session, Workflow, WorkspaceCard } from '../types';
+import type {
+	FogItem,
+	Instruction,
+	Location,
+	LogLine,
+	MachinePlace,
+	Session,
+	Workflow,
+	WorkspaceCard
+} from '../types';
 
 export const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+
+const repository = (path: string): Location => ({ path, kind: 'repository' });
+
+// This machine, connected as the MacBook Pro, and the other two machines it
+// holds copies of.
+const mac = { id: '0193a1b2-0000-7000-8000-00000000000a', name: 'MacBook Pro', slot: 1 };
+const omarchy = { id: '0193a1b2-0000-7000-8000-00000000000b', name: 'Omarchy', slot: 2 };
+const buildBox = { id: '0193a1b2-0000-7000-8000-00000000000c', name: 'Build box', slot: 3 };
+
+/** The card's row for this machine, which holds the workspace. */
+const here = (workspace: string, location: Location | null): MachinePlace => ({
+	machine: mac,
+	this: true,
+	home: true,
+	relation: 'home',
+	status: null,
+	last_seen: null,
+	workspace,
+	location
+});
 
 export const workspaces: WorkspaceCard[] = [
 	{
@@ -13,7 +42,31 @@ export const workspaces: WorkspaceCard[] = [
 		last_activity_at: minutesAgo(23),
 		open_sessions: 1,
 		waiting_on_human: 2,
-		reference: 'orcnotes://orc-notes'
+		reference: 'orcnotes://orc-notes',
+		location: repository('~/dev/hexsis/internal/orc_notes'),
+		machines: [
+			here('orc-notes', repository('~/dev/hexsis/internal/orc_notes')),
+			{
+				machine: buildBox,
+				this: false,
+				home: false,
+				relation: 'same_repository',
+				status: 'seen',
+				last_seen: minutesAgo(190),
+				workspace: 'orc-notes',
+				location: null
+			},
+			{
+				machine: omarchy,
+				this: false,
+				home: false,
+				relation: 'same_repository',
+				status: 'live',
+				last_seen: minutesAgo(0),
+				workspace: 'orc-notes-arch',
+				location: repository('~/code/orc-notes')
+			}
+		]
 	},
 	{
 		name: 'skills',
@@ -22,7 +75,9 @@ export const workspaces: WorkspaceCard[] = [
 		last_activity_at: minutesAgo(82),
 		open_sessions: 1,
 		waiting_on_human: 1,
-		reference: 'orcnotes://skills'
+		reference: 'orcnotes://skills',
+		location: repository('~/dev/exaby73/skills'),
+		machines: [here('skills', repository('~/dev/exaby73/skills'))]
 	},
 	{
 		name: 'reading-list',
@@ -31,7 +86,9 @@ export const workspaces: WorkspaceCard[] = [
 		last_activity_at: minutesAgo(2900),
 		open_sessions: 2,
 		waiting_on_human: 0,
-		reference: 'orcnotes://reading-list'
+		reference: 'orcnotes://reading-list',
+		location: { path: '~/Documents/reading-list', kind: 'folder' },
+		machines: [here('reading-list', { path: '~/Documents/reading-list', kind: 'folder' })]
 	},
 	{
 		name: 'hexsis-site',
@@ -40,7 +97,20 @@ export const workspaces: WorkspaceCard[] = [
 		last_activity_at: null,
 		open_sessions: 0,
 		waiting_on_human: 0,
-		reference: 'orcnotes://hexsis-site'
+		reference: 'orcnotes://hexsis-site',
+		location: repository('~/dev/hexsis/site'),
+		machines: [here('hexsis-site', repository('~/dev/hexsis/site'))]
+	},
+	{
+		name: 'security-pack',
+		repo_root: null,
+		created_at: minutesAgo(30000),
+		last_activity_at: null,
+		open_sessions: 0,
+		waiting_on_human: 0,
+		reference: 'orcnotes://security-pack',
+		location: null,
+		machines: [here('security-pack', null)]
 	}
 ];
 

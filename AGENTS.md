@@ -29,7 +29,9 @@ Structure every test as Given/When/Then with the `gwt-tester` skill. Before you 
 
 ## Check your work
 
-Before you push, run `task check`, and report its result when you report work as done. It runs the desktop app's front-end checks (Prettier, ESLint, `svelte-check`, Vitest, and the build), then checks Rust formatting, runs clippy with warnings denied, and runs every Rust test. `task fmt` formats both. `docs/development/desktop-app.md` covers the app. CI runs `task check` again on Linux for every pull request; a green run doesn't replace yours on a Mac ([setup.md](docs/development/setup.md#continuous-integration)).
+Before you push, run the checks your change affects: the tests of the code you changed, plus lint and format for the files you touched, and `scripts/check-names.sh` after `git add`. Report what you ran when you report work as done. `task fmt` formats the Rust code and the front end. Run the desktop crate's tests through `scripts/test-desktop.sh`, which passes its arguments to `cargo test` and keeps the tests away from real data; `docs/development/desktop-app.md` covers the app's checks.
+
+CI runs the full `task check` on every push. A pull request merges only when that run is green at its head: read its result yourself ([decision](docs/product-decisions.md#run-the-affected-checks-before-a-push-and-let-ci-run-task-check), [setup.md](docs/development/setup.md#continuous-integration)). `task check` still runs every check locally when you want a full run.
 
 ## Write Svelte
 

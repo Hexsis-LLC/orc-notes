@@ -33,7 +33,7 @@ When the third round still finds a High or Medium, stop and bring it to the owne
 
 ## Merge
 
-The head you merge is the head the last review covered, plus only the Low fixes checked above. Merge with `gh pr merge <n> --merge --match-head-commit <sha>`, naming that head, so a push after the review refuses the merge. Never merge with `--admin`, and never push to the default branch.
+The head you merge is the head the last review covered, plus only the Low fixes checked above, and CI's `task check` must be green at that head: read its result yourself, since pending isn't green ([decision](../product-decisions.md#run-the-affected-checks-before-a-push-and-let-ci-run-task-check)). Merge with `gh pr merge <n> --merge --match-head-commit <sha>`, naming that head, so a push after the review refuses the merge. Never merge with `--admin`, and never push to the default branch.
 
 ## Delegated Review
 

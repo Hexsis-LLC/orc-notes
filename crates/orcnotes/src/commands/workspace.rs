@@ -17,8 +17,14 @@ pub fn init(args: &InitArgs, ctx: &mut Context) -> CommandResult {
         (None, true) => InitSource::Empty,
         (None, false) => InitSource::Baseline,
     };
-    let created =
-        ctx.store_write(|tx| workspace::init(tx, &locator, args.name.as_deref(), &source))?;
+    let folder = ctx.named_folder()?;
+    let created = ctx.store_write(|tx| {
+        let created = workspace::init(tx, &locator, args.name.as_deref(), &source)?;
+        if let Some(folder) = &folder {
+            workspace::record_folder(tx, &created, folder)?;
+        }
+        Ok(created)
+    })?;
     let from = match &source {
         InitSource::Baseline => "the baseline".to_owned(),
         InitSource::Empty => "nothing".to_owned(),
@@ -107,7 +113,9 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                 )
                 .into());
             };
-            let linked = ctx.store()?.write(|tx| workspace::link(tx, &root, name))?;
+            // Through the command's write, so the linked checkout's location
+            // reaches the other machines (workspace-locations FR-003).
+            let linked = ctx.store_write(|tx| workspace::link(tx, &root, name))?;
             Ok(Output::new(
                 json!({"workspace": to_value(&linked)}),
                 format!(

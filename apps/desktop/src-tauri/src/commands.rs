@@ -213,13 +213,33 @@ fn cards_of(
 pub fn workspaces(state: &AppState) -> CommandResult {
     let held = orcnotes::holders::Holdings::read(state.dir())?;
     let here = orcnotes::holders::Holder::Here;
-    let mut cards = state.read(|tx| cards_of(tx, &held, &here))?;
+    let (mut cards, here_held) =
+        state.read(|tx| Ok((cards_of(tx, &held, &here)?, crate::places::held(tx)?)))?;
+    // Where each workspace lives on each machine (workspace-locations):
+    // a card's home is its owning machine's database.
+    let this = this_database(state, here_held)?;
+    let others = other_databases(state, &this)?;
+    for card in &mut cards {
+        place(card, &this, &others);
+    }
     for copy in &held.copies {
         let holder = orcnotes::holders::Holder::Copy(copy.clone());
         let Ok(mut store) = copy.open() else {
             continue;
         };
-        cards.extend(store.read(|tx| cards_of(tx, &held, &holder))?);
+        let mut theirs = store.read(|tx| cards_of(tx, &held, &holder))?;
+        let home = others
+            .iter()
+            .find(|database| database.machine.id.as_deref() == Some(copy.machine.id.as_str()));
+        if let Some(home) = home {
+            let rest: Vec<crate::places::Database> = std::iter::once(this.clone())
+                .chain(others.iter().filter(|other| *other != home).cloned())
+                .collect();
+            for card in &mut theirs {
+                place(card, home, &rest);
+            }
+        }
+        cards.extend(theirs);
     }
     let last = |card: &Value| card["last_activity_at"].as_str().map(str::to_owned);
     cards.sort_by(|a, b| match (last(a), last(b)) {
@@ -229,6 +249,99 @@ pub fn workspaces(state: &AppState) -> CommandResult {
         (None, None) => b["created_at"].as_str().cmp(&a["created_at"].as_str()),
     });
     Ok(json!({ "workspaces": cards }))
+}
+
+/// Gives a card its `location` and `machines` (workspace-locations) from
+/// its home database, the one that holds it, and the others.
+fn place(card: &mut Value, home: &crate::places::Database, others: &[crate::places::Database]) {
+    let name = card["name"].as_str().unwrap_or_default().to_owned();
+    let found = home.workspaces.iter().find(|held| held.name == name);
+    card["location"] = json!(found.and_then(|held| held.location.clone()));
+    card["machines"] = json!(
+        found
+            .map(|held| crate::places::places(home, held, others))
+            .unwrap_or_default()
+    );
+}
+
+/// This machine's database for [`crate::places`]: its machine as the sync
+/// service named it, or none when it isn't connected.
+fn this_database(
+    state: &AppState,
+    workspaces: Vec<crate::places::Held>,
+) -> Result<crate::places::Database, CommandError> {
+    let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
+    let connection = files.read()?.connection;
+    Ok(crate::places::Database {
+        machine: crate::places::Machine {
+            id: connection.as_ref().map(|c| c.machine.id.clone()),
+            name: connection.as_ref().map(|c| c.machine.name.clone()),
+            slot: connection.as_ref().map(|c| c.machine.slot),
+        },
+        this: true,
+        status: None,
+        last_seen: None,
+        workspaces,
+    })
+}
+
+/// Each other machine's read-only copy, for [`crate::places`], while this
+/// machine is connected (`this` names its machine); a copy that can't be
+/// opened is left out, as in [`other_machines`].
+fn other_databases(
+    state: &AppState,
+    this: &crate::places::Database,
+) -> Result<Vec<crate::places::Database>, CommandError> {
+    if this.machine.id.is_none() {
+        return Ok(Vec::new());
+    }
+    let live = state.sync().live();
+    // Names the service listed when it last answered, for a machine the
+    // worker hasn't heard about yet.
+    let listed = orcnotes_core::sync::settings::Files::in_dir(state.dir())
+        .read()?
+        .connection
+        .map(|connection| connection.machines)
+        .unwrap_or_default();
+    let Ok(entries) = std::fs::read_dir(orcnotes::copies::copies_dir(state.dir())) else {
+        return Ok(Vec::new());
+    };
+    let mut databases = Vec::new();
+    for dir in entries.flatten().map(|entry| entry.path()) {
+        let Some(id) = dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        let Ok(orcnotes_core::read_only::Opened::Ready(mut store)) =
+            orcnotes_core::read_only::open(&dir)
+        else {
+            continue;
+        };
+        let Ok(workspaces) = store.read(|tx| crate::places::held(tx)) else {
+            continue;
+        };
+        let known = live.machines.iter().find(|machine| machine.id == id);
+        let named = listed.iter().find(|machine| machine.id == id);
+        databases.push(crate::places::Database {
+            machine: crate::places::Machine {
+                name: known
+                    .map(|machine| machine.name.clone())
+                    .or_else(|| named.map(|machine| machine.name.clone())),
+                slot: known
+                    .map(|machine| machine.slot)
+                    .or_else(|| named.map(|machine| machine.slot)),
+                id: Some(id),
+            },
+            this: false,
+            status: known.map(|machine| machine.status.clone()),
+            last_seen: known.and_then(|machine| machine.last_seen.clone()),
+            workspaces,
+        });
+    }
+    Ok(databases)
 }
 
 /// Waiting on you across workspaces (FR-015), this machine's first, then

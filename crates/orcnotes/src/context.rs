@@ -177,6 +177,12 @@ impl Context {
             if let Some(draft) = draft {
                 crate::operations::record(tx, draft)?;
             }
+            // Every location this machine hasn't sent yet follows the
+            // write's own operation (workspace-locations FR-003); a replay
+            // sends nothing.
+            if replaying.is_none() {
+                orcnotes_core::sync::locate::record_unlocated(tx)?;
+            }
             if let (Some(replaying), Some(before)) = (&replaying, &before) {
                 crate::operations::reconcile(tx, replaying, before)?;
             }
@@ -210,6 +216,20 @@ impl Context {
 
     pub fn cwd(&self) -> Result<PathBuf> {
         Ok(std::env::current_dir()?)
+    }
+
+    /// The canonical folder the command runs in, when it names a workspace
+    /// with `--workspace` outside any repository and doesn't replay an
+    /// operation: the folder a named workspace records as its location
+    /// (workspace-locations FR-002).
+    pub fn named_folder(&self) -> Result<Option<PathBuf>> {
+        if self.replaying.is_some() {
+            return Ok(None);
+        }
+        match self.locator()? {
+            Locator::Named(_) => Ok(Some(self.cwd()?.canonicalize()?)),
+            _ => Ok(None),
+        }
     }
 
     pub fn locator(&self) -> Result<Locator> {
