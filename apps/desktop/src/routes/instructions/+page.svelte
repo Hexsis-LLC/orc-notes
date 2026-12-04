@@ -75,6 +75,7 @@
 				<InstructionRows
 					instructions={group.instructions}
 					workspace={workspaceKey('', group.machine.id)}
+					machine={group.machine.id}
 					{focus}
 				/>
 			</section>

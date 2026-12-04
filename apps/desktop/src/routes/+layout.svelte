@@ -72,14 +72,18 @@
 	);
 
 	let ready = $derived(database.value?.state === 'ready');
-	let sidebarWorkspaces = $derived(
-		(cards.value?.workspaces ?? []).map((w) => ({
+	// Each row names its machine while other machines' are listed too:
+	// another machine's by name, this machine's as This machine (FR-030).
+	let sidebarWorkspaces = $derived.by(() => {
+		const all = cards.value?.workspaces ?? [];
+		const othersListed = all.some((w) => w.read_only);
+		return all.map((w) => ({
 			name: keyFor(w),
 			label: w.name,
-			machine: w.read_only ? (w.machine?.name ?? null) : null,
+			machine: w.read_only ? (w.machine?.name ?? null) : othersListed ? 'This machine' : null,
 			count: w.waiting_on_human
-		}))
-	);
+		}));
+	});
 
 	// macOS opened an orcnotes:// reference: route it like the field does (ADR 0009).
 	onMount(listenForDeepLinks);

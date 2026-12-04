@@ -9,7 +9,10 @@
 	import Icon from '../Icon.svelte';
 	import type { IconName } from '../icons';
 
-	/** `name` is the workspace's key; another machine's shows its machine. */
+	/**
+	 * `name` is the workspace's key; `machine` names its machine while other
+	 * machines' are listed too: another machine's name, or This machine.
+	 */
 	type SidebarWorkspace = {
 		name: string;
 		label?: string;
@@ -130,8 +133,8 @@
 </aside>
 
 <style>
-	/* Another machine's workspace names its machine, quieter than its name
-	   (sync-service FR-030). */
+	/* A workspace names its machine, quieter than its name (sync-service
+	   FR-030). */
 	.machine {
 		flex: none;
 		font: var(--type-meta);

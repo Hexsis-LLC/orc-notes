@@ -1,5 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it } from 'vitest';
+import { flushSync } from 'svelte';
+import { announcements } from '$lib/nav/announce.svelte';
 import ReadOnlyBar from './ReadOnlyBar.svelte';
 
 const mac = { id: 'id-mac', name: 'mac' };
@@ -45,5 +47,38 @@ describe('Given a copy that stopped', () => {
 		expect(screen.getByRole('note').textContent).toContain(
 			'This copy stopped: mac sent work this version can’t read'
 		);
+	});
+});
+
+// A note isn't announced as the route changes, so arriving says it
+// (review round 1 of #139, L7).
+describe("Given another machine's workspace opening", () => {
+	afterEach(() => cleanup());
+
+	it('Then arriving announces that it is read-only on that machine', async () => {
+		render(ReadOnlyBar, { held: { machine: mac, as_of: null, stopped: null } });
+		flushSync();
+		await Promise.resolve();
+
+		expect(announcements.message).toBe('Read-only on mac');
+	});
+});
+
+describe('Given the bar showing, when its copy refreshes with the same machine', () => {
+	afterEach(() => cleanup());
+
+	it('Then nothing is announced again', async () => {
+		const bar = render(ReadOnlyBar, { held: { machine: mac, as_of: null, stopped: null } });
+		flushSync();
+		await Promise.resolve();
+		announcements.message = '';
+
+		await bar.rerender({
+			held: { machine: { ...mac }, as_of: new Date().toISOString(), stopped: null }
+		});
+		flushSync();
+		await Promise.resolve();
+
+		expect(announcements.message).toBe('');
 	});
 });

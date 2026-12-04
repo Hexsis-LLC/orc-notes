@@ -11,9 +11,15 @@ export type View = {
 	url: string;
 	params: Record<string, string>;
 	load: () => Promise<{ default: Component }>;
+	/** Another machine whose read-only copy the view reads (sync-service FR-030). */
+	machine?: { id: string; name: string };
 };
 
 const ws = { workspace: 'orc-notes' };
+
+/** Omarchy, whose copy holds its own orc-notes in the sample data. */
+const omarchy = { id: '0193a1b2-0000-7000-8000-00000000000b', name: 'Omarchy' };
+const onOmarchy = { workspace: `orc-notes@${omarchy.id}` };
 
 export const views: View[] = [
 	{
@@ -117,16 +123,34 @@ export const views: View[] = [
 	{
 		name: "Omarchy's workspace, read from its copy",
 		route: '/w/[workspace]/list',
-		url: '/m/0193a1b2-0000-7000-8000-00000000000b/w/orc-notes/list',
-		params: { workspace: 'orc-notes@0193a1b2-0000-7000-8000-00000000000b' },
-		load: () => import('../../routes/w/[workspace]/list/+page.svelte')
+		url: `/m/${omarchy.id}/w/orc-notes/list`,
+		params: onOmarchy,
+		load: () => import('../../routes/w/[workspace]/list/+page.svelte'),
+		machine: omarchy
+	},
+	{
+		name: "Omarchy's Kanban, read from its copy",
+		route: '/w/[workspace]/kanban',
+		url: `/m/${omarchy.id}/w/orc-notes/kanban`,
+		params: onOmarchy,
+		load: () => import('../../routes/w/[workspace]/kanban/+page.svelte'),
+		machine: omarchy
+	},
+	{
+		name: "Omarchy's map, read from its copy",
+		route: '/w/[workspace]/map',
+		url: `/m/${omarchy.id}/w/orc-notes/map`,
+		params: onOmarchy,
+		load: () => import('../../routes/w/[workspace]/map/+page.svelte'),
+		machine: omarchy
 	},
 	{
 		name: 'an entry on Omarchy, read from its copy',
 		route: '/w/[workspace]/entry/[entry]',
-		url: '/m/0193a1b2-0000-7000-8000-00000000000b/w/orc-notes/entry/e30',
-		params: { workspace: 'orc-notes@0193a1b2-0000-7000-8000-00000000000b', entry: 'e30' },
-		load: () => import('../../routes/w/[workspace]/entry/[entry]/+page.svelte')
+		url: `/m/${omarchy.id}/w/orc-notes/entry/e30`,
+		params: { ...onOmarchy, entry: 'e30' },
+		load: () => import('../../routes/w/[workspace]/entry/[entry]/+page.svelte'),
+		machine: omarchy
 	},
 	{
 		name: "an entry's human note",

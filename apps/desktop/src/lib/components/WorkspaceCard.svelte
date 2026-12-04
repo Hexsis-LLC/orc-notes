@@ -4,8 +4,10 @@
 	On a connected machine it also names the machines the workspace is on,
 	collapsed behind their count, each with its location there
 	(workspace-locations FR-006). Another machine's workspace names its
-	machine and says it's read-only here, and the card names every open
-	session with its harness (sync-service FR-030). The whole card opens the
+	machine and says it's read-only here, and this machine's says "This
+	machine" while the list holds other machines' too. The card names every
+	open session with its harness, and each machine's row opens that
+	machine's workspace (sync-service FR-030). The whole card opens the
 	workspace. Its columns line up with every other card's.
 -->
 <script lang="ts">
@@ -15,9 +17,16 @@
 	import CopyLink from './CopyLink.svelte';
 	import Icon from './Icon.svelte';
 	import StatusGlyph from './StatusGlyph.svelte';
-	import { keyFor } from '$lib/nav/machine';
+	import { keyFor, workspaceKey } from '$lib/nav/machine';
 
-	let { workspace }: { workspace: WorkspaceCard } = $props();
+	let {
+		workspace,
+		labelled = false
+	}: {
+		workspace: WorkspaceCard;
+		/** Whether other machines' cards are listed too, so this machine's is labelled. */
+		labelled?: boolean;
+	} = $props();
 
 	const listId = $props.id();
 	let open = $state(false);
@@ -35,6 +44,11 @@
 	/** Its key: another machine's names the machine, so it opens that copy. */
 	let key = $derived(keyFor(workspace));
 	let sessions = $derived(workspace.sessions ?? []);
+
+	/** The key that opens a row's workspace: this machine's, or the machine's copy's. */
+	function placeKey(place: MachinePlace): string {
+		return workspaceKey(place.workspace, place.this ? null : place.machine.id);
+	}
 
 	function machineName(place: MachinePlace): string {
 		return place.machine.name ?? 'Unnamed machine';
@@ -55,6 +69,8 @@
 				<span class="badge">Read-only</span>
 				{workspace.machine.name}'s workspace
 			</span>
+		{:else if labelled}
+			<span class="owner">This machine</span>
 		{/if}
 		{#if workspace.location}
 			<span class="path" title={workspace.location.path}>
@@ -135,13 +151,19 @@
 			{#each workspace.machines as place (`${place.machine.id}/${place.workspace}`)}
 				<li class="place">
 					<span class="machine">
-						{#if place.this}
+						{#if place.home}
 							<span class="machine-name" title={machineName(place)}>{machineName(place)}</span>
-							<span class="this">This machine</span>
 						{:else}
-							<a class="machine-name" href={resolve('/machines')} title={machineName(place)}>
+							<a
+								class="machine-name"
+								href={resolve('/w/[workspace]', { workspace: placeKey(place) })}
+								title={machineName(place)}
+							>
 								{machineName(place)}
 							</a>
+						{/if}
+						{#if place.this}
+							<span class="this">This machine</span>
 						{/if}
 					</span>
 					<span class="status">

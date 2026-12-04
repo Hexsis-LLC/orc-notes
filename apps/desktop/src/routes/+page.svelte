@@ -29,6 +29,8 @@
 	};
 
 	let count = $derived(cards.value?.workspaces.length ?? 0);
+	/** Whether other machines' cards are listed, so this machine's are labelled (FR-030). */
+	let othersListed = $derived((cards.value?.workspaces ?? []).some((w) => w.read_only));
 	let queue = $derived(
 		(waiting.value?.workspaces ?? [])
 			.flatMap((group) =>
@@ -79,7 +81,7 @@
 				{:else if cards.value}
 					<ol>
 						{#each cards.value.workspaces as workspace (keyFor(workspace))}
-							<li><WorkspaceCard {workspace} /></li>
+							<li><WorkspaceCard {workspace} labelled={othersListed} /></li>
 						{/each}
 					</ol>
 				{/if}

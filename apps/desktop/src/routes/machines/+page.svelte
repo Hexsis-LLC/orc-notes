@@ -52,7 +52,8 @@
 <header class="page">
 	<h1>Other machines</h1>
 	<p class="sub">
-		Their work as they last sent it, read-only: agents change it only on its own machine.
+		Each machine as it last sent it: its workspaces, which open in the main views, and a summary of
+		its instructions and friction policies. Read-only: agents change them only on its own machine.
 	</p>
 </header>
 

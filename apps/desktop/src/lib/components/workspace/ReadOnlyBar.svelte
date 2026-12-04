@@ -2,13 +2,18 @@
 	The bar over another machine's workspace (sync-service FR-030): whose it
 	is, that it's read-only here, how current this machine's copy of it is,
 	and that its work changes only on its own machine. A stopped copy says
-	why, in plain words.
+	why, in plain words. A note isn't announced as the route changes, so
+	arriving at another machine's workspace says it's read-only there, once
+	for each machine, not on each refresh.
 -->
 <script lang="ts">
 	import type { HeldOn } from '$lib/api';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import { announceWhileShown } from '$lib/nav/announce.svelte';
 
 	let { held }: { held: HeldOn } = $props();
+
+	announceWhileShown(() => `Read-only on ${held.machine.name}`);
 </script>
 
 <div class="bar" role="note" aria-label={`${held.machine.name}'s workspace, read-only`}>
