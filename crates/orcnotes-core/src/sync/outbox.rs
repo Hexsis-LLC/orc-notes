@@ -145,6 +145,7 @@ pub fn settle_backlog(tx: &Transaction<'_>, backlog: &Backlog) -> Result<()> {
         Backlog::Fresh => {
             tx.execute("DELETE FROM sync_outbox WHERE sent_at IS NULL", [])?;
             tx.execute("DELETE FROM sync_state WHERE key LIKE 'shared:%'", [])?;
+            tx.execute("DELETE FROM sync_state WHERE key LIKE 'located:%'", [])?;
             tx.execute(
                 "DELETE FROM sync_state WHERE key LIKE 'machine_seq:%'
                    AND NOT EXISTS (SELECT 1 FROM sync_outbox

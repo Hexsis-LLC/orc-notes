@@ -11,10 +11,35 @@ export type Workspace = {
 	last_activity_at: string | null;
 };
 
+/** Where a workspace lives on a machine: its repository's root, or the
+ * folder a workspace outside any repository was made in. */
+export type Location = { path: string; kind: 'repository' | 'folder' };
+
+/** One machine a workspace is on (workspace-locations FR-005). */
+export type MachinePlace = {
+	machine: { id: string | null; name: string | null; slot: number | null };
+	/** This machine. */
+	this: boolean;
+	/** The machine whose database holds the card's workspace. */
+	home: boolean;
+	relation: 'home' | 'same_repository';
+	/** Null for this machine. */
+	status: 'live' | 'seen' | 'never_connected' | null;
+	last_seen: string | null;
+	/** That machine's workspace's name. */
+	workspace: string;
+	/** Null while that machine hasn't sent it. */
+	location: Location | null;
+};
+
 export type WorkspaceCard = Workspace & {
 	open_sessions: number;
 	waiting_on_human: number;
 	reference: string;
+	/** Its location on this machine; null while none is recorded. */
+	location: Location | null;
+	/** The machines it's on, the one that holds it first. */
+	machines: MachinePlace[];
 	/** The names it had before a rename, oldest first. */
 	former_names: string[];
 };

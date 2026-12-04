@@ -4,6 +4,8 @@ status: accepted
 
 # Store OR Notes in one app-data database with whole entry versions
 
+> Amended on 2026-12-04: a workspace outside any repository keeps the folder it was made in, still with a null `repo_root`, which stays the key a repository's workspace is found by. The folder is a machine-local row in `sync_state`, `folder:<workspace global ID>`, so no schema change was needed; the next schema change may move it into a column. A location another machine sent is kept apart, as `location:<workspace global ID>`, and read last, so it never stands for a checkout on this machine. `workspace::location` reads a workspace's location from `repo_root`, the folder, then the sent location ([decision](../product-decisions.md#show-where-each-workspace-lives-on-every-machine)).
+
 > Amended on 2026-11-29: schema version 2 adds the **Session log** in two tables: `log_lines`, one row per line with its session, text, and time, and `log_line_entries`, the entries each line names as `(log_line_id, entry_id)`. Lines are only ever inserted. The core now takes the backup inside the migration's `BEGIN IMMEDIATE` transaction, after re-reading `user_version`, so processes opening an older database at once write one backup between them; a backup name already taken gets `-2`, `-3`, and so on ([decision](../product-decisions.md#keep-the-orchestrators-log-in-or-notes)).
 
 > Amended on 2026-11-29: schema version 3 adds reasons, session, fog, and instruction events, staleness rules, human notes, soft resolution of fog and instructions, and the tables that hold pending instructions and acknowledgements; [ADR 0005](0005-schema-version-3-reasons-events-and-rules.md) records them ([decision](../product-decisions.md#make-the-cli-as-strict-as-possible-for-agents)).
