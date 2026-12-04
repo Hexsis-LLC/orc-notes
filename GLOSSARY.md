@@ -7,7 +7,7 @@ Orc Notes is a local desktop app and CLI where orchestrator agents keep track of
 ### Agents
 
 **Orchestrator**:
-The agent that coordinates the work in a **Session** and the only one that writes work to Orc Notes; a person may only delete a whole **Workspace**. "Orc" in Orc Notes abbreviates orchestrator, and the orc is its mascot.
+The agent that coordinates the work in a **Session** and the only one that writes work to Orc Notes; the one change a person makes is deleting a whole **Workspace**. "Orc" in Orc Notes abbreviates orchestrator, and the orc is its mascot.
 _Avoid_: Manager, lead agent
 
 **Subagent**:
@@ -189,7 +189,7 @@ Another **Machine**'s **Workspaces** and work as this machine holds them, shown 
 _Avoid_: Mirror, replica, cache
 
 **Erased operation**:
-An **Operation** kept as its IDs and sequence numbers, with its content erased, when its **Workspace** is deleted, so every **Machine**'s and the **Sync service**'s sequence still has no gap. Every machine applies one as nothing. An operation that changed the machine's global rows is kept scrubbed instead, with only the acting **Session**'s ID and name.
+An **Operation** kept as its IDs and sequence numbers, with its content erased, when its **Workspace** is deleted, so every **Machine**'s and the **Sync service**'s sequence still has no gap. Every machine applies one as nothing. An operation that changed the machine's global rows is kept scrubbed instead: it keeps that change, and of the acting **Session** only its ID and name.
 _Avoid_: Placeholder, stub, redacted operation
 
 **Tombstone**:

@@ -581,7 +581,7 @@ Accepted on 2026-11-30. The owner said of the sync plan, version 4: "Audit any o
 
 Every kind of data follows five rules: shared configuration syncs and is checked again on replay; a session's work syncs and belongs to its session; holds are judged once, by the machine that wrote; history and counts are rebuilt by replay, never sent; and what belongs to a machine stays on it. The Cadre track `sync-service` carries it out in phases ([spec](../.cadre/tracks/sync-service/spec.md), ADRs [0015](adr/0015-sync-operations-and-ids.md), [0016](adr/0016-sync-transport.md), [0017](adr/0017-sync-service-stores-and-relays.md), and [0018](adr/0018-sync-machine-tokens-and-admin-secret.md)).
 
-Changed on 2026-12-03: decision 13, "the service keeps every operation for now", has one exception. When a workspace is deleted, the service erases every operation it stores for it, as the owner chose ("Erase it there too"), keeping only erased operations, which hold IDs and sequence numbers, and a tombstone, so every machine learns of the delete. Its nightly backups age out ("Let them age out") ([decision](#let-only-a-person-delete-a-workspace)).
+Changed on 2026-12-03: decision 13, "the service keeps every operation for now", has one exception. When a workspace is deleted, the service erases every operation it stores for it, as the owner chose ("Erase it there too"), keeping in place only erased operations, which hold IDs and sequence numbers, and scrubbed operations, which keep their change to a machine's global rows, along with a tombstone, so every machine learns of the delete. Its nightly backups age out ("Let them age out") ([decision](#let-only-a-person-delete-a-workspace)).
 
 ## Run task check in CI on every pull request
 
@@ -711,6 +711,8 @@ The orchestrator decided the rest under the owner's standing rules:
 - A delete queued on a machine the admin then removes is kept: leaving the removed connection, or connecting again under a new identity, is refused with `SYNC_DELETE_UNSENT` until the person abandons it with `--abandon-deletes`, which, like the delete, only a person at a terminal can do.
 - Operations that change the machine's global rows, written in one of the workspace's sessions, are kept in a scrubbed form as the machine's global history, holding only the acting session's ID and name.
 - A shared workspace that a live workspace was copied from is refused with `WORKSPACE_COPY_SOURCE`, and the service erases a workspace only for the machine that first sent it, until `sync-service` phase 4 settles copies and ownership.
+- A machine refuses to delete a workspace it first shared under an earlier identity, one the admin removed before re-adding the machine, with `WORKSPACE_ON_OTHER_MACHINE`, since the service still holds that identity as the owner. A `sync_state` key per identity, `identity:<machine id>`, names the service each of the machine's identities belongs to, so a switch of service never trips the check.
+- Before the merge, the owner checks deleting everywhere on this Mac: the app and a second CLI, each with its own temporary folders, against a sync service on loopback.
 
 [ADR 0023](adr/0023-let-only-a-person-delete-a-workspace.md) records the design, and the track's [spec](../.cadre/tracks/workspace-delete/spec.md) the rest.
 
