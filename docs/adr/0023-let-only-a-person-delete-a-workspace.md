@@ -34,7 +34,7 @@ Orc Notes makes no backup first, and there is no undo; the typed name is the saf
 - **The sync service** erases only for the machine that first sent the workspace's operations. It turns every stored operation of the workspace into an erased operation, replaces stored copies with the scrubbed envelopes by op ID, and keeps the `workspace.delete` as a tombstone. It reads only envelope fields, never a body ([ADR 0017](0017-sync-service-stores-and-relays.md)). Its nightly backups age out.
 - **Other machines** remove their read-only copy, replace their received operations the same way, and add the workspace to their record of deletions. A machine that missed the delete learns of it from the tombstone.
 
-A machine refuses to delete another machine's read-only copy (`WORKSPACE_ON_OTHER_MACHINE`), a shared workspace it can't reach the service for (`SYNC_MACHINE_REMOVED`), one it shared under an earlier identity, and a shared copy source (`WORKSPACE_COPY_SOURCE`). It refuses switching services, leaving a removed connection, or reconnecting under a new identity while a delete waits unsent (`SYNC_DELETE_UNSENT`), until the person abandons the deletes.
+A machine refuses to delete another machine's read-only copy (`WORKSPACE_ON_OTHER_MACHINE`), a shared workspace on a machine the admin removed (`SYNC_MACHINE_REMOVED`), one it shared under an earlier identity, and a shared copy source (`WORKSPACE_COPY_SOURCE`). It refuses switching services, leaving a removed connection, or reconnecting under a new identity while a delete waits unsent (`SYNC_DELETE_UNSENT`), until the person abandons the deletes.
 
 ## The release gate
 
