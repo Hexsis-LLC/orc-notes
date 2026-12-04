@@ -4,7 +4,7 @@
   "executionId": "2026-12-04T05-03-58-759Z",
   "trackId": "workspace-rename",
   "status": "in_progress",
-  "checkpoint": "P1:completed",
+  "checkpoint": "T2.1:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -332,7 +332,7 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -351,16 +351,44 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "04c7503b",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Gate checked: sync-service phase 3 (#101) on main at daa4a426, main merged in. Test first: crates/orcnotes-sync-server/tests/workspace_names.rs (5) seen red (4 failed, one passing only because no rename name was read yet), then green: the first sender's rename shows its new name in the overview; another machine's rename refused 403 WORKSPACE_ON_OTHER_MACHINE, storing nothing (a different op at its machine_seq 1 is then accepted) and leaving the name; another machine's creation of the workspace stored with its name ignored. sync-client unit test: the refusal is permanent. Affected tests: cargo test -p orcnotes-sync-server -p orcnotes-sync-client all pass (tests/ops.rs's no-token 3 MB send failed once under full parallel load, passed twice alone and in its file; pre-existing, untouched); clippy clean.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The owner is computed per operation inside store_ops's transaction from the workspace's first stored operation, so a workspace's first operation in a send makes its sender the owner.",
+          "The erased-workspace rule (no name from a late rename) waits for workspace-delete's erase on main; it isn't built here.",
+          "The client counts WORKSPACE_ON_OTHER_MACHINE as permanent: waiting can't fix it."
+        ],
+        "failedApproaches": [
+          "A first stores-nothing test reused the rename's op ID and passed vacuously; it now sends a distinct op at the same machine_seq."
+        ],
+        "openQuestions": [
+          "tests/ops.rs's no-token large-send test is flaky under heavy parallel load; not changed here."
+        ],
+        "nextAction": "T2.2: copies replay a rename, other_machines shows it, and copies rebuild across the schema bump with the schema 7 fixture.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-server/src/store.rs",
+            "sha256": "6449694c0e821aca9bc17312a6dafe3b1744e8593d4cf55616ff77b53aaf3adb"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/src/ops.rs",
+            "sha256": "11c433adc360a03cd5fd76092c58e9bf1b8f08838ccd69d806e411a1c2b4976e"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/workspace_names.rs",
+            "sha256": "20a8f710d79c54e5096e569ee59c8fa2663f99cc53837a3296c8a85671123240"
+          }
+        ]
+      }
     },
     "T2.2": {
       "commitGroup": "copies-rename",
