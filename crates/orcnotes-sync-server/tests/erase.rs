@@ -390,3 +390,80 @@ mod given_the_reference_workspaces_operations {
         assert!(took < std::time::Duration::from_secs(2), "{took:?}");
     }
 }
+
+/// A machine-level operation of A's within `under` bytes of the limit, as
+/// the service stores it, and its scrubbed form, the marker taking it past.
+fn near_the_limit(machine: &str, machine_seq: i64, under: usize) -> (Value, Value) {
+    let base = machine_add(machine, machine_seq, "").to_string().len();
+    let reason = "a".repeat(orcnotes_sync_server::ops::MAX_OP_BYTES - under - base);
+    let mut op = machine_add(machine, machine_seq, "");
+    op["body"]["reason"] = json!(reason);
+    let mut kept = op.clone();
+    kept["body"]["v"] = json!(2);
+    kept["body"]["scrubbed"] = json!({"workspace": GID});
+    (op, kept)
+}
+
+mod given_a_sent_operation_near_the_limit_kept_scrubbed {
+    use super::*;
+
+    /// A sent the doomed workspace's create and, 10 bytes under the limit, a
+    /// machine-level operation; its delete carries that operation's scrubbed
+    /// form alone, past the limit by the delete's own envelope.
+    async fn act() -> (Seeded, support::Reply, Value) {
+        let seeded = seeded().await;
+        let a = seeded.a.0.clone();
+        let (op, kept) = near_the_limit(&a, 6, 10);
+        let reply = seeded.service.send_ops(&seeded.a.1, &[op]).await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        let lone = delete(&a, 7, (1, 1), vec![kept.clone()], vec![]);
+        let mut lone = lone;
+        lone["body"]["parted"] = json!([]);
+        assert!(lone.to_string().len() > orcnotes_sync_server::ops::MAX_OP_BYTES);
+        let reply = seeded.service.send_ops(&seeded.a.1, &[lone]).await;
+        (seeded, reply, kept)
+    }
+
+    #[tokio::test]
+    async fn when_its_delete_arrives_then_the_service_stores_it() {
+        let (_, reply, _) = act().await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+
+    #[tokio::test]
+    async fn when_its_delete_arrives_then_the_scrubbed_form_replaces_the_stored_copy() {
+        let (seeded, _, kept) = act().await;
+        let ops = relayed(&seeded.service, &seeded.b.1).await;
+        assert_eq!(
+            by_op(&ops, &format!("op-{}-6", seeded.a.0))["envelope"],
+            kept
+        );
+    }
+}
+
+mod given_a_delete_over_the_limit_holding_more_than_one_thing {
+    use super::*;
+
+    #[tokio::test]
+    async fn when_it_arrives_then_it_is_refused_as_too_large() {
+        let seeded = seeded().await;
+        let a = seeded.a.0.clone();
+        let (op, kept) = near_the_limit(&a, 6, 10);
+        seeded.service.send_ops(&seeded.a.1, &[op]).await;
+        let delete = delete(&a, 7, (1, 1), vec![kept], vec![format!("op-{a}-4")]);
+        let reply = seeded.service.send_ops(&seeded.a.1, &[delete]).await;
+        assert_eq!(reply.code(), "OP_TOO_LARGE", "{}", reply.body);
+    }
+}
+
+mod given_another_kind_over_the_limit {
+    use super::*;
+
+    #[tokio::test]
+    async fn when_it_arrives_then_it_is_refused_as_too_large() {
+        let seeded = seeded().await;
+        let (_, kept) = near_the_limit(&seeded.a.0, 6, 10);
+        let reply = seeded.service.send_ops(&seeded.a.1, &[kept]).await;
+        assert_eq!(reply.code(), "OP_TOO_LARGE", "{}", reply.body);
+    }
+}

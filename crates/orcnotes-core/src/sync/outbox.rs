@@ -267,16 +267,32 @@ pub const PART_TEXT: usize = 192 * 1024;
 /// moves. A receiver applies the whole once it holds every part. Returns how
 /// many operations it split.
 pub fn split_oversized(tx: &Transaction<'_>, machine: &str) -> Result<usize> {
+    split_over(tx, machine, SPLIT_OVER, None)
+}
+
+/// [`split_oversized`] for the machine `machine`'s unsent operations over
+/// `over` bytes, or, with `only`, those of them whose op IDs it lists. A
+/// deleted workspace's delete keeps the operations it carries within what
+/// one `workspace.delete` holds this way (workspace-delete FR-010). A
+/// `workspace.delete` is never split: the service reads its lists.
+pub fn split_over(
+    tx: &Transaction<'_>,
+    machine: &str,
+    over: usize,
+    only: Option<&[String]>,
+) -> Result<usize> {
     use crate::sync::operation::{BODY_VERSION, Body, Envelope, Operation, OperationPart, Writer};
+    let only = only.map(|ops| serde_json::Value::from(ops.to_vec()).to_string());
     let mut split = 0;
     loop {
         let found: Option<(i64, i64, String, String)> = tx
             .query_row(
                 "SELECT id, machine_seq, envelope, recorded_at FROM sync_outbox
-                  WHERE sent_at IS NULL AND machine = ?1
+                  WHERE sent_at IS NULL AND machine = ?1 AND kind <> 'workspace.delete'
                     AND length(CAST(envelope AS BLOB)) > ?2
+                    AND (?3 IS NULL OR op IN (SELECT value FROM json_each(?3)))
                   ORDER BY machine_seq LIMIT 1",
-                rusqlite::params![machine, SPLIT_OVER as i64],
+                rusqlite::params![machine, over as i64, only],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional()?;

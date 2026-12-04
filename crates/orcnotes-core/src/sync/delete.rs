@@ -319,8 +319,17 @@ pub(crate) fn erase(
     // With every row scrubbed, an unsent one the marker took over the limit
     // is split now, as a send would, so what the delete carries keeps its
     // `machine_seq` when a paused machine sends later (FR-010).
+    // A row kept whole that's unsent and too large to share a
+    // `workspace.delete` is split too: its parts go already scrubbed, and
+    // the service never held it (revision 9's option 1).
     if let Some(writer) = crate::sync::scope::writer() {
         crate::sync::outbox::split_oversized(tx, &writer.this.gid)?;
+        crate::sync::outbox::split_over(
+            tx,
+            &writer.this.gid,
+            DELETE_SHARE,
+            Some(&erasing.carried),
+        )?;
     }
     erasing.scrubbed = carried(tx, &erasing.carried)?;
     record_delete(tx, gid, erasing)
@@ -687,6 +696,13 @@ fn empty_body<T>(args: T) -> Body<T> {
 /// service's limit for its envelope.
 const DELETE_SHARE: usize = SPLIT_OVER - 16 * 1024;
 
+/// The most a `workspace.delete` holding one scrubbed envelope and nothing
+/// else may be: a sent operation kept whole near the limit can't share, and
+/// is no larger than what the service already stored, so its share may pass
+/// the limit by its own envelope (revision 9's option 1). The service reads
+/// the same bound.
+pub const LONE_DELETE_OVER: usize = SPLIT_OVER + 16 * 1024;
+
 /// Records the workspace's `workspace.delete`, split into numbered ones
 /// when its lists would pass the service's limit, after every other change
 /// in the outbox. Records nothing on a machine that writes to no service.
@@ -696,11 +712,16 @@ fn record_delete(tx: &Transaction<'_>, gid: &str, erasing: Erasing) -> Result<bo
     };
     let mut shares: Vec<WorkspaceDelete> = vec![share()];
     let mut size = 0;
-    let next = |shares: &mut Vec<WorkspaceDelete>, size: &mut usize, adding: usize| {
-        if *size + adding > DELETE_SHARE && !is_empty(shares.last().expect("one share")) {
+    // After an envelope that holds a share alone, the next item starts
+    // another.
+    let mut alone = false;
+    let mut next = |shares: &mut Vec<WorkspaceDelete>, size: &mut usize, adding: usize| {
+        let full = *size + adding > DELETE_SHARE || adding > DELETE_SHARE || alone;
+        if full && !is_empty(shares.last().expect("one share")) {
             shares.push(share());
             *size = 0;
         }
+        alone = adding > DELETE_SHARE;
         *size += adding;
     };
     for envelope in erasing.scrubbed {
@@ -721,6 +742,8 @@ fn record_delete(tx: &Transaction<'_>, gid: &str, erasing: Erasing) -> Result<bo
     }
     let parts = shares.len() as u32;
     for (index, mut args) in shares.into_iter().enumerate() {
+        let lone = args.scrubbed.len() == 1 && args.erased.is_empty() && args.parted.is_empty();
+        let limit = if lone { LONE_DELETE_OVER } else { SPLIT_OVER };
         args.part = index as u32 + 1;
         args.parts = parts;
         let op = if index == 0 {
@@ -740,7 +763,7 @@ fn record_delete(tx: &Transaction<'_>, gid: &str, erasing: Erasing) -> Result<bo
         let recorded =
             crate::sync::outbox::record_with_op(tx, Some(gid.to_owned()), operation, op)?;
         if let Some(envelope) = recorded
-            && serde_json::to_string(&envelope)?.len() > SPLIT_OVER
+            && serde_json::to_string(&envelope)?.len() > limit
         {
             return Err(Error::new(
                 ErrorCode::Storage,
