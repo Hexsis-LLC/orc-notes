@@ -248,3 +248,20 @@ On 2026-12-04 the orchestrator showed the owner the list, the matched dialog, th
 - **A machine that writes to no service** (never connected, or one that left) still erases a shared workspace's outbox rows and keeps its machine-level writes scrubbed, but records no `workspace.delete`: there's no identity to write it as, and a service it left keeps the workspace, as FR-014 says of a service left by a switch.
 - **Two refusals that can't happen while phase 3's sizes hold**, each rolling the delete back with `STORAGE` rather than losing an operation's place: a rewrite that would need more parts than the original, and a `workspace.delete` part over the service's limit (one scrubbed envelope within about 16 KiB of 256 KiB).
 - **Not yet covered by a test:** a part left over by a rewrite. Scrubbing a 300 KiB operation removes far less than one 192 KiB part, so no real write leaves one; the path is the same erase every other row takes. T2.4's AC-005 seeds the checkpoint with a `blocker_finished` item that T2.1's test doesn't.
+
+### Review round 1 of PR #110 (T2.1)
+
+On 2026-12-04 the orchestrator relayed the review of #110 at `b1b2427`: 1 High, 4 Medium, and 5 Low, and CI red on Linux. All were fixed on `wd/t2-1-sync-operations`, test first; the spec changes go through revision 9.
+
+- **High, a friction settlement sent in parts:** its parts carry the workspace, so they were all erased and its global instruction left the stream. The delete now rebuilds each complete operation of the workspace sent in parts, and rewrites a friction settlement with a global or harness instruction in place as its scrubbed `instructions.add`, naming no workspace.
+- **Medium:**
+  - a rewrite that would need one more part (a marker's 70 bytes on two full parts) now fits the original count, each slice growing up to the service's limit less the part's envelope (`sync::delete::fit`, with unit tests at that boundary);
+  - the delete splits the machine's unsent operations over the limit in its own transaction, before recording, so a paused machine's later send doesn't move a carried envelope's `machine_seq`;
+  - CI: a single argument over 128 KiB is refused on Linux (`E2BIG`), so the tests seed their large writes in process, through `Context::with_store` and `Context::with_cwd`, recording them as the binary does;
+  - `instruction_events.details` lists the sessions a removed instruction was pending in, by name. The delete removes the workspace's session names there, locally (a same-named session of another workspace loses its name too, since `details` names no workspace), and in any `machine.snapshot` in the outbox, which is kept scrubbed at a new body version, whole or rewritten in parts.
+- **Low:**
+  - an oversized scrubbed envelope in a `workspace.delete`: proposed in revision 9;
+  - parts left without the rest that name one of the workspace's sessions are erased and listed;
+  - the CLI sends after a person's delete and prints its `Sync:` line, and says when a service this machine left keeps the workspace (`Deleted.left_service`);
+  - identities are recorded in the CLI's write transactions, in the delete's, and in the transaction a send opens before sending, never on a read; the app records only through its sends (the orchestrator's decision, for this track and `workspace-rename`);
+  - tests isolate each recording path (a write that skips the network; `sync now` with no write; a read records nothing), and a core test seeds a part left over by a rewrite (an operation whose holds take two parts).
