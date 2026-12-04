@@ -59,7 +59,7 @@ mod given_two_workspaces_seeded_across_every_table {
         }
         for group in MAP {
             let workspaces: &[(i64, &str)] = match group.kind {
-                Kind::Owned | Kind::SyncBookkeeping => &[seeded.doomed, seeded.kept],
+                Kind::Owned | Kind::SyncBookkeeping | Kind::Erased => &[seeded.doomed, seeded.kept],
                 _ => &[seeded.doomed],
             };
             let rows: BTreeSet<i64> = workspaces
@@ -313,7 +313,7 @@ mod given_a_workspace_from_another_machine {
     }
 }
 
-mod given_a_shared_workspace {
+mod given_a_workspace_shared_on_a_machine_that_writes_to_no_service {
     use super::*;
 
     fn setup() -> Seeded {
@@ -321,9 +321,10 @@ mod given_a_shared_workspace {
         seeded
             .store
             .connection()
-            .execute(
-                "INSERT INTO sync_state (key, value) VALUES ('shared:svc-1:gid-ws-doomed', '2026-12-01T00:00:00.000Z')",
-                [],
+            .execute_batch(
+                "INSERT INTO sync_state (key, value) VALUES ('shared:svc-1:gid-ws-doomed', '2026-12-01T00:00:00.000Z');
+                 INSERT INTO sync_outbox (op, machine, machine_seq, workspace, kind, envelope, recorded_at, sent_at, seq)
+                 VALUES ('op-doomed', 'gid-machine', 9, 'gid-ws-doomed', 'entry.add', '{\"kind\": \"entry.add\", \"body\": {\"title\": \"Secret\"}}', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:01.000Z', 41);",
             )
             .unwrap();
         seeded
@@ -332,44 +333,881 @@ mod given_a_shared_workspace {
     mod when_it_is_deleted {
         use super::*;
 
-        fn act() -> (Error, Snapshot, Snapshot) {
+        fn act() -> Seeded {
             let mut seeded = setup();
-            let before = snapshot(seeded.store.connection());
-            let error = workspace::delete(&mut seeded.store, "doomed").unwrap_err();
-            let after = snapshot(seeded.store.connection());
-            (error, before, after)
+            workspace::delete(&mut seeded.store, "doomed").unwrap();
+            seeded
         }
 
         #[test]
-        fn then_it_is_refused_until_deleting_everywhere_is_built() {
-            assert_eq!(act().0.code, ErrorCode::WorkspaceShared);
+        fn then_it_is_gone() {
+            assert!(!workspace_exists(act().store.connection(), "doomed"));
         }
 
         #[test]
-        fn then_nothing_changes() {
-            let (_, before, after) = act();
-            assert_eq!(before, after);
+        fn then_its_shared_keys_are_gone() {
+            let seeded = act();
+            let keys: i64 = seeded
+                .store
+                .connection()
+                .query_row(
+                    "SELECT COUNT(*) FROM sync_state WHERE key LIKE 'shared:%:gid-ws-doomed'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(keys, 0);
+        }
+
+        #[test]
+        fn then_its_outbox_row_is_an_erased_operation_keeping_its_ids_and_sequence_numbers() {
+            let seeded = act();
+            let row: (String, String, i64, String, String, i64) = seeded
+                .store
+                .connection()
+                .query_row(
+                    "SELECT op, machine, machine_seq, kind, sent_at, seq FROM sync_outbox WHERE workspace = 'gid-ws-doomed'",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                row,
+                (
+                    "op-doomed".to_owned(),
+                    "gid-machine".to_owned(),
+                    9,
+                    "operation.erased".to_owned(),
+                    "2026-12-01T00:00:01.000Z".to_owned(),
+                    41
+                )
+            );
+        }
+
+        #[test]
+        fn then_its_outbox_row_holds_none_of_its_work() {
+            let seeded = act();
+            let envelope: String = seeded
+                .store
+                .connection()
+                .query_row(
+                    "SELECT envelope FROM sync_outbox WHERE workspace = 'gid-ws-doomed'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(!envelope.contains("Secret"), "{envelope}");
+        }
+
+        #[test]
+        fn then_it_records_no_delete_to_send() {
+            let seeded = act();
+            let deletes: i64 = seeded
+                .store
+                .connection()
+                .query_row(
+                    "SELECT COUNT(*) FROM sync_outbox WHERE kind = 'workspace.delete'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(deletes, 0);
         }
     }
 }
 
-mod given_a_workspace_with_rows_in_the_outbox {
+/// Writes `sync.json` in `seeded`'s data folder: connected to the service
+/// `svc-1` as the identity `I4`, removed by the admin when `removed`.
+fn connect_as_i4(seeded: &Seeded, removed: bool) {
+    let settings = serde_json::json!({
+        "connection": {
+            "service": {"url": "http://localhost:9", "id": "svc-1"},
+            "machine": {"id": "I4", "name": "mac", "slot": 1},
+            "machines": [],
+            "connected_at": AT,
+            "removed_at": if removed { serde_json::json!(AT) } else { serde_json::Value::Null },
+        }
+    });
+    std::fs::write(seeded.dir.path().join("sync.json"), settings.to_string()).unwrap();
+}
+
+/// Adds to `seeded`'s outbox a row of the doomed workspace written by the
+/// identity `machine`, after any already there.
+fn outbox_row_by(seeded: &Seeded, machine: &str) {
+    seeded
+        .store
+        .connection()
+        .execute(
+            "INSERT INTO sync_outbox (op, machine, machine_seq, workspace, kind, envelope, recorded_at)
+             VALUES ('op-' || ?1 || '-' || (SELECT COUNT(*) FROM sync_outbox), ?1, 1 + (SELECT COUNT(*) FROM sync_outbox), 'gid-ws-doomed', 'entry.add', '{}', ?2)",
+            params![machine, AT],
+        )
+        .unwrap();
+}
+
+/// Records that the identity `machine` belongs to the service `service`.
+fn identity(seeded: &Seeded, machine: &str, service: &str) {
+    seeded
+        .store
+        .connection()
+        .execute(
+            "INSERT INTO sync_state (key, value) VALUES ('identity:' || ?1, ?2)",
+            params![machine, service],
+        )
+        .unwrap();
+}
+
+mod given_a_workspace_made_on_another_service_then_first_sent_to_this_one_by_an_earlier_identity {
+    use super::*;
+
+    /// Made on svc-2 as I2, sent first to svc-1 as I3 after a switch, and
+    /// now held by I4 after the admin removed the machine and added it again.
+    fn setup() -> Seeded {
+        let seeded = Seeded::new();
+        connect_as_i4(&seeded, false);
+        identity(&seeded, "I2", "svc-2");
+        identity(&seeded, "I3", "svc-1");
+        outbox_row_by(&seeded, "I2");
+        outbox_row_by(&seeded, "I3");
+        outbox_row_by(&seeded, "I4");
+        seeded
+    }
+
+    mod when_it_is_deleted {
+        use super::*;
+
+        fn act() -> (Seeded, Error) {
+            let mut seeded = setup();
+            let error = workspace::delete(&mut seeded.store, "doomed").unwrap_err();
+            (seeded, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_on_another_machine() {
+            assert_eq!(act().1.code, ErrorCode::WorkspaceOnOtherMachine);
+        }
+
+        #[test]
+        fn then_its_details_name_the_earlier_identity() {
+            assert_eq!(act().1.details.unwrap()["earlier_identity"], "I3");
+        }
+
+        #[test]
+        fn then_it_is_still_there() {
+            let (seeded, _) = act();
+            assert!(workspace_exists(seeded.store.connection(), "doomed"));
+        }
+    }
+}
+
+mod given_a_workspace_this_identity_sent_first_to_this_service_after_a_switch {
     use super::*;
 
     #[test]
-    fn when_it_is_deleted_then_it_is_refused_until_deleting_everywhere_is_built() {
+    fn when_it_is_deleted_then_it_is_deleted() {
         let mut seeded = Seeded::new();
+        connect_as_i4(&seeded, false);
+        identity(&seeded, "I2", "svc-2");
+        identity(&seeded, "I4", "svc-1");
+        outbox_row_by(&seeded, "I2");
+        outbox_row_by(&seeded, "I4");
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        assert!(!workspace_exists(seeded.store.connection(), "doomed"));
+    }
+}
+
+mod given_a_workspace_first_sent_by_an_identity_with_no_record {
+    use super::*;
+
+    #[test]
+    fn when_it_is_deleted_then_the_identity_counts_as_this_services_and_it_is_refused() {
+        let mut seeded = Seeded::new();
+        connect_as_i4(&seeded, false);
+        outbox_row_by(&seeded, "I3");
+        outbox_row_by(&seeded, "I4");
+        let error = workspace::delete(&mut seeded.store, "doomed").unwrap_err();
+        assert_eq!(error.code, ErrorCode::WorkspaceOnOtherMachine);
+    }
+}
+
+mod given_a_connection_from_before_identities_were_recorded {
+    use super::*;
+
+    #[test]
+    fn when_a_workspace_is_deleted_then_the_current_identity_is_recorded_under_its_service() {
+        let mut seeded = Seeded::new();
+        connect_as_i4(&seeded, false);
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        let service: String = seeded
+            .store
+            .connection()
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = 'identity:I4'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(service, "svc-1");
+    }
+}
+
+mod given_a_machine_the_admin_removed {
+    use super::*;
+
+    #[test]
+    fn when_a_shared_workspace_is_deleted_then_it_is_refused_as_removed() {
+        let mut seeded = Seeded::new();
+        connect_as_i4(&seeded, true);
+        outbox_row_by(&seeded, "I4");
+        let error = workspace::delete(&mut seeded.store, "doomed").unwrap_err();
+        assert_eq!(error.code, ErrorCode::SyncMachineRemoved);
+    }
+
+    #[test]
+    fn when_a_workspace_it_never_shared_is_deleted_then_it_is_deleted() {
+        let mut seeded = Seeded::new();
+        connect_as_i4(&seeded, true);
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        assert!(!workspace_exists(seeded.store.connection(), "doomed"));
+    }
+}
+
+mod given_a_workspace_a_live_workspace_was_copied_from {
+    use super::*;
+
+    #[test]
+    fn when_it_is_deleted_then_its_details_name_each_copy_and_its_machine() {
+        let mut seeded = Seeded::new();
+        connect_as_i4(&seeded, false);
+        outbox_row_by(&seeded, "I4");
+        let envelope = serde_json::json!({
+            "kind": "workspace.create",
+            "body": {"source": {"copy_from": {"gid": "gid-ws-doomed", "was": "doomed"}}, "writer": {"name": "mac"}}
+        });
         seeded
             .store
             .connection()
             .execute(
                 "INSERT INTO sync_outbox (op, machine, machine_seq, workspace, kind, envelope, recorded_at)
-                 VALUES ('op-doomed', 'gid-machine', 9, 'gid-ws-doomed', 'entry.add', '{}', '2026-12-01T00:00:00.000Z')",
-                [],
+                 VALUES ('op-copy', 'I4', 99, 'gid-ws-kept', 'workspace.create', ?1, ?2)",
+                params![envelope.to_string(), AT],
             )
             .unwrap();
         let error = workspace::delete(&mut seeded.store, "doomed").unwrap_err();
-        assert_eq!(error.code, ErrorCode::WorkspaceShared);
+        assert_eq!(
+            (error.code, error.details),
+            (
+                ErrorCode::WorkspaceCopySource,
+                Some(serde_json::json!({
+                    "workspace": "doomed",
+                    "copies": [{"workspace": "kept", "machine": "mac"}]
+                }))
+            )
+        );
+    }
+}
+
+/// `seeded`'s store writing as the connected machine `gid-machine`.
+fn connected(mut seeded: Seeded) -> Seeded {
+    use orcnotes_core::sync::scope::{Machine, Writer};
+    seeded.store.set_writer(Some(Writer {
+        this: Machine {
+            gid: "gid-machine".to_owned(),
+            name: "mac".to_owned(),
+            slot: 1,
+        },
+        known: Vec::new(),
+    }));
+    seeded
+}
+
+/// The global ID of the doomed workspace's session `name`.
+fn doomed_session(seeded: &Seeded, name: &str) -> String {
+    seeded
+        .store
+        .connection()
+        .query_row(
+            "SELECT s.gid FROM sessions s JOIN workspaces w ON w.id = s.workspace_id
+              WHERE w.name = 'doomed' AND s.name = ?1",
+            [name],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// An `instructions.add` of a global instruction with `text`, written in
+/// the session `session`, raising `holds` pending instructions there.
+fn global_add(
+    machine_seq: i64,
+    workspace: Option<&str>,
+    session: &str,
+    text: &str,
+    holds: usize,
+) -> serde_json::Value {
+    use orcnotes_core::sync::operation::*;
+    let pending = |n: usize| PendingEffect {
+        session: Ref {
+            gid: session.to_owned(),
+            was: "s1".to_owned(),
+        },
+        instruction: Ref {
+            gid: format!("gid-held-{n}"),
+            was: format!("i{n}"),
+        },
+        moment: "start".to_owned(),
+        write_count: n as i64,
+        due_at: AT.to_owned(),
+    };
+    let envelope = Envelope {
+        v: ENVELOPE_VERSION,
+        op: format!("op-big-{machine_seq}"),
+        machine: "gid-machine".to_owned(),
+        machine_seq,
+        workspace: workspace.map(str::to_owned),
+        schema: orcnotes_core::schema::SCHEMA_VERSION,
+        written_by: "0.5.0".to_owned(),
+        written_at: AT.to_owned(),
+        base_seq: 0,
+        operation: Operation::InstructionAdd(Body {
+            v: BODY_VERSION,
+            session: Some(Ref {
+                gid: session.to_owned(),
+                was: "s1".to_owned(),
+            }),
+            carry_out: Vec::new(),
+            args: InstructionAdd {
+                text: text.to_owned(),
+                layer: "global".to_owned(),
+                harness: None,
+                cadence: "start".to_owned(),
+            },
+            new: New {
+                gids: vec![format!("gid-new-{machine_seq}")],
+                numbers: vec![machine_seq],
+            },
+            writer: Writer {
+                name: "mac".to_owned(),
+                slot: 1,
+                known: Vec::new(),
+            },
+            expect: Expect::Nothing,
+            effects: Effects {
+                pending: (0..holds).map(pending).collect(),
+                ..Default::default()
+            },
+            scrubbed: None,
+        }),
+    };
+    serde_json::to_value(envelope).unwrap()
+}
+
+/// Adds `envelope` to `seeded`'s outbox, unsent, and moves the machine's
+/// count past it.
+fn queue(seeded: &Seeded, envelope: &serde_json::Value) {
+    let conn = seeded.store.connection();
+    conn.execute(
+        "INSERT INTO sync_outbox (op, machine, machine_seq, workspace, kind, envelope, recorded_at)
+         VALUES (?1, 'gid-machine', ?2, ?3, ?4, ?5, ?6)",
+        params![
+            envelope["op"].as_str().unwrap(),
+            envelope["machine_seq"].as_i64().unwrap(),
+            envelope["workspace"].as_str(),
+            envelope["kind"].as_str().unwrap(),
+            envelope.to_string(),
+            AT
+        ],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE sync_state SET value = ?1 WHERE key = 'machine_seq:gid-machine'",
+        [envelope["machine_seq"].as_i64().unwrap().to_string()],
+    )
+    .unwrap();
+}
+
+/// Splits `seeded`'s unsent operations over the limit into parts, as a
+/// send does, and marks every operation sent.
+fn send_in_parts(seeded: &mut Seeded) {
+    seeded
+        .store
+        .write(|tx| orcnotes_core::sync::outbox::split_oversized(tx, "gid-machine").map(|_| ()))
+        .unwrap();
+    seeded
+        .store
+        .connection()
+        .execute(
+            "UPDATE sync_outbox SET sent_at = ?1, seq = id WHERE sent_at IS NULL",
+            [AT],
+        )
+        .unwrap();
+}
+
+/// Every outbox row, oldest first, as `(op, machine_seq, kind, workspace, envelope)`.
+fn outbox_rows(seeded: &Seeded) -> Vec<(String, i64, String, Option<String>, serde_json::Value)> {
+    let mut stmt = seeded
+        .store
+        .connection()
+        .prepare("SELECT op, machine_seq, kind, workspace, envelope FROM sync_outbox ORDER BY id")
+        .unwrap();
+    stmt.query_map([], |row| {
+        Ok((
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            serde_json::from_str(&row.get::<_, String>(4)?).unwrap(),
+        ))
+    })
+    .unwrap()
+    .collect::<rusqlite::Result<_>>()
+    .unwrap()
+}
+
+/// The `workspace.delete` the delete recorded.
+fn recorded_delete(seeded: &Seeded) -> serde_json::Value {
+    outbox_rows(seeded)
+        .into_iter()
+        .find(|row| row.2 == "workspace.delete")
+        .unwrap()
+        .4
+}
+
+mod given_a_global_instruction_sent_in_parts_whose_holds_scrubbing_removes {
+    use super::*;
+
+    /// Over 256 KiB in all, sent in parts, nearly all of it holds.
+    fn act() -> Seeded {
+        let mut seeded = connected(Seeded::new());
+        shared(&seeded);
+        let session = doomed_session(&seeded, "s1");
+        queue(&seeded, &global_add(10, None, &session, "Keep it.", 3_000));
+        send_in_parts(&mut seeded);
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        seeded
+    }
+
+    #[test]
+    fn then_its_first_part_is_rewritten_as_the_whole_scrubbed_add() {
+        let seeded = act();
+        let parts: Vec<_> = outbox_rows(&seeded)
+            .into_iter()
+            .filter(|row| row.2 == "operation.part")
+            .collect();
+        assert_eq!(
+            (parts.len(), parts[0].4["body"]["parts"].as_u64()),
+            (1, Some(1))
+        );
+    }
+
+    #[test]
+    fn then_the_part_left_over_is_erased_and_listed() {
+        let seeded = act();
+        let erased: Vec<String> = outbox_rows(&seeded)
+            .into_iter()
+            .filter(|row| row.2 == "operation.erased" && row.3.is_none())
+            .map(|row| row.0)
+            .collect();
+        assert_eq!(
+            (
+                erased.is_empty(),
+                recorded_delete(&seeded)["body"]["erased"].clone()
+            ),
+            (false, serde_json::json!(erased))
+        );
+    }
+}
+
+/// Marks the doomed workspace shared with the service `svc-1`.
+fn shared(seeded: &Seeded) {
+    seeded
+        .store
+        .connection()
+        .execute(
+            "INSERT INTO sync_state (key, value) VALUES ('shared:svc-1:gid-ws-doomed', ?1)",
+            [AT],
+        )
+        .unwrap();
+}
+
+/// Whether each envelope the recorded delete carries has the
+/// `machine_seq` its outbox row has, as `(op, carried, row)` for each that
+/// doesn't.
+fn misplaced_carried(seeded: &Seeded) -> Vec<(String, Option<i64>, i64)> {
+    let rows = outbox_rows(seeded);
+    let delete = recorded_delete(seeded);
+    delete["body"]["scrubbed_operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|carried| {
+            let op = carried["op"].as_str().unwrap();
+            let row = rows.iter().find(|row| row.0 == op).unwrap();
+            (carried["machine_seq"].as_i64() != Some(row.1))
+                .then(|| (op.to_owned(), carried["machine_seq"].as_i64(), row.1))
+        })
+        .collect()
+}
+
+/// The text that makes a global instruction's envelope `size` bytes long.
+fn text_for_size(session: &str, size: usize) -> String {
+    let base = global_add(10, None, session, "", 0).to_string().len();
+    "a".repeat(size - base)
+}
+
+mod given_a_paused_machine_with_a_large_unsent_global_instruction_and_a_later_one {
+    use super::*;
+
+    /// About 300 KiB, then a small one, both in the session and unsent;
+    /// after the delete, a send splits what's over the limit.
+    fn act() -> Seeded {
+        let mut seeded = connected(Seeded::new());
+        shared(&seeded);
+        let session = doomed_session(&seeded, "s1");
+        let text = "Keep it. ".repeat(300 * 1024 / 9);
+        queue(&seeded, &global_add(10, None, &session, &text, 0));
+        queue(&seeded, &global_add(11, None, &session, "Small.", 0));
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        send_in_parts(&mut seeded);
+        seeded
+    }
+
+    #[test]
+    fn when_it_is_deleted_then_the_large_one_is_split_in_the_delete() {
+        let seeded = act();
+        let kinds: Vec<String> = outbox_rows(&seeded)
+            .into_iter()
+            .filter(|row| row.3.is_none() && row.1 >= 10 && row.0 != "op-big-11")
+            .filter(|row| row.2 != "workspace.delete")
+            .map(|row| row.2)
+            .collect();
+        assert!(
+            kinds.len() >= 2 && kinds.iter().all(|kind| kind == "operation.part"),
+            "{kinds:?}"
+        );
+    }
+
+    #[test]
+    fn when_a_send_follows_then_each_carried_envelope_keeps_its_rows_sequence_number() {
+        assert_eq!(misplaced_carried(&act()), Vec::new());
+    }
+}
+
+mod given_an_unsent_global_instruction_the_marker_takes_over_the_limit {
+    use super::*;
+
+    /// Ten bytes under the limit, then a small one, both in the session and
+    /// unsent: scrubbing adds the marker, so the delete splits the first.
+    fn act() -> Seeded {
+        let mut seeded = connected(Seeded::new());
+        shared(&seeded);
+        let session = doomed_session(&seeded, "s1");
+        let text = text_for_size(&session, orcnotes_core::sync::outbox::SPLIT_OVER - 10);
+        queue(&seeded, &global_add(10, None, &session, &text, 0));
+        queue(&seeded, &global_add(11, None, &session, "Small.", 0));
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        send_in_parts(&mut seeded);
+        seeded
+    }
+
+    #[test]
+    fn then_it_was_under_the_limit_before_the_marker() {
+        let seeded = connected(Seeded::new());
+        let session = doomed_session(&seeded, "s1");
+        let text = text_for_size(&session, orcnotes_core::sync::outbox::SPLIT_OVER - 10);
+        let size = global_add(10, None, &session, &text, 0).to_string().len();
+        assert!(size <= orcnotes_core::sync::outbox::SPLIT_OVER);
+    }
+
+    #[test]
+    fn when_a_send_follows_then_each_carried_envelope_keeps_its_rows_sequence_number() {
+        assert_eq!(misplaced_carried(&act()), Vec::new());
+    }
+}
+
+mod given_a_global_instruction_in_two_nearly_full_parts {
+    use super::*;
+
+    /// Sent in two parts, its text about as long as two parts hold, so the
+    /// scrubbed form's marker would need a third at the usual slice size.
+    fn act() -> Seeded {
+        let mut seeded = connected(Seeded::new());
+        shared(&seeded);
+        let session = doomed_session(&seeded, "s1");
+        let escaped = |envelope: &serde_json::Value| {
+            serde_json::to_string(&envelope.to_string()).unwrap().len() - 2
+        };
+        let base = escaped(&global_add(10, None, &session, "", 0));
+        let target = 2 * (orcnotes_core::sync::outbox::PART_TEXT - 2) - 20;
+        queue(
+            &seeded,
+            &global_add(10, None, &session, &"a".repeat(target - base), 0),
+        );
+        send_in_parts(&mut seeded);
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        seeded
+    }
+
+    #[test]
+    fn then_it_was_sent_in_two_parts() {
+        let seeded = act();
+        let parts = outbox_rows(&seeded)
+            .into_iter()
+            .filter(|row| row.2 == "operation.part" && row.3.is_none())
+            .count();
+        assert_eq!(parts, 2);
+    }
+
+    #[test]
+    fn when_it_is_deleted_then_every_part_and_delete_stays_within_the_limit() {
+        let seeded = act();
+        let over: Vec<(String, usize)> = outbox_rows(&seeded)
+            .into_iter()
+            .map(|row| (row.2, row.4.to_string().len()))
+            .filter(|(_, size)| *size > orcnotes_core::sync::outbox::SPLIT_OVER)
+            .collect();
+        assert_eq!(over, Vec::new());
+    }
+}
+
+mod given_an_unsent_machine_snapshot_the_marker_takes_over_the_limit {
+    use super::*;
+
+    /// A snapshot ten bytes under the limit whose instruction events name a
+    /// session only the workspace has, then a small global instruction in
+    /// the session, both unsent.
+    fn act() -> Seeded {
+        let mut seeded = connected(Seeded::new());
+        shared(&seeded);
+        seeded
+            .store
+            .connection()
+            .execute(
+                "INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at, gid, machine_id)
+                 SELECT id, 'z', 'codex', ?1, ?1, 'gid-z', 1 FROM workspaces WHERE name = 'doomed'",
+                [AT],
+            )
+            .unwrap();
+        let snapshot = |filler: &str| {
+            serde_json::json!({
+                "v": 1, "op": "op-snapshot", "machine": "gid-machine", "machine_seq": 10,
+                "workspace": null, "schema": orcnotes_core::schema::SCHEMA_VERSION,
+                "written_by": "0.5.0", "written_at": AT, "base_seq": 0,
+                "kind": "machine.snapshot",
+                "body": {
+                    "v": 1, "session": null, "carry_out": [],
+                    "tables": [{"table": "instruction_events", "columns": ["id", "details", "note"],
+                                "rows": [[1, "{\"sessions\":[\"z\"]}", filler]]}],
+                    "new": {"gids": [], "numbers": []},
+                    "writer": {"name": "mac", "slot": 1, "known": []},
+                    "expect": {"check": "nothing"},
+                    "effects": {"pending": [], "checkpoints": [], "friction_pending": []}
+                }
+            })
+        };
+        let base = snapshot("").to_string().len();
+        let size = orcnotes_core::sync::outbox::SPLIT_OVER - 10;
+        queue(&seeded, &snapshot(&"a".repeat(size - base)));
+        let session = doomed_session(&seeded, "s1");
+        queue(&seeded, &global_add(11, None, &session, "Small.", 0));
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        send_in_parts(&mut seeded);
+        seeded
+    }
+
+    #[test]
+    fn when_a_send_follows_then_each_carried_envelope_keeps_its_rows_sequence_number() {
+        assert_eq!(misplaced_carried(&act()), Vec::new());
+    }
+}
+
+mod given_parts_left_without_the_rest_naming_a_session {
+    use super::*;
+
+    #[test]
+    fn when_it_is_deleted_then_they_are_erased_and_listed() {
+        let mut seeded = connected(Seeded::new());
+        shared(&seeded);
+        let session = doomed_session(&seeded, "s1");
+        let text = "Keep it. ".repeat(300 * 1024 / 9);
+        queue(&seeded, &global_add(10, None, &session, &text, 0));
+        send_in_parts(&mut seeded);
+        // A fresh connect dropped the unsent last part.
+        seeded
+            .store
+            .connection()
+            .execute(
+                "DELETE FROM sync_outbox WHERE id = (SELECT MAX(id) FROM sync_outbox WHERE kind = 'operation.part')",
+                [],
+            )
+            .unwrap();
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        let left: Vec<String> = outbox_rows(&seeded)
+            .into_iter()
+            .filter(|row| row.3.is_none() && row.1 >= 10 && row.2 != "workspace.delete")
+            .map(|row| row.2)
+            .collect();
+        assert_eq!(
+            (
+                left,
+                recorded_delete(&seeded)["body"]["erased"]
+                    .as_array()
+                    .unwrap()
+                    .len()
+            ),
+            (vec!["operation.erased".to_owned()], 1)
+        );
+    }
+}
+
+/// `seeded`, shared and connected, with its global instruction events'
+/// `details` and a queued `machine.snapshot` naming the sessions `names`.
+fn naming_sessions(names: &[&str]) -> Seeded {
+    let seeded = connected(Seeded::new());
+    shared(&seeded);
+    let details = serde_json::json!({ "sessions": names }).to_string();
+    seeded
+        .store
+        .connection()
+        .execute(
+            "UPDATE instruction_events SET details = ?1
+              WHERE instruction_id IN (SELECT id FROM instructions WHERE workspace_id IS NULL)",
+            [&details],
+        )
+        .unwrap();
+    let snapshot = serde_json::json!({
+        "v": 1, "op": "op-snapshot", "machine": "gid-machine", "machine_seq": 10,
+        "workspace": null, "schema": orcnotes_core::schema::SCHEMA_VERSION,
+        "written_by": "0.5.0", "written_at": AT, "base_seq": 0,
+        "kind": "machine.snapshot",
+        "body": {
+            "v": 1, "session": null, "carry_out": [],
+            "tables": [{"table": "instruction_events", "columns": ["id", "details"],
+                        "rows": [[1, details]]}],
+            "new": {"gids": [], "numbers": []},
+            "writer": {"name": "mac", "slot": 1, "known": []},
+            "expect": {"check": "nothing"},
+            "effects": {"pending": [], "checkpoints": [], "friction_pending": []}
+        }
+    });
+    queue(&seeded, &snapshot);
+    seeded
+}
+
+/// The `details` of the global instruction events.
+fn global_details(seeded: &Seeded) -> Vec<String> {
+    seeded
+        .store
+        .connection()
+        .prepare(
+            "SELECT details FROM instruction_events
+              WHERE instruction_id IN (SELECT id FROM instructions WHERE workspace_id IS NULL)",
+        )
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+/// The queued `machine.snapshot`.
+fn queued_snapshot(seeded: &Seeded) -> serde_json::Value {
+    outbox_rows(seeded)
+        .into_iter()
+        .find(|row| row.0 == "op-snapshot")
+        .unwrap()
+        .4
+}
+
+mod given_instruction_events_naming_a_session_only_the_workspace_has {
+    use super::*;
+
+    fn act() -> Seeded {
+        let mut seeded = naming_sessions(&["only-doomed", "elsewhere"]);
+        seeded
+            .store
+            .connection()
+            .execute(
+                "INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at, gid, machine_id)
+                 SELECT id, 'only-doomed', 'codex', ?1, ?1, 'gid-only-doomed', 1 FROM workspaces WHERE name = 'doomed'",
+                [AT],
+            )
+            .unwrap();
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        seeded
+    }
+
+    #[test]
+    fn when_it_is_deleted_then_the_events_no_longer_name_it() {
+        let seeded = act();
+        let details = global_details(&seeded);
+        assert!(
+            details
+                .iter()
+                .all(|details| details == "{\"sessions\":[\"elsewhere\"]}"),
+            "{details:?}"
+        );
+    }
+
+    #[test]
+    fn when_it_is_deleted_then_the_machine_snapshot_no_longer_names_it() {
+        let snapshot = queued_snapshot(&act());
+        assert_eq!(
+            (
+                snapshot["body"]["tables"][0]["rows"][0][1].as_str(),
+                snapshot["body"]["scrubbed"]["workspace"].as_str()
+            ),
+            (
+                Some("{\"sessions\":[\"elsewhere\"]}"),
+                Some("gid-ws-doomed")
+            )
+        );
+    }
+}
+
+mod given_instruction_events_naming_a_session_name_two_workspaces_share {
+    use super::*;
+
+    /// Both seeded workspaces have a session `s1`.
+    fn act() -> Seeded {
+        let mut seeded = naming_sessions(&["s1", "elsewhere"]);
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        seeded
+    }
+
+    #[test]
+    fn when_one_is_deleted_then_the_events_still_name_it() {
+        let seeded = act();
+        let details = global_details(&seeded);
+        assert!(
+            details
+                .iter()
+                .all(|details| details == "{\"sessions\":[\"s1\",\"elsewhere\"]}"),
+            "{details:?}"
+        );
+    }
+
+    #[test]
+    fn when_one_is_deleted_then_the_machine_snapshot_is_left_as_it_was() {
+        let snapshot = queued_snapshot(&act());
+        assert_eq!(
+            (
+                snapshot["body"]["tables"][0]["rows"][0][1].as_str(),
+                snapshot["body"].get("scrubbed").is_none()
+            ),
+            (Some("{\"sessions\":[\"s1\",\"elsewhere\"]}"), true)
+        );
+    }
+}
+
+mod given_a_shared_workspace_on_a_machine_that_left_its_service {
+    use super::*;
+
+    #[test]
+    fn when_it_is_deleted_then_it_reports_the_service_keeps_it() {
+        let mut seeded = Seeded::new();
+        shared(&seeded);
+        let deleted = workspace::delete(&mut seeded.store, "doomed").unwrap();
+        assert!(deleted.left_service);
     }
 }
 
@@ -804,9 +1642,12 @@ enum Kind {
     MachineLocal,
     /// Operations that name no workspace: the machine's global history.
     MachineLevel,
-    /// Sync bookkeeping keyed by the workspace's global ID; until plan phase
-    /// 2 a workspace with any is refused (`WORKSPACE_SHARED`).
+    /// Sync bookkeeping keyed by the workspace's global ID, which a delete
+    /// removes: its `shared:` keys (FR-010).
     SyncBookkeeping,
+    /// The workspace's outbox rows, which a delete keeps as erased
+    /// operations, with their IDs and sequence numbers (FR-010).
+    Erased,
 }
 
 /// One group of a table's rows: `rows` selects the group's rows, for the
@@ -1046,7 +1887,7 @@ const MAP: &[Group] = &[
     },
     Group {
         table: "sync_outbox",
-        kind: Kind::SyncBookkeeping,
+        kind: Kind::Erased,
         rows: "workspace = ?2",
     },
     Group {

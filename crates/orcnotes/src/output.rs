@@ -30,6 +30,11 @@ pub struct Output {
     /// The session the command acted in: the envelope's `session` field, and
     /// the text's last line, `Session: <name>.`.
     pub session: Option<String>,
+    /// What became of a write's operation (sync-service FR-017): the
+    /// envelope's `sync` field, null for a command that isn't a write, and,
+    /// on a connected machine, the text's last line, `Sync: sent.` or
+    /// `Sync: queued, …`.
+    pub sync: Option<orcnotes_sync_client::send::Report>,
 }
 
 impl Output {
@@ -41,6 +46,7 @@ impl Output {
             friction_due: Vec::new(),
             checkpoint: None,
             session: None,
+            sync: None,
         }
     }
 
@@ -119,6 +125,7 @@ fn print_result(
                     "notices": notices,
                     "session": output.session,
                     "data_moved": data_moved,
+                    "sync": output.sync,
                 });
                 push_line(&mut out, &envelope.to_string());
             } else {
@@ -151,6 +158,9 @@ fn print_result(
                         push_line(&mut out, "");
                     }
                     push_line(&mut out, &session_line(session));
+                }
+                if let Some(line) = output.sync.as_ref().and_then(|sync| sync.line()) {
+                    push_line(&mut out, &line);
                 }
             }
             write_stdout(&out)?;

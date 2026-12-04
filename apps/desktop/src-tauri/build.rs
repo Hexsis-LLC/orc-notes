@@ -38,6 +38,8 @@ const COMMANDS: &[&str] = &[
     "sync_status",
     "sync_connect",
     "sync_disconnect",
+    "other_machines",
+    "sync_now",
 ];
 
 fn main() {

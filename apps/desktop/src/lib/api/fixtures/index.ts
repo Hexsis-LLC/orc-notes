@@ -651,10 +651,25 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		stream: { state: 'off' },
 		machines: [],
 		service_version: null,
+		skew_seconds: null,
+		stopped: [],
 		to_share: [],
 		to_share_machine: { instructions: [], friction_policies: [] },
 		to_renumber: [],
 		renumbered: []
+	}),
+	// No other machine's copy: this one isn't connected.
+	other_machines: () => ({ machines: [] }),
+	sync_now: () => ({
+		sent: 0,
+		received: 0,
+		applied: 0,
+		waiting: 0,
+		seq: 0,
+		stopped: [],
+		rebuilt: false,
+		resent: 0,
+		summary: 'Sent 0 and received 0 operations.'
 	}),
 	'plugin:clipboard-manager|write_text': () => null
 };

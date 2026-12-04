@@ -15,6 +15,17 @@ pub struct SyncService {
 
 impl SyncService {
     pub fn start() -> SyncService {
+        SyncService::start_with_clock(Arc::new(orcnotes_sync_server::clock::SystemClock))
+    }
+
+    /// [`SyncService::start`] with a clock `behind` the system's.
+    pub fn start_behind(behind: std::time::Duration) -> SyncService {
+        let clock = orcnotes_sync_server::clock::ShiftedClock::default();
+        clock.advance(-time::Duration::try_from(behind).unwrap());
+        SyncService::start_with_clock(Arc::new(clock))
+    }
+
+    fn start_with_clock(clock: Arc<dyn orcnotes_sync_server::clock::Clock>) -> SyncService {
         let data = TempDir::new().unwrap();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let secret = secrets::random_hex();
@@ -30,6 +41,7 @@ impl SyncService {
         let config = Config { port: 0, ..config };
         let options = Options {
             log: Arc::new(|_: &str| {}),
+            clock,
             ..Options::default()
         };
         let running = runtime
@@ -87,6 +99,31 @@ impl SyncService {
             .remove_machine(uid, now)
             .unwrap()
             .unwrap();
+    }
+
+    /// The last operation's `seq` the service holds, 0 before the first.
+    pub fn last_seq(&self) -> i64 {
+        self.running().state.store.last_seq().unwrap()
+    }
+
+    /// Drops every operation after `seq`, as restoring a backup taken then
+    /// does: the numbering starts again after `seq` too.
+    pub fn lose_operations_after(&self, seq: i64) {
+        self.running()
+            .state
+            .store
+            .execute_for_tests(&format!(
+                "DELETE FROM operations WHERE seq > {seq};
+                 UPDATE sqlite_sequence SET seq = {seq} WHERE name = 'operations';
+                 UPDATE machines SET cursor = MIN(cursor, {seq});"
+            ))
+            .unwrap();
+    }
+
+    /// Runs `sql` on the service's database, as a test that injects
+    /// operations does.
+    pub fn execute(&self, sql: &str) {
+        self.running().state.store.execute_for_tests(sql).unwrap();
     }
 
     /// Stops the service, so it no longer answers.

@@ -45,9 +45,26 @@ pub struct Context {
     replaying: Option<crate::operations::Replaying>,
     /// Whether a write of the command committed.
     committed: bool,
+    /// The folder the command runs in, when not the process's.
+    cwd: Option<PathBuf>,
 }
 
 impl Context {
+    /// The context with `store` as its database, for a command run in
+    /// process against a data folder of its own, as tests do; give the
+    /// store its writer first on a connected machine.
+    pub fn with_store(mut self, store: Store) -> Context {
+        self.store = Some(store);
+        self
+    }
+
+    /// The context running in the folder `cwd` rather than the process's,
+    /// for a command run in process, as tests do.
+    pub fn with_cwd(mut self, cwd: PathBuf) -> Context {
+        self.cwd = Some(cwd);
+        self
+    }
+
     pub fn new(cli: &Cli, command: String) -> Context {
         Context {
             verbose: cli.verbose,
@@ -62,6 +79,7 @@ impl Context {
             recording: None,
             replaying: None,
             committed: false,
+            cwd: None,
         }
     }
 
@@ -99,6 +117,7 @@ impl Context {
             recording: None,
             replaying: Some(replaying),
             committed: false,
+            cwd: None,
         }
     }
 
@@ -121,7 +140,11 @@ impl Context {
         let located = self.locator().ok();
         let session = self.session_flag.clone();
         let carry_out = self.carry_out.clone();
+        let files = orcnotes_core::sync::settings::Files::in_dir(&self.store()?.data_dir());
         let result = self.store()?.write(|tx| {
+            // A machine connected before identities were recorded records
+            // its current one in its first write (workspace-delete FR-015).
+            orcnotes_core::sync::identity::record_current(tx, &files)?;
             let located = located
                 .as_ref()
                 .and_then(|locator| workspace::find(tx, locator).ok());
@@ -198,7 +221,10 @@ impl Context {
     }
 
     pub fn cwd(&self) -> Result<PathBuf> {
-        Ok(std::env::current_dir()?)
+        match &self.cwd {
+            Some(cwd) => Ok(cwd.clone()),
+            None => Ok(std::env::current_dir()?),
+        }
     }
 
     pub fn locator(&self) -> Result<Locator> {
@@ -236,14 +262,27 @@ impl Context {
                 .ok(),
             _ => None,
         };
+        // A machine-level write with no acting session, as a scrubbed one
+        // whose session no longer exists anywhere, acts in no workspace
+        // (workspace-delete FR-010).
+        let machine_level = replaying.workspace_gid.is_none()
+            && replaying.session_gid.is_none()
+            && replaying.created.is_none();
         found
             .or_else(|| replaying.created.as_ref().map(|(name, _)| name.clone()))
             .map(Locator::Named)
             .ok_or_else(|| {
-                Error::new(
-                    ErrorCode::WorkspaceNotFound,
-                    "the operation names a workspace this machine hasn't received",
-                )
+                if machine_level {
+                    Error::new(
+                        ErrorCode::NotInWorkspace,
+                        "the operation is a machine-level write with no acting session, so it acts in no workspace",
+                    )
+                } else {
+                    Error::new(
+                        ErrorCode::WorkspaceNotFound,
+                        "the operation names a workspace this machine hasn't received",
+                    )
+                }
             })
     }
 

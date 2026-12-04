@@ -728,11 +728,101 @@ pub fn sync_status(state: &AppState) -> CommandResult {
         "stream": live.stream,
         "machines": live.machines,
         "service_version": live.service_version,
+        "skew_seconds": live.skew_seconds,
+        "stopped": live.stopped,
         "to_share": preview.workspaces,
         "to_share_machine": preview.machine,
         "to_renumber": preview.renumbered,
         "renumbered": renumbered,
     }))
+}
+
+/// Sync now (sync-service FR-024): sends everything this machine queued and
+/// fetches and applies the other machines' operations at once, through the
+/// same code as `orcnotes sync now`, and wakes a stream waiting to reconnect.
+/// What it did, `{ sent, received, applied, waiting, seq, stopped, summary }`,
+/// or why it couldn't.
+pub fn sync_now(state: &AppState) -> CommandResult {
+    let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
+    let synced = orcnotes::sync_now::sync_now(&files, orcnotes_sync_client::INTERACTIVE)?;
+    state.sync().reconnect_now();
+    let mut value = serde_json::to_value(&synced).map_err(orcnotes_core::Error::from)?;
+    value["summary"] = Value::String(synced.summary());
+    Ok(value)
+}
+
+/// The other machines' work, read-only (sync-service FR-018): for each
+/// machine whose copy this machine holds, its name, slot, and status as the
+/// service last sent them, its workspaces with their sessions and entries,
+/// its global and harness instructions and global friction policies, and,
+/// when its copy stopped, why. Each copy is read through a read-only
+/// connection; nothing here writes. A machine that isn't connected has none.
+pub fn other_machines(state: &AppState) -> CommandResult {
+    let live = state.sync().live();
+    let stopped = orcnotes::copies::stopped(state.dir()).unwrap_or_default();
+    let mut machines = Vec::new();
+    let Ok(entries) = std::fs::read_dir(orcnotes::copies::copies_dir(state.dir())) else {
+        return Ok(json!({ "machines": machines }));
+    };
+    let mut dirs: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    dirs.sort();
+    for dir in dirs {
+        let Some(id) = dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        let store = match orcnotes_core::read_only::open(&dir)? {
+            orcnotes_core::read_only::Opened::Ready(store) => store,
+            orcnotes_core::read_only::Opened::Unavailable(_) => continue,
+        };
+        let mut store = store;
+        let known = live.machines.iter().find(|machine| machine.id == id);
+        let (workspaces, instructions, friction_policies) = store.read(|tx| {
+            let mut workspaces = Vec::new();
+            for found in workspace::list(tx)? {
+                workspaces.push(json!({
+                    "sessions": session::list(tx, &found, true)?,
+                    "entries": entry::list(tx, &found, &ListFilter::default())?,
+                    "workspace": found,
+                }));
+            }
+            // Its global friction policies, which apply only on it (review A
+            // M1 of PR #101): `all` for the policy of every kind.
+            let policies: Vec<Value> = {
+                let mut stmt = tx.prepare(
+                    "SELECT IFNULL(kind, 'all'), mode, set_at FROM friction_policies
+                      WHERE scope = 'global' ORDER BY IFNULL(kind, '')",
+                )?;
+                stmt.query_map([], |row| {
+                    Ok(json!({
+                        "kind": row.get::<_, String>(0)?,
+                        "mode": row.get::<_, String>(1)?,
+                        "set_at": row.get::<_, String>(2)?,
+                    }))
+                })?
+                .collect::<rusqlite::Result<_>>()?
+            };
+            Ok((
+                workspaces,
+                instruction_read::machine_instructions(tx)?,
+                policies,
+            ))
+        })?;
+        machines.push(json!({
+            "id": id,
+            "name": known.map_or(id.as_str(), |machine| machine.name.as_str()),
+            "slot": known.map(|machine| machine.slot),
+            "status": known.map(|machine| machine.status.as_str()),
+            "stopped": stopped.iter().find(|copy| copy.machine == id),
+            "workspaces": workspaces,
+            "instructions": instructions,
+            "friction_policies": friction_policies,
+        }));
+    }
+    Ok(json!({ "machines": machines }))
 }
 
 /// Connects this machine to the sync service at `url` with a connect token

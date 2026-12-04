@@ -710,9 +710,10 @@ mod given_every_command {
 mod given_the_envelopes {
     use super::*;
 
-    // The envelope keys are the contract every agent parses first.
+    // The envelope keys are the contract every agent parses first; `sync`
+    // joined them with sync's phase 3 (sync-service FR-017).
     #[test]
-    fn then_a_success_envelope_has_exactly_ok_data_instructions_friction_due_checkpoint_notices_session_and_data_moved()
+    fn then_a_success_envelope_has_exactly_ok_data_instructions_friction_due_checkpoint_notices_session_data_moved_and_sync()
      {
         let env = Env::with_session();
 
@@ -730,8 +731,23 @@ mod given_the_envelopes {
                 "instructions",
                 "notices",
                 "ok",
-                "session"
+                "session",
+                "sync"
             ]
+        );
+    }
+
+    // A write's `sync` field is part of the envelope contract (sync-service
+    // FR-017).
+    #[test]
+    fn then_a_writes_sync_field_has_exactly_state_seq_waiting_and_reason() {
+        let env = Env::with_session();
+
+        let envelope = env.json(&["machine", "add", "box", "--reason", "A build box."]);
+
+        assert_eq!(
+            shape(&envelope["sync"]),
+            "{reason:_,seq:_,state:_,waiting:_}"
         );
     }
 
@@ -1490,8 +1506,7 @@ mod given_the_error_codes {
     // track's UPDATES_FROM_PACKAGE_MANAGER (ADR 0004's 2026-11-30 notes),
     // and the sync-service track's SYNC_ codes (ADR 0004's 2026-12-01 note),
     // and the workspace-delete track's six codes from HUMAN_ONLY to
-    // SYNC_DELETE_UNSENT (ADR 0004's 2026-12-03 note), with its temporary
-    // WORKSPACE_SHARED after STALE_SESSIONS, which plan phase 2 removes.
+    // SYNC_DELETE_UNSENT (ADR 0004's 2026-12-03 note).
     #[test]
     fn then_they_are_exactly_the_contract_codes() {
         let codes: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
@@ -1576,6 +1591,8 @@ mod given_the_error_codes {
                 "SYNC_ALREADY_CONNECTED",
                 "SYNC_MACHINE_REMOVED",
                 "SYNC_SHARE_UNCONFIRMED",
+                "SYNC_NOT_CONNECTED",
+                "SYNC_OPERATION_REFUSED",
                 "WORKSPACE_NOT_LINKED",
                 "MACHINE_UNKNOWN",
                 "INSTRUCTION_RENUMBERED",
@@ -1592,7 +1609,6 @@ mod given_the_error_codes {
                 "WORKSPACE_COPY_SOURCE",
                 "SYNC_DELETE_UNSENT",
                 "STALE_SESSIONS",
-                "WORKSPACE_SHARED",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",
                 "DATABASE_BUSY",
@@ -1986,7 +2002,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "sync status",
-        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},service:{id:_,time:_,version:_}}",
+        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},service:{id:_,skew_seconds:_,time:_,version:_}}",
     ),
     (
         "sync disconnect",

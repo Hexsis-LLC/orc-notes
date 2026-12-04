@@ -583,4 +583,47 @@ mod given_a_workspace_shared_by_a_machine_whose_globals_had_higher_numbers {
 
         assert_eq!(refused.code.as_str(), "INSTRUCTION_RENUMBERED");
     }
+
+    /// Issue #82: machine A creates workspace W2 after it connected, so W2's
+    /// sessions only ever knew the new global numbers, and machine B, whose
+    /// numbering W2's floor of 0 doesn't hold back, adds `i12` there.
+    mod when_machine_a_creates_a_workspace_after_connecting {
+        use super::*;
+
+        /// Machine A, W2, and the row of B's `i12` in W2 as A holds it.
+        fn act() -> (TestWorkspace, Workspace, i64) {
+            use orcnotes_core::detect::Locator;
+            let mut a = machine_a();
+            // Stored times have millisecond precision; W2 is made after the
+            // renumbering, not in the same millisecond.
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            let w2 = a.write(|tx| {
+                orcnotes_core::workspace::init(
+                    tx,
+                    &Locator::Named("w2".to_owned()),
+                    None,
+                    &InitSource::Empty,
+                )
+            });
+            let id = w2.id;
+            let theirs = a.write(|tx| {
+                tx.execute(
+                    "INSERT INTO instructions (layer, workspace_id, cadence, text, number, created_at, updated_at)
+                     VALUES ('workspace', ?1, 'start', 'From machine B.', 12, 't', 't')",
+                    [id],
+                )?;
+                Ok(tx.last_insert_rowid())
+            });
+            (a, w2, theirs)
+        }
+
+        #[test]
+        fn then_its_old_global_number_names_the_other_machines_instruction_there() {
+            let (mut a, w2, theirs) = act();
+
+            let found = a.read(|tx| instruction::get(tx, "i12", Some(&w2)));
+
+            assert_eq!(found.row_id, theirs);
+        }
+    }
 }

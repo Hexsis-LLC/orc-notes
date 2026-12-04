@@ -257,3 +257,7 @@ button.danger {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.warn {
+  font-weight: 600;
+}

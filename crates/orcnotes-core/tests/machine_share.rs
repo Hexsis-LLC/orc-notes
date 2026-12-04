@@ -184,3 +184,60 @@ fn given_a_removed_global_instruction_when_connecting_is_previewed_then_it_isnt_
 
     assert_eq!(shown.instructions, ["i20"]);
 }
+
+/// Phase 3's read-only copies: a copy of another machine holds that
+/// machine's own instructions as rows, so its later changes to them apply.
+mod given_another_machines_share_for_a_copy {
+    use super::*;
+
+    fn share() -> orcnotes_core::sync::operation::MachineSnapshot {
+        let mut theirs = machine();
+        connect(&mut theirs);
+        match &machine_snapshots(&mut theirs)[0].operation {
+            Operation::MachineSnapshot(body) => body.args.clone(),
+            _ => unreachable!(),
+        }
+    }
+
+    fn global_texts(store: &mut TestStore) -> Vec<String> {
+        store
+            .store
+            .read(|tx| {
+                let mut stmt = tx.prepare(
+                    "SELECT layer || ' i' || number FROM instructions WHERE workspace_id IS NULL ORDER BY number",
+                )?;
+                let rows = stmt
+                    .query_map([], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                Ok(rows)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn when_a_copy_mirrors_it_then_the_copy_holds_its_instructions_as_numbered() {
+        let share = share();
+        let mut copy = TestStore::new();
+
+        copy.store
+            .write(|tx| snapshot::mirror_machine(tx, &share))
+            .unwrap();
+
+        assert_eq!(global_texts(&mut copy), ["global i10", "harness i20"]);
+    }
+
+    #[test]
+    fn when_a_copy_mirrors_it_twice_then_it_holds_each_instruction_once() {
+        let share = share();
+        let mut copy = TestStore::new();
+        copy.store
+            .write(|tx| snapshot::mirror_machine(tx, &share))
+            .unwrap();
+
+        copy.store
+            .write(|tx| snapshot::mirror_machine(tx, &share))
+            .unwrap();
+
+        assert_eq!(global_texts(&mut copy).len(), 2);
+    }
+}

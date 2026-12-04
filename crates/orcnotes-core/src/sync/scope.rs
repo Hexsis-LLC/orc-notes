@@ -67,6 +67,32 @@ struct Scope {
 
 thread_local! {
     static CURRENT: RefCell<Option<Scope>> = const { RefCell::new(None) };
+    /// A `sync_state` key and value every write in [`with_cursor`] stores
+    /// in its own transaction.
+    static CURSOR: RefCell<Option<(String, i64)>> = const { RefCell::new(None) };
+}
+
+/// Runs `f`, storing `key` as `value` in `sync_state` in the transaction of
+/// every write it makes, so a read-only copy's cursor moves with the
+/// operation it applies (sync-service FR-018): an operation and its cursor
+/// commit together, or neither does.
+pub fn with_cursor<T>(key: &str, value: i64, f: impl FnOnce() -> T) -> T {
+    let before = CURSOR.with(|cursor| cursor.replace(Some((key.to_owned(), value))));
+    let result = f();
+    CURSOR.with(|cursor| *cursor.borrow_mut() = before);
+    result
+}
+
+/// Stores the [`with_cursor`] in effect, if one is, in `tx`.
+pub(crate) fn store_cursor(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+    if let Some((key, value)) = CURSOR.with(|cursor| cursor.borrow().clone()) {
+        tx.execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params![key, value.to_string()],
+        )?;
+    }
+    Ok(())
 }
 
 /// Runs a write of this machine's at `time` by `writer`, making each global

@@ -212,3 +212,66 @@ On 2026-12-04 the orchestrator showed the owner the list, the matched dialog, th
 
 - Commit: `4103030` (T3.1).
 - Human verification: passed. The owner reviewed the prototype on 2026-12-04, relayed by the orchestrator: "Looks good, build it".
+
+## Phase 2: Deleting everywhere
+
+### The gate (T2.1)
+
+`sync-service` phase 3 (PR #101) merged on `main` as `daa4a426` on 2026-12-04, after green CI, relayed by the orchestrator. `origin/main` was merged into `track/workspace-delete` as `088cc49`, without rebasing, after #105 (`286108b`) and revision 8 (#108, `3c26aac`). `GLOSSARY.md` and `docs/product-decisions.md` conflicted only where both sides added text, and both sides were kept. The core's and the CLI's delete, contract, and skill tests pass on the merge.
+
+### Inputs read
+
+- The Pattern Seed, with revisions 6 to 8's notes; phase 1's learning.
+- Phase 3's merged code on `daa4a426`:
+  - **`orcnotes-core::sync::operation`:** `operation.part` is `OperationPart {of, part, parts, workspace_name, text}`, parts numbered from 1. `workspace_name` is set only for a workspace's snapshot, so the service can show it; a deleted workspace's parts become erased operations, so it goes with them.
+  - **`orcnotes-core::sync::outbox::split_oversized`:** splitting happens at send time, to the machine's unsent operations over `SPLIT_OVER` (256 KiB). Each part gets a fresh op ID and the whole's `machine_seq` and the next ones; later unsent rows move up past them, and the whole's row is deleted, so only its parts' texts hold it. A part copies the whole's `workspace`, so a machine-level operation's parts have none. `PART_TEXT` is 192 KiB, leaving about 64 KiB under the limit for each rewritten part: far more than the `scrubbed` marker revision 7 needs, so the rewrite never needs more parts than the original. `resend_from` marks sent rows unsent when the service lost them.
+  - **`crates/orcnotes/src/copies.rs`:** a receiver applies each other machine's operations into a separate copy database, `sync/machines/<machine>/`, through `operations::replay`, which records no outbox rows there. So there is no store of received envelopes: FR-011's received operations are the copy's rows and its `part:<of>:<n>` keys. A part short of the last is kept as text under `part:<of>:<n>` in the copy's `sync_state`, and the copy's cursor moves past it; the last part reassembles the whole, refuses one naming another machine, applies it, and deletes the keys. A copy's cursor never moves back except through `reset`; `rebuild_copy` refetches a machine's operations from the start, the pattern revision 7's re-pull adapts. Each copy has its own `apply.lock`.
+  - **The service, `store.rs` and `ops.rs`:** `operations (seq, op UNIQUE, machine_id, machine_seq, workspace, kind, envelope, size, received_at)`, unique on `(machine_id, machine_seq)`, indexed on `workspace`. `ops::read` parses the whole envelope to check its kind and body version but stores envelope fields. A separate `workspaces (gid, name)` table keeps each workspace's name from `workspace.create`, a snapshot, or a part, so `erase_workspace` must delete the workspace's row there too (NFR-006). `store_ops` answers a repeat by op ID with its `seq`, and refuses `OP_CONFLICT`, `SEQ_CONFLICT`, and `SEQ_GAP`.
+- None of this is a difference that changes the spec's behaviour, so no `revise` is needed; the two notes for the build are the service's `workspaces` row and the copy cursor's rewind for the re-pull.
+
+### Task observations
+
+- T2.1 (`sync-operations`):
+  - `WORKSPACE_SHARED`, its contract pin, and its line in `cli.md` are gone. FR-006's map gives the workspace's outbox rows a kind of their own, erased, rather than refused.
+  - `orcnotes-core::sync::operation` gains `workspace.delete` and `operation.erased`, a `scrubbed` marker on every body (left out of the JSON when absent), `scrubbed_body_version` (2 for the machine-level kinds and `operation.part`), and `readable_body_version`, which the CLI's replay and the service's `ops::read` now check against.
+  - `orcnotes-core::sync::delete` holds the deleting machine's side: the refusals before a shared delete, then, in the delete's transaction, erasing, scrubbing, rewriting a machine-level operation's parts in place, removing the `shared:` keys, and recording the `workspace.delete`. Which `new` IDs to drop is read from the database: the global IDs that exist before the delete removes the workspace's rows and not after.
+  - `orcnotes-core::sync::identity` holds the `identity:<machine id>` keys, revision 8's rule, and the recording on first read, which the CLI's context, the app's sync worker, and the delete itself call. `share_all` records the identity on connecting.
+  - The CLI's replay applies a scrubbed operation with no acting session: `command_of` resolves none and carries nothing out, and the replay locator answers `NOT_IN_WORKSPACE` for a machine-level write with no session, which global writes already accept.
+  - Tests: 9 more in the core's `workspace_delete.rs` (the identity rule's S2, I2, I3, I4 case, a switch, an identity with no record, recording on first read, a removed machine, the copy source, and a shared workspace on a machine that writes to no service), and 24 in the CLI's new `workspace_delete_shared.rs`, against the service in process, through a pseudo-terminal.
+
+### Decisions and corrections
+
+- **`scrubbed_operations`.** FR-009 names `workspace.delete`'s list `scrubbed`, and FR-010 names the body's marker `scrubbed` too. Bodies flatten their arguments, so the two clashed, and a `workspace.delete` couldn't be read back. The list is `scrubbed_operations` in the JSON, `scrubbed` in the code; ADRs 0015 and 0019 say so. The marker keeps its name.
+- **Scrubbed envelopes as JSON.** `workspace.delete` carries them as JSON values, each checked with `Envelope::from_json` when it's written; a receiver reads each the same way.
+- **`machine.add` takes no `--session`**, so it is never written in a session and never scrubbed in practice; it stays in the scrubbable kinds.
+- **Copies of a workspace.** Phase 3 keeps other machines' workspaces in their read-only copies, which `--copy-from` can't name, and stores no received envelopes. So every copy of this machine's workspace has its `workspace.create` in this machine's outbox, which is all `WORKSPACE_COPY_SOURCE` reads.
+- **A machine that writes to no service** (never connected, or one that left) still erases a shared workspace's outbox rows and keeps its machine-level writes scrubbed, but records no `workspace.delete`: there's no identity to write it as, and a service it left keeps the workspace, as FR-014 says of a service left by a switch.
+- **Two refusals that can't happen while phase 3's sizes hold**, each rolling the delete back with `STORAGE` rather than losing an operation's place: a rewrite that would need more parts than the original, and a `workspace.delete` part over the service's limit (one scrubbed envelope within about 16 KiB of 256 KiB).
+- **Not yet covered by a test:** a part left over by a rewrite. Scrubbing a 300 KiB operation removes far less than one 192 KiB part, so no real write leaves one; the path is the same erase every other row takes. T2.4's AC-005 seeds the checkpoint with a `blocker_finished` item that T2.1's test doesn't.
+
+### Review round 1 of PR #110 (T2.1)
+
+On 2026-12-04 the orchestrator relayed the review of #110 at `b1b2427`: 1 High, 4 Medium, and 5 Low, and CI red on Linux. All were fixed on `wd/t2-1-sync-operations`, test first; the spec changes go through revision 9.
+
+- **High, a friction settlement sent in parts:** its parts carry the workspace, so they were all erased and its global instruction left the stream. The delete now rebuilds each complete operation of the workspace sent in parts, and rewrites a friction settlement with a global or harness instruction in place as its scrubbed `instructions.add`, naming no workspace.
+- **Medium:**
+  - a rewrite that would need one more part (a marker's 70 bytes on two full parts) now fits the original count, each slice growing up to the service's limit less the part's envelope (`sync::delete::fit`, with unit tests at that boundary);
+  - the delete splits the machine's unsent operations over the limit in its own transaction, before recording, so a paused machine's later send doesn't move a carried envelope's `machine_seq`;
+  - CI: a single argument over 128 KiB is refused on Linux (`E2BIG`), so the tests seed their large writes in process, through `Context::with_store` and `Context::with_cwd`, recording them as the binary does;
+  - `instruction_events.details` lists the sessions a removed instruction was pending in, by name. The delete removes the workspace's session names there, locally and in any `machine.snapshot` in the outbox, which is kept scrubbed at a new body version, whole or rewritten in parts. It removes a name only when no session of any other workspace has it: `details` names no workspace, and the delete must never change what belongs to another workspace, so a shared name stays (the orchestrator's correction of the first fix). Sessions of workspaces deleted earlier are gone, so they can't keep a name.
+  - **For a later revision:** revision 9, approved before this correction, says a same-named session of another workspace loses its name; the next revision must say it keeps it, and should recommend that new `details` name sessions by global ID, so a later delete removes exactly its own.
+- **Low:**
+  - an oversized scrubbed envelope in a `workspace.delete`: proposed in revision 9;
+  - parts left without the rest that name one of the workspace's sessions are erased and listed;
+  - the CLI sends after a person's delete and prints its `Sync:` line, and says when a service this machine left keeps the workspace (`Deleted.left_service`);
+  - identities are recorded in the CLI's write transactions, in the delete's, and in the transaction a send opens before sending, never on a read; the app records only through its sends (the orchestrator's decision, for this track and `workspace-rename`);
+  - tests isolate each recording path (a write that skips the network; `sync now` with no write; a read records nothing), and a core test seeds a part left over by a rewrite (an operation whose holds take two parts).
+
+### Re-review of PR #110 at `62e57ae`
+
+The orchestrator relayed the re-review: the High, M3, M4, and every Low held; the M1 and M2 fixes each left a Medium.
+
+- **M1's widened part was too large to carry.** `fit` widened a part up to the service's limit, and the `workspace.delete` carrying it then passed the limit and refused. It now cuts even slices of about the whole divided by the part count, each capped so the part fits inside a `workspace.delete` (`DELETE_SHARE` less the part's envelope). An end-to-end core test sends a global instruction in two nearly full parts and checks that every part and delete stays within the limit; the old `fit` fails it.
+- **M2's split came before the scrub.** The marker could take an unsent row over the limit after the delete's split, and the next send's split then moved a carried envelope's `machine_seq` (the reviewer's probe: `op-small-11` carried at 11 became 12). The delete now scrubs and rewrites first, then splits, then reads what it carries from the outbox rows as they finally stand. Tests keep the probe, for a global instruction and for a `machine.snapshot` ten bytes under the limit, each with a later small operation and a send's split after the delete; the old order fails both.
+- **Lows:** the sequence-number test now queues a later small operation and runs a send's split after the delete; a CLI test covers the line after a leave, removing the machine, letting a write learn it, and disconnecting.
+

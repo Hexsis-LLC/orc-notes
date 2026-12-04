@@ -1,6 +1,6 @@
 //! The live streams machines hold open: which machines are Live, the limits
-//! on streams, closing a removed machine's streams, and the signal that tells
-//! every stream the machines changed.
+//! on streams, closing a removed machine's streams, and the signals that tell
+//! every stream the machines changed or new operations arrived.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,6 +26,7 @@ pub struct Live {
     streams: Mutex<Streams>,
     next_id: AtomicU64,
     changes: broadcast::Sender<()>,
+    ops: broadcast::Sender<()>,
 }
 
 impl Default for Live {
@@ -34,6 +35,7 @@ impl Default for Live {
             streams: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             changes: broadcast::channel(64).0,
+            ops: broadcast::channel(64).0,
         }
     }
 }
@@ -95,6 +97,16 @@ impl Live {
     /// Tells every stream the machines changed.
     pub fn notify(&self) {
         let _ = self.changes.send(());
+    }
+
+    /// A receiver that wakes when new operations are stored.
+    pub fn subscribe_ops(&self) -> broadcast::Receiver<()> {
+        self.ops.subscribe()
+    }
+
+    /// Tells every stream new operations were stored.
+    pub fn notify_ops(&self) {
+        let _ = self.ops.send(());
     }
 
     fn release(&self, machine_id: i64, id: u64) {

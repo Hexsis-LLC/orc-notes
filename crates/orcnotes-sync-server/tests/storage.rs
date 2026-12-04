@@ -58,6 +58,27 @@ mod given_a_database_at_the_first_schema {
         }
     }
 
+    /// Phase 3's operations come with schema 2, which a deployed phase 1 or
+    /// 2 service's database migrates to on its first start.
+    #[test]
+    fn when_this_service_opens_it_with_a_machine_in_it_then_the_machine_is_kept() {
+        let dir = setup();
+        rusqlite::Connection::open(dir.path().join(DB_FILE))
+            .expect("opens")
+            .execute(
+                "INSERT INTO machines (uid, name, slot, added_at) VALUES ('m1', 'mac', 1, 't')",
+                [],
+            )
+            .expect("adds a machine");
+
+        let machines = Store::open(dir.path(), NOW)
+            .expect("migrates")
+            .machines()
+            .expect("lists");
+
+        assert_eq!(machines[0].name, "mac");
+    }
+
     #[test]
     fn when_it_is_opened_again_then_its_service_id_is_unchanged() {
         let dir = TempDir::new().expect("a temporary folder");

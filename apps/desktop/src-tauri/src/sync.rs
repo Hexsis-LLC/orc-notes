@@ -5,16 +5,23 @@
 //! request is made in Rust, through the client the CLI shares; the webview
 //! only reads what this keeps (ADR 0007, ADR 0016).
 //!
-//! On a machine that isn't connected it waits and makes no request. Phase 2
-//! moves no work: the stream brings machines' statuses only.
+//! On a machine that isn't connected it waits and makes no request. From
+//! phase 3 it also moves work (FR-017, FR-018): when its stream goes live,
+//! and at each keep-alive while anything waits, it sends what this machine
+//! queued; it asks the stream for every operation after this machine's
+//! cursor and applies each other machine's into a read-only copy of that
+//! machine ([`orcnotes::copies`]), reporting its cursor; and while live it
+//! holds `sync-live.lock` in the data folder, so the CLI can tell an app is
+//! keeping this machine up to date.
 //!
 //! It follows the settings files, not only the app's own commands: the
 //! data-folder watcher tells it when `sync.json` or `sync-token` changed,
 //! so a connect or a disconnect made with the CLI opens or drops its stream
 //! too ([`SyncWorker::settings_files_changed`]).
 
+use orcnotes::copies;
 use orcnotes_core::clock;
-use orcnotes_core::sync::settings::Files;
+use orcnotes_core::sync::settings::{Connection, Files};
 use orcnotes_sync_client::connection;
 use orcnotes_sync_client::stream::{self, Item};
 use orcnotes_sync_client::{Failure, Hello, MachineView, ServiceUrl};
@@ -79,6 +86,12 @@ pub struct Live {
     pub machines: Vec<MachineView>,
     /// The service's version, from its last `hello`.
     pub service_version: Option<String>,
+    /// How many seconds this machine's clock is ahead of the service's, from
+    /// its last `hello`; Settings › Sync warns past a minute.
+    pub skew_seconds: Option<i64>,
+    /// The other machines' copies that stopped at an operation they couldn't
+    /// apply, and why.
+    pub stopped: Vec<copies::Stopped>,
 }
 
 impl Default for Live {
@@ -87,9 +100,14 @@ impl Default for Live {
             stream: Stream::Off,
             machines: Vec::new(),
             service_version: None,
+            skew_seconds: None,
+            stopped: Vec::new(),
         }
     }
 }
+
+/// The file a live app holds locked in the data folder.
+pub const LIVE_LOCK: &str = "sync-live.lock";
 
 #[derive(Default)]
 struct Shared {
@@ -178,6 +196,20 @@ impl SyncWorker {
         changed
     }
 
+    /// Reconnects at once a stream that's waiting to after a failure, as
+    /// Sync now asks; a live stream is left as it is.
+    pub fn reconnect_now(&self) {
+        let waiting = matches!(
+            self.shared.live.lock().expect("sync state lock").stream,
+            Stream::Retrying { .. }
+        );
+        if waiting {
+            let mut generation = self.shared.generation.lock().expect("sync generation lock");
+            *generation += 1;
+            self.shared.wake.notify_all();
+        }
+    }
+
     fn generation(&self) -> u64 {
         *self.shared.generation.lock().expect("sync generation lock")
     }
@@ -258,7 +290,7 @@ impl SyncWorker {
                 continue;
             };
             self.set(on_change, |live| live.stream = Stream::Connecting);
-            let ended = self.hold(&url, &token, seen, silence, on_change);
+            let ended = self.hold(&url, &token, &connection, dir, seen, silence, on_change);
             match ended {
                 Ended::SettingsChanged => {
                     attempt = 0;
@@ -313,21 +345,69 @@ impl SyncWorker {
     /// anything after staying up longer than `silence`, ends as
     /// [`Ended::Unproven`], so a service or proxy that accepts the stream and
     /// drops it straight away is retried with growing waits.
+    #[allow(clippy::too_many_arguments)]
     fn hold(
         &self,
         url: &ServiceUrl,
         token: &str,
+        connection: &Connection,
+        dir: &Path,
         seen: u64,
         silence: Duration,
         on_change: &dyn Fn(),
     ) -> Ended {
-        let mut events = match stream::open(url, token, orcnotes_sync_client::INTERACTIVE, silence)
-        {
+        let files = Files::in_dir(dir);
+        // A service restored from an earlier backup no longer holds what
+        // this machine's cursor names: the copies are rebuilt from the start
+        // (review B M2 of PR #101).
+        let checking = orcnotes_sync_client::Client::new(url, orcnotes_sync_client::INTERACTIVE);
+        match copies::ensure_cursor_current(dir, &checking, token) {
+            Ok(true) => crate::applog::line(
+                "sync: the service no longer held this machine's cursor; rebuilding the copies",
+            ),
+            Ok(false) => {}
+            Err(failure) => return Ended::from_failure(failure, Opened::No),
+        }
+        let cursor = copies::cursor(dir).unwrap_or(0);
+        let mut events = match stream::open_after(
+            url,
+            token,
+            orcnotes_sync_client::INTERACTIVE,
+            silence,
+            Some(cursor),
+        ) {
             Ok(events) => events,
             Err(failure) => return Ended::from_failure(failure, Opened::No),
         };
         let opened = std::time::Instant::now();
         let mut proven = false;
+        // Held while live; another app's lock is left alone.
+        let _lock = live_lock(dir);
+        let client = orcnotes_sync_client::Client::new(url, orcnotes_sync_client::INTERACTIVE);
+        let mut reported: Option<i64> = None;
+        let report = |reported: &mut Option<i64>| {
+            if let Ok(cursor) = copies::cursor(dir)
+                && *reported != Some(cursor)
+                && client.report_cursor(token, cursor).is_ok()
+            {
+                *reported = Some(cursor);
+            }
+        };
+        let send_queued = || {
+            let waiting = orcnotes_core::Store::open(dir)
+                .and_then(|store| orcnotes_core::sync::outbox::waiting(store.connection()))
+                .unwrap_or(0);
+            if waiting > 0 {
+                let sent = orcnotes_sync_client::send::send(
+                    &files,
+                    orcnotes_sync_client::INTERACTIVE,
+                    true,
+                );
+                if let Some(reason) = sent.reason {
+                    crate::applog::line(format!("sync: {} still queued: {reason}", sent.waiting));
+                }
+            }
+        };
         crate::applog::line(format!("sync: live with {}", url.as_str()));
         self.set(on_change, |live| {
             live.stream = Stream::Live {
@@ -348,17 +428,76 @@ impl SyncWorker {
                 Opened::Unproven
             };
             match item {
-                Ok(Some(Item::KeepAlive)) => {}
+                Ok(Some(Item::KeepAlive)) => {
+                    send_queued();
+                    report(&mut reported);
+                }
                 Ok(Some(Item::Event(event))) => match event.event.as_str() {
                     "hello" => {
                         proven = true;
                         if let Ok(hello) = serde_json::from_str::<Hello>(&event.data) {
+                            // What the service lost, as after a restore from
+                            // a backup, is sent again (review round 2).
+                            let lost = match hello.machine.machine_seq {
+                                Some(service_seq) => {
+                                    orcnotes_sync_client::send::resend_lost(&files, service_seq)
+                                }
+                                // A service before it said, such as 0.4.0.
+                                None => Ok(0),
+                            };
+                            match lost {
+                                Ok(0) => {}
+                                Ok(resent) => crate::applog::line(format!(
+                                    "sync: the service had lost {resent} of this machine's operations; sending them again"
+                                )),
+                                Err(error) => crate::applog::line(format!(
+                                    "sync: couldn't check what the service lost: {}",
+                                    error.message
+                                )),
+                            }
+                            let skew = orcnotes_sync_client::skew_seconds(&hello.service.time);
                             self.set(on_change, |live| {
                                 live.machines = hello.machines;
                                 live.service_version = Some(hello.service.version);
+                                live.skew_seconds = skew;
                             });
                         }
+                        send_queued();
+                        report(&mut reported);
                     }
+                    // Read and applied as a catch-up's page is, so an
+                    // operation this build can't read stops its machine's
+                    // copy and is never skipped (review round 3 of PR #101).
+                    "op" => match serde_json::from_str::<serde_json::Value>(&event.data) {
+                        Ok(raw) => match copies::apply_relayed(
+                            dir,
+                            &connection.machine.id,
+                            &[raw],
+                            i64::MAX,
+                        ) {
+                            Ok(applied) => {
+                                for stopped in &applied.stopped {
+                                    crate::applog::line(format!(
+                                        "sync: the copy of {} stopped at {}: {}",
+                                        stopped.machine, stopped.seq, stopped.why
+                                    ));
+                                }
+                                let stopped = copies::stopped(dir).unwrap_or_default();
+                                self.set(on_change, |live| live.stopped = stopped);
+                                if applied.applied > 0 {
+                                    on_change();
+                                }
+                                report(&mut reported);
+                            }
+                            Err(error) => crate::applog::line(format!(
+                                "sync: couldn't apply an operation: {}",
+                                error.message
+                            )),
+                        },
+                        Err(error) => crate::applog::line(format!(
+                            "sync: an operation couldn't be read: {error}"
+                        )),
+                    },
                     "machines" => {
                         if let Ok(machines) = serde_json::from_str::<Vec<MachineView>>(&event.data)
                         {
@@ -415,4 +554,18 @@ impl Ended {
             (other, Opened::No) => Ended::Failed(other.to_string()),
         }
     }
+}
+
+/// Locks `sync-live.lock` in the data folder `dir` for as long as the
+/// returned file is held; `None` when another process holds it or it can't
+/// be opened.
+fn live_lock(dir: &Path) -> Option<std::fs::File> {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(LIVE_LOCK))
+        .ok()?;
+    file.try_lock().ok()?;
+    Some(file)
 }

@@ -204,23 +204,22 @@ pub fn connect_with(
 
 /// What becomes of the operations this machine recorded since it was last
 /// connected (owner decision "Disconnecting is a pause"): the same machine
-/// on the same service keeps them to send; the same service, after the
-/// admin removed this machine and added it again, sends them as the new
-/// machine; another service drops them, since connecting there shares
-/// every workspace afresh.
+/// on the same service keeps them to send. Anything else is a fresh first
+/// connect ([`Backlog::Fresh`]): another service (issue #84), a machine
+/// that left sync by disconnecting after the admin removed it, or one the
+/// admin removed and added again, which gives it a new identity (issue
+/// #83's ruling).
 fn backlog(current: &settings::Settings, now: &Connection) -> Backlog {
     let before = current.connection.as_ref().or(current
         .last_disconnect
         .as_ref()
         .and_then(|disconnect| disconnect.paused.as_ref()));
     match before {
+        None if current.last_disconnect.is_some() => Backlog::Fresh,
         None => Backlog::Keep,
-        Some(before) if before.service.id != now.service.id => Backlog::Drop,
+        Some(before) if before.service.id != now.service.id => Backlog::Fresh,
         Some(before) if before.machine.id == now.machine.id => Backlog::Keep,
-        Some(before) => Backlog::Adopt {
-            from: before.machine.id.clone(),
-            to: now.machine.id.clone(),
-        },
+        Some(_) => Backlog::Fresh,
     }
 }
 
@@ -432,7 +431,11 @@ pub fn mark_removed(files: &Files) -> Result<()> {
 
 /// Disconnects this machine: forgets its token and the service's address,
 /// keeping when and why for `sync status`. It reaches no network, so it
-/// works offline and on a machine the admin removed.
+/// works offline and on a machine the admin removed. It pauses the
+/// connection, which the machine keeps writing as, except one the admin
+/// removed: disconnecting that one leaves sync, so the machine records
+/// nothing and numbers as one that never connected, since the service has
+/// freed its slot (issue #83's ruling).
 pub fn disconnect(files: &Files, reason: &str) -> Result<Disconnect> {
     let reason = Reason::new(reason, "reason")?;
     let current = files.read()?;
@@ -449,7 +452,7 @@ pub fn disconnect(files: &Files, reason: &str) -> Result<Disconnect> {
         reason: reason.as_str().to_owned(),
         service_url: connection.service.url.clone(),
         machine_name: connection.machine.name.clone(),
-        paused: Some(connection),
+        paused: connection.removed_at.is_none().then_some(connection),
     };
     files.remove_token()?;
     files.write(&settings::Settings {

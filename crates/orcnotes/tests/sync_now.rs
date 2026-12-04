@@ -1,0 +1,513 @@
+//! `orcnotes sync now` (sync-service FR-024, AC-021): it sends everything
+//! queued and fetches and applies the other machines' operations at once,
+//! skipping the 30 seconds a failed send waits, and says how many of each,
+//! or why it couldn't.
+
+mod support;
+
+use serde_json::Value;
+use std::net::TcpListener;
+use support::Env;
+use support::sync_service::SyncService;
+
+/// A machine added and connected, sharing its workspace: its ID.
+fn connect(service: &SyncService, env: &Env, name: &str) -> String {
+    let (uid, token) = service.add_machine(name);
+    env.ok(&[
+        "sync",
+        "connect",
+        &service.url(),
+        "--token",
+        &token,
+        "--share-workspaces",
+    ]);
+    uid
+}
+
+/// A loopback address that takes connections and never answers.
+fn never_answers() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming().flatten() {
+            held.push(stream);
+        }
+    });
+    address
+}
+
+/// Points the machine's connection at `url`.
+fn point_at(env: &Env, url: &str) {
+    let path = env.data.join("sync.json");
+    let mut settings: Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    settings["connection"]["service"]["url"] = Value::String(url.to_owned());
+    std::fs::write(&path, settings.to_string()).unwrap();
+}
+
+/// The commands a refusal's advice gives in backticks.
+fn advised(message: &str) -> Vec<String> {
+    message
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Mac wrote a log line its send couldn't deliver, so it waits, within 30
+/// seconds of the failed send; omarchy sent a workspace and a log line.
+mod given_a_machine_with_a_queued_write_and_another_machines_work_on_the_service {
+    use super::*;
+
+    fn setup() -> (SyncService, Env) {
+        let service = SyncService::start();
+        let omarchy = Env::with_session();
+        connect(&service, &omarchy, "omarchy");
+        omarchy.write(&["log", "add", "From omarchy."]);
+        let mac = Env::new();
+        mac.ok(&["init"]);
+        connect(&service, &mac, "mac");
+        // Sends the connect's share, so only the next write waits.
+        mac.ok(&["machine", "add", "first", "--reason", "The first box."]);
+        point_at(&mac, &never_answers());
+        mac.ok(&["machine", "add", "box", "--reason", "A build box."]);
+        point_at(&mac, &service.url());
+        (service, mac)
+    }
+
+    #[test]
+    fn when_it_syncs_now_then_it_sends_the_queued_write_despite_the_failed_send() {
+        let (_service, mac) = setup();
+
+        let synced = mac.json(&["sync", "now"]);
+
+        assert_eq!(synced["data"]["sent"], 1, "{synced}");
+    }
+
+    #[test]
+    fn when_it_syncs_now_then_it_receives_the_other_machines_operations() {
+        let (_service, mac) = setup();
+
+        let synced = mac.json(&["sync", "now"]);
+
+        // Omarchy's share and its log line; mac's own echoes don't count.
+        assert_eq!(synced["data"]["received"], 2, "{synced}");
+    }
+
+    #[test]
+    fn when_it_syncs_now_then_its_text_says_how_many_it_sent_and_received() {
+        let (_service, mac) = setup();
+
+        let run = mac.ok(&["sync", "now"]);
+
+        assert!(
+            run.stdout.starts_with("Sent 1 and received "),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
+    fn when_it_syncs_now_then_its_copy_of_the_other_machine_holds_its_log_line() {
+        let (_service, mac) = setup();
+
+        mac.ok(&["sync", "now"]);
+
+        let copies = orcnotes::copies::copies_dir(&mac.data);
+        let held: Vec<String> = std::fs::read_dir(&copies)
+            .unwrap()
+            .flatten()
+            .flat_map(|copy| {
+                let mut store = orcnotes_core::Store::open(&copy.path()).unwrap();
+                store
+                    .read(|tx| {
+                        let mut stmt = tx.prepare("SELECT text FROM log_lines")?;
+                        let texts = stmt
+                            .query_map([], |row| row.get(0))?
+                            .collect::<rusqlite::Result<Vec<String>>>()?;
+                        Ok(texts)
+                    })
+                    .unwrap()
+            })
+            .collect();
+        assert!(held.contains(&"From omarchy.".to_owned()), "{held:?}");
+    }
+
+    #[test]
+    fn when_it_writes_after_syncing_now_then_the_write_sends_at_once() {
+        let (_service, mac) = setup();
+        mac.ok(&["sync", "now"]);
+
+        let written = mac.json(&["machine", "add", "rig", "--reason", "Another box."]);
+
+        assert_eq!(written["sync"]["state"], "sent", "{written}");
+    }
+}
+
+mod given_a_machine_that_isnt_connected {
+    use super::*;
+
+    #[test]
+    fn when_it_syncs_now_then_it_is_refused_as_not_connected() {
+        let env = Env::new();
+        env.ok(&["init"]);
+
+        let refused = env.json(&["sync", "now"]);
+
+        assert_eq!(refused["error"]["code"], "SYNC_NOT_CONNECTED");
+    }
+
+    #[test]
+    fn when_it_follows_the_advice_then_sync_now_works() {
+        let service = SyncService::start();
+        let env = Env::new();
+        env.ok(&["init"]);
+        let refused = env.json(&["sync", "now"]);
+        let advice = advised(refused["error"]["message"].as_str().unwrap());
+        assert!(advice[0].starts_with("orcnotes sync connect"), "{advice:?}");
+        connect(&service, &env, "mac");
+
+        let synced = env.json(&["sync", "now"]);
+
+        assert_eq!(synced["ok"], true, "{synced}");
+    }
+}
+
+mod given_a_connected_machine_whose_service_doesnt_answer {
+    use super::*;
+
+    fn setup() -> (SyncService, Env, Value) {
+        let service = SyncService::start();
+        let env = Env::new();
+        env.ok(&["init"]);
+        connect(&service, &env, "mac");
+        point_at(&env, &never_answers());
+        env.ok(&["machine", "add", "box", "--reason", "A build box."]);
+        let refused = env.json(&["sync", "now"]);
+        (service, env, refused)
+    }
+
+    #[test]
+    fn when_it_syncs_now_then_it_is_refused_as_unreachable() {
+        let (_service, _env, refused) = setup();
+        assert_eq!(refused["error"]["code"], "SYNC_SERVICE_UNREACHABLE");
+    }
+
+    #[test]
+    fn when_it_syncs_now_then_its_write_stays_queued() {
+        let (_service, env, _) = setup();
+        let status = env.json(&["sync", "status"]);
+        assert_eq!(status["data"]["queued"], 2, "{status}");
+    }
+
+    #[test]
+    fn when_it_follows_the_advice_once_the_service_answers_then_it_sends() {
+        let (service, env, refused) = setup();
+        let advice = advised(refused["error"]["message"].as_str().unwrap());
+        point_at(&env, &service.url());
+
+        let words: Vec<&str> = advice.last().unwrap().split(' ').skip(1).collect();
+        let synced = env.json(&words);
+
+        assert_eq!(synced["data"]["sent"], 2, "{synced}");
+    }
+}
+
+mod given_a_connected_machine_the_admin_removed {
+    use super::*;
+
+    #[test]
+    fn when_it_syncs_now_then_it_is_refused_as_removed() {
+        let service = SyncService::start();
+        let env = Env::new();
+        env.ok(&["init"]);
+        let uid = connect(&service, &env, "mac");
+        service.remove(&uid);
+
+        let refused = env.json(&["sync", "now"]);
+
+        assert_eq!(refused["error"]["code"], "SYNC_MACHINE_REMOVED");
+    }
+}
+
+/// Review A M3: a removed machine with nothing to send is refused when it
+/// fetches, with the advice the send would give.
+#[test]
+fn given_a_removed_machine_with_nothing_queued_when_it_syncs_now_then_it_is_refused_as_removed_with_advice()
+ {
+    let service = SyncService::start();
+    let env = Env::new();
+    let uid = connect(&service, &env, "mac");
+    service.remove(&uid);
+
+    let refused = env.json(&["sync", "now"]);
+
+    let message = refused["error"]["message"].as_str().unwrap_or_default();
+    assert_eq!(
+        (
+            refused["error"]["code"].as_str(),
+            message.contains("`orcnotes sync disconnect")
+        ),
+        (Some("SYNC_MACHINE_REMOVED"), true),
+        "{refused}"
+    );
+}
+
+/// The log lines the copy of `machine` on `env` holds.
+fn copied_log_texts(env: &Env, machine: &str) -> Vec<String> {
+    let dir = orcnotes::copies::copy_dir(&env.data, machine);
+    let mut store = orcnotes_core::Store::open(&dir).unwrap();
+    store
+        .read(|tx| {
+            let mut stmt = tx.prepare("SELECT text FROM log_lines ORDER BY id")?;
+            let texts = stmt
+                .query_map([], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(texts)
+        })
+        .unwrap()
+}
+
+/// Marks the copy of `machine` on `env` stopped at its first operation by
+/// Orc Notes `version`.
+fn stop_copy(env: &Env, machine: &str, version: &str) {
+    let dir = orcnotes::copies::copy_dir(&env.data, machine);
+    let stopped = serde_json::json!({
+        "machine": machine,
+        "seq": 1,
+        "why": "the operation's kind is one this version doesn't know",
+        "version": version,
+    });
+    let conn = rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+    conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [stopped.to_string()],
+    )
+    .unwrap();
+}
+
+/// Omarchy wrote a log line; mac caught up, so it holds a copy of omarchy.
+/// The service, omarchy, omarchy's ID, and mac.
+fn mac_caught_up_with_omarchy() -> (SyncService, Env, String, Env) {
+    let service = SyncService::start();
+    let omarchy = Env::with_session();
+    let omarchy_id = connect(&service, &omarchy, "omarchy");
+    omarchy.write(&["log", "add", "From omarchy."]);
+    let mac = Env::new();
+    mac.ok(&["init"]);
+    connect(&service, &mac, "mac");
+    mac.ok(&["sync", "now"]);
+    (service, omarchy, omarchy_id, mac)
+}
+
+/// Review round 2 of PR #101: a copy another version stopped is rebuilt
+/// with its own cursor, once.
+mod given_a_copy_an_older_version_stopped {
+    use super::*;
+
+    fn setup() -> (SyncService, Env, String, Env) {
+        let (service, omarchy, omarchy_id, mac) = mac_caught_up_with_omarchy();
+        stop_copy(&mac, &omarchy_id, "0.3.0");
+        (service, omarchy, omarchy_id, mac)
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_then_the_copy_no_longer_stops() {
+        let (_service, _omarchy, _, mac) = setup();
+        let synced = mac.json(&["sync", "now"]);
+        assert_eq!(synced["data"]["stopped"], serde_json::json!([]), "{synced}");
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_then_the_copy_holds_the_other_machines_line_once() {
+        let (_service, _omarchy, omarchy_id, mac) = setup();
+        mac.ok(&["sync", "now"]);
+        assert_eq!(copied_log_texts(&mac, &omarchy_id), ["From omarchy."]);
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_twice_then_the_second_receives_nothing_and_rebuilds_nothing() {
+        let (_service, _omarchy, _, mac) = setup();
+        mac.ok(&["sync", "now"]);
+        let again = mac.json(&["sync", "now"]);
+        assert_eq!(
+            (&again["data"]["received"], &again["data"]["rebuilt"]),
+            (&Value::from(0), &Value::from(false)),
+            "{again}"
+        );
+    }
+
+    /// The app's worker catches up throughout, while the other machine
+    /// writes and this one syncs now.
+    #[test]
+    fn when_the_machine_syncs_now_with_the_worker_running_then_the_copy_holds_each_line_once() {
+        let (_service, omarchy, omarchy_id, mac) = setup();
+        let done = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let files = orcnotes_core::sync::settings::Files::in_dir(&mac.data);
+                while !done.load(std::sync::atomic::Ordering::SeqCst) {
+                    let _ = orcnotes::copies::catch_up(&files, orcnotes_sync_client::INTERACTIVE);
+                }
+            });
+            omarchy.write(&["log", "add", "More from omarchy."]);
+            mac.ok(&["sync", "now"]);
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+        });
+
+        mac.ok(&["sync", "now"]);
+
+        assert_eq!(
+            copied_log_texts(&mac, &omarchy_id),
+            ["From omarchy.", "More from omarchy."]
+        );
+    }
+}
+
+/// Review round 2 of PR #101: a copy this version stopped stays stopped,
+/// and Sync now downloads nothing again for it.
+mod given_a_copy_this_version_stopped {
+    use super::*;
+
+    fn setup() -> (SyncService, Env, String, Env) {
+        let (service, omarchy, omarchy_id, mac) = mac_caught_up_with_omarchy();
+        stop_copy(&mac, &omarchy_id, orcnotes_core::VERSION);
+        (service, omarchy, omarchy_id, mac)
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_twice_then_the_second_receives_nothing_and_rebuilds_nothing() {
+        let (_service, _omarchy, _, mac) = setup();
+        mac.ok(&["sync", "now"]);
+        let again = mac.json(&["sync", "now"]);
+        assert_eq!(
+            (&again["data"]["received"], &again["data"]["rebuilt"]),
+            (&Value::from(0), &Value::from(false)),
+            "{again}"
+        );
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_then_the_copy_stays_stopped() {
+        let (_service, _omarchy, omarchy_id, mac) = setup();
+        let synced = mac.json(&["sync", "now"]);
+        assert_eq!(
+            synced["data"]["stopped"][0]["machine"],
+            omarchy_id.as_str(),
+            "{synced}"
+        );
+    }
+}
+
+/// Review round 2 of PR #101: 510 operations, then one of omarchy's this
+/// version can't read, newest, so the cursor stops on it past the first
+/// page of 500.
+mod given_an_unreadable_newest_operation_after_more_than_500 {
+    use super::*;
+
+    fn setup() -> (SyncService, String, Env) {
+        let service = SyncService::start();
+        let omarchy = Env::with_session();
+        let omarchy_id = connect(&service, &omarchy, "omarchy");
+        omarchy.write(&["log", "add", "From omarchy."]);
+        let mac = Env::new();
+        mac.ok(&["init"]);
+        let mac_id = connect(&service, &mac, "mac");
+        // Sends mac's share first, so the operations below come after it.
+        mac.ok(&["sync", "now"]);
+        service.execute(&format!(
+            "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 510)
+             INSERT INTO operations
+               (op, machine_id, machine_seq, workspace, kind, envelope, size, received_at)
+             SELECT printf('0193a1b2-0000-7000-8000-%012d', i), m.id, 100000 + i, NULL, t.kind,
+                    json_set(t.envelope, '$.op', printf('0193a1b2-0000-7000-8000-%012d', i),
+                             '$.machine', m.uid, '$.machine_seq', 100000 + i),
+                    100, t.received_at
+               FROM n,
+                    (SELECT id, uid FROM machines WHERE uid = '{mac_id}') m,
+                    (SELECT kind, envelope, received_at FROM operations ORDER BY seq LIMIT 1) t;
+             INSERT INTO operations
+               (op, machine_id, machine_seq, workspace, kind, envelope, size, received_at)
+             SELECT '0193a1b2-0000-7000-8000-00000000ffff', m.id, 100000, NULL,
+                    'entry.teleport',
+                    json_set(t.envelope, '$.op', '0193a1b2-0000-7000-8000-00000000ffff',
+                             '$.machine', m.uid, '$.machine_seq', 100000,
+                             '$.kind', 'entry.teleport'),
+                    100, t.received_at
+               FROM (SELECT id, uid FROM machines WHERE uid = '{omarchy_id}') m,
+                    (SELECT kind, envelope, received_at FROM operations ORDER BY seq LIMIT 1) t;"
+        ));
+        (service, omarchy_id, mac)
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_then_the_copy_stops_at_it() {
+        let (_service, omarchy_id, mac) = setup();
+        let synced = mac.json(&["sync", "now"]);
+        assert_eq!(
+            synced["data"]["stopped"][0]["machine"],
+            omarchy_id.as_str(),
+            "{synced}"
+        );
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_twice_then_the_second_rebuilds_nothing() {
+        let (_service, _, mac) = setup();
+        mac.ok(&["sync", "now"]);
+        let again = mac.json(&["sync", "now"]);
+        assert_eq!(again["data"]["rebuilt"], false, "{again}");
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_twice_then_the_second_receives_nothing() {
+        let (_service, _, mac) = setup();
+        mac.ok(&["sync", "now"]);
+        let again = mac.json(&["sync", "now"]);
+        assert_eq!(again["data"]["received"], 0, "{again}");
+    }
+}
+
+/// Review round 3 of PR #101: omarchy's readable operations, then one of
+/// rig's this version can't read, on one page; mac can't apply omarchy's,
+/// because its copy's folder is a file.
+mod given_operations_a_copy_cant_apply_before_an_unreadable_one {
+    use super::*;
+
+    fn setup() -> (SyncService, String, Env) {
+        let service = SyncService::start();
+        let omarchy = Env::with_session();
+        let omarchy_id = connect(&service, &omarchy, "omarchy");
+        omarchy.write(&["log", "add", "From omarchy."]);
+        let (rig_id, _) = service.add_machine("rig");
+        service.execute(&format!(
+            "INSERT INTO operations
+               (op, machine_id, machine_seq, workspace, kind, envelope, size, received_at)
+             SELECT '0193a1b2-0000-7000-8000-00000000ffff', m.id, 1, NULL, 'entry.teleport',
+                    json_set(t.envelope, '$.op', '0193a1b2-0000-7000-8000-00000000ffff',
+                             '$.machine', m.uid, '$.machine_seq', 1, '$.kind', 'entry.teleport'),
+                    100, t.received_at
+               FROM (SELECT id, uid FROM machines WHERE uid = '{rig_id}') m,
+                    (SELECT envelope, received_at FROM operations ORDER BY seq LIMIT 1) t;"
+        ));
+        let mac = Env::new();
+        mac.ok(&["init"]);
+        connect(&service, &mac, "mac");
+        let copy = orcnotes::copies::copy_dir(&mac.data, &omarchy_id);
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        std::fs::write(&copy, "not a folder").unwrap();
+        (service, omarchy_id, mac)
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_then_its_cursor_stays_before_them() {
+        let (_service, _, mac) = setup();
+
+        mac.run(&["sync", "now"]);
+
+        assert_eq!(orcnotes::copies::cursor(&mac.data).unwrap(), 0);
+    }
+}

@@ -38,21 +38,37 @@ pub struct EventStream {
 
 /// Opens the live stream with this machine's token. `timeouts.connect`
 /// limits connecting, `silence` each wait for more of the stream; the whole
-/// stream has no limit.
+/// stream has no limit. It brings no operations.
 pub fn open(
     url: &ServiceUrl,
     machine_token: &str,
     timeouts: Timeouts,
     silence: Duration,
 ) -> Result<EventStream, Failure> {
+    open_after(url, machine_token, timeouts, silence, None)
+}
+
+/// [`open`], asking with `Last-Event-ID` for every operation after the
+/// `seq` `after`, then each new one, as `op` events (sync-service FR-016).
+pub fn open_after(
+    url: &ServiceUrl,
+    machine_token: &str,
+    timeouts: Timeouts,
+    silence: Duration,
+    after: Option<i64>,
+) -> Result<EventStream, Failure> {
     let agent = agent(None, timeouts.connect, Some(silence));
     let request = || {
-        agent
+        let mut request = agent
             .get(url.join("/v1/stream"))
             .header("authorization", format!("Bearer {machine_token}"))
             .header("orcnotes-version", orcnotes_core::VERSION)
-            .header("accept", "text/event-stream")
-            .call()
+            .header(crate::TIME_HEADER, orcnotes_core::clock::system_now())
+            .header("accept", "text/event-stream");
+        if let Some(after) = after {
+            request = request.header("last-event-id", after.to_string());
+        }
+        request.call()
     };
     let mut response = request().map_err(unreachable)?;
     if response.status().as_u16() == 502 {

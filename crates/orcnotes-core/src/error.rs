@@ -85,6 +85,8 @@ pub enum ErrorCode {
     SyncAlreadyConnected,
     SyncMachineRemoved,
     SyncShareUnconfirmed,
+    SyncNotConnected,
+    SyncOperationRefused,
     WorkspaceNotLinked,
     MachineUnknown,
     InstructionRenumbered,
@@ -120,10 +122,6 @@ pub enum ErrorCode {
     /// service yet.
     SyncDeleteUnsent,
     StaleSessions,
-    /// Temporary, until deleting everywhere is built (workspace-delete
-    /// FR-010): a workspace shared with a sync service can't be deleted yet.
-    /// Never reaches `main` or a release.
-    WorkspaceShared,
     InvalidInput,
     InvalidReference,
     DatabaseBusy,
@@ -213,6 +211,8 @@ impl ErrorCode {
         ErrorCode::SyncAlreadyConnected,
         ErrorCode::SyncMachineRemoved,
         ErrorCode::SyncShareUnconfirmed,
+        ErrorCode::SyncNotConnected,
+        ErrorCode::SyncOperationRefused,
         ErrorCode::WorkspaceNotLinked,
         ErrorCode::MachineUnknown,
         ErrorCode::InstructionRenumbered,
@@ -229,7 +229,6 @@ impl ErrorCode {
         ErrorCode::WorkspaceCopySource,
         ErrorCode::SyncDeleteUnsent,
         ErrorCode::StaleSessions,
-        ErrorCode::WorkspaceShared,
         ErrorCode::InvalidInput,
         ErrorCode::InvalidReference,
         ErrorCode::DatabaseBusy,
@@ -319,6 +318,8 @@ impl ErrorCode {
             ErrorCode::SyncAlreadyConnected => "SYNC_ALREADY_CONNECTED",
             ErrorCode::SyncMachineRemoved => "SYNC_MACHINE_REMOVED",
             ErrorCode::SyncShareUnconfirmed => "SYNC_SHARE_UNCONFIRMED",
+            ErrorCode::SyncNotConnected => "SYNC_NOT_CONNECTED",
+            ErrorCode::SyncOperationRefused => "SYNC_OPERATION_REFUSED",
             ErrorCode::WorkspaceNotLinked => "WORKSPACE_NOT_LINKED",
             ErrorCode::MachineUnknown => "MACHINE_UNKNOWN",
             ErrorCode::InstructionRenumbered => "INSTRUCTION_RENUMBERED",
@@ -335,7 +336,6 @@ impl ErrorCode {
             ErrorCode::WorkspaceCopySource => "WORKSPACE_COPY_SOURCE",
             ErrorCode::SyncDeleteUnsent => "SYNC_DELETE_UNSENT",
             ErrorCode::StaleSessions => "STALE_SESSIONS",
-            ErrorCode::WorkspaceShared => "WORKSPACE_SHARED",
             ErrorCode::InvalidInput => "INVALID_INPUT",
             ErrorCode::InvalidReference => "INVALID_REFERENCE",
             ErrorCode::DatabaseBusy => "DATABASE_BUSY",

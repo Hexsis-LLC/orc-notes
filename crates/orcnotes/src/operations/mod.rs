@@ -488,7 +488,7 @@ pub fn replay(
             common.v,
         )
     });
-    if version == 0 || version > operation.body_version() {
+    if version == 0 || version > operation.readable_body_version() {
         return (
             store,
             Err(Error::new(
@@ -531,7 +531,25 @@ pub fn replay(
                 applied_at.to_owned(),
                 Some(writer),
                 Recorded::default(),
-                || orcnotes_core::sync::snapshot::apply(tx, &body.args),
+                || {
+                    // A newer snapshot of a workspace received from another
+                    // machine replaces it, in this one transaction, so a
+                    // snapshot that can't apply leaves the old one (issue
+                    // #84, review B M1 of PR #101).
+                    if let Some(gid) = &envelope.workspace {
+                        let received: Option<Option<String>> = tx
+                            .query_row(
+                                "SELECT received_at FROM workspaces WHERE gid = ?1",
+                                [gid],
+                                |row| row.get(0),
+                            )
+                            .ok();
+                        if matches!(received, Some(Some(_))) {
+                            orcnotes_core::sync::snapshot::remove_received(tx, gid)?;
+                        }
+                    }
+                    orcnotes_core::sync::snapshot::apply(tx, &body.args)
+                },
             )
         });
         return (store, result);
@@ -557,9 +575,16 @@ pub fn replay(
         });
         return (store, result);
     }
+    // A scrubbed operation's session no longer exists anywhere: it applies
+    // its machine-level change with no acting session, raising no holds and
+    // carrying nothing out, the session it names kept as history only
+    // (workspace-delete FR-010).
+    let scrubbed = operation.is_scrubbed();
     // The rows an operation names must sit in its workspace: the one its
     // envelope names, or, for a machine-level write, its acting session's.
-    let session_gid = operation.common(|common| common.session.as_ref().map(|r| r.gid.clone()));
+    let session_gid = operation
+        .common(|common| common.session.as_ref().map(|r| r.gid.clone()))
+        .filter(|_| !scrubbed);
     let workspace = match (&envelope.workspace, &session_gid) {
         (Some(gid), _) => store
             .connection()

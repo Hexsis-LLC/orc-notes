@@ -335,6 +335,10 @@ export type SyncStatus = {
 	to_renumber: Renumbered[];
 	/** The instructions connecting renumbered, old number to now; empty until connected. */
 	renumbered: Renumbered[];
+	/** How many seconds this machine's clock is ahead of the service's, from its last `hello`; null before one (sync-service FR-018). */
+	skew_seconds: number | null;
+	/** The read-only copies of other machines that stopped at an operation they couldn't apply. */
+	stopped: { machine: string; seq: number; why: string }[];
 };
 
 /** A machine's own global and harness instructions, by short ID, and global friction policies, as `<kind>: <mode>`. */
@@ -342,3 +346,38 @@ export type MachineShare = { instructions: string[]; friction_policies: string[]
 
 /** An instruction connecting gives a new number (ADR 0003). */
 export type Renumbered = { from: string; to: string };
+
+/** One other machine's work, from this machine's read-only copy of it (sync-service FR-018). */
+export type OtherMachine = {
+	id: string;
+	/** Its name as the sync service last gave it, or its ID when the service hasn't. */
+	name: string;
+	slot: number | null;
+	status: SyncMachine['status'] | null;
+	/** Set when the copy stopped at an operation it couldn't apply. */
+	stopped: { machine: string; seq: number; why: string } | null;
+	workspaces: { workspace: Workspace; sessions: Session[]; entries: EntrySummary[] }[];
+	/** Its global and harness instructions, as `machine_instructions` gives them here. */
+	instructions: {
+		global: Instruction[];
+		harness: { harness: string; instructions: Instruction[] }[];
+	};
+	/** Its global friction policies, `all` for the policy of every kind; they apply only on it. */
+	friction_policies: { kind: string; mode: 'surface' | 'fix' | 'instruct'; set_at: string }[];
+};
+
+/** What Sync now did (sync-service FR-024). */
+export type SyncedNow = {
+	sent: number;
+	received: number;
+	applied: number;
+	waiting: number;
+	seq: number;
+	stopped: { machine: string; seq: number; why: string }[];
+	/** Whether it fetched the other machines' work again, as the service no longer held what this machine had seen. */
+	rebuilt: boolean;
+	/** How many of this machine's operations it sent again, as the service had lost them. */
+	resent: number;
+	/** What it did, as a sentence. */
+	summary: string;
+};
