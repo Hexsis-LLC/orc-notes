@@ -48,8 +48,9 @@ export function announceCountChanges(
  */
 export function announceWhileShown(message: () => string): void {
 	const current = $derived(message());
-	// Speaking is a side effect, not state anything derives from; `say` sets
-	// its message in a microtask, so this effect never reruns itself.
+	// Speaking is a side effect, not state anything derives from. It can't
+	// loop: the effect reads only `current`, never `announcements.message`,
+	// which `say` writes.
 	$effect(() => {
 		announce(current);
 	});

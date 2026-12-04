@@ -30,6 +30,7 @@ import {
 	workflows,
 	workspaces,
 	omarchyMachine,
+	omarchyEntries,
 	type FixtureEntry
 } from './data';
 
@@ -579,17 +580,13 @@ const handlers: Record<string, (args: Args) => unknown> = {
 				read_only: false
 			}))
 			.filter((g) => g.entries.length > 0);
-		// Omarchy's orc-notes, from its copy, after this machine's (sync-service
-		// FR-030): as many as its card counts, from the entries the fixtures
-		// read for it.
+		// Omarchy's orc-notes, from its own copy, after this machine's
+		// (sync-service FR-030).
 		const omarchyCard = workspaces.find((w) => w.read_only && w.machine?.id === omarchyMachine.id);
 		const theirs = omarchyCard
 			? {
 					workspace: omarchyCard.name,
-					entries: onMachine(omarchyMachine.id, () => waiting(omarchyCard.name)).slice(
-						0,
-						omarchyCard.waiting_on_human
-					),
+					entries: onMachine(omarchyMachine.id, () => waiting(omarchyCard.name)),
 					machine: omarchyMachine,
 					read_only: true
 				}
@@ -922,7 +919,7 @@ function onMachine<T>(machine: string | null, read: () => T): T {
 
 export function installFixtures(onCall?: (command: string, args: Args) => void): void {
 	// Omarchy's copy holds its own orc-notes, from the sample data.
-	copies[omarchyMachine.id] ??= { 'orc-notes': entries['orc-notes'] };
+	copies[omarchyMachine.id] ??= { 'orc-notes': omarchyEntries };
 	mockIPC(
 		(command, payload) => {
 			onCall?.(command, (payload ?? {}) as Args);

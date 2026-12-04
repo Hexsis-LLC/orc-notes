@@ -92,33 +92,24 @@ async function open(
 }
 
 /**
- * The notice that another machine has a workspace of the same name, with an
- * action to open it there. With several, one toast for each machine, each
- * with its own action: at most two toasts show, so the notice isn't one more.
+ * The notice that another machine has a workspace of the same name, giving
+ * every such machine's reference, with an action to open each one there
+ * (sync-service FR-027, FR-030): one toast, which stays until it's used or
+ * dismissed (review round 2 of #139, L1).
  */
 function sayElsewhere(
 	notice: string,
 	elsewhere: { machine: { id: string; name: string }; reference: string }[]
 ): void {
-	const openOn = (other: (typeof elsewhere)[number]) => ({
-		label: `Open ${other.machine.name}'s`,
-		run: async () => {
-			await openReference(other.reference);
-		}
+	toasts.show(notice, {
+		glyph: 'link',
+		actions: elsewhere.map((other) => ({
+			label: `Open ${other.machine.name}'s`,
+			run: async () => {
+				await openReference(other.reference);
+			}
+		}))
 	});
-	if (elsewhere.length <= 1) {
-		toasts.show(notice, {
-			glyph: 'link',
-			action: elsewhere[0] ? openOn(elsewhere[0]) : undefined
-		});
-		return;
-	}
-	for (const other of elsewhere) {
-		toasts.show(`This machine's opened; ${other.machine.name} has one too.`, {
-			glyph: 'link',
-			action: openOn(other)
-		});
-	}
 }
 
 /**

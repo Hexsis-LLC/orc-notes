@@ -16,9 +16,10 @@
 	let otherGroups = $derived(
 		(others.value?.machines ?? []).flatMap((machine) =>
 			[
-				{ label: 'Global', instructions: machine.instructions.global },
+				{ label: 'Global', icon: 'globe' as const, instructions: machine.instructions.global },
 				...machine.instructions.harness.map((group) => ({
 					label: harnessName(group.harness),
+					icon: 'session' as const,
 					instructions: group.instructions
 				}))
 			]
@@ -68,7 +69,7 @@
 		{#each otherGroups as group (`${group.machine.id}/${group.label}`)}
 			<section aria-labelledby={`other-${group.machine.id}-${group.label}`}>
 				<h2 class="group" id={`other-${group.machine.id}-${group.label}`}>
-					<Icon name="globe" /><span>{group.label} on {group.machine.name}</span>
+					<Icon name={group.icon} /><span>{group.label} on {group.machine.name}</span>
 					<span class="n">{group.instructions.length}</span>
 					<span class="sub">Read-only; they apply on {group.machine.name}</span>
 				</h2>

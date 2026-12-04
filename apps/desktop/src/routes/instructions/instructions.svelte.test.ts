@@ -39,6 +39,14 @@ async function show(search = '') {
 	flushSync();
 }
 
+/**
+ * The row that has focus, or null when focus is anywhere else: with no row
+ * focused it's the body, whose text holds every row's (review round 2 of
+ * #139, M1).
+ */
+const focusedRow = () =>
+	document.activeElement?.matches('li.row.focused') ? document.activeElement : null;
+
 const section = (name: RegExp) =>
 	screen.getByRole('heading', { level: 2, name }).closest('section')!;
 
@@ -104,7 +112,7 @@ describe('Given global instructions i1 and i2, a claude-code i3, and a codex i4'
 		beforeEach(() => show('?focus=i3'));
 
 		it('Then i3 takes focus', () => {
-			expect(document.activeElement?.textContent).toContain('Instruction i3');
+			expect(focusedRow()?.textContent).toContain('Instruction i3');
 		});
 	});
 });
@@ -143,7 +151,7 @@ describe("Given this machine's global i1 and Omarchy's global i1", () => {
 		beforeEach(() => show('?focus=id-omarchy:i1'));
 
 		it("Then Omarchy's i1 takes focus", () => {
-			expect(document.activeElement?.textContent).toContain("Omarchy's i1");
+			expect(focusedRow()?.textContent).toContain("Omarchy's i1");
 		});
 	});
 
@@ -151,7 +159,59 @@ describe("Given this machine's global i1 and Omarchy's global i1", () => {
 		beforeEach(() => show('?focus=i1'));
 
 		it("Then this machine's i1 takes focus", () => {
-			expect(document.activeElement?.textContent).toContain('Instruction i1');
+			expect(focusedRow()?.textContent).toContain('Instruction i1');
+		});
+	});
+});
+
+// Review round 2 of #139, L2: another machine's harness group shows the
+// harness icon, as this machine's do.
+describe("Given a claude-code instruction here and Omarchy's codex one", () => {
+	beforeEach(() => {
+		mockBackend({
+			machine_instructions: () => ({
+				global: [],
+				harness: [
+					{
+						harness: 'claude-code',
+						instructions: [instruction('i3', 'harness', 'claude-code', 'start')]
+					}
+				]
+			}),
+			other_machines: () => ({
+				machines: [
+					{
+						id: 'id-omarchy',
+						name: 'Omarchy',
+						slot: 2,
+						status: 'live',
+						stopped: null,
+						instructions: {
+							global: [],
+							harness: [
+								{
+									harness: 'codex',
+									instructions: [instruction('i20', 'harness', 'codex', 'start')]
+								}
+							]
+						},
+						friction_policies: []
+					}
+				]
+			})
+		});
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When the Instructions screen renders', () => {
+		beforeEach(() => show());
+
+		it("Then Omarchy's codex group has the harness icon", () => {
+			const icon = (name: RegExp) =>
+				screen.getByRole('heading', { level: 2, name }).querySelector('svg')!.innerHTML;
+
+			expect(icon(/Codex on Omarchy/)).toBe(icon(/Claude Code/));
 		});
 	});
 });
