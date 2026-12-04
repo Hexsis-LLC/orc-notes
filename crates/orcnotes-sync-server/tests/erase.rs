@@ -496,6 +496,29 @@ mod given_a_scrubbed_operation_over_the_limit_sent_again_whole {
     }
 
     #[tokio::test]
+    async fn when_the_service_doesnt_store_it_and_its_workspace_was_first_sent_by_another_machine_then_it_is_refused_as_too_large()
+     {
+        let seeded = seeded().await;
+        let theirs = support::workspace_create(&seeded.b.0, 2, "gid-ws-theirs", "theirs");
+        let reply = seeded.service.send_ops(&seeded.b.1, &[theirs]).await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        let (_, mut kept) = near_the_limit(&seeded.a.0, 6, 10);
+        kept["body"]["scrubbed"] = json!({"workspace": "gid-ws-theirs"});
+        let reply = seeded.service.send_ops(&seeded.a.1, &[kept]).await;
+        assert_eq!(reply.code(), "OP_TOO_LARGE", "{}", reply.body);
+    }
+
+    #[tokio::test]
+    async fn when_the_service_doesnt_store_it_and_its_workspace_is_unknown_then_it_is_refused_as_too_large()
+     {
+        let seeded = seeded().await;
+        let (_, mut kept) = near_the_limit(&seeded.a.0, 6, 10);
+        kept["body"]["scrubbed"] = json!({"workspace": "gid-ws-unknown"});
+        let reply = seeded.service.send_ops(&seeded.a.1, &[kept]).await;
+        assert_eq!(reply.code(), "OP_TOO_LARGE", "{}", reply.body);
+    }
+
+    #[tokio::test]
     async fn when_its_machine_seq_isnt_the_stored_ones_then_it_is_refused() {
         let seeded = seeded().await;
         let (op, mut kept) = near_the_limit(&seeded.a.0, 6, 10);

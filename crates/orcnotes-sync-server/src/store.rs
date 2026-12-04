@@ -562,6 +562,25 @@ fn store_ops_in(
             if oversized && op.machine_seq != last + 1 {
                 return Ok(Err(too_large()));
             }
+            // Stored new, it must be the scrubbed form of a row of a
+            // workspace this machine first sent: only its own delete marks
+            // rows with it.
+            if oversized {
+                let marked = serde_json::from_str::<serde_json::Value>(&op.envelope)
+                    .ok()
+                    .and_then(|value| {
+                        value["body"]["scrubbed"]["workspace"]
+                            .as_str()
+                            .map(str::to_owned)
+                    });
+                let owner = match marked {
+                    Some(gid) => first_sender(&tx, &gid)?,
+                    None => None,
+                };
+                if owner != Some(machine.id) {
+                    return Ok(Err(too_large()));
+                }
+            }
             if op.machine_seq <= last {
                 return Ok(Err(Refusal::conflict(
                     "SEQ_CONFLICT",

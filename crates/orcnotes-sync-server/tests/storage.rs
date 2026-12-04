@@ -73,6 +73,26 @@ mod given_a_database_at_the_first_schema {
         }
 
         #[test]
+        fn when_the_same_days_nightly_runs_after_it_with_one_kept_then_the_nightly_one_just_written_stays()
+         {
+            // The upgrade at 10:00 UTC; that date's nightly backup, run late
+            // after it, counts as taken at 03:00, before the upgrade's.
+            let dir = TempDir::new().expect("a temporary folder");
+            let late = datetime!(2026-11-30 10:00 UTC);
+            Store::open_with(dir.path(), late, &MIGRATIONS[..1]).expect("opens");
+            let store =
+                Store::open_with(dir.path(), late, &[MIGRATIONS[0], NEXT]).expect("migrates");
+
+            let nightly = backup::run(&store, dir.path(), 1, datetime!(2026-11-30 11:00 UTC))
+                .expect("backs up");
+
+            assert_eq!(
+                backup::list(&dir.path().join(backup::FOLDER)).expect("lists"),
+                vec![nightly]
+            );
+        }
+
+        #[test]
         fn when_the_next_days_nightly_runs_with_two_kept_then_the_older_upgrade_backup_goes_first()
         {
             // The upgrade at 01:00 UTC, before that day's 03:00 nightly
