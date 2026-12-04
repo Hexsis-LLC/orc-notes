@@ -274,7 +274,11 @@ pub fn split_oversized(tx: &Transaction<'_>, machine: &str) -> Result<usize> {
 /// `over` bytes, or, with `only`, those of them whose op IDs it lists. A
 /// deleted workspace's delete keeps the operations it carries within what
 /// one `workspace.delete` holds this way (workspace-delete FR-010). A
-/// `workspace.delete` is never split: the service reads its lists.
+/// `workspace.delete` is never split: the service reads its lists. Nor is
+/// an operation a recorded `workspace.delete` carries, as when a restored
+/// service asks for it again ([`resend_from`]): it goes again whole, under
+/// its own op ID, which the service accepts for an operation marked
+/// scrubbed (workspace-delete revision 10).
 pub fn split_over(
     tx: &Transaction<'_>,
     machine: &str,
@@ -291,6 +295,11 @@ pub fn split_over(
                   WHERE sent_at IS NULL AND machine = ?1 AND kind <> 'workspace.delete'
                     AND length(CAST(envelope AS BLOB)) > ?2
                     AND (?3 IS NULL OR op IN (SELECT value FROM json_each(?3)))
+                    AND op NOT IN (
+                        SELECT json_extract(carried.value, '$.op')
+                          FROM sync_outbox deleting,
+                               json_each(deleting.envelope, '$.body.scrubbed_operations') carried
+                         WHERE deleting.kind = 'workspace.delete')
                   ORDER BY machine_seq LIMIT 1",
                 rusqlite::params![machine, over as i64, only],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),

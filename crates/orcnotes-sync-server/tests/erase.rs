@@ -456,14 +456,49 @@ mod given_a_delete_over_the_limit_holding_more_than_one_thing {
     }
 }
 
-mod given_another_kind_over_the_limit {
+mod given_a_scrubbed_operation_over_the_limit_sent_again_whole {
     use super::*;
 
     #[tokio::test]
-    async fn when_it_arrives_then_it_is_refused_as_too_large() {
+    async fn when_its_own_machine_sends_it_then_the_service_stores_it() {
         let seeded = seeded().await;
         let (_, kept) = near_the_limit(&seeded.a.0, 6, 10);
+        assert!(kept.to_string().len() > orcnotes_sync_server::ops::MAX_OP_BYTES);
         let reply = seeded.service.send_ops(&seeded.a.1, &[kept]).await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+
+    #[tokio::test]
+    async fn when_another_machine_sends_it_then_it_is_refused_as_too_large() {
+        let seeded = seeded().await;
+        let (_, kept) = near_the_limit(&seeded.a.0, 6, 10);
+        let reply = seeded.service.send_ops(&seeded.b.1, &[kept]).await;
+        assert_eq!(reply.code(), "OP_TOO_LARGE", "{}", reply.body);
+    }
+
+    #[tokio::test]
+    async fn when_it_passes_the_larger_bound_then_it_is_refused_as_too_large() {
+        let seeded = seeded().await;
+        let (_, mut kept) = near_the_limit(&seeded.a.0, 6, 10);
+        let reason = kept["body"]["reason"].as_str().unwrap().to_owned();
+        kept["body"]["reason"] = json!(format!("{reason}{}", "a".repeat(20 * 1024)));
+        let reply = seeded.service.send_ops(&seeded.a.1, &[kept]).await;
+        assert_eq!(reply.code(), "OP_TOO_LARGE", "{}", reply.body);
+    }
+}
+
+mod given_an_unmarked_operation_over_the_limit {
+    use super::*;
+
+    #[tokio::test]
+    async fn when_its_own_machine_sends_it_then_it_is_refused_as_too_large() {
+        let seeded = seeded().await;
+        let (op, _) = near_the_limit(&seeded.a.0, 6, 0);
+        let mut over = op;
+        let reason = over["body"]["reason"].as_str().unwrap().to_owned();
+        over["body"]["reason"] = json!(format!("{reason}{}", "a".repeat(100)));
+        assert!(over.to_string().len() > orcnotes_sync_server::ops::MAX_OP_BYTES);
+        let reply = seeded.service.send_ops(&seeded.a.1, &[over]).await;
         assert_eq!(reply.code(), "OP_TOO_LARGE", "{}", reply.body);
     }
 }

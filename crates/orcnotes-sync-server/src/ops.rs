@@ -82,15 +82,20 @@ pub fn read(value: &Value, machine: &str) -> Result<Incoming, Refusal> {
     // A `workspace.delete` holding one scrubbed envelope and nothing else
     // may pass the limit by its own envelope: the one inside is no larger
     // than an operation this service already stored (workspace-delete
-    // revision 9). Read from envelope fields: the kind and the lists'
-    // lengths.
+    // revision 9). Read from the kind and the lists' lengths.
     let lone_delete = value["kind"] == "workspace.delete"
         && value["body"]["scrubbed_operations"]
             .as_array()
             .is_some_and(|scrubbed| scrubbed.len() == 1)
         && value["body"]["erased"].as_array().is_none_or(Vec::is_empty)
         && value["body"]["parted"].as_array().is_none_or(Vec::is_empty);
-    let limit = if lone_delete {
+    // An operation kept scrubbed after a delete, sent again whole after a
+    // restore, may pass the limit the same way, from its own machine only:
+    // a sent one near the limit gains the marker's bytes (workspace-delete
+    // revision 10).
+    let resent_scrubbed =
+        value["body"]["scrubbed"].is_object() && value["machine"].as_str() == Some(machine);
+    let limit = if lone_delete || resent_scrubbed {
         orcnotes_core::sync::delete::LONE_DELETE_OVER
     } else {
         MAX_OP_BYTES
