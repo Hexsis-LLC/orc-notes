@@ -427,6 +427,57 @@ pub fn renumber_for_sync(conn: &Connection, sharing: &[i64]) -> Result<Vec<Renum
         .collect())
 }
 
+/// Moves this machine's own global, harness, and machine instructions to
+/// the numbers its slot takes (sync-service phase 5, FR-035; the owner's
+/// "Number by machine slot"): each whose number doesn't end in the slot and
+/// 0 takes the next that does, above every number. Each move is kept in
+/// `instruction_renumbers`, so the old number answers
+/// `INSTRUCTION_RENUMBERED`, naming the new one. Another machine's
+/// instructions kept here keep theirs. The caller backs the database up
+/// first.
+pub fn renumber_to_slot(conn: &Connection, slot: u8) -> Result<Vec<Renumbered>> {
+    let own: Vec<(i64, i64)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, number FROM instructions
+              WHERE workspace_id IS NULL AND owner_machine IS NULL ORDER BY number, id",
+        )?;
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let moving: Vec<(i64, i64)> = own
+        .into_iter()
+        .filter(|(_, number)| !crate::sync::scope::in_machine_numbers(*number, slot))
+        .collect();
+    let mut highest: i64 = conn.query_row(
+        "SELECT IFNULL(MAX(number), 0) FROM instructions",
+        [],
+        |row| row.get(0),
+    )?;
+    let now = clock::now();
+    for (row, _) in &moving {
+        conn.execute("UPDATE instructions SET number = -id WHERE id = ?1", [row])?;
+    }
+    let mut moved = Vec::new();
+    for (row, from) in moving {
+        let to = crate::sync::scope::machine_number_after(highest, slot)?;
+        highest = to;
+        conn.execute(
+            "UPDATE instructions SET number = ?1 WHERE id = ?2",
+            params![to, row],
+        )?;
+        conn.execute(
+            "INSERT INTO instruction_renumbers (workspace_id, from_number, instruction_id, renumbered_at)
+             VALUES (NULL, ?1, ?2, ?3)",
+            params![from, row, now],
+        )?;
+        moved.push(Renumbered {
+            from: format!("i{from}"),
+            to: format!("i{to}"),
+        });
+    }
+    Ok(moved)
+}
+
 /// Every instruction connecting renumbered on this machine, from its old
 /// number to its number now, in the order it moved.
 pub fn renumbered(conn: &Connection) -> Result<Vec<Renumbered>> {

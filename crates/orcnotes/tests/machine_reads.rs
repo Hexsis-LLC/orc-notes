@@ -678,7 +678,9 @@ fn given_a_workspace_only_the_mac_holds_when_init_copies_from_it_then_the_advice
 }
 
 /// Two other machines each hold a global instruction with the same number,
-/// and this machine has none (AC-027).
+/// and this machine has none (AC-027). Machines number by slot from phase 5
+/// (FR-035), so only a machine not yet updated still clashes: Arch's copy
+/// takes the Mac's number, as an older build would have given it.
 #[test]
 fn given_two_machines_global_instructions_with_one_number_when_its_reference_is_shown_then_it_is_ambiguous()
  {
@@ -705,19 +707,28 @@ fn given_two_machines_global_instructions_with_one_number_when_its_reference_is_
     ]);
     arch.ok(&["sync", "now"]);
     let pc = pc(&service);
-    let id = |env: &Env| {
-        json_outside(env, &["instructions", "list", "--layer", "global"])["data"]["instructions"][0]
-            ["id"]
+    let id =
+        json_outside(&mac, &["instructions", "list", "--layer", "global"])["data"]["instructions"]
+            [0]["id"]
             .as_str()
             .unwrap()
-            .to_owned()
-    };
-    assert_eq!(id(&mac), id(&arch));
+            .to_owned();
+    let held = orcnotes::holders::Holdings::read(&pc.data).unwrap();
+    let arch_copy = held
+        .copies
+        .iter()
+        .find(|copy| copy.machine.name == "arch")
+        .unwrap();
+    let conn = rusqlite::Connection::open(arch_copy.dir.join("orcnotes.db")).unwrap();
+    orcnotes_core::sync::scope::register(&conn).unwrap();
+    conn.execute(
+        "UPDATE instructions SET number = ?1 WHERE workspace_id IS NULL",
+        [id[1..].parse::<i64>().unwrap()],
+    )
+    .unwrap();
+    drop(conn);
 
-    let refused = json_outside(
-        &pc,
-        &["show", &format!("orcnotes:///instruction/{}", id(&mac))],
-    );
+    let refused = json_outside(&pc, &["show", &format!("orcnotes:///instruction/{id}")]);
 
     assert_eq!(refused["error"]["code"], "REFERENCE_AMBIGUOUS");
 }

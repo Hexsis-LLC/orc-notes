@@ -186,6 +186,7 @@ fn main() -> ExitCode {
         && commands::skills::acknowledged(&mut ctx).unwrap_or(false);
     notices.extend(refresh.notice(acknowledged));
     let mut result = commands::run(&cli.command, &mut ctx);
+    notices.extend(ctx.take_notices());
     if let Ok(output) = &mut result {
         if let Some(machine) = &reader {
             orcnotes::holders::fill_owners(&mut output.data, machine);

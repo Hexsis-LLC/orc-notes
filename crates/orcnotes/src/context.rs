@@ -45,6 +45,9 @@ pub struct Context {
     /// The other machine's read-only copy a read reads, with `--machine`
     /// (sync-service FR-028).
     reading: Option<crate::holders::Copy>,
+    /// Notices opening the store gave, such as instructions it moved to this
+    /// machine's slot's numbers (sync-service phase 5, FR-035).
+    notices: Vec<String>,
 }
 
 impl Context {
@@ -62,6 +65,7 @@ impl Context {
             replaying: None,
             committed: false,
             reading: None,
+            notices: Vec::new(),
         }
     }
 
@@ -69,6 +73,11 @@ impl Context {
     /// copy, instead of this machine's database.
     pub fn read_from(&mut self, copy: crate::holders::Copy) {
         self.reading = Some(copy);
+    }
+
+    /// The notices opening the store gave, once.
+    pub fn take_notices(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notices)
     }
 
     /// The other machine's copy the command reads, if any.
@@ -110,6 +119,7 @@ impl Context {
             replaying: Some(replaying),
             committed: false,
             reading: None,
+            notices: Vec::new(),
         }
     }
 
@@ -227,7 +237,26 @@ impl Context {
             // On a connected machine, its writes are by it (sync-service
             // FR-014): they take short IDs in its slot and record it.
             let files = orcnotes_core::sync::settings::Files::default_location()?;
-            store.set_writer(orcnotes_core::sync::settings::writer(&files)?);
+            let writer = orcnotes_core::sync::settings::writer(&files)?;
+            // A connected machine's own global, harness, and machine
+            // instructions take its slot's numbers, once, after a backup
+            // (sync-service phase 5, FR-035).
+            store.set_writer(writer.clone());
+            if let Some(writer) = &writer {
+                let moved =
+                    orcnotes_core::sync::snapshot::move_to_slot_numbers(&mut store, writer)?;
+                if !moved.is_empty() {
+                    let moves: Vec<String> = moved
+                        .iter()
+                        .map(|moved| format!("{} is now {}", moved.from, moved.to))
+                        .collect();
+                    self.notices.push(format!(
+                        "this machine's global, harness, and machine instructions now take numbers ending in its slot, {}, followed by 0, so no other machine's share them: {}; an old number answers INSTRUCTION_RENUMBERED with its new one",
+                        writer.this.slot,
+                        moves.join(", ")
+                    ));
+                }
+            }
             self.store = Some(store);
         }
         Ok(self.store.as_mut().expect("opened above"))

@@ -289,14 +289,16 @@ fn take_tables(
 /// global and harness instructions, with their history, and its global
 /// friction policies, with theirs.
 const MACHINE_TABLES: &[(&str, &str)] = &[
+    // Only this machine's own: another machine's, kept here from its copy
+    // (sync-service phase 5), it shares itself.
     (
         "instructions",
-        "SELECT * FROM instructions WHERE workspace_id IS NULL",
+        "SELECT * FROM instructions WHERE workspace_id IS NULL AND owner_machine IS NULL",
     ),
     (
         "instruction_events",
         "SELECT * FROM instruction_events WHERE instruction_id IN (
-             SELECT id FROM instructions WHERE workspace_id IS NULL)",
+             SELECT id FROM instructions WHERE workspace_id IS NULL AND owner_machine IS NULL)",
     ),
     (
         "friction_policies",
@@ -1364,6 +1366,86 @@ fn refuse_new_columns(tables: &[crate::sync::operation::SnapshotTable], schema: 
         ));
     }
     Ok(())
+}
+
+/// The `sync_state` key holding the slot this machine's own instructions
+/// are numbered for (sync-service phase 5, FR-035).
+const SLOT_NUMBERS: &str = "instruction_slot";
+
+/// Once per slot on a connected machine, moves its own global, harness, and
+/// machine instructions to the numbers the slot takes, after a backup, and
+/// records a fresh machine share, so the other machines learn the new
+/// numbers (sync-service phase 5, FR-035). Returns the moves, none when the
+/// numbers already fit. The caller runs it outside a write, with `store`'s
+/// writer set to `writer`.
+pub fn move_to_slot_numbers(
+    store: &mut crate::Store,
+    writer: &crate::sync::scope::Writer,
+) -> Result<Vec<crate::instruction::Renumbered>> {
+    use crate::sync::operation;
+    let slot = writer.this.slot;
+    let done: Option<String> = store
+        .connection()
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = ?1",
+            [SLOT_NUMBERS],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if done.as_deref() == Some(slot.to_string().as_str()) {
+        return Ok(Vec::new());
+    }
+    let off_slot: i64 = store.connection().query_row(
+        "SELECT COUNT(*) FROM instructions
+          WHERE workspace_id IS NULL AND owner_machine IS NULL
+            AND number % 100 != ?1",
+        [i64::from(slot) * 10],
+        |row| row.get(0),
+    )?;
+    if off_slot > 0 {
+        store.back_up("slot-numbers")?;
+    }
+    let known: Vec<operation::MachineInfo> = writer
+        .known
+        .iter()
+        .map(|machine| operation::MachineInfo {
+            id: machine.gid.clone(),
+            name: machine.name.clone(),
+            slot: machine.slot,
+        })
+        .collect();
+    // A scoped write, so the share is recorded as this machine's.
+    store.write(|tx| {
+        let moved = crate::instruction::renumber_to_slot(tx, slot)?;
+        if !moved.is_empty() {
+            let body = operation::Body {
+                v: operation::BODY_VERSION,
+                session: None,
+                carry_out: Vec::new(),
+                args: take_machine(tx)?,
+                new: operation::New::default(),
+                writer: operation::Writer {
+                    name: writer.this.name.clone(),
+                    slot,
+                    known: known.clone(),
+                },
+                expect: Default::default(),
+                effects: Default::default(),
+            };
+            crate::sync::outbox::record_with_op(
+                tx,
+                None,
+                operation::Operation::MachineSnapshot(body),
+                crate::sync::scope::new_gid(),
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params![SLOT_NUMBERS, slot.to_string()],
+        )?;
+        Ok(moved)
+    })
 }
 
 #[cfg(test)]

@@ -480,12 +480,15 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                 layer: layer.to_string(),
                 harness: harness.clone(),
                 cadence: cadence.to_string(),
+                // The machine scope comes with the CLI's flags (T5.3).
+                machine: None,
             })?),
             InstructionsCommand::Edit { id, text, cadence } => {
                 Operation::InstructionEdit(n.body(op::InstructionEdit {
                     instruction: n.instruction(id)?,
                     text: text.clone(),
                     cadence: cadence.as_ref().map(ToString::to_string),
+                    scope: None,
                 })?)
             }
             InstructionsCommand::Remove { id, reason } => {
