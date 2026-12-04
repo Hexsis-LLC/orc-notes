@@ -70,9 +70,25 @@ pub struct Deleted {
     /// Whether the record of deletions was written; if not, a checkout of it
     /// gets `WORKSPACE_NOT_INITIALISED` rather than `WORKSPACE_DELETED`.
     pub record_written: bool,
+    /// Why the record of deletions wasn't written, when it wasn't.
+    pub record_failure: Option<RecordFailure>,
     /// Whether the checkpoint took the deleted pages out of the files; if
-    /// not, a reader holds the log, and a later command finishes it.
+    /// not, a later command finishes it.
     pub checkpointed: bool,
+    /// The error the checkpoint failed with, when it failed for a reason
+    /// other than a reader holding the log.
+    pub checkpoint_failure: Option<String>,
+}
+
+/// Why the record of deletions wasn't written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RecordFailure {
+    /// The record exists but can't be read, so it was left as it is, and
+    /// none of the deletions it holds is reported any more.
+    Unreadable { path: String, reason: String },
+    /// The record couldn't be written.
+    Unwritable { path: String, reason: String },
 }
 
 /// The workspace to delete, as the checks need it.
@@ -142,7 +158,11 @@ pub fn delete(store: &mut Store, name: &str) -> Result<Deleted> {
         .pragma_update(None, "secure_delete", false)?;
     let target = removed?;
     // The delete has committed: a checkpoint that fails only stays owed.
-    let checkpointed = checkpoint(store.connection(), crate::store::BUSY_TIMEOUT).unwrap_or(false);
+    let (checkpointed, checkpoint_failure) =
+        match checkpoint(store.connection(), crate::store::BUSY_TIMEOUT) {
+            Ok(done) => (done, None),
+            Err(error) => (false, Some(error.message)),
+        };
     let recorded = Recorded {
         workspace: target.name.clone(),
         gid: target.gid,
@@ -151,29 +171,38 @@ pub fn delete(store: &mut Store, name: &str) -> Result<Deleted> {
         deleted_on,
         checkpointed,
     };
-    let record_written = append(&dir, recorded).is_ok();
+    let record_failure = append(&dir, recorded).err();
     Ok(Deleted {
         workspace: target.name,
         repo_root: target.repo_root,
-        record_written,
+        record_written: record_failure.is_none(),
+        record_failure,
         checkpointed,
+        checkpoint_failure,
     })
 }
 
 /// The record of deletions in `dir`, oldest first; empty when there is none.
 pub fn record(dir: &Path) -> Result<Vec<Recorded>> {
-    let path = dir.join(RECORD_FILE);
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error.into()),
-    };
-    serde_json::from_str(&text).map_err(|error| {
+    read_record(dir).map_err(|reason| {
         Error::new(
             ErrorCode::Io,
-            format!("couldn't read {}: {error}", path.display()),
+            format!(
+                "couldn't read {}: {reason}",
+                dir.join(RECORD_FILE).display()
+            ),
         )
     })
+}
+
+/// The record of deletions in `dir`, or why it can't be read.
+fn read_record(dir: &Path) -> std::result::Result<Vec<Recorded>, String> {
+    let text = match std::fs::read_to_string(dir.join(RECORD_FILE)) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.to_string()),
+    };
+    serde_json::from_str(&text).map_err(|error| error.to_string())
 }
 
 /// Turns a refusal that a repository or name has no workspace into
@@ -427,12 +456,28 @@ fn machine_name(dir: &Path) -> Option<String> {
     })
 }
 
-fn append(dir: &Path, entry: Recorded) -> Result<()> {
+/// Adds `entry` to the record of deletions in `dir`. A record that can't
+/// be read is left as it is.
+fn append(dir: &Path, entry: Recorded) -> std::result::Result<(), RecordFailure> {
+    let path = dir.join(RECORD_FILE).display().to_string();
+    let unwritable = |error: Error| RecordFailure::Unwritable {
+        path: path.clone(),
+        reason: error.message,
+    };
     locked(dir, || {
-        let mut entries = record(dir)?;
+        let mut entries = match read_record(dir) {
+            Ok(entries) => entries,
+            Err(reason) => {
+                return Ok(Err(RecordFailure::Unreadable {
+                    path: path.clone(),
+                    reason,
+                }));
+            }
+        };
         entries.push(entry);
-        write(dir, &entries)
+        Ok(write(dir, &entries).map_err(unwritable))
     })
+    .map_err(unwritable)?
 }
 
 /// Runs `f` holding an exclusive lock on [`RECORD_LOCK`] in `dir`, released

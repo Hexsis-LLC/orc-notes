@@ -305,6 +305,46 @@ mod given_a_workspace_and_no_skill_installed {
     }
 }
 
+mod given_a_workspace_and_a_record_of_deletions_that_cannot_be_read {
+    use super::*;
+
+    fn act() -> (Env, TerminalRun) {
+        let env = Env::with_session();
+        let name = workspace_name(&env);
+        std::fs::write(env.data.join("deleted-workspaces.json"), "not json").unwrap();
+        let run = at_terminal(
+            &env,
+            &["workspace", "delete", &name],
+            &name,
+            Stdout::Terminal,
+        );
+        (env, run)
+    }
+
+    #[test]
+    fn when_its_name_is_typed_then_it_names_the_records_full_path_as_unreadable() {
+        let (env, run) = act();
+        let path = env.data.join("deleted-workspaces.json");
+        assert!(
+            run.terminal.contains(&format!(
+                "The record of deletions at {} can't be read (",
+                path.display()
+            )),
+            "{run:?}"
+        );
+    }
+
+    #[test]
+    fn when_its_name_is_typed_then_it_says_earlier_deletions_are_no_longer_reported() {
+        let (_, run) = act();
+        assert!(
+            run.terminal
+                .contains("the deletions it holds are no longer reported either"),
+            "{run:?}"
+        );
+    }
+}
+
 mod given_a_deleted_workspace {
     use super::*;
 

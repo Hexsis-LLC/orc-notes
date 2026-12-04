@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use orcnotes_core::deletion::{self, Deleted, Preview};
+use orcnotes_core::deletion::{self, Deleted, Preview, RecordFailure};
 use orcnotes_core::detect::Locator;
 use orcnotes_core::workspace::{self, InitSource};
 use orcnotes_core::{Error, ErrorCode, Store};
@@ -557,11 +557,43 @@ mod given_a_malformed_record {
         }
 
         #[test]
+        fn then_it_reports_the_record_unreadable_at_its_path() {
+            let (dir, deleted) = act();
+            let path = dir.path().join(deletion::RECORD_FILE).display().to_string();
+            assert!(matches!(
+                deleted.record_failure,
+                Some(RecordFailure::Unreadable { path: ref at, .. }) if *at == path
+            ));
+        }
+
+        #[test]
         fn then_the_record_is_left_as_it_was() {
             let (dir, _) = act();
             let text = std::fs::read_to_string(dir.path().join(deletion::RECORD_FILE)).unwrap();
             assert_eq!(text, "not json");
         }
+    }
+}
+
+#[cfg(unix)]
+mod given_a_data_folder_that_cannot_be_written {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn when_a_workspace_is_deleted_then_it_reports_the_record_unwritable_at_its_path() {
+        let mut seeded = Seeded::new();
+        let dir = seeded.dir.path().to_owned();
+        std::fs::write(dir.join(deletion::RECORD_FILE), "[]\n").unwrap();
+        std::fs::write(dir.join(deletion::RECORD_LOCK), "").unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let deleted = workspace::delete(&mut seeded.store, "doomed");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let path = dir.join(deletion::RECORD_FILE).display().to_string();
+        assert!(matches!(
+            deleted.unwrap().record_failure,
+            Some(RecordFailure::Unwritable { path: ref at, .. }) if *at == path
+        ));
     }
 }
 
@@ -701,6 +733,11 @@ mod given_a_reader_holding_the_write_ahead_log {
         #[test]
         fn then_it_reports_the_checkpoint_owed() {
             assert!(!act().2.checkpointed);
+        }
+
+        #[test]
+        fn then_it_reports_no_checkpoint_failure() {
+            assert_eq!(act().2.checkpoint_failure, None);
         }
 
         #[test]

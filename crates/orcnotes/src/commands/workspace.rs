@@ -4,6 +4,7 @@ use crate::cli::{InitArgs, WorkspaceCommand};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use orcnotes_core::clock;
+use orcnotes_core::deletion::RecordFailure;
 use orcnotes_core::types::{StalenessRule, UserSaid};
 use orcnotes_core::workspace::{
     self, InitSource, SettingsChange, Threshold, ThresholdChange, ThresholdView, Workspace,
@@ -331,13 +332,21 @@ fn delete(name: &str, ctx: &mut Context) -> CommandResult {
         ),
     });
     if !deleted.checkpointed {
-        text.push("Another program is reading the database, so the deleted data leaves its files at the next checkpoint.".to_owned());
+        text.push(match &deleted.checkpoint_failure {
+            None => "Another program is reading the database, so the deleted data leaves its files at the next checkpoint.".to_owned(),
+            Some(reason) => format!(
+                "The checkpoint failed ({reason}), so the deleted data stays in the database's files until a later checkpoint finishes."
+            ),
+        });
     }
-    if !deleted.record_written {
-        text.push(format!(
-            "The record of deletions couldn't be written, so a checkout of it will be told it has no workspace rather than that you deleted it ({}).",
-            orcnotes_core::deletion::RECORD_FILE
-        ));
+    match &deleted.record_failure {
+        None => {}
+        Some(RecordFailure::Unreadable { path, reason }) => text.push(format!(
+            "The record of deletions at {path} can't be read ({reason}), so it was left as it is. This delete isn't in it, and the deletions it holds are no longer reported either: a checkout of any of them is told it has no workspace rather than that you deleted it. Repair the file, or move it aside to start a new record."
+        )),
+        Some(RecordFailure::Unwritable { path, reason }) => text.push(format!(
+            "The record of deletions at {path} couldn't be written ({reason}), so a checkout of this workspace will be told it has no workspace rather than that you deleted it."
+        )),
     }
     Ok(Output::new(
         json!({"deleted": to_value(&deleted)}),
