@@ -585,6 +585,8 @@ The check runs on Linux only, and doesn't replace running `task check` on a Mac 
 
 Changed on 2026-11-30: `Hexsis-LLC/orc-notes` is public, and the self-hosted runners take only private repositories, so the first run waited with no runner. Asked how CI should run for this public repository, the owner chose, relayed by the orchestrator: "GitHub-hosted for this repo (Recommended)". So the workflow runs on GitHub's hosted runners (`ubuntu-24.04`), which are free for public repositories, and a pull request from a fork never reaches the owner's machines. "Every CI job runs on that label" now holds for the owner's private repositories; `egr-ubuntu-24.04` stays private-only.
 
+Changed on 2026-12-04: running `task check` on a Mac before each push is no longer required. Before a push, run the checks the change affects; CI's `task check` is the full run, and a pull request merges only when it's green at its head ([decision](#run-the-affected-checks-before-a-push-and-let-ci-run-task-check)).
+
 ## Make the desktop app responsive down to phone width
 
 Accepted on 2026-12-01. An agent testing 0.3.1 on the owner's Omarchy laptop found the app's views overlapping and clipping at every width below full screen, and the owner had seen the poor responsiveness too. Asked for a minimum window width and a narrow layout for the home view, the owner said, relayed by the orchestrator: "Can't we just do some responsive design and let it go down to a mobile width?" and "Just build a responsive layout."
@@ -694,6 +696,18 @@ Accepted on 2026-12-04. Looking at the app's Workspaces page in 0.5.0, the owner
 So every workspace has a location on the machine that holds it: its repository's root, or, for a workspace outside any repository, the folder it was made in, which `orcnotes init --workspace` records, and which an older such workspace gets the next time an agent starts or resumes a session in it from a folder outside any repository. Each workspace card shows its location and, on a connected machine, the machines it's on, collapsed by default: the machine that holds it, and every other machine that holds a workspace for the same Git remote, each with its location.
 
 Showing another machine's location means sending it, so a connected machine sends its workspaces' locations to the owner's own sync service and the owner's other machines, in the operation `workspace.locate`. On #113 the owner asked for exactly that, "where the workspace lives, on which machines", with each machine's path, so the orchestrator took those words as the owner's decision to sync paths rather than asking again. This narrows "what belongs to a machine stays on it" in [Build sync to the approved plan](#build-sync-to-the-approved-plan), for workspace locations alone. The sync service's web UI still shows no work and no path. The Cadre track `workspace-locations` builds it ([spec](../.cadre/tracks/workspace-locations/spec.md), [ADR 0019](adr/0019-typed-sync-operations.md)).
+
+## Run the affected checks before a push and let CI run task check
+
+Accepted on 2026-12-04. The owner said, relayed by the orchestrator: "Stop running task check locally. It doesn't matter. It's going to run in CI anyway, so only run affected tests locally and let the CI run the full task check. You don't need to be running the entire 15-minute test run for every small little change you're doing, and then spend hours and hours doing a small hotfix or a small feature."
+
+So:
+
+- Before you push, run the tests the change affects, plus lint and format for the files you touched.
+- CI runs the full `task check` on every push to a pull request and to `main`.
+- A pull request merges only when CI's `task check` is green at its head.
+
+`task check` still runs every check locally when someone wants a full run. CI checks Linux only, so code that builds only on macOS is checked before merge by the affected tests run on a Mac. This narrows [Run task check in CI on every pull request](#run-task-check-in-ci-on-every-pull-request), which kept a full `task check` on a Mac before every push.
 
 ## Open
 
