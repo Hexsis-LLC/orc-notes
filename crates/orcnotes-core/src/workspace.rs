@@ -854,17 +854,32 @@ pub fn location(conn: &Connection, workspace: &Workspace) -> Result<Option<Locat
     let Some(gid) = gid(conn, workspace)? else {
         return Ok(None);
     };
-    let folder: Option<String> = conn
-        .query_row(
-            "SELECT value FROM sync_state WHERE key = ?1",
-            [folder_key(&gid)],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(folder.map(|path| Location {
-        path,
-        kind: LocationKind::Folder,
-    }))
+    let value = |key: String| -> Result<Option<String>> {
+        Ok(conn
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = ?1",
+                [key],
+                |row| row.get(0),
+            )
+            .optional()?)
+    };
+    if let Some(path) = value(folder_key(&gid))? {
+        return Ok(Some(Location {
+            path,
+            kind: LocationKind::Folder,
+        }));
+    }
+    // What the machine that sent the workspace said, last: a checkout this
+    // machine links, or a folder it records, comes first.
+    Ok(value(sent_key(&gid))?.and_then(|sent| serde_json::from_str(&sent).ok()))
+}
+
+/// The `sync_state` key holding the location the machine that sent the
+/// workspace with global ID `gid` gave it, kept apart from this machine's
+/// own `repo_root` and folder, so a sender's checkout never stands for one
+/// here.
+fn sent_key(gid: &str) -> String {
+    format!("location:{gid}")
 }
 
 /// Records `folder` as the folder of `workspace`, a workspace outside any
@@ -884,9 +899,10 @@ pub fn record_folder(conn: &Connection, workspace: &Workspace, folder: &Path) ->
     Ok(inserted > 0)
 }
 
-/// Sets the location of the workspace with global ID `gid`, as another
-/// machine sent it in `workspace.locate`, in that machine's read-only copy
-/// (workspace-locations FR-004). A location for a workspace the copy doesn't
+/// Keeps the location of the workspace with global ID `gid`, as another
+/// machine sent it in `workspace.locate`, under its own `location:` key: it
+/// never sets `repo_root` or the `folder:` key, which say where the workspace
+/// lives on the machine whose database this is (workspace-locations FR-004). A location for a workspace the copy doesn't
 /// hold changes nothing and doesn't stop the copy: it says only where a
 /// workspace lives, which the copy can do without.
 pub fn set_location(conn: &Connection, gid: &str, location: &Location) -> Result<()> {
@@ -895,26 +911,14 @@ pub fn set_location(conn: &Connection, gid: &str, location: &Location) -> Result
             row.get(0)
         })
         .optional()?;
-    let Some(id) = id else {
+    if id.is_none() {
         return Ok(());
-    };
-    match location.kind {
-        LocationKind::Repository => {
-            conn.execute(
-                "UPDATE workspaces SET repo_root = ?2 WHERE id = ?1",
-                params![id, location.path],
-            )?;
-            conn.execute("DELETE FROM sync_state WHERE key = ?1", [folder_key(gid)])?;
-        }
-        LocationKind::Folder => {
-            conn.execute("UPDATE workspaces SET repo_root = NULL WHERE id = ?1", [id])?;
-            conn.execute(
-                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![folder_key(gid), location.path],
-            )?;
-        }
     }
+    conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![sent_key(gid), serde_json::to_string(location)?],
+    )?;
     Ok(())
 }
 

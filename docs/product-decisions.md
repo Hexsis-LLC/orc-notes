@@ -79,9 +79,9 @@ Changed on 2026-12-01: Orc Notes also keeps a marked block in the harnesses' use
 
 Changed on 2026-12-02: the owner removed the block before any release wrote one, so Orc Notes writes into no instruction file at all ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
 
-Changed on 2026-12-04: a workspace for work outside any repository now keeps the folder it was made in, in its own machine's database, never in the folder, so the app can show where it lives ([decision](#show-where-each-workspace-lives-on-every-machine)).
-
 Changed on 2026-12-04: a workspace's name can now change, through `orcnotes workspace rename`, while its repository can't. On its machine, a name the workspace had before stays reserved for it, and answers with a pointer to the current name ([decision](#let-agents-rename-a-workspace)).
+
+Changed on 2026-12-04: a workspace for work outside any repository now keeps the folder it was made in, in its own machine's database, never in the folder, so the app can show where it lives ([decision](#show-where-each-workspace-lives-on-every-machine)).
 
 ## Let agents define and evolve their own workflows
 

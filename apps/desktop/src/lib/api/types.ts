@@ -50,12 +50,12 @@ export type WorkspaceCard = Workspace & {
 	open_sessions: number;
 	waiting_on_human: number;
 	reference: string;
-	/** The names it had before a rename, oldest first. */
-	former_names: string[];
 	/** Its location on this machine; null while none is recorded. */
 	location: Location | null;
 	/** The machines it's on, the one that holds it first. */
 	machines: MachinePlace[];
+	/** The names it had before a rename, oldest first. */
+	former_names: string[];
 	/** Its open sessions, with their harnesses and machines. */
 	sessions?: { name: string; harness: string; machine: MachineRef | null }[];
 	/** The machine that owns it, or null for this machine when it isn't connected. */

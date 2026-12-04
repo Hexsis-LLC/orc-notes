@@ -120,6 +120,120 @@ mod given_a_connected_machine_and_another_machines_copy_for_the_same_remote {
     }
 }
 
+/// The owner's headline case ("where the workspace lives, on which
+/// machines"): the other machine's copy filled the way sync fills it, by
+/// applying that machine's own outbox, its `workspace.locate` included.
+mod given_a_copy_filled_from_another_machines_outbox {
+    use super::*;
+
+    const A_ROOT: &str = "/home/someone/code/app";
+
+    /// The service, the folders, and this machine's card for `orc-notes`.
+    fn act() -> (SyncService, TempDir, TempDir, Value) {
+        let service = SyncService::start();
+        let (_uid, token) = service.add_machine("mac");
+        let dir = tempfile::tempdir().unwrap();
+        let (state, home) = support::state(dir.path());
+        commands::sync_connect(
+            &state,
+            &service.url(),
+            &token,
+            Vec::new(),
+            Default::default(),
+            Vec::new(),
+        )
+        .unwrap();
+        add_repository(state.dir(), "orc-notes", "/mac/orc-notes");
+        let this = orcnotes_core::sync::settings::Files::in_dir(state.dir())
+            .read()
+            .unwrap()
+            .connection
+            .unwrap()
+            .machine
+            .id;
+        let ops = machine_a_outbox();
+        orcnotes::copies::apply(state.dir(), &this, &ops).unwrap();
+        let cards = commands::workspaces(&state).unwrap();
+        // This machine's card: the list holds the copy's cards too
+        // (sync-service FR-030).
+        let own = cards["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|card| card["read_only"] == false)
+            .unwrap()
+            .clone();
+        (service, dir, home, own)
+    }
+
+    #[test]
+    fn then_the_other_machines_row_gives_its_checkout() {
+        let (_service, _dir, _home, card) = act();
+        assert_eq!(
+            card["machines"][1]["location"],
+            json!({"path": A_ROOT, "kind": "repository"})
+        );
+    }
+
+    /// Machine A's outbox once it shared its workspace for `REMOTE`, at
+    /// `A_ROOT`, as connecting records it: the workspace's snapshot and the
+    /// location that follows it, numbered as the service would relay them.
+    fn machine_a_outbox() -> Vec<orcnotes::copies::Relayed> {
+        use orcnotes_core::sync::scope::{Machine, Writer};
+        let a = tempfile::tempdir().unwrap();
+        let mut store = orcnotes_core::Store::open(a.path()).unwrap();
+        store
+            .write(|tx| {
+                let made = orcnotes_core::workspace::init(
+                    tx,
+                    &orcnotes_core::detect::Locator::Named("app".to_owned()),
+                    None,
+                    &orcnotes_core::workspace::InitSource::Empty,
+                )?;
+                tx.execute(
+                    "UPDATE workspaces SET repo_root = ?2, remote_url = ?3 WHERE id = ?1",
+                    rusqlite::params![made.id, A_ROOT, REMOTE],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        let this = Machine {
+            gid: "0193a1b2-0000-7000-8000-0000000000a1".to_owned(),
+            name: "omarchy".to_owned(),
+            slot: 2,
+        };
+        let writer = Writer {
+            known: vec![this.clone()],
+            service: None,
+            this,
+        };
+        orcnotes_core::sync::snapshot::share_all(
+            &mut store,
+            "service",
+            writer,
+            None,
+            &orcnotes_core::sync::outbox::Backlog::Keep,
+        )
+        .unwrap();
+        let envelopes = store.read(orcnotes_core::sync::outbox::all).unwrap();
+        assert!(
+            envelopes
+                .iter()
+                .any(|envelope| envelope.operation.kind() == "workspace.locate"),
+            "machine A records its location"
+        );
+        envelopes
+            .into_iter()
+            .enumerate()
+            .map(|(index, envelope)| orcnotes::copies::Relayed {
+                seq: index as i64 + 1,
+                received_at: "2026-12-04T10:00:00.000Z".to_owned(),
+                envelope,
+            })
+            .collect()
+    }
+}
+
 // Utilities ----------------------------------------------------------------
 
 /// Adds a workspace for `REMOTE` at the checkout `root` to the database in

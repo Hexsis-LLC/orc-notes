@@ -2,7 +2,7 @@
 
 - Track: `workspace-locations`
 - Type: `feature`
-- Revision: 2
+- Revision: 3
 - Status: proposed
 
 ## Goal and scope
@@ -47,7 +47,7 @@ On 2026-12-04 the owner also said "Finish all of it and launch a 5.1 as soon as 
   - connecting records a workspace's snapshot: one `workspace.locate` follows each snapshot, so a newer snapshot, which replaces a copy's workspace, is always followed by its location.
 
   Only the machine's own workspaces are located: a workspace received from another machine (`received_at` set) is left out, linked or not, for sync phase 4 (#115). A machine already connected before 0.5.1 records one for each of its workspaces whose location it hasn't recorded under this connection, at its first CLI write or `orcnotes sync now` on 0.5.1, keeping what it recorded under `sync_state` keys `located:<workspace global ID>`, cleared with the `shared:` keys on a fresh first connect. The app records none.
-- FR-004: **Replaying `workspace.locate`.** Replay into a read-only copy sets the copy's location of that workspace: `repo_root` for `repository`, the `folder:` key for `folder`. It runs no command, judges no hold, and checks no `expect`. A location for a workspace the copy doesn't hold changes nothing and doesn't stop the copy, since it only says where a workspace lives; #115's phase 4 takes up received workspaces. The sync service accepts the kind, since it parses every operation with the core's types, and reads nothing from its body.
+- FR-004: **Replaying `workspace.locate`.** Replay keeps the sender's location of that workspace under its own `location:<gid>` row in `sync_state`, read after `repo_root` and the `folder:` key; it never sets either, which say where the workspace lives on the machine whose database it is, so a checkout linked there later isn't refused as already linked. It runs no command, judges no hold, and checks no `expect`. A location for a workspace the copy doesn't hold changes nothing and doesn't stop the copy, since it only says where a workspace lives; #115's phase 4 takes up received workspaces. The sync service accepts the kind, since it parses every operation with the core's types, and reads nothing from its body.
 - FR-005: **What the app reads.** The `workspaces` command gives each card `location` (FR-001, null when none is recorded) and `machines`, a list of `MachinePlace`:
 
   ```ts

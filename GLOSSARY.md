@@ -21,7 +21,7 @@ _Avoid_: Client, host, agent app
 ### Where work lives
 
 **Workspace**:
-Everything Orc Notes holds for one Git repository, shared by all of its worktrees, or for work outside any repository under a name the agent gives it: its **Workflows**, its workspace **Instructions**, and its **Sessions**. Its location on the **Machine** that holds it is the repository's root, or the folder a workspace outside any repository was made in. An agent can rename one, giving a reason, and its **Former names** then answer with a pointer to the new name.
+Everything Orc Notes holds for one Git repository, shared by all of its worktrees, or for work outside any repository under a name the agent gives it: its **Workflows**, its workspace **Instructions**, and its **Sessions**. An agent can rename one, giving a reason, and its **Former names** then answer with a pointer to the new name. Its location on the **Machine** that holds it is the repository's root, or the folder a workspace outside any repository was made in.
 _Avoid_: Board, project
 
 **Former name**:
