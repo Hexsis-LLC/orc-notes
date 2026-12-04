@@ -271,6 +271,23 @@ mod given_machine_as_operations_on_machine_b {
         );
     }
 
+    /// A sender's checkout never stands for one on the machine that keeps
+    /// it, so a checkout linked there later isn't refused as linked.
+    #[test]
+    fn when_b_applies_them_then_its_copy_sets_no_checkout_of_its_own() {
+        let (_a, b, uid) = act();
+        let store = orcnotes_core::Store::open(&copies::copy_dir(&b.data, &uid)).unwrap();
+        let root: Option<String> = store
+            .connection()
+            .query_row(
+                "SELECT repo_root FROM workspaces WHERE name = 'repo'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(root, None);
+    }
+
     #[test]
     fn when_b_applies_them_then_its_copy_holds_as_folder() {
         let (a, b, uid) = act();

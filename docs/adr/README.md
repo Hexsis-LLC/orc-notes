@@ -26,3 +26,4 @@ Each ADR records an engineering choice that is hard to reverse and had real alte
 | [0020](0020-deb-and-rpm-packages.md) | Release a .deb and an .rpm built from the Linux build, with dependencies proved from the binaries and checked in containers | Accepted |
 | [0021](0021-schema-version-7-checklists-retros-and-refusal-log.md) | Store checklists, revisit times, retros, and a refusal log in schema version 7 | Accepted |
 | [0022](0022-compaction-recovery.md) | Recover an agent's context after compaction with a forced context check | Accepted |
+| [0024](0024-rename-a-workspace-with-former-names.md) | Rename a workspace and answer its former names with a pointer | Accepted |

@@ -792,3 +792,73 @@ mod given_a_stopped_copy_one_schema_behind {
         assert_eq!(stopped.first().map(|copy| copy.machine.clone()), Some(uid));
     }
 }
+
+/// A machine's share from a schema newer than this build's isn't mirrored:
+/// the copy stops at it (workspace-rename FR-016, review of phases 1 and 2).
+mod given_a_machine_share_from_a_newer_schema {
+    use super::*;
+
+    /// Machine A with a global instruction, so connecting shares the
+    /// machine: its ID and operations.
+    fn machine_a_sharing_itself() -> (SyncService, Env, String, Vec<Relayed>) {
+        let service = SyncService::start();
+        let (uid, token) = service.add_machine("mac");
+        let env = Env::with_session();
+        env.write(&[
+            "instructions",
+            "add",
+            "Read the plan.",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+        env.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        let ops = relayed(&env, 0);
+        (service, env, uid, ops)
+    }
+
+    fn act() -> (Env, String, copies::Applied) {
+        let (_service, _a, uid, mut ops) = machine_a_sharing_itself();
+        let share = ops
+            .iter()
+            .position(|op| op.envelope.operation.kind() == "machine.snapshot")
+            .expect("connecting shares the machine");
+        ops[share].envelope.schema = orcnotes_core::schema::SCHEMA_VERSION + 1;
+        let b = machine_b();
+        let applied = copies::apply(&b.data, B, &ops[..=share]).unwrap();
+        (b, uid, applied)
+    }
+
+    #[test]
+    fn when_b_applies_it_then_the_copy_stops_at_it() {
+        let (_, uid, applied) = act();
+        assert_eq!(
+            applied
+                .stopped
+                .iter()
+                .map(|stopped| &stopped.machine)
+                .collect::<Vec<_>>(),
+            [&uid]
+        );
+    }
+
+    #[test]
+    fn when_b_applies_it_then_the_copy_says_the_schema_is_newer() {
+        let (_, _, applied) = act();
+        assert!(
+            applied.stopped[0]
+                .why
+                .contains("can't be applied at schema"),
+            "{}",
+            applied.stopped[0].why
+        );
+    }
+}

@@ -30,6 +30,7 @@ const card = (name: string, extra: Partial<WorkspaceCard>): WorkspaceCard => ({
 	reference: `orcnotes://${name}`,
 	location: { path: `~/dev/${name}`, kind: 'repository' },
 	machines: [alone(name, `~/dev/${name}`)],
+	former_names: [],
 	...extra
 });
 

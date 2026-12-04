@@ -654,7 +654,13 @@ pub fn find(conn: &Connection, locator: &Locator) -> Result<Workspace> {
             let own = find_by_root(conn, root)?;
             match own {
                 Some(own) if own.name == *name => Ok(own),
-                own => Err(mismatch(root, name, own.as_ref())),
+                Some(own) => match former_rename(conn, name)? {
+                    Some(rename) if rename.workspace.id == own.id => {
+                        Err(renamed(&rename, RENAMED_INSIDE_ADVICE))
+                    }
+                    _ => Err(mismatch(root, name, Some(&own))),
+                },
+                None => Err(mismatch(root, name, None)),
             }
         }
     }
@@ -776,16 +782,28 @@ fn mismatch(root: &Path, named: &str, own: Option<&Workspace>) -> Error {
     }))
 }
 
-/// Finds a workspace by name.
+/// Finds a workspace by name. A live workspace with the name wins; a name a
+/// workspace had before a rename is refused with `WORKSPACE_RENAMED`, naming
+/// the name it has now (workspace-rename FR-008).
 pub fn find_by_name(conn: &Connection, name: &str) -> Result<Workspace> {
-    conn.query_row(&format!("{SELECT} WHERE w.name = ?1"), [name], from_row)
+    if let Some(found) = conn
+        .query_row(&format!("{SELECT} WHERE w.name = ?1"), [name], from_row)
         .optional()?
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::WorkspaceNotFound,
-                format!("no workspace is named '{name}'; run `orcnotes workspace list`, or `orcnotes init --workspace {name}` to create it"),
-            )
-        })
+    {
+        return Ok(found);
+    }
+    if let Some(rename) = former_rename(conn, name)? {
+        return Err(renamed(
+            &rename,
+            &format!("use '{}' from now on", rename.workspace.name),
+        ));
+    }
+    Err(Error::new(
+        ErrorCode::WorkspaceNotFound,
+        format!(
+            "no workspace is named '{name}'; run `orcnotes workspace list`, or `orcnotes init --workspace {name}` to create it"
+        ),
+    ))
 }
 
 /// What a workspace's location is: its repository's root, or the folder a
@@ -833,17 +851,32 @@ pub fn location(conn: &Connection, workspace: &Workspace) -> Result<Option<Locat
     let Some(gid) = gid(conn, workspace)? else {
         return Ok(None);
     };
-    let folder: Option<String> = conn
-        .query_row(
-            "SELECT value FROM sync_state WHERE key = ?1",
-            [folder_key(&gid)],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(folder.map(|path| Location {
-        path,
-        kind: LocationKind::Folder,
-    }))
+    let value = |key: String| -> Result<Option<String>> {
+        Ok(conn
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = ?1",
+                [key],
+                |row| row.get(0),
+            )
+            .optional()?)
+    };
+    if let Some(path) = value(folder_key(&gid))? {
+        return Ok(Some(Location {
+            path,
+            kind: LocationKind::Folder,
+        }));
+    }
+    // What the machine that sent the workspace said, last: a checkout this
+    // machine links, or a folder it records, comes first.
+    Ok(value(sent_key(&gid))?.and_then(|sent| serde_json::from_str(&sent).ok()))
+}
+
+/// The `sync_state` key holding the location the machine that sent the
+/// workspace with global ID `gid` gave it, kept apart from this machine's
+/// own `repo_root` and folder, so a sender's checkout never stands for one
+/// here.
+fn sent_key(gid: &str) -> String {
+    format!("location:{gid}")
 }
 
 /// Records `folder` as the folder of `workspace`, a workspace outside any
@@ -863,9 +896,10 @@ pub fn record_folder(conn: &Connection, workspace: &Workspace, folder: &Path) ->
     Ok(inserted > 0)
 }
 
-/// Sets the location of the workspace with global ID `gid`, as another
-/// machine sent it in `workspace.locate`, in that machine's read-only copy
-/// (workspace-locations FR-004). A location for a workspace the copy doesn't
+/// Keeps the location of the workspace with global ID `gid`, as another
+/// machine sent it in `workspace.locate`, under its own `location:` key: it
+/// never sets `repo_root` or the `folder:` key, which say where the workspace
+/// lives on the machine whose database this is (workspace-locations FR-004). A location for a workspace the copy doesn't
 /// hold changes nothing and doesn't stop the copy: it says only where a
 /// workspace lives, which the copy can do without.
 pub fn set_location(conn: &Connection, gid: &str, location: &Location) -> Result<()> {
@@ -874,26 +908,14 @@ pub fn set_location(conn: &Connection, gid: &str, location: &Location) -> Result
             row.get(0)
         })
         .optional()?;
-    let Some(id) = id else {
+    if id.is_none() {
         return Ok(());
-    };
-    match location.kind {
-        LocationKind::Repository => {
-            conn.execute(
-                "UPDATE workspaces SET repo_root = ?2 WHERE id = ?1",
-                params![id, location.path],
-            )?;
-            conn.execute("DELETE FROM sync_state WHERE key = ?1", [folder_key(gid)])?;
-        }
-        LocationKind::Folder => {
-            conn.execute("UPDATE workspaces SET repo_root = NULL WHERE id = ?1", [id])?;
-            conn.execute(
-                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                params![folder_key(gid), location.path],
-            )?;
-        }
     }
+    conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![sent_key(gid), serde_json::to_string(location)?],
+    )?;
     Ok(())
 }
 
@@ -953,6 +975,7 @@ pub fn init(
                     format!("a workspace named '{named}' already exists"),
                 ));
             }
+            refuse_former_name(conn, named, None)?;
             (named.clone(), None)
         }
         Locator::RepositoryNamed { root, name: named } => {
@@ -989,6 +1012,7 @@ pub fn init(
                             format!("a workspace named '{requested}' already exists"),
                         ));
                     }
+                    refuse_former_name(conn, requested, None)?;
                     requested.to_owned()
                 }
                 None => {
@@ -1031,11 +1055,16 @@ pub fn init(
         .map_err(Into::into)
 }
 
+/// Whether a workspace has the name, ignoring case, as `rename` compares
+/// (workspace-rename FR-007). Names are lowercase slugs, so this refuses no
+/// name an exact comparison let through.
 fn exists_by_name(conn: &Connection, name: &str) -> Result<bool> {
     Ok(conn
-        .query_row("SELECT 1 FROM workspaces WHERE name = ?1", [name], |_| {
-            Ok(())
-        })
+        .query_row(
+            "SELECT 1 FROM workspaces WHERE name = ?1 COLLATE NOCASE",
+            [name],
+            |_| Ok(()),
+        )
         .optional()?
         .is_some())
 }
@@ -1054,13 +1083,19 @@ fn default_name(root: &Path) -> String {
 fn refuse_taken_default(conn: &Connection, name: &str) -> Result<()> {
     let holder: Option<Option<String>> = conn
         .query_row(
-            "SELECT repo_root FROM workspaces WHERE name = ?1",
+            "SELECT repo_root FROM workspaces WHERE name = ?1 COLLATE NOCASE",
             [name],
             |row| row.get(0),
         )
         .optional()?;
     let Some(holder) = holder else {
-        return Ok(());
+        return refuse_former_name(conn, name, None).map_err(|error| {
+            let mut error = error;
+            error
+                .message
+                .push_str("; pass --name <name> to name this repository's workspace");
+            error
+        });
     };
     let by = match &holder {
         Some(root) => format!("the repository at {root}"),
@@ -1183,4 +1218,280 @@ fn copy_from(conn: &Connection, from: i64, to: i64) -> Result<()> {
         params![from, to, now],
     )?;
     Ok(())
+}
+
+// Renames and former names (workspace-rename FR-001 to FR-009) ---------------
+
+/// The most characters a rename's reason may have, so a rename's operation
+/// stays far below the size at which an operation is sent in parts, and the
+/// sync service always reads it whole (workspace-rename FR-001).
+pub const RENAME_REASON_MAX: usize = 2_000;
+
+/// One rename of a workspace, as its history shows it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Rename {
+    pub from: String,
+    pub to: String,
+    pub reason: String,
+    /// The session that renamed it.
+    pub session: String,
+    pub renamed_at: String,
+    /// The machine that wrote it, on a connected machine.
+    pub written_on: Option<String>,
+}
+
+/// A workspace that had a name before a rename, and that rename.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FormerRename {
+    pub workspace: Workspace,
+    pub from: String,
+    pub renamed_at: String,
+    pub reason: String,
+}
+
+/// The live workspace that had `name` before a rename, with its latest
+/// rename from it, compared ignoring case; `None` when no workspace had it.
+pub fn former_rename(conn: &Connection, name: &str) -> Result<Option<FormerRename>> {
+    let found: Option<(i64, String, String, String)> = conn
+        .query_row(
+            "SELECT r.workspace_id, r.from_name, r.renamed_at, r.reason
+               FROM workspace_renames r JOIN workspaces w ON w.id = r.workspace_id
+              WHERE r.from_name = ?1 COLLATE NOCASE AND w.name <> r.from_name
+              ORDER BY r.id DESC LIMIT 1",
+            [name],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
+    let Some((id, from, renamed_at, reason)) = found else {
+        return Ok(None);
+    };
+    let workspace = conn.query_row(&format!("{SELECT} WHERE w.id = ?1"), [id], from_row)?;
+    Ok(Some(FormerRename {
+        workspace,
+        from,
+        renamed_at,
+        reason,
+    }))
+}
+
+/// The advice ending `WORKSPACE_RENAMED` for `--workspace` naming the former
+/// name of the repository's own workspace, inside that repository.
+pub const RENAMED_INSIDE_ADVICE: &str = "this folder is inside its repository, which needs no --workspace, so run the command again without it";
+
+/// The refusal of a former name, `WORKSPACE_RENAMED`, ending with `advice`.
+/// The CLI replaces the advice with the exact command for the input that
+/// named it.
+pub fn renamed(rename: &FormerRename, advice: &str) -> Error {
+    let date = rename.renamed_at.get(..10).unwrap_or(&rename.renamed_at);
+    Error::new(
+        ErrorCode::WorkspaceRenamed,
+        format!(
+            "the workspace '{}' is now named '{}': it was renamed on {date} ({}); {advice}",
+            rename.from, rename.workspace.name, rename.reason
+        ),
+    )
+    .with_details(serde_json::json!({
+        "workspace": rename.from,
+        "now": rename.workspace.name,
+        "renamed_at": rename.renamed_at,
+    }))
+}
+
+/// Refuses `name` when it is a former name of a workspace other than
+/// `except`, with `WORKSPACE_NAME_TAKEN`: a former name stays reserved for
+/// its workspace, so an old reference never names another one (FR-007).
+fn refuse_former_name(conn: &Connection, name: &str, except: Option<i64>) -> Result<()> {
+    match former_rename(conn, name)? {
+        Some(rename) if Some(rename.workspace.id) != except => Err(Error::new(
+            ErrorCode::WorkspaceNameTaken,
+            format!(
+                "'{name}' was the name of the workspace now named '{}', and stays reserved for it, so references to it never name another workspace; choose another name",
+                rename.workspace.name
+            ),
+        )
+        .with_details(serde_json::json!({"name": name, "workspace": rename.workspace.name}))),
+        _ => Ok(()),
+    }
+}
+
+/// Refuses a rename of `workspace` that only its owner may make, with
+/// `WORKSPACE_ON_OTHER_MACHINE` (FR-004): a workspace received from another
+/// machine, and, on a machine whose identity on its service is `identity`
+/// (`(machine, service)`), one it first shared there under an earlier
+/// identity. The CLI's rename makes this check before the rename; a replay
+/// never does, since replay marks every workspace it applies as received.
+pub fn check_rename_owner(
+    conn: &Connection,
+    workspace: &Workspace,
+    identity: Option<(&str, &str)>,
+) -> Result<()> {
+    let (gid, received): (Option<String>, Option<String>) = conn.query_row(
+        "SELECT gid, received_at FROM workspaces WHERE id = ?1",
+        [workspace.id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if received.is_some() {
+        let machine: Option<String> = conn
+            .query_row(
+                "SELECT m.name FROM sessions s JOIN machines m ON m.id = s.machine_id
+                  WHERE s.workspace_id = ?1 ORDER BY s.id LIMIT 1",
+                [workspace.id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let owner = machine
+            .clone()
+            .unwrap_or_else(|| "another machine".to_owned());
+        return Err(Error::new(
+            ErrorCode::WorkspaceOnOtherMachine,
+            format!(
+                "the workspace '{}' belongs to {owner}; rename it there, and the new name reaches every machine",
+                workspace.name
+            ),
+        )
+        .with_details(serde_json::json!({"workspace": workspace.name, "machine": machine})));
+    }
+    if let (Some(gid), Some((machine, service))) = (gid, identity)
+        && let Some(earlier) =
+            crate::sync::identity::earlier_identity(conn, &gid, machine, service)?
+    {
+        return Err(Error::new(
+            ErrorCode::WorkspaceOnOtherMachine,
+            format!(
+                "this machine first shared the workspace '{}' with its sync service under an earlier identity, {earlier}, from before the admin removed it and added it again; the service still holds that identity as the workspace's owner, so it would refuse the rename. It can't be renamed until sync decides who owns it; ask the user what to do meanwhile",
+                workspace.name
+            ),
+        )
+        .with_details(serde_json::json!({
+            "workspace": workspace.name,
+            "machine": serde_json::Value::Null,
+            "earlier_identity": earlier,
+        })));
+    }
+    Ok(())
+}
+
+/// Renames `workspace` to `new_name` in `session`'s write, keeping the
+/// rename and its `reason` in its history (FR-001, FR-002, FR-005). It
+/// checks the name on every path, a replay's included: valid, changed, and
+/// free, ignoring case, of every other workspace's name and former name. A
+/// workspace may take back one of its own former names.
+pub fn rename(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    new_name: &str,
+    reason: &crate::types::Reason,
+) -> Result<Rename> {
+    if reason.as_str().chars().count() > RENAME_REASON_MAX {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "a rename's reason is at most {RENAME_REASON_MAX} characters, and this one has {}; say why in fewer words",
+                reason.as_str().chars().count()
+            ),
+        ));
+    }
+    validate_slug(new_name, "workspace name")?;
+    if new_name == workspace.name {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "the workspace is already named '{}'; nothing changed",
+                workspace.name
+            ),
+        ));
+    }
+    let holder: Option<String> = conn
+        .query_row(
+            "SELECT name FROM workspaces WHERE name = ?1 COLLATE NOCASE AND id <> ?2",
+            params![new_name, workspace.id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(holder) = holder {
+        return Err(Error::new(
+            ErrorCode::WorkspaceNameTaken,
+            format!("the workspace '{holder}' already has that name; choose another"),
+        )
+        .with_details(serde_json::json!({"name": new_name, "workspace": holder})));
+    }
+    refuse_former_name(conn, new_name, Some(workspace.id))?;
+    let renamed_at = clock::now();
+    conn.execute(
+        "INSERT INTO workspace_renames (workspace_id, from_name, to_name, reason, session_id, renamed_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            workspace.id,
+            workspace.name,
+            new_name,
+            reason.as_str(),
+            session.id,
+            renamed_at
+        ],
+    )?;
+    conn.execute(
+        "UPDATE workspaces SET name = ?2 WHERE id = ?1",
+        params![workspace.id, new_name],
+    )?;
+    Ok(Rename {
+        from: workspace.name.clone(),
+        to: new_name.to_owned(),
+        reason: reason.as_str().to_owned(),
+        session: session.name.clone(),
+        renamed_at,
+        written_on: None,
+    })
+}
+
+const RENAMES: &str = "SELECT r.from_name, r.to_name, r.reason, s.name, r.renamed_at, r.written_on
+       FROM workspace_renames r JOIN sessions s ON s.id = r.session_id";
+
+fn rename_row(row: &Row<'_>) -> rusqlite::Result<Rename> {
+    Ok(Rename {
+        from: row.get(0)?,
+        to: row.get(1)?,
+        reason: row.get(2)?,
+        session: row.get(3)?,
+        renamed_at: row.get(4)?,
+        written_on: row.get(5)?,
+    })
+}
+
+/// Every rename of `workspace`, oldest first (FR-006).
+pub fn renames(conn: &Connection, workspace: &Workspace) -> Result<Vec<Rename>> {
+    let mut stmt = conn.prepare(&format!(
+        "{RENAMES} WHERE r.workspace_id = ?1 ORDER BY r.id"
+    ))?;
+    let rows = stmt.query_map([workspace.id], rename_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The renames of `workspace` this machine received after `after`, oldest
+/// first, only the session with the row ID `session` when one is given, for
+/// `changes` (FR-006).
+pub fn renames_since(
+    conn: &Connection,
+    workspace: &Workspace,
+    after: &str,
+    session: Option<i64>,
+) -> Result<Vec<Rename>> {
+    let mut stmt = conn.prepare(&format!(
+        "{RENAMES} WHERE r.workspace_id = ?1 AND COALESCE(r.applied_at, r.renamed_at) > ?2
+           AND (?3 IS NULL OR r.session_id = ?3) ORDER BY r.id"
+    ))?;
+    let rows = stmt.query_map(params![workspace.id, after, session], rename_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The names `workspace` had before, oldest first, without its current name
+/// (FR-007).
+pub fn former_names(conn: &Connection, workspace: &Workspace) -> Result<Vec<String>> {
+    let mut names: Vec<String> = Vec::new();
+    for rename in renames(conn, workspace)? {
+        if rename.from != workspace.name && !names.contains(&rename.from) {
+            names.push(rename.from);
+        }
+    }
+    Ok(names)
 }

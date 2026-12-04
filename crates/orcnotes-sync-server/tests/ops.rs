@@ -373,20 +373,33 @@ mod given_a_machine_that_sends_a_workspaces_location {
 }
 
 /// Review B L1 of PR #101: the token is checked before the body is read, so
-/// nobody without one makes the service read a large send.
+/// nobody without one makes the service read a large send. The request
+/// goes over a raw connection that sends only its headers, announcing
+/// 3 MiB, and reads the answer before any body: a client that uploads the
+/// body while the service answers and closes can fail to read the answer
+/// (review of workspace-rename's phases 1 and 2, L6).
 #[tokio::test]
 async fn given_no_machine_token_when_a_large_send_comes_then_it_is_refused_as_unauthorised() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let service = TestService::start().await;
-    let body = format!("{{\"ops\":[\"{}\"]}}", "x".repeat(3 * 1024 * 1024));
-
-    let reply = service
-        .client
-        .post(service.url("/v1/ops"))
-        .header("content-type", "application/json")
-        .body(body)
-        .send()
+    let mut stream = tokio::net::TcpStream::connect(service.running().addr)
         .await
-        .expect("the service answers");
+        .expect("the service listens");
+    stream
+        .write_all(
+            b"POST /v1/ops HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 3145728\r\n\r\n",
+        )
+        .await
+        .expect("the headers are sent");
 
-    assert_eq!(reply.status().as_u16(), 401);
+    let mut status = String::new();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        BufReader::new(stream).read_line(&mut status),
+    )
+    .await
+    .expect("the service answers before the body")
+    .expect("the status line is read");
+
+    assert!(status.starts_with("HTTP/1.1 401"), "{status}");
 }

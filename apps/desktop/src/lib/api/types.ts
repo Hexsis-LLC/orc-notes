@@ -40,6 +40,8 @@ export type WorkspaceCard = Workspace & {
 	location: Location | null;
 	/** The machines it's on, the one that holds it first. */
 	machines: MachinePlace[];
+	/** The names it had before a rename, oldest first. */
+	former_names: string[];
 };
 
 export type Session = {

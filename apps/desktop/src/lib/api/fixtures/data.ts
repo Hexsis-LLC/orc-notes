@@ -66,7 +66,8 @@ export const workspaces: WorkspaceCard[] = [
 				workspace: 'orc-notes-arch',
 				location: repository('~/code/orc-notes')
 			}
-		]
+		],
+		former_names: []
 	},
 	{
 		name: 'skills',
@@ -77,7 +78,8 @@ export const workspaces: WorkspaceCard[] = [
 		waiting_on_human: 1,
 		reference: 'orcnotes://skills',
 		location: repository('~/dev/exaby73/skills'),
-		machines: [here('skills', repository('~/dev/exaby73/skills'))]
+		machines: [here('skills', repository('~/dev/exaby73/skills'))],
+		former_names: []
 	},
 	{
 		name: 'reading-list',
@@ -88,7 +90,8 @@ export const workspaces: WorkspaceCard[] = [
 		waiting_on_human: 0,
 		reference: 'orcnotes://reading-list',
 		location: { path: '~/Documents/reading-list', kind: 'folder' },
-		machines: [here('reading-list', { path: '~/Documents/reading-list', kind: 'folder' })]
+		machines: [here('reading-list', { path: '~/Documents/reading-list', kind: 'folder' })],
+		former_names: []
 	},
 	{
 		name: 'hexsis-site',
@@ -99,7 +102,8 @@ export const workspaces: WorkspaceCard[] = [
 		waiting_on_human: 0,
 		reference: 'orcnotes://hexsis-site',
 		location: repository('~/dev/hexsis/site'),
-		machines: [here('hexsis-site', repository('~/dev/hexsis/site'))]
+		machines: [here('hexsis-site', repository('~/dev/hexsis/site'))],
+		former_names: []
 	},
 	{
 		name: 'security-pack',
@@ -110,7 +114,8 @@ export const workspaces: WorkspaceCard[] = [
 		waiting_on_human: 0,
 		reference: 'orcnotes://security-pack',
 		location: null,
-		machines: [here('security-pack', null)]
+		machines: [here('security-pack', null)],
+		former_names: []
 	}
 ];
 

@@ -82,21 +82,132 @@ Reassessed in revision 5: the three patterns, their hashes, and their applicabil
 
 ### Inputs read
 
-{{FILES_PATTERNS_DEPENDENCY_PHASE_LEARNING}}
+- The Pattern Seed above: `patterns/actionable-refusals.md`, `patterns/core-invariant-guards.md`, and `patterns/scope-guards-to-the-change.md`, at the hashes in its memory block.
+- The `sync-service` and `workspace-delete` reference constraints above, reread for phase 1: `sync-service` phase 3 (PR #101) is on `main` (`daa4a426`), so its copies, `ops::read`, and replay were read as merged.
+- Code read before building: `crates/orcnotes-core/src/workspace.rs`, `schema.rs`, `sync/{operation,outbox,scope,settings,snapshot}.rs`, `crates/orcnotes/src/{cli,context,main,expect}.rs`, `operations/{mod,map}.rs`, `commands/{workspace,changes}.rs`, and `crates/orcnotes-sync-client/src/send.rs`.
 
 ### Task observations
 
-{{OBSERVATIONS_WITH_TASK_AND_COMMIT}}
+- **T1.1** (`5f97489c`): the register entry, two Changed notes, ADR 0024, notes on ADRs 0002 to 0005, and Former name in the glossary. The agreement search covered `docs/`, `README.md`, `GLOSSARY.md`, the skill, `AGENTS.md`, and `.cadre/{product,guidelines,tech-stack}.md`. ADR 0002 and ADR 0003 got notes, and the two register entries got Changed notes. `docs/product/overview.md`, the skill, and `.cadre/` agree, so the next refresh needs no `.cadre/` change for this track.
+- **T1.2** (`4b18bf8a`): schema 8, `workspace::rename`, `check_rename_owner`, former-name lookups, `init`'s reserved names, and `sync::identity`. The schema 7 snapshot fixture was captured first, from `f48ddf26`. The tests were written after the code in this group (46 tests).
+- **T1.3** (`b6c5bd9c`): the command and its output, `show`, `list`, `changes`, exact advice in `main.rs`, and the refusal log from `details.now`. Tests first: 27 tests, 25 seen red.
+- **T1.4** (`2bc0206c`): `workspace.rename` v1, its mapping both ways, `Expect::WorkspaceRename`, and the snapshot carrying `workspace_renames`. 15 tests, written after the code.
+- **T1.5** (`fccf4758`): `snapshot::migrate`, with a step from 7 to 8, called by replay. Tests first: the fixture tests were seen red.
+- **T1.6** (`1ee2beca`): the skill's rename rules, and "Rename a workspace" in `docs/development/cli.md`.
+- **Speed (NFR-005):** a rename took 11.4 ms with the release build, against the 100 ms target for writes. That was measured on a 25-entry workspace, because the context check held further writes. The rename's own SQL is two statements whatever the workspace's size. The session-write protocol around it is what `task bench` already bounds.
+- **Manual check (AC-013)**, with temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`, all removed afterwards:
+  - a rename printed its two lines and `Session: s1.`;
+  - `--workspace repo workspace show` outside a repository was refused with `WORKSPACE_RENAMED`, and its advice, `orcnotes --workspace renamed workspace show`, ran;
+  - `--workspace repo init` was refused with `WORKSPACE_NAME_TAKEN`;
+  - `workspace show` listed the rename under `Renamed`.
 
 ### Decisions and corrections
 
-{{DECISIONS_AND_CORRECTIONS}}
+- **ADR 0024, not 0023:** 0023 is taken on `track/workspace-delete`.
+- **Spec FR-008 names `orcnotes reference show`.** The CLI's command is `orcnotes show <reference>`, which the tests and advice use. The behaviour is as specified, so no revise is needed.
+- **T1.3 left the rename out of `map::records`** because a recorded command's operation is built even on an unconnected machine. T1.4 put it back, keeping the two commit groups apart as the plan orders them.
+- **The rename's JSON carries `written_on`** (null locally) beside FR-003's fields. ADR 0004's note lists it.
+- **No step from 6 to 7** (`OLDEST_MIGRATABLE = 7`). Machines first connected at schema 7, and the step would have to repeat schema 7's reopen-transition migration.
+- **The `workspace link` advice test moved from T1.3 to T1.4,** because it needs a received workspace renamed by a replayed operation.
+- **Test machines in operation tests settle their first checkpoint through the CLI.** `Env`'s core shortcut records no operation, which would make replay raise a checkpoint the writer never recorded.
+- **Identity recording,** as the orchestrator ruled for both tracks on 2026-12-04: in `sync::outbox::record_with_op` when the writer carries its service (`scope::Writer.service`, set only from this machine's own connection, live or paused), and in `try_send` before sending, never on a read.
+- **Not test-first:** the tests for T1.2 and T1.4 were written after their code, and the PRs say so.
+- **The owner's testing rule changed during T1.2** (2026-12-04). From T1.3 on, only the affected tests, lint, and format ran locally, and CI runs the full `task check`.
 
 ### Reusable pattern candidates
 
-{{CANDIDATES_OR_NONE}}
+- **Exact advice built from argv:** a refusal whose fix is "the same command with one value changed" rebuilds the command from the process's arguments, as `REFERENCE_SCHEME_RENAMED` and `WORKSPACE_RENAMED` do, so the advice runs as given.
+- **Checks only the writing machine makes** sit outside the core function the command shares with replay, and the handler skips them in a replaying `Context`.
 
 ### Phase completion
 
-- Commit: {{PHASE_COMPLETION_COMMIT}}
-- Human verification: {{APPROVAL_RECORD}}
+- Commit: recorded by the phase's completion checkpoint, at `1ee2beca` and its Cadre checkpoint.
+- Human verification: the track's approval mode (policy v2) performs phase verification autonomously. The orchestrator reviews each pull request (#111, #119, #120, #121, #123, and T1.6's), and CI's full `task check` must pass on each before it merges.
+
+
+## Phase 2: Renaming across machines
+
+### Inputs read
+
+- Phase 1's learning above. `sync-service` phase 3 as merged on `main` (`daa4a426`): `crates/orcnotes-sync-server/src/{ops,store}.rs`, `crates/orcnotes-sync-client/src/send.rs`, `crates/orcnotes/src/copies.rs`, and the tests `copies.rs`, `sync_now.rs`, and the server's `ops.rs`. The service's test support, and `apps/desktop/src-tauri/src/commands.rs` (`other_machines`).
+
+### Task observations
+
+- **T2.1** (`04c7503b`):
+  - `ops::read` takes a rename's `to`.
+  - `store_ops` finds the workspace's first sender in its transaction, so only that machine names it, from every source. Another machine's rename is refused with `WORKSPACE_ON_OTHER_MACHINE` (403), and nothing in the send is stored. The client counts the refusal as permanent.
+  - 5 server tests and 1 client test.
+- **T2.2** (`a320de7e`): no product code changed. Copies replay through T1.5's migration. 7 tests prove AC-010 against the service in process:
+  - a copy takes a rename;
+  - a stream that starts with the committed schema 7 snapshot (stored on the service as an older build's machine's) applies, with the schema 8 `machine.add` after it;
+  - a copy left as a schema 7 build would leave it (a schema 7 database, stopped by 0.4.0 at the schema 8 operation) is rebuilt by `sync now`.
+- **T2.3** (`c268a385`): 11 round-trip tests. They cover the service's name and the other machine's copy; a rename made offline and one made paused, each queued, the old name kept until it is sent, and the new name after; a switch of service whose snapshot carries the new name and its `workspace_renames` row; and a machine removed and added again, refused with `details.earlier_identity`.
+
+### Decisions and corrections
+
+- **The erased-workspace rule (FR-013, FR-017)** needs workspace-delete's erase, which isn't on `main`, so it isn't built. Whichever track lands second wires it in.
+- **The app's Other machines page** reads each copy's `workspace::list`, so it shows a copy's new name. Its test belongs to phase 3.
+- **A removed machine's unsent first share.** A fresh connect after removal drops the old identity's unsent operations. The service then has no owner but the new identity, and the earlier-identity check, reading the outbox, allows the rename, as the service would. The round-trip tests send the share at once, to test the refusal.
+- **A flaky test, left alone.** `crates/orcnotes-sync-server/tests/ops.rs`'s no-token 3 MB send failed once under the full parallel test load, then passed on its own and in its file. It's untouched here.
+- **AC-010 passes** on this branch (T2.2), which is what the integration branch's pull request to `main` waits for (FR-016, FR-024).
+- **A rename unsent when its machine is removed and added again** (review of phases 1 and 2, L5; not fixed, by decision). The fresh connect under the new identity drops the old identity's unsent operations, the rename among them. Its new snapshot carries the new name, but the service takes a name only from the workspace's first sender, which is still the old identity (`store.rs`'s first-sender rule). So the service keeps showing the old name. `sync-service` phase 4, which decides who owns a workspace after a re-add, must settle this. The spec's Dependent-track impact gets it in the next revise.
+
+### Reusable pattern candidates
+
+- **An older build's machine in tests:** insert its operations on the in-process service with the test SQL hook (`SyncService::execute`), renumbered as that machine's, so a stream can start with a committed fixture from an older schema.
+
+### Phase completion
+
+- Commit: recorded by the phase's completion checkpoint, at `c268a385` and its Cadre checkpoint.
+- Human verification: track approval mode (policy v2) performs phase verification autonomously. The orchestrator reviews each pull request (#125, #126, and T2.3's), and CI's full `task check` must pass before each merges.
+
+## Phase 3: The app follows a rename
+
+### Inputs read
+
+- Phase 1's learning. The app's `src-tauri/src/{commands,error}.rs`, its test support (`seeded`, `every_read`), and the front end's `lib/api/{commands,errors,live.svelte,types,testing}.ts`, `lib/nav/{open,deep-links,toasts.svelte}.ts`, `lib/prefs/preferences.svelte.ts`, and `routes/+layout.svelte` and `routes/w/[workspace]/`. Also `docs/design/desktop-app.md`'s Toasts and the command contract.
+
+### Task observations
+
+- **T3.1** (`9e27b4f0`): every app command that names a workspace goes through the core's `find_by_name`, so a former name was already answered with `WORKSPACE_RENAMED` and `details.now`. The only red test was the cards' `former_names`, now on the core's `WorkspaceCard`. 6 tests:
+  - every named read is refused for the former name;
+  - `details.now` on `workspace` and `resolve_reference`;
+  - the new name answers;
+  - `former_names` on the cards;
+  - the Other machines page shows a copy's new name.
+
+  The boundary pins are unchanged. ADRs 0007 and 0009 got notes.
+- **T3.2** (`9b0187a2`): one follower (`lib/nav/renamed.ts`), set by the root layout on the typed client (`setRenameFollower`). It replaces the route under the new name, toasts once per rename as information, and moves the remembered view. `openReference` retries a former name's reference with the new name, and the workspace list's `former_names` move views too. 17 front-end tests, written first.
+- **T3.3:** this phase's hands-on check, `task app:dev` with a temporary data folder, would open a window on the owner's desktop, which the builder may not do, so it wasn't run here. AC-014, the owner's track-level check, includes exactly that: A's app following the rename with the toast. The automated tests above stand in for it until then.
+
+### Decisions and corrections
+
+- **The follower is plain TypeScript, not a `.svelte.ts` module.** It holds no reactive state, and the lint rule would otherwise require Svelte's reactive `Set` and `URL`.
+- **It reads the current route from `window.location`**, since the app has no base path. The tests set it with `history.replaceState`.
+- **No delete toast exists on `main` yet** (workspace-delete's FR-020 isn't there). The rule that a rename is never a delete is held by the follower's toast being information, never an error. Whichever track lands second keeps it.
+
+### Reusable pattern candidates
+
+- **One follower for a cross-cutting refusal,** registered on the typed client by the root layout. This keeps the API layer free of navigation while every command's refusal reaches one handler.
+
+### Phase completion
+
+- Commit: recorded by the phase's completion checkpoint, at `9b0187a2` and its Cadre checkpoint.
+- Human verification: track approval mode (policy v2) performs phase verification autonomously. The hands-on app run is left to the owner's AC-014. The orchestrator reviews the pull requests, and CI's full `task check` must pass before each merges.
+
+## Phase 4: The pull request to main
+
+### Inputs read
+
+- Phases 2 and 3's learning above, and `origin/main` at `d9f9642a`: #118, #128, `sync-service`'s revise 6, and a quick.
+
+### Task observations
+
+- **T4.1** (`439d0f8f`): `origin/main` was merged into `track/workspace-rename` by a merge commit.
+  - The one conflict was `docs/product-decisions.md`. Both new entries of 2026-12-04 were kept, `main`'s "Run the affected checks before a push and let CI run task check" first.
+  - `.cadre/tracks.md` was rendered again with `tracks_render`.
+  - The merge changed no code. The rename's tests pass on the merged tree, AC-010's copy tests included.
+
+### Decisions and corrections
+
+- **Correction to T4.1's handoff:** its source record for `docs/product-decisions.md` holds a placeholder SHA-256 of zeros, by mistake. The file's real hash at `439d0f8f` is `03a0032e008244f4bebac0b637aa9a109bae16e2c145d3ada3290cc7140d682b`. A completed checkpoint can't be amended, so this note is the correction. Trust this hash, not the journal's.

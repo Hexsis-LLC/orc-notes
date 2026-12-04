@@ -45,16 +45,72 @@ pub fn init(args: &InitArgs, ctx: &mut Context) -> CommandResult {
 pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
     match command {
         WorkspaceCommand::List => {
-            let workspaces = ctx.store()?.read(|tx| workspace::list(tx))?;
-            let text = if workspaces.is_empty() {
+            let listed = ctx.store()?.read(|tx| {
+                workspace::list(tx)?
+                    .into_iter()
+                    .map(|found| {
+                        let former = workspace::former_names(tx, &found)?;
+                        Ok((found, former))
+                    })
+                    .collect::<orcnotes_core::Result<Vec<_>>>()
+            })?;
+            let text = if listed.is_empty() {
                 "No workspaces yet; run `orcnotes init` in a repository.".to_owned()
             } else {
-                workspaces.iter().map(line).collect::<Vec<_>>().join("\n")
+                listed
+                    .iter()
+                    .map(|(found, _)| line(found))
+                    .collect::<Vec<_>>()
+                    .join("\n")
             };
+            // Each workspace gains the names it had before (workspace-rename
+            // FR-006).
+            let workspaces: Vec<serde_json::Value> = listed
+                .iter()
+                .map(|(found, former)| {
+                    let mut value = to_value(found);
+                    value["former_names"] = json!(former);
+                    value
+                })
+                .collect();
+            Ok(Output::new(json!({"workspaces": workspaces}), text))
+        }
+        WorkspaceCommand::Rename { new_name, reason } => {
+            let reason = orcnotes_core::types::Reason::new(reason, "reason")?;
+            // The machine's own identity on its service, live or paused, for
+            // the earlier-identity check (FR-004).
+            let identity = ctx
+                .store()?
+                .writer()
+                .and_then(|writer| Some((writer.this.gid.clone(), writer.service.clone()?)));
+            let replaying = ctx.is_replaying();
+            let (renamed, due) = ctx.session_write(|tx, workspace, acting| {
+                // Only the writing machine checks whose workspace it is: a
+                // replay marks every workspace it applies as received.
+                if !replaying {
+                    workspace::check_rename_owner(
+                        tx,
+                        workspace,
+                        identity
+                            .as_ref()
+                            .map(|(machine, service)| (machine.as_str(), service.as_str())),
+                    )?;
+                }
+                let renamed = workspace::rename(tx, workspace, acting, new_name, &reason)?;
+                let mut now = workspace.clone();
+                now.name = renamed.to.clone();
+                Ok((renamed, now))
+            })?;
+            let (renamed, now) = renamed;
+            let text = format!(
+                "Renamed the workspace '{}' to '{}'.\nFrom now on, references and --workspace that name '{}' are refused with WORKSPACE_RENAMED, naming '{}'.",
+                renamed.from, renamed.to, renamed.from, renamed.to
+            );
             Ok(Output::new(
-                json!({"workspaces": to_value(&workspaces)}),
+                json!({"workspace": to_value(&now), "renamed": to_value(&renamed)}),
                 text,
-            ))
+            )
+            .with_instructions(due))
         }
         WorkspaceCommand::Link { name } => {
             let cwd = ctx.cwd()?;
@@ -77,15 +133,26 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
             ))
         }
         WorkspaceCommand::Show => {
-            let (found, views) = ctx.read(|tx, workspace| {
+            let (found, views, renames) = ctx.read(|tx, workspace| {
                 Ok((
                     workspace.clone(),
                     workspace::threshold_views(tx, workspace)?,
+                    workspace::renames(tx, workspace)?,
                 ))
             })?;
-            let text = format!("{}\n{}", line(&found), thresholds_text(&views));
+            let mut text = format!("{}\n{}", line(&found), thresholds_text(&views));
+            if !renames.is_empty() {
+                text.push_str("\nRenamed:");
+                for rename in &renames {
+                    text.push_str(&format!("\n  {}", rename_line(rename)));
+                }
+            }
             Ok(Output::new(
-                json!({"workspace": to_value(&found), "settings": settings_value(&views)}),
+                json!({
+                    "workspace": to_value(&found),
+                    "settings": settings_value(&views),
+                    "renames": to_value(&renames),
+                }),
                 text,
             ))
         }
@@ -296,5 +363,17 @@ fn line(workspace: &Workspace) -> String {
             || "no idle-after rule".to_owned(),
             |rule| format!("sessions idle after {rule}")
         )
+    )
+}
+
+/// One rename as a line: `<from> → <to>  <when>  <reason> (<session>)`.
+pub fn rename_line(rename: &workspace::Rename) -> String {
+    format!(
+        "{} → {}  {}  {} ({})",
+        rename.from,
+        rename.to,
+        clock::age(&rename.renamed_at),
+        rename.reason,
+        rename.session
     )
 }

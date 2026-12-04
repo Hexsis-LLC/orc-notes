@@ -18,6 +18,7 @@ fn writer() -> Writer {
     };
     Writer {
         known: vec![this.clone()],
+        service: None,
         this,
     }
 }

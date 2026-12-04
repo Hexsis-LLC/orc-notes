@@ -61,9 +61,9 @@ mod given_a_schema_6_database_holding_work {
         }
 
         #[test]
-        fn then_it_reaches_schema_7() {
+        fn then_it_reaches_the_current_schema() {
             let (_dir, store) = act();
-            assert_eq!(user_version(store.connection()), 7);
+            assert_eq!(user_version(store.connection()), SCHEMA_VERSION);
         }
 
         #[test]

@@ -17,4 +17,4 @@ Generated from track-local `state.json` files by the Cadre MCP server.
 | `tracking-health` Tracking health | feature | completed | 3 |
 | `workspace-delete` Let a person delete a workspace | feature | planned | 5 |
 | `workspace-locations` Show where each workspace lives, on every machine | feature | in_progress | 2 |
-| `workspace-rename` Let agents rename a workspace | feature | planned | 5 |
+| `workspace-rename` Let agents rename a workspace | feature | in_progress | 5 |
