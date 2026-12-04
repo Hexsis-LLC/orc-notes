@@ -25,3 +25,19 @@ describe("Given Waiting on you couldn't be read", () => {
 		]);
 	});
 });
+
+describe('Given work held from another machine', () => {
+	it('When the sidebar shows, then it links Other machines', () => {
+		render(Sidebar, { otherMachines: 1 });
+
+		expect(screen.getByRole('link', { name: /Other machines/ })).toBeTruthy();
+	});
+});
+
+describe('Given no work from another machine', () => {
+	it('When the sidebar shows, then it has no Other machines link', () => {
+		render(Sidebar, { otherMachines: 0 });
+
+		expect(screen.queryByRole('link', { name: /Other machines/ })).toBeNull();
+	});
+});

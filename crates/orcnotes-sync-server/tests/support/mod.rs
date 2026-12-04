@@ -223,18 +223,43 @@ impl TestService {
 
     /// Opens the live stream.
     pub async fn open_stream(&self, token: &str) -> Stream {
-        let response = self
+        self.open_stream_after(token, None).await
+    }
+
+    /// Opens the live stream asking for operations after `last_event_id`
+    /// with `Last-Event-ID`, as a phase 3 machine does; `None` asks for
+    /// none, as a 0.4.0 machine does.
+    pub async fn open_stream_after(&self, token: &str, last_event_id: Option<i64>) -> Stream {
+        let mut request = self
             .client
             .get(self.url("/v1/stream"))
-            .header("authorization", format!("Bearer {token}"))
-            .send()
-            .await
-            .expect("the service answers");
+            .header("authorization", format!("Bearer {token}"));
+        if let Some(id) = last_event_id {
+            request = request.header("last-event-id", id.to_string());
+        }
+        let response = request.send().await.expect("the service answers");
         Stream {
             status: response.status().as_u16(),
             response,
             buffer: String::new(),
         }
+    }
+
+    /// A machine's JSON `POST` with its bearer token.
+    pub async fn machine_post(&self, path: &str, token: &str, body: &Value) -> Reply {
+        let request = self
+            .client
+            .post(self.url(path))
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json")
+            .body(body.to_string());
+        Reply::read(request.send().await.expect("the service answers")).await
+    }
+
+    /// `POST /v1/ops` with `ops`, oldest first.
+    pub async fn send_ops(&self, token: &str, ops: &[Value]) -> Reply {
+        self.machine_post("/v1/ops", token, &serde_json::json!({ "ops": ops }))
+            .await
     }
 
     /// The machine's row in `GET /v1/hello`'s machines, as another machine
@@ -456,4 +481,74 @@ async fn run(
     orcnotes_sync_server::start(config, options)
         .await
         .expect("the service starts")
+}
+
+/// A `machine.add` operation by the machine `machine`, numbered `machine_seq`,
+/// as a machine sends it: an envelope the core writes, as JSON.
+pub fn machine_add(machine: &str, machine_seq: i64, name: &str) -> Value {
+    use orcnotes_core::sync::operation::{MachineAdd, Operation};
+    envelope(
+        machine,
+        machine_seq,
+        None,
+        Operation::MachineAdd(body(MachineAdd {
+            name: name.to_string(),
+            reason: "A build box.".to_string(),
+        })),
+    )
+}
+
+/// A `workspace.create` of the workspace `name`, with the global ID `gid`.
+pub fn workspace_create(machine: &str, machine_seq: i64, gid: &str, name: &str) -> Value {
+    use orcnotes_core::sync::operation::{InitSource, Operation, WorkspaceCreate};
+    envelope(
+        machine,
+        machine_seq,
+        Some(gid.to_string()),
+        Operation::WorkspaceCreate(body(WorkspaceCreate {
+            name: name.to_string(),
+            remote_url: None,
+            source: InitSource::Empty,
+        })),
+    )
+}
+
+fn body<T>(args: T) -> orcnotes_core::sync::operation::Body<T> {
+    use orcnotes_core::sync::operation::{BODY_VERSION, Body, Writer};
+    Body {
+        v: BODY_VERSION,
+        session: None,
+        carry_out: Vec::new(),
+        args,
+        new: Default::default(),
+        writer: Writer {
+            name: "mac".to_string(),
+            slot: 1,
+            known: Vec::new(),
+        },
+        expect: Default::default(),
+        effects: Default::default(),
+    }
+}
+
+fn envelope(
+    machine: &str,
+    machine_seq: i64,
+    workspace: Option<String>,
+    operation: orcnotes_core::sync::operation::Operation,
+) -> Value {
+    use orcnotes_core::sync::operation::{ENVELOPE_VERSION, Envelope};
+    let envelope = Envelope {
+        v: ENVELOPE_VERSION,
+        op: format!("op-{machine}-{machine_seq}"),
+        machine: machine.to_string(),
+        machine_seq,
+        workspace,
+        schema: orcnotes_core::schema::SCHEMA_VERSION,
+        written_by: "0.5.0".to_string(),
+        written_at: "2026-12-03T10:00:00.000Z".to_string(),
+        base_seq: 0,
+        operation,
+    };
+    serde_json::to_value(envelope).expect("an envelope is JSON")
 }

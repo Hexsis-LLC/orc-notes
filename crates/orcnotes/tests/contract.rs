@@ -710,9 +710,10 @@ mod given_every_command {
 mod given_the_envelopes {
     use super::*;
 
-    // The envelope keys are the contract every agent parses first.
+    // The envelope keys are the contract every agent parses first; `sync`
+    // joined them with sync's phase 3 (sync-service FR-017).
     #[test]
-    fn then_a_success_envelope_has_exactly_ok_data_instructions_friction_due_checkpoint_notices_session_and_data_moved()
+    fn then_a_success_envelope_has_exactly_ok_data_instructions_friction_due_checkpoint_notices_session_data_moved_and_sync()
      {
         let env = Env::with_session();
 
@@ -730,8 +731,23 @@ mod given_the_envelopes {
                 "instructions",
                 "notices",
                 "ok",
-                "session"
+                "session",
+                "sync"
             ]
+        );
+    }
+
+    // A write's `sync` field is part of the envelope contract (sync-service
+    // FR-017).
+    #[test]
+    fn then_a_writes_sync_field_has_exactly_state_seq_waiting_and_reason() {
+        let env = Env::with_session();
+
+        let envelope = env.json(&["machine", "add", "box", "--reason", "A build box."]);
+
+        assert_eq!(
+            shape(&envelope["sync"]),
+            "{reason:_,seq:_,state:_,waiting:_}"
         );
     }
 
@@ -1576,6 +1592,8 @@ mod given_the_error_codes {
                 "SYNC_ALREADY_CONNECTED",
                 "SYNC_MACHINE_REMOVED",
                 "SYNC_SHARE_UNCONFIRMED",
+                "SYNC_NOT_CONNECTED",
+                "SYNC_OPERATION_REFUSED",
                 "WORKSPACE_NOT_LINKED",
                 "MACHINE_UNKNOWN",
                 "INSTRUCTION_RENUMBERED",
@@ -1986,7 +2004,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "sync status",
-        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},service:{id:_,time:_,version:_}}",
+        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},service:{id:_,skew_seconds:_,time:_,version:_}}",
     ),
     (
         "sync disconnect",

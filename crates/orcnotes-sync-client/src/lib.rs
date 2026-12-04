@@ -9,11 +9,26 @@
 //! connection there is no address to reach.
 
 pub mod connection;
+pub mod send;
 pub mod stream;
 
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
+
+/// The header every request carries this machine's clock in, so the
+/// service can warn when it's off (sync-service FR-018).
+pub const TIME_HEADER: &str = "orcnotes-time";
+
+/// How far the service's clock and this machine's may differ before Orc
+/// Notes warns (sync-service FR-018).
+pub const SKEW_WARNING_SECONDS: i64 = 60;
+
+/// How many seconds this machine's clock is ahead of the service's, from
+/// the service's `time` in an answer, or `None` when it can't be read.
+pub fn skew_seconds(service_time: &str) -> Option<i64> {
+    orcnotes_core::clock::seconds_since(service_time)
+}
 
 /// Time limits for one request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +59,9 @@ pub enum Failure {
         /// Whether this answer came from a retry after a 502, so a token
         /// the first attempt carried may already be spent.
         retried: bool,
+        /// What the service said beyond its message, such as the
+        /// `machine_seq` it expects after a `SEQ_GAP`.
+        details: Option<serde_json::Value>,
     },
     /// The service answered with something that isn't what it sends.
     Invalid(String),
@@ -142,6 +160,9 @@ pub struct ServiceView {
     pub version: String,
     /// The service's clock, as stored text.
     pub time: String,
+    /// The last operation's `seq` it holds; 0 from a service before phase 3.
+    #[serde(default)]
+    pub last_seq: i64,
 }
 
 /// This machine, as the service knows it.
@@ -150,6 +171,11 @@ pub struct ThisMachine {
     pub id: String,
     pub name: String,
     pub slot: u8,
+    /// The highest `machine_seq` the service holds of this machine, 0 before
+    /// its first; `None` from a service before it said, such as 0.4.0, so
+    /// nothing is sent again on its account.
+    #[serde(default)]
+    pub machine_seq: Option<i64>,
 }
 
 /// A machine and its status, as the service reports it.
@@ -174,6 +200,13 @@ pub struct Hello {
     pub machines: Vec<MachineView>,
 }
 
+/// `GET /v1/ops`'s answer: the operations, each as JSON, and the service.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CaughtUp {
+    pub ops: Vec<serde_json::Value>,
+    pub service: ServiceView,
+}
+
 /// `POST /v1/connect`'s answer.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Connected {
@@ -193,6 +226,8 @@ struct ErrorBody {
 struct ErrorFields {
     code: String,
     message: String,
+    #[serde(default)]
+    details: Option<serde_json::Value>,
 }
 
 /// A client for one service.
@@ -222,6 +257,7 @@ impl Client {
                 .post(self.url.join("/v1/connect"))
                 .header("authorization", format!("Bearer {connect_token}"))
                 .header("orcnotes-version", orcnotes_core::VERSION)
+                .header(TIME_HEADER, orcnotes_core::clock::system_now())
                 .send_empty()
         })
     }
@@ -233,6 +269,48 @@ impl Client {
                 .get(self.url.join("/v1/hello"))
                 .header("authorization", format!("Bearer {machine_token}"))
                 .header("orcnotes-version", orcnotes_core::VERSION)
+                .header(TIME_HEADER, orcnotes_core::clock::system_now())
+                .call()
+        })
+    }
+
+    /// `POST /v1/cursor`: the last `seq` this machine applied.
+    pub fn report_cursor(&self, machine_token: &str, seq: i64) -> Result<(), Failure> {
+        let body = format!("{{\"seq\":{seq}}}");
+        self.send::<serde_json::Value>(|agent| {
+            agent
+                .post(self.url.join("/v1/cursor"))
+                .header("authorization", format!("Bearer {machine_token}"))
+                .header("orcnotes-version", orcnotes_core::VERSION)
+                .header(TIME_HEADER, orcnotes_core::clock::system_now())
+                .header("content-type", "application/json")
+                .send(body.as_str())
+        })
+        .map(|_| ())
+    }
+
+    /// `GET /v1/ops?after=N`: up to 500 operations after the `seq` `after`,
+    /// as JSON, each `{seq, received_at, envelope}`.
+    pub fn catch_up(&self, machine_token: &str, after: i64) -> Result<CaughtUp, Failure> {
+        self.catch_up_at_most(machine_token, after, 500)
+    }
+
+    /// [`Client::catch_up`], at most `limit` of them.
+    pub fn catch_up_at_most(
+        &self,
+        machine_token: &str,
+        after: i64,
+        limit: usize,
+    ) -> Result<CaughtUp, Failure> {
+        self.send(|agent| {
+            agent
+                .get(
+                    self.url
+                        .join(&format!("/v1/ops?after={after}&limit={limit}")),
+                )
+                .header("authorization", format!("Bearer {machine_token}"))
+                .header("orcnotes-version", orcnotes_core::VERSION)
+                .header(TIME_HEADER, orcnotes_core::clock::system_now())
                 .call()
         })
     }
@@ -272,6 +350,7 @@ fn read<T: serde::de::DeserializeOwned>(
             code: body.error.code,
             message: body.error.message,
             retried,
+            details: body.error.details,
         },
         Err(_) => Failure::Refused {
             status,
@@ -279,6 +358,7 @@ fn read<T: serde::de::DeserializeOwned>(
             message: "the service, or a proxy in front of it, answered without an Orc Notes error"
                 .to_owned(),
             retried,
+            details: None,
         },
     })
 }
@@ -359,5 +439,14 @@ mod tests {
         fn when_localhost_is_only_its_user_then_it_is_refused() {
             assert!(ServiceUrl::parse("http://localhost@sync.example.com").is_err());
         }
+    }
+
+    /// A 0.4.0 service's `hello` names no `machine_seq` (review round 2 of
+    /// PR #101), so nothing is sent again on its account.
+    #[test]
+    fn given_a_hello_without_machine_seq_when_it_is_read_then_its_machine_seq_is_none() {
+        let machine: ThisMachine =
+            serde_json::from_str(r#"{"id":"m1","name":"mac","slot":1}"#).unwrap();
+        assert_eq!(machine.machine_seq, None);
     }
 }

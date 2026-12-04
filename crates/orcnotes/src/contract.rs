@@ -179,6 +179,7 @@ mod tests {
         "orcnotes sync connect <url> --token --share-workspaces",
         "orcnotes sync status",
         "orcnotes sync disconnect --reason",
+        "orcnotes sync now",
         "orcnotes machine",
         "orcnotes machine add <name> --reason",
     ];
