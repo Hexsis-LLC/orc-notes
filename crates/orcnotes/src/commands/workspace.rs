@@ -38,6 +38,7 @@ pub fn init(args: &InitArgs, ctx: &mut Context) -> CommandResult {
 
 pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
     match command {
+        WorkspaceCommand::Delete { name } => delete(name, ctx),
         WorkspaceCommand::List => {
             let workspaces = ctx.store()?.read(|tx| workspace::list(tx))?;
             let text = if workspaces.is_empty() {
@@ -273,6 +274,130 @@ fn change_text(threshold: Threshold, value: Option<i64>, with_unit: bool) -> Str
 
 fn plural(count: i64, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
+}
+
+/// `orcnotes workspace delete <name>` (workspace-delete FR-001 to FR-004):
+/// only a person at a terminal completes it, by typing the workspace's
+/// name. Off a terminal, or with `--json`, it refuses with `HUMAN_ONLY`
+/// before it reads anything.
+fn delete(name: &str, ctx: &mut Context) -> CommandResult {
+    use std::io::{BufRead, IsTerminal, Write};
+    if ctx.json || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return Err(human_only(name).into());
+    }
+    let preview = ctx
+        .store()?
+        .read(|tx| orcnotes_core::deletion::preview(tx, name))?;
+    let mut stdout = std::io::stdout().lock();
+    writeln!(stdout, "{}", summary(&preview))
+        .and_then(|()| write!(stdout, "Type the workspace's name to delete it: "))
+        .and_then(|()| stdout.flush())
+        .map_err(write_failed)?;
+    drop(stdout);
+    let mut typed = String::new();
+    std::io::stdin()
+        .lock()
+        .read_line(&mut typed)
+        .map_err(|error| {
+            orcnotes_core::Error::new(
+                orcnotes_core::ErrorCode::Io,
+                format!("couldn't read the name typed: {error}"),
+            )
+        })?;
+    let typed = typed
+        .strip_suffix('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .unwrap_or(&typed);
+    if typed != preview.workspace {
+        return Err(orcnotes_core::Error::new(
+            orcnotes_core::ErrorCode::DeleteNotConfirmed,
+            format!(
+                "Not deleted: you typed '{typed}', not '{}'.",
+                preview.workspace
+            ),
+        )
+        .with_details(json!({"workspace": preview.workspace, "typed": typed}))
+        .into());
+    }
+    let deleted = workspace::delete(ctx.store()?, name)?;
+    let mut text = vec![format!("Deleted the workspace '{}'.", deleted.workspace)];
+    text.push(match &deleted.repo_root {
+        Some(root) => format!(
+            "A checkout of {root} now finds no workspace until `orcnotes init` makes a new one."
+        ),
+        None => format!(
+            "`--workspace {}` now finds no workspace until `orcnotes init --workspace {}` makes a new one.",
+            deleted.workspace, deleted.workspace
+        ),
+    });
+    if !deleted.checkpointed {
+        text.push("Another program is reading the database, so the deleted data leaves its files at the next checkpoint.".to_owned());
+    }
+    if !deleted.record_written {
+        text.push(format!(
+            "The record of deletions couldn't be written, so a checkout of it will be told it has no workspace rather than that you deleted it ({}).",
+            orcnotes_core::deletion::RECORD_FILE
+        ));
+    }
+    Ok(Output::new(
+        json!({"deleted": to_value(&deleted)}),
+        text.join("\n"),
+    ))
+}
+
+/// `HUMAN_ONLY` for `workspace delete <name>`: the advice is for the person
+/// (workspace-delete FR-002).
+fn human_only(name: &str) -> orcnotes_core::Error {
+    orcnotes_core::Error::new(
+        orcnotes_core::ErrorCode::HumanOnly,
+        format!(
+            "Only the user can delete a workspace. Don't look for another way to do it: ask the user to run `orcnotes workspace delete {name}` in their own terminal, or to delete it in the Orc Notes app under Settings › Workspaces."
+        ),
+    )
+    .with_details(json!({"workspace": name, "needs": "terminal"}))
+}
+
+/// What deleting removes, before the person types the name (FR-003).
+fn summary(preview: &orcnotes_core::deletion::Preview) -> String {
+    let plural = |count: i64, one: &str, many: &str| {
+        format!("{count} {}", if count == 1 { one } else { many })
+    };
+    let open = if preview.open_sessions.is_empty() {
+        String::new()
+    } else {
+        format!(" (open: {})", preview.open_sessions.join(", "))
+    };
+    [
+        format!("Delete the workspace '{}'?", preview.workspace),
+        format!(
+            "  Repository: {}",
+            preview.repo_root.as_deref().unwrap_or("no repository")
+        ),
+        format!("  Sessions: {}{open}", preview.sessions),
+        format!(
+            "  Entries: {}, {} unfinished",
+            preview.entries, preview.unfinished_entries
+        ),
+        format!(
+            "  Also: {}, {}, {}",
+            plural(preview.fog_items, "fog item", "fog items"),
+            plural(preview.log_lines, "log line", "log lines"),
+            plural(
+                preview.workspace_instructions,
+                "workspace instruction",
+                "workspace instructions"
+            )
+        ),
+        "This deletes it and everything in it. It can't be undone, and Orc Notes makes no backup of it.".to_owned(),
+    ]
+    .join("\n")
+}
+
+fn write_failed(error: std::io::Error) -> orcnotes_core::Error {
+    orcnotes_core::Error::new(
+        orcnotes_core::ErrorCode::Io,
+        format!("couldn't write the output: {error}"),
+    )
 }
 
 fn line(workspace: &Workspace) -> String {

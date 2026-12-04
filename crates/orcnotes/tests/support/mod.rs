@@ -4,6 +4,8 @@
 #![allow(dead_code)]
 
 pub mod sync_service;
+#[cfg(unix)]
+pub mod terminal;
 
 use assert_cmd::Command;
 use orcnotes_core::version::FIELDS;
