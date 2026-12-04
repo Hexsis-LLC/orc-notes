@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-ca7d96d6788a4269e2b7a08a3c8e54a1",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "9135954e1596523de03655653c10cd7c71511fc37c4903a807afd05aa798d39a",
+  "baseCommit": "c3320292e5b203e1e365c2dbc075135b72a59c00",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/copies-read-stop-read-only.json",
+      "sha256": "9bc0bccc9552e67f9153bc6da6011bd4f5f3e94afe55b44831f6914c87959b9c"
+    }
+  ]
+}
