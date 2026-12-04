@@ -119,6 +119,15 @@ mod given_a_copy_of_another_machine {
     }
 
     #[test]
+    fn when_the_macs_workspace_is_read_then_its_reference_names_the_mac() {
+        let seeded = with_a_copy_of_the_mac();
+
+        let read = commands::workspace(&seeded.state, Some(MAC), "ws").unwrap();
+
+        assert_eq!(read["reference"], "orcnotes://mac@ws");
+    }
+
+    #[test]
     fn when_an_entry_is_read_on_the_mac_then_held_on_names_the_mac() {
         let seeded = with_a_copy_of_the_mac();
 

@@ -381,6 +381,43 @@ mod given_a_copy_this_version_stopped {
         (service, omarchy, omarchy_id, mac)
     }
 
+    /// Issue #114: the text says it plainly; the reason itself stays in
+    /// the JSON for agents.
+    #[test]
+    fn when_the_machine_syncs_now_then_its_text_names_the_machine_in_plain_words() {
+        let (_service, _omarchy, _, mac) = setup();
+        let text = mac.ok(&["sync", "now"]).stdout;
+        assert!(
+            text.contains(
+                "The copy of omarchy stopped at the service's operation 1: this version of Orc Notes can't read it."
+            ) && !text.contains("doesn't know"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn when_its_status_is_read_then_the_json_keeps_the_full_reason() {
+        let (_service, _omarchy, _, mac) = setup();
+        let status = mac.json(&["sync", "status"]);
+        assert_eq!(
+            status["data"]["stopped"][0]["why"],
+            "the operation's kind is one this version doesn't know",
+            "{status}"
+        );
+    }
+
+    #[test]
+    fn when_its_status_is_read_then_its_text_names_the_machine_in_plain_words() {
+        let (_service, _omarchy, _, mac) = setup();
+        let text = mac.ok(&["sync", "status"]).stdout;
+        assert!(
+            text.contains(
+                "The copy of omarchy stopped at the service's operation 1: this version of Orc Notes can't read it."
+            ) && !text.contains("doesn't know"),
+            "{text}"
+        );
+    }
+
     #[test]
     fn when_the_machine_syncs_now_twice_then_the_second_receives_nothing_and_rebuilds_nothing() {
         let (_service, _omarchy, _, mac) = setup();
@@ -513,4 +550,67 @@ mod given_operations_a_copy_cant_apply_before_an_unreadable_one {
 
         assert_eq!(orcnotes::copies::cursor(&mac.data).unwrap(), 0);
     }
+}
+
+/// Issue #114: a copy 0.5.0 stopped because replay re-judged the holds an
+/// operation recorded, as that version wrote its stop, even when this build
+/// is still numbered 0.5.0.
+mod given_a_copy_0_5_0_stopped_over_its_recorded_holds {
+    use super::*;
+
+    fn setup() -> (SyncService, Env, String, Env) {
+        let (service, omarchy, omarchy_id, mac) = mac_caught_up_with_omarchy();
+        let dir = orcnotes::copies::copy_dir(&mac.data, &omarchy_id);
+        let stopped = serde_json::json!({
+            "machine": omarchy_id,
+            "seq": 2,
+            "version": "0.5.0",
+            "why": "replaying an operation raised other holds than it recorded: {\"pending\":[],\"checkpoints\":[],\"friction_pending\":[]} instead of {\"pending\":[],\"checkpoints\":[{\"gid\":\"01a23b68-ac5a-71cf-9dcd-fc06da933f76\",\"number\":62,\"opened_by\":\"cadence\",\"items\":[]}],\"friction_pending\":[]}",
+        });
+        let conn =
+            rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+        conn.execute(
+            "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [stopped.to_string()],
+        )
+        .unwrap();
+        omarchy.write(&["log", "add", "More from omarchy."]);
+        (service, omarchy, omarchy_id, mac)
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_then_the_copy_no_longer_stops() {
+        let (_service, _omarchy, _, mac) = setup();
+        let synced = mac.json(&["sync", "now"]);
+        assert_eq!(synced["data"]["stopped"], serde_json::json!([]), "{synced}");
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_then_the_copy_holds_the_other_machines_work() {
+        let (_service, _omarchy, omarchy_id, mac) = setup();
+        mac.ok(&["sync", "now"]);
+        assert_eq!(
+            copied_log_texts(&mac, &omarchy_id),
+            ["From omarchy.", "More from omarchy."]
+        );
+    }
+}
+
+/// Review of PR #129: a copy that won't open, as one at a newer schema or
+/// mid-rebuild, never fails `sync status`.
+#[test]
+fn given_a_copy_that_wont_open_when_the_status_is_read_then_it_still_answers() {
+    let (_service, _omarchy, _, mac) = mac_caught_up_with_omarchy();
+    let broken = orcnotes::copies::copy_dir(&mac.data, "0193a1b2-0000-7000-8000-0000000000dd");
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(
+        broken.join(orcnotes_core::store::DATABASE_FILE),
+        "not a database",
+    )
+    .unwrap();
+
+    let status = mac.json(&["sync", "status"]);
+
+    assert_eq!(status["ok"], true, "{status}");
 }

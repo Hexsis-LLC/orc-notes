@@ -12,6 +12,7 @@
 	import { onMount } from 'svelte';
 	import { api, live, onSyncChanged, type Instruction } from '$lib/api';
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
+	import StoppedCopy from '$lib/components/sync/StoppedCopy.svelte';
 	import { glyphFor, groupLabels } from '$lib/components/entries/state';
 	import { cadenceLabel } from '$lib/format/cadence';
 	import { harnessName } from '$lib/format/harness';
@@ -65,10 +66,16 @@
 					<span class="meta">read-only copy</span>
 				</h2>
 				{#if machine.stopped}
-					<p class="stopped" role="status">
-						This copy stopped at operation {machine.stopped.seq}: {machine.stopped.why}. It shows
-						{machine.name}'s work as it was then.
-					</p>
+					<div class="stopped">
+						<StoppedCopy
+							name={machine.name}
+							seq={machine.stopped.seq}
+							why={machine.stopped.why}
+							cause={machine.stopped.cause}
+							live
+						/>
+						<p class="then">It shows {machine.name}'s work as it was then.</p>
+					</div>
 				{/if}
 				{#if machine.workspaces.length === 0 && instructionsOf(machine.instructions).length === 0 && machine.friction_policies.length === 0}
 					<p class="none">Nothing from {machine.name} yet.</p>
@@ -234,7 +241,9 @@
 		color: var(--text-3);
 	}
 	.stopped {
-		color: var(--text);
-		font-weight: 500;
+		min-width: 0;
+	}
+	.then {
+		margin: var(--space-1) 0 0;
 	}
 </style>
