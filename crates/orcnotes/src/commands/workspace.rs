@@ -51,7 +51,7 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                 "No workspaces yet; run `orcnotes init` in a repository.".to_owned()
             } else {
                 rows.iter()
-                    .map(|(found, _)| line(found))
+                    .map(|(line, _)| line.as_str())
                     .collect::<Vec<_>>()
                     .join("\n")
             };
@@ -72,7 +72,7 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
             };
             let mut text = own
                 .iter()
-                .map(|(found, _)| line(found))
+                .map(|(line, _)| line.as_str())
                 .collect::<Vec<_>>()
                 .join("\n");
             for (_, mut value) in own {
@@ -91,7 +91,7 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                         copy.machine.name,
                         theirs
                             .iter()
-                            .map(|(found, _)| line(found))
+                            .map(|(line, _)| line.as_str())
                             .collect::<Vec<_>>()
                             .join("\n")
                     ));
@@ -161,14 +161,19 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
             ))
         }
         WorkspaceCommand::Show => {
-            let (found, views, renames) = ctx.read(|tx, workspace| {
+            let (found, views, renames, location) = ctx.read(|tx, workspace| {
                 Ok((
                     workspace.clone(),
                     workspace::threshold_views(tx, workspace)?,
                     workspace::renames(tx, workspace)?,
+                    workspace::location(tx, workspace)?,
                 ))
             })?;
-            let mut text = format!("{}\n{}", line(&found), thresholds_text(&views));
+            let mut text = format!(
+                "{}\n{}",
+                line(&found, location.as_ref()),
+                thresholds_text(&views)
+            );
             if !renames.is_empty() {
                 text.push_str("\nRenamed:");
                 for rename in &renames {
@@ -378,11 +383,15 @@ fn plural(count: i64, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
-fn line(workspace: &Workspace) -> String {
+/// One workspace as a line, with where it lives here: its repository's
+/// root or its folder (workspace-locations FR-001).
+fn line(workspace: &Workspace, location: Option<&workspace::Location>) -> String {
     format!(
         "{}  {}  last activity {}  {}",
         workspace.name,
-        workspace.repo_root.as_deref().unwrap_or("(no repository)"),
+        location.map_or("(folder not recorded yet)", |location| location
+            .path
+            .as_str()),
         workspace
             .last_activity_at
             .as_deref()
@@ -406,18 +415,21 @@ pub fn rename_line(rename: &workspace::Rename) -> String {
     )
 }
 
-/// Each workspace in a database with its JSON row, which gains the names it
-/// had before (workspace-rename FR-006).
+/// Each workspace in a database as its line and its JSON row. The row gains
+/// the names it had before (workspace-rename FR-006) and where it lives on
+/// the machine read (workspace-locations FR-001).
 fn listed_rows(
     tx: &rusqlite::Transaction<'_>,
-) -> orcnotes_core::Result<Vec<(workspace::Workspace, serde_json::Value)>> {
+) -> orcnotes_core::Result<Vec<(String, serde_json::Value)>> {
     workspace::list(tx)?
         .into_iter()
         .map(|found| {
             let former = workspace::former_names(tx, &found)?;
+            let location = workspace::location(tx, &found)?;
             let mut value = to_value(&found);
             value["former_names"] = json!(former);
-            Ok((found, value))
+            value["location"] = json!(location);
+            Ok((line(&found, location.as_ref()), value))
         })
         .collect()
 }

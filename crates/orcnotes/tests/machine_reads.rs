@@ -447,6 +447,21 @@ mod given_the_macs_workspace_held_on_the_pc {
     }
 
     #[test]
+    fn when_every_machines_workspaces_are_listed_then_the_macs_carries_its_location() {
+        let (_service, _mac, pc) = setup();
+
+        let listed = json_outside(&pc, &["workspace", "list", "--all-machines"]);
+
+        let macs = listed["data"]["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["machine"]["name"] == "mac")
+            .unwrap();
+        assert!(macs["location"]["path"].is_string(), "{macs}");
+    }
+
+    #[test]
     fn when_every_machines_instructions_are_listed_then_the_macs_global_one_is_labelled() {
         let (_service, _mac, pc) = setup();
 

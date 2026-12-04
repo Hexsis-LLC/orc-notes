@@ -158,10 +158,17 @@ fn shown(tx: &rusqlite::Transaction<'_>, parsed: &Reference) -> orcnotes_core::R
             Ok(match &parsed.target {
                 Target::Workspace => {
                     let sessions = session::list(tx, &found, false)?;
+                    // Where it lives here, a repository's root or a folder
+                    // (workspace-locations FR-001).
+                    let location = workspace::location(tx, &found)?;
                     let text = format!(
                         "{}  {}\n{}",
                         found.name,
-                        found.repo_root.as_deref().unwrap_or("(no repository)"),
+                        location
+                            .as_ref()
+                            .map_or("(folder not recorded yet)", |location| location
+                                .path
+                                .as_str()),
                         section("Open sessions", sessions.iter().map(session_line))
                     );
                     Output::new(
