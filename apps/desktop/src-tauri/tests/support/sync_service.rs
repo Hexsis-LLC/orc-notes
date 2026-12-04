@@ -93,6 +93,61 @@ impl SyncService {
     /// [`SyncService::send_snapshot_as`], as the machine's `machine_seq`th
     /// operation.
     pub fn send_snapshot_as_next(&self, uid: &str, name: &str, machine_seq: i64) -> String {
+        let (envelope, gid) = snapshot_envelope(uid, name, machine_seq);
+        let state = &self.running().state;
+        let machine = state.store.live_machine(uid).unwrap().unwrap();
+        let op =
+            orcnotes_sync_server::ops::read(&serde_json::to_value(envelope).unwrap(), uid).unwrap();
+        state
+            .store
+            .store_ops(&machine, &[op], time::OffsetDateTime::now_utc())
+            .unwrap()
+            .unwrap();
+        state.live.notify_ops();
+        gid
+    }
+
+    /// Stores, as if the machine `uid` sent it, a snapshot of a workspace
+    /// named `name` that `change` alters, as a newer Orc Notes might write
+    /// it: stored as is, past the service's checks, and every stream woken.
+    pub fn inject_as(
+        &self,
+        uid: &str,
+        name: &str,
+        machine_seq: i64,
+        change: impl FnOnce(&mut serde_json::Value),
+    ) {
+        let (envelope, _) = snapshot_envelope(uid, name, machine_seq);
+        let mut envelope = serde_json::to_value(envelope).unwrap();
+        change(&mut envelope);
+        let text = envelope.to_string().replace('\'', "''");
+        let op = envelope["op"].as_str().unwrap();
+        let kind = envelope["kind"].as_str().unwrap_or("unknown");
+        let state = &self.running().state;
+        state
+            .store
+            .execute_for_tests(&format!(
+                "INSERT INTO operations
+                   (op, machine_id, machine_seq, workspace, kind, envelope, size, received_at)
+                 SELECT '{op}', id, {machine_seq}, NULL, '{kind}', '{text}', {size},
+                        '2026-12-04T10:00:00.000Z'
+                   FROM machines WHERE uid = '{uid}'",
+                size = text.len()
+            ))
+            .unwrap();
+        state.live.notify_ops();
+    }
+}
+
+/// A snapshot, as the machine `uid` would send it as its `machine_seq`th
+/// operation, of a workspace named `name` made on a machine of its own, and
+/// the workspace's global ID.
+fn snapshot_envelope(
+    uid: &str,
+    name: &str,
+    machine_seq: i64,
+) -> (orcnotes_core::sync::operation::Envelope, String) {
+    {
         use orcnotes_core::sync::operation::{
             BODY_VERSION, Body, ENVELOPE_VERSION, Envelope, Operation, Writer,
         };
@@ -137,19 +192,11 @@ impl SyncService {
                 effects: Default::default(),
             }),
         };
-        let state = &self.running().state;
-        let machine = state.store.live_machine(uid).unwrap().unwrap();
-        let op =
-            orcnotes_sync_server::ops::read(&serde_json::to_value(envelope).unwrap(), uid).unwrap();
-        state
-            .store
-            .store_ops(&machine, &[op], time::OffsetDateTime::now_utc())
-            .unwrap()
-            .unwrap();
-        state.live.notify_ops();
-        gid
+        (envelope, gid)
     }
+}
 
+impl SyncService {
     /// The last operation's `seq` the service holds.
     pub fn last_seq(&self) -> i64 {
         self.running().state.store.last_seq().unwrap()

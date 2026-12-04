@@ -313,6 +313,33 @@ mod given_a_queued_operation_the_service_refuses {
     }
 }
 
+/// Review round 3 of PR #101: a refusal neither side's upgrade fixes, the
+/// service holding another operation at this machine's `machine_seq`, says
+/// where to report it.
+#[test]
+fn given_a_queued_operation_the_service_holds_another_at_its_machine_seq_when_the_machine_syncs_now_then_the_refusal_names_where_to_report_it()
+ {
+    let service = SyncService::start();
+    let env = Env::new();
+    env.ok(&["init"]);
+    connect(&service, &env, "mac");
+    env.ok(&["machine", "add", "first", "--reason", "The first box."]);
+    env.sql(
+        "UPDATE sync_outbox
+            SET sent_at = NULL, seq = NULL,
+                envelope = json_set(envelope, '$.op', '0193a1b2-0000-7000-8000-00000000abcd')
+          WHERE id = (SELECT MAX(id) FROM sync_outbox)",
+    );
+
+    let refused = env.json(&["sync", "now"]);
+
+    let message = refused["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.contains("https://github.com/Hexsis-LLC/orc-notes/issues"),
+        "{refused}"
+    );
+}
+
 /// Review B L4: more than 100 queued goes in two sends.
 #[test]
 fn given_101_operations_queued_when_the_machine_writes_then_one_send_leaves_the_rest_waiting() {
@@ -430,6 +457,16 @@ mod given_a_service_restored_from_an_earlier_backup {
         env.ok(&["sync", "now"]);
 
         assert_eq!(service.last_seq(), 3);
+    }
+
+    /// Review round 3 of PR #101: what it sent again counts once.
+    #[test]
+    fn when_the_machine_syncs_now_with_nothing_queued_then_it_says_it_sent_2() {
+        let (_service, env) = setup();
+
+        let synced = env.json(&["sync", "now"]);
+
+        assert_eq!(synced["data"]["sent"], 2, "{synced}");
     }
 
     #[test]

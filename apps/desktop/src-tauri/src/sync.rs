@@ -19,7 +19,7 @@
 //! so a connect or a disconnect made with the CLI opens or drops its stream
 //! too ([`SyncWorker::settings_files_changed`]).
 
-use orcnotes::copies::{self, Relayed};
+use orcnotes::copies;
 use orcnotes_core::clock;
 use orcnotes_core::sync::settings::{Connection, Files};
 use orcnotes_sync_client::connection;
@@ -465,8 +465,16 @@ impl SyncWorker {
                         send_queued();
                         report(&mut reported);
                     }
-                    "op" => match serde_json::from_str::<Relayed>(&event.data) {
-                        Ok(op) => match copies::apply(dir, &connection.machine.id, &[op]) {
+                    // Read and applied as a catch-up's page is, so an
+                    // operation this build can't read stops its machine's
+                    // copy and is never skipped (review round 3 of PR #101).
+                    "op" => match serde_json::from_str::<serde_json::Value>(&event.data) {
+                        Ok(raw) => match copies::apply_relayed(
+                            dir,
+                            &connection.machine.id,
+                            &[raw],
+                            i64::MAX,
+                        ) {
                             Ok(applied) => {
                                 for stopped in &applied.stopped {
                                     crate::applog::line(format!(

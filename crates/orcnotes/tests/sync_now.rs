@@ -470,3 +470,44 @@ mod given_an_unreadable_newest_operation_after_more_than_500 {
         assert_eq!(again["data"]["received"], 0, "{again}");
     }
 }
+
+/// Review round 3 of PR #101: omarchy's readable operations, then one of
+/// rig's this version can't read, on one page; mac can't apply omarchy's,
+/// because its copy's folder is a file.
+mod given_operations_a_copy_cant_apply_before_an_unreadable_one {
+    use super::*;
+
+    fn setup() -> (SyncService, String, Env) {
+        let service = SyncService::start();
+        let omarchy = Env::with_session();
+        let omarchy_id = connect(&service, &omarchy, "omarchy");
+        omarchy.write(&["log", "add", "From omarchy."]);
+        let (rig_id, _) = service.add_machine("rig");
+        service.execute(&format!(
+            "INSERT INTO operations
+               (op, machine_id, machine_seq, workspace, kind, envelope, size, received_at)
+             SELECT '0193a1b2-0000-7000-8000-00000000ffff', m.id, 1, NULL, 'entry.teleport',
+                    json_set(t.envelope, '$.op', '0193a1b2-0000-7000-8000-00000000ffff',
+                             '$.machine', m.uid, '$.machine_seq', 1, '$.kind', 'entry.teleport'),
+                    100, t.received_at
+               FROM (SELECT id, uid FROM machines WHERE uid = '{rig_id}') m,
+                    (SELECT envelope, received_at FROM operations ORDER BY seq LIMIT 1) t;"
+        ));
+        let mac = Env::new();
+        mac.ok(&["init"]);
+        connect(&service, &mac, "mac");
+        let copy = orcnotes::copies::copy_dir(&mac.data, &omarchy_id);
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        std::fs::write(&copy, "not a folder").unwrap();
+        (service, omarchy_id, mac)
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_then_its_cursor_stays_before_them() {
+        let (_service, _, mac) = setup();
+
+        mac.run(&["sync", "now"]);
+
+        assert_eq!(orcnotes::copies::cursor(&mac.data).unwrap(), 0);
+    }
+}

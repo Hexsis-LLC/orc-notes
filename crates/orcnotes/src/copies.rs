@@ -508,35 +508,10 @@ pub fn catch_up(
         let after = cursor(data)?;
         let answer = client.catch_up(&token, after).map_err(failed)?;
         let count = answer.ops.len();
-        let mut ops = Vec::with_capacity(count);
-        for raw in answer.ops {
-            let seq = raw["seq"].as_i64().unwrap_or(after);
-            let machine = raw["envelope"]["machine"].as_str().unwrap_or_default();
-            if machine != connection.machine.id && seq > seen {
-                caught.received += 1;
-            }
-            match Envelope::from_json(&raw["envelope"].to_string()) {
-                Ok(envelope) => ops.push(Relayed {
-                    seq,
-                    received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
-                    envelope,
-                }),
-                Err(error) => {
-                    if is_machine_id(machine) && machine != connection.machine.id {
-                        caught
-                            .stopped
-                            .push(stop(data, machine, seq, &error.message)?);
-                    }
-                    // The cursor moves past it, naming it, so the next check finds
-                    // it and rebuilds nothing (review round 2).
-                    let op = raw["envelope"]["op"].as_str().unwrap_or_default();
-                    set_cursor(data, seq, op)?;
-                }
-            }
-        }
-        let applied = apply(data, &connection.machine.id, &ops)?;
-        caught.applied += applied.applied;
-        caught.stopped.extend(applied.stopped);
+        let page = apply_relayed(data, &connection.machine.id, &answer.ops, seen)?;
+        caught.received += page.received;
+        caught.applied += page.applied;
+        caught.stopped.extend(page.stopped);
         if count < orcnotes_sync_client::send::CATCH_UP_PAGE {
             break;
         }
@@ -546,6 +521,66 @@ pub fn catch_up(
         .report_cursor(&token, caught.cursor)
         .map_err(failed)?;
     Ok(caught)
+}
+
+/// What applying operations as the service relayed them did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Page {
+    /// How many were other machines' and past `seen`.
+    pub received: usize,
+    /// How many a copy applied.
+    pub applied: usize,
+    /// The copies that stopped.
+    pub stopped: Vec<Stopped>,
+}
+
+/// Applies operations as the service relays them, `{seq, received_at,
+/// envelope}` each, in order: what a catch-up's page and the app's stream
+/// both hand over (review round 3 of PR #101). Each envelope is read as
+/// [`Envelope::from_json`] reads it, so an unknown kind or field is
+/// unreadable, not dropped: the operations before it are applied first, then
+/// its machine's copy stops and this machine's cursor moves past it, naming
+/// it, so nothing earlier is skipped if applying fails. `seen` is the cursor
+/// before, for counting what's new.
+pub fn apply_relayed(
+    data: &Path,
+    this_machine: &str,
+    raws: &[serde_json::Value],
+    seen: i64,
+) -> Result<Page> {
+    let mut page = Page::default();
+    let mut ops = Vec::new();
+    let flush = |ops: &mut Vec<Relayed>, page: &mut Page| -> Result<()> {
+        let applied = apply(data, this_machine, ops)?;
+        page.applied += applied.applied;
+        page.stopped.extend(applied.stopped);
+        ops.clear();
+        Ok(())
+    };
+    for raw in raws {
+        let seq = raw["seq"].as_i64().unwrap_or_default();
+        let machine = raw["envelope"]["machine"].as_str().unwrap_or_default();
+        if machine != this_machine && seq > seen {
+            page.received += 1;
+        }
+        match Envelope::from_json(&raw["envelope"].to_string()) {
+            Ok(envelope) => ops.push(Relayed {
+                seq,
+                received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
+                envelope,
+            }),
+            Err(error) => {
+                flush(&mut ops, &mut page)?;
+                if is_machine_id(machine) && machine != this_machine {
+                    page.stopped.push(stop(data, machine, seq, &error.message)?);
+                }
+                let op = raw["envelope"]["op"].as_str().unwrap_or_default();
+                set_cursor(data, seq, op)?;
+            }
+        }
+    }
+    flush(&mut ops, &mut page)?;
+    Ok(page)
 }
 
 /// Checks that the service still holds the operation at this machine's

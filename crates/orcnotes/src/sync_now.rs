@@ -101,6 +101,8 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     // sent again, even with nothing new queued (review round 2 of PR #101).
     let resent = send::recover_lost(files, timeouts)
         .map_err(|failure| refusal(files, &url, failure, None))?;
+    // Read after what the service lost was marked unsent, so `sent` counts
+    // each operation once (review round 3).
     let waiting_before = waiting(files)?;
     let mut report;
     loop {
@@ -119,7 +121,7 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     let caught = copies::catch_up(files, timeouts)?;
     let waiting = waiting(files)?;
     Ok(Synced {
-        sent: (waiting_before + resent as u64).saturating_sub(waiting),
+        sent: waiting_before.saturating_sub(waiting),
         received: caught.received,
         applied: caught.applied,
         waiting,
@@ -172,7 +174,7 @@ pub(crate) fn refusal(files: &Files, url: &str, failure: Failure, waiting: Optio
                     "the service is older than this machine's Orc Notes {}: upgrade the sync service to it or later (docs/operations/sync-service.md, Upgrade), then run `orcnotes sync now`",
                     orcnotes_core::VERSION
                 ),
-                _ => "this machine and the service disagree about what it sent; run `orcnotes sync status`, and report it with that output".to_owned(),
+                _ => "this machine and the service disagree about what it sent; run `orcnotes sync status`, and report it with that output at https://github.com/Hexsis-LLC/orc-notes/issues".to_owned(),
             };
             Error::new(
                 ErrorCode::SyncOperationRefused,

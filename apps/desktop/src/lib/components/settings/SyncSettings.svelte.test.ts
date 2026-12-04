@@ -876,6 +876,10 @@ describe('Given a Sync now the service refused for disagreeing about what was se
 	it('Then it says this machine and the service disagree', () => {
 		expect(screen.getByText(/disagree about what this machine sent/)).toBeTruthy();
 	});
+
+	it('Then it names where to report it', () => {
+		expect(screen.getByText(/github\.com\/Hexsis-LLC\/orc-notes\/issues/)).toBeTruthy();
+	});
 });
 
 describe('Given a Sync now the service refused because the admin removed this machine', () => {

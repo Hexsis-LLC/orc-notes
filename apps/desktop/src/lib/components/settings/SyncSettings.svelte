@@ -167,7 +167,7 @@
 					case 'INVALID_OPERATION':
 						return "The sync service refused one of this machine's changes, which trying again won't fix: it's older than this version of Orc Notes and needs upgrading.";
 					default:
-						return "The sync service refused one of this machine's changes, which trying again won't fix: this machine and the service disagree about what this machine sent. Run `orcnotes sync status` and report it with that output.";
+						return "The sync service refused one of this machine's changes, which trying again won't fix: this machine and the service disagree about what this machine sent. Please report it at https://github.com/Hexsis-LLC/orc-notes/issues, saying what this page shows.";
 				}
 			default:
 				return error.message;
