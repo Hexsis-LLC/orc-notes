@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 /// The `sync_state` key of a copy's cursor, in the copy.
 const COPY_CURSOR: &str = "copy_cursor";
 /// The `sync_state` key holding why a copy stopped, in the copy.
-const STOPPED: &str = "copy_stopped";
+pub const STOPPED: &str = "copy_stopped";
 /// The `sync_state` key holding when the service received the last
 /// operation the copy applied, in the copy: how current it is
 /// (sync-service FR-026).

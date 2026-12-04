@@ -466,6 +466,13 @@ fn view_search(workspace: &str, filter: ViewFilter) -> String {
 /// exists (FR-017, ADR 0009).
 pub fn resolve_reference(state: &AppState, text: &str) -> CommandResult {
     let parsed = reference::parse(text)?;
+    // The resolver the CLI shares decides where it points; another
+    // machine's copy is never stood in for by this machine's item of the
+    // same name (sync-service FR-027).
+    let held = orcnotes::holders::Holdings::read(state.dir())?;
+    if let orcnotes::holders::Holder::Copy(copy) = held.resolve(&parsed)?.holder {
+        return Err(orcnotes::holders::not_readable_here(&parsed, &copy).into());
+    }
     let route = state.read(|tx| {
         if let Target::Instruction(_) = &parsed.target {
             let found = instruction_read::resolve(tx, &parsed)?;
