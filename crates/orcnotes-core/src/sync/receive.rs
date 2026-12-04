@@ -25,6 +25,12 @@ pub struct Applied {
     pub removed: Option<String>,
     /// How many unfinished parts it dropped.
     pub dropped_parts: usize,
+    /// Whether this machine's own database held the workspace, linked to a
+    /// checkout, and no longer does.
+    pub linked: bool,
+    /// Why writing this machine's own database failed on the last part,
+    /// which a later sync retries: the copy's part is done.
+    pub own_failed: Option<String>,
 }
 
 /// Applies the `workspace.delete` `envelope` into `copy`, the read-only
@@ -76,8 +82,8 @@ pub fn apply_workspace_delete(
     let (removed, dropped_parts) = secure(copy, in_copy)?;
     if !last {
         return Ok(Applied {
-            removed: None,
             dropped_parts,
+            ..Applied::default()
         });
     }
     // This machine's own database, whether or not the copy held the
@@ -86,7 +92,16 @@ pub fn apply_workspace_delete(
     // too, and copies made from it lose its name (FR-011). The service
     // stores a delete only from the workspace's first sender, so a delete
     // relayed here is the owner's.
-    let mut own = Store::open(data)?;
+    let failed = |error: crate::Error| Applied {
+        removed: removed.clone(),
+        dropped_parts,
+        own_failed: Some(error.message),
+        ..Applied::default()
+    };
+    let mut own = match Store::open(data) {
+        Ok(own) => own,
+        Err(error) => return Ok(failed(error)),
+    };
     let in_own = |tx: &rusqlite::Transaction<'_>| -> Result<Option<(String, Option<String>)>> {
         blank_copy_sources(tx, gid)?;
         let linked: Option<(i64, String, Option<String>)> = tx
@@ -104,7 +119,11 @@ pub fn apply_workspace_delete(
         remove(tx, id)?;
         Ok(Some((name, root)))
     };
-    let linked = secure(&mut own, in_own)?;
+    let linked = match secure(&mut own, in_own) {
+        Ok(linked) => linked,
+        Err(error) => return Ok(failed(error)),
+    };
+    let was_linked = linked.is_some();
     let name = removed
         .clone()
         .or_else(|| linked.as_ref().map(|(name, _)| name.clone()));
@@ -131,6 +150,8 @@ pub fn apply_workspace_delete(
     Ok(Applied {
         removed,
         dropped_parts,
+        linked: was_linked,
+        own_failed: None,
     })
 }
 

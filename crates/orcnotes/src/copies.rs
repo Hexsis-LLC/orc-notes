@@ -183,7 +183,7 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
         }
         match apply_one(data, op)? {
             Outcome::Applied => applied.applied += 1,
-            Outcome::Skipped => {}
+            Outcome::Skipped | Outcome::Retry => {}
             Outcome::Stopped(stopped) => applied.stopped.push(stopped),
             Outcome::Ignored(why) => applied.ignored.push(why),
         }
@@ -213,6 +213,9 @@ enum Outcome {
     Stopped(Stopped),
     /// Applied as nothing, and logged.
     Ignored(String),
+    /// Not applied: the copy waits and pulls the operation again at the
+    /// next sync.
+    Retry,
 }
 
 fn apply_one(data: &Path, op: &Relayed) -> Result<Outcome> {
@@ -259,12 +262,26 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
     if let Operation::WorkspaceDelete(_) = &envelope.operation {
         let data = dir.ancestors().nth(3).unwrap_or(dir);
         return match orcnotes_core::sync::apply_workspace_delete(&mut store, data, envelope) {
+            // This machine's own database failed: the copy waits and pulls
+            // the delete again at the next sync, which retries it, rather
+            // than stopping.
+            Ok(applied) if applied.own_failed.is_some() => {
+                store.write_unscoped(|tx| {
+                    tx.execute(
+                        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        rusqlite::params![REPULL, (op.seq - 1).to_string()],
+                    )?;
+                    Ok(())
+                })?;
+                Ok(Outcome::Retry)
+            }
             Ok(applied) => {
                 store.write_unscoped(|tx| advance(tx, COPY_CURSOR, op.seq))?;
                 let last = matches!(&envelope.operation,
                     Operation::WorkspaceDelete(body) if body.args.part >= body.args.parts);
-                Ok(match (&applied.removed, last) {
-                    (None, true) => Outcome::Ignored(format!(
+                Ok(match (applied.removed.is_some() || applied.linked, last) {
+                    (false, true) => Outcome::Ignored(format!(
                         "a delete from {} of the workspace {} its copy doesn't hold",
                         envelope.machine,
                         envelope.workspace.as_deref().unwrap_or("?")
@@ -468,7 +485,7 @@ pub fn repull(
     let Ok(entries) = std::fs::read_dir(copies_dir(data)) else {
         return Ok(pulled);
     };
-    for entry in entries.flatten() {
+    'copies: for entry in entries.flatten() {
         let Some(machine) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
@@ -528,8 +545,13 @@ pub fn repull(
                         break 'pulling;
                     }
                 };
-                if let Outcome::Stopped(_) = apply_locked_with(&dir, &op, true).map_err(local)? {
-                    break 'pulling;
+                match apply_locked_with(&dir, &op, true).map_err(local)? {
+                    Outcome::Stopped(_) => break 'pulling,
+                    // The pull ends here and keeps its markers, so the next
+                    // sync resumes it from this operation: the marker it
+                    // set may equal the one it started from.
+                    Outcome::Retry => continue 'copies,
+                    _ => {}
                 }
             }
             if count < orcnotes_sync_client::send::CATCH_UP_PAGE {
@@ -538,10 +560,13 @@ pub fn repull(
         }
         store
             .write_unscoped(|tx| {
+                // A rewritten part met during the pull asks for another,
+                // from its own point: that marker stays.
                 tx.execute(
-                    "DELETE FROM sync_state WHERE key IN (?1, ?2)",
-                    rusqlite::params![REPULL, REPULL_STARTED],
+                    "DELETE FROM sync_state WHERE key = ?1 AND value = ?2",
+                    rusqlite::params![REPULL, after.to_string()],
                 )?;
+                tx.execute("DELETE FROM sync_state WHERE key = ?1", [REPULL_STARTED])?;
                 Ok(())
             })
             .map_err(local)?;
@@ -673,7 +698,7 @@ fn rebuild_copy(
                     return Ok(());
                 }
             };
-            if let Outcome::Stopped(_) = apply_locked(dir, &op)? {
+            if let Outcome::Stopped(_) | Outcome::Retry = apply_locked(dir, &op)? {
                 return Ok(());
             }
         }

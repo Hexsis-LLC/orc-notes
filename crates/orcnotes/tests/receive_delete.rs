@@ -502,6 +502,13 @@ fn files_hold(dir: &Path, text: &str) -> bool {
 /// of A that never held it, as one rebuilt after the service erased it; and
 /// a copy source naming it in its own outbox.
 fn rebuilt_after_the_erase(seeded: &Seeded) -> Env {
+    let c = linked_without_a_copy(seeded);
+    copies::apply(&c.data, B, &seeded.since).unwrap();
+    c
+}
+
+/// [`rebuilt_after_the_erase`]'s machine before the delete comes.
+fn linked_without_a_copy(seeded: &Seeded) -> Env {
     let c = Env::new();
     let gid = seeded.since[0].envelope.workspace.clone().unwrap();
     let source = serde_json::json!({
@@ -526,7 +533,6 @@ fn rebuilt_after_the_erase(seeded: &Seeded) -> Env {
         )
         .unwrap();
     drop(store);
-    copies::apply(&c.data, B, &seeded.since).unwrap();
     c
 }
 
@@ -767,5 +773,247 @@ mod given_a_copy_holding_a_part_an_earlier_orc_notes_kept_as_bare_text {
             "{:?}",
             copies::stopped(&b.data)
         );
+    }
+}
+
+mod given_a_linked_workspace_and_a_reader_holding_this_machines_log {
+    use super::*;
+
+    fn act() -> Env {
+        let seeded = seeded();
+        let c = linked_without_a_copy(&seeded);
+        let reader = rusqlite::Connection::open(c.data.join("orcnotes.db")).unwrap();
+        reader
+            .execute_batch("BEGIN; SELECT COUNT(*) FROM workspaces;")
+            .unwrap();
+        copies::apply(&c.data, B, &seeded.since).unwrap();
+        drop(reader);
+        c
+    }
+
+    #[test]
+    fn when_the_delete_comes_then_the_record_marks_this_machines_checkpoint_owed() {
+        let c = act();
+        let record = orcnotes_core::deletion::record(&c.data).unwrap();
+        assert_eq!(
+            record
+                .iter()
+                .map(|deleted| (deleted.checkpointed, deleted.copy.clone()))
+                .collect::<Vec<_>>(),
+            vec![(false, None)]
+        );
+    }
+
+    #[test]
+    fn when_the_reader_ends_and_the_store_opens_then_the_checkpoint_is_done() {
+        let c = act();
+        drop(orcnotes_core::Store::open(&c.data).unwrap());
+        let record = orcnotes_core::deletion::record(&c.data).unwrap();
+        assert!(record.iter().all(|deleted| deleted.checkpointed));
+    }
+}
+
+mod given_a_linked_workspace_the_copy_never_held {
+    use super::*;
+
+    #[test]
+    fn when_the_delete_comes_then_it_isnt_logged_as_ignored() {
+        let seeded = seeded();
+        let c = linked_without_a_copy(&seeded);
+        let applied = copies::apply(&c.data, B, &seeded.since).unwrap();
+        assert!(applied.ignored.is_empty(), "{applied:?}");
+    }
+}
+
+mod given_a_linked_workspace_whose_removal_fails_in_this_machines_database {
+    use super::*;
+
+    /// A trigger refuses removing a workspace, so the delete's write to this
+    /// machine's own database fails while the rest of the sync goes on.
+    fn act() -> (Seeded, Env) {
+        let seeded = seeded();
+        let c = linked_without_a_copy(&seeded);
+        rusqlite::Connection::open(c.data.join("orcnotes.db"))
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER refuse BEFORE DELETE ON workspaces BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+            )
+            .unwrap();
+        copies::apply(&c.data, B, &seeded.since).unwrap();
+        (seeded, c)
+    }
+
+    #[test]
+    fn when_the_delete_comes_then_no_copy_stops() {
+        let (_, c) = act();
+        assert!(copies::stopped(&c.data).unwrap().is_empty());
+    }
+
+    #[test]
+    fn when_the_delete_comes_then_the_copy_waits_to_pull_it_again() {
+        let (seeded, c) = act();
+        let copy = copies::copy_dir(&c.data, &seeded.uid);
+        let store = orcnotes_core::Store::open(&copy).unwrap();
+        let after: String = store
+            .connection()
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = 'copy_repull_after'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(after, (seeded.since[0].seq - 1).to_string());
+    }
+
+    #[test]
+    fn when_the_delete_comes_then_this_machines_database_still_holds_it_to_retry() {
+        let (_, c) = act();
+        assert!(names_in(&c.data).contains(&"linked-secret".to_owned()));
+    }
+}
+
+mod given_a_copy_whose_pull_again_had_finished_when_it_is_asked_to_resume {
+    use super::*;
+
+    /// The pull again ran to its end, with the copy's cursor past every
+    /// operation; then its markers are set as a pull that failed there
+    /// would leave them. Pulling from the first operation again would apply
+    /// each twice, and stop the copy.
+    #[test]
+    fn when_the_next_sync_resumes_then_no_copy_stops() {
+        let (_service, b, uid) = waiting_to_pull_again();
+        b.ok(&["sync", "now"]);
+        let copy = copies::copy_dir(&b.data, &uid);
+        {
+            let store = orcnotes_core::Store::open(&copy).unwrap();
+            store
+                .connection()
+                .execute_batch(
+                    "INSERT INTO sync_state (key, value) VALUES ('copy_repull_after', '1'), ('copy_repull_started', '1');",
+                )
+                .unwrap();
+        }
+        b.ok(&["sync", "now"]);
+        assert!(
+            copies::stopped(&b.data).unwrap().is_empty(),
+            "{:?}",
+            copies::stopped(&b.data)
+        );
+    }
+}
+
+/// A connected machine C linked to A's shared `repo`, whose own database
+/// refuses removing a workspace, after A deleted `repo` and sent the
+/// delete and C synced.
+fn synced_while_the_removal_fails() -> (SyncService, Env, String) {
+    let (service, a, uid) = machine_a();
+    a.ok(&["sync", "now"]);
+    let (_, token) = service.add_machine("box");
+    let c = Env::new();
+    c.ok(&["init"]);
+    c.ok(&[
+        "sync",
+        "connect",
+        &service.url(),
+        "--token",
+        &token,
+        "--share-workspaces",
+    ]);
+    c.ok(&["sync", "now"]);
+    let gid: String = rusqlite::Connection::open(a.data.join("orcnotes.db"))
+        .unwrap()
+        .query_row(
+            "SELECT gid FROM workspaces WHERE name = 'repo'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let store = orcnotes_core::Store::open(&c.data).unwrap();
+    let own = store.connection();
+    own.execute(
+        "INSERT INTO workspaces (name, repo_root, created_at, gid, received_at)
+         VALUES ('linked-secret', NULL, '2026-12-03T10:00:00.000Z', ?1, '2026-12-03T10:00:00.000Z')",
+        [gid],
+    )
+    .unwrap();
+    own.execute_batch(
+        "CREATE TRIGGER refuse BEFORE DELETE ON workspaces BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+    )
+    .unwrap();
+    drop(store);
+    delete_repo(&a);
+    a.ok(&["sync", "now"]);
+    c.ok(&["sync", "now"]);
+    (service, c, uid)
+}
+
+mod given_a_sync_whose_removal_failed_in_this_machines_database {
+    use super::*;
+
+    #[test]
+    fn then_the_copy_still_waits_to_pull_the_delete_again() {
+        let (_service, c, uid) = synced_while_the_removal_fails();
+        let copy = copies::copy_dir(&c.data, &uid);
+        assert_eq!(state_keys_in(&copy, "copy_repull_after").len(), 1);
+    }
+
+    #[test]
+    fn when_the_removal_is_allowed_and_it_syncs_again_then_the_workspace_goes() {
+        let (_service, c, _) = synced_while_the_removal_fails();
+        rusqlite::Connection::open(c.data.join("orcnotes.db"))
+            .unwrap()
+            .execute_batch("DROP TRIGGER refuse;")
+            .unwrap();
+        c.ok(&["sync", "now"]);
+        assert!(!names_in(&c.data).contains(&"linked-secret".to_owned()));
+    }
+}
+
+mod given_a_pull_again_that_meets_a_part_from_before_its_operation_was_rewritten {
+    use super::*;
+
+    /// The copy holds a part of the rewritten operation from before the
+    /// rewrite, two past where the pull starts, so meeting the rewritten
+    /// part asks for another pull from just before it.
+    #[test]
+    fn when_the_pull_ends_then_the_copy_waits_to_pull_from_that_part() {
+        let (_service, b, uid) = waiting_to_pull_again();
+        let (client, token) = client_of(&b);
+        let copy = copies::copy_dir(&b.data, &uid);
+        let store = orcnotes_core::Store::open(&copy).unwrap();
+        let after: i64 = store
+            .connection()
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = 'copy_repull_after'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap()
+            .parse()
+            .unwrap();
+        let of = client.catch_up(&token, after).unwrap().ops[0]["envelope"]["body"]["of"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let older = serde_json::json!({"seq": after + 2, "v": 1, "text": "older"});
+        store
+            .connection()
+            .execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                rusqlite::params![format!("part:{of}:1"), older.to_string()],
+            )
+            .unwrap();
+        drop(store);
+        copies::repull(&b.data, &client, &token).unwrap();
+        let store = orcnotes_core::Store::open(&copy).unwrap();
+        let waiting: String = store
+            .connection()
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = 'copy_repull_after'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(waiting, (after + 1).to_string());
     }
 }
