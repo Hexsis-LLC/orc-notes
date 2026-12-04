@@ -513,6 +513,21 @@ pub fn workspace_create(machine: &str, machine_seq: i64, gid: &str, name: &str) 
     )
 }
 
+/// A `workspace.rename` of the workspace `gid` from `from` to `to`.
+pub fn workspace_rename(machine: &str, machine_seq: i64, gid: &str, from: &str, to: &str) -> Value {
+    use orcnotes_core::sync::operation::{Operation, WorkspaceRename};
+    envelope(
+        machine,
+        machine_seq,
+        Some(gid.to_string()),
+        Operation::WorkspaceRename(body(WorkspaceRename {
+            from: from.to_string(),
+            to: to.to_string(),
+            reason: "A clearer name.".to_string(),
+        })),
+    )
+}
+
 fn body<T>(args: T) -> orcnotes_core::sync::operation::Body<T> {
     use orcnotes_core::sync::operation::{BODY_VERSION, Body, Writer};
     Body {

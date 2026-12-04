@@ -29,6 +29,8 @@
 	import { followModality } from '$lib/nav/modality.svelte';
 	import { listenForMenuRefresh } from '$lib/api';
 	import { listenForDeepLinks } from '$lib/nav/deep-links';
+	import { setRenameFollower } from '$lib/api/commands';
+	import { followRename } from '$lib/nav/renamed';
 	import { listenForMenu } from '$lib/nav/menu';
 	import { manualRefresh } from '$lib/nav/refresh.svelte';
 	import { shortcutFor } from '$lib/nav/shortcuts';
@@ -75,6 +77,9 @@
 
 	// macOS opened an orcnotes:// reference: route it like the field does (ADR 0009).
 	onMount(listenForDeepLinks);
+	// Every command's refusal of a workspace's former name goes to one
+	// handler, which follows the rename (workspace-rename FR-018).
+	setRenameFollower(followRename);
 	// Containers that take focus ring only after keyboard input.
 	onMount(followModality);
 	// The sidebar is a drawer in a narrow window, and closes when it widens.

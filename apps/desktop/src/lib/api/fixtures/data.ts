@@ -13,7 +13,8 @@ export const workspaces: WorkspaceCard[] = [
 		last_activity_at: minutesAgo(23),
 		open_sessions: 1,
 		waiting_on_human: 2,
-		reference: 'orcnotes://orc-notes'
+		reference: 'orcnotes://orc-notes',
+		former_names: []
 	},
 	{
 		name: 'skills',
@@ -22,7 +23,8 @@ export const workspaces: WorkspaceCard[] = [
 		last_activity_at: minutesAgo(82),
 		open_sessions: 1,
 		waiting_on_human: 1,
-		reference: 'orcnotes://skills'
+		reference: 'orcnotes://skills',
+		former_names: []
 	},
 	{
 		name: 'reading-list',
@@ -31,7 +33,8 @@ export const workspaces: WorkspaceCard[] = [
 		last_activity_at: minutesAgo(2900),
 		open_sessions: 2,
 		waiting_on_human: 0,
-		reference: 'orcnotes://reading-list'
+		reference: 'orcnotes://reading-list',
+		former_names: []
 	},
 	{
 		name: 'hexsis-site',
@@ -40,7 +43,8 @@ export const workspaces: WorkspaceCard[] = [
 		last_activity_at: null,
 		open_sessions: 0,
 		waiting_on_human: 0,
-		reference: 'orcnotes://hexsis-site'
+		reference: 'orcnotes://hexsis-site',
+		former_names: []
 	}
 ];
 

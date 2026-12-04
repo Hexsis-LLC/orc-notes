@@ -226,7 +226,13 @@ fn try_send(
     // An operation too large for the service goes in parts, as 0.4.0's
     // connect snapshot must (review B H1 of PR #101).
     let machine = connection.machine.id.clone();
-    store.write(|tx| outbox::split_oversized(tx, &machine).map(|_| ()))?;
+    store.write(|tx| {
+        // Before anything reaches the service, this identity's service is
+        // recorded, as a connection made before the record existed has none
+        // (workspace-rename FR-004).
+        orcnotes_core::sync::identity::record(tx, &machine, &connection.service.id)?;
+        outbox::split_oversized(tx, &machine).map(|_| ())
+    })?;
     let url = ServiceUrl::parse(&connection.service.url)
         .map_err(|why| orcnotes_core::Error::new(orcnotes_core::ErrorCode::Storage, why))?;
     let client = Client::new(&url, timeouts);
@@ -350,6 +356,7 @@ pub fn permanent(failure: &Failure) -> bool {
             "OP_MACHINE_MISMATCH",
             "TOO_MANY_OPS",
             "INVALID_REQUEST",
+            "WORKSPACE_ON_OTHER_MACHINE",
         ]
         .contains(&code.as_str())
     )
@@ -429,5 +436,25 @@ pub fn recover_lost(files: &Files, timeouts: Timeouts) -> Result<usize, Failure>
     match hello.machine.machine_seq {
         Some(service_seq) => resend_lost(files, service_seq).map_err(local),
         None => Ok(0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A workspace's rename the service refused as another machine's
+    /// (workspace-rename FR-013) stays refused however long the machine
+    /// waits, so it stays queued and says why, without the wait.
+    #[test]
+    fn given_a_refusal_as_another_machines_workspace_then_it_is_permanent() {
+        let failure = Failure::Refused {
+            status: 403,
+            code: "WORKSPACE_ON_OTHER_MACHINE".to_owned(),
+            message: "only that machine renames it".to_owned(),
+            retried: false,
+            details: None,
+        };
+        assert!(permanent(&failure));
     }
 }

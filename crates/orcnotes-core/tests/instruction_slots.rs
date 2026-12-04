@@ -23,6 +23,7 @@ fn writer(slot: u8) -> Writer {
     };
     Writer {
         known: vec![this.clone()],
+        service: None,
         this,
     }
 }
@@ -548,6 +549,7 @@ mod given_a_workspace_shared_by_a_machine_whose_globals_had_higher_numbers {
                 slot: 2,
             },
             known: Vec::new(),
+            service: None,
         }));
         let workspace = b
             .store
