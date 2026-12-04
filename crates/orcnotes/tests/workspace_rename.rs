@@ -458,3 +458,68 @@ mod given_repo_renamed_to_renamed {
         }
     }
 }
+
+mod given_repo_renamed_with_an_instruction_reference {
+    use super::*;
+
+    fn act() -> (Env, Run) {
+        let env = renamed();
+        let run = env.run_with(
+            &env.outside(),
+            &["--json", "show", "orcnotes://repo/instruction/i1"],
+            &[],
+        );
+        (env, run)
+    }
+
+    #[test]
+    fn when_the_reference_to_repo_is_shown_then_its_advice_runs_with_the_new_name() {
+        let (env, run) = act();
+        let advice = advised(error(&run)["message"].as_str().unwrap());
+        assert_eq!(advice, ["orcnotes show orcnotes://renamed/instruction/i1"]);
+        assert_eq!(run_advice(&env, &env.outside(), &advice[0]).code, 0);
+    }
+
+    #[test]
+    fn when_the_reference_to_repo_is_shown_then_the_refusal_log_names_the_renamed_workspace() {
+        let (env, _) = act();
+        assert_eq!(
+            query_i64(
+                &env,
+                "SELECT COUNT(*) FROM refusals r JOIN workspaces w ON w.id = r.workspace_id
+                  WHERE r.code = 'WORKSPACE_RENAMED' AND w.name = 'renamed'"
+            ),
+            1
+        );
+    }
+}
+
+mod given_repo_renamed_and_named_in_other_capitals {
+    use super::*;
+
+    #[test]
+    fn when_workspace_repo_is_given_as_repo_capitalised_then_its_advice_runs_with_the_new_name() {
+        let env = renamed();
+        let run = env.run_with(
+            &env.outside(),
+            &["--json", "--workspace", "Repo", "workspace", "show"],
+            &[],
+        );
+        let advice = advised(error(&run)["message"].as_str().unwrap());
+        assert_eq!(advice, ["orcnotes --workspace renamed workspace show"]);
+        assert_eq!(run_advice(&env, &env.outside(), &advice[0]).code, 0);
+    }
+
+    #[test]
+    fn when_workspace_equals_repo_capitalised_then_its_advice_runs_with_the_new_name() {
+        let env = renamed();
+        let run = env.run_with(
+            &env.outside(),
+            &["--json", "--workspace=Repo", "workspace", "show"],
+            &[],
+        );
+        let advice = advised(error(&run)["message"].as_str().unwrap());
+        assert_eq!(advice, ["orcnotes --workspace=renamed workspace show"]);
+        assert_eq!(run_advice(&env, &env.outside(), &advice[0]).code, 0);
+    }
+}
