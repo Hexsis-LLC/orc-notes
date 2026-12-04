@@ -150,6 +150,7 @@ Reassessed in revision 5: the three patterns, their hashes, and their applicabil
 - **A removed machine's unsent first share.** A fresh connect after removal drops the old identity's unsent operations. The service then has no owner but the new identity, and the earlier-identity check, reading the outbox, allows the rename, as the service would. The round-trip tests send the share at once, to test the refusal.
 - **A flaky test, left alone.** `crates/orcnotes-sync-server/tests/ops.rs`'s no-token 3 MB send failed once under the full parallel test load, then passed on its own and in its file. It's untouched here.
 - **AC-010 passes** on this branch (T2.2), which is what the integration branch's pull request to `main` waits for (FR-016, FR-024).
+- **A rename unsent when its machine is removed and added again** (review of phases 1 and 2, L5; not fixed, by decision). The fresh connect under the new identity drops the old identity's unsent operations, the rename among them. Its new snapshot carries the new name, but the service takes a name only from the workspace's first sender, which is still the old identity (`store.rs`'s first-sender rule). So the service keeps showing the old name. `sync-service` phase 4, which decides who owns a workspace after a re-add, must settle this. The spec's Dependent-track impact gets it in the next revise.
 
 ### Reusable pattern candidates
 
