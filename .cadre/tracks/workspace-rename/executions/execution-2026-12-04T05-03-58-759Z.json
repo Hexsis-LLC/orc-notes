@@ -4,7 +4,7 @@
   "executionId": "2026-12-04T05-03-58-759Z",
   "trackId": "workspace-rename",
   "status": "in_progress",
-  "checkpoint": "T2.2:completed",
+  "checkpoint": "P2:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -332,15 +332,15 @@
       "dependencies": [
         "P1"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "c268a385",
+      "mergeCommit": "c268a385",
+      "verification": "Every phase 2 task is complete with its commit (04c7503b, a320de7e, c268a385) and T2.4's verification recorded; the phase learning is written.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5 (T3 thread 1eba98bb, 2026-12-04).",
       "blocker": null
     },
     "T2.1": {
@@ -438,16 +438,33 @@
         "T2.1",
         "T2.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "c268a385",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "crates/orcnotes/tests/rename_round_trip.rs (11) pass with the service in process: the service shows the new name and omarchy's copy of mac shows it; with the service not answering the rename is local, sync state queued, the service and omarchy keep 'repo', and after mac reaches the service omarchy shows 'renamed'; paused, the rename is queued, the service keeps 'repo', and connecting again to the same service sends it; a switch of service shares a snapshot named 'renamed' carrying one workspace_renames row; a machine removed and re-added is refused with WORKSPACE_ON_OTHER_MACHINE naming its first identity in details.earlier_identity, and the service never gets the name. clippy clean; task fmt applied. The workspace-delete cases wait for that track's phase 2 on main.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Tests send the share at once after connecting (sync now): a fresh connect after removal drops the old identity's unsent operations, so an unsent first share leaves the service with no owner but the new identity, and the earlier-identity check, rightly, allows the rename then.",
+          "SyncService gains workspace_names(), reading the service's workspaces table through its store."
+        ],
+        "failedApproaches": [
+          "A first setup named both machines' workspaces 'repo' and never sent mac's share, so five assertions read the wrong state."
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.4: phase 2's verification and learning, then the PR; phase 3 (the app) is ready.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/rename_round_trip.rs",
+            "sha256": "606b1cae022bdea13eb6791bb21dc307090f24519b12f1035572a5baf00e2db0"
+          }
+        ]
+      }
     },
     "T2.4": {
       "id": "T2.4",
@@ -459,15 +476,15 @@
         "T2.2",
         "T2.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "c268a385",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "The two-machine tests with the service in process pass (rename_round_trip 11, copies_rename 7, server workspace_names 5) and their end state is recorded in the phase learning: the service's workspaces row shows the first sender's new name, the other machine's copy holds it, and a refused or offline rename leaves the old name until sent. AC-010's copy tests across the schema bump pass on this branch. CI's full task check runs on each PR.",
+      "approval": "Track approval mode (policy v2): phase verification performed autonomously under the orchestrator's approval of workspace-rename revision 5 (T3 thread 1eba98bb, 2026-12-04); no human approval is claimed.",
       "blocker": null
     },
     "P3": {

@@ -124,3 +124,39 @@ Reassessed in revision 5: the three patterns, their hashes, and their applicabil
 - Commit: recorded by the phase's completion checkpoint, at `1ee2beca` and its Cadre checkpoint.
 - Human verification: the track's approval mode (policy v2) performs phase verification autonomously. The orchestrator reviews each pull request (#111, #119, #120, #121, #123, and T1.6's), and CI's full `task check` must pass on each before it merges.
 
+
+## Phase 2: Renaming across machines
+
+### Inputs read
+
+- Phase 1's learning above. `sync-service` phase 3 as merged on `main` (`daa4a426`): `crates/orcnotes-sync-server/src/{ops,store}.rs`, `crates/orcnotes-sync-client/src/send.rs`, `crates/orcnotes/src/copies.rs`, and the tests `copies.rs`, `sync_now.rs`, and the server's `ops.rs`. The service's test support, and `apps/desktop/src-tauri/src/commands.rs` (`other_machines`).
+
+### Task observations
+
+- **T2.1** (`04c7503b`):
+  - `ops::read` takes a rename's `to`.
+  - `store_ops` finds the workspace's first sender in its transaction, so only that machine names it, from every source. Another machine's rename is refused with `WORKSPACE_ON_OTHER_MACHINE` (403), and nothing in the send is stored. The client counts the refusal as permanent.
+  - 5 server tests and 1 client test.
+- **T2.2** (`a320de7e`): no product code changed. Copies replay through T1.5's migration. 7 tests prove AC-010 against the service in process:
+  - a copy takes a rename;
+  - a stream that starts with the committed schema 7 snapshot (stored on the service as an older build's machine's) applies, with the schema 8 `machine.add` after it;
+  - a copy left as a schema 7 build would leave it (a schema 7 database, stopped by 0.4.0 at the schema 8 operation) is rebuilt by `sync now`.
+- **T2.3** (`c268a385`): 11 round-trip tests. They cover the service's name and the other machine's copy; a rename made offline and one made paused, each queued, the old name kept until it is sent, and the new name after; a switch of service whose snapshot carries the new name and its `workspace_renames` row; and a machine removed and added again, refused with `details.earlier_identity`.
+
+### Decisions and corrections
+
+- **The erased-workspace rule (FR-013, FR-017)** needs workspace-delete's erase, which isn't on `main`, so it isn't built. Whichever track lands second wires it in.
+- **The app's Other machines page** reads each copy's `workspace::list`, so it shows a copy's new name. Its test belongs to phase 3.
+- **A removed machine's unsent first share.** A fresh connect after removal drops the old identity's unsent operations. The service then has no owner but the new identity, and the earlier-identity check, reading the outbox, allows the rename, as the service would. The round-trip tests send the share at once, to test the refusal.
+- **A flaky test, left alone.** `crates/orcnotes-sync-server/tests/ops.rs`'s no-token 3 MB send failed once under the full parallel test load, then passed on its own and in its file. It's untouched here.
+- **AC-010 passes** on this branch (T2.2), which is what the integration branch's pull request to `main` waits for (FR-016, FR-024).
+- **A rename unsent when its machine is removed and added again** (review of phases 1 and 2, L5; not fixed, by decision). The fresh connect under the new identity drops the old identity's unsent operations, the rename among them. Its new snapshot carries the new name, but the service takes a name only from the workspace's first sender, which is still the old identity (`store.rs`'s first-sender rule). So the service keeps showing the old name. `sync-service` phase 4, which decides who owns a workspace after a re-add, must settle this. The spec's Dependent-track impact gets it in the next revise.
+
+### Reusable pattern candidates
+
+- **An older build's machine in tests:** insert its operations on the in-process service with the test SQL hook (`SyncService::execute`), renumbered as that machine's, so a stream can start with a committed fixture from an older schema.
+
+### Phase completion
+
+- Commit: recorded by the phase's completion checkpoint, at `c268a385` and its Cadre checkpoint.
+- Human verification: track approval mode (policy v2) performs phase verification autonomously. The orchestrator reviews each pull request (#125, #126, and T2.3's), and CI's full `task check` must pass before each merges.
