@@ -1,0 +1,392 @@
+//! Erasing a deleted workspace (workspace-delete FR-012, T2.2): when the
+//! service stores a `workspace.delete` from the machine that first sent the
+//! workspace's operations, it erases every operation it stores of the
+//! workspace in the same transaction, keeping erased operations and the
+//! delete as its tombstone; it replaces the scrubbed operations by op ID,
+//! reading envelope fields only; and it refuses a delete from any other
+//! machine.
+
+mod support;
+
+use orcnotes_core::sync::operation::{Operation, OperationPart, WorkspaceDelete};
+use serde_json::{Value, json};
+use support::{TestService, body, envelope, machine_add};
+
+const GID: &str = "gid-ws-doomed";
+
+/// An operation of the doomed workspace holding its work.
+fn in_workspace(machine: &str, machine_seq: i64, text: &str) -> Value {
+    let mut op = machine_add(machine, machine_seq, text);
+    op["workspace"] = json!(GID);
+    op
+}
+
+/// A part of a machine-level operation sent in parts, naming no workspace.
+fn part(machine: &str, machine_seq: i64, of: &str, text: &str) -> Value {
+    envelope(
+        machine,
+        machine_seq,
+        None,
+        Operation::OperationPart(body(OperationPart {
+            of: of.to_owned(),
+            part: 1,
+            parts: 2,
+            workspace_name: None,
+            text: text.to_owned(),
+        })),
+    )
+}
+
+/// The scrubbed form of a machine-level operation: another body, at the
+/// scrubbed body version, marked with the workspace.
+fn scrubbed(op: &Value) -> Value {
+    let mut scrubbed = op.clone();
+    scrubbed["body"]["v"] = json!(2);
+    scrubbed["body"]["reason"] = json!("Kept.");
+    scrubbed["body"]["scrubbed"] = json!({"workspace": GID});
+    scrubbed
+}
+
+/// A `workspace.delete` of the doomed workspace, part `part` of `parts`.
+fn delete(
+    machine: &str,
+    machine_seq: i64,
+    (part, parts): (u32, u32),
+    scrubbed: Vec<Value>,
+    erased: Vec<String>,
+) -> Value {
+    envelope(
+        machine,
+        machine_seq,
+        Some(GID.to_owned()),
+        Operation::WorkspaceDelete(body(WorkspaceDelete {
+            part,
+            parts,
+            scrubbed,
+            erased,
+            parted: vec!["whole-1".to_owned()],
+        })),
+    )
+}
+
+/// Every operation the service relays, as a machine catches up.
+async fn relayed(service: &TestService, token: &str) -> Vec<Value> {
+    let reply = service.machine_get("/v1/ops?after=0", token, None).await;
+    reply.json()["ops"].as_array().expect("ops").clone()
+}
+
+fn by_op<'a>(ops: &'a [Value], op: &str) -> &'a Value {
+    ops.iter()
+        .find(|relayed| relayed["envelope"]["op"] == op)
+        .unwrap_or_else(|| panic!("{op} isn't relayed"))
+}
+
+/// A service with machines A and B. A sent the doomed workspace's create
+/// (named, so the service lists it), an operation of it holding its work, a
+/// machine-level operation, a part of a machine-level operation, and an
+/// operation of another workspace. B sent one of its own.
+struct Seeded {
+    service: TestService,
+    a: (String, String),
+    b: (String, String),
+}
+
+async fn seeded() -> Seeded {
+    let service = TestService::start().await;
+    let session = service.sign_in().await;
+    let a = service.connected_machine(&session, "mac").await;
+    let b = service.connected_machine(&session, "box").await;
+    let mut create = support::workspace_create(&a.0, 1, GID, "doomed");
+    create["body"]["name"] = json!("doomed");
+    let mut other = machine_add(&a.0, 5, "Other work");
+    other["workspace"] = json!("gid-ws-kept");
+    let ops = vec![
+        create,
+        in_workspace(&a.0, 2, "Secret plan"),
+        machine_add(&a.0, 3, "Global work"),
+        part(&a.0, 4, "whole-1", "Secret slice"),
+        other,
+    ];
+    let reply = service.send_ops(&a.1, &ops).await;
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let reply = service
+        .send_ops(&b.1, &[machine_add(&b.0, 1, "B's own")])
+        .await;
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    Seeded { service, a, b }
+}
+
+/// A's delete: it scrubs its machine-level operation, erases its part, and
+/// carries a scrubbed form of B's operation, which the service must ignore.
+fn a_delete(seeded: &Seeded, machine_seq: i64) -> Value {
+    let (a, b) = (&seeded.a.0, &seeded.b.0);
+    delete(
+        a,
+        machine_seq,
+        (1, 1),
+        vec![
+            scrubbed(&machine_add(a, 3, "Global work")),
+            scrubbed(&machine_add(b, 1, "B's own")),
+        ],
+        vec![format!("op-{a}-4")],
+    )
+}
+
+mod given_a_workspace_its_first_sender_deletes {
+    use super::*;
+
+    async fn act() -> (Seeded, support::Reply) {
+        let seeded = seeded().await;
+        let reply = seeded
+            .service
+            .send_ops(&seeded.a.1, &[a_delete(&seeded, 6)])
+            .await;
+        (seeded, reply)
+    }
+
+    #[tokio::test]
+    async fn then_the_delete_is_stored() {
+        let (_, reply) = act().await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+
+    #[tokio::test]
+    async fn then_each_operation_of_the_workspace_is_erased_in_place() {
+        let (seeded, _) = act().await;
+        let ops = relayed(&seeded.service, &seeded.b.1).await;
+        let a = &seeded.a.0;
+        for (machine_seq, seq) in [(1, 1), (2, 2)] {
+            let op = by_op(&ops, &format!("op-{a}-{machine_seq}"));
+            assert_eq!(
+                (
+                    op["seq"].as_i64(),
+                    op["envelope"]["kind"].as_str(),
+                    op["envelope"]["machine_seq"].as_i64(),
+                    op["envelope"]["workspace"].as_str()
+                ),
+                (
+                    Some(seq),
+                    Some("operation.erased"),
+                    Some(machine_seq),
+                    Some(GID)
+                )
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn then_the_listed_part_is_erased() {
+        let (seeded, _) = act().await;
+        let ops = relayed(&seeded.service, &seeded.b.1).await;
+        let part = by_op(&ops, &format!("op-{}-4", seeded.a.0));
+        assert_eq!(part["envelope"]["kind"], "operation.erased");
+    }
+
+    #[tokio::test]
+    async fn then_the_scrubbed_operation_replaces_its_stored_copy_in_place() {
+        let (seeded, _) = act().await;
+        let ops = relayed(&seeded.service, &seeded.b.1).await;
+        let kept = by_op(&ops, &format!("op-{}-3", seeded.a.0));
+        assert_eq!(
+            (kept["seq"].as_i64(), &kept["envelope"]),
+            (
+                Some(3),
+                &scrubbed(&machine_add(&seeded.a.0, 3, "Global work"))
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn then_another_machines_operation_it_carries_is_left_as_it_was() {
+        let (seeded, _) = act().await;
+        let ops = relayed(&seeded.service, &seeded.b.1).await;
+        let own = by_op(&ops, &format!("op-{}-1", seeded.b.0));
+        assert_eq!(own["envelope"], machine_add(&seeded.b.0, 1, "B's own"));
+    }
+
+    #[tokio::test]
+    async fn then_another_workspaces_operation_is_left_as_it_was() {
+        let (seeded, _) = act().await;
+        let ops = relayed(&seeded.service, &seeded.b.1).await;
+        let other = by_op(&ops, &format!("op-{}-5", seeded.a.0));
+        assert_eq!(other["envelope"]["kind"], "machine.add");
+    }
+
+    #[tokio::test]
+    async fn then_the_delete_is_kept_as_its_tombstone() {
+        let (seeded, _) = act().await;
+        let ops = relayed(&seeded.service, &seeded.b.1).await;
+        let tombstone = by_op(&ops, &format!("op-{}-6", seeded.a.0));
+        assert_eq!(tombstone["envelope"], a_delete(&seeded, 6));
+    }
+
+    #[tokio::test]
+    async fn then_nothing_the_service_stores_holds_the_workspaces_work_or_name() {
+        let (seeded, _) = act().await;
+        let text = seeded.service.running().state.store.all_text().unwrap();
+        assert_eq!(
+            (
+                text.contains("Secret"),
+                text.contains("\"doomed\""),
+                text.contains("|doomed|")
+            ),
+            (false, false, false)
+        );
+    }
+
+    #[tokio::test]
+    async fn then_the_web_ui_no_longer_lists_it() {
+        let (seeded, _) = act().await;
+        let listed = seeded
+            .service
+            .running()
+            .state
+            .store
+            .workspace_counts()
+            .unwrap();
+        assert!(listed.iter().all(|workspace| workspace.name != "doomed"));
+    }
+
+    #[tokio::test]
+    async fn then_the_erase_event_holds_only_its_global_id_and_the_count() {
+        let (seeded, _) = act().await;
+        let store = &seeded.service.running().state.store;
+        assert_eq!(
+            store.event_detail_for_tests("workspace_erased").unwrap(),
+            Some(json!({"workspace": GID, "erased": 3}).to_string())
+        );
+    }
+
+    #[tokio::test]
+    async fn then_no_checkpoint_is_still_owed() {
+        let (seeded, _) = act().await;
+        let store = &seeded.service.running().state.store;
+        assert_eq!(store.count_rows_for_tests("checkpoint_owed").unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn then_the_machine_sends_on_with_no_gap() {
+        let (seeded, _) = act().await;
+        let reply = seeded
+            .service
+            .send_ops(&seeded.a.1, &[machine_add(&seeded.a.0, 7, "Later")])
+            .await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+
+    #[tokio::test]
+    async fn then_a_later_operation_of_the_workspace_is_stored_erased() {
+        let (seeded, _) = act().await;
+        seeded
+            .service
+            .send_ops(&seeded.a.1, &[in_workspace(&seeded.a.0, 7, "Secret again")])
+            .await;
+        let ops = relayed(&seeded.service, &seeded.b.1).await;
+        let later = by_op(&ops, &format!("op-{}-7", seeded.a.0));
+        assert_eq!(later["envelope"]["kind"], "operation.erased");
+    }
+}
+
+mod given_a_workspace_another_machine_first_sent {
+    use super::*;
+
+    async fn act() -> (Seeded, support::Reply) {
+        let seeded = seeded().await;
+        let b = &seeded.b.0;
+        let reply = seeded
+            .service
+            .send_ops(&seeded.b.1, &[delete(b, 2, (1, 1), vec![], vec![])])
+            .await;
+        (seeded, reply)
+    }
+
+    #[tokio::test]
+    async fn when_it_sends_a_delete_then_it_is_refused_as_on_another_machine() {
+        let (_, reply) = act().await;
+        assert_eq!(reply.code(), "WORKSPACE_ON_OTHER_MACHINE", "{}", reply.body);
+    }
+
+    #[tokio::test]
+    async fn when_it_sends_a_delete_then_nothing_is_erased() {
+        let (seeded, _) = act().await;
+        let ops = relayed(&seeded.service, &seeded.b.1).await;
+        let work = by_op(&ops, &format!("op-{}-2", seeded.a.0));
+        assert_eq!(work["envelope"]["kind"], "machine.add");
+    }
+}
+
+mod given_a_delete_in_two_parts {
+    use super::*;
+
+    #[tokio::test]
+    async fn when_only_the_first_part_is_stored_then_nothing_is_erased() {
+        let seeded = seeded().await;
+        let a = &seeded.a.0;
+        seeded
+            .service
+            .send_ops(&seeded.a.1, &[delete(a, 6, (1, 2), vec![], vec![])])
+            .await;
+        let ops = relayed(&seeded.service, &seeded.b.1).await;
+        assert_eq!(
+            by_op(&ops, &format!("op-{a}-2"))["envelope"]["kind"],
+            "machine.add"
+        );
+    }
+
+    #[tokio::test]
+    async fn when_the_last_part_is_stored_then_the_lists_of_both_apply() {
+        let seeded = seeded().await;
+        let a = &seeded.a.0;
+        let first = delete(a, 6, (1, 2), vec![], vec![format!("op-{a}-4")]);
+        let last = delete(
+            a,
+            7,
+            (2, 2),
+            vec![scrubbed(&machine_add(a, 3, "Global work"))],
+            vec![],
+        );
+        seeded.service.send_ops(&seeded.a.1, &[first]).await;
+        seeded.service.send_ops(&seeded.a.1, &[last]).await;
+        let ops = relayed(&seeded.service, &seeded.b.1).await;
+        assert_eq!(
+            (
+                by_op(&ops, &format!("op-{a}-2"))["envelope"]["kind"].as_str(),
+                by_op(&ops, &format!("op-{a}-4"))["envelope"]["kind"].as_str(),
+                by_op(&ops, &format!("op-{a}-3"))["envelope"]["body"]["v"].as_i64(),
+            ),
+            (Some("operation.erased"), Some("operation.erased"), Some(2))
+        );
+    }
+}
+
+mod given_the_reference_workspaces_operations {
+    use super::*;
+
+    /// NFR-005: the reference workspace's writes, about 11,000 operations
+    /// (1,000 entries, 10,000 versions, and 20 sessions), erase in one
+    /// transaction. A timing, so it runs by hand:
+    /// `cargo test --release -p orcnotes-sync-server --test erase -- --ignored --nocapture`.
+    #[tokio::test]
+    #[ignore = "timing: run by hand and record the result"]
+    async fn when_they_are_erased_then_it_takes_under_two_seconds() {
+        let service = TestService::start().await;
+        let session = service.sign_in().await;
+        let (uid, token) = service.connected_machine(&session, "mac").await;
+        let count = 11_020;
+        let ops: Vec<Value> = (1..=count)
+            .map(|n| in_workspace(&uid, n, "Some work of the reference workspace"))
+            .collect();
+        for chunk in ops.chunks(100) {
+            let reply = service.send_ops(&token, chunk).await;
+            assert_eq!(reply.status, 200, "{}", reply.body);
+        }
+        let started = std::time::Instant::now();
+        let reply = service
+            .send_ops(&token, &[delete(&uid, count + 1, (1, 1), vec![], vec![])])
+            .await;
+        let took = started.elapsed();
+        println!("erased {count} operations in {took:?}");
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        assert!(took < std::time::Duration::from_secs(2), "{took:?}");
+    }
+}

@@ -420,26 +420,44 @@ fn rewrite_parts(
 /// Turns the outbox row `row` into an erased operation, keeping its `op`,
 /// `machine`, `machine_seq`, `workspace`, `seq`, and `sent_at`.
 fn erase_row(tx: &Transaction<'_>, row: &Row) -> Result<()> {
-    let header = &row.envelope;
-    let erased = Envelope {
-        v: ENVELOPE_VERSION,
-        op: row.op.clone(),
-        machine: row.machine.clone(),
-        machine_seq: row.machine_seq,
-        workspace: row.workspace.clone(),
-        schema: header["schema"]
-            .as_i64()
-            .unwrap_or(crate::schema::SCHEMA_VERSION),
-        written_by: header["written_by"].as_str().unwrap_or_default().to_owned(),
-        written_at: header["written_at"].as_str().unwrap_or_default().to_owned(),
-        base_seq: header["base_seq"].as_i64().unwrap_or_default(),
-        operation: Operation::OperationErased(empty_body(Nothing {})),
-    };
+    let mut header = row.envelope.clone();
+    header["op"] = json!(row.op);
+    header["machine"] = json!(row.machine);
+    header["machine_seq"] = json!(row.machine_seq);
+    header["workspace"] = json!(row.workspace);
     tx.execute(
         "UPDATE sync_outbox SET kind = 'operation.erased', envelope = ?2 WHERE id = ?1",
-        rusqlite::params![row.id, serde_json::to_string(&erased)?],
+        rusqlite::params![row.id, erased(&header).to_string()],
     )?;
     Ok(())
+}
+
+/// The erased operation of `envelope` (FR-009): its `op`, `machine`,
+/// `machine_seq`, `workspace`, and its envelope's version, schema, writing
+/// version, time, and base, with no body. Read from the envelope's JSON, so
+/// an operation of any body version erases; the service erases with it too.
+pub fn erased(envelope: &Value) -> Value {
+    let erased = Envelope {
+        v: ENVELOPE_VERSION,
+        op: envelope["op"].as_str().unwrap_or_default().to_owned(),
+        machine: envelope["machine"].as_str().unwrap_or_default().to_owned(),
+        machine_seq: envelope["machine_seq"].as_i64().unwrap_or_default(),
+        workspace: envelope["workspace"].as_str().map(str::to_owned),
+        schema: envelope["schema"]
+            .as_i64()
+            .unwrap_or(crate::schema::SCHEMA_VERSION),
+        written_by: envelope["written_by"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        written_at: envelope["written_at"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned(),
+        base_seq: envelope["base_seq"].as_i64().unwrap_or_default(),
+        operation: Operation::OperationErased(empty_body(Nothing {})),
+    };
+    serde_json::to_value(&erased).unwrap_or(Value::Null)
 }
 
 /// A body holding nothing but `args`.

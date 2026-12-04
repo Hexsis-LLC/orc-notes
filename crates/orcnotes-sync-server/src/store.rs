@@ -98,8 +98,18 @@ ALTER TABLE machines ADD COLUMN cursor INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE machines ADD COLUMN cursor_at TEXT;
 "#;
 
+/// Schema version 3 (workspace-delete FR-012): the flag the service keeps
+/// while the checkpoint after erasing a deleted workspace is owed, so the
+/// erased pages leave the write-ahead log once no reader holds it.
+const SCHEMA_3: &str = r#"
+CREATE TABLE checkpoint_owed (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    since TEXT NOT NULL
+);
+"#;
+
 /// Every migration, in order; migration `n` brings the schema to version `n`.
-pub const MIGRATIONS: &[&str] = &[SCHEMA_1, SCHEMA_2];
+pub const MIGRATIONS: &[&str] = &[SCHEMA_1, SCHEMA_2, SCHEMA_3];
 
 /// A failure reading or writing the database.
 #[derive(Debug)]
@@ -200,6 +210,8 @@ impl Store {
                 params![uuid::Uuid::now_v7().to_string(), clock::format(now)],
             )?;
         }
+        // An erase whose checkpoint a reader held off finishes now.
+        finish_owed_checkpoint(&conn)?;
         Ok(Store {
             conn: Mutex::new(conn),
             path,
@@ -448,8 +460,44 @@ impl Store {
         ops: &[crate::ops::Incoming],
         now: OffsetDateTime,
     ) -> Result<std::result::Result<(Vec<i64>, bool), crate::ops::Refusal>> {
-        use crate::ops::Refusal;
         let mut conn = self.conn();
+        // Erasing a deleted workspace overwrites what it frees (FR-012).
+        let deleting = ops.iter().any(|op| op.kind == "workspace.delete");
+        if deleting {
+            conn.pragma_update(None, "secure_delete", true)?;
+        }
+        let stored = store_ops_in(&mut conn, machine, ops, now);
+        if deleting {
+            conn.pragma_update(None, "secure_delete", false)?;
+            finish_owed_checkpoint(&conn)?;
+        }
+        stored
+    }
+
+    /// The detail of the latest event of the kind `kind`, for tests.
+    #[doc(hidden)]
+    pub fn event_detail_for_tests(&self, kind: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT detail FROM events WHERE kind = ?1 ORDER BY id DESC LIMIT 1",
+                [kind],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten())
+    }
+}
+
+/// [`Store::store_ops`]'s transaction.
+fn store_ops_in(
+    conn: &mut Connection,
+    machine: &Machine,
+    ops: &[crate::ops::Incoming],
+    now: OffsetDateTime,
+) -> Result<std::result::Result<(Vec<i64>, bool), crate::ops::Refusal>> {
+    {
+        use crate::ops::Refusal;
         let tx = conn.transaction()?;
         let mut last: i64 = tx.query_row(
             "SELECT IFNULL(MAX(machine_seq), 0) FROM operations WHERE machine_id = ?1",
@@ -501,6 +549,32 @@ impl Store {
                 )
                 .with_details(serde_json::json!({ "expected": last + 1 }))));
             }
+            // Only the machine that first sent a workspace's operations
+            // erases it (FR-012); an operation that arrives for a workspace
+            // already deleted is stored erased.
+            let mut kind = op.kind.clone();
+            let mut envelope = op.envelope.clone();
+            if let Some(gid) = &op.workspace {
+                if op.kind == "workspace.delete" {
+                    if let Some(owner) = first_sender(&tx, gid)?
+                        && owner != machine.id
+                    {
+                        return Ok(Err(Refusal::conflict(
+                            "WORKSPACE_ON_OTHER_MACHINE",
+                            format!(
+                                "The operation {} deletes the workspace {gid}, which another machine first sent; only that machine deletes it, so nothing in this send was stored.",
+                                op.op
+                            ),
+                        )
+                        .with_details(serde_json::json!({ "workspace": gid }))));
+                    }
+                } else if deleted(&tx, gid)? {
+                    let value: serde_json::Value = serde_json::from_str(&op.envelope)
+                        .map_err(|error| StoreError(error.to_string()))?;
+                    envelope = orcnotes_core::sync::delete::erased(&value).to_string();
+                    kind = "operation.erased".to_owned();
+                }
+            }
             tx.execute(
                 "INSERT INTO operations (op, machine_id, machine_seq, workspace, kind, envelope, size, received_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -509,15 +583,29 @@ impl Store {
                     machine.id,
                     op.machine_seq,
                     op.workspace,
-                    op.kind,
-                    op.envelope,
-                    op.envelope.len() as i64,
+                    kind,
+                    envelope,
+                    envelope.len() as i64,
                     received_at
                 ],
             )?;
             seqs.push(tx.last_insert_rowid());
             stored_any = true;
             last = op.machine_seq;
+            if op.kind == "workspace.delete"
+                && let Some(gid) = &op.workspace
+            {
+                let value: serde_json::Value = serde_json::from_str(&op.envelope)
+                    .map_err(|error| StoreError(error.to_string()))?;
+                let parts = value["body"]["parts"].as_i64().unwrap_or(1);
+                if value["body"]["part"].as_i64().unwrap_or(1) >= parts {
+                    erase_workspace(&tx, machine, gid, op.machine_seq, parts, &received_at)?;
+                }
+                continue;
+            }
+            if kind == "operation.erased" {
+                continue;
+            }
             if let (Some(gid), Some(name)) = (&op.workspace, &op.workspace_name) {
                 tx.execute(
                     "INSERT INTO workspaces (gid, name) VALUES (?1, ?2)
@@ -529,7 +617,204 @@ impl Store {
         tx.commit()?;
         Ok(Ok((seqs, stored_any)))
     }
+}
 
+/// The machine whose stored operation of the workspace `gid` came first.
+fn first_sender(tx: &rusqlite::Transaction<'_>, gid: &str) -> Result<Option<i64>> {
+    Ok(tx
+        .query_row(
+            "SELECT machine_id FROM operations WHERE workspace = ?1 ORDER BY seq LIMIT 1",
+            [gid],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// Whether the service holds a delete of the workspace `gid`: its tombstone.
+fn deleted(tx: &rusqlite::Transaction<'_>, gid: &str) -> Result<bool> {
+    Ok(tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM operations WHERE workspace = ?1 AND kind = 'workspace.delete')",
+        [gid],
+        |row| row.get(0),
+    )?)
+}
+
+/// Erases the deleted workspace `gid` (FR-012), in the transaction that
+/// stored the last part of its `workspace.delete`, numbered `last` of
+/// `parts` from `machine`. It reads only envelope fields: each scrubbed
+/// operation replaces its stored copy by op ID when it is `machine`'s own
+/// and names no workspace or this one; each listed leftover part that is
+/// `machine`'s own is erased; then every other operation of the workspace
+/// is, keeping its `seq`, `received_at`, `op`, `machine`, and
+/// `machine_seq`. The delete stays as the workspace's tombstone, the
+/// workspace's name goes, and a checkpoint is owed.
+pub(crate) fn erase_workspace(
+    tx: &rusqlite::Transaction<'_>,
+    machine: &Machine,
+    gid: &str,
+    last: i64,
+    parts: i64,
+    at: &str,
+) -> Result<()> {
+    let malformed = |error: serde_json::Error| StoreError(error.to_string());
+    let deletes: Vec<String> = tx
+        .prepare(
+            "SELECT envelope FROM operations
+              WHERE machine_id = ?1 AND workspace = ?2 AND kind = 'workspace.delete'
+                AND machine_seq BETWEEN ?3 AND ?4
+              ORDER BY machine_seq",
+        )?
+        .query_map(params![machine.id, gid, last - parts + 1, last], |row| {
+            row.get(0)
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut scrubbed = Vec::new();
+    let mut leftovers = Vec::new();
+    for text in deletes {
+        let value: serde_json::Value = serde_json::from_str(&text).map_err(malformed)?;
+        let body = &value["body"];
+        scrubbed.extend(
+            body["scrubbed_operations"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default(),
+        );
+        leftovers.extend(
+            body["erased"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|op| op.as_str().map(str::to_owned)),
+        );
+    }
+    for envelope in scrubbed {
+        let (Some(op), Some(sender)) = (envelope["op"].as_str(), envelope["machine"].as_str())
+        else {
+            continue;
+        };
+        if sender != machine.uid {
+            continue;
+        }
+        let stored: Option<(i64, Option<String>)> = tx
+            .query_row(
+                "SELECT seq, workspace FROM operations WHERE op = ?1 AND machine_id = ?2",
+                params![op, machine.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let Some((seq, workspace)) = stored else {
+            continue;
+        };
+        if workspace.as_deref().is_some_and(|stored| stored != gid) {
+            continue;
+        }
+        let text = envelope.to_string();
+        tx.execute(
+            "UPDATE operations SET kind = ?2, workspace = ?3, envelope = ?4, size = ?5 WHERE seq = ?1",
+            params![
+                seq,
+                envelope["kind"].as_str().unwrap_or_default(),
+                envelope["workspace"].as_str(),
+                text,
+                text.len() as i64
+            ],
+        )?;
+    }
+    let mut erased = 0;
+    for op in leftovers {
+        let stored: Option<(i64, String)> = tx
+            .query_row(
+                "SELECT seq, envelope FROM operations
+                  WHERE op = ?1 AND machine_id = ?2 AND kind = 'operation.part'",
+                params![op, machine.id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((seq, text)) = stored {
+            erase_stored(tx, seq, &text)?;
+            erased += 1;
+        }
+    }
+    let workspace_ops: Vec<(i64, String)> = tx
+        .prepare(
+            "SELECT seq, envelope FROM operations
+              WHERE workspace = ?1 AND kind NOT IN ('workspace.delete', 'operation.erased')",
+        )?
+        .query_map([gid], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (seq, text) in &workspace_ops {
+        erase_stored(tx, *seq, text)?;
+    }
+    tx.execute("DELETE FROM workspaces WHERE gid = ?1", [gid])?;
+    erased += workspace_ops.len();
+    let detail = serde_json::json!({"workspace": gid, "erased": erased}).to_string();
+    insert_event(
+        tx,
+        at,
+        "workspace_erased",
+        Some(machine.id),
+        None,
+        Some(&detail),
+    )?;
+    tx.execute(
+        "INSERT INTO checkpoint_owed (id, since) VALUES (1, ?1)
+         ON CONFLICT(id) DO NOTHING",
+        [at],
+    )?;
+    Ok(())
+}
+
+/// Turns the stored operation `seq`, whose envelope is `text`, into its
+/// erased operation.
+fn erase_stored(tx: &rusqlite::Transaction<'_>, seq: i64, text: &str) -> Result<()> {
+    let value: serde_json::Value =
+        serde_json::from_str(text).map_err(|error| StoreError(error.to_string()))?;
+    let erased = orcnotes_core::sync::delete::erased(&value).to_string();
+    tx.execute(
+        "UPDATE operations SET kind = 'operation.erased', envelope = ?2, size = ?3 WHERE seq = ?1",
+        params![seq, erased, erased.len() as i64],
+    )?;
+    Ok(())
+}
+
+/// Runs the TRUNCATE checkpoint an erase owes, once no reader holds the
+/// log, and clears the flag when it succeeds (FR-012). Called after every
+/// send that stores a delete and when the service opens its database.
+fn finish_owed_checkpoint(conn: &Connection) -> Result<()> {
+    // A database opened at an earlier schema, as tests do, has no flag.
+    let flagged: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'checkpoint_owed')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !flagged {
+        return Ok(());
+    }
+    let owed: Option<String> = conn
+        .query_row(
+            "SELECT since FROM checkpoint_owed WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(since) = owed else {
+        return Ok(());
+    };
+    conn.execute("DELETE FROM checkpoint_owed", [])?;
+    let busy: i64 = conn
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))
+        .unwrap_or(1);
+    if busy != 0 {
+        conn.execute(
+            "INSERT INTO checkpoint_owed (id, since) VALUES (1, ?1) ON CONFLICT(id) DO NOTHING",
+            [since],
+        )?;
+    }
+    Ok(())
+}
+
+impl Store {
     /// Up to `limit` operations after `seq` `after`, in order.
     pub fn ops_after(&self, after: i64, limit: i64) -> Result<Vec<StoredOp>> {
         let conn = self.conn();
