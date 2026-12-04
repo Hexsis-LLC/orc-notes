@@ -928,3 +928,39 @@ mod given_a_machine_whose_identity_has_no_record {
         assert_eq!(identities(&env), 1);
     }
 }
+
+mod given_a_machine_that_left_the_service_it_shared_its_workspace_with {
+    use super::*;
+
+    /// Connected and sharing `repo`; the admin removes it, a write learns
+    /// so, and it disconnects, which leaves the service.
+    fn left() -> (SyncService, Env) {
+        let (service, env, _) = connected();
+        env.ack_pending("s1");
+        let settings: Value =
+            serde_json::from_str(&std::fs::read_to_string(env.data.join("sync.json")).unwrap())
+                .unwrap();
+        service.remove(settings["connection"]["machine"]["id"].as_str().unwrap());
+        env.run(&["--session", "s1", "log", "add", "Learns it was removed."]);
+        env.ok(&["sync", "disconnect", "--reason", "Removed by the admin."]);
+        (service, env)
+    }
+
+    #[test]
+    fn when_its_workspace_is_deleted_then_it_says_that_service_keeps_it() {
+        let (_service, env) = left();
+        let run = run_at_terminal(
+            &env,
+            &env.repo,
+            &["workspace", "delete", "repo"],
+            b"repo\n",
+            Stdout::Terminal,
+        );
+        assert!(
+            run.terminal.contains(
+                "This machine left the sync service it shared the workspace with, so that service and the machines still on it keep the workspace for good."
+            ),
+            "{run:?}"
+        );
+    }
+}

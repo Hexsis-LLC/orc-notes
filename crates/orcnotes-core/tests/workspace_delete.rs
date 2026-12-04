@@ -829,25 +829,55 @@ fn shared(seeded: &Seeded) {
         .unwrap();
 }
 
-mod given_a_paused_machine_with_a_large_unsent_global_instruction {
+/// Whether each envelope the recorded delete carries has the
+/// `machine_seq` its outbox row has, as `(op, carried, row)` for each that
+/// doesn't.
+fn misplaced_carried(seeded: &Seeded) -> Vec<(String, Option<i64>, i64)> {
+    let rows = outbox_rows(seeded);
+    let delete = recorded_delete(seeded);
+    delete["body"]["scrubbed_operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|carried| {
+            let op = carried["op"].as_str().unwrap();
+            let row = rows.iter().find(|row| row.0 == op).unwrap();
+            (carried["machine_seq"].as_i64() != Some(row.1))
+                .then(|| (op.to_owned(), carried["machine_seq"].as_i64(), row.1))
+        })
+        .collect()
+}
+
+/// The text that makes a global instruction's envelope `size` bytes long.
+fn text_for_size(session: &str, size: usize) -> String {
+    let base = global_add(10, None, session, "", 0).to_string().len();
+    "a".repeat(size - base)
+}
+
+mod given_a_paused_machine_with_a_large_unsent_global_instruction_and_a_later_one {
     use super::*;
 
+    /// About 300 KiB, then a small one, both in the session and unsent;
+    /// after the delete, a send splits what's over the limit.
     fn act() -> Seeded {
         let mut seeded = connected(Seeded::new());
         shared(&seeded);
         let session = doomed_session(&seeded, "s1");
         let text = "Keep it. ".repeat(300 * 1024 / 9);
         queue(&seeded, &global_add(10, None, &session, &text, 0));
+        queue(&seeded, &global_add(11, None, &session, "Small.", 0));
         workspace::delete(&mut seeded.store, "doomed").unwrap();
+        send_in_parts(&mut seeded);
         seeded
     }
 
     #[test]
-    fn when_it_is_deleted_then_the_instruction_is_split_in_the_delete() {
+    fn when_it_is_deleted_then_the_large_one_is_split_in_the_delete() {
         let seeded = act();
         let kinds: Vec<String> = outbox_rows(&seeded)
             .into_iter()
-            .filter(|row| row.3.is_none() && row.1 >= 10)
+            .filter(|row| row.3.is_none() && row.1 >= 10 && row.0 != "op-big-11")
+            .filter(|row| row.2 != "workspace.delete")
             .map(|row| row.2)
             .collect();
         assert!(
@@ -857,16 +887,136 @@ mod given_a_paused_machine_with_a_large_unsent_global_instruction {
     }
 
     #[test]
-    fn when_it_is_deleted_then_each_carried_envelope_has_its_outbox_rows_sequence_number() {
+    fn when_a_send_follows_then_each_carried_envelope_keeps_its_rows_sequence_number() {
+        assert_eq!(misplaced_carried(&act()), Vec::new());
+    }
+}
+
+mod given_an_unsent_global_instruction_the_marker_takes_over_the_limit {
+    use super::*;
+
+    /// Ten bytes under the limit, then a small one, both in the session and
+    /// unsent: scrubbing adds the marker, so the delete splits the first.
+    fn act() -> Seeded {
+        let mut seeded = connected(Seeded::new());
+        shared(&seeded);
+        let session = doomed_session(&seeded, "s1");
+        let text = text_for_size(&session, orcnotes_core::sync::outbox::SPLIT_OVER - 10);
+        queue(&seeded, &global_add(10, None, &session, &text, 0));
+        queue(&seeded, &global_add(11, None, &session, "Small.", 0));
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        send_in_parts(&mut seeded);
+        seeded
+    }
+
+    #[test]
+    fn then_it_was_under_the_limit_before_the_marker() {
+        let seeded = connected(Seeded::new());
+        let session = doomed_session(&seeded, "s1");
+        let text = text_for_size(&session, orcnotes_core::sync::outbox::SPLIT_OVER - 10);
+        let size = global_add(10, None, &session, &text, 0).to_string().len();
+        assert!(size <= orcnotes_core::sync::outbox::SPLIT_OVER);
+    }
+
+    #[test]
+    fn when_a_send_follows_then_each_carried_envelope_keeps_its_rows_sequence_number() {
+        assert_eq!(misplaced_carried(&act()), Vec::new());
+    }
+}
+
+mod given_a_global_instruction_in_two_nearly_full_parts {
+    use super::*;
+
+    /// Sent in two parts, its text about as long as two parts hold, so the
+    /// scrubbed form's marker would need a third at the usual slice size.
+    fn act() -> Seeded {
+        let mut seeded = connected(Seeded::new());
+        shared(&seeded);
+        let session = doomed_session(&seeded, "s1");
+        let escaped = |envelope: &serde_json::Value| {
+            serde_json::to_string(&envelope.to_string()).unwrap().len() - 2
+        };
+        let base = escaped(&global_add(10, None, &session, "", 0));
+        let target = 2 * (orcnotes_core::sync::outbox::PART_TEXT - 2) - 20;
+        queue(
+            &seeded,
+            &global_add(10, None, &session, &"a".repeat(target - base), 0),
+        );
+        send_in_parts(&mut seeded);
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        seeded
+    }
+
+    #[test]
+    fn then_it_was_sent_in_two_parts() {
         let seeded = act();
-        let rows = outbox_rows(&seeded);
-        for carried in recorded_delete(&seeded)["body"]["scrubbed_operations"]
-            .as_array()
-            .unwrap()
-        {
-            let row = rows.iter().find(|row| row.0 == carried["op"]).unwrap();
-            assert_eq!(carried["machine_seq"].as_i64(), Some(row.1));
-        }
+        let parts = outbox_rows(&seeded)
+            .into_iter()
+            .filter(|row| row.2 == "operation.part" && row.3.is_none())
+            .count();
+        assert_eq!(parts, 2);
+    }
+
+    #[test]
+    fn when_it_is_deleted_then_every_part_and_delete_stays_within_the_limit() {
+        let seeded = act();
+        let over: Vec<(String, usize)> = outbox_rows(&seeded)
+            .into_iter()
+            .map(|row| (row.2, row.4.to_string().len()))
+            .filter(|(_, size)| *size > orcnotes_core::sync::outbox::SPLIT_OVER)
+            .collect();
+        assert_eq!(over, Vec::new());
+    }
+}
+
+mod given_an_unsent_machine_snapshot_the_marker_takes_over_the_limit {
+    use super::*;
+
+    /// A snapshot ten bytes under the limit whose instruction events name a
+    /// session only the workspace has, then a small global instruction in
+    /// the session, both unsent.
+    fn act() -> Seeded {
+        let mut seeded = connected(Seeded::new());
+        shared(&seeded);
+        seeded
+            .store
+            .connection()
+            .execute(
+                "INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at, gid, machine_id)
+                 SELECT id, 'z', 'codex', ?1, ?1, 'gid-z', 1 FROM workspaces WHERE name = 'doomed'",
+                [AT],
+            )
+            .unwrap();
+        let snapshot = |filler: &str| {
+            serde_json::json!({
+                "v": 1, "op": "op-snapshot", "machine": "gid-machine", "machine_seq": 10,
+                "workspace": null, "schema": orcnotes_core::schema::SCHEMA_VERSION,
+                "written_by": "0.5.0", "written_at": AT, "base_seq": 0,
+                "kind": "machine.snapshot",
+                "body": {
+                    "v": 1, "session": null, "carry_out": [],
+                    "tables": [{"table": "instruction_events", "columns": ["id", "details", "note"],
+                                "rows": [[1, "{\"sessions\":[\"z\"]}", filler]]}],
+                    "new": {"gids": [], "numbers": []},
+                    "writer": {"name": "mac", "slot": 1, "known": []},
+                    "expect": {"check": "nothing"},
+                    "effects": {"pending": [], "checkpoints": [], "friction_pending": []}
+                }
+            })
+        };
+        let base = snapshot("").to_string().len();
+        let size = orcnotes_core::sync::outbox::SPLIT_OVER - 10;
+        queue(&seeded, &snapshot(&"a".repeat(size - base)));
+        let session = doomed_session(&seeded, "s1");
+        queue(&seeded, &global_add(11, None, &session, "Small.", 0));
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        send_in_parts(&mut seeded);
+        seeded
+    }
+
+    #[test]
+    fn when_a_send_follows_then_each_carried_envelope_keeps_its_rows_sequence_number() {
+        assert_eq!(misplaced_carried(&act()), Vec::new());
     }
 }
 

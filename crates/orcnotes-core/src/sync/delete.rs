@@ -16,7 +16,7 @@ use crate::sync::operation::{
 };
 use crate::sync::outbox::{PART_TEXT, SPLIT_OVER};
 use crate::sync::settings::Files;
-use rusqlite::{Connection, Transaction};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -187,6 +187,9 @@ pub(crate) fn session_gids(tx: &Transaction<'_>, workspace: i64) -> Result<BTree
 /// What the deleting machine's outbox held of the workspace, once erased.
 #[derive(Debug, Default)]
 struct Erasing {
+    /// The op IDs of the rows kept scrubbed, in the order kept; what the
+    /// delete carries is read from them once the outbox is final.
+    carried: Vec<String>,
     scrubbed: Vec<Value>,
     erased: Vec<String>,
     parted: BTreeSet<String>,
@@ -200,7 +203,6 @@ struct Row {
     machine_seq: i64,
     kind: String,
     workspace: Option<String>,
-    sent: bool,
     envelope: Value,
 }
 
@@ -217,12 +219,6 @@ pub(crate) fn erase(
     names: &BTreeSet<String>,
     owned: &BTreeSet<String>,
 ) -> Result<bool> {
-    // An unsent operation over the limit is split now, as a send would, so
-    // what the delete carries keeps its `machine_seq` when a paused machine
-    // sends later.
-    if let Some(writer) = crate::sync::scope::writer() {
-        crate::sync::outbox::split_oversized(tx, &writer.this.gid)?;
-    }
     let rows = outbox_rows(tx)?;
     let mut erasing = Erasing::default();
     let mut workspace_parts: BTreeMap<String, Vec<Row>> = BTreeMap::new();
@@ -247,7 +243,7 @@ pub(crate) fn erase(
                         "UPDATE sync_outbox SET kind = ?2, envelope = ?3, workspace = NULL WHERE id = ?1",
                         rusqlite::params![row.id, envelope.operation.kind(), added.to_string()],
                     )?;
-                    carry(&mut erasing, &row, envelope);
+                    carry(&mut erasing, &row);
                 }
                 None => erase_row(tx, &row)?,
             }
@@ -255,22 +251,22 @@ pub(crate) fn erase(
             let mut snapshot = row.envelope.clone();
             if strip_names(&mut snapshot, names) {
                 mark_scrubbed(&mut snapshot, gid);
-                let envelope = typed(&snapshot)?;
+                typed(&snapshot)?;
                 tx.execute(
                     "UPDATE sync_outbox SET envelope = ?2 WHERE id = ?1",
                     rusqlite::params![row.id, snapshot.to_string()],
                 )?;
-                carry(&mut erasing, &row, envelope);
+                carry(&mut erasing, &row);
             }
         } else if row.workspace.is_none() && named_session && scrubbable(&row.kind) {
             let mut scrubbed = row.envelope.clone();
             scrub(&mut scrubbed, gid, owned);
-            let envelope = typed(&scrubbed)?;
+            typed(&scrubbed)?;
             tx.execute(
                 "UPDATE sync_outbox SET envelope = ?2 WHERE id = ?1",
                 rusqlite::params![row.id, scrubbed.to_string()],
             )?;
-            carry(&mut erasing, &row, envelope);
+            carry(&mut erasing, &row);
         }
     }
     for (of, parts) in workspace_parts {
@@ -320,6 +316,13 @@ pub(crate) fn erase(
         "DELETE FROM sync_state WHERE key LIKE 'shared:%:' || ?1",
         [gid],
     )?;
+    // With every row scrubbed, an unsent one the marker took over the limit
+    // is split now, as a send would, so what the delete carries keeps its
+    // `machine_seq` when a paused machine sends later (FR-010).
+    if let Some(writer) = crate::sync::scope::writer() {
+        crate::sync::outbox::split_oversized(tx, &writer.this.gid)?;
+    }
+    erasing.scrubbed = carried(tx, &erasing.carried)?;
     record_delete(tx, gid, erasing)
 }
 
@@ -408,7 +411,7 @@ fn mark_scrubbed(envelope: &mut Value, gid: &str) {
 
 fn outbox_rows(tx: &Transaction<'_>) -> Result<Vec<Row>> {
     let mut stmt = tx.prepare(
-        "SELECT id, op, machine, machine_seq, kind, workspace, sent_at IS NOT NULL, envelope
+        "SELECT id, op, machine, machine_seq, kind, workspace, envelope
            FROM sync_outbox ORDER BY id",
     )?;
     let raw: Vec<(Row, String)> = stmt
@@ -421,10 +424,9 @@ fn outbox_rows(tx: &Transaction<'_>) -> Result<Vec<Row>> {
                     machine_seq: row.get(3)?,
                     kind: row.get(4)?,
                     workspace: row.get(5)?,
-                    sent: row.get(6)?,
                     envelope: Value::Null,
                 },
-                row.get(7)?,
+                row.get(6)?,
             ))
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -452,16 +454,30 @@ fn scrubbable(kind: &str) -> bool {
     )
 }
 
-/// Adds a scrubbed operation to what the `workspace.delete` carries, unless
-/// the service can't hold it: an unsent one over the limit for one
-/// operation, which is sent in parts with new IDs, already scrubbed.
-fn carry(erasing: &mut Erasing, row: &Row, envelope: Envelope) {
-    let Ok(value) = serde_json::to_value(&envelope) else {
-        return;
-    };
-    if row.sent || value.to_string().len() <= SPLIT_OVER {
-        erasing.scrubbed.push(value);
+/// Adds a row kept scrubbed to what the `workspace.delete` carries.
+fn carry(erasing: &mut Erasing, row: &Row) {
+    erasing.carried.push(row.op.clone());
+}
+
+/// The envelopes the delete carries: each row kept scrubbed as the outbox
+/// holds it once final. An unsent one the split replaced with parts is
+/// gone, since the service never held it and its parts go already
+/// scrubbed.
+fn carried(tx: &Transaction<'_>, ops: &[String]) -> Result<Vec<Value>> {
+    let mut envelopes = Vec::new();
+    for op in ops {
+        let text: Option<String> = tx
+            .query_row(
+                "SELECT envelope FROM sync_outbox WHERE op = ?1",
+                [op],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(text) = text {
+            envelopes.push(serde_json::from_str(&text)?);
+        }
     }
+    Ok(envelopes)
 }
 
 /// The envelope as this build reads it, checking a scrubbed form is one it
@@ -574,7 +590,7 @@ fn rewrite_parts(
                     "UPDATE sync_outbox SET envelope = ?2, workspace = ?3 WHERE id = ?1",
                     rusqlite::params![part.id, rewritten.to_string(), workspace.as_str()],
                 )?;
-                erasing.scrubbed.push(rewritten);
+                erasing.carried.push(part.op.clone());
             }
             None => {
                 erase_row(tx, part)?;
@@ -587,17 +603,22 @@ fn rewrite_parts(
 }
 
 /// `text` cut into at most `pieces` slices, each a part whose envelope,
-/// `overhead` bytes without its slice, stays within the service's limit: at
-/// the usual slice size when that's few enough, else at the largest the
-/// limit allows. `None` when even that needs more.
+/// `overhead` bytes without its slice, fits inside a `workspace.delete`
+/// that carries it: at the usual slice size when that's few enough, else in
+/// even slices of about the whole divided by `pieces`, none past
+/// [`DELETE_SHARE`] with its envelope. `None` when even that needs more.
 pub(crate) fn fit(text: &str, pieces: usize, overhead: usize) -> Option<Vec<String>> {
     let usual = crate::sync::outbox::chunks(text, PART_TEXT);
     if usual.len() <= pieces {
         return Some(usual);
     }
-    let largest = SPLIT_OVER.checked_sub(overhead)?;
-    let widest = crate::sync::outbox::chunks(text, largest);
-    (widest.len() <= pieces).then_some(widest)
+    let cap = DELETE_SHARE.checked_sub(overhead)?;
+    // The JSON string's length, escapes counted, as `chunks` measures it,
+    // shared evenly, with room for a character that doesn't split.
+    let escaped = serde_json::to_string(text).ok()?.len();
+    let even = (escaped / pieces.max(1) + 16).min(cap);
+    let slices = crate::sync::outbox::chunks(text, even);
+    (slices.len() <= pieces).then_some(slices)
 }
 
 /// Turns the outbox row `row` into an erased operation, keeping its `op`,
@@ -744,12 +765,12 @@ mod tests {
         }
 
         #[test]
-        fn when_it_is_fitted_then_each_part_stays_within_the_services_limit() {
+        fn when_it_is_fitted_then_each_part_fits_inside_a_delete_carrying_it() {
             let pieces = fit(&text(), 2, 1024).unwrap();
             assert!(
                 pieces
                     .iter()
-                    .all(|piece| piece.len() + 2 + 1024 <= SPLIT_OVER)
+                    .all(|piece| piece.len() + 2 + 1024 <= DELETE_SHARE)
             );
         }
     }
