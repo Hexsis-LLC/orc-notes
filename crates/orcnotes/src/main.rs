@@ -178,6 +178,11 @@ fn main() -> ExitCode {
     {
         failure.error.message = renamed_reference_advice(&args, &failure.error.message);
     }
+    if let Err(failure) = &mut result
+        && failure.error.code == orcnotes_core::ErrorCode::WorkspaceRenamed
+    {
+        failure.error.message = renamed_workspace_advice(&args, &failure.error);
+    }
     if let Err(failure) = &mut result {
         let hold = failure.error.hold.clone();
         if let Some(hold) = &hold {
@@ -192,12 +197,22 @@ fn main() -> ExitCode {
             });
             mark_repeat(&mut failure.error, hold, repeated);
         }
-        log_refusal(
+        // A former name's refusal counts in the renamed workspace's retro,
+        // wherever the name came from (workspace-rename FR-009).
+        let now = (failure.error.code == orcnotes_core::ErrorCode::WorkspaceRenamed)
+            .then(|| {
+                failure.error.details.as_ref()?["now"]
+                    .as_str()
+                    .map(str::to_owned)
+            })
+            .flatten();
+        log_refusal_in(
             &data_dir,
             failure.error.code.as_str(),
             &command,
             session.as_deref(),
             workspace.as_deref(),
+            now.as_deref(),
             hold.as_ref().map(|hold| hold.fingerprint.as_str()),
         );
     }
@@ -264,9 +279,27 @@ fn log_refusal(
     workspace: Option<&str>,
     hold: Option<&str>,
 ) {
-    let locator = std::env::current_dir()
-        .ok()
-        .and_then(|cwd| orcnotes_core::detect::locate(&cwd, workspace).ok());
+    log_refusal_in(data_dir, code, command, session, workspace, None, hold);
+}
+
+/// [`log_refusal`], naming the workspace `renamed` by its name now, for a
+/// refusal of one of its former names, which the folder's lookup can't
+/// find.
+fn log_refusal_in(
+    data_dir: &Path,
+    code: &str,
+    command: &str,
+    session: Option<&str>,
+    workspace: Option<&str>,
+    renamed: Option<&str>,
+    hold: Option<&str>,
+) {
+    let locator = match renamed {
+        Some(now) => Some(orcnotes_core::detect::Locator::Named(now.to_owned())),
+        None => std::env::current_dir()
+            .ok()
+            .and_then(|cwd| orcnotes_core::detect::locate(&cwd, workspace).ok()),
+    };
     orcnotes_core::refusal::record(
         data_dir,
         &orcnotes_core::refusal::Refusal {
@@ -350,6 +383,87 @@ fn renamed_reference_advice(args: &[std::ffi::OsString], message: &str) -> Strin
         .collect();
     let base = message.split(": use '").next().unwrap_or(message);
     format!("{base}: run `{}`", words.join(" "))
+}
+
+/// The exact advice for a former name's refusal, `WORKSPACE_RENAMED`
+/// (workspace-rename FR-008): the command as it was run, with the former
+/// name changed to the current one wherever it named the workspace (as
+/// `--workspace`, `--from`, `workspace link`'s name, or a reference's host),
+/// or, inside the repository whose workspace had the name, without
+/// `--workspace`, which that repository doesn't need.
+fn renamed_workspace_advice(args: &[std::ffi::OsString], error: &orcnotes_core::Error) -> String {
+    let Some(details) = &error.details else {
+        return error.message.clone();
+    };
+    let (Some(old), Some(now)) = (details["workspace"].as_str(), details["now"].as_str()) else {
+        return error.message.clone();
+    };
+    let inside = error
+        .message
+        .ends_with(orcnotes_core::workspace::RENAMED_INSIDE_ADVICE);
+    let words: Vec<String> = args
+        .iter()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let mut out: Vec<String> = vec![orcnotes_core::names::CLI.to_owned()];
+    let mut index = 0;
+    while index < words.len() {
+        let word = &words[index];
+        let next = words.get(index + 1);
+        index += 1;
+        if word == "--json" {
+            continue;
+        }
+        if word == "--workspace" && inside {
+            index += 1;
+            continue;
+        }
+        if word.starts_with("--workspace=") && inside {
+            continue;
+        }
+        if (word == "--workspace" || word == "--from") && next.is_some_and(|value| value == old) {
+            out.push(word.clone());
+            out.push(now.to_owned());
+            index += 1;
+            continue;
+        }
+        let renamed = if word == &format!("--workspace={old}") {
+            format!("--workspace={now}")
+        } else if word == &format!("--from={old}") {
+            format!("--from={now}")
+        } else if word == old
+            && words[..index - 1].ends_with(&["workspace".to_owned(), "link".to_owned()])
+        {
+            now.to_owned()
+        } else if let Some(rest) =
+            word.strip_prefix(&format!("{}{old}", orcnotes_core::reference::PREFIX))
+            && (rest.is_empty() || rest.starts_with('/') || rest.starts_with('?'))
+        {
+            format!("{}{now}{rest}", orcnotes_core::reference::PREFIX)
+        } else {
+            word.clone()
+        };
+        out.push(renamed);
+    }
+    let quoted: Vec<String> = out
+        .into_iter()
+        .map(|word| {
+            if word
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_./:=@,+%?&".contains(c))
+            {
+                word
+            } else {
+                orcnotes_core::renamed::shell_quote(&word)
+            }
+        })
+        .collect();
+    let base = error
+        .message
+        .rsplit_once("; ")
+        .map_or(error.message.as_str(), |(base, _)| base);
+    format!("{base}; run `{}`", quoted.join(" "))
 }
 
 #[cfg(test)]

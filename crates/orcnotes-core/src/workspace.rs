@@ -655,10 +655,9 @@ pub fn find(conn: &Connection, locator: &Locator) -> Result<Workspace> {
             match own {
                 Some(own) if own.name == *name => Ok(own),
                 Some(own) => match former_rename(conn, name)? {
-                    Some(rename) if rename.workspace.id == own.id => Err(renamed(
-                        &rename,
-                        "this folder is inside its repository, which needs no --workspace, so run the command again without it",
-                    )),
+                    Some(rename) if rename.workspace.id == own.id => {
+                        Err(renamed(&rename, RENAMED_INSIDE_ADVICE))
+                    }
                     _ => Err(mismatch(root, name, Some(&own))),
                 },
                 None => Err(mismatch(root, name, None)),
@@ -1161,6 +1160,10 @@ pub fn former_rename(conn: &Connection, name: &str) -> Result<Option<FormerRenam
         reason,
     }))
 }
+
+/// The advice ending `WORKSPACE_RENAMED` for `--workspace` naming the former
+/// name of the repository's own workspace, inside that repository.
+pub const RENAMED_INSIDE_ADVICE: &str = "this folder is inside its repository, which needs no --workspace, so run the command again without it";
 
 /// The refusal of a former name, `WORKSPACE_RENAMED`, ending with `advice`.
 /// The CLI replaces the advice with the exact command for the input that
