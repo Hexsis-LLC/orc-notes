@@ -1278,6 +1278,38 @@ pub fn migrate(snapshot: &mut WorkspaceSnapshot, schema: i64) -> Result<()> {
     Ok(())
 }
 
+/// Brings a machine's share (`machine.snapshot`), written at `schema`, to
+/// this build's schema, one step per schema, as [`migrate`] does a
+/// workspace's: a share from a newer schema, or from one older than
+/// [`OLDEST_MIGRATABLE`], is refused, and changes nothing. A later schema
+/// that changes the share's tables adds its step to both.
+pub fn migrate_machine(share: &mut MachineSnapshot, schema: i64) -> Result<()> {
+    let current = crate::schema::SCHEMA_VERSION;
+    if !(OLDEST_MIGRATABLE..=current).contains(&schema) {
+        return Err(Error::new(
+            ErrorCode::Storage,
+            format!("a machine's share at schema {schema} can't be applied at schema {current}"),
+        ));
+    }
+    for from in schema..current {
+        match from {
+            // Schema 8 changes none of a machine's own tables.
+            7 => {}
+            _ => {
+                return Err(Error::new(
+                    ErrorCode::Storage,
+                    format!(
+                        "a machine's share at schema {schema} can't be applied at schema {current}"
+                    ),
+                ));
+            }
+        }
+    }
+    // No step changes a share yet; the next schema's step rewrites it here.
+    let _ = share;
+    Ok(())
+}
+
 /// Schema 8 only adds `workspace_renames`. A schema 7 snapshot carries no
 /// renames, which is right, since schema 7 had none: it applies as it is,
 /// with that table empty.
