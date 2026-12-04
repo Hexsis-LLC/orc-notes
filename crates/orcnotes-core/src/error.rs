@@ -104,7 +104,26 @@ pub enum ErrorCode {
     /// resumed. Also refuses `session check --have-all` before the plain
     /// check printed the instructions.
     ContextCheck,
+    /// A command only a person completes ran off a terminal, or with
+    /// `--json` (workspace-delete FR-002).
+    HumanOnly,
+    /// The name typed to confirm a delete isn't the workspace's.
+    DeleteNotConfirmed,
+    /// The record of deletions names the workspace this repository or name
+    /// pointed at: the user deleted it (workspace-delete FR-008).
+    WorkspaceDeleted,
+    /// The workspace belongs to another machine, which alone deletes it.
+    WorkspaceOnOtherMachine,
+    /// A shared workspace a live workspace was copied from.
+    WorkspaceCopySource,
+    /// A step would drop a workspace's delete that hasn't reached its sync
+    /// service yet.
+    SyncDeleteUnsent,
     StaleSessions,
+    /// Temporary, until deleting everywhere is built (workspace-delete
+    /// FR-010): a workspace shared with a sync service can't be deleted yet.
+    /// Never reaches `main` or a release.
+    WorkspaceShared,
     InvalidInput,
     InvalidReference,
     DatabaseBusy,
@@ -203,7 +222,14 @@ impl ErrorCode {
         ErrorCode::ReopenNotAllowed,
         ErrorCode::HumanStepNeedsHumanStatus,
         ErrorCode::ContextCheck,
+        ErrorCode::HumanOnly,
+        ErrorCode::DeleteNotConfirmed,
+        ErrorCode::WorkspaceDeleted,
+        ErrorCode::WorkspaceOnOtherMachine,
+        ErrorCode::WorkspaceCopySource,
+        ErrorCode::SyncDeleteUnsent,
         ErrorCode::StaleSessions,
+        ErrorCode::WorkspaceShared,
         ErrorCode::InvalidInput,
         ErrorCode::InvalidReference,
         ErrorCode::DatabaseBusy,
@@ -302,7 +328,14 @@ impl ErrorCode {
             ErrorCode::ReopenNotAllowed => "REOPEN_NOT_ALLOWED",
             ErrorCode::HumanStepNeedsHumanStatus => "HUMAN_STEP_NEEDS_HUMAN_STATUS",
             ErrorCode::ContextCheck => "CONTEXT_CHECK",
+            ErrorCode::HumanOnly => "HUMAN_ONLY",
+            ErrorCode::DeleteNotConfirmed => "DELETE_NOT_CONFIRMED",
+            ErrorCode::WorkspaceDeleted => "WORKSPACE_DELETED",
+            ErrorCode::WorkspaceOnOtherMachine => "WORKSPACE_ON_OTHER_MACHINE",
+            ErrorCode::WorkspaceCopySource => "WORKSPACE_COPY_SOURCE",
+            ErrorCode::SyncDeleteUnsent => "SYNC_DELETE_UNSENT",
             ErrorCode::StaleSessions => "STALE_SESSIONS",
+            ErrorCode::WorkspaceShared => "WORKSPACE_SHARED",
             ErrorCode::InvalidInput => "INVALID_INPUT",
             ErrorCode::InvalidReference => "INVALID_REFERENCE",
             ErrorCode::DatabaseBusy => "DATABASE_BUSY",

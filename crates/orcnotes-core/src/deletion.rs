@@ -1,0 +1,446 @@
+//! Deleting a workspace (the Cadre track `workspace-delete`, ADR 0023): only
+//! a person does it, from the CLI at a terminal or from the app, both through
+//! [`delete`].
+//!
+//! One `BEGIN IMMEDIATE` transaction, with `secure_delete` on, removes the
+//! workspace and every row it owns, and sets to NULL the session references
+//! that global rows hold, so the machine's global history stays. Orc Notes
+//! makes no backup first, and there is no undo. A `TRUNCATE` checkpoint then
+//! takes the deleted pages out of the files, and is owed until it succeeds
+//! while a reader holds the write-ahead log. The record of deletions,
+//! [`RECORD_FILE`] in the data folder, remembers each deleted workspace, so a
+//! checkout of it is told the user deleted it ([`explain`]).
+
+use std::path::{Path, PathBuf};
+
+use rusqlite::{Connection, OptionalExtension, Transaction};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::error::{Error, ErrorCode, Result};
+use crate::store::Store;
+
+/// The record of deletions, in the data folder. Machine-local; never synced.
+pub const RECORD_FILE: &str = "deleted-workspaces.json";
+
+/// One deleted workspace in the record of deletions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recorded {
+    pub workspace: String,
+    pub gid: Option<String>,
+    pub repo_root: Option<String>,
+    pub deleted_at: String,
+    /// The machine that deleted it, when this machine was connected to a
+    /// sync service; null for a machine that never was.
+    pub deleted_on: Option<String>,
+    /// Whether a `TRUNCATE` checkpoint has taken its deleted pages out of the
+    /// files since.
+    pub checkpointed: bool,
+}
+
+/// What deleting a workspace removes, shown before the person confirms
+/// (workspace-delete FR-003).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Preview {
+    pub workspace: String,
+    pub repo_root: Option<String>,
+    /// Every session, open, closed, or deleted.
+    pub sessions: i64,
+    /// The open sessions' names.
+    pub open_sessions: Vec<String>,
+    /// Every live entry.
+    pub entries: i64,
+    /// Live entries in a status outside the done group.
+    pub unfinished_entries: i64,
+    pub fog_items: i64,
+    pub log_lines: i64,
+    /// Workspace instructions not removed.
+    pub workspace_instructions: i64,
+}
+
+/// What a delete did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Deleted {
+    pub workspace: String,
+    pub repo_root: Option<String>,
+    /// Whether the record of deletions was written; if not, a checkout of it
+    /// gets `WORKSPACE_NOT_INITIALISED` rather than `WORKSPACE_DELETED`.
+    pub record_written: bool,
+    /// Whether the checkpoint took the deleted pages out of the files; if
+    /// not, a reader holds the log, and a later command finishes it.
+    pub checkpointed: bool,
+}
+
+/// The workspace to delete, as the checks need it.
+struct Target {
+    id: i64,
+    name: String,
+    repo_root: Option<String>,
+    gid: Option<String>,
+    received: bool,
+}
+
+/// What deleting the workspace `name` would remove, refusing a workspace it
+/// would refuse to delete.
+pub fn preview(conn: &Connection, name: &str) -> Result<Preview> {
+    let target = target(conn, name)?;
+    ensure_deletable(conn, &target)?;
+    let count =
+        |sql: &str| -> Result<i64> { Ok(conn.query_row(sql, [target.id], |row| row.get(0))?) };
+    let mut open = conn.prepare(
+        "SELECT name FROM sessions
+          WHERE workspace_id = ?1 AND closed_at IS NULL AND deleted_at IS NULL
+          ORDER BY name",
+    )?;
+    let open_sessions = open
+        .query_map([target.id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Preview {
+        sessions: count("SELECT COUNT(*) FROM sessions WHERE workspace_id = ?1")?,
+        open_sessions,
+        entries: count(
+            "SELECT COUNT(*) FROM entries WHERE workspace_id = ?1 AND deleted_at IS NULL",
+        )?,
+        unfinished_entries: count(
+            "SELECT COUNT(*) FROM entries e JOIN statuses st ON st.id = e.status_id
+              WHERE e.workspace_id = ?1 AND e.deleted_at IS NULL AND st.status_group != 'done'",
+        )?,
+        fog_items: count("SELECT COUNT(*) FROM fog_items WHERE workspace_id = ?1")?,
+        log_lines: count(
+            "SELECT COUNT(*) FROM log_lines
+              WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+        )?,
+        workspace_instructions: count(
+            "SELECT COUNT(*) FROM instructions WHERE workspace_id = ?1 AND removed_at IS NULL",
+        )?,
+        workspace: target.name,
+        repo_root: target.repo_root,
+    })
+}
+
+/// Deletes the workspace `name` and everything it owns, with no backup, then
+/// records it in the record of deletions. The caller has made sure a person
+/// confirmed it.
+pub fn delete(store: &mut Store, name: &str) -> Result<Deleted> {
+    let dir = store.data_dir();
+    let deleted_on = machine_name(&dir);
+    store
+        .connection()
+        .pragma_update(None, "secure_delete", true)?;
+    let removed = store.write(|tx| {
+        let target = target(tx, name)?;
+        ensure_deletable(tx, &target)?;
+        remove(tx, target.id)?;
+        Ok(target)
+    });
+    store
+        .connection()
+        .pragma_update(None, "secure_delete", false)?;
+    let target = removed?;
+    let checkpointed = checkpoint(store.connection(), crate::store::BUSY_TIMEOUT)?;
+    let recorded = Recorded {
+        workspace: target.name.clone(),
+        gid: target.gid,
+        repo_root: target.repo_root.clone(),
+        deleted_at: crate::clock::now(),
+        deleted_on,
+        checkpointed,
+    };
+    let record_written = append(&dir, recorded).is_ok();
+    Ok(Deleted {
+        workspace: target.name,
+        repo_root: target.repo_root,
+        record_written,
+        checkpointed,
+    })
+}
+
+/// The record of deletions in `dir`, oldest first; empty when there is none.
+pub fn record(dir: &Path) -> Result<Vec<Recorded>> {
+    let path = dir.join(RECORD_FILE);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    serde_json::from_str(&text).map_err(|error| {
+        Error::new(
+            ErrorCode::Io,
+            format!("couldn't read {}: {error}", path.display()),
+        )
+    })
+}
+
+/// Turns a refusal that a repository or name has no workspace into
+/// `WORKSPACE_DELETED` when the record of deletions next to `conn`'s
+/// database names a deleted workspace for it (workspace-delete FR-008).
+/// Any other error, or no record, comes back as it was.
+pub(crate) fn explain(conn: &Connection, error: Error, by: Lookup<'_>) -> Error {
+    if !matches!(
+        error.code,
+        ErrorCode::WorkspaceNotInitialised | ErrorCode::WorkspaceNotFound
+    ) {
+        return error;
+    }
+    let Some(dir) = data_dir_of(conn) else {
+        return error;
+    };
+    let Ok(record) = record(&dir) else {
+        return error;
+    };
+    let found = record.iter().rev().find(|deleted| match by {
+        Lookup::Repository(root) => deleted.repo_root.as_deref() == Some(root),
+        Lookup::Name(name) => deleted.workspace == name,
+    });
+    let Some(deleted) = found else {
+        return error;
+    };
+    let date = deleted.deleted_at.get(..10).unwrap_or(&deleted.deleted_at);
+    let place = deleted
+        .repo_root
+        .as_deref()
+        .map(|root| format!(" for {root}"))
+        .unwrap_or_default();
+    Error::new(
+        ErrorCode::WorkspaceDeleted,
+        format!(
+            "The user deleted the workspace '{}'{place} on {date}. Don't recreate it on your own: ask the user whether to start a new one, then run `orcnotes init` if they agree.",
+            deleted.workspace
+        ),
+    )
+    .with_details(json!({
+        "workspace": deleted.workspace,
+        "repo_root": deleted.repo_root,
+        "deleted_at": deleted.deleted_at,
+        "deleted_on": deleted.deleted_on,
+    }))
+}
+
+/// What a lookup that found no workspace was looking for.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Lookup<'a> {
+    Repository(&'a str),
+    Name(&'a str),
+}
+
+/// Runs the checkpoint a delete still owes, without waiting for a reader,
+/// and marks the record's entries once it succeeds (workspace-delete FR-005).
+/// Called when the read-write store opens; it does nothing when no delete
+/// owes one.
+pub(crate) fn finish_owed_checkpoints(conn: &Connection, dir: &Path) -> Result<()> {
+    let path = dir.join(RECORD_FILE);
+    if !path.exists() {
+        return Ok(());
+    }
+    let mut entries = record(dir)?;
+    if entries.iter().all(|entry| entry.checkpointed) {
+        return Ok(());
+    }
+    if !checkpoint(conn, std::time::Duration::ZERO)? {
+        return Ok(());
+    }
+    for entry in &mut entries {
+        entry.checkpointed = true;
+    }
+    write(dir, &entries)
+}
+
+fn target(conn: &Connection, name: &str) -> Result<Target> {
+    conn.query_row(
+        "SELECT id, name, repo_root, gid, received_at IS NOT NULL FROM workspaces WHERE name = ?1",
+        [name],
+        |row| {
+            Ok(Target {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                repo_root: row.get(2)?,
+                gid: row.get(3)?,
+                received: row.get(4)?,
+            })
+        },
+    )
+    .optional()?
+    .ok_or_else(|| {
+        Error::new(
+            ErrorCode::WorkspaceNotFound,
+            format!("no workspace is named '{name}'; run `orcnotes workspace list` to see them"),
+        )
+    })
+}
+
+/// Refuses another machine's workspace (FR-013) and, until deleting
+/// everywhere is built, a shared one (FR-010).
+fn ensure_deletable(conn: &Connection, target: &Target) -> Result<()> {
+    if target.received {
+        let machine: Option<String> = conn
+            .query_row(
+                "SELECT m.name FROM sessions s JOIN machines m ON m.id = s.machine_id
+                  WHERE s.workspace_id = ?1 ORDER BY s.id LIMIT 1",
+                [target.id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let machine = machine.unwrap_or_else(|| "another machine".to_owned());
+        return Err(Error::new(
+            ErrorCode::WorkspaceOnOtherMachine,
+            format!(
+                "The workspace '{}' belongs to {machine}; delete it there, and it goes from every machine.",
+                target.name
+            ),
+        )
+        .with_details(json!({"workspace": target.name, "machine": machine})));
+    }
+    if let Some(gid) = &target.gid {
+        let shared: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sync_outbox WHERE workspace = ?1)
+                 OR EXISTS (SELECT 1 FROM sync_state WHERE key LIKE 'shared:%:' || ?1)",
+            [gid],
+            |row| row.get(0),
+        )?;
+        if shared {
+            return Err(Error::new(
+                ErrorCode::WorkspaceShared,
+                format!(
+                    "The workspace '{}' is shared with a sync service, and deleting it everywhere isn't built yet on this branch; it can't be deleted here until it is.",
+                    target.name
+                ),
+            )
+            .with_details(json!({"workspace": target.name})));
+        }
+    }
+    Ok(())
+}
+
+/// Removes the workspace with id ?1 and every row it owns, after setting to
+/// NULL the session references global rows hold, in an order that keeps
+/// every foreign key. Every table is placed in the map of the test
+/// `tests/workspace_delete.rs`, which fails on a table this misses.
+const REMOVE: &[&str] = &[
+    // Global rows keep their history, without the session.
+    "UPDATE instruction_events SET session_id = NULL
+      WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)
+        AND instruction_id IN (SELECT id FROM instructions WHERE workspace_id IS NULL)",
+    "UPDATE instructions SET removed_session_id = NULL
+      WHERE workspace_id IS NULL
+        AND removed_session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    "UPDATE friction_policies SET session_id = NULL
+      WHERE scope = 'global' AND session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    "UPDATE friction_policy_events SET session_id = NULL
+      WHERE scope = 'global' AND session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    // Checkpoints and retros, which name entries, fog, log lines, and versions.
+    "DELETE FROM checkpoint_items WHERE checkpoint_id IN (SELECT id FROM checkpoints
+        WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1))",
+    "DELETE FROM checkpoints WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    "DELETE FROM retro_links WHERE retro_id IN (SELECT id FROM retros
+        WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1))",
+    "DELETE FROM retros WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    // What hangs off entries and log lines.
+    "DELETE FROM log_line_entries
+      WHERE entry_id IN (SELECT id FROM entries WHERE workspace_id = ?1)
+         OR log_line_id IN (SELECT id FROM log_lines
+              WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1))",
+    "DELETE FROM log_line_follow_ups
+      WHERE entry_id IN (SELECT id FROM entries WHERE workspace_id = ?1)
+         OR log_line_id IN (SELECT id FROM log_lines
+              WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1))",
+    "DELETE FROM links
+      WHERE entry_id IN (SELECT id FROM entries WHERE workspace_id = ?1)
+         OR target_id IN (SELECT id FROM entries WHERE workspace_id = ?1)",
+    "DELETE FROM entry_checklist_items WHERE entry_id IN (SELECT id FROM entries WHERE workspace_id = ?1)",
+    // Friction.
+    "DELETE FROM friction_settlements WHERE key_id IN (SELECT id FROM friction_keys WHERE workspace_id = ?1)",
+    "DELETE FROM friction_occurrences WHERE key_id IN (SELECT id FROM friction_keys WHERE workspace_id = ?1)",
+    "DELETE FROM friction_keys WHERE workspace_id = ?1",
+    "DELETE FROM friction_policy_events WHERE scope = 'workspace' AND workspace_id = ?1",
+    "DELETE FROM friction_policies WHERE scope = 'workspace' AND workspace_id = ?1",
+    // Fog and versions.
+    "DELETE FROM fog_events WHERE fog_id IN (SELECT id FROM fog_items WHERE workspace_id = ?1)",
+    "DELETE FROM fog_items WHERE workspace_id = ?1",
+    "DELETE FROM entry_versions WHERE entry_id IN (SELECT id FROM entries WHERE workspace_id = ?1)",
+    // Instructions.
+    "DELETE FROM instruction_acks
+      WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)
+         OR instruction_id IN (SELECT id FROM instructions WHERE workspace_id = ?1)",
+    "DELETE FROM pending_instructions
+      WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)
+         OR instruction_id IN (SELECT id FROM instructions WHERE workspace_id = ?1)",
+    "DELETE FROM instruction_events WHERE instruction_id IN (SELECT id FROM instructions WHERE workspace_id = ?1)",
+    "DELETE FROM instruction_renumbers
+      WHERE workspace_id = ?1
+         OR instruction_id IN (SELECT id FROM instructions WHERE workspace_id = ?1)",
+    "DELETE FROM instructions WHERE workspace_id = ?1",
+    // The workspace's history, sessions' records, and entries.
+    "DELETE FROM workspace_setting_events WHERE workspace_id = ?1",
+    "DELETE FROM workflow_changes WHERE workspace_id = ?1",
+    "DELETE FROM session_events WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    "DELETE FROM session_check_prints WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    "DELETE FROM entries WHERE workspace_id = ?1",
+    "DELETE FROM log_lines WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    "DELETE FROM transitions WHERE workflow_id IN (SELECT id FROM workflows WHERE workspace_id = ?1)",
+    "DELETE FROM statuses WHERE workflow_id IN (SELECT id FROM workflows WHERE workspace_id = ?1)",
+    "DELETE FROM workflows WHERE workspace_id = ?1",
+    "DELETE FROM sessions WHERE workspace_id = ?1",
+    // SQLite may give a later workspace this one's id.
+    "DELETE FROM refusals WHERE workspace_id = ?1",
+    "DELETE FROM workspaces WHERE id = ?1",
+];
+
+fn remove(tx: &Transaction<'_>, workspace: i64) -> Result<()> {
+    for sql in REMOVE {
+        tx.execute(sql, [workspace])?;
+    }
+    Ok(())
+}
+
+/// Runs a `TRUNCATE` checkpoint, waiting up to `wait` for readers; whether
+/// it completed. A database that isn't in WAL mode has nothing to truncate.
+fn checkpoint(conn: &Connection, wait: std::time::Duration) -> Result<bool> {
+    conn.busy_timeout(wait)?;
+    let busy: rusqlite::Result<i64> =
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0));
+    conn.busy_timeout(crate::store::BUSY_TIMEOUT)?;
+    match busy {
+        Ok(busy) => Ok(busy == 0),
+        Err(rusqlite::Error::SqliteFailure(failure, _))
+            if failure.code == rusqlite::ErrorCode::DatabaseBusy =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// This machine's name on its sync service, if it was ever connected.
+fn machine_name(dir: &Path) -> Option<String> {
+    let files = crate::sync::settings::Files::in_dir(dir);
+    files.read().ok().and_then(|settings| {
+        settings
+            .connection
+            .map(|connection| connection.machine.name)
+    })
+}
+
+fn append(dir: &Path, entry: Recorded) -> Result<()> {
+    let mut entries = record(dir)?;
+    entries.push(entry);
+    write(dir, &entries)
+}
+
+fn write(dir: &Path, entries: &[Recorded]) -> Result<()> {
+    let path = dir.join(RECORD_FILE);
+    let mut text = serde_json::to_string_pretty(entries).expect("records serialize");
+    text.push('\n');
+    crate::whole_file::replace(&path, text.as_bytes())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
+}
+
+/// The data folder holding `conn`'s database, if it is a file.
+fn data_dir_of(conn: &Connection) -> Option<PathBuf> {
+    let path = conn.path().filter(|path| !path.is_empty())?;
+    Path::new(path).parent().map(Path::to_path_buf)
+}
