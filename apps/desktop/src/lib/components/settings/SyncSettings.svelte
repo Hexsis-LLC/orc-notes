@@ -21,6 +21,7 @@
 	} from '$lib/api';
 	import ActionButton from '$lib/components/settings/ActionButton.svelte';
 	import RenumberedList from '$lib/components/settings/RenumberedList.svelte';
+	import StoppedCopy from '$lib/components/sync/StoppedCopy.svelte';
 	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
@@ -144,7 +145,8 @@
 		for (const copy of result.stopped) {
 			const name =
 				status.value?.machines.find((m) => m.id === copy.machine)?.name ?? 'Another machine';
-			parts.push(`${name}'s work stopped updating here: ${copy.why}.`);
+			// The reason itself is under Copies stopped, collapsed (issue #114).
+			parts.push(`${name}'s work stopped updating here at the service's operation ${copy.seq}.`);
 		}
 		return parts.join(' ');
 	}
@@ -279,7 +281,9 @@
 				{#snippet value()}
 					<ul class="machines" aria-label="Copies of other machines that stopped">
 						{#each stopped as copy (copy.machine)}
-							<li>{copy.name} stopped at operation {copy.seq}: {copy.why}</li>
+							<li class="stopped">
+								<StoppedCopy name={copy.name} seq={copy.seq} why={copy.why} cause={copy.cause} />
+							</li>
 						{/each}
 					</ul>
 				{/snippet}
@@ -477,6 +481,13 @@
 	}
 	.machines .state {
 		margin-left: 0;
+	}
+	.machines li.stopped {
+		display: block;
+		min-width: 0;
+	}
+	.machines li.stopped + li.stopped {
+		margin-top: var(--space-2);
 	}
 	.connect {
 		display: contents;

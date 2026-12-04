@@ -142,8 +142,17 @@ describe('Given a copy that stopped', () => {
 
 	afterEach(() => clearMocks());
 
-	it('Then it says where it stopped, and why', () => {
-		expect(screen.getByText(/stopped at operation 7: its body is version 9/)).toBeTruthy();
+	it('Then it says in one plain line where it stopped', () => {
+		expect(
+			screen.getByText(
+				"omarchy's copy stopped at the service's operation 7: this copy couldn't apply it. The details say why."
+			)
+		).toBeTruthy();
+	});
+
+	it('Then the reason itself waits, collapsed, under Details', () => {
+		const reason = screen.getByText('its body is version 9');
+		expect((reason.closest('details') as HTMLDetailsElement).open).toBe(false);
 	});
 });
 
