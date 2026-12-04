@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "wake-triggers-deadlines",
+  "title": "Wake triggers, deadlines, and the waiting view",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-7e945338b062e0b5693b98705a747508",
+    "plan": "op:track-7e945338b062e0b5693b98705a747508",
+    "dependencyContext": "op:track-7e945338b062e0b5693b98705a747508"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-7e945338b062e0b5693b98705a747508"
+    }
+  ]
+}
