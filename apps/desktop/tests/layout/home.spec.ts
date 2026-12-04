@@ -2,6 +2,7 @@
 // whole names and paths beside the metrics, Waiting on you below the cards
 // when narrow, and its heading on one line.
 import { expect, test } from '@playwright/test';
+import { layoutProblems } from './support/checks';
 import { openView, settle } from './support/open';
 
 test.describe('Given the workspace cards on Linux at 1200 px', () => {
@@ -61,3 +62,28 @@ test.describe('Given Waiting on you on Linux', () => {
 		});
 	}
 });
+
+// workspace-locations FR-006: the machines a workspace is on, expanded.
+for (const platform of ['macos', 'linux'] as const) {
+	for (const width of [360, 480, 720, 1200]) {
+		test.describe(`Given a card's machines expanded on ${platform} at ${width} px`, () => {
+			test.beforeEach(async ({ page }) => {
+				await openView(page, '/', platform, width);
+				await page.getByRole('button', { name: /On 3 machines/ }).click();
+				await settle(page);
+			});
+
+			test('Then the layout has no problems', async ({ page }) => {
+				expect(await layoutProblems(page)).toEqual([]);
+			});
+
+			test("Then every row's path starts at the same edge", async ({ page }) => {
+				const edges = await page
+					.locator('.places .where')
+					.evaluateAll((cells) => cells.map((cell) => Math.round(cell.getBoundingClientRect().x)));
+
+				expect(new Set(edges).size).toBe(1);
+			});
+		});
+	}
+}

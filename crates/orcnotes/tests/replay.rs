@@ -756,7 +756,14 @@ mod given_a_stream_a_connected_machine_recorded {
     #[test]
     fn then_it_records_exactly_one_operation_per_write() {
         let (_service, _env, operations, writes) = recorded();
-        assert_eq!(operations.len(), writes);
+        // A write that sets a workspace's location also records its
+        // `workspace.locate` (workspace-locations FR-003), which isn't the
+        // write's own operation.
+        let own = operations
+            .iter()
+            .filter(|operation| operation.operation.kind() != "workspace.locate")
+            .count();
+        assert_eq!(own, writes);
     }
 
     #[test]

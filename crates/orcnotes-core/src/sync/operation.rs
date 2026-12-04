@@ -96,6 +96,10 @@ pub enum Operation {
     /// machines to show read-only, labelled; they apply only on it.
     #[serde(rename = "machine.snapshot")]
     MachineSnapshot(Body<MachineSnapshot>),
+    /// Where one of the sending machine's workspaces lives on it: its
+    /// repository's root or its folder (workspace-locations FR-003).
+    #[serde(rename = "workspace.locate")]
+    WorkspaceLocate(Body<WorkspaceLocate>),
     /// One part of an operation too large to send whole, such as a big
     /// workspace's snapshot: the sending machine splits it at send time
     /// ([`crate::sync::outbox::split_oversized`]), and a receiver applies
@@ -536,6 +540,15 @@ impl Operation {
                 effects: &body.effects,
             }),
             Operation::MachineSnapshot(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::WorkspaceLocate(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
                 carry_out: &body.carry_out,
@@ -1083,6 +1096,12 @@ impl Operation {
                 body.expect = expect;
                 body.effects = effects;
             }
+            Operation::WorkspaceLocate(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
             Operation::OperationPart(body) => {
                 body.new = new;
                 body.writer = writer;
@@ -1453,6 +1472,14 @@ pub struct SnapshotTable {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MachineSnapshot {
     pub tables: Vec<SnapshotTable>,
+}
+
+/// A workspace's location on the machine that sends it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceLocate {
+    pub workspace: Ref,
+    pub path: String,
+    pub kind: crate::workspace::LocationKind,
 }
 
 /// One part of an operation split for sending: the whole operation's ID,
