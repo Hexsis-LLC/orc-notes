@@ -2,7 +2,7 @@
 
 - Track: `workspace-delete`
 - Type: `feature`
-- Revision: 5
+- Revision: 7
 - Status: proposed
 
 ## Goal and scope
@@ -152,7 +152,12 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
 ### Sync
 
 - FR-009: **The operations.** The core's `Operation` gains two kinds, with ADR 0019 amended:
-  - `workspace.delete`: the workspace's global ID, and `scrubbed`, the scrubbed envelopes of the operations FR-010 keeps in scrubbed form, each whole. The envelope's `workspace`, `machine`, and `written_at` say which workspace, which machine, and when. When the scrubbed envelopes would take it past the service's 256 KiB limit for one operation, the delete is recorded as several `workspace.delete` operations in a row, each carrying a share of them, numbered `part` and `parts`. The service erases on the last part.
+  - `workspace.delete`: the workspace's global ID, and three lists:
+    - `scrubbed`: the scrubbed envelopes of the operations FR-010 keeps in scrubbed form, each whole, except a machine-level operation sent in parts, which it carries as its rewritten parts, each its own envelope (FR-010);
+    - `erased`: the op IDs of the sender's own `operation.part` operations left over when FR-010 rewrites a machine-level operation into fewer parts, which a body-blind service can't find by their `workspace`;
+    - `parted`: the IDs (`of`) of every operation of the workspace, or scrubbed, that the sender split into parts, so a receiver drops the parts it holds unfinished (FR-011).
+
+    The envelope's `workspace`, `machine`, and `written_at` say which workspace, which machine, and when. When the lists would take it past the service's 256 KiB limit for one operation, the delete is recorded as several `workspace.delete` operations in a row, each carrying a share of them, numbered `part` and `parts`. The service erases on the last part. It isn't sent as `operation.part`, whose slices the service, reading no body, couldn't read.
   - `operation.erased`: an **erased operation**, which keeps an operation's `op`, `machine`, `machine_seq`, and `workspace` and holds no body, so a sequence keeps no gap and repeats still match. Every machine applies it as a no-op.
 
   Both are additions under ADR 0015's per-kind versions. A machine too old to read them stops with `sync-service` phase 4's `SYNC_UPDATE_REQUIRED`, or with whatever check `sync-service` phase 3 has for an unknown kind.
@@ -160,6 +165,15 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - it turns **every** row of the workspace in `sync_outbox`, sent or unsent, into an erased operation (`operation.erased`), keeping its `op`, `machine`, `machine_seq`, `workspace`, `seq`, and `sent_at`. The outbox keeps sent rows for good, and a sent `workspace.snapshot` holds the whole workspace, so no row there may keep its body. After the delete, none of the workspace's work stays in the outbox or leaves the machine;
   - it records one `workspace.delete` operation;
   - it deletes the workspace's `shared:<service>:<gid>` keys.
+
+  **Operations sent in parts.** `sync-service` phase 3 sends an operation over 256 KiB as `operation.part` operations, each carrying the whole's ID (`of`), its number, the count, and a slice of the whole envelope's text, and replaces the whole with them in the outbox ([ADR 0015](../../../docs/adr/0015-sync-operations-and-ids.md)'s note of 2026-12-04). So:
+  - a part whose `workspace` is the deleted workspace is one of its outbox rows, and becomes an erased operation like any other;
+  - a machine-level operation sent in parts names no workspace, so the delete reassembles its parts from the outbox to read it. When it names one of the workspace's sessions, the delete **rewrites it in place**, so it keeps its place in the stream:
+    - **Why in place.** The service stores only the parts. The whole's ID (`of`) is never stored as an operation, so the service can't replace the whole by op ID, and an erased whole sent anew would land after operations written since, such as a later edit of the same instruction, which would then replay before its add. The scrubbed whole can also still be over 256 KiB.
+    - **The rewrite.** The delete splits the scrubbed whole again into parts, each within the 256 KiB limit, that reuse the original parts' op IDs, `machine_seq`s, and `of`, in order, with the new count. Each is written at a new body version of `operation.part` (ADR 0019), which marks it as rewritten. The scrubbed whole holds no more than the original but the few bytes of the `scrubbed` marker, so it never needs more parts than the original had; T2.1 checks this against `sync-service` phase 3's slice size before building on it.
+    - **Leftovers.** Each original part the rewrite doesn't reuse becomes an erased operation, its op ID in `erased`.
+    - **Carried.** The rewritten parts go in the `workspace.delete`'s `scrubbed`, so the service and every receiver replace the stored parts by op ID. The whole applies where its last rewritten part stands, before anything written after it;
+  - the `of` of every part erased or rewritten this way, of the workspace's own operations or of a machine-level one, goes in `parted`.
 
   **Operations kept in scrubbed form.** Two kinds of operation written in one of the workspace's sessions change rows outside the workspace. Erasing them whole would remove that change from every machine's stream while the rows stay, so the delete keeps them in a **scrubbed** form.
   - **Machine-level operations,** which name no workspace in their envelope:
@@ -187,7 +201,7 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
 
   The delete rewrites every such operation in its outbox, sent or unsent, into its scrubbed form, and `workspace.delete` carries those scrubbed envelopes (FR-009).
   - **An unsent operation** is sent already scrubbed.
-  - **A sent one** isn't sent again: the service replaces its stored copy with the scrubbed envelope by op ID when the `workspace.delete` arrives.
+  - **A sent one** isn't sent again: the service replaces its stored copy with the scrubbed envelope by op ID when the `workspace.delete` arrives. For one sent in parts, its stored copy is its parts, each replaced by its own op ID with the rewritten part.
   - **A send that timed out after the service stored the original** is covered too: the scrubbed resend matches the original by op ID and gets its `seq`, and the `workspace.delete` replaces the stored original.
 
   A `machine.snapshot` carries only global rows, which name a session by ID, so it falls within the carve-out. Plan phase 2 checks this, and scrubs anything more in it the same way.
@@ -211,7 +225,9 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - it removes that workspace's every row from the **read-only copy** where `sync-service` phase 3 keeps the sending machine's work, as FR-005 does locally;
   - it turns every received operation of that workspace, in whatever store of received operations `sync-service` phase 3 adds, into an erased operation, as FR-010 does with the outbox;
   - it turns its own outbox rows for that workspace, if it has any, into erased operations the same way;
-  - it replaces each operation the `workspace.delete` carries in scrubbed form, among its received operations and in its read-only share, by op ID, taking only envelopes whose `machine` is the sender's;
+  - it removes every part it holds unfinished of an operation the `workspace.delete` names in `parted`: the `part:<of>:<n>` keys in the sender's copy's `sync_state`, which name no workspace, so only the `of` finds them; and it turns any `operation.part` it stored whose op ID is in `erased` into an erased operation;
+  - it replaces each operation the `workspace.delete` carries in scrubbed form, among its received operations and in its read-only share, by op ID, taking only envelopes whose `machine` is the sender's. For a machine-level operation sent in parts, it replaces each stored part with the rewritten part of the same op ID, and wherever it keeps the reassembled whole under its `of`, it replaces that with the whole reassembled from the rewritten parts;
+  - **a rewritten part that meets earlier parts of the same `of`.** A receiver part-way through such an operation when the service rewrites it would otherwise join old slices to new ones. So a receiver keeps, with each unfinished part, the `seq` it arrived at. When a part at the rewritten body version arrives for an `of` whose held parts are at the earlier version, it drops them and pulls again from the lowest of their `seq`s, applying nothing twice, as with any repeat. It gets the rewritten parts in order, and the whole applies where its last rewritten part stands, before any later operation;
   - it blanks the `was` name of every `CopyFrom` reference to the workspace (FR-010);
   - it sets `PRAGMA secure_delete = ON` for the transaction, and retries the TRUNCATE checkpoint as FR-005 does;
   - it records the deletion (FR-007), so a checkout this machine linked to that workspace with `orcnotes workspace link` gets `WORKSPACE_DELETED`.
@@ -220,9 +236,10 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
 
   The function that applies it is `orcnotes_core::sync::apply_workspace_delete`, a name the release check reads (FR-025).
 - FR-012: **The service erases it.** The service erases a workspace only for the machine that first sent operations for it, the first machine its stored operations of that workspace name. A `workspace.delete` from any other machine is refused with `WORKSPACE_ON_OTHER_MACHINE`, as an error of the service's API, and erases nothing. That can't happen while the machine's own checks hold (FR-013, FR-015). If it does, the sending machine stops sending at that operation and reports it in `sync status` as a fault naming the workspace, for the person to settle. When the service stores a `workspace.delete` from the workspace's own machine, it erases the workspace in the same transaction, in a function named `erase_workspace` in `crates/orcnotes-sync-server` (FR-025):
-  - every stored operation with that `workspace` becomes an erased operation (`operation.erased`), keeping its `seq`, `received_at`, `op`, `machine`, and `machine_seq`, so sequence checks, repeats, and cursors still work and no content remains;
+  - every stored operation with that `workspace` becomes an erased operation (`operation.erased`), keeping its `seq`, `received_at`, `op`, `machine`, and `machine_seq`, so sequence checks, repeats, and cursors still work and no content remains. That includes every `operation.part` of the workspace's operations, which carries its `workspace`;
+  - every stored operation the `workspace.delete` lists in `erased` becomes an erased operation the same way, after the service checks, on envelope fields only, that it is the sender's own `operation.part`: the parts left over from a machine-level operation's rewrite (FR-010), which a body-blind service can't tie to the workspace;
   - the `workspace.delete`, with every part, is kept as the workspace's **tombstone**: the global ID and the scrubbed envelopes, which hold nothing of the workspace but the carve-out. A machine that missed it still learns of it, and gets the scrubbed forms;
-  - each operation the `workspace.delete` carries in scrubbed form replaces its stored copy, matched by op ID. The service checks only envelope fields: each envelope's `machine` is the sender's, its `op` is stored with that machine, and its stored `workspace` is none or the deleted workspace. A listed operation keeps its place, so a friction settlement's scrubbed `instructions.add` stays rather than being erased;
+  - each operation the `workspace.delete` carries in scrubbed form replaces its stored copy, matched by op ID. The service checks only envelope fields: each envelope's `machine` is the sender's, its `op` is stored with that machine, and its stored `workspace` is none or the deleted workspace. A listed operation keeps its place, so a friction settlement's scrubbed `instructions.add` stays rather than being erased. A rewritten part replaces the stored part with the same op ID, so a machine-level operation sent in parts keeps its `seq`s and its place in the stream; the service never needs the whole's ID;
   - an operation that arrives later for a deleted workspace is stored as an erased operation at once and relayed as one;
   - the transaction runs with `PRAGMA secure_delete = ON`, and the service retries a `PRAGMA wal_checkpoint(TRUNCATE)` after it until one succeeds, keeping a flag in its own database while one is owed;
   - the web UI stops listing the workspace.
@@ -326,6 +343,7 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - `docs/development/cli.md` gains "Delete a workspace": the command, its confirmation, and that it can't be undone. It covers what happens on the other machines, and what can still hold the deleted data: the migration backups (`orcnotes.db.backup-v<N>-*`) and the connect backups (`orcnotes.db.backup-<label>-*`) beside the database; on a machine moved from before the rename to Orc Notes, the old data folder the move kept, `<old identifier>.backup-<stamp>` beside the data folder (`data_move::backup_path`, [ADR 0012](../../../docs/adr/0012-rename-to-orc-notes.md)), and the record of deletions, `deleted-workspaces.json`, which keeps each deleted workspace's name and repository path; all of which the person removes by hand; and the service's nightly backups. It also says that a service this machine left, by switching services or by `--abandon-deletes`, keeps the workspace and its other machines their copies, for good.
   - `docs/operations/sync-service.md` says what an erase leaves in the database (erased operations and the tombstone) and that the nightly backups age out.
   - `docs/design/desktop-app.md` gains the commands, the Settings group, and the dialog.
+  - `AGENTS.md` and `CLAUDE.md`, whose line 3 says "The app is a read-only view for people", gain the one exception: a person can delete a workspace in the app's Settings › Workspaces. Both change with the app's Delete, in plan phase 4, following the `writing-for-agents` skill.
   - `docs/development/desktop-app.md`'s "Run it" and `Taskfile.yml`'s `app:dev` stop calling a run against the real database safe, because from plan phase 4 the app can delete a workspace. `task app:dev` refuses to start unless `ORCNOTES_DATA_DIR` is set, naming the variable and the temporary-folder commands the doc gives, so a development build never reaches real data by default.
 
 ### The release gate
@@ -357,7 +375,7 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
 - NFR-003: **Terminal checks tested for real.** The terminal path is tested by driving the built CLI through a pseudo-terminal, with a test-only crate whose licence is checked as MIT-compatible and recorded in the learning. The non-terminal refusal is tested with piped and closed standard input and with `--json`.
 - NFR-004: **Contract.** The CLI's contract grows by one command, one flag (`--abandon-deletes` on `sync connect` and `sync disconnect`), and six codes (ADR 0004). One existing output changes: where the record of deletions names the repository or name, `WORKSPACE_DELETED` replaces `WORKSPACE_NOT_INITIALISED` or `WORKSPACE_NOT_FOUND` (FR-008). That situation can't arise before this track, so no output an agent sees today changes. `orcnotes init` behaves exactly as before. The skill test's range covers the new codes. The operation kinds are additions under ADR 0015, and recorded streams from before the track still replay.
 - NFR-005: **Speed.** Deleting a workspace the size of `task bench`'s reference (1,000 entries, 10,000 versions, 20 sessions) takes under 2 seconds after the confirmation, `secure_delete` included, and the service's erase of its operations takes under 2 seconds. Both are measured once in tests and recorded in the learning.
-- NFR-006: **Nothing left in Orc Notes' databases.** After a delete reaches the service, no row in the service's database, and no row on any machine, outbox and received operations included, holds the workspace's name or any of its work. Tests check this over every table. Only global IDs, sequence numbers, and times remain, in erased operations and the tombstone. Two carve-outs, and nothing more:
+- NFR-006: **Nothing left in Orc Notes' databases.** After a delete reaches the service, no row in the service's database, and no row on any machine, outbox and received operations included, holds the workspace's name or any of its work. Tests check this over every table, and over every copy's `sync_state`, whose `part:<of>:<n>` keys hold slices of operations. Only global IDs, sequence numbers, and times remain, in erased operations and the tombstone. Two carve-outs, and nothing more:
   - the acting session's global ID and name in the `session` field of operations kept in scrubbed form, which belong to the machine's global history (FR-010);
   - the record of deletions, which keeps the workspace's name and repository path so a checkout can be told what happened (FR-007, FR-008);
   - the session references FR-005 sets to NULL, which hold nothing.
@@ -381,14 +399,16 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - one of each kind of machine-level operation;
   - a global instruction change made with `--session` that opens a checkpoint with a `blocker_finished` item;
   - one made with `--for`, carrying out a pending instruction;
-  - a `friction settle --add-instruction … --layer global`.
+  - a `friction settle --add-instruction … --layer global`;
+  - an operation of the workspace over 256 KiB, sent in parts, and a global instruction add of about 300 KiB made with `--session` in one of its sessions, sent in parts, followed by a small edit of the same instruction, each large one with some parts sent and some not, and B holding some parts of each unfinished.
 
   It checks five things:
   - the carve-out is exactly those operations' `session` field, and nothing more;
   - their `carry_out`, `effects`, and the `new` IDs of rows made in the session are gone, with the checkpoint, its items, and the entry titles;
   - the friction settlement is kept as a scrubbed `instructions.add` with the instruction's ID and number and no key, note, or workspace;
+  - every part of the workspace's large operation is an erased operation on A and on the service. The instruction add's parts keep their op IDs, `machine_seq`s, and `seq`s on A, the service, and B, rewritten to its scrubbed form, with any part left over erased. B's parts from before the rewrite and its `part:<of>:<n>` keys for both operations are gone, and B holds the scrubbed add;
   - the service and B hold the same scrubbed envelopes;
-  - the whole stream, scrubbed operations included, replays in stream order into a fresh database. Both machines' sends and catch-ups go on with no `SEQ_GAP`.
+  - the whole stream, scrubbed operations included, replays in stream order into a fresh database, the instruction's add before its edit. Both machines' sends and catch-ups go on with no `SEQ_GAP`.
 - AC-006: A deletes while the service doesn't answer, and again while paused. The delete is local at once, and the output says it's queued. B keeps the workspace until A next reaches the service (connected) or connects again to the same service (paused), after which AC-005's end state holds.
 - AC-007: B, offline during the delete, catches up afterwards and removes the workspace. C, connecting for the first time after it, never receives the workspace's work. A `workspace.delete` applied twice, or for a workspace never received, changes nothing. A shared workspace that a live workspace was copied from with `init --copy-from` is refused with `WORKSPACE_COPY_SOURCE`, naming each copy and its machine, and an unshared one deletes. A copy made on another machine before its delete arrives keeps its `CopyFrom` global ID with the `was` name blanked there.
 - AC-008: On B, deleting A's workspace from the CLI or the app refuses with `WORKSPACE_ON_OTHER_MACHINE`. A `workspace.delete` for A's workspace from B is ignored, tested by applying it directly on a receiving machine, as T2.3 does. A removed machine refuses deleting a shared workspace with `SYNC_MACHINE_REMOVED`, and deletes an unshared one. The service, sent a `workspace.delete` by a machine other than the one that first sent the workspace's operations, refuses it with `WORKSPACE_ON_OTHER_MACHINE` and erases nothing.
@@ -536,3 +556,5 @@ Pending. The orchestrator approves the track under the owner's standing rules, s
 - Revision 3, 2026-12-03: review round 2 of PR #97 at `a2d4adb` found 2 Medium and 8 Low issues. See `revisions/revision-3.md`.
 - Revision 4, 2026-12-03: review round 3 of PR #97 at `016bf17`, a full round, found 2 High, 1 Medium, and 9 Low issues. See `revisions/revision-4.md`.
 - Revision 5, 2026-12-04: review round 4 of PR #97 at `951bbe1`, a full round, found 4 Medium and 10 Low issues. See `revisions/revision-5.md`.
+- Revision 6, 2026-12-04: `sync-service` phase 3's re-review (PR #101) found that `operation.part` holds a deleted workspace's text in two places this spec didn't cover. See `revisions/revision-6.md`.
+- Revision 7, 2026-12-04: the re-review of PR #105 found that a machine-level operation sent in parts would lose its place in the stream. See `revisions/revision-7.md`.

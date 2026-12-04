@@ -4,35 +4,24 @@
   "title": "Let a person delete a workspace",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 5,
+  "checkpoint": "ready",
+  "revision": 7,
   "dependencies": [],
   "commits": {
-    "spec": "op:revise-d2ad6cadd7db96b515494bf3cfa72a5a",
-    "plan": "op:revise-d2ad6cadd7db96b515494bf3cfa72a5a",
-    "dependencyContext": "op:revise-d2ad6cadd7db96b515494bf3cfa72a5a"
+    "spec": "op:revise-395de4a3eb808e60ba72afeac9affa0e",
+    "plan": "op:revise-395de4a3eb808e60ba72afeac9affa0e",
+    "dependencyContext": "op:revise-395de4a3eb808e60ba72afeac9affa0e"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "1ba150b57516cf59bf7d84fdc77f9419bcdeb810",
-    "expectedCommit": "cadre(implement): start workspace-delete",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-04T00-14-50-680Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-04T00:14:50.680Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-12-04T00-14-50-680Z",
     "journal": "executions/execution-2026-12-04T00-14-50-680Z.json",
-    "mode": "parallel",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
-    "graphDigest": "fce981bd6b5a0ff5135598b06b62e485f5d366d47ecb592099cbe33a47fb3a80",
-    "planRevision": 5
+    "planRevision": 5,
+    "graphDigest": "fce981bd6b5a0ff5135598b06b62e485f5d366d47ecb592099cbe33a47fb3a80"
   },
-  "lastExecution": null,
   "reviewCycles": [],
   "history": [
     {
@@ -54,6 +43,33 @@
     {
       "action": "revise",
       "commit": "op:revise-d2ad6cadd7db96b515494bf3cfa72a5a"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-b315786690a54fa018904dc3d33d1606",
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "1ba150b57516cf59bf7d84fdc77f9419bcdeb810",
+        "expectedCommit": "cadre(implement): start workspace-delete",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-04T00-14-50-680Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-04T00:14:50.680Z",
+        "executionId": "2026-12-04T00-14-50-680Z",
+        "journal": "executions/execution-2026-12-04T00-14-50-680Z.json",
+        "mode": "parallel",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "fce981bd6b5a0ff5135598b06b62e485f5d366d47ecb592099cbe33a47fb3a80",
+        "planRevision": 5
+      }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-395de4a3eb808e60ba72afeac9affa0e"
     }
   ]
 }

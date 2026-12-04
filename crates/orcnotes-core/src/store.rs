@@ -102,6 +102,7 @@ impl Store {
                 Ok(())
             })?;
         }
+        crate::deletion::finish_owed_checkpoints(&conn, dir);
         Ok(Store {
             conn,
             path,
@@ -125,6 +126,14 @@ impl Store {
     /// The database file's path.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The data folder holding the database.
+    pub fn data_dir(&self) -> PathBuf {
+        self.path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .to_path_buf()
     }
 
     /// Copies the database beside itself, as `orcnotes.db.backup-<label>-<time>`,

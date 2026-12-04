@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":5,"planRevision":5,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":7,"planRevision":7,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 5
-- Plan revision: 5
+- Spec revision: 7
+- Plan revision: 7
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -76,6 +76,16 @@ Reassessed in revision 5: the three patterns, their hashes, and their applicabil
 - **A friction settlement's global instruction is kept.** `friction settle --add-instruction --layer global` makes a global instruction from a workspace-scoped operation, so it is kept as a scrubbed `instructions.add`.
 - **`shared:` keys hold a time.** Their value is a timestamp, not an identity, so identities are recorded per service in `identity:<machine id>` keys for the earlier-identity check.
 - **A TRUNCATE checkpoint can fail while a reader holds the log.** It is retried, and recorded as owed until it succeeds.
+
+### `operation.part` (revision 6)
+
+Reassessed in revision 6: the patterns, their hashes, and their applicability are unchanged. `sync-service` phase 3's re-review (PR #101) adds `operation.part`, which sends an operation over 256 KiB as parts, each carrying the whole's ID (`of`) and a slice of its text ([ADR 0015](../../../docs/adr/0015-sync-operations-and-ids.md)'s note of 2026-12-04, on its branch). Two things follow:
+- **Receivers.** A receiver keeps unfinished parts in its copy's `sync_state` under `part:<of>:<n>` keys, which name no workspace, so `workspace.delete` lists the `of` of each part it erased, in `parted`.
+- **Machine-level operations.** A machine-level operation's parts name no workspace either, so the deleting machine reassembles them to scrub them, and lists their op IDs in `erased` for the body-blind service.
+
+### A machine-level operation sent in parts (revision 7)
+
+Reassessed in revision 7: the patterns, their hashes, and their applicability are unchanged. The re-review of PR #105 found that revision 6's handling lost such an operation's place in the stream. The service stores only its parts, so it can't replace the whole by its `of`, and a scrubbed whole sent anew would land after a later edit of the same instruction. So the delete rewrites it in place: the scrubbed whole is split again into parts that reuse the original part IDs, any leftover part is erased, and the service and receivers replace stored parts by op ID. A receiver part-way through it drops its earlier slices and pulls again from their first `seq`.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: Decisions, the local delete, the CLI, and the release check
@@ -96,7 +106,16 @@ So `implement` runs in a checkout of `track/workspace-delete`, and the journal m
 
 ### Task observations
 
-{{OBSERVATIONS_WITH_TASK_AND_COMMIT}}
+- T1.1 (`a9fe401`): the register entry and seven Changed notes, ADR 0023, the glossary, the overview, and notes on ADRs 0004 and 0005.
+- T1.2 (`5babf48`): `orcnotes_core::deletion`, re-exported as `workspace::delete`, taking `&mut Store` because it sets `secure_delete` and checkpoints around its `BEGIN IMMEDIATE` transaction. `REMOVE` lists the statements in foreign-key order, after clearing the four session references global rows hold.
+  - `workspace::find` turns `WORKSPACE_NOT_INITIALISED` and `WORKSPACE_NOT_FOUND` into `WORKSPACE_DELETED` through the record beside the connection's database (`conn.path()`).
+  - `Store::open` finishes an owed checkpoint with a busy timeout of 0, so a command never waits on the app.
+  - `tests/workspace_delete.rs` seeds two workspaces across every table with raw SQL through a `Store` (explicit global IDs skip the triggers), and places every table in a map of four kinds, with row groups for the eight mixed tables.
+  - NFR-005, timed by hand with the ignored test: the reference workspace (1,000 entries, 10,000 versions, 20 sessions) deletes in 48 ms in release and 69 ms in debug.
+- T1.3 (`7801e16`): `Kind::Person`, `orcnotes workspace delete <name>`, `HUMAN_ONLY` before anything is read, the summary and prompt written straight to the terminal, and `DELETE_NOT_CONFIRMED`. `main.rs` logs a `Person` command's refusals with no locator.
+  - The tests drive the built CLI through `tests/support/terminal.rs`, a pseudo-terminal from `nix` 0.32.0's `openpty` (MIT, already in `Cargo.lock` through the core), a unix-only dev-dependency with the `term` feature; `Cargo.lock` gains one dependency line.
+- T1.4 (`ffe2a8e`): the skill's rule and six rows, and `cli.md`'s Delete a workspace.
+- T1.5 (`a207319`): `release-tools release-gate`, run first in both build scripts' preflight; on this tree it refuses, naming all three missing pieces.
 
 ### Decisions and corrections
 
@@ -120,7 +139,7 @@ Searched every doc, ADR, the skill, `README.md`, `AGENTS.md`, `GLOSSARY.md`, and
 | `docs/design/desktop-app.md` ("a read-only view for people") and `docs/development/desktop-app.md` (the views test, `task app:dev` safe on real data) | Agree until plan phase 4, whose T4.1 and T4.2 amend them. |
 | `README.md` ("a read-only desktop app") | Agrees until a release ships the delete; amended then, straight to `main`, as the owner decided for README changes. |
 | `skills/orcnotes/SKILL.md` | T1.4 adds the rule and the codes. |
-| `AGENTS.md`, `CLAUDE.md` | Agree: nothing about deleting workspaces. |
+| `AGENTS.md`, `CLAUDE.md` (line 3, "The app is a read-only view for people") | Agree until plan phase 4 adds the app's Delete; T4.1 amends both. The first search missed this line; the data-safety review found it. |
 | `.cadre/product.md`, `guidelines.md` | Need the refresh below. |
 
 ### What the next Cadre refresh must change
@@ -131,9 +150,61 @@ Searched every doc, ADR, the skill, `README.md`, `AGENTS.md`, `GLOSSARY.md`, and
 
 ### Reusable pattern candidates
 
-{{CANDIDATES_OR_NONE}}
+- **A table map that fails on any new table.** Deleting an aggregate across a growing schema: read `sqlite_master`, require each table, or each group of a mixed table's rows, to be placed in a map of kinds, and seed every group so the test means something. A later schema change fails the test until someone decides where the new table's rows go.
+- **A pseudo-terminal test, and dropping the `Command`.** `std::process::Command` keeps its `Stdio` file descriptors until it is dropped. A test that gives a child one end of a pseudo-terminal must drop the command after `spawn`, or reading the master never ends.
 
 ### Phase completion
 
-- Commit: {{PHASE_COMPLETION_COMMIT}}
-- Human verification: {{APPROVAL_RECORD}}
+- Commit: `a207319` (T1.5), the phase's last product commit.
+- Verification: in track mode, the orchestrator's persisted authorization covers the phase's verification. Evidence:
+  - the wisp's result, above;
+  - the CLI tests, run against temporary `HOME`, `ORCNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and `PATH`: `HUMAN_ONLY` from a pipe, with standard input closed, and with `--json`; the typed name deleting it at a pseudo-terminal; `WORKSPACE_DELETED`, then `orcnotes init` making a new workspace;
+  - the release check refusing this tree, and the script tests showing a dry run stops at it. `scripts/release/dry-run.sh` itself wasn't run, because it reads the owner's updater key in `~/.orcnotes-release`;
+  - `task check` passing before the push.
+
+### Review round: the data-safety review of PRs #103 and #105
+
+On 2026-12-04 the orchestrator relayed a data-safety review: #105 had 0 High, 3 Medium, and 5 Low findings, and #103 had 5 Low. All were fixed, with no new Cadre nodes, following `sync-service`'s review rounds. #103's fixes went to `wd/t1-1-decisions` and were merged up through `wd/t3-1-prototype` into this branch, so the stack keeps every recorded commit.
+
+- **#105 M1, the two-workspace test:** the global groups now hold every global row, so a test checks that every row of every table falls into exactly one group (FR-006), and another compares every table after the delete with the table before it, less the workspace's rows, with only the named columns cleared. Nulling every global session reference now fails it, where before all 32 tests passed.
+- **#105 M2, the standard-input guard:** `tests/support/terminal.rs` gains `run_piped_to_terminal`, with standard input a pipe and standard output the pseudo-terminal; piping the name in is refused with `HUMAN_ONLY`, and the workspace stays. Without `!stdin().is_terminal()` both tests fail.
+- **#105 M3, a malformed record:** `finish_owed_checkpoints` is best-effort and returns nothing, so the store opens, `init` works, and the lookup degrades to `WORKSPACE_NOT_INITIALISED`, which it already did. A delete leaves a malformed record as it is and reports it unwritten. The store prints nothing: the core has no channel for notices, and the delete's own output names the file.
+- **#105 Lows:**
+  - the release gate refuses a tree where it can't read `cli.rs` or find `WorkspaceCommand`, and counts any `WorkspaceCommand::Delete` under `crates/orcnotes/src`; `build_linux.rs`'s stand-in repository gains a CLI without the command;
+  - a checkpoint error after the commit reports the checkpoint owed;
+  - the record's changes hold `deleted-workspaces.json.lock` (`flock`, through the core's existing `nix`). Its test holds the lock, waits until the delete commits, and finds no entry until it lets go; removing the lock fails it. A first version of the mutation only dropped the lock after taking it, which still blocked, so it proved nothing;
+  - `WORKSPACE_ON_OTHER_MACHINE`'s `details.machine` is null when unknown, and the message still says "another machine";
+  - tests for a trailing space, another case, and a Cyrillic lookalike letter, and for `WORKSPACE_NOT_LINKED` taking precedence over `WORKSPACE_DELETED` for a checkout whose remote a synced workspace shares.
+- **#103 Lows:** ADR 0023 says "on a machine the admin removed", as FR-014 and FR-015 do; the glossary's Orchestrator says the one change a person makes is deleting a whole workspace, and Erased operation says a scrubbed operation keeps its change to the machine's global rows; the register says the service keeps scrubbed operations in place, and lists the earlier-identity refusal with its `identity:<machine id>` keys (FR-015) and AC-018's check on this Mac against a loopback service.
+- **`AGENTS.md` and `CLAUDE.md`:** line 3, "The app is a read-only view for people", agrees only until plan phase 4. The agreement search above now says so, and revision 6 adds both files to T4.1's amendments.
+- Not tested: the checkpoint-error mapping, since SQLite's checkpoint can't be made to fail on demand without a fault-injection seam.
+
+## Phase 3: The app's prototype
+
+### Inputs read
+
+- The Pattern Seed; `docs/design/desktop-app.md` (Settings, Toasts, Visual design); the app's `tokens.css`, `fonts.css`, `SettingsGroup.svelte`, `SettingsRow.svelte`, `ActionButton.svelte`, `SkillManager.svelte`'s Remove… dialog, `Toaster.svelte`, and the Settings page's styles; the `quiet-neutral` prototype's README.
+
+### Task observations
+
+- T3.1 (`4103030`): a static page in `docs/design/prototypes/workspace-delete/`. It takes the app's own tokens and bundled fonts, copies the rules of the Settings group and row, the `danger` action button, the Remove… dialog, and the toasts, and switches between seven states with `?state=`. `shoot.mjs` screenshots each in headless Chromium, in light and dark at 360 and 1200 px: 28 PNGs over `file://`, with nothing served or opened on the desktop.
+  - The first screenshots showed two things to fix: a fixed 120 px label column in the dialog's summary wasted width at 360 px, and a per-row `max-content` misaligned the values. A subgrid fixed both.
+  - Two labels that aren't paths ("No repository" and "On arch-laptop") left the mono face, and the toast's two sentences went into one wrapping span.
+
+### Decisions and corrections
+
+- The prototype is static HTML on the app's tokens, not the app's components, so plan phase 4 builds the real components to it.
+- The destructive button is the app's existing `danger` style, in the text colour, never the accent.
+
+### The owner's review (T3.2, AC-017)
+
+On 2026-12-04 the orchestrator showed the owner the list, the matched dialog, the toasts, and the sync refusal, and the owner answered: "Looks good, build it". There are no change comments, so plan phase 4 builds to the prototype as it stands.
+
+### Reusable pattern candidates
+
+- None beyond phase 1's.
+
+### Phase completion
+
+- Commit: `4103030` (T3.1).
+- Human verification: passed. The owner reviewed the prototype on 2026-12-04, relayed by the orchestrator: "Looks good, build it".

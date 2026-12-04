@@ -19,6 +19,9 @@ const REMOVED_SESSION_ENV: &str = "ORCNOTES_SESSION";
 
 pub struct Context {
     pub verbose: bool,
+    /// Whether `--json` was given: a command only a person completes
+    /// refuses it (workspace-delete FR-002).
+    pub json: bool,
     pub workspace_flag: Option<String>,
     pub session_flag: Option<String>,
     /// The pending instructions `--for` names, which the session write
@@ -48,6 +51,7 @@ impl Context {
     pub fn new(cli: &Cli, command: String) -> Context {
         Context {
             verbose: cli.verbose,
+            json: cli.json,
             workspace_flag: cli.workspace.clone(),
             session_flag: cli.session.clone(),
             carry_out: cli.carry_out.clone(),
@@ -84,6 +88,7 @@ impl Context {
     ) -> Context {
         Context {
             verbose: false,
+            json: false,
             workspace_flag: None,
             session_flag: session,
             carry_out,

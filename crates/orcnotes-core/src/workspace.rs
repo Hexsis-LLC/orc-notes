@@ -626,8 +626,26 @@ fn path_text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// Finds the workspace a locator names, without creating it.
+/// Deletes a workspace: see [`crate::deletion::delete`].
+pub use crate::deletion::delete;
+
+/// Finds the workspace a locator names, without creating it. A repository or
+/// name the record of deletions names is refused with `WORKSPACE_DELETED`
+/// (workspace-delete FR-008).
 pub fn find(conn: &Connection, locator: &Locator) -> Result<Workspace> {
+    find_live(conn, locator).map_err(|error| match locator {
+        Locator::Repository(root) => {
+            let root = path_text(root);
+            crate::deletion::explain(conn, error, crate::deletion::Lookup::Repository(&root))
+        }
+        Locator::Named(name) => {
+            crate::deletion::explain(conn, error, crate::deletion::Lookup::Name(name))
+        }
+        Locator::RepositoryNamed { .. } => error,
+    })
+}
+
+fn find_live(conn: &Connection, locator: &Locator) -> Result<Workspace> {
     match locator {
         Locator::Repository(root) => match find_by_root(conn, root)? {
             Some(found) => Ok(found),

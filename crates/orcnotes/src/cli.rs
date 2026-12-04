@@ -111,6 +111,11 @@ pub enum Kind {
     /// which touch no workspace, so neither the skill gate nor
     /// `SYNC_MACHINE_REMOVED` blocks them.
     Skills,
+    /// Only a person completes it, at a terminal (`workspace delete`;
+    /// workspace-delete FR-001, FR-002): it refuses an agent with
+    /// `HUMAN_ONLY`, and skips the skill gate, the session protocol, and the
+    /// context check, which concern agents.
+    Person,
 }
 
 impl Command {
@@ -122,6 +127,7 @@ impl Command {
             Command::Workspace(command) => match command {
                 WorkspaceCommand::List | WorkspaceCommand::Show => Kind::Read,
                 WorkspaceCommand::Set { .. } | WorkspaceCommand::Link { .. } => Kind::Write,
+                WorkspaceCommand::Delete { .. } => Kind::Person,
             },
             Command::Session(command) => match command {
                 SessionCommand::List { .. } | SessionCommand::Show { .. } => Kind::Read,
@@ -263,7 +269,7 @@ impl Command {
             Command::Workspace(command) => match command {
                 WorkspaceCommand::List | WorkspaceCommand::Show => uses(false),
                 WorkspaceCommand::Set { .. } => uses(true),
-                WorkspaceCommand::Link { .. } => uses(false),
+                WorkspaceCommand::Link { .. } | WorkspaceCommand::Delete { .. } => uses(false),
             },
             Command::Session(command) => match command {
                 SessionCommand::List { .. } => uses(false),
@@ -405,7 +411,7 @@ impl Command {
             Command::Workspace(command) => match command {
                 WorkspaceCommand::List | WorkspaceCommand::Show => takes(false),
                 WorkspaceCommand::Set { .. } => takes(true),
-                WorkspaceCommand::Link { .. } => takes(false),
+                WorkspaceCommand::Link { .. } | WorkspaceCommand::Delete { .. } => takes(false),
             },
             Command::Session(command) => match command {
                 SessionCommand::Start { .. }
@@ -533,6 +539,13 @@ pub enum WorkspaceCommand {
     List,
     /// Show the current workspace.
     Show,
+    /// Delete a workspace and everything in it, for good. Only a person can,
+    /// at a terminal, by typing its name; an agent is refused and asks the
+    /// user. It makes no backup and can't be undone.
+    Delete {
+        /// The workspace's name.
+        name: String,
+    },
     /// Link this checkout to a synced workspace another machine made for
     /// the same repository.
     Link {

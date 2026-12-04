@@ -13,6 +13,7 @@ pub mod dependencies;
 pub mod elf;
 pub mod linux_package;
 pub mod manifest;
+pub mod release_gate;
 pub mod rpm_package;
 pub mod signature;
 pub mod version;
