@@ -585,6 +585,8 @@ The check runs on Linux only, and doesn't replace running `task check` on a Mac 
 
 Changed on 2026-11-30: `Hexsis-LLC/orc-notes` is public, and the self-hosted runners take only private repositories, so the first run waited with no runner. Asked how CI should run for this public repository, the owner chose, relayed by the orchestrator: "GitHub-hosted for this repo (Recommended)". So the workflow runs on GitHub's hosted runners (`ubuntu-24.04`), which are free for public repositories, and a pull request from a fork never reaches the owner's machines. "Every CI job runs on that label" now holds for the owner's private repositories; `egr-ubuntu-24.04` stays private-only.
 
+Changed on 2026-12-04: running `task check` on a Mac before each push is no longer required. Before a push, run the checks the change affects; CI's `task check` is the full run, and a pull request merges only when it's green at its head ([decision](#run-the-affected-checks-before-a-push-and-let-ci-run-task-check)).
+
 ## Make the desktop app responsive down to phone width
 
 Accepted on 2026-12-01. An agent testing 0.3.1 on the owner's Omarchy laptop found the app's views overlapping and clipping at every width below full screen, and the owner had seen the poor responsiveness too. Asked for a minimum window width and a narrow layout for the home view, the owner said, relayed by the orchestrator: "Can't we just do some responsive design and let it go down to a mobile width?" and "Just build a responsive layout."
@@ -686,6 +688,18 @@ Changed on 2026-12-02: print first, then answer. `--have-all` is refused until a
 ## Start sync's phase 3 with two parts of phase 2's check not checked
 
 Accepted on 2026-12-03. Phase 2's manual check of sync (the Cadre track `sync-service`, T2.6, AC-013) found both of the owner's machines, the MacBook Pro in slot 1 and Omarchy in slot 2, Live on 0.4.0 through the service at `https://orc.ex3.dev`, itself on 0.4.0: `orcnotes sync status` showed it on both machines, and the Mac app's Settings › Sync showed both Live. Both were connected from the CLI, after the owner approved each one's share lists. Two parts the owner checks weren't checked: connecting and disconnecting from Settings › Sync, and the web UI's Machines page. A third, the orchestrator's to read, wasn't in the evidence either: the schema 6 migration's backup and the replay test. Told the owner's two were left, the owner said: "Well, start that. What are we waiting for?", relayed by the orchestrator. So T2.6 is recorded as passed on what was checked, with those parts not checked, deferred on the owner's instruction to start phase 3; they are never counted as checked. Phase 3's manual check, T3.10, carries them: the owner's two, and the orchestrator reading the migration's backup and the replay test. Until a person checks them, the in-process tests of the app's sync worker (`apps/desktop/src-tauri/tests/sync.rs`) and of the web UI (`crates/orcnotes-sync-server/tests/web.rs`) are what covers them. The track's learning records the deferral, as it did [T1.8's waiver](#accept-the-sync-services-deploy-check-with-two-parts-waived).
+
+## Run the affected checks before a push and let CI run task check
+
+Accepted on 2026-12-04. The owner said, relayed by the orchestrator: "Stop running task check locally. It doesn't matter. It's going to run in CI anyway, so only run affected tests locally and let the CI run the full task check. You don't need to be running the entire 15-minute test run for every small little change you're doing, and then spend hours and hours doing a small hotfix or a small feature."
+
+So:
+
+- Before you push, run the tests the change affects, plus lint and format for the files you touched.
+- CI runs the full `task check` on every push to a pull request and to `main`.
+- A pull request merges only when CI's `task check` is green at its head.
+
+`task check` still runs every check locally when someone wants a full run. CI checks Linux only, so code that builds only on macOS is checked before merge by the affected tests run on a Mac. This narrows [Run task check in CI on every pull request](#run-task-check-in-ci-on-every-pull-request), which kept a full `task check` on a Mac before every push.
 
 ## Let agents rename a workspace
 
