@@ -909,79 +909,137 @@ mod given_parts_left_without_the_rest_naming_a_session {
     }
 }
 
-mod given_global_instruction_events_naming_the_workspaces_sessions {
+/// `seeded`, shared and connected, with its global instruction events'
+/// `details` and a queued `machine.snapshot` naming the sessions `names`.
+fn naming_sessions(names: &[&str]) -> Seeded {
+    let seeded = connected(Seeded::new());
+    shared(&seeded);
+    let details = serde_json::json!({ "sessions": names }).to_string();
+    seeded
+        .store
+        .connection()
+        .execute(
+            "UPDATE instruction_events SET details = ?1
+              WHERE instruction_id IN (SELECT id FROM instructions WHERE workspace_id IS NULL)",
+            [&details],
+        )
+        .unwrap();
+    let snapshot = serde_json::json!({
+        "v": 1, "op": "op-snapshot", "machine": "gid-machine", "machine_seq": 10,
+        "workspace": null, "schema": orcnotes_core::schema::SCHEMA_VERSION,
+        "written_by": "0.5.0", "written_at": AT, "base_seq": 0,
+        "kind": "machine.snapshot",
+        "body": {
+            "v": 1, "session": null, "carry_out": [],
+            "tables": [{"table": "instruction_events", "columns": ["id", "details"],
+                        "rows": [[1, details]]}],
+            "new": {"gids": [], "numbers": []},
+            "writer": {"name": "mac", "slot": 1, "known": []},
+            "expect": {"check": "nothing"},
+            "effects": {"pending": [], "checkpoints": [], "friction_pending": []}
+        }
+    });
+    queue(&seeded, &snapshot);
+    seeded
+}
+
+/// The `details` of the global instruction events.
+fn global_details(seeded: &Seeded) -> Vec<String> {
+    seeded
+        .store
+        .connection()
+        .prepare(
+            "SELECT details FROM instruction_events
+              WHERE instruction_id IN (SELECT id FROM instructions WHERE workspace_id IS NULL)",
+        )
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+/// The queued `machine.snapshot`.
+fn queued_snapshot(seeded: &Seeded) -> serde_json::Value {
+    outbox_rows(seeded)
+        .into_iter()
+        .find(|row| row.0 == "op-snapshot")
+        .unwrap()
+        .4
+}
+
+mod given_instruction_events_naming_a_session_only_the_workspace_has {
     use super::*;
 
     fn act() -> Seeded {
-        let mut seeded = connected(Seeded::new());
-        shared(&seeded);
-        let conn = seeded.store.connection();
-        conn.execute(
-            "UPDATE instruction_events SET details = '{\"sessions\":[\"s1\",\"elsewhere\"]}'
-              WHERE instruction_id IN (SELECT id FROM instructions WHERE workspace_id IS NULL)",
-            [],
-        )
-        .unwrap();
-        let snapshot = serde_json::json!({
-            "v": 1, "op": "op-snapshot", "machine": "gid-machine", "machine_seq": 10,
-            "workspace": null, "schema": orcnotes_core::schema::SCHEMA_VERSION,
-            "written_by": "0.5.0", "written_at": AT, "base_seq": 0,
-            "kind": "machine.snapshot",
-            "body": {
-                "v": 1, "session": null, "carry_out": [],
-                "tables": [{"table": "instruction_events", "columns": ["id", "details"],
-                            "rows": [[1, "{\"sessions\":[\"s1\",\"elsewhere\"]}"]]}],
-                "new": {"gids": [], "numbers": []},
-                "writer": {"name": "mac", "slot": 1, "known": []},
-                "expect": {"check": "nothing"},
-                "effects": {"pending": [], "checkpoints": [], "friction_pending": []}
-            }
-        });
-        queue(&seeded, &snapshot);
+        let mut seeded = naming_sessions(&["only-doomed", "elsewhere"]);
+        seeded
+            .store
+            .connection()
+            .execute(
+                "INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at, gid, machine_id)
+                 SELECT id, 'only-doomed', 'codex', ?1, ?1, 'gid-only-doomed', 1 FROM workspaces WHERE name = 'doomed'",
+                [AT],
+            )
+            .unwrap();
         workspace::delete(&mut seeded.store, "doomed").unwrap();
         seeded
     }
 
     #[test]
-    fn when_it_is_deleted_then_the_events_no_longer_name_them() {
+    fn when_it_is_deleted_then_the_events_no_longer_name_it() {
         let seeded = act();
-        let details: Vec<String> = seeded
-            .store
-            .connection()
-            .prepare(
-                "SELECT details FROM instruction_events
-                  WHERE instruction_id IN (SELECT id FROM instructions WHERE workspace_id IS NULL)",
-            )
-            .unwrap()
-            .query_map([], |row| row.get(0))
-            .unwrap()
-            .collect::<rusqlite::Result<_>>()
-            .unwrap();
+        let details = global_details(&seeded);
         assert!(
-            details
-                .iter()
-                .all(|details| details == "{\"sessions\":[\"elsewhere\"]}"),
+            details.iter().all(|details| details == "{\"sessions\":[\"elsewhere\"]}"),
             "{details:?}"
         );
     }
 
     #[test]
-    fn when_it_is_deleted_then_the_machine_snapshot_no_longer_names_them() {
-        let seeded = act();
-        let snapshot = outbox_rows(&seeded)
-            .into_iter()
-            .find(|row| row.0 == "op-snapshot")
-            .unwrap()
-            .4;
+    fn when_it_is_deleted_then_the_machine_snapshot_no_longer_names_it() {
+        let snapshot = queued_snapshot(&act());
         assert_eq!(
             (
                 snapshot["body"]["tables"][0]["rows"][0][1].as_str(),
                 snapshot["body"]["scrubbed"]["workspace"].as_str()
             ),
+            (Some("{\"sessions\":[\"elsewhere\"]}"), Some("gid-ws-doomed"))
+        );
+    }
+}
+
+mod given_instruction_events_naming_a_session_name_two_workspaces_share {
+    use super::*;
+
+    /// Both seeded workspaces have a session `s1`.
+    fn act() -> Seeded {
+        let mut seeded = naming_sessions(&["s1", "elsewhere"]);
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        seeded
+    }
+
+    #[test]
+    fn when_one_is_deleted_then_the_events_still_name_it() {
+        let seeded = act();
+        let details = global_details(&seeded);
+        assert!(
+            details
+                .iter()
+                .all(|details| details == "{\"sessions\":[\"s1\",\"elsewhere\"]}"),
+            "{details:?}"
+        );
+    }
+
+    #[test]
+    fn when_one_is_deleted_then_the_machine_snapshot_is_left_as_it_was() {
+        let snapshot = queued_snapshot(&act());
+        assert_eq!(
             (
-                Some("{\"sessions\":[\"elsewhere\"]}"),
-                Some("gid-ws-doomed")
-            )
+                snapshot["body"]["tables"][0]["rows"][0][1].as_str(),
+                snapshot["body"].get("scrubbed").is_none()
+            ),
+            (Some("{\"sessions\":[\"s1\",\"elsewhere\"]}"), true)
         );
     }
 }

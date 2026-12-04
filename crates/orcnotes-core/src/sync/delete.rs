@@ -134,9 +134,16 @@ pub(crate) fn all_gids(tx: &Transaction<'_>) -> Result<BTreeSet<String>> {
     Ok(gids)
 }
 
-/// The names of the sessions of the workspace with id `workspace`.
+/// The names of the sessions of the workspace with id `workspace` that no
+/// session of any other workspace has: the names a delete may remove from
+/// `details`, which names sessions without their workspace. A name another
+/// workspace's session shares stays, since the delete never changes what
+/// belongs to another workspace.
 pub(crate) fn session_names(tx: &Transaction<'_>, workspace: i64) -> Result<BTreeSet<String>> {
-    let mut stmt = tx.prepare("SELECT name FROM sessions WHERE workspace_id = ?1")?;
+    let mut stmt = tx.prepare(
+        "SELECT DISTINCT name FROM sessions WHERE workspace_id = ?1
+            AND name NOT IN (SELECT name FROM sessions WHERE workspace_id <> ?1)",
+    )?;
     let names = stmt
         .query_map([workspace], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
@@ -145,8 +152,8 @@ pub(crate) fn session_names(tx: &Transaction<'_>, workspace: i64) -> Result<BTre
 
 /// Removes the names in `names` from the `details` of the global
 /// instruction events, which list the sessions an instruction was pending
-/// in when it was removed (FR-005). A session of another workspace that
-/// shares a name loses it there too: `details` names no workspace.
+/// in when it was removed (FR-005). `names` holds only names no other
+/// workspace's session has, so nothing of another workspace changes.
 pub(crate) fn strip_local_names(tx: &Transaction<'_>, names: &BTreeSet<String>) -> Result<()> {
     let rows: Vec<(i64, String)> = tx
         .prepare(
