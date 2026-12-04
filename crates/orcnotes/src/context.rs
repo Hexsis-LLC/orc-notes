@@ -161,6 +161,12 @@ impl Context {
             if let Some(draft) = draft {
                 crate::operations::record(tx, draft)?;
             }
+            // Every location this machine hasn't sent yet follows the
+            // write's own operation (workspace-locations FR-003); a replay
+            // sends nothing.
+            if replaying.is_none() {
+                orcnotes_core::sync::locate::record_unlocated(tx)?;
+            }
             if let (Some(replaying), Some(before)) = (&replaying, &before) {
                 crate::operations::reconcile(tx, replaying, before)?;
             }

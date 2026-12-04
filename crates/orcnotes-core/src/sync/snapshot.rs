@@ -1221,8 +1221,15 @@ pub fn share_all(
                 "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
                 rusqlite::params![format!("shared:{service}:{gid}"), crate::clock::now()],
             )?;
+            // Its location follows its snapshot, which replaces the copy's
+            // workspace without one (workspace-locations FR-003).
+            tx.execute(
+                "DELETE FROM sync_state WHERE key = ?1",
+                [crate::sync::locate::located_key(&gid)],
+            )?;
             shared.push(name);
         }
+        crate::sync::locate::record_unlocated(tx)?;
         Ok(Shared {
             workspaces: shared,
             machine: machine.clone(),

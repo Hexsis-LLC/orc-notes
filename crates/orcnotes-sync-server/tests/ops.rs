@@ -5,7 +5,7 @@ mod support;
 
 use serde_json::{Value, json};
 use std::time::Duration;
-use support::{TestService, machine_add, workspace_create};
+use support::{TestService, machine_add, workspace_create, workspace_locate};
 
 /// A service with one connected machine: the service, the machine's ID,
 /// and its token.
@@ -330,6 +330,46 @@ async fn given_a_workspace_a_machine_created_when_the_overview_is_read_then_it_s
         page.contains("orc-notes") && page.contains("1 operation"),
         "{page}"
     );
+}
+
+/// workspace-locations FR-010: a machine's paths reach the service, which
+/// keeps them in the operations it relays and shows none of them.
+mod given_a_machine_that_sends_a_workspaces_location {
+    use super::*;
+
+    const GID: &str = "0193a1b2-0000-7000-8000-0000000000aa";
+    const PATH: &str = "/Users/someone/work/notes";
+
+    async fn act() -> (TestService, support::Session, support::Reply) {
+        let (service, uid, token) = one_machine().await;
+        let reply = service
+            .send_ops(
+                &token,
+                &[
+                    workspace_create(&uid, 1, GID, "notes"),
+                    workspace_locate(&uid, 2, GID, PATH),
+                ],
+            )
+            .await;
+        let session = service.sign_in().await;
+        (service, session, reply)
+    }
+
+    #[tokio::test]
+    async fn then_the_service_takes_it() {
+        let (_service, _session, reply) = act().await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+
+    #[tokio::test]
+    async fn then_no_page_of_the_web_ui_shows_the_path() {
+        let (service, session, _) = act().await;
+        let mut pages = String::new();
+        for path in ["/", "/machines"] {
+            pages.push_str(&service.get(path, Some(&session.cookie)).await.body);
+        }
+        assert!(!pages.contains(PATH), "{pages}");
+    }
 }
 
 /// Review B L1 of PR #101: the token is checked before the body is read, so

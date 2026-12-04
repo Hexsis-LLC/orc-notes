@@ -1339,6 +1339,7 @@ pub fn command_of(
     let command = match operation {
         Operation::WorkspaceSnapshot(_)
         | Operation::MachineSnapshot(_)
+        | Operation::WorkspaceLocate(_)
         | Operation::OperationPart(_) => return Ok(None),
         Operation::WorkspaceCreate(b) => Command::Init(InitArgs {
             empty: matches!(b.args.source, op::InitSource::Empty),

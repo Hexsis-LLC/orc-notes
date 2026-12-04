@@ -86,6 +86,14 @@ pub fn run(command: &SyncCommand) -> CommandResult {
         }
         SyncCommand::Status => status(&files),
         SyncCommand::Now => {
+            // A machine connected before it knew locations records them
+            // here too, before sending (workspace-locations FR-003). The
+            // app's Sync now shares the code below and records nothing.
+            if files.read()?.connection.is_some() {
+                let mut store = orcnotes_core::Store::open_default()?;
+                store.set_writer(orcnotes_core::sync::settings::writer(&files)?);
+                store.write(orcnotes_core::sync::locate::record_unlocated)?;
+            }
             let synced = crate::sync_now::sync_now(&files, orcnotes_sync_client::INTERACTIVE)?;
             Ok(Output::new(json!(synced), synced.summary()))
         }

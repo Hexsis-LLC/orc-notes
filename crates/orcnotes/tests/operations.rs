@@ -224,12 +224,15 @@ mod given_a_connected_machine {
     fn when_a_workspace_is_initialised_then_it_records_it() {
         let connected = connected();
         let outside = connected.env.outside();
+        let before = outbox(&connected.env).len();
 
         connected
             .env
             .run_with(&outside, &["init", "--workspace", "other", "--empty"], &[]);
 
-        assert_eq!(last(&connected.env)["kind"], "workspace.create");
+        // Its location follows it (workspace-locations FR-003), so the
+        // command's own operation is the first it records.
+        assert_eq!(outbox(&connected.env)[before]["kind"], "workspace.create");
     }
     records!(
         when_a_session_starts_then_it_records_it,
