@@ -2,7 +2,8 @@
 //! (workspace-rename FR-012, FR-016, AC-008, AC-010): a copy takes another
 //! machine's rename, a copy whose machine's stream begins with a schema 7
 //! snapshot applies it, and a copy a schema 7 build stopped is rebuilt
-//! across the bump.
+//! across the bump, whether it stopped at a newer schema or because its holds
+//! differed (issue #114), and is listed as stopped while still at schema 7.
 
 mod support;
 
@@ -139,6 +140,44 @@ fn omarchy_from_schema_7() -> (SyncService, String, Env) {
     (service, omarchy, mac)
 }
 
+/// Mac's copy of omarchy (`omarchy_from_schema_7`), made at schema 7 by an
+/// older build and stopped at the service's operation 2, with the reason
+/// `why` and the stopping `version`: the service, omarchy's ID, and mac.
+fn copy_at_schema_7_stopped(why: &str, version: &str) -> (SyncService, String, Env) {
+    let (service, omarchy, mac) = omarchy_from_schema_7();
+    let dir = orcnotes::copies::copy_dir(&mac.data, &omarchy);
+    std::fs::create_dir_all(&dir).unwrap();
+    let conn = rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+    orcnotes_core::sync::scope::register(&conn).unwrap();
+    orcnotes_core::schema::create_at_version(&conn, 7).unwrap();
+    let stopped = serde_json::json!({
+        "machine": omarchy,
+        "seq": 2,
+        "why": why,
+        "version": version,
+    });
+    conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)",
+        [stopped.to_string()],
+    )
+    .unwrap();
+    drop(conn);
+    (service, omarchy, mac)
+}
+
+/// The schema version of mac's copy of `machine`, read without opening it
+/// through the store, which would migrate it.
+fn copy_schema(env: &Env, machine: &str) -> i64 {
+    let dir = orcnotes::copies::copy_dir(&env.data, machine);
+    let conn = rusqlite::Connection::open_with_flags(
+        dir.join(orcnotes_core::store::DATABASE_FILE),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    conn.pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap()
+}
+
 mod given_another_machine_renamed_its_workspace {
     use super::*;
 
@@ -197,26 +236,33 @@ mod given_a_copy_a_schema_7_build_stopped_at_a_schema_8_operation {
     use super::*;
 
     fn setup() -> (SyncService, String, Env) {
-        let (service, omarchy, mac) = omarchy_from_schema_7();
-        let dir = orcnotes::copies::copy_dir(&mac.data, &omarchy);
-        std::fs::create_dir_all(&dir).unwrap();
-        let conn =
-            rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
-        orcnotes_core::sync::scope::register(&conn).unwrap();
-        orcnotes_core::schema::create_at_version(&conn, 7).unwrap();
-        let stopped = serde_json::json!({
-            "machine": omarchy,
-            "seq": 2,
-            "why": "the operation's schema is newer than this build's",
-            "version": "0.4.0",
-        });
-        conn.execute(
-            "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)",
-            [stopped.to_string()],
-        )
-        .unwrap();
-        drop(conn);
-        (service, omarchy, mac)
+        copy_at_schema_7_stopped("the operation's schema is newer than this build's", "0.4.0")
+    }
+
+    mod when_this_machine_lists_its_stopped_copies {
+        use super::*;
+
+        fn act() -> (SyncService, String, Env, Vec<orcnotes::copies::Stopped>) {
+            let (service, omarchy, mac) = setup();
+            let stopped = orcnotes::copies::stopped(&mac.data).unwrap();
+            (service, omarchy, mac, stopped)
+        }
+
+        #[test]
+        fn then_it_lists_the_copys_stop() {
+            let (_service, omarchy, _, stopped) = act();
+            let listed: Vec<_> = stopped
+                .iter()
+                .map(|stop| (stop.machine.as_str(), stop.seq))
+                .collect();
+            assert_eq!(listed, [(omarchy.as_str(), 2)]);
+        }
+
+        #[test]
+        fn then_the_copy_stays_at_schema_7() {
+            let (_service, omarchy, mac, _) = act();
+            assert_eq!(copy_schema(&mac, &omarchy), 7);
+        }
     }
 
     mod when_the_updated_machine_syncs_now {
@@ -242,6 +288,50 @@ mod given_a_copy_a_schema_7_build_stopped_at_a_schema_8_operation {
 
         #[test]
         fn then_the_copy_holds_what_the_schema_8_operation_added() {
+            let (_service, omarchy, mac, _) = act();
+            assert!(copy_machines(&mac, &omarchy).contains(&"buildbox".to_owned()));
+        }
+    }
+}
+
+mod given_a_copy_at_schema_7_stopped_because_its_holds_differed {
+    use super::*;
+
+    /// Stopped by this version, so only the holds-differed reason restarts
+    /// it (issue #114).
+    fn setup() -> (SyncService, String, Env) {
+        copy_at_schema_7_stopped(
+            &format!(
+                "{}: [] instead of [\"x\"]",
+                orcnotes::operations::HOLDS_DIFFER
+            ),
+            orcnotes_core::VERSION,
+        )
+    }
+
+    mod when_this_machine_syncs_now {
+        use super::*;
+
+        fn act() -> (SyncService, String, Env, serde_json::Value) {
+            let (service, omarchy, mac) = setup();
+            let synced = mac.json(&["sync", "now"]);
+            (service, omarchy, mac, synced)
+        }
+
+        #[test]
+        fn then_the_copy_no_longer_stops() {
+            let (_service, _, _, synced) = act();
+            assert_eq!(synced["data"]["stopped"], serde_json::json!([]), "{synced}");
+        }
+
+        #[test]
+        fn then_the_rebuilt_copy_holds_the_schema_7_snapshots_workspace() {
+            let (_service, omarchy, mac, _) = act();
+            assert_eq!(copy_names(&mac, &omarchy), ["repo"]);
+        }
+
+        #[test]
+        fn then_the_rebuilt_copy_holds_what_the_schema_8_operation_added() {
             let (_service, omarchy, mac, _) = act();
             assert!(copy_machines(&mac, &omarchy).contains(&"buildbox".to_owned()));
         }
