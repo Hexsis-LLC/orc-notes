@@ -461,7 +461,10 @@ mod given_a_scrubbed_operation_over_the_limit_sent_again_whole {
     async fn when_the_service_doesnt_store_it_and_it_is_the_next_one_then_it_is_stored_whole() {
         let seeded = seeded().await;
         let (_, kept) = near_the_limit(&seeded.a.0, 6, 10);
-        let reply = seeded.service.send_ops(&seeded.a.1, std::slice::from_ref(&kept)).await;
+        let reply = seeded
+            .service
+            .send_ops(&seeded.a.1, std::slice::from_ref(&kept))
+            .await;
         assert_eq!(reply.status, 200, "{}", reply.body);
         let ops = relayed(&seeded.service, &seeded.b.1).await;
         assert_eq!(
