@@ -1274,6 +1274,7 @@ pub fn migrate(snapshot: &mut WorkspaceSnapshot, schema: i64) -> Result<()> {
     for from in schema..current {
         match from {
             7 => step_7_to_8(snapshot)?,
+            8 => step_8_to_9(snapshot)?,
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -1302,6 +1303,10 @@ pub fn migrate_machine(share: &mut MachineSnapshot, schema: i64) -> Result<()> {
         match from {
             // Schema 8 changes none of a machine's own tables.
             7 => {}
+            // Schema 9 adds two columns to instructions: a share from
+            // before carries neither, and its instructions apply on every
+            // machine, owned by the machine that shares them.
+            8 => refuse_new_columns(&share.tables, 8)?,
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -1312,8 +1317,6 @@ pub fn migrate_machine(share: &mut MachineSnapshot, schema: i64) -> Result<()> {
             }
         }
     }
-    // No step changes a share yet; the next schema's step rewrites it here.
-    let _ = share;
     Ok(())
 }
 
@@ -1329,6 +1332,35 @@ fn step_7_to_8(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
         return Err(Error::new(
             ErrorCode::Storage,
             "a snapshot at schema 7 carries workspace_renames, which schema 7 doesn't have",
+        ));
+    }
+    Ok(())
+}
+
+/// Schema 9 only adds `instructions.scope_machine` and `owner_machine`. A
+/// schema 8 snapshot's workspace instructions carry neither, which is
+/// right: a workspace instruction has no machine scope, and the workspace's
+/// own machine owns it.
+fn step_8_to_9(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
+    refuse_new_columns(&snapshot.tables, 8)
+}
+
+/// Refuses a snapshot from `schema` whose instructions carry a column only
+/// schema 9 has.
+fn refuse_new_columns(tables: &[crate::sync::operation::SnapshotTable], schema: i64) -> Result<()> {
+    let carries = tables.iter().any(|table| {
+        table.table == "instructions"
+            && table
+                .columns
+                .iter()
+                .any(|column| column == "scope_machine" || column == "owner_machine")
+    });
+    if carries {
+        return Err(Error::new(
+            ErrorCode::Storage,
+            format!(
+                "a snapshot at schema {schema} carries instructions.scope_machine or owner_machine, which schema {schema} doesn't have"
+            ),
         ));
     }
     Ok(())
