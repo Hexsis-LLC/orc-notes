@@ -1050,7 +1050,7 @@ mod given_a_workspace_shared_again_after_a_switch_of_service {
 
     /// Connected to one service, a global instruction added in the session,
     /// then switched to a second service, sharing the workspace again; the
-    /// workspace is deleted there and the delete sent (AC-011).
+    /// workspace is deleted there and the delete sent (AC-010).
     fn act() -> (SyncService, SyncService, Env, String, support::Run) {
         let (first, env, _) = connected();
         env.ack_pending("s1");
