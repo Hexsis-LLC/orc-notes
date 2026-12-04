@@ -624,7 +624,7 @@ describe('Given a connected machine whose copy of another machine stopped', () =
 	it('Then it says in one plain line which machine stopped, and where', () => {
 		expect(
 			screen.getByText(
-				"Stopped at omarchy's operation 7: this version can't apply it yet. Updating Orc Notes usually fixes it."
+				"omarchy's copy stopped at the service's operation 7: this copy couldn't apply it. The details say why."
 			)
 		).toBeTruthy();
 	});
@@ -792,7 +792,7 @@ describe('Given a Sync now that found a copy of another machine stopped', () => 
 
 	it('Then it names the machine, not its ID, in plain words', () => {
 		expect(
-			screen.getByText(/omarchy's work stopped updating here at its operation 3/)
+			screen.getByText(/omarchy's work stopped updating here at the service's operation 3/)
 		).toBeTruthy();
 	});
 

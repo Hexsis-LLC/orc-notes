@@ -64,8 +64,14 @@
 					<span class="meta">read-only copy</span>
 				</h2>
 				{#if machine.stopped}
-					<div class="stopped" role="status">
-						<StoppedCopy name={machine.name} seq={machine.stopped.seq} why={machine.stopped.why} />
+					<div class="stopped">
+						<StoppedCopy
+							name={machine.name}
+							seq={machine.stopped.seq}
+							why={machine.stopped.why}
+							cause={machine.stopped.cause}
+							live
+						/>
 						<p class="then">It shows {machine.name}'s work as it was then.</p>
 					</div>
 				{/if}

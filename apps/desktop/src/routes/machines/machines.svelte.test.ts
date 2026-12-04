@@ -145,7 +145,7 @@ describe('Given a copy that stopped', () => {
 	it('Then it says in one plain line where it stopped', () => {
 		expect(
 			screen.getByText(
-				"Stopped at omarchy's operation 7: this version can't apply it yet. Updating Orc Notes usually fixes it."
+				"omarchy's copy stopped at the service's operation 7: this copy couldn't apply it. The details say why."
 			)
 		).toBeTruthy();
 	});

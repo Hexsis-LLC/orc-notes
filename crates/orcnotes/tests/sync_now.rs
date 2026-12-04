@@ -386,7 +386,7 @@ mod given_a_copy_this_version_stopped {
         let text = mac.ok(&["sync", "now"]).stdout;
         assert!(
             text.contains(
-                "The copy of omarchy stopped at its operation 1: this version can't apply it yet."
+                "The copy of omarchy stopped at the service's operation 1: this version of Orc Notes can't read it."
             ) && !text.contains("doesn't know"),
             "{text}"
         );
@@ -409,7 +409,7 @@ mod given_a_copy_this_version_stopped {
         let text = mac.ok(&["sync", "status"]).stdout;
         assert!(
             text.contains(
-                "The copy of omarchy stopped at its operation 1: this version can't apply it yet."
+                "The copy of omarchy stopped at the service's operation 1: this version of Orc Notes can't read it."
             ) && !text.contains("doesn't know"),
             "{text}"
         );
@@ -592,4 +592,22 @@ mod given_a_copy_0_5_0_stopped_over_its_recorded_holds {
             ["From omarchy.", "More from omarchy."]
         );
     }
+}
+
+/// Review of PR #129: a copy that won't open, as one at a newer schema or
+/// mid-rebuild, never fails `sync status`.
+#[test]
+fn given_a_copy_that_wont_open_when_the_status_is_read_then_it_still_answers() {
+    let (_service, _omarchy, _, mac) = mac_caught_up_with_omarchy();
+    let broken = orcnotes::copies::copy_dir(&mac.data, "0193a1b2-0000-7000-8000-0000000000dd");
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(
+        broken.join(orcnotes_core::store::DATABASE_FILE),
+        "not a database",
+    )
+    .unwrap();
+
+    let status = mac.json(&["sync", "status"]);
+
+    assert_eq!(status["ok"], true, "{status}");
 }

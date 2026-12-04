@@ -106,7 +106,13 @@ const stoppedWhy = `replaying an operation raised other holds than it recorded: 
 	friction_pending: []
 })} instead of ${JSON.stringify({ pending: [], checkpoints: [], friction_pending: [] })}`;
 
-const stoppedCopy = { machine: 'mbp', seq: 12, why: stoppedWhy, version: '0.5.0' };
+const stoppedCopy = {
+	machine: 'mbp',
+	seq: 12,
+	why: stoppedWhy,
+	version: '0.5.0',
+	cause: 'holds_differed' as const
+};
 
 const connectedStopped = {
 	connected: true,

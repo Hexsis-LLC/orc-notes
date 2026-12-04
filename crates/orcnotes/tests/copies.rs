@@ -538,3 +538,172 @@ mod given_a_write_that_opened_a_cadence_checkpoint_after_work_went_stale {
         );
     }
 }
+
+/// Review of PR #129: one of two overdue entries resolved, so the write
+/// records a cadence checkpoint with an `overdue` item for the other, a
+/// friction item, and a pending `every:3/1h` instruction; then the writer
+/// clears the instruction, settles the checkpoint, and writes twice more.
+mod given_a_write_that_left_an_entry_overdue {
+    use super::*;
+
+    /// A's operations, and what B's copy did applying them.
+    fn act() -> (Vec<Relayed>, copies::Applied) {
+        let service = SyncService::start();
+        let (_, token) = service.add_machine("mac");
+        let a = Env::with_session();
+        a.relax_context_check();
+        a.write(&[
+            "workspace",
+            "set",
+            "--checkpoint-every",
+            "2",
+            "--checkpoint-min-interval",
+            "1m",
+            "--user-said",
+            "Check every two writes.",
+        ]);
+        a.write(&[
+            "instructions",
+            "add",
+            "Re-read the plan.",
+            "--layer",
+            "global",
+            "--cadence",
+            "every:3/1h",
+        ]);
+        for title in ["Ship the parser", "Write the docs"] {
+            a.ack_pending("s1");
+            a.write(&[
+                "entry",
+                "add",
+                title,
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ]);
+        }
+        a.ack_pending("s1");
+        a.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        // Days pass with nothing sent: both entries go overdue, and the
+        // instruction and the last checkpoint come due.
+        a.sql(
+            "UPDATE entries SET updated_at = '2026-11-01T00:00:00.000Z',
+                    checked_at = '2026-11-01T00:00:00.000Z',
+                    next_step_changed_at = '2026-11-01T00:00:00.000Z';
+             UPDATE checkpoints SET settled_at = '2026-11-01T00:00:00.000Z',
+                    opened_at = '2026-11-01T00:00:00.000Z'
+              WHERE settled_at IS NOT NULL;
+             UPDATE statuses SET check_within_secs = 86400 WHERE name = 'todo';
+             UPDATE instruction_acks SET acked_at = '2026-11-01T00:00:00.000Z';
+             UPDATE instruction_events SET at = '2026-11-01T00:00:00.000Z';
+             UPDATE session_events SET at = '2026-10-31T00:00:00.000Z';
+             UPDATE sessions SET write_count = write_count + 40;",
+        );
+        a.write(&[
+            "entry",
+            "next",
+            "e1",
+            "--next-step",
+            "Pick it up again",
+            "--next-by",
+            "agent",
+        ]);
+        a.ack_pending("s1");
+        a.write(&["entry", "touch", "e2", "--note", "Still on it."]);
+        a.write(&["checkpoint", "settle", "c2.2", "--outcome", "none"]);
+        a.write(&["log", "add", "Back at it."]);
+        a.write(&["log", "add", "Still going."]);
+        let ops = relayed(&a, 0);
+        let b = machine_b();
+        let applied = copies::apply(&b.data, B, &ops).unwrap();
+        (ops, applied)
+    }
+
+    #[test]
+    fn when_a_records_it_then_one_operation_holds_an_overdue_item_and_a_pending_instruction() {
+        let (ops, _) = act();
+        let shaped = ops.iter().any(|op| {
+            let effects = op
+                .envelope
+                .operation
+                .common(|common| common.effects.clone());
+            !effects.pending.is_empty()
+                && effects
+                    .checkpoints
+                    .iter()
+                    .any(|checkpoint| checkpoint.items.iter().any(|item| item.kind == "overdue"))
+        });
+        assert!(shaped);
+    }
+
+    #[test]
+    fn when_b_applies_them_then_no_copy_stops() {
+        let (_, applied) = act();
+        assert_eq!(applied.stopped, Vec::new());
+    }
+}
+
+/// Review of PR #129: a recorded hold naming a friction key the copy
+/// doesn't hold stops the copy, as one naming any missing row does.
+#[test]
+fn given_an_operation_recording_pending_friction_for_a_key_the_copy_lacks_when_b_applies_it_then_the_copy_stops_naming_the_key()
+ {
+    let (_service, _a, _uid, mut ops) = machine_a();
+    let last = ops.len() - 1;
+    let mut changed = serde_json::to_value(&ops[last].envelope).unwrap();
+    let session = changed["body"]["session"].clone();
+    changed["body"]["effects"]["friction_pending"] =
+        serde_json::json!([{ "key": "no-such-key", "session": session }]);
+    ops[last].envelope = serde_json::from_value(changed).unwrap();
+    let b = machine_b();
+
+    let applied = copies::apply(&b.data, B, &ops).unwrap();
+
+    assert!(
+        applied
+            .stopped
+            .first()
+            .is_some_and(|stopped| stopped.why.contains("the friction key no-such-key")),
+        "{:?}",
+        applied.stopped
+    );
+}
+
+/// Review of PR #129: a stop's plain line is chosen by its kind.
+mod given_a_stops_reason {
+    use orcnotes::copies::Cause;
+
+    #[test]
+    fn when_this_build_cant_read_the_operation_then_it_is_unreadable() {
+        assert_eq!(
+            Cause::of("an operation's body is version 9, which this build doesn't read"),
+            Cause::Unreadable
+        );
+    }
+
+    #[test]
+    fn when_replay_re_judged_the_recorded_holds_then_the_holds_differed() {
+        assert_eq!(
+            Cause::of(
+                "replaying an operation raised other holds than it recorded: {} instead of {}"
+            ),
+            Cause::HoldsDiffered
+        );
+    }
+
+    #[test]
+    fn when_the_operation_names_a_row_the_copy_lacks_then_it_is_another_kind() {
+        assert_eq!(
+            Cause::of("an operation's recorded holds name the session x this copy doesn't hold"),
+            Cause::Other
+        );
+    }
+}

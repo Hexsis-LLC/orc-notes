@@ -167,7 +167,14 @@ pub struct Before {
     checkpoint: i64,
     friction: BTreeMap<i64, Option<i64>>,
     workspace: i64,
+    /// `sqlite_sequence`'s checkpoint and checkpoint-item counters, none
+    /// before the first row, so a copy keeping the recorded holds puts them
+    /// back as they were (review of PR #129).
+    sequences: [Option<i64>; 2],
 }
+
+/// The tables whose `sqlite_sequence` counters [`Before`] keeps.
+const SEQUENCED: [&str; 2] = ["checkpoints", "checkpoint_items"];
 
 impl Before {
     pub fn capture(tx: &Transaction<'_>) -> Result<Before> {
@@ -191,6 +198,20 @@ impl Before {
             workspace: tx.query_row("SELECT IFNULL(MAX(id), 0) FROM workspaces", [], |row| {
                 row.get(0)
             })?,
+            sequences: {
+                use rusqlite::OptionalExtension;
+                let mut sequences = [None; 2];
+                for (slot, table) in sequences.iter_mut().zip(SEQUENCED) {
+                    *slot = tx
+                        .query_row(
+                            "SELECT seq FROM sqlite_sequence WHERE name = ?1",
+                            [table],
+                            |row| row.get(0),
+                        )
+                        .optional()?;
+                }
+                sequences
+            },
         })
     }
 
@@ -491,13 +512,17 @@ fn keep_recorded(tx: &Transaction<'_>, replaying: &Replaying, before: &Before) -
         [before.checkpoint],
     )?;
     tx.execute("DELETE FROM checkpoints WHERE id > ?1", [before.checkpoint])?;
-    // The recorded checkpoints take the row IDs the raised ones had.
-    tx.execute_batch(
-        "UPDATE sqlite_sequence SET seq = (SELECT IFNULL(MAX(id), 0) FROM checkpoints)
-          WHERE name = 'checkpoints';
-         UPDATE sqlite_sequence SET seq = (SELECT IFNULL(MAX(id), 0) FROM checkpoint_items)
-          WHERE name = 'checkpoint_items';",
-    )?;
+    // The counters go back to what they were before the write, so the
+    // recorded checkpoints take the row IDs the raised ones did.
+    for (table, sequence) in SEQUENCED.iter().zip(before.sequences) {
+        match sequence {
+            Some(sequence) => tx.execute(
+                "UPDATE sqlite_sequence SET seq = ?2 WHERE name = ?1",
+                params![table, sequence],
+            )?,
+            None => tx.execute("DELETE FROM sqlite_sequence WHERE name = ?1", [table])?,
+        };
+    }
     let friction: Vec<(i64, Option<i64>)> = {
         let mut stmt = tx.prepare("SELECT id, pending_session_id FROM friction_keys")?;
         stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -593,12 +618,15 @@ fn keep_recorded(tx: &Transaction<'_>, replaying: &Replaying, before: &Before) -
         let Some(session) = &friction.session else {
             continue;
         };
-        tx.execute(
+        let changed = tx.execute(
             "UPDATE friction_keys SET pending_session_id = ?2
               WHERE key = ?1
                 AND workspace_id = (SELECT workspace_id FROM sessions WHERE id = ?2)",
             params![friction.key, session_id(&session.gid)?],
         )?;
+        if changed == 0 {
+            return Err(missing(&format!("the friction key {}", friction.key)));
+        }
     }
     Ok(())
 }

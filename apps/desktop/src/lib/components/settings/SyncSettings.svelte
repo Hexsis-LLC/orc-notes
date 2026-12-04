@@ -146,7 +146,7 @@
 			const name =
 				status.value?.machines.find((m) => m.id === copy.machine)?.name ?? 'Another machine';
 			// The reason itself is under Copies stopped, collapsed (issue #114).
-			parts.push(`${name}'s work stopped updating here at its operation ${copy.seq}.`);
+			parts.push(`${name}'s work stopped updating here at the service's operation ${copy.seq}.`);
 		}
 		return parts.join(' ');
 	}
@@ -282,7 +282,7 @@
 					<ul class="machines" aria-label="Copies of other machines that stopped">
 						{#each stopped as copy (copy.machine)}
 							<li class="stopped">
-								<StoppedCopy name={copy.name} seq={copy.seq} why={copy.why} />
+								<StoppedCopy name={copy.name} seq={copy.seq} why={copy.why} cause={copy.cause} />
 							</li>
 						{/each}
 					</ul>

@@ -34,34 +34,89 @@ pub struct Relayed {
     pub envelope: Envelope,
 }
 
-/// A copy that stopped: its machine, the `seq` it stopped at, and why.
+/// A copy that stopped: its machine, the service's `seq` of the operation
+/// it stopped at, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stopped {
     pub machine: String,
+    /// The service's sequence number of the operation, not the machine's
+    /// own count.
     pub seq: i64,
     pub why: String,
     /// The Orc Notes version that stopped it: a copy starts again only on
     /// another version, which may read or apply what this one couldn't.
     #[serde(default)]
     pub version: String,
+    /// What kind of stop it is, read from `why`, for the plain line people
+    /// read (review of PR #129).
+    #[serde(default)]
+    pub cause: Cause,
+}
+
+/// What kind of stop a copy's is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cause {
+    /// This build can't read the operation: its envelope, body, kind,
+    /// fields, or schema are newer. Another version usually can.
+    Unreadable,
+    /// Replay re-judged the holds the operation recorded, as copies did
+    /// before 0.5.1; the copy starts again by itself (issue #114).
+    HoldsDiffered,
+    /// Anything else, such as a row the operation names that the copy
+    /// doesn't hold.
+    #[default]
+    Other,
+}
+
+impl Cause {
+    /// The kind of a stop for the reason `why`.
+    pub fn of(why: &str) -> Cause {
+        if why.starts_with(crate::operations::HOLDS_DIFFER) {
+            return Cause::HoldsDiffered;
+        }
+        let unreadable = [
+            "this build doesn't",
+            "this version doesn't",
+            "can't be applied at schema",
+            "unknown variant",
+            "unknown field",
+        ];
+        if unreadable.iter().any(|sign| why.contains(sign)) {
+            Cause::Unreadable
+        } else {
+            Cause::Other
+        }
+    }
 }
 
 impl Stopped {
     /// The stop as one plain line for the CLI's text, naming the machine as
-    /// `name` (issue #114); the reason itself, which may be a long technical
-    /// message, stays in the JSON as `why`.
+    /// `name`, chosen by its [`Cause`] (issue #114); the reason itself, which
+    /// may be a long technical message, stays in the JSON as `why`.
     pub fn line(&self, name: &str) -> String {
+        let what = match self.cause {
+            Cause::Unreadable => {
+                "this version of Orc Notes can't read it. Updating Orc Notes usually fixes it: the copy starts again at the next `orcnotes sync now` under another version"
+            }
+            Cause::HoldsDiffered => {
+                "an earlier version of Orc Notes couldn't apply it. It starts again at the next `orcnotes sync now`"
+            }
+            Cause::Other => "this copy couldn't apply it",
+        };
         format!(
-            "The copy of {name} stopped at its operation {}: this version can't apply it yet. Updating Orc Notes usually fixes it: the copy starts again at the next `orcnotes sync now` under another version. `--json` gives the full reason.",
+            "The copy of {name} stopped at the service's operation {}: {what}. `--json` gives the full reason.",
             self.seq
         )
     }
 
     fn new(machine: &str, seq: i64, why: impl Into<String>) -> Stopped {
+        let why = why.into();
         Stopped {
             machine: machine.to_owned(),
             seq,
-            why: why.into(),
+            cause: Cause::of(&why),
+            why,
             version: orcnotes_core::VERSION.to_owned(),
         }
     }
@@ -116,7 +171,6 @@ fn read_key(conn: &rusqlite::Connection, key: &str) -> Result<Option<i64>> {
 
 /// Every copy that has stopped, and why.
 pub fn stopped(data: &Path) -> Result<Vec<Stopped>> {
-    use rusqlite::OptionalExtension;
     let mut all = Vec::new();
     let Ok(entries) = std::fs::read_dir(copies_dir(data)) else {
         return Ok(all);
@@ -126,20 +180,32 @@ pub fn stopped(data: &Path) -> Result<Vec<Stopped>> {
         if !path.join(orcnotes_core::store::DATABASE_FILE).exists() {
             continue;
         }
-        let store = Store::open(&path)?;
-        let why: Option<String> = store
-            .connection()
-            .query_row(
-                "SELECT value FROM sync_state WHERE key = ?1",
-                [STOPPED],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(stopped) = why.and_then(|text| serde_json::from_str(&text).ok()) {
+        // A copy that won't open, as one mid-rebuild or at a newer schema,
+        // is left out rather than failing every read (review of PR #129).
+        if let Some(stopped) = read_stop(&path) {
             all.push(stopped);
         }
     }
     Ok(all)
+}
+
+/// The stop recorded in the copy in `dir`, with its [`Cause`] read from its
+/// reason; none when it isn't stopped or won't open.
+fn read_stop(dir: &Path) -> Option<Stopped> {
+    use rusqlite::OptionalExtension;
+    let store = Store::open(dir).ok()?;
+    let text: String = store
+        .connection()
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = ?1",
+            [STOPPED],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()??;
+    let mut stopped: Stopped = serde_json::from_str(&text).ok()?;
+    stopped.cause = Cause::of(&stopped.why);
+    Some(stopped)
 }
 
 /// The `sync_state` key holding the ID of the operation at this machine's
@@ -406,6 +472,11 @@ pub fn restart_stopped(
         }
         let dir = copy_dir(data, &copy.machine);
         let _lock = lock_copy(&dir)?;
+        // Another Sync now or the app may have rebuilt it while this one
+        // waited for the lock (review of PR #129).
+        if read_stop(&dir).as_ref() != Some(&copy) {
+            continue;
+        }
         for suffix in ["", "-wal", "-shm"] {
             let path = dir.join(format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE));
             match std::fs::remove_file(&path) {
