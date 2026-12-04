@@ -70,27 +70,22 @@ impl Copy {
         }
     }
 
-    /// What a read from this copy says first, in text.
+    /// What a read from this copy says first, in text: where it came
+    /// from, how current it is, and, for a stopped copy, issue #114's plain
+    /// line.
     pub fn line(&self) -> String {
+        let name = &self.machine.name;
         let as_of = self
             .as_of
             .as_deref()
             .map(|at| format!(", as of {at}"))
-            .unwrap_or_default();
+            .unwrap_or_else(|| ", not updated yet".to_owned());
         let stopped = self
             .stopped
             .as_ref()
-            .map(|stopped| {
-                format!(
-                    " The copy stopped at operation {}: {}",
-                    stopped.seq, stopped.why
-                )
-            })
+            .map(|stopped| format!(" {}", stopped.line(name)))
             .unwrap_or_default();
-        format!(
-            "From {}'s read-only copy{as_of}. It changes only on {}.{stopped}",
-            self.machine.name, self.machine.name
-        )
+        format!("From {name}'s read-only copy{as_of}. It changes only on {name}.{stopped}")
     }
 
     /// The envelope's `held_on` for a read from this copy.
@@ -151,7 +146,11 @@ impl Holdings {
                 let Some(id) = dir.file_name().and_then(|name| name.to_str()) else {
                     continue;
                 };
-                if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+                // A copy being rebuilt is left out until it's whole
+                // (FR-026).
+                if !dir.join(orcnotes_core::store::DATABASE_FILE).exists()
+                    || dir.join(copies::REBUILDING).exists()
+                {
                     continue;
                 }
                 if this.as_ref().is_some_and(|this| this.id == id) {

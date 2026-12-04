@@ -449,3 +449,16 @@ fn given_a_reference_naming_another_machine_when_it_is_shown_where_reading_copie
 
     assert_eq!(refused["error"]["code"], "WORKSPACE_ON_OTHER_MACHINE");
 }
+
+#[test]
+fn given_a_copy_being_rebuilt_when_the_holdings_are_read_then_it_is_left_out() {
+    let env = Env::with_session();
+    let dir = orcnotes::copies::copy_dir(&env.data, "0193a1b2-0000-7000-8000-0000000000ee");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(env.data.join("orcnotes.db"), dir.join("orcnotes.db")).unwrap();
+    std::fs::write(dir.join(orcnotes::copies::REBUILDING), b"").unwrap();
+
+    let held = Holdings::read(&env.data).unwrap();
+
+    assert!(held.copies.is_empty());
+}

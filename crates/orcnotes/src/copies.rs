@@ -142,6 +142,10 @@ pub fn copy_dir(data: &Path, machine: &str) -> PathBuf {
     data.join("sync").join("machines").join(machine)
 }
 
+/// The file in a copy's folder that says the copy is being rebuilt, so
+/// readers leave it out until it's whole (sync-service FR-026).
+pub const REBUILDING: &str = "rebuilding";
+
 /// The folder that holds every copy.
 pub fn copies_dir(data: &Path) -> PathBuf {
     data.join("sync").join("machines")
@@ -491,6 +495,10 @@ pub fn restart_stopped(
         if read_stop(&dir).as_ref() != Some(&copy) {
             continue;
         }
+        // Readers leave the copy out while it's rebuilt (sync-service
+        // FR-026); the marker goes once it's whole or stopped again.
+        std::fs::write(dir.join(REBUILDING), b"")?;
+        let _rebuilt = Rebuilt(dir.join(REBUILDING));
         for suffix in ["", "-wal", "-shm"] {
             let path = dir.join(format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE));
             match std::fs::remove_file(&path) {
@@ -508,6 +516,16 @@ pub fn restart_stopped(
         restarted.push(copy.machine);
     }
     Ok(restarted)
+}
+
+/// Removes a copy's rebuilding marker when the rebuild ends, however it
+/// ends.
+struct Rebuilt(PathBuf);
+
+impl Drop for Rebuilt {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 /// Applies every operation of `machine` the service holds into its copy in
