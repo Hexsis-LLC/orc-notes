@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-dae405b479e3898c23e440836f9495df",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "4b634ce33e133f3425ba7e6ebe85c600047cc9c624d1fd2dc561c0437a3671f8",
+  "baseCommit": "84f17f593e1cbeff7441a024a8cd4eee71ace698",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/run-affected-checks-locally.json",
+      "sha256": "02b44abd934675506f4ea66c9857b3ca9d1bfae73a26fda10ca716c6ae3d6547"
+    }
+  ]
+}

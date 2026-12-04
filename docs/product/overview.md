@@ -117,7 +117,7 @@ Sync is being built in phases by the Cadre track `sync-service` ([decision](../p
 - Sync is opt-in: a machine sends nothing until the owner adds it in the service's web UI and connects it with its one-time token. A machine that isn't connected works offline exactly as before.
 - Each write commits on its own machine first, then sends its change at once, and queues it when the service doesn't answer. The app keeps a live connection, so another machine's change shows within about a second.
 - Every machine replays every change in the service's order through the same rules the CLI enforces. A change that no longer fits holds the session that wrote it until its agent settles it.
-- Every machine shows the others' work in its main views, read-only and labelled with its machine, and a reference copied on one machine opens on every machine. Agents change work only on the machine that owns it.
+- Every machine can read the others' work, read-only and labelled with its machine: the CLI with `--machine`, and the app on its Other machines page. A reference that names a machine opens the same thing on every machine. Agents change work only on the machine that owns it.
 - What belongs to a machine stays on it: its global friction policies, its settings, and its skill copy. Global and harness instructions apply on all the owner's machines, and an instruction may be scoped to one machine, from 0.5.1 ([decision](../product-decisions.md#apply-global-and-harness-instructions-on-all-the-owners-machines)).
 
 ## Distribution

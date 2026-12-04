@@ -1,0 +1,272 @@
+{
+  "schemaVersion": 1,
+  "quickId": "run-affected-checks-locally",
+  "title": "Run the affected checks before a push and let CI run task check",
+  "intent": "Record the owner's 2026-12-04 decision to run only the affected checks locally and let CI run the full task check, and update AGENTS.md and the docs that say to run task check before every push.",
+  "outcome": "docs/product-decisions.md gains the entry 'Run the affected checks before a push and let CI run task check', dated 2026-12-04 and quoting the owner: before a push, run the tests the change affects plus lint and format for the files touched; CI runs the full task check on every push; a pull request merges only when CI's task check is green at its head. It narrows 'Run task check in CI on every pull request', which gains a Changed note. AGENTS.md's 'Check your work' says the same, names scripts/check-names.sh after git add and scripts/test-desktop.sh for the desktop crate's tests, keeps task fmt, and says task check still runs everything locally. docs/development/setup.md's Continuous integration section, docs/development/cli.md's 'Check your work', docs/agents/review.md's Merge section, and the header comment of .github/workflows/check.yml now agree. Left for later: .cadre/guidelines.md and .cadre/tech-stack.md still say to run task check before a push, which only a Cadre refresh may change, and README.md's 'task check # run every check before you push', which the README decision sends straight to main rather than through a pull request.",
+  "acceptance": [
+    "The register has a dated entry quoting the owner with the three rules, and the CI decision it narrows has a Changed note linking it.",
+    "AGENTS.md's 'Check your work' says to run the affected checks before a push, that CI runs the full task check, that a pull request merges only when that run is green at its head, keeps task fmt, and says task check still exists for a full local run.",
+    "No doc outside .cadre/ and README.md still says to run the full task check before every push."
+  ],
+  "affectedPaths": [
+    ".github/workflows/check.yml",
+    "AGENTS.md",
+    "docs/agents/review.md",
+    "docs/development/cli.md",
+    "docs/development/setup.md",
+    "docs/product-decisions.md"
+  ],
+  "verification": [
+    {
+      "check": "scripts/check-names.sh after git add",
+      "result": "passed",
+      "evidence": "Exit 0 with the six changed files staged."
+    },
+    {
+      "check": "Prettier on the touched files, compared with the base",
+      "result": "passed",
+      "evidence": "Prettier's scope is apps/desktop, and the four root docs already differed from Prettier at the base 84f17f59. Prettier's diff against each file has the same line count before and after this change (product-decisions.md 8, setup.md 12, cli.md 13, review.md 1); AGENTS.md and check.yml pass."
+    },
+    {
+      "check": "links and anchors",
+      "result": "passed",
+      "evidence": "The anchors #run-the-affected-checks-before-a-push-and-let-ci-run-task-check and #run-task-check-in-ci-on-every-pull-request resolve to headings in docs/product-decisions.md, and #continuous-integration to a heading in docs/development/setup.md. readlink CLAUDE.md prints AGENTS.md."
+    },
+    {
+      "check": "agreement search",
+      "result": "passed",
+      "evidence": "git grep for 'task check', 'green run', 'before you push', and chained pushes across tracked files: every current doc that said to run task check before a push is amended; ADRs 0012, 0013, and 0020 and desktop-app.md describe task check without a pre-push rule and agree; the asdf decision says a fresh machine can run task check, which still holds. .cadre/guidelines.md lines 80, 81, and 98, .cadre/tech-stack.md line 46, and README.md line 190 still disagree and are left for a refresh and a direct push to main."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/executions/execution-2026-12-01T13-09-45-451Z.json",
+      "sha256": "2a21374f173601cb4206038062b4ab805207dedb8b42d79ab26a46eb8b5866eb"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/plan.md",
+      "sha256": "913fea04bd9437de002391d06de665f6fb6642179440a072250dea77c2c752fd"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/spec.md",
+      "sha256": "d0088fd485a94b2656759ab46095a5196b9f46795b0db76624b7d17018d7a18b"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "984a4c60556e450f2c5ada61d6a2f9bca3d0e686876bd103c17eb422df1c15b2"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/executions/execution-2026-12-02T06-28-02-904Z.json",
+      "sha256": "75fd6b83a7c5869d477d655e9e2c952f63964522f466d97456d8126f878ef1c0"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/plan.md",
+      "sha256": "0726cb79c55f36ddc283084f2f402f1b0f049a7e4dd7b87cc3414aeaca124cbd"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/spec.md",
+      "sha256": "fffee36a53b9000402ea22a2da89dfe3b2f991cf2ebea2becd2c6625605b3038"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "ae181c3de30b1b7895452374fae12b3227ebd65df2dae18e7c272ad9953aba71"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "eb2cb3c19d2a5472f589612279de76bdb17706d075615fc52734ae77dd59a2e7"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-03T11-50-39-999Z.json",
+      "sha256": "4c288810accde7179be9abbd783555244604b397bb3fd8321f6d909a1b3350a1"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "b840b8e049e42267d8811c9df4669abda7d55b4a7924de8c2c803d3714f060e6"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "fb0d0b75fc25525a9cd161d9e3c16cd54e0814e9fb1848040807c52bcd29f850"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "7ae3735d07a794c5300120a593da480e9fc92de0de5041a9d60463bddba81f19"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/plan.md",
+      "sha256": "7da03a472a7c2fe151240c2bef3e70f7e7421474e8c5472d5e687711ec286c78"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/spec.md",
+      "sha256": "1b64879a41370cc5de3832530bd5408095dd9c7ee61a3a96113aaa722d36b098"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "749018f4044b55e0b774cd5b088f209359b58cefc717939f646aa3ef1f052986"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/plan.md",
+      "sha256": "dbf8c84d233329477b54afbd335772a8751dfd0247eec79349cc41e1cf78f0c0"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/spec.md",
+      "sha256": "568cf6e886ec8ca537f54218603640b3bea52a72a39555f267a08dc78414f612"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": "2ed8ada6e792b0eac6f09f2a9cf63f5cd89e694416c62b010c6b6bb9f5c790f1"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [],
+  "operation": "op:quick-dae405b479e3898c23e440836f9495df",
+  "product": {
+    "baseCommit": "84f17f593e1cbeff7441a024a8cd4eee71ace698",
+    "verificationDigest": "1bab899b21b482e8598ccafd4a8e6e23368481b5977d127dd8104ca3ec8c4dd5",
+    "changes": [
+      {
+        "path": ".github/workflows/check.yml",
+        "before": {
+          "mode": "100644",
+          "sha256": "fe64d7e1d32eb995cf6d675968cbc6ec74379e59ac55b10037876e2e17dabe42"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "127371dd74d0684932fa55ea2f3dc1cdb23f24f6a32997fb5ffb356d174350d7"
+        }
+      },
+      {
+        "path": "AGENTS.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "0a15dbd3116449323cafc8f856b71aa85cc4486fc219c836a5605a3ef538616b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c4cec29341259dfd1e5083bf07213af676d07d5adca4866defcab995d3b45deb"
+        }
+      },
+      {
+        "path": "docs/agents/review.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "4ab0eae799cec394dc069b2534f2a8f138eb45803372909df195d3c4477cd3fb"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c9254eb38ff72e22f0e2d28011ce2de0d68202c945d115d46f488eb3a76f6dac"
+        }
+      },
+      {
+        "path": "docs/development/cli.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "7fcb1251ec7b13900849da6e682d7436899a2fc25e42c81204288312c76acd9b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "31c135c47f709af04b3974c854a5376bc6e250f43aacf19a38a4c7fe9e5d4662"
+        }
+      },
+      {
+        "path": "docs/development/setup.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "b0b1df2476f19b1188fce5fbd2c7ac7ae06742bc1fdcd5a614b8f8d87bea421e"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "384f83694efe9465216ee2ab1ae7fe564d5c62811296cc691131f8b2e9d5e686"
+        }
+      },
+      {
+        "path": "docs/product-decisions.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "e095b11202b77cae1bde659e4d9b0dc441bb7b4e06f3a57a3c53e07e2b03b77e"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "34a0e32414d759e303222e0db790d21b3c5176643f9f179248dccf521253d4e1"
+        }
+      }
+    ]
+  }
+}

@@ -10,7 +10,7 @@ How to build, check, and try the `orcnotes` CLI and its skill. Read this before 
 
 ## Check your work
 
-- `task check` checks and builds the desktop app's front end first, which needs pnpm, as [desktop-app.md](desktop-app.md#check-and-format) says; then it runs `cargo fmt --check`, clippy with warnings denied, and every test. Run it before you push.
+- `task check` checks and builds the desktop app's front end first, which needs pnpm, as [desktop-app.md](desktop-app.md#check-and-format) says; then it runs `cargo fmt --check`, clippy with warnings denied, and every test. CI runs it on every push; before you push, run the tests your change affects, such as `cargo test --locked -p orcnotes`, as `AGENTS.md` says.
 - `task bench` builds a release binary and times reads and writes against a workspace of 1,000 entries and 5,000 log lines: `entry list` and `entry show`, `entry add` and `entry status`, a `log add` with two follow-ups, and a `log add` that opens a checkpoint. It seeds about 100,000 settled checkpoint items first, so a write's cost with a long checkpoint history shows. It fails when any read averages 50 ms or more, any write 100 ms or more, or a timed write didn't take effect. At 0.3.0, on an Apple silicon Mac, reads averaged about 9 ms and writes about 13 ms; the slowest, the write that opens a checkpoint, averaged about 22 ms. It then benchmarks the desktop app's read commands, as [desktop-app.md](desktop-app.md#measure-performance) says.
 
 ## Try it without touching real data
