@@ -255,3 +255,30 @@ On 2026-12-04 the orchestrator showed the owner the list, the matched dialog, th
   - The client treats `WORKSPACE_ON_OTHER_MACHINE` as a refusal waiting can't fix, and `sync now` tells the agent to ask the user.
   - NFR-005, timed by hand with the ignored test in release: erasing 11,020 operations of one workspace takes 130 ms.
   - Tests: 17 in the service's new `tests/erase.rs` and one in the client's new `tests/permanent.rs`. `ops.rs`'s `given_no_machine_token_when_a_large_send_comes_then_it_is_refused_as_unauthorised` reset its connection once in a full run and passed three times alone; it doesn't touch this change.
+
+### Review round 1 of PR #110 (T2.1)
+
+On 2026-12-04 the orchestrator relayed the review of #110 at `b1b2427`: 1 High, 4 Medium, and 5 Low, and CI red on Linux. All were fixed on `wd/t2-1-sync-operations`, test first; the spec changes go through revision 9.
+
+- **High, a friction settlement sent in parts:** its parts carry the workspace, so they were all erased and its global instruction left the stream. The delete now rebuilds each complete operation of the workspace sent in parts, and rewrites a friction settlement with a global or harness instruction in place as its scrubbed `instructions.add`, naming no workspace.
+- **Medium:**
+  - a rewrite that would need one more part (a marker's 70 bytes on two full parts) now fits the original count, each slice growing up to the service's limit less the part's envelope (`sync::delete::fit`, with unit tests at that boundary);
+  - the delete splits the machine's unsent operations over the limit in its own transaction, before recording, so a paused machine's later send doesn't move a carried envelope's `machine_seq`;
+  - CI: a single argument over 128 KiB is refused on Linux (`E2BIG`), so the tests seed their large writes in process, through `Context::with_store` and `Context::with_cwd`, recording them as the binary does;
+  - `instruction_events.details` lists the sessions a removed instruction was pending in, by name. The delete removes the workspace's session names there, locally and in any `machine.snapshot` in the outbox, which is kept scrubbed at a new body version, whole or rewritten in parts. It removes a name only when no session of any other workspace has it: `details` names no workspace, and the delete must never change what belongs to another workspace, so a shared name stays (the orchestrator's correction of the first fix). Sessions of workspaces deleted earlier are gone, so they can't keep a name.
+  - **For a later revision:** revision 9, approved before this correction, says a same-named session of another workspace loses its name; the next revision must say it keeps it, and should recommend that new `details` name sessions by global ID, so a later delete removes exactly its own.
+- **Low:**
+  - an oversized scrubbed envelope in a `workspace.delete`: proposed in revision 9;
+  - parts left without the rest that name one of the workspace's sessions are erased and listed;
+  - the CLI sends after a person's delete and prints its `Sync:` line, and says when a service this machine left keeps the workspace (`Deleted.left_service`);
+  - identities are recorded in the CLI's write transactions, in the delete's, and in the transaction a send opens before sending, never on a read; the app records only through its sends (the orchestrator's decision, for this track and `workspace-rename`);
+  - tests isolate each recording path (a write that skips the network; `sync now` with no write; a read records nothing), and a core test seeds a part left over by a rewrite (an operation whose holds take two parts).
+
+### Re-review of PR #110 at `62e57ae`
+
+The orchestrator relayed the re-review: the High, M3, M4, and every Low held; the M1 and M2 fixes each left a Medium.
+
+- **M1's widened part was too large to carry.** `fit` widened a part up to the service's limit, and the `workspace.delete` carrying it then passed the limit and refused. It now cuts even slices of about the whole divided by the part count, each capped so the part fits inside a `workspace.delete` (`DELETE_SHARE` less the part's envelope). An end-to-end core test sends a global instruction in two nearly full parts and checks that every part and delete stays within the limit; the old `fit` fails it.
+- **M2's split came before the scrub.** The marker could take an unsent row over the limit after the delete's split, and the next send's split then moved a carried envelope's `machine_seq` (the reviewer's probe: `op-small-11` carried at 11 became 12). The delete now scrubs and rewrites first, then splits, then reads what it carries from the outbox rows as they finally stand. Tests keep the probe, for a global instruction and for a `machine.snapshot` ten bytes under the limit, each with a later small operation and a send's split after the delete; the old order fails both.
+- **Lows:** the sequence-number test now queues a later small operation and runs a send's split after the delete; a CLI test covers the line after a leave, removing the machine, letting a write learn it, and disconnecting.
+

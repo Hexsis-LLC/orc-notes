@@ -339,6 +339,11 @@ fn delete(name: &str, ctx: &mut Context) -> CommandResult {
             ),
         });
     }
+    if deleted.left_service {
+        text.push(
+            "This machine left the sync service it shared the workspace with, so that service and the machines still on it keep the workspace for good.".to_owned(),
+        );
+    }
     match &deleted.record_failure {
         None => {}
         Some(RecordFailure::Unreadable { path, reason }) => text.push(format!(

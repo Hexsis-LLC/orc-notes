@@ -16,7 +16,7 @@ use crate::sync::operation::{
 };
 use crate::sync::outbox::{PART_TEXT, SPLIT_OVER};
 use crate::sync::settings::Files;
-use rusqlite::{Connection, Transaction};
+use rusqlite::{Connection, OptionalExtension, Transaction};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -134,6 +134,46 @@ pub(crate) fn all_gids(tx: &Transaction<'_>) -> Result<BTreeSet<String>> {
     Ok(gids)
 }
 
+/// The names of the sessions of the workspace with id `workspace` that no
+/// session of any other workspace has: the names a delete may remove from
+/// `details`, which names sessions without their workspace. A name another
+/// workspace's session shares stays, since the delete never changes what
+/// belongs to another workspace.
+pub(crate) fn session_names(tx: &Transaction<'_>, workspace: i64) -> Result<BTreeSet<String>> {
+    let mut stmt = tx.prepare(
+        "SELECT DISTINCT name FROM sessions WHERE workspace_id = ?1
+            AND name NOT IN (SELECT name FROM sessions WHERE workspace_id <> ?1)",
+    )?;
+    let names = stmt
+        .query_map([workspace], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(names)
+}
+
+/// Removes the names in `names` from the `details` of the global
+/// instruction events, which list the sessions an instruction was pending
+/// in when it was removed (FR-005). `names` holds only names no other
+/// workspace's session has, so nothing of another workspace changes.
+pub(crate) fn strip_local_names(tx: &Transaction<'_>, names: &BTreeSet<String>) -> Result<()> {
+    let rows: Vec<(i64, String)> = tx
+        .prepare(
+            "SELECT id, details FROM instruction_events
+              WHERE details IS NOT NULL
+                AND instruction_id IN (SELECT id FROM instructions WHERE workspace_id IS NULL)",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, details) in rows {
+        if let Some(stripped) = without_names(&details, names) {
+            tx.execute(
+                "UPDATE instruction_events SET details = ?2 WHERE id = ?1",
+                rusqlite::params![id, stripped],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// The global IDs of the sessions of the workspace with id `workspace`.
 pub(crate) fn session_gids(tx: &Transaction<'_>, workspace: i64) -> Result<BTreeSet<String>> {
     let mut stmt =
@@ -147,6 +187,9 @@ pub(crate) fn session_gids(tx: &Transaction<'_>, workspace: i64) -> Result<BTree
 /// What the deleting machine's outbox held of the workspace, once erased.
 #[derive(Debug, Default)]
 struct Erasing {
+    /// The op IDs of the rows kept scrubbed, in the order kept; what the
+    /// delete carries is read from them once the outbox is final.
+    carried: Vec<String>,
     scrubbed: Vec<Value>,
     erased: Vec<String>,
     parted: BTreeSet<String>,
@@ -160,73 +203,215 @@ struct Row {
     machine_seq: i64,
     kind: String,
     workspace: Option<String>,
-    sent: bool,
     envelope: Value,
 }
 
 /// Erases the deleted workspace with global ID `gid` from the outbox, in
 /// the delete's transaction `tx`, after its rows are gone: `sessions` are
-/// its sessions' global IDs, and `owned` the global IDs of the rows the
-/// delete removed. Then deletes its `shared:` keys and records its
-/// `workspace.delete` when this machine writes to a service.
+/// its sessions' global IDs, `names` their names, and `owned` the global
+/// IDs of the rows the delete removed. Then deletes its `shared:` keys and
+/// records its `workspace.delete` when this machine writes to a service.
+/// Returns whether it recorded one.
 pub(crate) fn erase(
     tx: &Transaction<'_>,
     gid: &str,
     sessions: &BTreeSet<String>,
+    names: &BTreeSet<String>,
     owned: &BTreeSet<String>,
-) -> Result<()> {
+) -> Result<bool> {
     let rows = outbox_rows(tx)?;
     let mut erasing = Erasing::default();
+    let mut workspace_parts: BTreeMap<String, Vec<Row>> = BTreeMap::new();
     let mut machine_parts: BTreeMap<String, Vec<Row>> = BTreeMap::new();
     for row in rows {
-        let named_session = row.envelope["body"]["session"]["gid"]
-            .as_str()
-            .is_some_and(|session| sessions.contains(session));
-        if row.workspace.as_deref() == Some(gid) {
-            if row.kind == "operation.part" {
-                if let Some(of) = row.envelope["body"]["of"].as_str() {
-                    erasing.parted.insert(of.to_owned());
-                }
-                erase_row(tx, &row)?;
-            } else if let Some(added) = global_instruction_of(&row, gid, owned) {
-                let envelope = typed(&added)?;
-                tx.execute(
-                    "UPDATE sync_outbox SET kind = ?2, envelope = ?3, workspace = NULL WHERE id = ?1",
-                    rusqlite::params![row.id, envelope.operation.kind(), added.to_string()],
-                )?;
-                carry(&mut erasing, &row, envelope);
-            } else {
-                erase_row(tx, &row)?;
+        let named_session = names_session(&row.envelope, sessions);
+        let ours = row.workspace.as_deref() == Some(gid);
+        if row.kind == "operation.part" {
+            let Some(of) = row.envelope["body"]["of"].as_str().map(str::to_owned) else {
+                continue;
+            };
+            if ours {
+                workspace_parts.entry(of).or_default().push(row);
+            } else if row.workspace.is_none() {
+                machine_parts.entry(of).or_default().push(row);
             }
-        } else if row.workspace.is_none() && row.kind == "operation.part" {
-            if let Some(of) = row.envelope["body"]["of"].as_str() {
-                machine_parts.entry(of.to_owned()).or_default().push(row);
+        } else if ours {
+            match global_instruction_of(&row.envelope, gid, owned) {
+                Some(added) => {
+                    let envelope = typed(&added)?;
+                    tx.execute(
+                        "UPDATE sync_outbox SET kind = ?2, envelope = ?3, workspace = NULL WHERE id = ?1",
+                        rusqlite::params![row.id, envelope.operation.kind(), added.to_string()],
+                    )?;
+                    carry(&mut erasing, &row);
+                }
+                None => erase_row(tx, &row)?,
+            }
+        } else if row.workspace.is_none() && row.kind == "machine.snapshot" {
+            let mut snapshot = row.envelope.clone();
+            if strip_names(&mut snapshot, names) {
+                mark_scrubbed(&mut snapshot, gid);
+                typed(&snapshot)?;
+                tx.execute(
+                    "UPDATE sync_outbox SET envelope = ?2 WHERE id = ?1",
+                    rusqlite::params![row.id, snapshot.to_string()],
+                )?;
+                carry(&mut erasing, &row);
             }
         } else if row.workspace.is_none() && named_session && scrubbable(&row.kind) {
             let mut scrubbed = row.envelope.clone();
             scrub(&mut scrubbed, gid, owned);
-            let envelope = typed(&scrubbed)?;
+            typed(&scrubbed)?;
             tx.execute(
                 "UPDATE sync_outbox SET envelope = ?2 WHERE id = ?1",
                 rusqlite::params![row.id, scrubbed.to_string()],
             )?;
-            carry(&mut erasing, &row, envelope);
+            carry(&mut erasing, &row);
         }
     }
-    for (of, mut parts) in machine_parts {
-        parts.sort_by_key(|part| part.envelope["body"]["part"].as_u64().unwrap_or(0));
-        rewrite_parts(tx, gid, sessions, owned, &of, &parts, &mut erasing)?;
+    for (of, parts) in workspace_parts {
+        let parts = in_order(parts);
+        // A friction settlement's global instruction sent in parts is kept,
+        // as its scrubbed `instructions.add`, in the parts' place (FR-010).
+        let added = whole_of(&parts).and_then(|whole| global_instruction_of(&whole, gid, owned));
+        match added {
+            Some(added) => rewrite_parts(tx, gid, &of, &parts, &added, &mut erasing)?,
+            None => {
+                for part in &parts {
+                    erase_row(tx, part)?;
+                }
+                erasing.parted.insert(of);
+            }
+        }
+    }
+    for (of, parts) in machine_parts {
+        let parts = in_order(parts);
+        let Some(mut whole) = whole_of(&parts) else {
+            // Parts left without the rest, as after a fresh connect dropped
+            // the unsent ones, can't be read whole; when their slices name
+            // one of the workspace's sessions they're erased (FR-010).
+            let text: String = parts.iter().map(part_text).collect();
+            if sessions
+                .iter()
+                .any(|session| text.contains(session.as_str()))
+            {
+                for part in &parts {
+                    erase_row(tx, part)?;
+                    erasing.erased.push(part.op.clone());
+                }
+                erasing.parted.insert(of);
+            }
+            continue;
+        };
+        if names_session(&whole, sessions) {
+            scrub(&mut whole, gid, owned);
+        } else if whole["kind"] == "machine.snapshot" && strip_names(&mut whole, names) {
+            mark_scrubbed(&mut whole, gid);
+        } else {
+            continue;
+        }
+        rewrite_parts(tx, gid, &of, &parts, &whole, &mut erasing)?;
     }
     tx.execute(
         "DELETE FROM sync_state WHERE key LIKE 'shared:%:' || ?1",
         [gid],
     )?;
+    // With every row scrubbed, an unsent one the marker took over the limit
+    // is split now, as a send would, so what the delete carries keeps its
+    // `machine_seq` when a paused machine sends later (FR-010).
+    if let Some(writer) = crate::sync::scope::writer() {
+        crate::sync::outbox::split_oversized(tx, &writer.this.gid)?;
+    }
+    erasing.scrubbed = carried(tx, &erasing.carried)?;
     record_delete(tx, gid, erasing)
+}
+
+/// Whether `envelope`'s acting session is one of `sessions`.
+fn names_session(envelope: &Value, sessions: &BTreeSet<String>) -> bool {
+    envelope["body"]["session"]["gid"]
+        .as_str()
+        .is_some_and(|session| sessions.contains(session))
+}
+
+fn in_order(mut parts: Vec<Row>) -> Vec<Row> {
+    parts.sort_by_key(|part| part.envelope["body"]["part"].as_u64().unwrap_or(0));
+    parts
+}
+
+fn part_text(part: &Row) -> &str {
+    part.envelope["body"]["text"].as_str().unwrap_or_default()
+}
+
+/// The whole operation `parts` hold, when they're all here.
+fn whole_of(parts: &[Row]) -> Option<Value> {
+    let count = parts.first()?.envelope["body"]["parts"].as_u64()? as usize;
+    if parts.len() != count {
+        return None;
+    }
+    let text: String = parts.iter().map(part_text).collect();
+    serde_json::from_str(&text).ok()
+}
+
+/// Removes the workspace's session names from a `machine.snapshot`'s
+/// instruction events, whose `details` list the sessions an instruction was
+/// pending in when it was removed. Returns whether it removed any.
+fn strip_names(snapshot: &mut Value, names: &BTreeSet<String>) -> bool {
+    let mut changed = false;
+    let Some(tables) = snapshot["body"]["tables"].as_array_mut() else {
+        return false;
+    };
+    for table in tables {
+        if table["table"] != "instruction_events" {
+            continue;
+        }
+        let Some(at) = table["columns"]
+            .as_array()
+            .and_then(|columns| columns.iter().position(|column| column == "details"))
+        else {
+            continue;
+        };
+        let Some(rows) = table["rows"].as_array_mut() else {
+            continue;
+        };
+        for row in rows {
+            let Some(text) = row.get(at).and_then(Value::as_str) else {
+                continue;
+            };
+            if let Some(stripped) = without_names(text, names) {
+                row[at] = Value::String(stripped);
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
+/// `details` without the session names in `names`, when it listed any.
+pub(crate) fn without_names(details: &str, names: &BTreeSet<String>) -> Option<String> {
+    let mut parsed: Value = serde_json::from_str(details).ok()?;
+    let sessions = parsed["sessions"].as_array()?;
+    let kept: Vec<Value> = sessions
+        .iter()
+        .filter(|name| name.as_str().is_none_or(|name| !names.contains(name)))
+        .cloned()
+        .collect();
+    if kept.len() == sessions.len() {
+        return None;
+    }
+    parsed["sessions"] = Value::Array(kept);
+    Some(parsed.to_string())
+}
+
+/// Marks `envelope` scrubbed for the workspace `gid`, at its kind's
+/// scrubbed body version.
+fn mark_scrubbed(envelope: &mut Value, gid: &str) {
+    envelope["body"]["v"] = json!(BODY_VERSION + 1);
+    envelope["body"]["scrubbed"] = json!({"workspace": gid});
 }
 
 fn outbox_rows(tx: &Transaction<'_>) -> Result<Vec<Row>> {
     let mut stmt = tx.prepare(
-        "SELECT id, op, machine, machine_seq, kind, workspace, sent_at IS NOT NULL, envelope
+        "SELECT id, op, machine, machine_seq, kind, workspace, envelope
            FROM sync_outbox ORDER BY id",
     )?;
     let raw: Vec<(Row, String)> = stmt
@@ -239,10 +424,9 @@ fn outbox_rows(tx: &Transaction<'_>) -> Result<Vec<Row>> {
                     machine_seq: row.get(3)?,
                     kind: row.get(4)?,
                     workspace: row.get(5)?,
-                    sent: row.get(6)?,
                     envelope: Value::Null,
                 },
-                row.get(7)?,
+                row.get(6)?,
             ))
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -270,16 +454,30 @@ fn scrubbable(kind: &str) -> bool {
     )
 }
 
-/// Adds a scrubbed operation to what the `workspace.delete` carries, unless
-/// the service can't hold it: an unsent one over the limit for one
-/// operation, which is sent in parts with new IDs, already scrubbed.
-fn carry(erasing: &mut Erasing, row: &Row, envelope: Envelope) {
-    let Ok(value) = serde_json::to_value(&envelope) else {
-        return;
-    };
-    if row.sent || value.to_string().len() <= SPLIT_OVER {
-        erasing.scrubbed.push(value);
+/// Adds a row kept scrubbed to what the `workspace.delete` carries.
+fn carry(erasing: &mut Erasing, row: &Row) {
+    erasing.carried.push(row.op.clone());
+}
+
+/// The envelopes the delete carries: each row kept scrubbed as the outbox
+/// holds it once final. An unsent one the split replaced with parts is
+/// gone, since the service never held it and its parts go already
+/// scrubbed.
+fn carried(tx: &Transaction<'_>, ops: &[String]) -> Result<Vec<Value>> {
+    let mut envelopes = Vec::new();
+    for op in ops {
+        let text: Option<String> = tx
+            .query_row(
+                "SELECT envelope FROM sync_outbox WHERE op = ?1",
+                [op],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(text) = text {
+            envelopes.push(serde_json::from_str(&text)?);
+        }
     }
+    Ok(envelopes)
 }
 
 /// The envelope as this build reads it, checking a scrubbed form is one it
@@ -314,17 +512,17 @@ fn scrub(envelope: &mut Value, gid: &str, owned: &BTreeSet<String>) {
 /// A friction settlement that added a global or harness instruction, as
 /// its scrubbed form: that instruction's add alone, as a machine-level
 /// `instructions.add` naming no workspace (FR-010).
-fn global_instruction_of(row: &Row, gid: &str, owned: &BTreeSet<String>) -> Option<Value> {
-    if row.kind != "friction.settle" {
+fn global_instruction_of(envelope: &Value, gid: &str, owned: &BTreeSet<String>) -> Option<Value> {
+    if envelope["kind"] != "friction.settle" {
         return None;
     }
-    let body = &row.envelope["body"];
+    let body = &envelope["body"];
     let text = body["add_instruction"].as_str()?;
     let layer = body["layer"].as_str()?;
     if layer == "workspace" {
         return None;
     }
-    let mut added = row.envelope.clone();
+    let mut added = envelope.clone();
     added["kind"] = json!("instructions.add");
     added["workspace"] = Value::Null;
     added["body"] = json!({
@@ -344,68 +542,55 @@ fn global_instruction_of(row: &Row, gid: &str, owned: &BTreeSet<String>) -> Opti
     Some(added)
 }
 
-/// Rewrites a machine-level operation sent in parts, `parts` in order,
-/// when it names one of the workspace's sessions (FR-010): its scrubbed
-/// whole is split again into parts that reuse the original parts' IDs, and
-/// any part left over is erased.
+/// Rewrites an operation sent in parts, `parts` in order, in place as
+/// `whole`, its scrubbed form (FR-010): `whole` is split again into parts
+/// that reuse the original parts' IDs, each naming the workspace `whole`
+/// names, if any, and any part left over is erased and listed.
 fn rewrite_parts(
     tx: &Transaction<'_>,
     gid: &str,
-    sessions: &BTreeSet<String>,
-    owned: &BTreeSet<String>,
     of: &str,
     parts: &[Row],
+    whole: &Value,
     erasing: &mut Erasing,
 ) -> Result<()> {
-    let count = parts
-        .first()
-        .and_then(|part| part.envelope["body"]["parts"].as_u64())
-        .unwrap_or(0) as usize;
-    // A whole whose parts aren't all here, as after a fresh connect dropped
-    // the unsent ones, can't be read; the service never holds it whole.
-    if parts.len() != count {
-        return Ok(());
-    }
-    let text: String = parts
-        .iter()
-        .map(|part| part.envelope["body"]["text"].as_str().unwrap_or_default())
-        .collect();
-    let mut whole: Value = serde_json::from_str(&text)?;
-    let names_session = whole["body"]["session"]["gid"]
-        .as_str()
-        .is_some_and(|session| sessions.contains(session));
-    if !names_session {
-        return Ok(());
-    }
-    scrub(&mut whole, gid, owned);
-    typed(&whole)?;
-    let chunks = crate::sync::outbox::chunks(&whole.to_string(), PART_TEXT);
-    if chunks.len() > parts.len() {
-        return Err(Error::new(
+    typed(whole)?;
+    let workspace = whole["workspace"].clone();
+    let overhead = {
+        let mut empty = parts[0].envelope.clone();
+        empty["body"]["text"] = json!("");
+        empty["workspace"] = workspace.clone();
+        mark_scrubbed(&mut empty, gid);
+        empty.to_string().len()
+    };
+    let chunks = fit(&whole.to_string(), parts.len(), overhead).ok_or_else(|| {
+        Error::new(
             ErrorCode::Storage,
             format!(
-                "the operation {of}, sent in {} parts, needs {} once scrubbed, so it can't keep its place; nothing was deleted",
-                parts.len(),
-                chunks.len()
+                "the operation {of}, sent in {} parts, can't fit them once scrubbed, so it can't keep its place; nothing was deleted",
+                parts.len()
             ),
-        ));
-    }
+        )
+    })?;
     for (index, part) in parts.iter().enumerate() {
         match chunks.get(index) {
             Some(chunk) => {
                 let mut rewritten = part.envelope.clone();
+                rewritten["workspace"] = workspace.clone();
                 let body = &mut rewritten["body"];
-                body["v"] = json!(BODY_VERSION + 1);
                 body["part"] = json!(index + 1);
                 body["parts"] = json!(chunks.len());
                 body["text"] = json!(chunk);
-                body["scrubbed"] = json!({"workspace": gid});
+                if workspace.is_null() {
+                    body["workspace_name"] = Value::Null;
+                }
+                mark_scrubbed(&mut rewritten, gid);
                 typed(&rewritten)?;
                 tx.execute(
-                    "UPDATE sync_outbox SET envelope = ?2 WHERE id = ?1",
-                    rusqlite::params![part.id, rewritten.to_string()],
+                    "UPDATE sync_outbox SET envelope = ?2, workspace = ?3 WHERE id = ?1",
+                    rusqlite::params![part.id, rewritten.to_string(), workspace.as_str()],
                 )?;
-                erasing.scrubbed.push(rewritten);
+                erasing.carried.push(part.op.clone());
             }
             None => {
                 erase_row(tx, part)?;
@@ -415,6 +600,25 @@ fn rewrite_parts(
     }
     erasing.parted.insert(of.to_owned());
     Ok(())
+}
+
+/// `text` cut into at most `pieces` slices, each a part whose envelope,
+/// `overhead` bytes without its slice, fits inside a `workspace.delete`
+/// that carries it: at the usual slice size when that's few enough, else in
+/// even slices of about the whole divided by `pieces`, none past
+/// [`DELETE_SHARE`] with its envelope. `None` when even that needs more.
+pub(crate) fn fit(text: &str, pieces: usize, overhead: usize) -> Option<Vec<String>> {
+    let usual = crate::sync::outbox::chunks(text, PART_TEXT);
+    if usual.len() <= pieces {
+        return Some(usual);
+    }
+    let cap = DELETE_SHARE.checked_sub(overhead)?;
+    // The JSON string's length, escapes counted, as `chunks` measures it,
+    // shared evenly, with room for a character that doesn't split.
+    let escaped = serde_json::to_string(text).ok()?.len();
+    let even = (escaped / pieces.max(1) + 16).min(cap);
+    let slices = crate::sync::outbox::chunks(text, even);
+    (slices.len() <= pieces).then_some(slices)
 }
 
 /// Turns the outbox row `row` into an erased operation, keeping its `op`,
@@ -486,9 +690,9 @@ const DELETE_SHARE: usize = SPLIT_OVER - 16 * 1024;
 /// Records the workspace's `workspace.delete`, split into numbered ones
 /// when its lists would pass the service's limit, after every other change
 /// in the outbox. Records nothing on a machine that writes to no service.
-fn record_delete(tx: &Transaction<'_>, gid: &str, erasing: Erasing) -> Result<()> {
+fn record_delete(tx: &Transaction<'_>, gid: &str, erasing: Erasing) -> Result<bool> {
     let Some(first) = crate::sync::scope::op() else {
-        return Ok(());
+        return Ok(false);
     };
     let mut shares: Vec<WorkspaceDelete> = vec![share()];
     let mut size = 0;
@@ -547,7 +751,7 @@ fn record_delete(tx: &Transaction<'_>, gid: &str, erasing: Erasing) -> Result<()
             ));
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 fn share() -> WorkspaceDelete {
@@ -562,4 +766,43 @@ fn share() -> WorkspaceDelete {
 
 fn is_empty(share: &WorkspaceDelete) -> bool {
     share.scrubbed.is_empty() && share.erased.is_empty() && share.parted.is_empty()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    mod given_a_scrubbed_whole_70_bytes_too_long_for_its_two_parts_at_the_usual_size {
+        use super::*;
+
+        /// Two usual slices' worth of text, plus a marker's 70 bytes.
+        fn text() -> String {
+            "a".repeat(2 * (PART_TEXT - 2) + 70)
+        }
+
+        #[test]
+        fn then_the_usual_size_needs_three() {
+            assert_eq!(crate::sync::outbox::chunks(&text(), PART_TEXT).len(), 3);
+        }
+
+        #[test]
+        fn when_it_is_fitted_then_it_takes_two() {
+            assert_eq!(fit(&text(), 2, 1024).map(|pieces| pieces.len()), Some(2));
+        }
+
+        #[test]
+        fn when_it_is_fitted_then_each_part_fits_inside_a_delete_carrying_it() {
+            let pieces = fit(&text(), 2, 1024).unwrap();
+            assert!(
+                pieces
+                    .iter()
+                    .all(|piece| piece.len() + 2 + 1024 <= DELETE_SHARE)
+            );
+        }
+    }
+
+    #[test]
+    fn given_a_whole_too_long_even_at_the_largest_size_when_it_is_fitted_then_it_is_refused() {
+        assert_eq!(fit(&"a".repeat(3 * SPLIT_OVER), 2, 1024), None);
+    }
 }

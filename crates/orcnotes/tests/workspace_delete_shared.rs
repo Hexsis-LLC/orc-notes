@@ -83,6 +83,31 @@ fn workspace_gid(env: &Env) -> String {
         .unwrap()
 }
 
+/// Runs `args` in this test process, in `env`'s checkout and data folder: for writes with arguments too large for one process
+/// argument on Linux (128 KiB). It records the operation and sends
+/// nothing; the next write through the CLI sends it.
+fn in_process(env: &Env, args: &[&str]) {
+    use clap::Parser;
+    use orcnotes_core::sync::settings::{Files, writer};
+    let mut all = vec!["orcnotes"];
+    all.extend_from_slice(args);
+    let mut cli = orcnotes::cli::Cli::parse_from(all);
+    let mut store = Store::open(&env.data).unwrap();
+    store.set_writer(writer(&Files::in_dir(&env.data)).unwrap());
+    let mut ctx = orcnotes::context::Context::new(&cli, String::new())
+        .with_store(store)
+        .with_cwd(env.repo.clone());
+    // Recorded as the binary records a write.
+    let prepared = orcnotes::operations::prepare(&mut cli.command).unwrap();
+    ctx.record_as(cli.command.clone(), prepared);
+    if let Err(failure) = orcnotes::commands::run(&cli.command, &mut ctx) {
+        panic!(
+            "in process: {} ({:?})",
+            failure.error.message, failure.error.code
+        );
+    }
+}
+
 /// Deletes the workspace `repo` at a terminal, typing its name.
 fn delete(env: &Env) {
     let run = run_at_terminal(
@@ -491,30 +516,51 @@ mod given_operations_sent_in_parts {
         let (service, env, _) = connected();
         env.ack_pending("s1");
         let big = "Keep it. ".repeat(300 * 1024 / 9);
-        let added = env.write(&[
-            "instructions",
-            "add",
-            &big,
-            "--layer",
-            "global",
-            "--cadence",
-            "start",
-        ]);
-        let id = added["data"]["instruction"]["id"]
+        in_process(
+            &env,
+            &[
+                "--session",
+                "s1",
+                "instructions",
+                "add",
+                &big,
+                "--layer",
+                "global",
+                "--cadence",
+                "start",
+            ],
+        );
+        let id = env.json(&["instructions", "list", "--layer", "global"])["data"]["instructions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|instruction| {
+                instruction["text"]
+                    .as_str()
+                    .is_some_and(|text| text.starts_with("Keep it."))
+            })
+            .unwrap()["id"]
             .as_str()
             .unwrap()
             .to_owned();
         env.write(&["instructions", "edit", &id, "--text", "Keep it short."]);
         let secret = "Secret plan ".repeat(300 * 1024 / 12);
-        env.write(&[
-            "instructions",
-            "add",
-            &secret,
-            "--layer",
-            "workspace",
-            "--cadence",
-            "start",
-        ]);
+        in_process(
+            &env,
+            &[
+                "--session",
+                "s1",
+                "instructions",
+                "add",
+                &secret,
+                "--layer",
+                "workspace",
+                "--cadence",
+                "start",
+            ],
+        );
+        // A write through the CLI sends what the in-process ones recorded.
+        env.write(&["log", "add", "Sent the rest."]);
         let gid = workspace_gid(&env);
         let before = outbox(&env);
         delete(&env);
@@ -725,6 +771,196 @@ mod given_a_machine_that_connects {
         assert_eq!(
             service,
             settings["connection"]["service"]["id"].as_str().unwrap()
+        );
+    }
+}
+
+mod given_a_friction_settlement_adding_a_large_global_instruction {
+    use super::*;
+
+    /// The settlement, with an instruction of about 300 KiB, is sent in
+    /// parts, all naming the workspace; then the workspace is deleted.
+    fn act() -> (SyncService, Env, String) {
+        let (service, env, _) = connected();
+        env.ack_pending("s1");
+        env.write(&[
+            "friction",
+            "policy",
+            "set",
+            "all",
+            "instruct",
+            "--scope",
+            "global",
+            "--user-said",
+            WORDS,
+        ]);
+        for _ in 0..3 {
+            env.write(&["friction", "add", "shell", "--key", KEY]);
+        }
+        let text = "Quote it. ".repeat(300 * 1024 / 10);
+        in_process(
+            &env,
+            &[
+                "--session",
+                "s1",
+                "friction",
+                "settle",
+                KEY,
+                "--outcome",
+                "instruction",
+                "--add-instruction",
+                &text,
+                "--layer",
+                "global",
+                "--cadence",
+                "start",
+            ],
+        );
+        env.write(&["log", "add", "Sent the settlement."]);
+        delete(&env);
+        (service, env, text)
+    }
+
+    /// The parts naming no workspace now.
+    fn parts(env: &Env) -> Vec<Row> {
+        outbox(env)
+            .into_iter()
+            .filter(|row| row.kind == "operation.part" && row.workspace.is_none())
+            .collect()
+    }
+
+    #[test]
+    fn then_its_parts_are_rewritten_naming_no_workspace() {
+        let (_service, env, _) = act();
+        let parts = parts(&env);
+        assert!(
+            !parts.is_empty()
+                && parts.iter().all(|part| part.envelope["workspace"].is_null()
+                    && part.envelope["body"]["scrubbed"]["workspace"].is_string()),
+            "{}",
+            parts.len()
+        );
+    }
+
+    #[test]
+    fn then_its_parts_join_into_the_instructions_scrubbed_add() {
+        let (_service, env, text) = act();
+        let joined: String = parts(&env)
+            .iter()
+            .map(|part| part.envelope["body"]["text"].as_str().unwrap().to_owned())
+            .collect();
+        let whole: Value = serde_json::from_str(&joined).unwrap();
+        assert_eq!(
+            (
+                whole["kind"].as_str(),
+                whole["body"]["text"].as_str(),
+                whole["workspace"].is_null()
+            ),
+            (Some("instructions.add"), Some(text.as_str()), true)
+        );
+    }
+}
+
+mod given_a_shared_workspace_on_a_machine_reaching_its_service {
+    use super::*;
+
+    #[test]
+    fn when_it_is_deleted_then_the_delete_is_sent_and_says_so() {
+        let (_service, env, _) = connected();
+        let run = run_at_terminal(
+            &env,
+            &env.repo,
+            &["workspace", "delete", "repo"],
+            b"repo\n",
+            Stdout::Terminal,
+        );
+        assert!(run.terminal.contains("Sync: sent."), "{run:?}");
+    }
+}
+
+/// A connected machine whose identity has no record, as one connected
+/// before identities were recorded.
+fn without_identity() -> (SyncService, Env) {
+    let (service, env, _) = connected();
+    env.ack_pending("s1");
+    env.sql("DELETE FROM sync_state WHERE key LIKE 'identity:%'");
+    (service, env)
+}
+
+fn identities(env: &Env) -> i64 {
+    let store = Store::open(&env.data).unwrap();
+    store
+        .connection()
+        .query_row(
+            "SELECT COUNT(*) FROM sync_state WHERE key LIKE 'identity:%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+mod given_a_machine_whose_identity_has_no_record {
+    use super::*;
+
+    #[test]
+    fn when_it_reads_then_it_records_none() {
+        let (_service, env) = without_identity();
+        env.ok(&["instructions", "list"]);
+        assert_eq!(identities(&env), 0);
+    }
+
+    #[test]
+    fn when_it_writes_without_sending_then_the_write_records_it() {
+        let (_service, env) = without_identity();
+        // A send failed just now, so the write skips the network.
+        env.sql(&format!(
+            "INSERT INTO sync_state (key, value) VALUES ('send_failed_at', '{}')",
+            orcnotes_core::clock::now()
+        ));
+        env.write(&["log", "add", "Written without sending."]);
+        assert_eq!(identities(&env), 1);
+    }
+
+    #[test]
+    fn when_it_sends_without_writing_then_the_send_records_it() {
+        let (_service, env) = without_identity();
+        env.ok(&["sync", "now"]);
+        assert_eq!(identities(&env), 1);
+    }
+}
+
+mod given_a_machine_that_left_the_service_it_shared_its_workspace_with {
+    use super::*;
+
+    /// Connected and sharing `repo`; the admin removes it, a write learns
+    /// so, and it disconnects, which leaves the service.
+    fn left() -> (SyncService, Env) {
+        let (service, env, _) = connected();
+        env.ack_pending("s1");
+        let settings: Value =
+            serde_json::from_str(&std::fs::read_to_string(env.data.join("sync.json")).unwrap())
+                .unwrap();
+        service.remove(settings["connection"]["machine"]["id"].as_str().unwrap());
+        env.run(&["--session", "s1", "log", "add", "Learns it was removed."]);
+        env.ok(&["sync", "disconnect", "--reason", "Removed by the admin."]);
+        (service, env)
+    }
+
+    #[test]
+    fn when_its_workspace_is_deleted_then_it_says_that_service_keeps_it() {
+        let (_service, env) = left();
+        let run = run_at_terminal(
+            &env,
+            &env.repo,
+            &["workspace", "delete", "repo"],
+            b"repo\n",
+            Stdout::Terminal,
+        );
+        assert!(
+            run.terminal.contains(
+                "This machine left the sync service it shared the workspace with, so that service and the machines still on it keep the workspace for good."
+            ),
+            "{run:?}"
         );
     }
 }

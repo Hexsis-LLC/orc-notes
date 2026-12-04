@@ -166,8 +166,9 @@ fn main() -> ExitCode {
     let mut result = commands::run(&cli.command, &mut ctx);
     // A write that committed sends what this machine queued, within 1.5
     // seconds; a service that doesn't answer leaves it queued, and says so
-    // (sync-service FR-017).
-    if kind == cli::Kind::Write
+    // (sync-service FR-017). A person's delete sends too, so the other
+    // machines learn of it (workspace-delete FR-004).
+    if matches!(kind, cli::Kind::Write | cli::Kind::Person)
         && let Ok(output) = &mut result
     {
         drop(ctx);

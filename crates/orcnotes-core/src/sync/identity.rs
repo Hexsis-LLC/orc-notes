@@ -1,9 +1,10 @@
 //! Which sync service each of this machine's identities belongs to
 //! (workspace-delete FR-015): a `sync_state` key per identity,
 //! `identity:<machine id>`, valued with the service's ID. Connecting writes
-//! it, a switch of service keeps it, and the first read of `sync.json` by a
-//! build that knows the keys records the current identity, so a machine
-//! connected before they existed has one too.
+//! it, a switch of service keeps it, and a machine connected before they
+//! existed records its current identity in its first write transaction,
+//! and before it sends: never on a read (workspace-delete FR-015, as the
+//! orchestrator decided for this track and `workspace-rename`).
 //!
 //! A machine the admin removed and added again connects under a new
 //! identity, while the service still holds the workspaces it shared under
@@ -42,30 +43,19 @@ pub fn current(files: &Files) -> Result<Option<(String, String)>> {
         .map(|connection| (connection.service.id, connection.machine.id)))
 }
 
-/// Records the current identity under its service when it has no record
-/// yet: the first read of `sync.json` by a build that knows the keys.
-pub fn record_current(store: &mut crate::Store, files: &Files) -> Result<()> {
+/// Records the current identity, live or paused, under its service when it
+/// has no record yet, in the write transaction `tx`: every write's, the
+/// delete's, and the one a send opens before sending. The one function both
+/// tracks share.
+pub fn record_current(tx: &Transaction<'_>, files: &Files) -> Result<()> {
     let Some((service, machine)) = current(files)? else {
         return Ok(());
     };
-    let known: Option<String> = store
-        .connection()
-        .query_row(
-            "SELECT value FROM sync_state WHERE key = ?1",
-            [key(&machine)],
-            |row| row.get(0),
-        )
-        .optional()?;
-    if known.is_some() {
-        return Ok(());
-    }
-    store.write_unscoped(|tx| {
-        tx.execute(
-            "INSERT OR IGNORE INTO sync_state (key, value) VALUES (?1, ?2)",
-            rusqlite::params![key(&machine), service],
-        )?;
-        Ok(())
-    })
+    tx.execute(
+        "INSERT OR IGNORE INTO sync_state (key, value) VALUES (?1, ?2)",
+        rusqlite::params![key(&machine), service],
+    )?;
+    Ok(())
 }
 
 /// The earlier identity of this machine the workspace with global ID
