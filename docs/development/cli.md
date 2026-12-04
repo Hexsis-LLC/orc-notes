@@ -50,6 +50,8 @@ What can still hold a deleted workspace's data, each removed by hand:
 
 While another program, such as the app, is reading the database, the deleted data stays in the database's files until the next checkpoint; the command says so, and the next command that opens the database finishes it.
 
+A record of deletions Orc Notes can't read stops no command: a checkout of a deleted workspace is then refused as `WORKSPACE_NOT_INITIALISED`, an owed checkpoint stays owed, and a delete leaves the record as it is and says it couldn't write it. Changes to the record hold `deleted-workspaces.json.lock`, so two deletes at once keep both entries.
+
 ## Upgrade an existing install to schema version 7
 
 0.4.0, a minor version because the change is breaking ([ADR 0004](../adr/0004-cli-output-contract.md)), migrates the database to schema version 7 ([ADR 0021](../adr/0021-schema-version-7-checklists-retros-and-refusal-log.md)) and adds checklists, `entry reopen`, revisit times, retros, the refusal log, the context check, and `orcnotes session check`. It refuses what 0.3.x let through:

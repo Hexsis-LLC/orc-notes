@@ -23,6 +23,10 @@ use crate::store::Store;
 /// The record of deletions, in the data folder. Machine-local; never synced.
 pub const RECORD_FILE: &str = "deleted-workspaces.json";
 
+/// The lock every change to the record of deletions holds, so two of them
+/// never lose each other's entries.
+pub const RECORD_LOCK: &str = "deleted-workspaces.json.lock";
+
 /// One deleted workspace in the record of deletions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Recorded {
@@ -137,7 +141,8 @@ pub fn delete(store: &mut Store, name: &str) -> Result<Deleted> {
         .connection()
         .pragma_update(None, "secure_delete", false)?;
     let target = removed?;
-    let checkpointed = checkpoint(store.connection(), crate::store::BUSY_TIMEOUT)?;
+    // The delete has committed: a checkpoint that fails only stays owed.
+    let checkpointed = checkpoint(store.connection(), crate::store::BUSY_TIMEOUT).unwrap_or(false);
     let recorded = Recorded {
         workspace: target.name.clone(),
         gid: target.gid,
@@ -225,24 +230,26 @@ pub(crate) enum Lookup<'a> {
 
 /// Runs the checkpoint a delete still owes, without waiting for a reader,
 /// and marks the record's entries once it succeeds (workspace-delete FR-005).
-/// Called when the read-write store opens; it does nothing when no delete
-/// owes one.
-pub(crate) fn finish_owed_checkpoints(conn: &Connection, dir: &Path) -> Result<()> {
-    let path = dir.join(RECORD_FILE);
-    if !path.exists() {
-        return Ok(());
+/// Called when the read-write store opens. It is best-effort: it does
+/// nothing when no delete owes one, and a record it can't read, lock, or
+/// write leaves every command working, the checkpoint still owed.
+pub(crate) fn finish_owed_checkpoints(conn: &Connection, dir: &Path) {
+    if !dir.join(RECORD_FILE).exists() {
+        return;
     }
-    let mut entries = record(dir)?;
-    if entries.iter().all(|entry| entry.checkpointed) {
-        return Ok(());
-    }
-    if !checkpoint(conn, std::time::Duration::ZERO)? {
-        return Ok(());
-    }
-    for entry in &mut entries {
-        entry.checkpointed = true;
-    }
-    write(dir, &entries)
+    let _ = locked(dir, || {
+        let mut entries = record(dir)?;
+        if entries.iter().all(|entry| entry.checkpointed) {
+            return Ok(());
+        }
+        if !checkpoint(conn, std::time::Duration::ZERO).unwrap_or(false) {
+            return Ok(());
+        }
+        for entry in &mut entries {
+            entry.checkpointed = true;
+        }
+        write(dir, &entries)
+    });
 }
 
 fn target(conn: &Connection, name: &str) -> Result<Target> {
@@ -280,11 +287,11 @@ fn ensure_deletable(conn: &Connection, target: &Target) -> Result<()> {
                 |row| row.get(0),
             )
             .optional()?;
-        let machine = machine.unwrap_or_else(|| "another machine".to_owned());
+        let named = machine.as_deref().unwrap_or("another machine");
         return Err(Error::new(
             ErrorCode::WorkspaceOnOtherMachine,
             format!(
-                "The workspace '{}' belongs to {machine}; delete it there, and it goes from every machine.",
+                "The workspace '{}' belongs to {named}; delete it there, and it goes from every machine.",
                 target.name
             ),
         )
@@ -421,9 +428,37 @@ fn machine_name(dir: &Path) -> Option<String> {
 }
 
 fn append(dir: &Path, entry: Recorded) -> Result<()> {
-    let mut entries = record(dir)?;
-    entries.push(entry);
-    write(dir, &entries)
+    locked(dir, || {
+        let mut entries = record(dir)?;
+        entries.push(entry);
+        write(dir, &entries)
+    })
+}
+
+/// Runs `f` holding an exclusive lock on [`RECORD_LOCK`] in `dir`, released
+/// when `f` returns.
+#[cfg(unix)]
+fn locked<T>(dir: &Path, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    let path = dir.join(RECORD_LOCK);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)?;
+    let _lock = nix::fcntl::Flock::lock(file, nix::fcntl::FlockArg::LockExclusive).map_err(
+        |(_, errno)| {
+            Error::new(
+                ErrorCode::Io,
+                format!("couldn't lock {}: {errno}", path.display()),
+            )
+        },
+    )?;
+    f()
+}
+
+#[cfg(not(unix))]
+fn locked<T>(_dir: &Path, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    f()
 }
 
 fn write(dir: &Path, entries: &[Recorded]) -> Result<()> {

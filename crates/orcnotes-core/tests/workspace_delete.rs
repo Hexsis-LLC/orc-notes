@@ -13,6 +13,8 @@ use orcnotes_core::{Error, ErrorCode, Store};
 use rusqlite::{Connection, Transaction, params};
 use tempfile::TempDir;
 
+mod support;
+
 mod given_two_workspaces_seeded_across_every_table {
     use super::*;
 
@@ -34,14 +36,71 @@ mod given_two_workspaces_seeded_across_every_table {
         let empty: Vec<String> = MAP
             .iter()
             .filter(|g| matches!(g.kind, Kind::Owned | Kind::Global(_)))
-            .filter(|g| rows_of(seeded.store.connection(), g, seeded.doomed).is_empty())
+            .filter(|g| match g.kind {
+                Kind::Global(column) => {
+                    named_rows(seeded.store.connection(), g, column, seeded.doomed).is_empty()
+                }
+                _ => rows_of(seeded.store.connection(), g, seeded.doomed).is_empty(),
+            })
             .map(|g| format!("{} ({:?})", g.table, g.kind))
             .collect();
         assert!(empty.is_empty(), "seed no row in {empty:?}");
     }
 
+    #[test]
+    fn then_every_row_of_every_table_falls_into_exactly_one_group() {
+        let seeded = setup();
+        let conn = seeded.store.connection();
+        let mut counts: BTreeMap<(String, i64), usize> = BTreeMap::new();
+        for (table, rows) in snapshot(conn) {
+            for rowid in rows.keys() {
+                counts.insert((table.clone(), *rowid), 0);
+            }
+        }
+        for group in MAP {
+            let workspaces: &[(i64, &str)] = match group.kind {
+                Kind::Owned | Kind::SyncBookkeeping => &[seeded.doomed, seeded.kept],
+                _ => &[seeded.doomed],
+            };
+            let rows: BTreeSet<i64> = workspaces
+                .iter()
+                .flat_map(|workspace| rows_of(conn, group, *workspace))
+                .collect();
+            for rowid in rows {
+                *counts.get_mut(&(group.table.to_owned(), rowid)).unwrap() += 1;
+            }
+        }
+        let wrong: Vec<_> = counts
+            .into_iter()
+            .filter(|(_, count)| *count != 1)
+            .collect();
+        assert!(
+            wrong.is_empty(),
+            "rows in no group or in several: {wrong:?}"
+        );
+    }
+
     mod when_one_is_deleted {
         use super::*;
+
+        #[test]
+        fn then_every_table_is_as_before_but_for_its_rows_and_the_references_cleared() {
+            let outcome = act();
+            let mut expected = outcome.before.clone();
+            for (table, rowids) in &outcome.owned {
+                for rowid in rowids {
+                    expected.get_mut(*table).unwrap().remove(rowid);
+                }
+            }
+            for ((table, column), rowids) in &outcome.global {
+                let at = column_index(outcome.seeded.store.connection(), table, column);
+                for rowid in rowids {
+                    expected.get_mut(*table).unwrap().get_mut(rowid).unwrap()[at] =
+                        "NULL".to_owned();
+                }
+            }
+            assert_eq!(outcome.after, expected);
+        }
 
         fn act() -> Outcome {
             let mut seeded = setup();
@@ -446,6 +505,178 @@ mod given_a_record_that_cannot_be_written {
     }
 }
 
+mod given_a_malformed_record {
+    use super::*;
+
+    fn setup() -> TempDir {
+        let seeded = Seeded::new();
+        std::fs::write(seeded.dir.path().join(deletion::RECORD_FILE), "not json").unwrap();
+        seeded.dir
+    }
+
+    #[test]
+    fn when_the_store_opens_then_it_opens() {
+        let dir = setup();
+        assert!(Store::open(dir.path()).is_ok());
+    }
+
+    #[test]
+    fn when_a_workspace_is_made_then_it_is_made() {
+        let dir = setup();
+        let mut store = Store::open(dir.path()).unwrap();
+        let locator = Locator::Repository("/repos/fresh".into());
+        store
+            .write(|tx| workspace::init(tx, &locator, Some("fresh"), &InitSource::Empty))
+            .unwrap();
+        assert!(workspace_exists(store.connection(), "fresh"));
+    }
+
+    #[test]
+    fn when_a_repository_without_a_workspace_is_located_then_it_is_refused_as_not_initialised() {
+        let dir = setup();
+        let mut store = Store::open(dir.path()).unwrap();
+        let error = store
+            .read(|tx| workspace::find(tx, &Locator::Repository("/repos/elsewhere".into())))
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::WorkspaceNotInitialised);
+    }
+
+    mod when_a_workspace_is_deleted {
+        use super::*;
+
+        fn act() -> (TempDir, Deleted) {
+            let dir = setup();
+            let mut store = Store::open(dir.path()).unwrap();
+            let deleted = workspace::delete(&mut store, "doomed").unwrap();
+            (dir, deleted)
+        }
+
+        #[test]
+        fn then_it_reports_the_record_unwritten() {
+            assert!(!act().1.record_written);
+        }
+
+        #[test]
+        fn then_the_record_is_left_as_it_was() {
+            let (dir, _) = act();
+            let text = std::fs::read_to_string(dir.path().join(deletion::RECORD_FILE)).unwrap();
+            assert_eq!(text, "not json");
+        }
+    }
+}
+
+#[cfg(unix)]
+mod given_the_record_locked_by_another_holder {
+    use super::*;
+
+    #[test]
+    fn when_a_workspace_is_deleted_then_its_entry_waits_for_the_lock() {
+        let seeded = Seeded::new();
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(seeded.dir.path().join(deletion::RECORD_LOCK))
+            .unwrap();
+        let held = nix::fcntl::Flock::lock(lock, nix::fcntl::FlockArg::LockExclusive).unwrap();
+        let Seeded { dir, mut store, .. } = seeded;
+        let watcher = Connection::open(dir.path().join("orcnotes.db")).unwrap();
+        let deleting = std::thread::spawn(move || workspace::delete(&mut store, "doomed").unwrap());
+        // Once the delete has committed, give it time to reach the record.
+        let started = std::time::Instant::now();
+        while workspace_exists(&watcher, "doomed") {
+            assert!(
+                started.elapsed().as_secs() < 30,
+                "the delete never committed"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        drop(watcher);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let while_held = deletion::record(dir.path()).unwrap();
+        drop(held);
+        deleting.join().unwrap();
+        let after = deletion::record(dir.path()).unwrap();
+        assert_eq!(
+            (
+                while_held.len(),
+                after.iter().filter(|d| d.workspace == "doomed").count()
+            ),
+            (0, 1)
+        );
+    }
+}
+
+mod given_a_received_workspace_with_no_sessions {
+    use super::*;
+
+    #[test]
+    fn when_it_is_deleted_then_its_details_name_no_machine() {
+        let mut seeded = Seeded::new();
+        let locator = Locator::Named("bare".into());
+        seeded
+            .store
+            .write(|tx| workspace::init(tx, &locator, Some("bare"), &InitSource::Empty))
+            .unwrap();
+        seeded
+            .store
+            .connection()
+            .execute(
+                "UPDATE workspaces SET received_at = ?1 WHERE name = 'bare'",
+                [AT],
+            )
+            .unwrap();
+        let error = workspace::delete(&mut seeded.store, "bare").unwrap_err();
+        assert_eq!(
+            error.details,
+            Some(serde_json::json!({"workspace": "bare", "machine": null}))
+        );
+    }
+}
+
+mod given_a_deleted_checkout_whose_remote_a_synced_workspace_shares {
+    use super::*;
+
+    #[test]
+    fn when_the_checkout_is_located_then_it_is_refused_as_not_linked() {
+        let mut seeded = Seeded::new();
+        let repos = tempfile::tempdir().unwrap();
+        let mut roots = Vec::new();
+        for name in ["checkout", "elsewhere"] {
+            let root = repos.path().join(name);
+            support::git::init_repository(&root);
+            support::git::git(
+                &root,
+                &[
+                    "remote",
+                    "add",
+                    "origin",
+                    "https://example.invalid/shared.git",
+                ],
+            );
+            roots.push(root.canonicalize().unwrap());
+        }
+        for (root, name) in roots.iter().zip(["checkout", "synced"]) {
+            let locator = Locator::Repository(root.clone());
+            seeded
+                .store
+                .write(|tx| workspace::init(tx, &locator, Some(name), &InitSource::Empty))
+                .unwrap();
+        }
+        seeded
+            .store
+            .connection()
+            .execute(
+                "UPDATE workspaces SET repo_root = NULL, received_at = ?1 WHERE name = 'synced'",
+                [AT],
+            )
+            .unwrap();
+        workspace::delete(&mut seeded.store, "checkout").unwrap();
+        let error = locate(&mut seeded, Locator::Repository(roots[0].clone()));
+        assert_eq!(error.code, ErrorCode::WorkspaceNotLinked);
+    }
+}
+
 mod given_a_reader_holding_the_write_ahead_log {
     use super::*;
 
@@ -529,8 +760,8 @@ mod given_the_reference_workspace {
 enum Kind {
     /// Rows the workspace owns, which a delete removes.
     Owned,
-    /// Global rows that name one of the workspace's sessions in this column,
-    /// which a delete sets to NULL.
+    /// Global rows. Those that name one of the workspace's sessions in this
+    /// column have it set to NULL by a delete; the rest is unchanged.
     Global(&'static str),
     /// The machine's own rows, which a delete leaves alone.
     MachineLocal,
@@ -541,8 +772,10 @@ enum Kind {
     SyncBookkeeping,
 }
 
-/// One group of a table's rows: `rows` selects the group's rows for the
-/// workspace with id ?1 and global ID ?2.
+/// One group of a table's rows: `rows` selects the group's rows, for the
+/// workspace with id ?1 and global ID ?2 where the group belongs to one
+/// workspace (owned rows and sync bookkeeping). Every row of every table is
+/// in exactly one group (FR-006).
 struct Group {
     table: &'static str,
     kind: Kind,
@@ -685,7 +918,7 @@ const MAP: &[Group] = &[
     Group {
         table: "friction_policies",
         kind: Kind::Global("session_id"),
-        rows: concat!("scope = 'global' AND session_id IN ", sessions!()),
+        rows: "scope = 'global'",
     },
     Group {
         table: "friction_policy_events",
@@ -695,7 +928,7 @@ const MAP: &[Group] = &[
     Group {
         table: "friction_policy_events",
         kind: Kind::Global("session_id"),
-        rows: concat!("scope = 'global' AND session_id IN ", sessions!()),
+        rows: "scope = 'global'",
     },
     Group {
         table: "instructions",
@@ -705,10 +938,7 @@ const MAP: &[Group] = &[
     Group {
         table: "instructions",
         kind: Kind::Global("removed_session_id"),
-        rows: concat!(
-            "workspace_id IS NULL AND removed_session_id IN ",
-            sessions!()
-        ),
+        rows: "workspace_id IS NULL",
     },
     Group {
         table: "instruction_events",
@@ -718,10 +948,7 @@ const MAP: &[Group] = &[
     Group {
         table: "instruction_events",
         kind: Kind::Global("session_id"),
-        rows: concat!(
-            "instruction_id IN (SELECT id FROM instructions WHERE workspace_id IS NULL) AND session_id IN ",
-            sessions!()
-        ),
+        rows: "instruction_id IN (SELECT id FROM instructions WHERE workspace_id IS NULL)",
     },
     Group {
         table: "instruction_acks",
@@ -947,10 +1174,34 @@ fn global_rows(
         if let Kind::Global(column) = group.kind {
             out.entry((group.table, column))
                 .or_default()
-                .extend(rows_of(seeded.store.connection(), group, workspace));
+                .extend(named_rows(
+                    seeded.store.connection(),
+                    group,
+                    column,
+                    workspace,
+                ));
         }
     }
     out
+}
+
+/// The rows of a global group whose `column` names one of the workspace's
+/// sessions.
+fn named_rows(
+    conn: &Connection,
+    group: &Group,
+    column: &str,
+    (id, _): (i64, &str),
+) -> BTreeSet<i64> {
+    let sql = format!(
+        "SELECT rowid FROM {} WHERE ({}) AND {column} IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+        group.table, group.rows
+    );
+    let mut stmt = conn.prepare(&sql).unwrap();
+    stmt.query_map([id], |row| row.get::<_, i64>(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
 }
 
 fn workspace_exists(conn: &Connection, name: &str) -> bool {
