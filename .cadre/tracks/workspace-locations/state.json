@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "workspace-locations",
+  "title": "Show where each workspace lives, on every machine",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-9990168d63d47faf164b3f62a2027bbb",
+    "plan": "op:track-9990168d63d47faf164b3f62a2027bbb",
+    "dependencyContext": "op:track-9990168d63d47faf164b3f62a2027bbb"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-9990168d63d47faf164b3f62a2027bbb"
+    }
+  ]
+}
