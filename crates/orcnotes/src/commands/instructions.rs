@@ -87,7 +87,7 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             all_machines,
         }) => {
             let locator = ctx.locator();
-            let listed = ctx.store()?.read(|tx| {
+            let listed = ctx.read_db(|tx| {
                 let workspace = optional_workspace(tx, &locator)?.ok();
                 instruction::list(tx, workspace.as_ref(), *layer, harness.as_deref(), *removed)
             })?;

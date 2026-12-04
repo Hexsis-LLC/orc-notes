@@ -46,11 +46,8 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
     match command {
         WorkspaceCommand::List { all_machines } => {
             // With --machine, that machine's copy's workspaces.
-            let workspaces = match ctx.reading() {
-                Some(copy) => copy.open()?.read(|tx| workspace::list(tx))?,
-                None => ctx.store()?.read(|tx| workspace::list(tx))?,
-            };
-            let mut text = if workspaces.is_empty() {
+            let workspaces = ctx.read_db(|tx| workspace::list(tx))?;
+            let text = if workspaces.is_empty() {
                 "No workspaces yet; run `orcnotes init` in a repository.".to_owned()
             } else {
                 workspaces.iter().map(line).collect::<Vec<_>>().join("\n")
@@ -61,29 +58,26 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                     text,
                 ));
             }
-            // Every machine's workspaces, each with its machine
-            // (sync-service FR-028).
+            // Every machine's workspaces, each with its machine: this
+            // machine's own, then each other machine's copy, whichever
+            // --machine read (sync-service FR-028).
             let data_dir = orcnotes_core::store::data_dir()?;
             let held = crate::holders::Holdings::read(&data_dir)?;
-            let here = match ctx.reading() {
-                Some(copy) => Some(copy.machine.clone()),
-                None => held.this.clone(),
-            };
-            let mut rows: Vec<serde_json::Value> = workspaces
-                .iter()
-                .map(|found| {
-                    let mut row = to_value(found);
-                    row["machine"] = json!(here);
-                    row
-                })
-                .collect();
-            for copy in &held.copies {
-                if ctx
-                    .reading()
-                    .is_some_and(|reading| reading.machine == copy.machine)
-                {
-                    continue;
+            let mut rows: Vec<serde_json::Value> = Vec::new();
+            let mut text = String::new();
+            let own = match orcnotes_core::read_only::open(&data_dir)? {
+                orcnotes_core::read_only::Opened::Ready(mut store) => {
+                    store.read(|tx| workspace::list(tx))?
                 }
+                orcnotes_core::read_only::Opened::Unavailable(_) => Vec::new(),
+            };
+            text.push_str(&own.iter().map(line).collect::<Vec<_>>().join("\n"));
+            for found in &own {
+                let mut row = to_value(found);
+                row["machine"] = json!(held.this);
+                rows.push(row);
+            }
+            for copy in &held.copies {
                 let Ok(mut store) = copy.open() else {
                     continue;
                 };

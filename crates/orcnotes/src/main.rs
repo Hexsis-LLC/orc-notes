@@ -208,7 +208,8 @@ fn main() -> ExitCode {
         && let Ok(Some(copy)) = orcnotes::holders::Holdings::read(&data_dir)
             .and_then(|held| held.owner_elsewhere(&name))
     {
-        failure.error = on_other_machine(&args, kind, &name, &copy.machine.name);
+        let init = matches!(cli.command, cli::Command::Init(_));
+        failure.error = on_other_machine(&args, kind, init, &name, &copy.machine.name);
     }
     // A write that committed sends what this machine queued, within 1.5
     // seconds; a service that doesn't answer leaves it queued, and says so
@@ -257,13 +258,14 @@ fn main() -> ExitCode {
 }
 
 /// The reads that take `--machine`, as its refusal lists them.
-const MACHINE_READS: &str = "workspace show, workspace list, session list, session show, entry show, entry list, entry history, entry diff, entry transitions, map, changes, log, and link";
+const MACHINE_READS: &str = "every read that names a workspace, with --workspace, but `show`, `session check`, and the instructions due in a session";
 
 /// The refusal for a workspace only another machine holds: a read gets
 /// the same command with `--machine`, a write the machine to run it on.
 fn on_other_machine(
     args: &[std::ffi::OsString],
     kind: cli::Kind,
+    init: bool,
     workspace: &str,
     machine: &str,
 ) -> orcnotes_core::Error {
@@ -290,6 +292,10 @@ fn on_other_machine(
             "this machine holds only its read-only copy; read it with `{} --machine {quoted}`",
             words.join(" ")
         )
+    } else if init {
+        // Run there, `init --from` would make the workspace there (review
+        // round 1, L6).
+        "this machine holds only its read-only copy, which a new workspace can't be made from yet; make it from one of this machine's workspaces, or from the baseline without --from".to_owned()
     } else {
         format!(
             "this machine holds only its read-only copy, so its work changes only on {machine}; run this there, or ask the agent working on {machine}"

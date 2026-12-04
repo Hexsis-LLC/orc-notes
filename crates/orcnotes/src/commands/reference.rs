@@ -23,7 +23,7 @@ pub fn link(command: &LinkCommand, ctx: &mut Context) -> CommandResult {
     // global or harness one, so it doesn't need the current workspace.
     if let LinkCommand::Instruction { instruction } = command {
         let locator = ctx.locator().ok();
-        let built = ctx.store()?.read(|tx| {
+        let built = ctx.read_db(|tx| {
             let within = locator
                 .as_ref()
                 .and_then(|locator| workspace::find(tx, locator).ok())
