@@ -1,0 +1,65 @@
+//! Migrating an older workspace snapshot on arrival (workspace-rename
+//! FR-016, AC-007; ADR 0019): a step per schema from the oldest a build
+//! migrates, and a refusal for a newer schema or one no step reaches.
+
+use orcnotes_core::ErrorCode;
+use orcnotes_core::schema::SCHEMA_VERSION;
+use orcnotes_core::sync::operation::{SnapshotTable, WorkspaceSnapshot};
+use orcnotes_core::sync::snapshot::{OLDEST_MIGRATABLE, migrate};
+
+fn snapshot(tables: &[&str]) -> WorkspaceSnapshot {
+    WorkspaceSnapshot {
+        name: "repo".to_owned(),
+        remote_url: None,
+        tables: tables
+            .iter()
+            .map(|table| SnapshotTable {
+                table: (*table).to_owned(),
+                columns: Vec::new(),
+                rows: Vec::new(),
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn given_the_oldest_migratable_schema_then_it_is_7() {
+    assert_eq!(OLDEST_MIGRATABLE, 7);
+}
+
+#[test]
+fn given_a_schema_7_snapshot_when_it_is_migrated_then_its_tables_are_unchanged() {
+    let mut migrated = snapshot(&["workspaces", "entries"]);
+    migrate(&mut migrated, 7).unwrap();
+    assert_eq!(migrated, snapshot(&["workspaces", "entries"]));
+}
+
+#[test]
+fn given_a_schema_7_snapshot_carrying_workspace_renames_when_it_is_migrated_then_it_is_refused() {
+    let mut migrated = snapshot(&["workspaces", "workspace_renames"]);
+    assert_eq!(
+        migrate(&mut migrated, 7).unwrap_err().code,
+        ErrorCode::Storage
+    );
+}
+
+#[test]
+fn given_a_snapshot_at_this_schema_when_it_is_migrated_then_nothing_changes() {
+    let mut migrated = snapshot(&["workspaces", "workspace_renames"]);
+    migrate(&mut migrated, SCHEMA_VERSION).unwrap();
+    assert_eq!(migrated, snapshot(&["workspaces", "workspace_renames"]));
+}
+
+#[test]
+fn given_a_snapshot_from_a_newer_schema_when_it_is_migrated_then_it_is_refused() {
+    let mut migrated = snapshot(&["workspaces"]);
+    let error = migrate(&mut migrated, SCHEMA_VERSION + 1).unwrap_err();
+    assert!(error.message.contains("can't be applied at schema"));
+}
+
+#[test]
+fn given_a_schema_6_snapshot_when_it_is_migrated_then_it_is_refused() {
+    let mut migrated = snapshot(&["workspaces"]);
+    let error = migrate(&mut migrated, 6).unwrap_err();
+    assert!(error.message.contains("can't be applied at schema"));
+}
