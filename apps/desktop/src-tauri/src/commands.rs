@@ -1071,15 +1071,21 @@ pub fn other_machines(state: &AppState) -> CommandResult {
         else {
             continue;
         };
-        let store = match orcnotes_core::read_only::open(&dir)? {
-            orcnotes_core::read_only::Opened::Ready(store) => store,
-            orcnotes_core::read_only::Opened::Unavailable(_) => continue,
+        // A copy being rebuilt, or one that won't open or read mid-rebuild,
+        // is left out of this read rather than failing it (sync-service
+        // FR-026).
+        if dir.join(orcnotes::copies::REBUILDING).exists() {
+            continue;
+        }
+        let Ok(orcnotes_core::read_only::Opened::Ready(mut store)) =
+            orcnotes_core::read_only::open(&dir)
+        else {
+            continue;
         };
-        let mut store = store;
         let known = live.machines.iter().find(|machine| machine.id == id);
         // Its workspaces open in the main views now (sync-service FR-030),
         // so this gives only what belongs to the machine.
-        let (mut instructions, friction_policies) = store.read(|tx| {
+        let Ok((mut instructions, friction_policies)) = store.read(|tx| {
             // Its global friction policies, which apply only on it (review A
             // M1 of PR #101): `all` for the policy of every kind.
             let policies: Vec<Value> = {
@@ -1097,7 +1103,9 @@ pub fn other_machines(state: &AppState) -> CommandResult {
                 .collect::<rusqlite::Result<_>>()?
             };
             Ok((instruction_read::machine_instructions(tx)?, policies))
-        })?;
+        }) else {
+            continue;
+        };
         // Each reference names the machine, so it opens this copy's
         // instruction on every machine (FR-027).
         let name = known.map_or(id.as_str(), |machine| machine.name.as_str());

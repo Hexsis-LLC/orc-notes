@@ -661,12 +661,19 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
         (connected, omarchy)
     }
 
+    /// The workspaces in the copy of `machine`, read read-only as the app
+    /// reads it; none yet while the copy is missing, being rebuilt, or won't
+    /// open, so a poll never races the worker's rebuild.
     fn copy_names(state: &AppState, machine: &str) -> Vec<String> {
         let dir = orcnotes::copies::copy_dir(state.dir(), machine);
-        if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        if dir.join(orcnotes::copies::REBUILDING).exists() {
             return Vec::new();
         }
-        let mut store = orcnotes_core::Store::open(&dir).unwrap();
+        let Ok(orcnotes_core::read_only::Opened::Ready(mut store)) =
+            orcnotes_core::read_only::open(&dir)
+        else {
+            return Vec::new();
+        };
         store
             .read(|tx| {
                 let mut stmt = tx.prepare("SELECT name FROM workspaces")?;
@@ -675,7 +682,7 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
                     .collect::<rusqlite::Result<_>>()?;
                 Ok(names)
             })
-            .unwrap()
+            .unwrap_or_default()
     }
 
     /// Waits up to ten seconds for `done`.
