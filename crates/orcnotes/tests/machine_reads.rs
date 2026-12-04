@@ -21,6 +21,8 @@ fn mac(service: &SyncService) -> Env {
         "--status",
         "todo",
     ]);
+    env.write(&["fog", "add", "Does it scale?"]);
+    env.write(&["friction", "add", "slow-command", "--key", "build:slow"]);
     env.ok(&[
         "instructions",
         "add",
@@ -513,6 +515,12 @@ mod given_every_read_that_names_a_workspace {
         &["entry", "transitions", "e1"],
         &["entry", "history", "e1"],
         &["entry", "human-note", "e1"],
+        &["entry", "diff", "e1", "1"],
+        &["fog", "history", "f1"],
+        &["friction", "show", "build:slow"],
+        &["friction", "policy", "history"],
+        &["checkpoint", "show", "--session", "s1"],
+        &["retro", "--session", "s1"],
         &["workflow", "list"],
         &["workflow", "show", "work"],
         &["fog", "list"],
@@ -740,4 +748,36 @@ fn given_a_machine_named_with_a_space_when_its_workspace_is_named_without_machin
             .contains("--machine 'MacBook Pro'"),
         "{refused}"
     );
+}
+
+/// A read that doesn't take `--machine` names the machine to run it on
+/// rather than advising `--machine` (review round 2, N2).
+mod given_a_session_check_naming_the_macs_workspace_on_the_pc {
+    use super::*;
+
+    const CHECK: &[&str] = &["session", "check", "--workspace", "repo", "--session", "s1"];
+
+    #[test]
+    fn when_it_is_refused_then_the_advice_doesnt_name_machine() {
+        let (_service, _mac, pc) = setup();
+
+        let refused = json_outside(&pc, CHECK);
+
+        let message = refused["error"]["message"].as_str().unwrap();
+        assert!(
+            refused["error"]["code"] == "WORKSPACE_ON_OTHER_MACHINE"
+                && !message.contains("--machine"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn when_the_advice_is_followed_on_the_mac_then_it_runs() {
+        let (_service, mac, pc) = setup();
+        json_outside(&pc, CHECK);
+
+        let run = mac.json(&["session", "check", "--session", "s1"]);
+
+        assert_eq!(run["ok"], true, "{run}");
+    }
 }

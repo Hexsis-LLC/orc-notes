@@ -209,7 +209,8 @@ fn main() -> ExitCode {
             .and_then(|held| held.owner_elsewhere(&name))
     {
         let init = matches!(cli.command, cli::Command::Init(_));
-        failure.error = on_other_machine(&args, kind, init, &name, &copy.machine.name);
+        let reads_copies = cli.command.takes_machine();
+        failure.error = on_other_machine(&args, reads_copies, init, &name, &copy.machine.name);
     }
     // A write that committed sends what this machine queued, within 1.5
     // seconds; a service that doesn't answer leaves it queued, and says so
@@ -264,7 +265,7 @@ const MACHINE_READS: &str = "every read that names a workspace, with --workspace
 /// the same command with `--machine`, a write the machine to run it on.
 fn on_other_machine(
     args: &[std::ffi::OsString],
-    kind: cli::Kind,
+    reads_copies: bool,
     init: bool,
     workspace: &str,
     machine: &str,
@@ -277,7 +278,9 @@ fn on_other_machine(
     } else {
         format!("'{}'", machine.replace('\'', "'\\''"))
     };
-    let advice = if kind == cli::Kind::Read {
+    // Only a read that takes --machine is advised to add it (review round
+    // 2, N2); any other command runs on the machine the workspace is on.
+    let advice = if reads_copies {
         let words: Vec<String> = std::iter::once(orcnotes_core::names::CLI.to_owned())
             .chain(args.iter().skip(1).map(|arg| {
                 let text = arg.to_string_lossy();

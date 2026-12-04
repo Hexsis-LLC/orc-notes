@@ -140,6 +140,7 @@ fn status(files: &Files) -> CommandResult {
                     "service": Value::Null,
                     "machines": [],
                     "queued": queued()?,
+                    "stopped": [],
                     "last_disconnect": last.as_ref().map(disconnect_json),
                 }),
                 text,
@@ -160,6 +161,18 @@ fn status(files: &Files) -> CommandResult {
             };
             let mut text = status_text(&connection, &reach);
             text.push_str(&queued_line(queued()?));
+            // Each copy of another machine that's stopped, plainly; the
+            // reason itself is in the JSON (issue #114).
+            let stopped = crate::copies::stopped(files.dir())?;
+            for copy in &stopped {
+                let name = connection
+                    .machines
+                    .iter()
+                    .find(|machine| machine.id == copy.machine)
+                    .map_or(copy.machine.as_str(), |machine| machine.name.as_str());
+                text.push('\n');
+                text.push_str(&copy.line(name));
+            }
             Ok(Output::new(
                 json!({
                     "connected": true,
@@ -173,6 +186,7 @@ fn status(files: &Files) -> CommandResult {
                     })),
                     "machines": machines,
                     "queued": queued()?,
+                    "stopped": stopped,
                     "last_disconnect": Value::Null,
                 }),
                 text,
