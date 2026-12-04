@@ -63,3 +63,43 @@ fn given_a_schema_6_snapshot_when_it_is_migrated_then_it_is_refused() {
     let error = migrate(&mut migrated, 6).unwrap_err();
     assert!(error.message.contains("can't be applied at schema"));
 }
+
+mod given_a_machine_share {
+    use super::*;
+    use orcnotes_core::sync::operation::MachineSnapshot;
+    use orcnotes_core::sync::snapshot::migrate_machine;
+
+    fn share(tables: &[&str]) -> MachineSnapshot {
+        MachineSnapshot {
+            tables: tables
+                .iter()
+                .map(|table| SnapshotTable {
+                    table: (*table).to_owned(),
+                    columns: Vec::new(),
+                    rows: Vec::new(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn when_a_schema_7_share_is_migrated_then_its_tables_are_unchanged() {
+        let mut migrated = share(&["instructions", "friction_policies"]);
+        migrate_machine(&mut migrated, 7).unwrap();
+        assert_eq!(migrated, share(&["instructions", "friction_policies"]));
+    }
+
+    #[test]
+    fn when_a_share_from_a_newer_schema_is_migrated_then_it_is_refused() {
+        let mut migrated = share(&["instructions"]);
+        let error = migrate_machine(&mut migrated, SCHEMA_VERSION + 1).unwrap_err();
+        assert!(error.message.contains("can't be applied at schema"));
+    }
+
+    #[test]
+    fn when_a_schema_6_share_is_migrated_then_it_is_refused() {
+        let mut migrated = share(&["instructions"]);
+        let error = migrate_machine(&mut migrated, 6).unwrap_err();
+        assert!(error.message.contains("can't be applied at schema"));
+    }
+}
