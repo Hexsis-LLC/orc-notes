@@ -1166,12 +1166,22 @@ fn migrate(conn: &Connection, path: &Path, now: OffsetDateTime, migrations: &[&s
         return Ok(());
     }
     if version > 0 {
+        // Among the nightly backups, named so the rotation lists it in date
+        // order, so it ages out with them under ORCNOTES_SYNC_BACKUP_KEEP,
+        // as a deleted workspace must (workspace-delete revision 12).
         let stamp = now
             .format(time::macros::format_description!(
-                "[year][month][day]T[hour][minute][second]Z"
+                "[year]-[month]-[day]T[hour][minute][second]Z"
             ))
             .expect("a UTC time formats");
-        let backup = path.with_file_name(format!("{DB_FILE}.backup-v{version}-{stamp}"));
+        let folder = path
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join(crate::backup::FOLDER);
+        std::fs::create_dir_all(&folder).map_err(|error| {
+            StoreError(format!("couldn't create {}: {error}", folder.display()))
+        })?;
+        let backup = folder.join(crate::backup::before_upgrade_name(&stamp, version));
         let target_path = backup
             .to_str()
             .ok_or_else(|| StoreError("the backup path isn't valid UTF-8".into()))?;

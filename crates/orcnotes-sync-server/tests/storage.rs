@@ -31,13 +31,41 @@ mod given_a_database_at_the_first_schema {
         }
 
         #[test]
-        fn then_it_writes_a_backup_named_for_the_old_version_first() {
+        fn then_it_writes_a_backup_named_for_the_old_version_first_among_the_nightly_ones() {
             let dir = act();
 
             assert!(
                 dir.path()
-                    .join(format!("{DB_FILE}.backup-v1-20261130T140000Z"))
+                    .join(backup::FOLDER)
+                    .join("orcnotes-sync-2026-11-30T140000Z-before-v1.db")
                     .is_file()
+            );
+        }
+
+        #[test]
+        fn then_the_nightly_rotation_lists_its_backup() {
+            let dir = act();
+
+            assert_eq!(
+                backup::list(&dir.path().join(backup::FOLDER))
+                    .expect("lists")
+                    .len(),
+                1
+            );
+        }
+
+        #[test]
+        fn when_later_nightly_backups_pass_the_number_kept_then_its_backup_ages_out() {
+            let dir = act();
+            let store = Store::open_with(dir.path(), NOW, &[MIGRATIONS[0], NEXT]).expect("opens");
+
+            backup::run(&store, dir.path(), 1, NOW + time::Duration::days(1)).expect("backs up");
+
+            assert!(
+                !dir.path()
+                    .join(backup::FOLDER)
+                    .join("orcnotes-sync-2026-11-30T140000Z-before-v1.db")
+                    .exists()
             );
         }
 
@@ -46,7 +74,8 @@ mod given_a_database_at_the_first_schema {
             let dir = act();
             let backup = rusqlite::Connection::open(
                 dir.path()
-                    .join(format!("{DB_FILE}.backup-v1-20261130T140000Z")),
+                    .join(backup::FOLDER)
+                    .join("orcnotes-sync-2026-11-30T140000Z-before-v1.db"),
             )
             .expect("the backup opens");
 

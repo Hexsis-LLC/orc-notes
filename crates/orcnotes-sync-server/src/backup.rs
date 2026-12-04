@@ -1,5 +1,6 @@
 //! Nightly backups: `VACUUM INTO backups/orcnotes-sync-<date>.db` in the data
-//! folder at 03:00 UTC, keeping the newest few.
+//! folder at 03:00 UTC, keeping the newest few, with the backups taken
+//! before an upgrade, which age out with them.
 
 use crate::store::{Store, StoreError};
 use std::path::{Path, PathBuf};
@@ -46,6 +47,13 @@ pub fn run(
         .map_err(|error| StoreError(format!("couldn't move the backup into place: {error}")))?;
     prune(&folder, keep)?;
     Ok(target)
+}
+
+/// The name of the backup written before an upgrade from schema
+/// `version`, at `stamp` (`YYYY-MM-DDTHHMMSSZ`): among the nightly backups,
+/// in date order, so it is pruned with them.
+pub fn before_upgrade_name(stamp: &str, version: i64) -> String {
+    format!("{PREFIX}{stamp}-before-v{version}{SUFFIX}")
 }
 
 /// The nightly backups in `folder`, oldest first. Their names hold their
