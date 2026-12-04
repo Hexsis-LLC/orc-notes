@@ -4,7 +4,7 @@
   "executionId": "2026-12-04T00-14-50-680Z",
   "trackId": "workspace-delete",
   "status": "in_progress",
-  "checkpoint": "T1.1:completed",
+  "checkpoint": "T3.1:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -324,7 +324,7 @@
       "kind": "phase",
       "phaseId": "P3",
       "dependencies": [],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -341,16 +341,40 @@
       "kind": "task",
       "phaseId": "P3",
       "dependencies": [],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "4103030729e484fdccdbe8f09679594c69f9d5f9",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "shoot.mjs rendered all 7 states in headless Chromium (light and dark, 360 and 1200 px) to 28 PNGs; screenshots inspected for layout at both widths in both themes; fixes made for the summary's column alignment, the toast's wrapping, and non-path labels; nothing served or opened on the desktop.",
+      "approval": "Track approval mode (persisted policy v2); the owner's review is T3.2's manual verification, relayed by the orchestrator.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Static HTML prototype on the app's tokens and copied Settings, dialog, and toast rules, not app components, so phase 4 builds the real ones.",
+          "The destructive button uses the existing danger style (text colour), never the accent.",
+          "The prototype also covers Settings › Sync's SYNC_DELETE_UNSENT refusal and abandon dialog."
+        ],
+        "failedApproaches": [
+          "A fixed 120 px label column in the summary wasted width at 360 px; per-row max-content misaligned values. A subgrid fixed both."
+        ],
+        "openQuestions": [
+          "The owner's review (T3.2)."
+        ],
+        "nextAction": "Owner reviews the screens in the PR; record comments in the learning for phase 4.",
+        "sources": [
+          {
+            "path": "docs/design/prototypes/workspace-delete/index.html",
+            "sha256": "638b6a000e5b5ada0dfdf93e0e22b9838521f0cb7d8e6d1a1edd00e4b1f06e39"
+          },
+          {
+            "path": "docs/design/prototypes/workspace-delete/README.md",
+            "sha256": "49078007c3e36fee1b9babb1c5884494659f823a38bdba1fa215c35ab0c89c4a"
+          }
+        ]
+      }
     },
     "T3.2": {
       "id": "T3.2",
