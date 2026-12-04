@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-456ecbc3b4ae79647f77452e45da5bda",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "ce1132700f05cc47b1f2f4b48c455bd350d941b9c897dac32cd5833c175f6624",
+  "baseCommit": "84f17f593e1cbeff7441a024a8cd4eee71ace698",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/copies-apply-recorded-holds.json",
+      "sha256": "aaa42eeb976c3d3d34eb7410a9dd1131a22052cf85a745e419e8af62fd71b0da"
+    }
+  ]
+}
