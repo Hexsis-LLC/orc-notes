@@ -30,6 +30,7 @@ import {
 	workflows,
 	workspaces,
 	omarchyMachine,
+	thisMachine,
 	omarchyEntries,
 	type FixtureEntry
 } from './data';
@@ -691,8 +692,9 @@ const handlers: Record<string, (args: Args) => unknown> = {
 			byHarness.set(i.harness!, [...(byHarness.get(i.harness!) ?? []), i]);
 		}
 		return {
-			global: instructions.filter((i) => i.layer === 'global'),
-			harness: [...byHarness].map(([harness, list]) => ({ harness, instructions: list }))
+			global: instructions.filter((i) => i.layer === 'global' || i.layer === 'machine'),
+			harness: [...byHarness].map(([harness, list]) => ({ harness, instructions: list })),
+			this_machine: thisMachine
 		};
 	},
 	workspace_instructions: ({ workspace }) => {

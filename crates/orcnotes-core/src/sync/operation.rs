@@ -480,7 +480,9 @@ impl Operation {
             Operation::EntryNext(_)
             | Operation::EntryTouch(_)
             | Operation::EntryStatus(_)
-            | Operation::WorkspaceSet(_) => 2,
+            | Operation::WorkspaceSet(_)
+            | Operation::InstructionAdd(_)
+            | Operation::InstructionEdit(_) => 2,
             _ => BODY_VERSION,
         }
     }
@@ -493,6 +495,8 @@ impl Operation {
             Operation::EntryTouch(body) => body.v = version,
             Operation::EntryStatus(body) => body.v = version,
             Operation::WorkspaceSet(body) => body.v = version,
+            Operation::InstructionAdd(body) => body.v = version,
+            Operation::InstructionEdit(body) => body.v = version,
             _ => {}
         }
     }
@@ -1619,9 +1623,15 @@ impl TryFrom<SessionCheckBody> for SessionCheck {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstructionAdd {
     pub text: String,
+    /// `global`, `harness`, `machine`, or `workspace`, as the CLI names it;
+    /// `machine` from body version 2 (sync-service phase 5, FR-032).
     pub layer: String,
     pub harness: Option<String>,
     pub cadence: String,
+    /// The one machine it applies on, for `machine` and the rare harness
+    /// on one machine, from body version 2 (FR-032, FR-033).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine: Option<Ref>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1629,6 +1639,21 @@ pub struct InstructionEdit {
     pub instruction: Ref,
     pub text: Option<String>,
     pub cadence: Option<String>,
+    /// A new machine scope, from body version 2 (sync-service phase 5,
+    /// FR-032): one machine, or every machine again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<ScopeChange>,
+}
+
+/// How `instructions edit` changes an instruction's machine scope
+/// (sync-service phase 5, FR-032).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScopeChange {
+    /// Applies on this machine only (`--machine <name>`).
+    Machine(Ref),
+    /// Applies on every machine again (`--any-machine`).
+    AnyMachine,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -133,12 +133,20 @@ export type FogItem = {
 
 export type Instruction = {
 	id: string;
-	layer: 'global' | 'harness' | 'workspace';
+	layer: 'global' | 'harness' | 'machine' | 'workspace';
 	harness: string | null;
 	/** As the core prints it: "start", "close", or "every:<N>". */
 	cadence: string;
 	text: string;
 	reference: string;
+	/** Which sessions it applies to, and the one machine it's kept to, if any (sync-service FR-036). */
+	scope?: {
+		layer: 'global' | 'harness' | 'machine' | 'workspace';
+		harness: string | null;
+		machine: MachineRef | null;
+	};
+	/** The machine that owns it; null for a workspace instruction, or before this machine connects. */
+	owner?: MachineRef | null;
 };
 
 /** ADR 0003's filters, in its order. */

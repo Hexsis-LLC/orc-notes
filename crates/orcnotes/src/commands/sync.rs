@@ -160,6 +160,8 @@ fn status(files: &Files) -> CommandResult {
                     "queued": queued()?,
                     "stopped": [],
                     "rebuilding": rebuilding,
+                    "held_instructions": [],
+                    "unlisted_instructions": [],
                     "last_disconnect": last.as_ref().map(disconnect_json),
                 }),
                 text,
@@ -197,6 +199,45 @@ fn status(files: &Files) -> CommandResult {
             // `sync now` refuses, so it's never advised then (L-b).
             let resumable = connection.removed_at.is_none() && !matches!(reach, Reach::Removed);
             let rebuilding = rebuilding_lines(files, &connection.machines, resumable, &mut text);
+            // Each other machine's instructions held back here, their
+            // numbers clashing with this machine's until that machine is
+            // updated (sync-service phase 5, FR-035).
+            let held: Vec<Value> = held_instructions()?
+                .into_iter()
+                .map(|(id, instructions)| {
+                    let name = connection
+                        .machines
+                        .iter()
+                        .find(|machine| machine.id == id)
+                        .map_or(id.clone(), |machine| machine.name.clone());
+                    text.push_str(&format!(
+                        "\n{name}'s {} {} applied here: {} numbered as this machine's are, because {name} runs an older Orc Notes. Update Orc Notes on {name}, and its instructions move to its own numbers and apply here.",
+                        instructions.join(", "),
+                        if instructions.len() == 1 { "isn't" } else { "aren't" },
+                        if instructions.len() == 1 { "it's" } else { "they're" },
+                    ));
+                    json!({"machine": id, "name": name, "instructions": instructions})
+                })
+                .collect();
+            // Each machine the service no longer lists, whose instructions
+            // kept here no longer apply (review round 1 of #142, L4).
+            let listed: Vec<&str> = connection
+                .machines
+                .iter()
+                .map(|machine| machine.id.as_str())
+                .chain(std::iter::once(connection.machine.id.as_str()))
+                .collect();
+            let unlisted: Vec<Value> = unlisted_instructions(&listed)?
+                .into_iter()
+                .map(|(id, name, instructions)| {
+                    text.push_str(&format!(
+                        "\nThe sync service no longer lists {name}, so its {} kept here {} applied; they apply again if {name} is added again and shares.",
+                        instructions.join(", "),
+                        if instructions.len() == 1 { "isn't" } else { "aren't" },
+                    ));
+                    json!({"machine": id, "name": name, "instructions": instructions})
+                })
+                .collect();
             Ok(Output::new(
                 json!({
                     "connected": true,
@@ -212,12 +253,87 @@ fn status(files: &Files) -> CommandResult {
                     "queued": queued()?,
                     "stopped": stopped,
                     "rebuilding": rebuilding,
+                    "held_instructions": held,
+                    "unlisted_instructions": unlisted,
                     "last_disconnect": Value::Null,
                 }),
                 text,
             ))
         }
     }
+}
+
+/// Each machine the sync service no longer lists, by global ID and name,
+/// with the live instructions kept here from it (review round 1 of #142,
+/// L4).
+fn unlisted_instructions(
+    listed: &[&str],
+) -> orcnotes_core::Result<Vec<(String, String, Vec<String>)>> {
+    let dir = orcnotes_core::store::data_dir()?;
+    if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        return Ok(Vec::new());
+    }
+    let mut store = orcnotes_core::Store::open(&dir)?;
+    store.read(|tx| {
+        let mut stmt = tx.prepare(
+            "SELECT i.owner_machine,
+                    COALESCE((SELECT name FROM machines m WHERE m.gid = i.owner_machine
+                               ORDER BY m.id DESC LIMIT 1), i.owner_machine),
+                    'i' || i.number
+               FROM instructions i
+              WHERE i.owner_machine IS NOT NULL AND i.removed_at IS NULL
+              ORDER BY i.owner_machine, i.number",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut all: Vec<(String, String, Vec<String>)> = Vec::new();
+        for row in rows {
+            let (id, name, instruction) = row?;
+            if listed.contains(&id.as_str()) {
+                continue;
+            }
+            match all.last_mut() {
+                Some(last) if last.0 == id => last.2.push(instruction),
+                _ => all.push((id, name, vec![instruction])),
+            }
+        }
+        Ok(all)
+    })
+}
+
+/// Each other machine whose instructions are held back here, by global ID,
+/// with their IDs, as this machine last kept them (sync-service phase 5,
+/// FR-035).
+fn held_instructions() -> orcnotes_core::Result<Vec<(String, Vec<String>)>> {
+    let dir = orcnotes_core::store::data_dir()?;
+    if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        return Ok(Vec::new());
+    }
+    let mut store = orcnotes_core::Store::open(&dir)?;
+    let prefix = crate::kept::held_key("");
+    store.read(|tx| {
+        let mut stmt = tx.prepare(
+            "SELECT substr(key, ?2), value FROM sync_state WHERE substr(key, 1, ?1) = ?3 ORDER BY key",
+        )?;
+        let rows = stmt.query_map(
+            rusqlite::params![prefix.len() as i64, prefix.len() as i64 + 1, prefix],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )?;
+        let mut held = Vec::new();
+        for row in rows {
+            let (machine, value) = row?;
+            let ids: Vec<String> = serde_json::from_str(&value).unwrap_or_default();
+            if !ids.is_empty() {
+                held.push((machine, ids));
+            }
+        }
+        Ok(held)
+    })
 }
 
 /// Each copy being rebuilt, by its machine as `machines` names it, which

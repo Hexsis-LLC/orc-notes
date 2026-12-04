@@ -406,6 +406,11 @@ fn apply_locked(dir: &Path, op: &Relayed) -> Result<Outcome> {
         _ => None,
     };
     let applying = whole.as_ref().unwrap_or(envelope);
+    // A session on that machine may act under an instruction another
+    // machine owns, kept there: the copy holds it too, with its owner, so
+    // the holds, acknowledgements, and carried-out instructions naming it
+    // replay (review round 1 of #142, H2).
+    import_instructions(&mut store, dir, applying)?;
     let (mut store, result) = orcnotes_core::sync::scope::with_cursor(COPY_CURSOR, op.seq, || {
         match &applying.operation {
             // A machine's own instructions and policies, mirrored as rows, so
@@ -860,6 +865,167 @@ fn write_stopped(dir: &Path, stopped: &Stopped) -> Result<()> {
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             rusqlite::params![STOPPED, text],
         )?;
+        Ok(())
+    })
+}
+
+/// Every global ID `value` names under a `gid` key.
+fn named_gids(value: &serde_json::Value, into: &mut Vec<String>) {
+    match value {
+        serde_json::Value::Object(object) => {
+            for (key, inner) in object {
+                match (key.as_str(), inner) {
+                    ("gid", serde_json::Value::String(gid)) => into.push(gid.clone()),
+                    _ => named_gids(inner, into),
+                }
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                named_gids(item, into);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// One instruction row as another database holds it, with its owner.
+type Held = (
+    String,
+    i64,
+    String,
+    Option<String>,
+    Option<String>,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+/// The global, harness, or machine instruction `gid` in `conn`, owned by
+/// its `owner_machine`, or by `own` for the database's own.
+fn held_instruction(
+    conn: &rusqlite::Connection,
+    gid: &str,
+    own: Option<&str>,
+) -> Result<Option<Held>> {
+    use rusqlite::OptionalExtension;
+    Ok(conn
+        .query_row(
+            "SELECT gid, number, layer, harness, scope_machine, cadence, text, created_at,
+                    updated_at, removed_at, removed_reason, COALESCE(owner_machine, ?2)
+               FROM instructions WHERE gid = ?1 AND workspace_id IS NULL",
+            rusqlite::params![gid, own],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                    row.get(7)?,
+                    row.get(8)?,
+                    row.get(9)?,
+                    row.get(10)?,
+                    row.get(11)?,
+                ))
+            },
+        )
+        .optional()?)
+}
+
+/// Brings into the copy in `dir` each global, harness, or machine
+/// instruction `envelope` names that the copy doesn't hold: another
+/// machine's, which the copy's machine kept. It's read from this machine's
+/// own database, which holds its own and every one it keeps, or else from
+/// the copy of the machine that owns it, and written with its owner, so the
+/// copy never takes it for its machine's own (review round 1 of #142, H2).
+fn import_instructions(store: &mut Store, dir: &Path, envelope: &Envelope) -> Result<()> {
+    let mut gids = Vec::new();
+    named_gids(&serde_json::to_value(envelope)?, &mut gids);
+    gids.sort();
+    gids.dedup();
+    let missing: Vec<String> = {
+        let conn = store.connection();
+        gids.into_iter()
+            .filter(|gid| {
+                !conn
+                    .query_row(
+                        "SELECT EXISTS (SELECT 1 FROM instructions WHERE gid = ?1)",
+                        [gid],
+                        |row| row.get::<_, bool>(0),
+                    )
+                    .unwrap_or(true)
+            })
+            .collect()
+    };
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let Some(data) = dir.parent().and_then(Path::parent).and_then(Path::parent) else {
+        return Ok(());
+    };
+    let mut sources: Vec<(PathBuf, Option<String>)> = Vec::new();
+    sources.push((data.to_owned(), None));
+    if let Ok(entries) = std::fs::read_dir(copies_dir(data)) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path != dir {
+                let id = path.file_name().and_then(|n| n.to_str()).map(str::to_owned);
+                sources.push((path, id));
+            }
+        }
+    }
+    let mut found: Vec<Held> = Vec::new();
+    for (source, owner) in &sources {
+        if found.len() == missing.len() {
+            break;
+        }
+        let Ok(orcnotes_core::read_only::Opened::Ready(mut other)) =
+            orcnotes_core::read_only::open(source)
+        else {
+            continue;
+        };
+        let rows = other.read(|tx| {
+            // This machine's own carry its global ID once it has connected.
+            let own = match owner {
+                Some(id) => Some(id.clone()),
+                None => orcnotes_core::instruction::this_machine(tx)?,
+            };
+            let mut rows = Vec::new();
+            for gid in &missing {
+                if found.iter().any(|row| &row.0 == gid) {
+                    continue;
+                }
+                if let Some(row) = held_instruction(tx, gid, own.as_deref())? {
+                    rows.push(row);
+                }
+            }
+            Ok(rows)
+        })?;
+        found.extend(rows);
+    }
+    if found.is_empty() {
+        return Ok(());
+    }
+    store.write_unscoped(|tx| {
+        for row in &found {
+            tx.execute(
+                "INSERT OR IGNORE INTO instructions
+                     (gid, number, layer, harness, scope_machine, cadence, text, created_at,
+                      updated_at, removed_at, removed_reason, owner_machine)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                rusqlite::params![
+                    row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7, row.8, row.9, row.10,
+                    row.11
+                ],
+            )?;
+        }
         Ok(())
     })
 }

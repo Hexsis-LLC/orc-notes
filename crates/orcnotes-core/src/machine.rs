@@ -63,6 +63,8 @@ pub fn list(conn: &Connection) -> Result<Vec<Machine>> {
 /// The row of a connected machine, added the first time it's met and kept
 /// up to date with its name and slot.
 fn connected_row(conn: &Connection, machine: &ScopeMachine) -> Result<i64> {
+    // A slot of 0 is one this machine doesn't know yet, kept as none.
+    let slot = (machine.slot != 0).then_some(machine.slot);
     let existing: Option<i64> = conn
         .query_row(
             "SELECT id FROM machines WHERE gid = ?1",
@@ -73,19 +75,26 @@ fn connected_row(conn: &Connection, machine: &ScopeMachine) -> Result<i64> {
     match existing {
         Some(row) => {
             conn.execute(
-                "UPDATE machines SET name = ?2, slot = ?3, kind = 'connected' WHERE id = ?1",
-                params![row, machine.name, machine.slot],
+                "UPDATE machines SET name = ?2, slot = COALESCE(?3, slot), kind = 'connected' WHERE id = ?1",
+                params![row, machine.name, slot],
             )?;
             Ok(row)
         }
         None => {
             conn.execute(
                 "INSERT INTO machines (gid, name, slot, kind, added_at) VALUES (?1, ?2, ?3, 'connected', ?4)",
-                params![machine.gid, machine.name, machine.slot, clock::now()],
+                params![machine.gid, machine.name, slot, clock::now()],
             )?;
             Ok(conn.last_insert_rowid())
         }
     }
+}
+
+/// Keeps `machine`, a connected machine, in the machines this one knows,
+/// with its name and slot, so what names it by global ID can show its name
+/// (sync-service phase 5, FR-036). Returns its row.
+pub fn remember(conn: &Connection, machine: &ScopeMachine) -> Result<i64> {
+    connected_row(conn, machine)
 }
 
 /// The row of the connected machine that writes, or `None` when this

@@ -120,87 +120,103 @@ describe('Given global instructions i1 and i2, a claude-code i3, and a codex i4'
 	});
 });
 
-// Omarchy's global instruction has the same ID as this machine's; its
-// reference opens here focused by machine and ID (sync-service FR-030).
-describe("Given this machine's global i1 and Omarchy's global i1", () => {
+// On a connected machine (sync-service FR-036): this machine's own, one it
+// keeps to itself, one it keeps to Omarchy, and Omarchy's, kept here from its
+// copy. Each row says which machines it applies on and whose it is.
+describe("Given the MacBook Pro's instructions and Omarchy's kept here", () => {
+	const mac = { id: 'id-mac', name: 'MacBook Pro' };
+	const omarchy = { id: 'id-omarchy', name: 'Omarchy' };
+	const scoped = (
+		id: string,
+		layer: Instruction['layer'],
+		harness: string | null,
+		machine: { id: string; name: string } | null,
+		owner: { id: string; name: string }
+	): Instruction => ({
+		...instruction(id, layer, harness, 'start'),
+		scope: { layer, harness, machine },
+		owner
+	});
+
 	beforeEach(() => {
 		mockBackend({
 			machine_instructions: () => ({
-				global: [instruction('i1', 'global', null, 'start')],
-				harness: []
-			}),
-			other_machines: () => ({
-				machines: [
+				global: [
+					scoped('i10', 'global', null, null, mac),
+					scoped('i110', 'machine', null, mac, mac),
+					scoped('i210', 'machine', null, omarchy, mac)
+				],
+				harness: [
 					{
-						id: 'id-omarchy',
-						name: 'Omarchy',
-						slot: 2,
-						status: 'live',
-						stopped: null,
-						instructions: {
-							global: [{ ...instruction('i1', 'global', null, 'start'), text: "Omarchy's i1" }],
-							harness: []
-						},
-						friction_policies: []
+						harness: 't3-code',
+						instructions: [scoped('i20', 'harness', 't3-code', null, omarchy)]
 					}
-				]
+				],
+				this_machine: mac
 			})
 		});
 	});
 
 	afterEach(() => clearMocks());
 
-	describe("When the screen opens on Omarchy's i1", () => {
-		beforeEach(() => show('?focus=id-omarchy:i1'));
+	const rowOf = (id: string) => screen.getByText(`Instruction ${id}`).closest('li')!;
 
-		it("Then Omarchy's i1 takes focus", () => {
-			expect(document.activeElement).toBe(rowHolding("Omarchy's i1"));
+	describe('When the Instructions screen renders', () => {
+		beforeEach(() => show());
+
+		it("Then this machine's global instruction applies on every machine", () => {
+			expect(rowOf('i10').textContent).toContain('Every machine');
+		});
+
+		it('Then the one kept to this machine says so', () => {
+			expect(rowOf('i110').textContent).toContain('Only on this machine');
+		});
+
+		it('Then the one kept to Omarchy names Omarchy', () => {
+			expect(rowOf('i210').textContent).toContain('Only on Omarchy');
+		});
+
+		it("Then Omarchy's instruction applies on every machine and names Omarchy as its owner", () => {
+			expect(rowOf('i20').textContent).toContain('Every machine · from Omarchy');
+		});
+
+		it("Then this machine's own names no owner", () => {
+			expect(rowOf('i10').textContent).not.toContain('from');
 		});
 	});
 
-	describe("When the screen opens on this machine's i1", () => {
-		beforeEach(() => show('?focus=i1'));
+	// The reference Omarchy's Copy link gives opens here focused by machine
+	// and ID (round 1 of #139, M2).
+	describe("When the screen opens on Omarchy's i20 by machine and ID", () => {
+		beforeEach(() => show('?focus=id-omarchy:i20'));
 
-		it("Then this machine's i1 takes focus", () => {
-			expect(document.activeElement).toBe(rowHolding('Instruction i1'));
+		it("Then Omarchy's i20 takes focus", () => {
+			expect(document.activeElement).toBe(rowHolding('Instruction i20'));
+		});
+	});
+
+	describe('When the screen opens on i20 by its ID alone', () => {
+		beforeEach(() => show('?focus=i20'));
+
+		it('Then i20 takes focus', () => {
+			expect(document.activeElement).toBe(rowHolding('Instruction i20'));
 		});
 	});
 });
 
-// Review round 2 of #139, L2: another machine's harness group shows the
-// harness icon, as this machine's do.
-describe("Given a claude-code instruction here and Omarchy's codex one", () => {
+describe('Given a global instruction on a machine that never connected', () => {
 	beforeEach(() => {
 		mockBackend({
 			machine_instructions: () => ({
-				global: [],
-				harness: [
+				global: [
 					{
-						harness: 'claude-code',
-						instructions: [instruction('i3', 'harness', 'claude-code', 'start')]
+						...instruction('i1', 'global', null, 'start'),
+						scope: { layer: 'global', harness: null, machine: null },
+						owner: null
 					}
-				]
-			}),
-			other_machines: () => ({
-				machines: [
-					{
-						id: 'id-omarchy',
-						name: 'Omarchy',
-						slot: 2,
-						status: 'live',
-						stopped: null,
-						instructions: {
-							global: [],
-							harness: [
-								{
-									harness: 'codex',
-									instructions: [instruction('i20', 'harness', 'codex', 'start')]
-								}
-							]
-						},
-						friction_policies: []
-					}
-				]
+				],
+				harness: [],
+				this_machine: null
 			})
 		});
 	});
@@ -210,11 +226,9 @@ describe("Given a claude-code instruction here and Omarchy's codex one", () => {
 	describe('When the Instructions screen renders', () => {
 		beforeEach(() => show());
 
-		it("Then Omarchy's codex group has the harness icon", () => {
-			const icon = (name: RegExp) =>
-				screen.getByRole('heading', { level: 2, name }).querySelector('svg')!.innerHTML;
-
-			expect(icon(/Codex on Omarchy/)).toBe(icon(/Claude Code/));
+		it('Then its row says nothing of machines', () => {
+			const row = screen.getByText('Instruction i1').closest('li')!;
+			expect(row.textContent).not.toMatch(/machine/i);
 		});
 	});
 });
