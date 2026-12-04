@@ -1,16 +1,35 @@
 <!--
-	One workspace card (FR-004): its name and repository path, last activity,
-	open sessions, and entries waiting on you, with copy link. The whole card
-	opens the workspace. Its columns line up with every other card's.
+	One workspace card (FR-004): its name and where it lives on this machine,
+	last activity, open sessions, and entries waiting on you, with copy link.
+	On a connected machine it also names the machines the workspace is on,
+	collapsed behind their count, each with its location there
+	(workspace-locations FR-006). The whole card opens the workspace. Its
+	columns line up with every other card's.
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import type { WorkspaceCard } from '$lib/api';
+	import type { Location, MachinePlace, WorkspaceCard } from '$lib/api';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import CopyLink from './CopyLink.svelte';
+	import Icon from './Icon.svelte';
 	import StatusGlyph from './StatusGlyph.svelte';
 
 	let { workspace }: { workspace: WorkspaceCard } = $props();
+
+	const listId = $props.id();
+	let open = $state(false);
+
+	/** Named only once the machine is connected, so a machine that isn't shows no list. */
+	let connected = $derived(workspace.machines.some((place) => place.machine.id !== null));
+	let names = $derived(workspace.machines.map(machineName).join(', '));
+
+	function machineName(place: MachinePlace): string {
+		return place.machine.name ?? 'Unnamed machine';
+	}
+
+	function kindLabel(location: Location): string {
+		return location.kind === 'repository' ? 'Repository at' : 'Folder at';
+	}
 </script>
 
 <article class="card">
@@ -18,12 +37,73 @@
 		<h2>
 			<a href={resolve('/w/[workspace]', { workspace: workspace.name })}>{workspace.name}</a>
 		</h2>
-		{#if workspace.repo_root}
-			<span class="path">{workspace.repo_root}</span>
+		{#if workspace.location}
+			<span class="path" title={workspace.location.path}>
+				<span class="visually-hidden">{kindLabel(workspace.location)}</span>
+				{workspace.location.path}
+			</span>
 		{:else}
-			<span class="path none">No repository</span>
+			<span
+				class="path none"
+				title="Recorded the next time an agent starts or resumes a session in it."
+			>
+				Folder not recorded yet
+			</span>
+		{/if}
+		{#if connected && workspace.machines.length === 1}
+			<span class="on">On {machineName(workspace.machines[0])} only</span>
+		{:else if connected}
+			<button
+				type="button"
+				class="on toggle"
+				aria-expanded={open}
+				aria-controls={listId}
+				onclick={() => (open = !open)}
+			>
+				<span class="count">On {workspace.machines.length} machines</span>
+				<span class="names">{names}</span>
+				<span class="chev"><Icon name="chevronDown" /></span>
+			</button>
 		{/if}
 	</div>
+	{#if connected && workspace.machines.length > 1}
+		<ul class="places" id={listId} hidden={!open} aria-label={`Machines ${workspace.name} is on`}>
+			{#each workspace.machines as place (`${place.machine.id}/${place.workspace}`)}
+				<li class="place">
+					<span class="machine">
+						{#if place.this}
+							<span class="machine-name">{machineName(place)}</span>
+							<span class="this">This machine</span>
+						{:else}
+							<a class="machine-name" href={resolve('/machines')}>{machineName(place)}</a>
+						{/if}
+					</span>
+					<span class="status">
+						{#if place.status === 'live'}
+							Live
+						{:else if place.status === 'seen' && place.last_seen}
+							Seen <RelativeTime iso={place.last_seen} />
+						{:else if place.status === 'never_connected'}
+							Never connected
+						{/if}
+					</span>
+					<span class="where">
+						{#if place.location}
+							<span class="path" title={place.location.path}>
+								<span class="visually-hidden">{kindLabel(place.location)}</span>
+								{place.location.path}
+							</span>
+						{:else}
+							<span class="none">Not received yet</span>
+						{/if}
+						{#if place.workspace !== workspace.name}
+							<span class="as">as {place.workspace}</span>
+						{/if}
+					</span>
+				</li>
+			{/each}
+		</ul>
+	{/if}
 	<dl class="metrics">
 		<div class="metric">
 			<dt>Last activity</dt>
@@ -60,12 +140,15 @@
 <style>
 	/* One row while the name keeps room beside the metrics; then the metrics
 	   go under the name and path; at a phone's width they stack as label and
-	   value rows (FR-011). The column the cards sit in is their container. */
+	   value rows (FR-011). The machines' list, when open, takes the card's
+	   full width under them. The column the cards sit in is their container. */
 	.card {
 		position: relative;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) auto var(--control);
-		grid-template-areas: 'name metrics copy';
+		grid-template-areas:
+			'name metrics copy'
+			'places places places';
 		column-gap: var(--space-4);
 		align-items: start;
 		padding: var(--space-4) var(--space-5);
@@ -89,7 +172,8 @@
 	h2 a {
 		text-decoration: none;
 	}
-	/* The whole card opens the workspace; Copy link sits above that layer. */
+	/* The whole card opens the workspace; Copy link, the machines' toggle,
+	   and their list sit above that layer. */
 	h2 a::after {
 		content: '';
 		position: absolute;
@@ -110,8 +194,118 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.path.none {
+	.none {
 		font: var(--type-meta);
+		color: var(--text-3);
+	}
+	.on {
+		font: var(--type-meta);
+		color: var(--text-3);
+	}
+	/* The toggle reads as a line of the card, its text starting under the
+	   path's and its chevron after the names. */
+	.toggle {
+		position: relative;
+		z-index: 1;
+		display: flex;
+		align-items: center;
+		gap: var(--space-1);
+		max-width: 100%;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--text-2);
+		text-align: left;
+		cursor: pointer;
+	}
+	.toggle:hover {
+		color: var(--text);
+	}
+	.chev {
+		display: flex;
+		flex: none;
+		color: var(--text-3);
+		transition: transform var(--fast) var(--ease-out);
+	}
+	.toggle[aria-expanded='true'] .chev {
+		transform: rotate(180deg);
+	}
+	.count {
+		flex: none;
+	}
+	.names {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--text-3);
+	}
+	.names::before {
+		content: '· ';
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.chev {
+			transition: none;
+		}
+	}
+	.places {
+		grid-area: places;
+		position: relative;
+		z-index: 1;
+		margin: var(--space-4) 0 0;
+		padding: var(--space-3) 0 0;
+		border-top: 1px solid var(--line);
+		list-style: none;
+	}
+	.places[hidden] {
+		display: none;
+	}
+	/* One template for every row, so the machine, status, and path columns
+	   line up down the list. */
+	.place {
+		display: grid;
+		grid-template-columns: 160px 128px minmax(0, 1fr);
+		column-gap: var(--space-4);
+		align-items: baseline;
+		padding: var(--space-1) 0;
+		font: var(--type-meta);
+	}
+	.machine {
+		display: flex;
+		align-items: baseline;
+		gap: var(--space-2);
+		min-width: 0;
+	}
+	.machine-name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--text);
+		font-weight: 500;
+	}
+	a.machine-name {
+		text-decoration: none;
+	}
+	a.machine-name:hover {
+		text-decoration: underline;
+	}
+	.this {
+		flex: none;
+		color: var(--text-3);
+	}
+	.status {
+		color: var(--text-2);
+		white-space: nowrap;
+	}
+	.where {
+		display: flex;
+		align-items: baseline;
+		gap: var(--space-2);
+		min-width: 0;
+	}
+	.as {
+		flex: none;
+		color: var(--text-3);
 	}
 	.metrics {
 		grid-area: metrics;
@@ -154,11 +348,36 @@
 			grid-template-columns: minmax(0, 1fr) var(--control);
 			grid-template-areas:
 				'name copy'
-				'metrics metrics';
+				'metrics metrics'
+				'places places';
 			row-gap: var(--space-4);
 		}
 		.metrics {
 			grid-template-columns: repeat(3, minmax(0, 1fr));
+		}
+		.places {
+			margin-top: 0;
+		}
+	}
+	/* With less room than three columns need for a path to read, a row
+	   stacks: its machine and status on one line, the path under them. */
+	@container cards (max-width: 639.98px) {
+		.place {
+			grid-template-columns: minmax(0, 1fr) auto;
+			grid-template-areas:
+				'machine status'
+				'where where';
+			row-gap: var(--space-1);
+			padding: var(--space-2) 0;
+		}
+		.machine {
+			grid-area: machine;
+		}
+		.status {
+			grid-area: status;
+		}
+		.where {
+			grid-area: where;
 		}
 	}
 	@container cards (max-width: 399.98px) {
