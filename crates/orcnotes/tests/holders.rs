@@ -340,3 +340,112 @@ fn given_no_copies_when_a_name_is_located_then_this_machine_is_searched_as_befor
 
     assert_eq!((located.holder, located.elsewhere.len()), (Holder::Here, 0));
 }
+
+/// A copy at an older schema, as one this build hasn't applied to yet.
+mod given_a_copy_at_an_older_schema {
+    use super::*;
+
+    fn setup() -> (Env, std::path::PathBuf) {
+        let env = Env::with_session();
+        let dir = orcnotes::copies::copy_dir(&env.data, "0193a1b2-0000-7000-8000-0000000000cc");
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn = rusqlite::Connection::open(dir.join("orcnotes.db")).unwrap();
+        orcnotes_core::sync::scope::register(&conn).unwrap();
+        orcnotes_core::schema::create_at_version(&conn, 6).unwrap();
+        (env, dir)
+    }
+
+    fn files_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| !name.ends_with("-shm") && !name.ends_with("-wal"))
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn when_the_holdings_are_read_and_a_name_located_then_its_schema_is_unchanged() {
+        let (env, dir) = setup();
+
+        let held = Holdings::read(&env.data).unwrap();
+        held.locate("repo", None).unwrap();
+
+        let conn = rusqlite::Connection::open(dir.join("orcnotes.db")).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 6);
+    }
+
+    #[test]
+    fn when_the_holdings_are_read_and_a_name_located_then_no_backup_is_made() {
+        let (env, dir) = setup();
+
+        let held = Holdings::read(&env.data).unwrap();
+        held.locate("repo", None).unwrap();
+
+        assert_eq!(files_in(&dir), ["orcnotes.db"]);
+    }
+}
+
+/// The Mac was removed and added again: the service lists its new ID, and
+/// the copy of its old one is left (review round 1, M4).
+mod given_a_left_over_copy_of_a_machine_added_again {
+    use super::*;
+
+    const OLD: &str = "0193a1b2-0000-7000-8000-0000000000dd";
+
+    fn setup() -> (SyncService, Env, Env) {
+        let service = SyncService::start();
+        let mac = connected(&service, "mac");
+        let pc = connected_without_repo(&service, "pc");
+        sync_now(&pc);
+        let held = holdings(&pc);
+        let old = orcnotes::copies::copy_dir(&pc.data, OLD);
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::copy(
+            held.copies[0].dir.join("orcnotes.db"),
+            old.join("orcnotes.db"),
+        )
+        .unwrap();
+        (service, mac, pc)
+    }
+
+    #[test]
+    fn when_the_holdings_are_read_then_the_left_over_copy_is_named_by_its_id() {
+        let (_service, _mac, pc) = setup();
+
+        let names: Vec<String> = holdings(&pc)
+            .copies
+            .iter()
+            .map(|copy| copy.machine.name.clone())
+            .collect();
+
+        assert!(names.contains(&OLD.to_owned()) && names.contains(&"mac".to_owned()));
+    }
+
+    #[test]
+    fn when_the_machine_is_named_then_the_listed_one_is_found() {
+        let (_service, _mac, pc) = setup();
+
+        let located = holdings(&pc).locate("repo", Some("mac")).unwrap();
+
+        assert_ne!(located.holder.copy().unwrap().machine.id, OLD);
+    }
+}
+
+#[test]
+fn given_a_reference_naming_another_machine_when_it_is_shown_where_reading_copies_isnt_built_then_it_is_refused_not_opened_here()
+ {
+    let service = SyncService::start();
+    let _mac = connected(&service, "mac");
+    let pc = connected(&service, "pc");
+    sync_now(&pc);
+
+    let refused = pc.json(&["show", "orcnotes://mac@repo/entry/e1"]);
+
+    assert_eq!(refused["error"]["code"], "WORKSPACE_ON_OTHER_MACHINE");
+}

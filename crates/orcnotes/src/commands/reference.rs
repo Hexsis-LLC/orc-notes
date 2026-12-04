@@ -97,6 +97,13 @@ pub fn link(command: &LinkCommand, ctx: &mut Context) -> CommandResult {
 
 pub fn show(args: &ShowArgs, ctx: &mut Context) -> CommandResult {
     let parsed = reference::parse(&args.reference)?;
+    // The one resolver decides where the reference points; another
+    // machine's copy is never stood in for by this machine's item of the
+    // same name (sync-service FR-027).
+    let held = crate::holders::Holdings::read(&orcnotes_core::store::data_dir()?)?;
+    if let crate::holders::Holder::Copy(copy) = held.resolve(&parsed)?.holder {
+        return Err(crate::holders::not_readable_here(&parsed, &copy).into());
+    }
     let store = ctx.store()?;
     if matches!(parsed.target, Target::Instruction(_)) {
         let found = store.read(|tx| instruction_read::resolve(tx, &parsed))?;
