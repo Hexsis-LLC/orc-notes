@@ -4,7 +4,7 @@
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import { page } from '$app/state';
 	import Icon from '../Icon.svelte';
 	import type { IconName } from '../icons';

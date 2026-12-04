@@ -7,7 +7,7 @@
 	each map remembers where it was panned and zoomed (FR-032).
 -->
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import { api, live, type Filter, type MapScope } from '$lib/api';
 	import FilterBar from '$lib/components/entries/FilterBar.svelte';
 	import { getWorkspace } from '$lib/components/workspace/context';

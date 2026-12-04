@@ -3,7 +3,8 @@
 // crumb but the last goes up a level, and names the place it returns to, so
 // the page it opens shows that place highlighted.
 
-import { resolve } from '$app/paths';
+import { resolve } from '$lib/nav/route';
+import { nameOf } from './machine';
 import type { Crumb } from './current.svelte';
 import { placeKey } from './places';
 
@@ -23,7 +24,7 @@ const viewLabels: Record<LineageView, string> = { map: 'Map', list: 'List', kanb
 
 /** The workspace's crumb, which opens its remembered view. */
 export function workspaceCrumb(workspace: string): Crumb {
-	return { label: workspace, href: resolve('/w/[workspace]', { workspace }) };
+	return { label: nameOf(workspace), href: resolve('/w/[workspace]', { workspace }) };
 }
 
 /**

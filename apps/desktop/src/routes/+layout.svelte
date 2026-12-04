@@ -6,7 +6,7 @@
 	import { onMount, tick } from 'svelte';
 	import { afterNavigate, goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import { api, live } from '$lib/api';
 	import Announcer from '$lib/components/Announcer.svelte';
 	import Toaster from '$lib/components/shell/Toaster.svelte';

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import { api, live } from '$lib/api';
 	import CopyLink from '$lib/components/CopyLink.svelte';
 	import DataMovedNotice from '$lib/components/DataMovedNotice.svelte';

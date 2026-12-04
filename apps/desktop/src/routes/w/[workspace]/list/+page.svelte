@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import { page } from '$app/state';
 	import { api, live } from '$lib/api';
 	import EntryRows from '$lib/components/entries/EntryRows.svelte';

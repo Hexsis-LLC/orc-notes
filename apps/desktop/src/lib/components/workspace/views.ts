@@ -1,4 +1,4 @@
-import { resolve } from '$app/paths';
+import { resolve } from '$lib/nav/route';
 import type { IconName } from '../icons';
 
 /** The tabs of a workspace: its entry views, its activity, its instructions, and a session's log. */

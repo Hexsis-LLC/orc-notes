@@ -5,7 +5,7 @@
 	place on the map, so Back shows where it sits (FR-033).
 -->
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import { api, ApiError, live } from '$lib/api';
 	import CopyLink from '$lib/components/CopyLink.svelte';
 	import EntryNotes from '$lib/components/entry/EntryNotes.svelte';

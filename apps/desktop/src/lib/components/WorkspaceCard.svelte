@@ -7,7 +7,7 @@
 	columns line up with every other card's.
 -->
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import type { Location, MachinePlace, WorkspaceCard } from '$lib/api';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import CopyLink from './CopyLink.svelte';

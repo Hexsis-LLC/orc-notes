@@ -1,6 +1,6 @@
 <!-- A link to another entry: its ID, then its title when known. -->
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 
 	let {
 		workspace,

@@ -5,7 +5,7 @@
 	are always offered too.
 -->
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import { placeKey } from '$lib/nav/places';
 	import CopyLink from '../CopyLink.svelte';
 	import RollupMarks from '../entries/RollupMarks.svelte';
