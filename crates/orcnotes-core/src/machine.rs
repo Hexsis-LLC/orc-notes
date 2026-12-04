@@ -14,6 +14,14 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde_json::json;
 
+/// A machine named by its global ID and name, as an entry's or session's
+/// owner names it (sync-service FR-029).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct MachineRef {
+    pub id: String,
+    pub name: String,
+}
+
 /// A machine this one knows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Machine {

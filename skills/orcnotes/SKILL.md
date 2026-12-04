@@ -454,6 +454,8 @@ What to do for each code the strict CLI and 0.3.0 added:
 | `WORKSPACE_NOT_LINKED` | This checkout isn't linked to the synced workspace another machine made for the same repository. Run the `orcnotes workspace link <name>` the message gives, then the command again. |
 | `MACHINE_UNKNOWN` | Name a machine this one knows, listed in `details.machines`; for one that never connects, run `orcnotes machine add <name> --reason <text>` first. |
 | `INSTRUCTION_RENUMBERED` | Connecting renumbered that instruction. Use the ID in `details.now` from here on. |
+| `WORKSPACE_ON_OTHER_MACHINE` | The workspace is another machine's, and this machine holds only its read-only copy. To read it, run the same read with `--machine <name>`, the machine in `details.machine`. To change it, ask the agent on that machine, or the user to run it there. |
+| `REFERENCE_AMBIGUOUS` | More than one other machine holds what the reference names, and this machine doesn't. Use the reference in `details.references` for the machine you mean. |
 | `CHECKLIST_OPEN` | The entry has open checklist items, listed in `details.items`. Tick each with evidence of what you ran or saw (`orcnotes entry checklist tick <entry> <n> --evidence <text> --session <name>`), or waive it with a reason (`orcnotes entry checklist waive <entry> <n>... --reason <text> --session <name>`), then finish it. |
 | `CHECKLIST_ITEM_NOT_FOUND` | No item has that number: read the checklist with `orcnotes entry show <entry>` and use its numbers. Nothing was recorded. |
 | `CHECKLIST_ITEM_NOT_OPEN` | That item was already ticked or waived; nothing was recorded. Run the command again with only the open items `orcnotes entry show <entry>` lists. |

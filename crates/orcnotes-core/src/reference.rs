@@ -1,6 +1,12 @@
 //! References: `orcnotes://` URLs that name a workspace, a session, an entry, a
 //! version, a comparison, an entry's human note, a filtered view, or an
 //! instruction (ADR 0003, ADR 0009, spec FR-028, FR-029, strict-cli FR-049).
+//!
+//! A reference may name the machine that owns its workspace before the
+//! workspace, `orcnotes://<machine>@<workspace>/…`, or before the empty host
+//! of a global or harness instruction, `orcnotes://<machine>@/instruction/…`
+//! (sync-service FR-027). The machine's name is percent-encoded as every
+//! other component is.
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::types::{StatusGroup, validate_slug};
@@ -34,6 +40,9 @@ const FILTERS: [&str; 9] = [
 /// A reference: a workspace and what in it is named.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reference {
+    /// The machine that owns the workspace or instruction, when the
+    /// reference names one (sync-service FR-027).
+    pub machine: Option<String>,
     /// The workspace, or empty for a global or harness instruction, which
     /// belongs to none (ADR 0009).
     pub workspace: String,
@@ -100,9 +109,17 @@ impl ViewFilter {
 impl Reference {
     pub fn new(workspace: impl Into<String>, target: Target) -> Reference {
         Reference {
+            machine: None,
             workspace: workspace.into(),
             target,
         }
+    }
+
+    /// The same reference, naming `machine` as the owner of its workspace
+    /// or instruction, or no machine for `None`.
+    pub fn on(mut self, machine: Option<impl Into<String>>) -> Reference {
+        self.machine = machine.map(Into::into);
+        self
     }
 }
 
@@ -112,7 +129,11 @@ fn encode(text: &str) -> impl fmt::Display + '_ {
 
 impl fmt::Display for Reference {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{PREFIX}{}", self.workspace)?;
+        f.write_str(PREFIX)?;
+        if let Some(machine) = &self.machine {
+            write!(f, "{}@", encode(machine))?;
+        }
+        f.write_str(&self.workspace)?;
         match &self.target {
             Target::Workspace => Ok(()),
             Target::Session(name) => write!(f, "/session/{}", encode(name)),
@@ -178,7 +199,17 @@ fn parse_parts(text: &str) -> Result<Reference, String> {
     };
     let path = path.strip_suffix('/').unwrap_or(path);
     let mut segments = path.split('/');
-    let workspace = segments.next().unwrap_or_default();
+    let host = segments.next().unwrap_or_default();
+    let (machine, workspace) = match host.split_once('@') {
+        Some((machine, workspace)) => {
+            let machine = decode(machine, "the machine name")?;
+            if machine.trim().is_empty() {
+                return Err("the machine name before '@' is empty".to_owned());
+            }
+            (Some(machine), workspace)
+        }
+        None => (None, host),
+    };
     let segments: Vec<&str> = segments.collect();
     // Only a global or harness instruction's reference has no workspace.
     let instruction = matches!(segments.as_slice(), ["instruction", _]);
@@ -224,6 +255,7 @@ fn parse_parts(text: &str) -> Result<Reference, String> {
         return Err("only an /entries view takes filters".to_owned());
     }
     Ok(Reference {
+        machine,
         workspace: workspace.to_owned(),
         target,
     })

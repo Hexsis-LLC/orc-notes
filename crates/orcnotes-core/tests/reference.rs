@@ -274,3 +274,79 @@ mod given_the_update_hand_off_link {
         assert!(!references.contains(&UPDATE_LINK.to_owned()));
     }
 }
+
+// A reference may name the machine that owns its workspace or instruction
+// (sync-service FR-027).
+mod given_a_reference_naming_its_machine {
+    use super::*;
+
+    fn setup() -> Vec<Reference> {
+        vec![
+            Reference::new("ai-share", Target::Workspace).on(Some("Omarchy")),
+            Reference::new("ai-share", Target::Entry("e12".to_owned())).on(Some("MacBook Pro")),
+            Reference::new("ai-share", Target::Session("lead".to_owned())).on(Some("Omarchy")),
+            Reference::new("ai-share", Target::View(every_filter())).on(Some("Omarchy")),
+            Reference::new("", Target::Instruction("i50".to_owned())).on(Some("MacBook Pro")),
+        ]
+    }
+
+    #[test]
+    fn when_each_is_built_and_parsed_then_it_is_unchanged() {
+        let references = setup();
+
+        let parsed: Vec<Reference> = references
+            .iter()
+            .map(|built| reference::parse(&built.to_string()).unwrap())
+            .collect();
+
+        assert_eq!(parsed, references);
+    }
+
+    #[test]
+    fn when_an_entry_reference_is_built_then_the_machine_comes_before_the_workspace() {
+        let built = Reference::new("ai-share", Target::Entry("e12".to_owned()))
+            .on(Some("Omarchy"))
+            .to_string();
+
+        assert_eq!(built, "orcnotes://Omarchy@ai-share/entry/e12");
+    }
+
+    #[test]
+    fn when_a_name_with_a_space_is_built_then_it_is_percent_encoded() {
+        let built = Reference::new("ai-share", Target::Workspace)
+            .on(Some("MacBook Pro"))
+            .to_string();
+
+        assert_eq!(built, "orcnotes://MacBook%20Pro@ai-share");
+    }
+
+    #[test]
+    fn when_a_global_instruction_reference_is_built_then_the_host_after_the_machine_is_empty() {
+        let built = Reference::new("", Target::Instruction("i50".to_owned()))
+            .on(Some("Omarchy"))
+            .to_string();
+
+        assert_eq!(built, "orcnotes://Omarchy@/instruction/i50");
+    }
+
+    #[test]
+    fn when_one_with_an_empty_machine_is_parsed_then_it_is_refused() {
+        let refused = reference::parse("orcnotes://@ai-share/entry/e12").unwrap_err();
+
+        assert_eq!(refused.code, ErrorCode::InvalidReference);
+    }
+
+    #[test]
+    fn when_one_with_an_unencoded_space_in_the_machine_is_parsed_then_it_is_refused() {
+        let refused = reference::parse("orcnotes://MacBook Pro@ai-share").unwrap_err();
+
+        assert_eq!(refused.code, ErrorCode::InvalidReference);
+    }
+
+    #[test]
+    fn when_one_without_a_machine_is_parsed_then_it_names_none() {
+        let parsed = reference::parse("orcnotes://ai-share/entry/e12").unwrap();
+
+        assert_eq!(parsed.machine, None);
+    }
+}

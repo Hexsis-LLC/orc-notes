@@ -9,6 +9,7 @@ pub mod context;
 pub mod contract;
 pub mod copies;
 pub mod expect;
+pub mod holders;
 pub mod operations;
 pub mod output;
 pub mod render;

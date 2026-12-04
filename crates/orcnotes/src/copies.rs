@@ -21,6 +21,10 @@ use std::path::{Path, PathBuf};
 const COPY_CURSOR: &str = "copy_cursor";
 /// The `sync_state` key holding why a copy stopped, in the copy.
 const STOPPED: &str = "copy_stopped";
+/// The `sync_state` key holding when the service received the last
+/// operation the copy applied, in the copy: how current it is
+/// (sync-service FR-026).
+pub const COPY_AS_OF: &str = "copy_as_of";
 /// The `sync_state` key of this machine's own cursor, in its database: the
 /// last `seq` it has seen, which its operations carry as `base_seq` and
 /// it reports to the service.
@@ -307,6 +311,11 @@ fn apply_locked(dir: &Path, op: &Relayed) -> Result<Outcome> {
             // parts go.
             store.write_unscoped(|tx| {
                 advance(tx, COPY_CURSOR, op.seq)?;
+                tx.execute(
+                    "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    rusqlite::params![COPY_AS_OF, op.received_at],
+                )?;
                 if let Operation::OperationPart(body) = &envelope.operation {
                     tx.execute(
                         "DELETE FROM sync_state WHERE key LIKE ?1",

@@ -62,6 +62,9 @@ pub struct Entry {
     /// The machine its next step runs on, when `--runs-on` named one
     /// (sync-service FR-014), or null.
     pub runs_on: Option<String>,
+    /// Who owns it: its session, that session's harness, and its machine
+    /// (sync-service FR-029).
+    pub owner: Owner,
     /// Whether the entry is drifting (spec FR-014).
     pub drifting: bool,
     /// Its checklist items, in number order, empty for an entry with none
@@ -77,6 +80,18 @@ pub struct Entry {
     pub version: i64,
     pub created_at: String,
     pub updated_at: String,
+}
+
+/// Who owns an entry (sync-service FR-029): its session, the session's
+/// harness, and the machine the session runs on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Owner {
+    pub session: String,
+    pub harness: String,
+    /// The session's machine, or `None` for a session with none recorded,
+    /// which runs on the machine whose database holds it: the reader fills
+    /// that in when it knows the machine.
+    pub machine: Option<crate::machine::MachineRef>,
 }
 
 /// One line of an entry list.
@@ -105,6 +120,8 @@ pub struct EntrySummary {
     pub checklist: Option<crate::checklist::ChecklistCounts>,
     /// When it is parked until, or `None` (retro-findings FR-035).
     pub revisit_at: Option<String>,
+    /// Who owns it (sync-service FR-029).
+    pub owner: Owner,
     /// How many log lines count toward its drift, as [`Entry::drift_count`]
     /// gives it; for text output only.
     #[serde(skip_serializing)]
@@ -144,6 +161,7 @@ pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
         Option<String>,
         Drift,
         Option<String>,
+        Owner,
     );
     let (
         number,
@@ -154,12 +172,16 @@ pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
         next_step_changed_at,
         drift,
         runs_on,
+        owner,
     ): Stored = conn.query_row(
         &format!(
             "SELECT e.number, e.version, e.created_at, e.updated_at, e.human_note IS NOT NULL,
                     e.next_step_changed_at, {},
-                    (SELECT m.name FROM machines m WHERE m.id = e.runs_on)
+                    (SELECT m.name FROM machines m WHERE m.id = e.runs_on),
+                    s.name, s.harness, sm.gid, sm.name
                FROM entries e JOIN statuses st ON st.id = e.status_id
+               JOIN sessions s ON s.id = e.session_id
+               LEFT JOIN machines sm ON sm.id = s.machine_id
               WHERE e.id = ?1",
             *drift::COLUMNS
         ),
@@ -174,6 +196,7 @@ pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
                 r.get(5)?,
                 Drift::new(r.get(6)?, r.get(7)?),
                 r.get(8)?,
+                owner_from(r, 9)?,
             ))
         },
     )?;
@@ -196,6 +219,7 @@ pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
         next_by: snapshot.next_by,
         next_step_changed_at,
         runs_on,
+        owner,
         drifting: drift.is_drifting(),
         checklist: snapshot.checklist,
         revisit_at: snapshot.revisit_at,
@@ -2282,7 +2306,9 @@ pub(crate) static SUMMARY_SELECT: std::sync::LazyLock<String> = std::sync::LazyL
         (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id AND c.state = 'open'),
         (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id AND c.state = 'ticked'),
         (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id AND c.state = 'waived'),
-        e.revisit_at
+        e.revisit_at, s.name, s.harness,
+        (SELECT m.gid FROM machines m WHERE m.id = s.machine_id),
+        (SELECT m.name FROM machines m WHERE m.id = s.machine_id)
    FROM entries e
    JOIN workflows w ON w.id = e.workflow_id
    JOIN statuses st ON st.id = e.status_id
@@ -2291,6 +2317,20 @@ pub(crate) static SUMMARY_SELECT: std::sync::LazyLock<String> = std::sync::LazyL
         *drift::COLUMNS
     )
 });
+
+/// An owner from four columns starting at `at`: the session's name and
+/// harness, and its machine's global ID and name.
+pub(crate) fn owner_from(row: &Row<'_>, at: usize) -> rusqlite::Result<Owner> {
+    let id: Option<String> = row.get(at + 2)?;
+    let name: Option<String> = row.get(at + 3)?;
+    Ok(Owner {
+        session: row.get(at)?,
+        harness: row.get(at + 1)?,
+        machine: id
+            .zip(name)
+            .map(|(id, name)| crate::machine::MachineRef { id, name }),
+    })
+}
 
 pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> {
     let group: String = row.get(4)?;
@@ -2318,6 +2358,7 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> 
             waived: row.get(20)?,
         }),
         revisit_at: row.get(21)?,
+        owner: owner_from(row, 22)?,
         drift_count: drift.count,
         version: row.get(9)?,
         updated_at: row.get(10)?,
