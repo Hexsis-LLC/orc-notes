@@ -104,7 +104,9 @@ Cloudflare's proxy can also hold back the live stream; see [Check it](#check-it)
 
 ## Operations
 
-Once your machines run a release with sync's phase 3, they send the service every change they make, as operations, and fetch each other's. The service numbers and keeps every one, and never applies them. The overview lists each workspace the operations name, with how many there are, and each machine's Operations column says how many it hasn't applied yet ("Up to date" or "N behind"). The service's database, and so each nightly backup, grows with the work your machines do; it keeps every operation for now.
+Once your machines run a release with sync's phase 3, they send the service every change they make, as operations, and fetch each other's. The service numbers and keeps every one, and never applies them. The overview lists each workspace the operations name, with how many there are, and each machine's Operations column says how many it hasn't applied yet ("Up to date" or "N behind"). The service's database, and so each nightly backup, grows with the work your machines do; it keeps every operation, except a deleted workspace's.
+
+When a person deletes a shared workspace on the machine it belongs to, the service erases it once the delete arrives: every operation it stored of the workspace becomes an erased operation, which keeps only its IDs, its numbers, and when it arrived, and the delete stays as a tombstone, so a machine that was offline still learns of it. The overview stops listing the workspace, and the event log records only its global ID and how many operations were erased. The nightly backups made before the delete still hold the workspace until they age out, as the owner chose ("Let them age out"); to remove it sooner, delete those files from `/data/backups/` by hand. The backup it takes before an upgrade sits among them and ages out the same way. Any copy of the volume you keep elsewhere keeps the workspace until you remove it. Upgrading to this release migrates the database to schema version 3, after the usual backup, which it now writes among the nightly ones in `/data/backups/`.
 
 ## Change the secret
 
@@ -113,7 +115,7 @@ Set a new `ORCNOTES_SYNC_ADMIN_SECRET` and redeploy. Every browser is signed out
 ## Back up and restore
 
 - Every night at 03:00 UTC the service writes `/data/backups/orcnotes-sync-<date>.db` with SQLite's `VACUUM INTO`, while it keeps running, and keeps the newest `ORCNOTES_SYNC_BACKUP_KEEP`.
-- Before it upgrades its own database at start, it writes `/data/orcnotes-sync.db.backup-v<old version>-<time>` beside it.
+- Before it upgrades its own database at start, it writes `/data/backups/orcnotes-sync-<date>T<time>Z-before-v<old version>.db`, among the nightly backups, which keep it in date order and delete it with them once `ORCNOTES_SYNC_BACKUP_KEEP` newer ones exist.
 - The image has no shell, so you reach the volume from the server with a throwaway container. Run these on the server, as a user who may run `docker`.
 
 ### Find the volume

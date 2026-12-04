@@ -964,3 +964,153 @@ mod given_a_machine_that_left_the_service_it_shared_its_workspace_with {
         );
     }
 }
+
+mod given_a_large_global_instruction_the_service_stored_though_the_send_timed_out {
+    use super::*;
+
+    /// About 248 KiB, between what one delete can share and the limit,
+    /// added in the session and sent; the machine then forgets it was sent,
+    /// as after a send that timed out once the service had stored it.
+    fn act() -> (SyncService, Env, String, orcnotes_core::Result<()>) {
+        let (service, env, _) = connected();
+        env.ack_pending("s1");
+        let text = "a".repeat(247 * 1024);
+        in_process(
+            &env,
+            &[
+                "--session",
+                "s1",
+                "instructions",
+                "add",
+                &text,
+                "--layer",
+                "global",
+                "--cadence",
+                "start",
+            ],
+        );
+        env.write(&["log", "add", "Sends the instruction."]);
+        let op = outbox(&env)
+            .into_iter()
+            .find(|row| {
+                row.kind == "instructions.add" && row.envelope["body"]["text"] == text.as_str()
+            })
+            .unwrap()
+            .op;
+        env.sql(&format!(
+            "UPDATE sync_outbox SET sent_at = NULL, seq = NULL WHERE op = '{op}'"
+        ));
+        delete(&env);
+        let run = env.run(&["--json", "sync", "now"]);
+        let result = if run.code == 0 {
+            Ok(())
+        } else {
+            Err(orcnotes_core::Error::new(
+                orcnotes_core::ErrorCode::Storage,
+                run.stdout.clone(),
+            ))
+        };
+        (service, env, op, result)
+    }
+
+    #[test]
+    fn when_the_workspace_is_deleted_then_the_next_send_succeeds() {
+        let (_service, _env, _, result) = act();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[test]
+    fn when_the_workspace_is_deleted_then_the_service_holds_its_scrubbed_form() {
+        let (service, env, op, _) = act();
+        let _ = &service;
+        let settings: Value =
+            serde_json::from_str(&std::fs::read_to_string(env.data.join("sync.json")).unwrap())
+                .unwrap();
+        let url = orcnotes_sync_client::ServiceUrl::parse(
+            settings["connection"]["service"]["url"].as_str().unwrap(),
+        )
+        .unwrap();
+        let token = std::fs::read_to_string(env.data.join("sync-token")).unwrap();
+        let client = orcnotes_sync_client::Client::new(&url, orcnotes_sync_client::INTERACTIVE);
+        let relayed = client.catch_up(token.trim(), 0).unwrap().ops;
+        let stored = relayed
+            .iter()
+            .find(|raw| raw["envelope"]["op"] == op.as_str())
+            .unwrap();
+        assert!(
+            stored["envelope"]["body"]["scrubbed"].is_object(),
+            "{}",
+            stored["envelope"]["kind"]
+        );
+    }
+}
+
+mod given_a_workspace_shared_again_after_a_switch_of_service {
+    use super::*;
+
+    /// Connected to one service, a global instruction added in the session,
+    /// then switched to a second service, sharing the workspace again; the
+    /// workspace is deleted there and the delete sent (AC-010).
+    fn act() -> (SyncService, SyncService, Env, String, support::Run) {
+        let (first, env, _) = connected();
+        env.ack_pending("s1");
+        env.write(&[
+            "instructions",
+            "add",
+            "Keep the build green",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+        env.ok(&[
+            "sync",
+            "disconnect",
+            "--reason",
+            "Moving to another service.",
+        ]);
+        let second = SyncService::start();
+        let (_, token) = second.add_machine("mac");
+        env.ok(&[
+            "sync",
+            "connect",
+            &second.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        let gid = workspace_gid(&env);
+        delete(&env);
+        let run = env.run(&["--json", "sync", "now"]);
+        (first, second, env, gid, run)
+    }
+
+    #[test]
+    fn when_it_is_deleted_then_the_delete_reaches_the_new_service() {
+        let (_first, _second, _env, _, run) = act();
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+
+    #[test]
+    fn when_it_is_deleted_then_the_new_service_keeps_none_of_its_work() {
+        let (_first, second, env, gid, _) = act();
+        let token = std::fs::read_to_string(env.data.join("sync-token")).unwrap();
+        let url = orcnotes_sync_client::ServiceUrl::parse(&second.url()).unwrap();
+        let client = orcnotes_sync_client::Client::new(&url, orcnotes_sync_client::INTERACTIVE);
+        let kinds: std::collections::BTreeSet<String> = client
+            .catch_up(token.trim(), 0)
+            .unwrap()
+            .ops
+            .into_iter()
+            .filter(|raw| raw["envelope"]["workspace"] == gid.as_str())
+            .map(|raw| raw["envelope"]["kind"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            kinds,
+            ["operation.erased", "workspace.delete"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        );
+    }
+}

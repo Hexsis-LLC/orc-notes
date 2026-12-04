@@ -355,6 +355,11 @@ pub fn permanent(failure: &Failure) -> bool {
             "OP_MACHINE_MISMATCH",
             "TOO_MANY_OPS",
             "INVALID_REQUEST",
+            // A delete of a workspace another machine first sent
+            // (workspace-delete FR-012): the person settles it.
+            "WORKSPACE_ON_OTHER_MACHINE",
+            "WORKSPACE_UNKNOWN",
+            "SCRUBBED_REFUSED",
         ]
         .contains(&code.as_str())
     )

@@ -4,7 +4,7 @@
   "executionId": "2026-12-04T04-08-39-644Z",
   "trackId": "workspace-delete",
   "status": "in_progress",
-  "checkpoint": "T2.1:completed",
+  "checkpoint": "T2.2:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -351,16 +351,33 @@
         "P1",
         "T2.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "08078f46",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "orcnotes-sync-server tests pass, including 17 in the new tests/erase.rs (owner check, erase in place, leftover parts, scrubbed replacement by op ID and another machine's ignored, tombstone, nothing holding the name or work, web UI listing, erase event, no owed checkpoint, no gap afterwards, later operations stored erased, split delete erasing on the last part); the client's permanent-refusal test; the ignored timing test erases 11,020 operations in 130 ms in release; clippy clean. task check runs before the push.",
+      "approval": "The orchestrator's go-ahead on 2026-12-04 for T2.2 and T2.3, stacked on T2.1, under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "schema version 3 adds checkpoint_owed for the owed TRUNCATE checkpoint, retried after sends that store a delete and at open",
+          "the erase deletes the service's workspaces row, so nothing holds the name",
+          "the erase event counts every operation the erase erased, leftover parts included",
+          "the client treats WORKSPACE_ON_OTHER_MACHINE as permanent"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.3: the receiver's apply_workspace_delete into the sender's read-only copy, with revision 7's re-pull adapted from rebuild_copy.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-server/src/store.rs",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      }
     },
     "T2.3": {
       "commitGroup": "receive-delete",

@@ -248,6 +248,13 @@ On 2026-12-04 the orchestrator showed the owner the list, the matched dialog, th
 - **A machine that writes to no service** (never connected, or one that left) still erases a shared workspace's outbox rows and keeps its machine-level writes scrubbed, but records no `workspace.delete`: there's no identity to write it as, and a service it left keeps the workspace, as FR-014 says of a service left by a switch.
 - **Two refusals that can't happen while phase 3's sizes hold**, each rolling the delete back with `STORAGE` rather than losing an operation's place: a rewrite that would need more parts than the original, and a `workspace.delete` part over the service's limit (one scrubbed envelope within about 16 KiB of 256 KiB).
 - **Not yet covered by a test:** a part left over by a rewrite. Scrubbing a 300 KiB operation removes far less than one 192 KiB part, so no real write leaves one; the path is the same erase every other row takes. T2.4's AC-005 seeds the checkpoint with a `blocker_finished` item that T2.1's test doesn't.
+- T2.2 (`service-erase`):
+  - `orcnotes-sync-server`'s `store_ops` checks the owner before storing a `workspace.delete`, stores a later operation of a deleted workspace erased, and calls `erase_workspace` on the delete's last part, all in the send's transaction under `secure_delete`. The erased envelope comes from the core's `sync::delete::erased`, shared with the deleting machine.
+  - Schema version 3 adds `checkpoint_owed`, the flag FR-012 asks for while the TRUNCATE checkpoint is owed; it's retried after each send that stores a delete and when the service opens its database. The migration backs the database up first, as every one does.
+  - The service's `workspaces` row of the workspace goes with the erase, so the overview stops listing it and no row holds its name.
+  - The client treats `WORKSPACE_ON_OTHER_MACHINE` as a refusal waiting can't fix, and `sync now` tells the agent to ask the user.
+  - NFR-005, timed by hand with the ignored test in release: erasing 11,020 operations of one workspace takes 130 ms.
+  - Tests: 17 in the service's new `tests/erase.rs` and one in the client's new `tests/permanent.rs`. `ops.rs`'s `given_no_machine_token_when_a_large_send_comes_then_it_is_refused_as_unauthorised` reset its connection once in a full run and passed three times alone; it doesn't touch this change.
 
 ### Review round 1 of PR #110 (T2.1)
 

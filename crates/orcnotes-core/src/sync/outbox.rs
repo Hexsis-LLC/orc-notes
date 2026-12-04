@@ -267,16 +267,41 @@ pub const PART_TEXT: usize = 192 * 1024;
 /// moves. A receiver applies the whole once it holds every part. Returns how
 /// many operations it split.
 pub fn split_oversized(tx: &Transaction<'_>, machine: &str) -> Result<usize> {
+    split_over(tx, machine, SPLIT_OVER, None)
+}
+
+/// [`split_oversized`] for the machine `machine`'s unsent operations over
+/// `over` bytes, or, with `only`, those of them whose op IDs it lists. A
+/// deleted workspace's delete keeps the operations it carries within what
+/// one `workspace.delete` holds this way (workspace-delete FR-010). A
+/// `workspace.delete` is never split: the service reads its lists. Nor is
+/// an operation a recorded `workspace.delete` carries, as when a restored
+/// service asks for it again ([`resend_from`]): it goes again whole, under
+/// its own op ID, which the service accepts for an operation marked
+/// scrubbed (workspace-delete revision 10).
+pub fn split_over(
+    tx: &Transaction<'_>,
+    machine: &str,
+    over: usize,
+    only: Option<&[String]>,
+) -> Result<usize> {
     use crate::sync::operation::{BODY_VERSION, Body, Envelope, Operation, OperationPart, Writer};
+    let only = only.map(|ops| serde_json::Value::from(ops.to_vec()).to_string());
     let mut split = 0;
     loop {
         let found: Option<(i64, i64, String, String)> = tx
             .query_row(
                 "SELECT id, machine_seq, envelope, recorded_at FROM sync_outbox
-                  WHERE sent_at IS NULL AND machine = ?1
+                  WHERE sent_at IS NULL AND machine = ?1 AND kind <> 'workspace.delete'
                     AND length(CAST(envelope AS BLOB)) > ?2
+                    AND (?3 IS NULL OR op IN (SELECT value FROM json_each(?3)))
+                    AND op NOT IN (
+                        SELECT json_extract(carried.value, '$.op')
+                          FROM sync_outbox deleting,
+                               json_each(deleting.envelope, '$.body.scrubbed_operations') carried
+                         WHERE deleting.kind = 'workspace.delete')
                   ORDER BY machine_seq LIMIT 1",
-                rusqlite::params![machine, SPLIT_OVER as i64],
+                rusqlite::params![machine, over as i64, only],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional()?;
@@ -324,7 +349,14 @@ pub fn split_oversized(tx: &Transaction<'_>, machine: &str) -> Result<usize> {
         for (index, chunk) in chunks.into_iter().enumerate() {
             let envelope = Envelope {
                 v: crate::sync::operation::ENVELOPE_VERSION,
-                op: crate::sync::scope::new_gid(),
+                // The first part keeps the whole's op ID: a service that
+                // stored the whole after a send that timed out takes it as a
+                // repeat rather than a conflict (workspace-delete revision 11).
+                op: if index == 0 && !of.is_empty() {
+                    of.clone()
+                } else {
+                    crate::sync::scope::new_gid()
+                },
                 machine: machine.to_owned(),
                 machine_seq: machine_seq + index as i64,
                 workspace: workspace.clone(),
