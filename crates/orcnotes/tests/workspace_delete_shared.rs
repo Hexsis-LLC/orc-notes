@@ -1007,3 +1007,73 @@ mod given_a_large_global_instruction_the_service_stored_though_the_send_timed_ou
         );
     }
 }
+
+mod given_a_workspace_shared_again_after_a_switch_of_service {
+    use super::*;
+
+    /// Connected to one service, a global instruction added in the session,
+    /// then switched to a second service, sharing the workspace again; the
+    /// workspace is deleted there and the delete sent (AC-011).
+    fn act() -> (SyncService, SyncService, Env, String, support::Run) {
+        let (first, env, _) = connected();
+        env.ack_pending("s1");
+        env.write(&[
+            "instructions",
+            "add",
+            "Keep the build green",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+        env.ok(&[
+            "sync",
+            "disconnect",
+            "--reason",
+            "Moving to another service.",
+        ]);
+        let second = SyncService::start();
+        let (_, token) = second.add_machine("mac");
+        env.ok(&[
+            "sync",
+            "connect",
+            &second.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        let gid = workspace_gid(&env);
+        delete(&env);
+        let run = env.run(&["--json", "sync", "now"]);
+        (first, second, env, gid, run)
+    }
+
+    #[test]
+    fn when_it_is_deleted_then_the_delete_reaches_the_new_service() {
+        let (_first, _second, _env, _, run) = act();
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+
+    #[test]
+    fn when_it_is_deleted_then_the_new_service_keeps_none_of_its_work() {
+        let (_first, second, env, gid, _) = act();
+        let token = std::fs::read_to_string(env.data.join("sync-token")).unwrap();
+        let url = orcnotes_sync_client::ServiceUrl::parse(&second.url()).unwrap();
+        let client = orcnotes_sync_client::Client::new(&url, orcnotes_sync_client::INTERACTIVE);
+        let kinds: std::collections::BTreeSet<String> = client
+            .catch_up(token.trim(), 0)
+            .unwrap()
+            .ops
+            .into_iter()
+            .filter(|raw| raw["envelope"]["workspace"] == gid.as_str())
+            .map(|raw| raw["envelope"]["kind"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            kinds,
+            ["operation.erased", "workspace.delete"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect()
+        );
+    }
+}

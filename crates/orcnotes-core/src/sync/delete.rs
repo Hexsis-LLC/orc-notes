@@ -219,6 +219,15 @@ pub(crate) fn erase(
     names: &BTreeSet<String>,
     owned: &BTreeSet<String>,
 ) -> Result<bool> {
+    // An unsent row already past the limit, as a paused machine records
+    // one, was never sendable whole, so the service never held it, nor any
+    // row after it, which a send reaches only past it: splitting it now, as
+    // a send would, renumbers nothing the service may hold. It runs before
+    // scrubbing, on the rows as written; after it, nothing in the delete
+    // splits or renumbers a row (FR-010).
+    if let Some(writer) = crate::sync::scope::writer() {
+        crate::sync::outbox::split_oversized(tx, &writer.this.gid)?;
+    }
     let rows = outbox_rows(tx)?;
     let mut erasing = Erasing::default();
     let mut workspace_parts: BTreeMap<String, Vec<Row>> = BTreeMap::new();
@@ -316,16 +325,12 @@ pub(crate) fn erase(
         "DELETE FROM sync_state WHERE key LIKE 'shared:%:' || ?1",
         [gid],
     )?;
-    // With every row scrubbed, an unsent one the marker took over the limit
-    // is split now, as a send would, so what the delete carries keeps its
-    // `machine_seq` when a paused machine sends later (FR-010). Its first
-    // part keeps its op ID, so a service that stored it after a send that
-    // timed out takes the part as a repeat, and the delete replaces it. An
-    // unsent row within the limit stays whole and is carried, as a sent one
-    // is, so a service that holds it has it replaced by op ID.
-    if let Some(writer) = crate::sync::scope::writer() {
-        crate::sync::outbox::split_oversized(tx, &writer.this.gid)?;
-    }
+    // The delete never renumbers a row: the service may hold an unsent one
+    // after a send that timed out. A row the marker took past the limit
+    // stays whole, at its own op ID and `machine_seq`; the service takes it
+    // from its own machine within the lone allowance, as a repeat of the one
+    // it holds or at the next `machine_seq` it expects, and the delete
+    // carries it in a share of its own (FR-010, FR-012).
     erasing.scrubbed = carried(tx, &erasing.carried)?;
     record_delete(tx, gid, erasing)
 }
@@ -458,9 +463,15 @@ fn scrubbable(kind: &str) -> bool {
     )
 }
 
-/// Adds a row kept scrubbed to what the `workspace.delete` carries.
+/// Adds a row kept scrubbed to what the `workspace.delete` carries, when
+/// this machine writes it as the identity that wrote the row: the service
+/// takes a scrubbed form only from the machine that sent it, so one an
+/// earlier identity wrote, as before a switch of service, is kept scrubbed
+/// here and not carried (FR-010).
 fn carry(erasing: &mut Erasing, row: &Row) {
-    erasing.carried.push(row.op.clone());
+    if crate::sync::scope::writer().is_some_and(|writer| writer.this.gid == row.machine) {
+        erasing.carried.push(row.op.clone());
+    }
 }
 
 /// The envelopes the delete carries: each row kept scrubbed as the outbox
@@ -594,7 +605,7 @@ fn rewrite_parts(
                     "UPDATE sync_outbox SET envelope = ?2, workspace = ?3 WHERE id = ?1",
                     rusqlite::params![part.id, rewritten.to_string(), workspace.as_str()],
                 )?;
-                erasing.carried.push(part.op.clone());
+                carry(erasing, part);
             }
             None => {
                 erase_row(tx, part)?;

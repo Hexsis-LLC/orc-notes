@@ -517,13 +517,16 @@ fn store_ops_in(
                 )
                 .optional()?;
             // An operation marked scrubbed past the limit, which `ops::read`
-            // lets through from its own machine, is taken only as a repeat
-            // of the one this service stores: same op ID, machine, and
-            // `machine_seq`, and the same or no workspace (workspace-delete
-            // revision 10). No other operation but a lone delete passes the
+            // lets through from its own machine within the lone allowance,
+            // is taken only as a repeat of the one this service stores (same
+            // op ID, machine, and `machine_seq`, and the same or no
+            // workspace) or at the next `machine_seq` the service expects
+            // from that machine: a delete never renumbers a row, so a row
+            // its marker took past the limit goes whole (workspace-delete
+            // revision 13). No other operation but a lone delete passes the
             // limit.
-            let oversized =
-                op.envelope.len() > crate::ops::MAX_OP_BYTES && op.kind != "workspace.delete";
+            let oversized = op.envelope.len() > crate::ops::MAX_OP_BYTES
+                && !crate::ops::lone_delete(&op.envelope);
             let too_large = || {
                 Refusal::conflict(
                     "OP_TOO_LARGE",
@@ -556,7 +559,7 @@ fn store_ops_in(
                     ),
                 )));
             }
-            if oversized {
+            if oversized && op.machine_seq != last + 1 {
                 return Ok(Err(too_large()));
             }
             if op.machine_seq <= last {
