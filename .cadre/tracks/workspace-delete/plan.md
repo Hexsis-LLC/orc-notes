@@ -1,8 +1,8 @@
 # Plan: Let a person delete a workspace
 
 - Track: `workspace-delete`
-- Spec revision: 11
-- Plan revision: 11
+- Spec revision: 12
+- Plan revision: 12
 - Status: proposed
 
 The track declares no Cadre dependency. The plan gates on `sync-service` instead. Here "phase N" means a phase of this plan, and "`sync-service` phase N" a phase of that track.
@@ -357,6 +357,7 @@ Pending. The orchestrator approves the track under the owner's standing rules. E
 - Plan revision 9, 2026-12-04: review round 1 of PR #110. See `revisions/revision-9.md`.
 - Plan revision 10, 2026-12-04: FR-005's same-name rule, receivers stripping names (T2.3), and resending a carried operation (T2.2). See `revisions/revision-10.md`.
 - Plan revision 11, 2026-12-04: the review of PRs #135 and #136: T2.2 keeps unsent rows within the limit whole, refuses bad scrubbed forms and unknown workspaces, and retries an owed checkpoint after every send; T2.3 applies a delete its copy never held, blanks copy sources, checkpoints both databases, pulls again safely, and logs an ignored delete. T2.3 is complete. See `revisions/revision-11.md`.
+- Plan revision 12, 2026-12-04: T2.2's service writes its pre-upgrade backup among the nightly backups, so it ages out with them. See `revisions/revision-12.md`.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->

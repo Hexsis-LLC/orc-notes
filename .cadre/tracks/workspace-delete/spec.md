@@ -2,7 +2,7 @@
 
 - Track: `workspace-delete`
 - Type: `feature`
-- Revision: 11
+- Revision: 12
 - Status: proposed
 
 ## Goal and scope
@@ -401,7 +401,7 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - the record of deletions, which keeps the workspace's name and repository path so a checkout can be told what happened (FR-007, FR-008);
   - the session references FR-005 sets to NULL, which hold nothing.
 
-  What can still hold the data outside those databases is named in the docs (FR-024): backups beside the database, the old data folder a rename kept, the record of deletions, the service's nightly backups, which age out (FR-012), and the service's backup from before an upgrade and any copy of its volume kept elsewhere, which keep it until the admin removes them.
+  What can still hold the data outside those databases is named in the docs (FR-024): backups beside the database, the old data folder a rename kept, the record of deletions, the service's nightly backups, which age out (FR-012), with the backup the service takes before an upgrade, which it keeps among them in `backups/` so it ages out the same way, and any copy of its volume kept elsewhere, which keeps it until the admin removes it.
 - NFR-007: **Checks.** `task check` passes at the end of every plan phase and before every push. Every test is Given/When/Then with `gwt-tester` and follows `docs/development/writing-tests.md`. Every Svelte change uses the `svelte` MCP server and passes `svelte-autofixer`. The layout tests cover Settings › Workspaces and the dialog at every width.
 
 ## Acceptance Criteria
@@ -585,3 +585,4 @@ Pending. The orchestrator approves the track under the owner's standing rules, s
 - Revision 9, 2026-12-04: review round 1 of PR #110 (T2.1). See `revisions/revision-9.md`.
 - Revision 10, 2026-12-04: FR-005's same-name rule, receivers stripping names, and resending a carried operation. See `revisions/revision-10.md`.
 - Revision 11, 2026-12-04: the review of PRs #135 and #136. See `revisions/revision-11.md`.
+- Revision 12, 2026-12-04: the service's pre-upgrade backup ages out with the nightly ones. See `revisions/revision-12.md`.
