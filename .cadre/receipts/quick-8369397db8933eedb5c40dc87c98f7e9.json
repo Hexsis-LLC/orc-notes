@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-8369397db8933eedb5c40dc87c98f7e9",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "08c63618acfea3c606af52eee9c55ac432e43de914cba84b7e0d60e2764d6723",
+  "baseCommit": "1677a0de91baf23fc94382c3d0fa36dbf6088544",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/copies-apply-recorded-holds-review.json",
+      "sha256": "a15d67a59ab032e8b99a484dae5f679e442d5cf34c1e1eecaa811c4677f5f15a"
+    }
+  ]
+}
