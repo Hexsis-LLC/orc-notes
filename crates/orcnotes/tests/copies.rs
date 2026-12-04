@@ -707,3 +707,88 @@ mod given_a_stops_reason {
         );
     }
 }
+
+/// Review of the phase-4 PR, on #129's code: listing the stopped copies
+/// reads each copy without changing it, so a copy one schema behind, as
+/// after an update that moves the schema on, isn't migrated outside its
+/// `apply.lock`.
+mod given_a_stopped_copy_one_schema_behind {
+    use super::*;
+
+    const BEHIND: i64 = orcnotes_core::schema::SCHEMA_VERSION - 1;
+
+    /// B's data folder and the copy's folder, after listing the stops.
+    fn act() -> (Env, std::path::PathBuf) {
+        let (_service, _a, uid, ops) = machine_a();
+        let b = machine_b();
+        copies::apply(&b.data, B, &ops).unwrap();
+        let dir = copies::copy_dir(&b.data, &uid);
+        let conn =
+            rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+        let stopped = serde_json::json!({
+            "machine": uid,
+            "seq": 1,
+            "why": "the operation's kind is one this version doesn't know",
+            "version": "0.5.0",
+        });
+        conn.execute(
+            "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [stopped.to_string()],
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", BEHIND).unwrap();
+        drop(conn);
+
+        copies::stopped(&b.data).unwrap();
+
+        (b, dir)
+    }
+
+    #[test]
+    fn when_the_stops_are_listed_then_no_backup_appears_in_the_copys_folder() {
+        let (_b, dir) = act();
+        let backups: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("orcnotes.db.backup-"))
+            .collect();
+        assert_eq!(backups, Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_the_stops_are_listed_then_the_copys_schema_is_unchanged() {
+        let (_b, dir) = act();
+        let conn =
+            rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, BEHIND);
+    }
+
+    #[test]
+    fn when_the_stops_are_listed_then_its_stop_is_among_them() {
+        let (_service, _a, uid, ops) = machine_a();
+        let b = machine_b();
+        copies::apply(&b.data, B, &ops).unwrap();
+        let dir = copies::copy_dir(&b.data, &uid);
+        let conn =
+            rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+        conn.execute(
+            "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)",
+            [
+                serde_json::json!({ "machine": uid, "seq": 1, "why": "x", "version": "0.5.0" })
+                    .to_string(),
+            ],
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", BEHIND).unwrap();
+        drop(conn);
+
+        let stopped = copies::stopped(&b.data).unwrap();
+
+        assert_eq!(stopped.first().map(|copy| copy.machine.clone()), Some(uid));
+    }
+}

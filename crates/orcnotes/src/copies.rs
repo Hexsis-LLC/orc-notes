@@ -190,10 +190,15 @@ pub fn stopped(data: &Path) -> Result<Vec<Stopped>> {
 }
 
 /// The stop recorded in the copy in `dir`, with its [`Cause`] read from its
-/// reason; none when it isn't stopped or won't open.
+/// reason; none when it isn't stopped or won't open. It reads the copy
+/// read-only, so it never creates, backs up, or migrates a copy, which only
+/// its applier does under `apply.lock` (review of the phase-4 PR).
 fn read_stop(dir: &Path) -> Option<Stopped> {
+    use orcnotes_core::read_only::{self, Opened};
     use rusqlite::OptionalExtension;
-    let store = Store::open(dir).ok()?;
+    let Ok(Opened::Ready(store)) = read_only::open(dir) else {
+        return None;
+    };
     let text: String = store
         .connection()
         .query_row(
