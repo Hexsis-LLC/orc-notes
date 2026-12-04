@@ -70,6 +70,17 @@ pub fn of(tx: &Transaction<'_>, command: &Command, workspace: Option<i64>) -> Re
                     },
                 }
             }),
+        (Command::Workspace(crate::cli::WorkspaceCommand::Rename { .. }), Some(ws)) => tx
+            .query_row(
+                "SELECT gid, name FROM workspaces WHERE id = ?1",
+                [ws],
+                |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()?
+            .and_then(|(gid, name)| gid.map(|gid| (gid, name)))
+            .map_or(Expect::Nothing, |(gid, name)| Expect::WorkspaceRename {
+                workspace: named(gid, &name),
+            }),
         (Command::Workspace(crate::cli::WorkspaceCommand::Set { .. }), Some(ws)) => tx.query_row(
             "SELECT session_idle_after_secs, drift_after, friction_after, checkpoint_every,
                         checkpoint_min_interval_secs, context_check_every, context_check_after_secs
