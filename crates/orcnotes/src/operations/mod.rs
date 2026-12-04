@@ -479,6 +479,7 @@ pub fn replay(
                     slot: common.writer.slot,
                 },
                 known,
+                service: None,
             },
             Recorded {
                 gids: common.new.gids.clone(),
