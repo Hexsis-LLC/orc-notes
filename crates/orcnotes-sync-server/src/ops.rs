@@ -83,12 +83,7 @@ pub fn read(value: &Value, machine: &str) -> Result<Incoming, Refusal> {
     // may pass the limit by its own envelope: the one inside is no larger
     // than an operation this service already stored (workspace-delete
     // revision 9). Read from the kind and the lists' lengths.
-    let lone_delete = value["kind"] == "workspace.delete"
-        && value["body"]["scrubbed_operations"]
-            .as_array()
-            .is_some_and(|scrubbed| scrubbed.len() == 1)
-        && value["body"]["erased"].as_array().is_none_or(Vec::is_empty)
-        && value["body"]["parted"].as_array().is_none_or(Vec::is_empty);
+    let lone_delete = is_lone_delete(value);
     // An operation kept scrubbed after a delete, sent again whole after a
     // restore, may pass the limit the same way, from its own machine only:
     // a sent one near the limit gains the marker's bytes (workspace-delete
@@ -170,6 +165,23 @@ pub fn read(value: &Value, machine: &str) -> Result<Incoming, Refusal> {
         envelope: text,
         workspace_name,
     })
+}
+
+/// Whether the envelope `value` is a `workspace.delete` holding one
+/// scrubbed form and nothing else: the one shape of delete that may pass
+/// the limit (workspace-delete revision 9).
+fn is_lone_delete(value: &Value) -> bool {
+    value["kind"] == "workspace.delete"
+        && value["body"]["scrubbed_operations"]
+            .as_array()
+            .is_some_and(|scrubbed| scrubbed.len() == 1)
+        && value["body"]["erased"].as_array().is_none_or(Vec::is_empty)
+        && value["body"]["parted"].as_array().is_none_or(Vec::is_empty)
+}
+
+/// [`is_lone_delete`] for an envelope's JSON text.
+pub fn lone_delete(envelope: &str) -> bool {
+    serde_json::from_str::<Value>(envelope).is_ok_and(|value| is_lone_delete(&value))
 }
 
 /// Reads a send's body, `{"ops": [...]}`, refusing one that isn't, or that

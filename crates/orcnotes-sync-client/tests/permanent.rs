@@ -23,3 +23,21 @@ mod given_the_service_refuses_a_delete_of_another_machines_workspace {
         assert!(permanent(&refused("WORKSPACE_ON_OTHER_MACHINE")));
     }
 }
+
+mod given_the_service_refuses_a_delete_of_a_workspace_it_doesnt_know {
+    use super::*;
+
+    #[test]
+    fn then_waiting_cant_fix_it() {
+        assert!(permanent(&refused("WORKSPACE_UNKNOWN")));
+    }
+}
+
+mod given_the_service_refuses_a_scrubbed_form_a_delete_carries {
+    use super::*;
+
+    #[test]
+    fn then_waiting_cant_fix_it() {
+        assert!(permanent(&refused("SCRUBBED_REFUSED")));
+    }
+}
