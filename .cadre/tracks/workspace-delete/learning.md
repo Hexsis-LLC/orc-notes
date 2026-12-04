@@ -82,7 +82,17 @@ Reassessed in revision 5: the three patterns, their hashes, and their applicabil
 
 ### Inputs read
 
-{{FILES_PATTERNS_DEPENDENCY_PHASE_LEARNING}}
+- The Pattern Seed and its reference constraints; `.cadre/workflow.md`, `product.md`, `guidelines.md`, `tech-stack.md`, and the general, HTML/CSS, JavaScript, and TypeScript styleguides; the full spec and plan (revision 5), through `context_read` for `P1`.
+- `docs/product-decisions.md`, `GLOSSARY.md`, `docs/product/overview.md`, `docs/adr/` (0004, 0005, 0007, 0012, 0017, the README), `docs/design/desktop-app.md`, `docs/development/desktop-app.md`, `README.md`, and the docs-governance and domain-modeling skills.
+
+### The wisp (FR-026, AC-016)
+
+Run on 2026-12-04, before T1.1, in a throwaway `git clone` of `origin/main` (`1ba150b`) in `/tmp`, with a dummy track `wisp-dummy` of three phases; the clone was deleted afterwards. Its throwaway Cadre approvals stayed in the clone. Result: **both steps work**.
+
+- **Basing and integrating on a branch other than `main`.** With the canonical checkout on `track/wisp-dummy` (a worktree of the clone), `execution_start` started an execution there, `worktree_create` for `T1.1` branched the task worktree from `track/wisp-dummy`'s HEAD, and `integration` fast-forwarded the task commit back into `track/wisp-dummy`. `worktree_cleanup` and the phase's verification and completion followed.
+- **Carrying on from `main` after the merge.** The journal and state were committed on `track/wisp-dummy` as a checkpoint, the branch was merged into `main` with a merge commit, and its worktree removed. From the checkout of `main`, `project_status` read the same execution as valid with `P2` ready; `P2` started, its group completed with a commit on `main`, and its verification and completion were recorded. No new execution was needed. The only warning was a stale `.cadre/tracks.md`, which `tracks_render` regenerates.
+
+So `implement` runs in a checkout of `track/workspace-delete`, and the journal must be committed on that branch before the merge to `main` (FR-026).
 
 ### Task observations
 
@@ -90,7 +100,34 @@ Reassessed in revision 5: the three patterns, their hashes, and their applicabil
 
 ### Decisions and corrections
 
-{{DECISIONS_AND_CORRECTIONS}}
+- **The integration branch** `track/workspace-delete` was made from `origin/main` (`1ba150b`) and pushed after `task check` passed. This worktree is the canonical checkout on it. Each commit group goes to `track/workspace-delete` through its own pull request, from a branch at the group's commit; GitHub's merge commit then fast-forwards the canonical branch, keeping every recorded commit reachable.
+- **ADR number:** 0023 was free on `origin/main` and every remote branch; PR #101 (`sync-service` phase 3) adds no ADR.
+
+### The agreement search (T1.1, FR-022)
+
+Searched every doc, ADR, the skill, `README.md`, `AGENTS.md`, `GLOSSARY.md`, and `.cadre/` file for workspaces that can't be deleted, the app changing no work, the CLI being only for agents, every consequential change taking a reason, and the service keeping every operation.
+
+| Where | Outcome |
+| --- | --- |
+| `docs/product-decisions.md` | The new entry, and Changed notes on the six FR-022 names plus "Track an orchestrator's commitments, not documentation" ("Only the orchestrator writes to it"), which the search found. |
+| `GLOSSARY.md` | Amended: Orchestrator (writes work; a person may only delete a workspace), Workspace, Outbox, and the new Record of deletions, Read-only copy, Erased operation, and Tombstone. |
+| `docs/product/overview.md` | Amended: Workspaces (who deletes one), The desktop app ("changes no session, entry, or instruction" gains the one exception), and Sync (deleting a shared workspace). "Editing work … in the desktop app" stays out of scope. |
+| ADR 0004 | Amended (dated note): the command, the `Person` kind, the flag, and the six codes. |
+| ADR 0005 ("records why every consequential change happened") | Dated note: deleting a workspace keeps no reason and no history. |
+| ADR 0007 ("changes no workspace, session, entry …") | Agrees until plan phase 4 adds the app's Delete; T4.1 amends it. |
+| ADR 0017 ("keeps every operation for now") | Agrees until plan phase 2 builds the erase; T2.2 amends it. |
+| ADR 0012 ("The CLI is for agents and refuses") | Agrees: the `Person` command refuses agents. |
+| `docs/design/desktop-app.md` ("a read-only view for people") and `docs/development/desktop-app.md` (the views test, `task app:dev` safe on real data) | Agree until plan phase 4, whose T4.1 and T4.2 amend them. |
+| `README.md` ("a read-only desktop app") | Agrees until a release ships the delete; amended then, straight to `main`, as the owner decided for README changes. |
+| `skills/orcnotes/SKILL.md` | T1.4 adds the rule and the codes. |
+| `AGENTS.md`, `CLAUDE.md` | Agree: nothing about deleting workspaces. |
+| `.cadre/product.md`, `guidelines.md` | Need the refresh below. |
+
+### What the next Cadre refresh must change
+
+- `.cadre/product.md`: Scope boundaries, "Workspaces": only a person deletes one, from the CLI at a terminal or from the app, and deleting a shared one deletes it everywhere. The desktop app's bullet: its one change to work is deleting a workspace from Settings › Workspaces. Domain language: Record of deletions, Read-only copy, Erased operation, Tombstone.
+- `.cadre/guidelines.md`: Architecture: the `Person` command kind and `HUMAN_ONLY`; the app's Tauri commands gain `workspace_delete_preview` and `workspace_delete`, the second write to the database after connecting; the sync service replaces stored copies by op ID and erases a deleted workspace, still reading no body. Reliability: a delete keeps no backup, uses `secure_delete`, and retries its checkpoint.
+- `.cadre/tech-stack.md`: the test-only pseudo-terminal crate T1.3 adds, with its licence.
 
 ### Reusable pattern candidates
 
