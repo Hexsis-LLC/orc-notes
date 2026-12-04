@@ -181,8 +181,12 @@ The **Operations** a **Machine** has recorded and not yet sent to the **Sync ser
 _Avoid_: Queue (alone), pending changes
 
 **Read-only copy**:
-A **Machine**'s copy of another machine's work, in its data folder, which it applies that machine's **Operations** into and never changes otherwise; the app shows it on Other machines, labelled. Phase 4 folds the copies into the machine's own database.
+A **Machine**'s copy of another machine's work, in its data folder, which it applies that machine's **Operations** into and never changes otherwise; the app shows it in its main views and the CLI reads it with `--machine`, labelled with its machine. Two-way sync folds the copies into the machine's own database.
 _Avoid_: Mirror, replica, cache
+
+**Owning machine**:
+The **Machine** a **Workspace**'s work belongs to and changes on: the machine that first shared it, whose **Read-only copy** the other machines hold. An **Entry**'s owner is its **Session**, that session's harness, and the session's machine.
+_Avoid_: Home machine, source machine, origin
 
 **Cursor**:
 The last **Operation**'s number in the **Sync service**'s order that a **Machine** has seen, which it catches up from and reports to the service; each **Read-only copy** keeps its own too.
@@ -201,3 +205,7 @@ _Avoid_: Merge conflict, clash (in code), collision
 **Reference**:
 An `orcnotes://` link to a **Workspace**, **Session**, **Entry**, **Version**, comparison, or filtered view.
 _Avoid_: Permalink, URL, ID
+
+**Machine-qualified reference**:
+A **Reference** that names its **Owning machine** before the workspace, `orcnotes://<machine>@<workspace>/…`, so it opens the same thing on every **Machine**.
+_Avoid_: Remote reference, global link
