@@ -83,14 +83,16 @@ export const commandNames = [
 export type CommandName = (typeof commandNames)[number];
 
 /** Who follows a workspace's rename when a command refuses its former name. */
-let renameFollower: ((error: ApiError) => void) | null = null;
+let renameFollower: ((error: ApiError, machine: string | null) => void) | null = null;
 
 /**
  * Sets the one handler every command's `WORKSPACE_RENAMED` goes to
  * (workspace-rename FR-018), or none with null. The app's root layout sets
  * it, so the client stays free of navigation.
  */
-export function setRenameFollower(follower: ((error: ApiError) => void) | null): void {
+export function setRenameFollower(
+	follower: ((error: ApiError, machine: string | null) => void) | null
+): void {
 	renameFollower = follower;
 }
 
@@ -100,7 +102,10 @@ async function call<T>(command: CommandName, args: Record<string, unknown> = {})
 		value = await invoke<T>(command, args);
 	} catch (reason) {
 		const error = ApiError.from(reason);
-		if (error.code === 'WORKSPACE_RENAMED') renameFollower?.(error);
+		// The machine the read named: another machine's workspace was renamed
+		// there, so its key and path name that machine (sync-service FR-030).
+		const machine = typeof args.machine === 'string' ? args.machine : null;
+		if (error.code === 'WORKSPACE_RENAMED') renameFollower?.(error, machine);
 		throw error;
 	}
 	// A rename the app never met as a refusal still moves the view it
@@ -205,7 +210,12 @@ export const api = {
 		});
 	},
 	resolveReference: (reference: string) =>
-		call<{ route: string; notice: string | null }>('resolve_reference', { reference }),
+		call<{
+			route: string;
+			notice: string | null;
+			/** Each other machine with a workspace of the same name, and the reference that opens it. */
+			elsewhere?: { machine: MachineRef; reference: string }[];
+		}>('resolve_reference', { reference }),
 	setupPrompt: (options: SetupOptions) => call<{ prompt: string }>('setup_prompt', { options }),
 	appVersions: () => call<AppVersions>('app_versions'),
 	skillInstall: (harness: string) => call<SkillStatus>('skill_install', { harness }),

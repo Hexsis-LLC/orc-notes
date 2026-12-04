@@ -108,3 +108,50 @@ describe('Given global instructions i1 and i2, a claude-code i3, and a codex i4'
 		});
 	});
 });
+
+// Omarchy's global instruction has the same ID as this machine's; its
+// reference opens here focused by machine and ID (sync-service FR-030).
+describe("Given this machine's global i1 and Omarchy's global i1", () => {
+	beforeEach(() => {
+		mockBackend({
+			machine_instructions: () => ({
+				global: [instruction('i1', 'global', null, 'start')],
+				harness: []
+			}),
+			other_machines: () => ({
+				machines: [
+					{
+						id: 'id-omarchy',
+						name: 'Omarchy',
+						slot: 2,
+						status: 'live',
+						stopped: null,
+						instructions: {
+							global: [{ ...instruction('i1', 'global', null, 'start'), text: "Omarchy's i1" }],
+							harness: []
+						},
+						friction_policies: []
+					}
+				]
+			})
+		});
+	});
+
+	afterEach(() => clearMocks());
+
+	describe("When the screen opens on Omarchy's i1", () => {
+		beforeEach(() => show('?focus=id-omarchy:i1'));
+
+		it("Then Omarchy's i1 takes focus", () => {
+			expect(document.activeElement?.textContent).toContain("Omarchy's i1");
+		});
+	});
+
+	describe("When the screen opens on this machine's i1", () => {
+		beforeEach(() => show('?focus=i1'));
+
+		it("Then this machine's i1 takes focus", () => {
+			expect(document.activeElement?.textContent).toContain('Instruction i1');
+		});
+	});
+});

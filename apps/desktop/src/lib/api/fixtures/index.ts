@@ -197,8 +197,17 @@ function statusOf(workflow: string, status: string): { group: Group; needs_human
 	return { group: found?.group ?? 'todo', needs_human: found?.needs_human ?? false };
 }
 
+/**
+ * The machine whose read-only copy the call in progress reads, or null for
+ * this machine's: the fixtures' copy of Omarchy holds its own orc-notes,
+ * which starts as this machine's entries and keeps them through a rename of
+ * this machine's (sync-service FR-030).
+ */
+let reading: string | null = null;
+const copies: Record<string, Record<string, FixtureEntry[]>> = {};
+
 function list(workspace: string): FixtureEntry[] {
-	const found = entries[workspace];
+	const found = reading ? copies[reading]?.[workspace] : entries[workspace];
 	if (!found)
 		throw new Refusal('WORKSPACE_NOT_FOUND', `No workspace named ${workspace}.`, { workspace });
 	return found;
@@ -498,9 +507,15 @@ function resolveReference(reference: string): { route: string } {
 			`'${reference}' isn't a valid reference: it must start with orcnotes:// and name something Orc Notes holds.`,
 			{ reference }
 		);
-	// A reference naming Omarchy opens its copy, under /m/<id>.
+	// A reference naming Omarchy opens its copy, under /m/<id>; its global
+	// or harness instruction is focused on Instructions by machine and ID.
 	const qualified = reference.match(/^orcnotes:\/\/([^@/]+)@(.*)$/);
 	if (qualified && decodeURIComponent(qualified[1]).toLowerCase() === 'omarchy') {
+		const instruction = qualified[2].match(/^\/instruction\/([^/?#]+)$/);
+		if (instruction) {
+			if (instruction[1] !== 'i20') throw invalid();
+			return { route: `/instructions?focus=${omarchyMachine.id}:${instruction[1]}` };
+		}
 		const { route } = resolveReference(`orcnotes://${qualified[2]}`);
 		return { route: route.replace(/^\/w\//, `/m/${omarchyMachine.id}/w/`) };
 	}
@@ -551,16 +566,36 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	}),
 	workspaces: () => ({ workspaces }),
 	waiting_on_you: () => {
+		const waiting = (workspace: string) =>
+			list(workspace)
+				.filter((e) => !e.deleted && summary(e).needs_human)
+				.map(summary)
+				.sort((x, y) => Date.parse(y.updated_at) - Date.parse(x.updated_at));
 		const groups = Object.keys(entries)
 			.map((workspace) => ({
 				workspace,
-				entries: list(workspace)
-					.filter((e) => !e.deleted && summary(e).needs_human)
-					.map(summary)
-					.sort((x, y) => Date.parse(y.updated_at) - Date.parse(x.updated_at))
+				entries: waiting(workspace),
+				machine: null,
+				read_only: false
 			}))
 			.filter((g) => g.entries.length > 0);
-		return { total: groups.reduce((n, g) => n + g.entries.length, 0), workspaces: groups };
+		// Omarchy's orc-notes, from its copy, after this machine's (sync-service
+		// FR-030): as many as its card counts, from the entries the fixtures
+		// read for it.
+		const omarchyCard = workspaces.find((w) => w.read_only && w.machine?.id === omarchyMachine.id);
+		const theirs = omarchyCard
+			? {
+					workspace: omarchyCard.name,
+					entries: onMachine(omarchyMachine.id, () => waiting(omarchyCard.name)).slice(
+						0,
+						omarchyCard.waiting_on_human
+					),
+					machine: omarchyMachine,
+					read_only: true
+				}
+			: null;
+		const all = theirs && theirs.entries.length > 0 ? [...groups, theirs] : groups;
+		return { total: all.reduce((n, g) => n + g.entries.length, 0), workspaces: all };
 	},
 	workspace: ({ workspace, machine }) => {
 		const card = workspaces.find(
@@ -672,7 +707,20 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		};
 	},
 	build_reference: ({ target }) => ({ reference: buildReference(target as ReferenceTarget) }),
-	resolve_reference: ({ reference }) => resolveReference(String(reference)),
+	resolve_reference: ({ reference }) => {
+		const text = String(reference);
+		const { route } = resolveReference(text);
+		// This machine's orc-notes opened, and Omarchy has one too
+		// (sync-service FR-027, FR-030).
+		const workspace = text.match(/^orcnotes:\/\/([a-z0-9-]+)(.*)$/);
+		if (workspace?.[1] !== 'orc-notes') return { route, notice: null, elsewhere: [] };
+		const theirs = `orcnotes://${omarchyMachine.name}@orc-notes${workspace[2]}`;
+		return {
+			route,
+			notice: `'orc-notes' opened this machine's own; ${omarchyMachine.name} has one too: ${theirs}`,
+			elsewhere: [{ machine: omarchyMachine, reference: theirs }]
+		};
+	},
 	// The core's own text for the default repository and session, which a
 	// Rust test keeps equal to the core (FR-046).
 	setup_prompt: ({ options }) => {
@@ -861,12 +909,31 @@ export function renameFixtureWorkspace(from: string, to: string): () => void {
 	};
 }
 
+/** Runs `read` as a read of `machine`'s copy. */
+function onMachine<T>(machine: string | null, read: () => T): T {
+	const before = reading;
+	reading = machine;
+	try {
+		return read();
+	} finally {
+		reading = before;
+	}
+}
+
 export function installFixtures(onCall?: (command: string, args: Args) => void): void {
+	// Omarchy's copy holds its own orc-notes, from the sample data.
+	copies[omarchyMachine.id] ??= { 'orc-notes': entries['orc-notes'] };
 	mockIPC(
 		(command, payload) => {
 			onCall?.(command, (payload ?? {}) as Args);
 			const named = (payload as Args | undefined)?.workspace;
-			const now = typeof named === 'string' ? formerNames.get(named) : undefined;
+			const machine = (payload as Args | undefined)?.machine;
+			// A rename of this machine's workspace leaves another machine's of
+			// the same name as it was.
+			const now =
+				typeof named === 'string' && typeof machine !== 'string'
+					? formerNames.get(named)
+					: undefined;
 			if (now) {
 				throw {
 					code: 'WORKSPACE_RENAMED',
@@ -882,7 +949,9 @@ export function installFixtures(onCall?: (command: string, args: Args) => void):
 					details: null
 				};
 			try {
-				return handler((payload ?? {}) as Args);
+				return onMachine(typeof machine === 'string' ? machine : null, () =>
+					handler((payload ?? {}) as Args)
+				);
 			} catch (reason) {
 				if (reason instanceof Refusal)
 					throw { code: reason.code, message: reason.message, details: reason.details };

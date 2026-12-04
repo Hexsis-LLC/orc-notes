@@ -48,13 +48,14 @@ async function open(
 	const rewritten = rewriteOldReference(reference) ?? explained;
 	const resolving = rewriteOldReference(reference) ?? reference;
 	try {
-		const { route, notice } = await api.resolveReference(resolving);
+		const { route, notice, elsewhere = [] } = await api.resolveReference(resolving);
 		// The route is an app path the backend built from a parsed reference.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		await goto(route);
 		// This machine's workspace opened, and another machine has one of the
-		// same name: say which reference opens theirs (sync-service FR-027).
-		if (notice) toasts.show(notice, { glyph: 'link' });
+		// same name: say which reference opens theirs (sync-service FR-027),
+		// and offer to open it (FR-030), one toast for each machine.
+		if (notice) sayElsewhere(notice, elsewhere);
 		if (rewritten && !oldLinkExplained) {
 			oldLinkExplained = true;
 			toasts.show('That was an old OR Notes link. Links now start orcnotes://.', {
@@ -87,6 +88,36 @@ async function open(
 		// The field shows it inline too; a link from macOS or a note has only this.
 		toasts.error(`Couldn't open ${reference}: ${error.message}`);
 		return { ok: false, error };
+	}
+}
+
+/**
+ * The notice that another machine has a workspace of the same name, with an
+ * action to open it there. With several, one toast for each machine, each
+ * with its own action: at most two toasts show, so the notice isn't one more.
+ */
+function sayElsewhere(
+	notice: string,
+	elsewhere: { machine: { id: string; name: string }; reference: string }[]
+): void {
+	const openOn = (other: (typeof elsewhere)[number]) => ({
+		label: `Open ${other.machine.name}'s`,
+		run: async () => {
+			await openReference(other.reference);
+		}
+	});
+	if (elsewhere.length <= 1) {
+		toasts.show(notice, {
+			glyph: 'link',
+			action: elsewhere[0] ? openOn(elsewhere[0]) : undefined
+		});
+		return;
+	}
+	for (const other of elsewhere) {
+		toasts.show(`This machine's opened; ${other.machine.name} has one too.`, {
+			glyph: 'link',
+			action: openOn(other)
+		});
 	}
 }
 

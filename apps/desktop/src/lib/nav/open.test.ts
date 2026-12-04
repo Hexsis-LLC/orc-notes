@@ -75,3 +75,63 @@ describe('Given a clipboard that refuses to be written', () => {
 		});
 	});
 });
+
+/**
+ * This machine's ws opens, and `others` have one of the same name, each
+ * opened by its machine-named reference (sync-service FR-027, FR-030).
+ */
+function mockClash(others: string[]) {
+	mockIPC((command, args) => {
+		if (command !== 'resolve_reference') return null;
+		const reference = (args as { reference: string }).reference;
+		const named = reference.match(/^orcnotes:\/\/([^@/]+)@ws(.*)$/);
+		if (named) return { route: `/m/id-${named[1]}/w/ws${named[2]}`, notice: null, elsewhere: [] };
+		return {
+			route: '/w/ws/entry/e1',
+			notice: `'ws' opened this machine's own; ${others.join(', ')} too`,
+			elsewhere: others.map((name) => ({
+				machine: { id: `id-${name}`, name },
+				reference: `orcnotes://${name}@ws/entry/e1`
+			}))
+		};
+	});
+}
+
+describe('Given a workspace of the same name on Omarchy', () => {
+	beforeEach(async () => {
+		mockClash(['Omarchy']);
+		await openReference('orcnotes://ws/entry/e1');
+	});
+
+	describe('When the reference without a machine opens', () => {
+		it("Then the notice offers to open Omarchy's", () => {
+			expect(toasts.items.map((toast) => toast.action?.label)).toEqual(["Open Omarchy's"]);
+		});
+	});
+
+	describe("When the notice's action is chosen", () => {
+		beforeEach(async () => {
+			await toasts.items[0].action!.run();
+		});
+
+		it("Then Omarchy's entry opens under its routes", () => {
+			expect(vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe('/m/id-Omarchy/w/ws/entry/e1');
+		});
+	});
+});
+
+describe('Given workspaces of the same name on Omarchy and the Build box', () => {
+	beforeEach(async () => {
+		mockClash(['Omarchy', 'Build box']);
+		await openReference('orcnotes://ws/entry/e1');
+	});
+
+	describe('When the reference without a machine opens', () => {
+		it('Then each machine has a toast offering to open its own', () => {
+			expect(toasts.items.map((toast) => toast.action?.label)).toEqual([
+				"Open Omarchy's",
+				"Open Build box's"
+			]);
+		});
+	});
+});

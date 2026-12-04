@@ -237,6 +237,45 @@ mod given_a_copy_of_another_machine {
     }
 
     #[test]
+    fn when_a_reference_without_a_machine_is_opened_then_the_mac_is_offered_with_its_reference() {
+        let seeded = with_a_copy_of_the_mac();
+
+        let resolved =
+            commands::resolve_reference(&seeded.state, "orcnotes://ws/entry/e1").unwrap();
+
+        assert_eq!(
+            resolved["elsewhere"],
+            json!([{
+                "machine": {"id": MAC, "name": "mac"},
+                "reference": "orcnotes://mac@ws/entry/e1",
+            }])
+        );
+    }
+
+    #[test]
+    fn when_a_reference_naming_the_mac_is_opened_then_no_other_machine_is_offered() {
+        let seeded = with_a_copy_of_the_mac();
+
+        let resolved =
+            commands::resolve_reference(&seeded.state, "orcnotes://mac@ws/entry/e1").unwrap();
+
+        assert_eq!(resolved["elsewhere"], json!([]));
+    }
+
+    #[test]
+    fn when_the_macs_global_instruction_is_opened_then_instructions_focuses_it_by_machine() {
+        let seeded = with_a_copy_of_the_mac();
+        let reference = format!("orcnotes://mac@/instruction/{}", seeded.global);
+
+        let resolved = commands::resolve_reference(&seeded.state, &reference).unwrap();
+
+        assert_eq!(
+            resolved["route"],
+            format!("/instructions?focus={MAC}:{}", seeded.global)
+        );
+    }
+
+    #[test]
     fn when_the_copy_changes_then_the_watcher_notices() {
         let seeded = with_a_copy_of_the_mac();
         let mut copies = orcnotes_desktop::watcher::Copies::default();
@@ -263,4 +302,23 @@ fn given_no_copy_when_an_entry_is_read_on_an_unknown_machine_then_it_is_refused_
     let refused = commands::entry(&seeded.state, Some(MAC), "ws", "e1").unwrap_err();
 
     assert_eq!(refused.code, "MACHINE_UNKNOWN");
+}
+
+#[test]
+fn given_a_copy_and_no_connection_when_the_workspaces_are_read_then_the_macs_card_has_no_places() {
+    let seeded = with_a_copy_of_the_mac();
+    Files::in_dir(seeded.dir.path())
+        .write(&Settings {
+            connection: None,
+            last_disconnect: None,
+        })
+        .unwrap();
+
+    let cards = cards(&seeded);
+
+    let macs = cards.iter().find(|card| card["read_only"] == true).unwrap();
+    assert_eq!(
+        (&macs["location"], &macs["machines"]),
+        (&Value::Null, &json!([]))
+    );
 }

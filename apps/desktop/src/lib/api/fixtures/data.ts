@@ -63,7 +63,7 @@ export const workspaces: WorkspaceCard[] = [
 				relation: 'same_repository',
 				status: 'live',
 				last_seen: minutesAgo(0),
-				workspace: 'orc-notes-arch',
+				workspace: 'orc-notes',
 				location: repository('~/code/orc-notes')
 			}
 		],

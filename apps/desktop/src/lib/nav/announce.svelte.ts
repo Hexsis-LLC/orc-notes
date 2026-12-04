@@ -40,3 +40,17 @@ export function announceCountChanges(
 		last = next;
 	});
 }
+
+/**
+ * Announces `message` while the calling component is mounted: when it first
+ * shows and whenever the message changes, but not when what it was made
+ * from is read again unchanged.
+ */
+export function announceWhileShown(message: () => string): void {
+	const current = $derived(message());
+	// Speaking is a side effect, not state anything derives from; `say` sets
+	// its message in a microtask, so this effect never reruns itself.
+	$effect(() => {
+		announce(current);
+	});
+}
