@@ -4,7 +4,7 @@
   "executionId": "2026-12-04T05-03-58-759Z",
   "trackId": "workspace-rename",
   "status": "in_progress",
-  "checkpoint": "T2.1:completed",
+  "checkpoint": "T2.2:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -399,16 +399,34 @@
         "P1",
         "T2.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "a320de7e",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "crates/orcnotes/tests/copies_rename.rs (7) pass against the sync service in process: a copy holds another machine's renamed name after sync now; a stream whose first operation is the committed schema 7 snapshot (stored on the service as another machine's) applies with no copy stopping, the copy holding 'repo' and the schema 8 machine.add after it; a copy left as a schema 7 build would (create_at_version 7, copy_stopped at seq 2 by 0.4.0) is rebuilt by sync now, no longer stops, and holds both. These are AC-010. clippy clean on the tests; task fmt applied.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The older build's machine is simulated on the service: its operations (the fixture, renumbered as its machine_seq 1, and a schema 8 machine.add) are inserted with the service's test SQL hook, so the stream starts with a real schema 7 snapshot.",
+          "No product code changed: copies replay through operations::replay, which migrates since T1.5.",
+          "The app's Other machines page reads each copy's workspace::list, so it shows the copy's new name; its own test belongs to phase 3 (T3.1)."
+        ],
+        "failedApproaches": [
+          "A hand-made machine.add without new.gids was refused on replay as making more rows than recorded."
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.3: the two-machine round trip with the service in process: offline and paused, a switch of service, a re-added machine's refusal.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/copies_rename.rs",
+            "sha256": "69f8ed59409e2defbf103e6c95fa4dcebb8beb6447de09c43e599bb48ae024cd"
+          }
+        ]
+      }
     },
     "T2.3": {
       "commitGroup": "sync-round-trip",
