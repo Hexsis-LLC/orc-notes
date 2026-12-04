@@ -4,6 +4,8 @@ status: accepted
 
 # Store checklists, revisit times, retros, and a refusal log in schema version 7
 
+> Amended on 2026-12-04: a `WORKSPACE_RENAMED` refusal is logged with the renamed workspace's `workspace_id`, found from the refusal's `details.now`, the workspace's name now, rather than from the folder the command ran in, which a former name never finds. So the refusal counts in that workspace's retro wherever the former name came from ([decision](../product-decisions.md#let-agents-rename-a-workspace), [ADR 0024](0024-rename-a-workspace-with-former-names.md)).
+
 The owner's retro of 2026-12-01 found slips Orc Notes should have caught ([decision](../product-decisions.md#run-retros-on-sessions-continuously-and-build-what-they-find)), and the Cadre track `retro-findings` builds what it found ([spec](../../.cadre/tracks/retro-findings/spec.md)). This records the schema, the rules it serves, and the choices that are hard to reverse once machines sync them: what each new table holds, what syncs and what stays on the machine, how a repeated hold is recognised, the checkpoint's kinds and their order, and the reopen transitions the migration adds.
 
 Like every migration, version 7 runs forward only, backs the database up first inside the migration's write lock ([ADR 0002](0002-storage-location-and-schema-shape.md)), and keeps every row.

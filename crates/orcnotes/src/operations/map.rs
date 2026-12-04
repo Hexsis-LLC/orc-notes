@@ -275,10 +275,14 @@ impl Naming<'_> {
 }
 
 /// Whether `command` is a write whose operation is recorded: every write
-/// but `workspace link`, which links only this machine's checkout.
+/// but `workspace link`, which links only this machine's checkout, and, until
+/// its operation is added (workspace-rename T1.4), `workspace rename`.
 pub fn records(command: &Command) -> bool {
     command.kind() == crate::cli::Kind::Write
-        && !matches!(command, Command::Workspace(WorkspaceCommand::Link { .. }))
+        && !matches!(
+            command,
+            Command::Workspace(WorkspaceCommand::Link { .. } | WorkspaceCommand::Rename { .. })
+        )
 }
 
 /// Whether the write acts in a workspace, so its envelope names one: every
