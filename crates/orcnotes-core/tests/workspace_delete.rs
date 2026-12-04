@@ -991,7 +991,9 @@ mod given_instruction_events_naming_a_session_only_the_workspace_has {
         let seeded = act();
         let details = global_details(&seeded);
         assert!(
-            details.iter().all(|details| details == "{\"sessions\":[\"elsewhere\"]}"),
+            details
+                .iter()
+                .all(|details| details == "{\"sessions\":[\"elsewhere\"]}"),
             "{details:?}"
         );
     }
@@ -1004,7 +1006,10 @@ mod given_instruction_events_naming_a_session_only_the_workspace_has {
                 snapshot["body"]["tables"][0]["rows"][0][1].as_str(),
                 snapshot["body"]["scrubbed"]["workspace"].as_str()
             ),
-            (Some("{\"sessions\":[\"elsewhere\"]}"), Some("gid-ws-doomed"))
+            (
+                Some("{\"sessions\":[\"elsewhere\"]}"),
+                Some("gid-ws-doomed")
+            )
         );
     }
 }
