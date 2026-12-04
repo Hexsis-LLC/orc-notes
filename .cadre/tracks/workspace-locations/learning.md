@@ -97,19 +97,22 @@ Phase 1's learning, `docs/design/desktop-app.md`, `docs/development/desktop-app.
 
 ### Inputs read
 
-Pending.
+Review round 1 of PR #122 at `55d6d0e0` (0 High, 3 Medium, 8 Low), as the orchestrator relayed it; revision 2's spec and plan (`72c0b6e`); phases 1 and 2's learning.
 
 ### Task observations
 
-Pending.
+- T3.1 (`77903fd`): `record_unlocated` skips received workspaces, so `workspace link` records none; `workspace.locate` replay ignores a workspace the copy lacks; the tests the review asked for (AC-004's newer snapshot, no folder from a repository's session or from replay, a version's session, close and reopen keep the machine, the canonical root in `sync_local`).
+- T3.2 (`98fd4f0`): the card counts and names each machine once by ID with one row per workspace, puts the list after Copy link in the DOM, titles a machine's name; names fall back to the connection's list, unnamed last.
+- T3.3 (`6bd496c`): README's privacy text and the register's wording; screenshots with a 700 px window on `screens/workspace-locations` at `f97b181`. Merging `main` met a conflict in the register with main's new entry, kept both (`9b95da2`).
 
 ### Decisions and corrections
 
-Pending.
+- Correction: T3.3's checkpoint handoff recorded an all-zero placeholder SHA-256 for `docs/product-decisions.md`, which the guidelines forbid. At `6bd496c` it is `54154fe53c05cd4f273be1c397a760c430f2efc4a8d307b4da27758b436480e1`. Copy every handoff hash from `shasum` output in the same step, never type one.
+- The orchestrator decided that showing each entry's owner in the app is #115's phase 4; revision 2 records it as out of scope.
 
 ### Reusable pattern candidates
 
-Pending.
+- None.
 
 ### Phase completion
 

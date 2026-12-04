@@ -4,7 +4,7 @@
   "title": "Show where each workspace lives, on every machine",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "ready",
+  "checkpoint": "executing",
   "revision": 2,
   "dependencies": [],
   "commits": {
@@ -13,7 +13,25 @@
     "dependencyContext": "op:revise-535c5da1388cbd439998d27d003b6b1e"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "72c0b6e7dd0574ce02d6e0a400f90f2434069b14",
+    "expectedCommit": "cadre(implement): start workspace-locations",
+    "approvedArtifacts": [
+      "executions/execution-2026-12-04T13-49-51-750Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-12-04T13:49:51.750Z",
+    "executionId": "2026-12-04T13-49-51-750Z",
+    "journal": "executions/execution-2026-12-04T13-49-51-750Z.json",
+    "mode": "sequential",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "34f9462ae408a1e124c4dc202180da9a1f8a3e1b41f5ef36570c61dcb66982c2",
+    "planRevision": 2
+  },
   "lastExecution": {
     "executionId": "2026-12-04T06-06-58-686Z",
     "journal": "executions/execution-2026-12-04T06-06-58-686Z.json",
