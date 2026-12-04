@@ -26,6 +26,9 @@ pub struct WorkspaceCard {
     /// Live entries whose status needs the human.
     pub waiting_on_human: i64,
     pub reference: String,
+    /// The names it had before, oldest first, which the app follows to it
+    /// (workspace-rename FR-018).
+    pub former_names: Vec<String>,
 }
 
 /// Every workspace, most recently active first; a workspace with no activity
@@ -47,11 +50,13 @@ pub fn workspace_cards(conn: &Connection) -> Result<Vec<WorkspaceCard>> {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
             let reference = Reference::new(&workspace.name, Target::Workspace).to_string();
+            let former_names = workspace::former_names(conn, &workspace)?;
             Ok(WorkspaceCard {
                 workspace,
                 open_sessions,
                 waiting_on_human,
                 reference,
+                former_names,
             })
         })
         .collect::<Result<Vec<_>>>()?;
