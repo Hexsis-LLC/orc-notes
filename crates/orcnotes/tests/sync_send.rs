@@ -87,7 +87,9 @@ mod given_a_connected_machine {
 
         env.ok(&WRITE);
 
-        assert_eq!(service.last_seq(), 2);
+        // The share is its snapshot and the location that follows it
+        // (workspace-locations FR-003).
+        assert_eq!(service.last_seq(), 3);
     }
 
     #[test]
@@ -96,7 +98,7 @@ mod given_a_connected_machine {
 
         let written = env.json(&WRITE);
 
-        assert_eq!(written["sync"]["seq"], 2, "{written}");
+        assert_eq!(written["sync"]["seq"], 3, "{written}");
     }
 
     #[test]
