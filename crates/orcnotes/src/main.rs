@@ -422,22 +422,30 @@ fn renamed_workspace_advice(args: &[std::ffi::OsString], error: &orcnotes_core::
         if word.starts_with("--workspace=") && inside {
             continue;
         }
-        if (word == "--workspace" || word == "--from") && next.is_some_and(|value| value == old) {
+        if (word == "--workspace" || word == "--from")
+            && next.is_some_and(|value| value.eq_ignore_ascii_case(old))
+        {
             out.push(word.clone());
             out.push(now.to_owned());
             index += 1;
             continue;
         }
-        let renamed = if word == &format!("--workspace={old}") {
+        // Former names match ignoring case, as the lookup that refused them
+        // does (review of phases 1 and 2, L1).
+        let after = |prefix: &str| -> Option<&str> {
+            let rest = word.strip_prefix(prefix)?;
+            let name = rest.get(..old.len())?;
+            name.eq_ignore_ascii_case(old).then(|| &rest[old.len()..])
+        };
+        let renamed = if after("--workspace=").is_some_and(str::is_empty) {
             format!("--workspace={now}")
-        } else if word == &format!("--from={old}") {
+        } else if after("--from=").is_some_and(str::is_empty) {
             format!("--from={now}")
-        } else if word == old
+        } else if word.eq_ignore_ascii_case(old)
             && words[..index - 1].ends_with(&["workspace".to_owned(), "link".to_owned()])
         {
             now.to_owned()
-        } else if let Some(rest) =
-            word.strip_prefix(&format!("{}{old}", orcnotes_core::reference::PREFIX))
+        } else if let Some(rest) = after(orcnotes_core::reference::PREFIX)
             && (rest.is_empty() || rest.starts_with('/') || rest.starts_with('?'))
         {
             format!("{}{now}{rest}", orcnotes_core::reference::PREFIX)
