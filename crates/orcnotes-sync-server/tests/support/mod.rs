@@ -513,21 +513,17 @@ pub fn workspace_create(machine: &str, machine_seq: i64, gid: &str, name: &str) 
     )
 }
 
-/// A `workspace.locate` of the workspace with the global ID `gid`, at the
-/// folder `path` on the sending machine.
-pub fn workspace_locate(machine: &str, machine_seq: i64, gid: &str, path: &str) -> Value {
-    use orcnotes_core::sync::operation::{Operation, Ref, WorkspaceLocate};
+/// A `workspace.rename` of the workspace `gid` from `from` to `to`.
+pub fn workspace_rename(machine: &str, machine_seq: i64, gid: &str, from: &str, to: &str) -> Value {
+    use orcnotes_core::sync::operation::{Operation, WorkspaceRename};
     envelope(
         machine,
         machine_seq,
         Some(gid.to_string()),
-        Operation::WorkspaceLocate(body(WorkspaceLocate {
-            workspace: Ref {
-                gid: gid.to_string(),
-                was: "notes".to_string(),
-            },
-            path: path.to_string(),
-            kind: orcnotes_core::workspace::LocationKind::Folder,
+        Operation::WorkspaceRename(body(WorkspaceRename {
+            from: from.to_string(),
+            to: to.to_string(),
+            reason: "A clearer name.".to_string(),
         })),
     )
 }
@@ -570,4 +566,23 @@ fn envelope(
         operation,
     };
     serde_json::to_value(envelope).expect("an envelope is JSON")
+}
+
+/// A `workspace.locate` of the workspace with the global ID `gid`, at the
+/// folder `path` on the sending machine.
+pub fn workspace_locate(machine: &str, machine_seq: i64, gid: &str, path: &str) -> Value {
+    use orcnotes_core::sync::operation::{Operation, Ref, WorkspaceLocate};
+    envelope(
+        machine,
+        machine_seq,
+        Some(gid.to_string()),
+        Operation::WorkspaceLocate(body(WorkspaceLocate {
+            workspace: Ref {
+                gid: gid.to_string(),
+                was: "notes".to_string(),
+            },
+            path: path.to_string(),
+            kind: orcnotes_core::workspace::LocationKind::Folder,
+        })),
+    )
 }

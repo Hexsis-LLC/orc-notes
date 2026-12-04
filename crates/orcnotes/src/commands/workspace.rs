@@ -46,57 +46,99 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
     match command {
         WorkspaceCommand::List { all_machines } => {
             // With --machine, that machine's copy's workspaces.
-            let workspaces = ctx.read_db(|tx| workspace::list(tx))?;
-            let text = if workspaces.is_empty() {
+            let rows = ctx.read_db(listed_rows)?;
+            let text = if rows.is_empty() {
                 "No workspaces yet; run `orcnotes init` in a repository.".to_owned()
             } else {
-                workspaces.iter().map(line).collect::<Vec<_>>().join("\n")
+                rows.iter()
+                    .map(|(found, _)| line(found))
+                    .collect::<Vec<_>>()
+                    .join("\n")
             };
             if !*all_machines {
-                return Ok(Output::new(
-                    json!({"workspaces": to_value(&workspaces)}),
-                    text,
-                ));
+                let workspaces: Vec<serde_json::Value> =
+                    rows.into_iter().map(|(_, value)| value).collect();
+                return Ok(Output::new(json!({"workspaces": workspaces}), text));
             }
             // Every machine's workspaces, each with its machine: this
             // machine's own, then each other machine's copy, whichever
             // --machine read (sync-service FR-028).
             let data_dir = orcnotes_core::store::data_dir()?;
             let held = crate::holders::Holdings::read(&data_dir)?;
-            let mut rows: Vec<serde_json::Value> = Vec::new();
-            let mut text = String::new();
+            let mut workspaces: Vec<serde_json::Value> = Vec::new();
             let own = match orcnotes_core::read_only::open(&data_dir)? {
-                orcnotes_core::read_only::Opened::Ready(mut store) => {
-                    store.read(|tx| workspace::list(tx))?
-                }
+                orcnotes_core::read_only::Opened::Ready(mut store) => store.read(listed_rows)?,
                 orcnotes_core::read_only::Opened::Unavailable(_) => Vec::new(),
             };
-            text.push_str(&own.iter().map(line).collect::<Vec<_>>().join("\n"));
-            for found in &own {
-                let mut row = to_value(found);
-                row["machine"] = json!(held.this);
-                rows.push(row);
+            let mut text = own
+                .iter()
+                .map(|(found, _)| line(found))
+                .collect::<Vec<_>>()
+                .join("\n");
+            for (_, mut value) in own {
+                value["machine"] = json!(held.this);
+                workspaces.push(value);
             }
             for copy in &held.copies {
                 let Ok(mut store) = copy.open() else {
                     continue;
                 };
-                let theirs = store.read(|tx| workspace::list(tx))?;
+                let theirs = store.read(listed_rows)?;
                 if !theirs.is_empty() {
                     text.push_str(&format!(
                         "\n\nOn {}, read-only (read with --machine {}):\n{}",
                         copy.machine.name,
                         copy.machine.name,
-                        theirs.iter().map(line).collect::<Vec<_>>().join("\n")
+                        theirs
+                            .iter()
+                            .map(|(found, _)| line(found))
+                            .collect::<Vec<_>>()
+                            .join("\n")
                     ));
                 }
-                for found in &theirs {
-                    let mut row = to_value(found);
-                    row["machine"] = json!(copy.machine);
-                    rows.push(row);
+                for (_, mut value) in theirs {
+                    value["machine"] = json!(copy.machine);
+                    workspaces.push(value);
                 }
             }
-            Ok(Output::new(json!({"workspaces": rows}), text))
+            Ok(Output::new(json!({"workspaces": workspaces}), text))
+        }
+        WorkspaceCommand::Rename { new_name, reason } => {
+            let reason = orcnotes_core::types::Reason::new(reason, "reason")?;
+            // The machine's own identity on its service, live or paused, for
+            // the earlier-identity check (FR-004).
+            let identity = ctx
+                .store()?
+                .writer()
+                .and_then(|writer| Some((writer.this.gid.clone(), writer.service.clone()?)));
+            let replaying = ctx.is_replaying();
+            let (renamed, due) = ctx.session_write(|tx, workspace, acting| {
+                // Only the writing machine checks whose workspace it is: a
+                // replay marks every workspace it applies as received.
+                if !replaying {
+                    workspace::check_rename_owner(
+                        tx,
+                        workspace,
+                        identity
+                            .as_ref()
+                            .map(|(machine, service)| (machine.as_str(), service.as_str())),
+                    )?;
+                }
+                let renamed = workspace::rename(tx, workspace, acting, new_name, &reason)?;
+                let mut now = workspace.clone();
+                now.name = renamed.to.clone();
+                Ok((renamed, now))
+            })?;
+            let (renamed, now) = renamed;
+            let text = format!(
+                "Renamed the workspace '{}' to '{}'.\nFrom now on, references and --workspace that name '{}' are refused with WORKSPACE_RENAMED, naming '{}'.",
+                renamed.from, renamed.to, renamed.from, renamed.to
+            );
+            Ok(Output::new(
+                json!({"workspace": to_value(&now), "renamed": to_value(&renamed)}),
+                text,
+            )
+            .with_instructions(due))
         }
         WorkspaceCommand::Link { name } => {
             let cwd = ctx.cwd()?;
@@ -119,15 +161,26 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
             ))
         }
         WorkspaceCommand::Show => {
-            let (found, views) = ctx.read(|tx, workspace| {
+            let (found, views, renames) = ctx.read(|tx, workspace| {
                 Ok((
                     workspace.clone(),
                     workspace::threshold_views(tx, workspace)?,
+                    workspace::renames(tx, workspace)?,
                 ))
             })?;
-            let text = format!("{}\n{}", line(&found), thresholds_text(&views));
+            let mut text = format!("{}\n{}", line(&found), thresholds_text(&views));
+            if !renames.is_empty() {
+                text.push_str("\nRenamed:");
+                for rename in &renames {
+                    text.push_str(&format!("\n  {}", rename_line(rename)));
+                }
+            }
             Ok(Output::new(
-                json!({"workspace": to_value(&found), "settings": settings_value(&views)}),
+                json!({
+                    "workspace": to_value(&found),
+                    "settings": settings_value(&views),
+                    "renames": to_value(&renames),
+                }),
                 text,
             ))
         }
@@ -339,4 +392,32 @@ fn line(workspace: &Workspace) -> String {
             |rule| format!("sessions idle after {rule}")
         )
     )
+}
+
+/// One rename as a line: `<from> → <to>  <when>  <reason> (<session>)`.
+pub fn rename_line(rename: &workspace::Rename) -> String {
+    format!(
+        "{} → {}  {}  {} ({})",
+        rename.from,
+        rename.to,
+        clock::age(&rename.renamed_at),
+        rename.reason,
+        rename.session
+    )
+}
+
+/// Each workspace in a database with its JSON row, which gains the names it
+/// had before (workspace-rename FR-006).
+fn listed_rows(
+    tx: &rusqlite::Transaction<'_>,
+) -> orcnotes_core::Result<Vec<(workspace::Workspace, serde_json::Value)>> {
+    workspace::list(tx)?
+        .into_iter()
+        .map(|found| {
+            let former = workspace::former_names(tx, &found)?;
+            let mut value = to_value(&found);
+            value["former_names"] = json!(former);
+            Ok((found, value))
+        })
+        .collect()
 }

@@ -54,6 +54,11 @@ pub fn record_with_op(
     let (Some(writer), Some(written_at)) = (scope::writer(), scope::time()) else {
         return Ok(None);
     };
+    // A write on this machine's own connection, live or paused, records
+    // which service its identity belongs to (workspace-rename FR-004).
+    if let Some(service) = &writer.service {
+        crate::sync::identity::record(tx, &writer.this.gid, service)?;
+    }
     let read = |key: &str| -> Result<i64> {
         Ok(tx
             .query_row(

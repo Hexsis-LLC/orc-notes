@@ -90,9 +90,6 @@ pub enum ErrorCode {
     WorkspaceNotLinked,
     MachineUnknown,
     InstructionRenumbered,
-    /// The workspace is another machine's, held here only as its read-only
-    /// copy (sync-service FR-028).
-    WorkspaceOnOtherMachine,
     /// A reference without a machine names a workspace or instruction that
     /// several other machines hold (sync-service FR-027).
     ReferenceAmbiguous,
@@ -112,6 +109,13 @@ pub enum ErrorCode {
     /// resumed. Also refuses `session check --have-all` before the plain
     /// check printed the instructions.
     ContextCheck,
+    /// The name is a workspace's former name: the workspace was renamed, and
+    /// `details.now` is its name now.
+    WorkspaceRenamed,
+    /// The workspace belongs to another machine, held here only as its
+    /// read-only copy (sync-service FR-028), or this machine first shared it
+    /// under an earlier identity, so only its owner may change it.
+    WorkspaceOnOtherMachine,
     StaleSessions,
     InvalidInput,
     InvalidReference,
@@ -207,7 +211,6 @@ impl ErrorCode {
         ErrorCode::WorkspaceNotLinked,
         ErrorCode::MachineUnknown,
         ErrorCode::InstructionRenumbered,
-        ErrorCode::WorkspaceOnOtherMachine,
         ErrorCode::ReferenceAmbiguous,
         ErrorCode::ChecklistOpen,
         ErrorCode::ChecklistItemNotFound,
@@ -215,6 +218,8 @@ impl ErrorCode {
         ErrorCode::ReopenNotAllowed,
         ErrorCode::HumanStepNeedsHumanStatus,
         ErrorCode::ContextCheck,
+        ErrorCode::WorkspaceRenamed,
+        ErrorCode::WorkspaceOnOtherMachine,
         ErrorCode::StaleSessions,
         ErrorCode::InvalidInput,
         ErrorCode::InvalidReference,
@@ -310,7 +315,6 @@ impl ErrorCode {
             ErrorCode::WorkspaceNotLinked => "WORKSPACE_NOT_LINKED",
             ErrorCode::MachineUnknown => "MACHINE_UNKNOWN",
             ErrorCode::InstructionRenumbered => "INSTRUCTION_RENUMBERED",
-            ErrorCode::WorkspaceOnOtherMachine => "WORKSPACE_ON_OTHER_MACHINE",
             ErrorCode::ReferenceAmbiguous => "REFERENCE_AMBIGUOUS",
             ErrorCode::ChecklistOpen => "CHECKLIST_OPEN",
             ErrorCode::ChecklistItemNotFound => "CHECKLIST_ITEM_NOT_FOUND",
@@ -318,6 +322,8 @@ impl ErrorCode {
             ErrorCode::ReopenNotAllowed => "REOPEN_NOT_ALLOWED",
             ErrorCode::HumanStepNeedsHumanStatus => "HUMAN_STEP_NEEDS_HUMAN_STATUS",
             ErrorCode::ContextCheck => "CONTEXT_CHECK",
+            ErrorCode::WorkspaceRenamed => "WORKSPACE_RENAMED",
+            ErrorCode::WorkspaceOnOtherMachine => "WORKSPACE_ON_OTHER_MACHINE",
             ErrorCode::StaleSessions => "STALE_SESSIONS",
             ErrorCode::InvalidInput => "INVALID_INPUT",
             ErrorCode::InvalidReference => "INVALID_REFERENCE",

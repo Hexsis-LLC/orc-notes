@@ -16,6 +16,8 @@ status: accepted
 
 > Amended on 2026-12-01: schema version 6 gives each history row the operation that wrote it (`op`), the machine that wrote it (`written_on`), and when this machine applied it (`applied_at`), null for rows from before; `workspace_setting_events` is rebuilt with its rows unchanged so it also keeps idle-after changes (`session_idle_after_secs`), whose `user_said` is null unless the change gave the user's words ([ADR 0002](0002-storage-location-and-schema-shape.md)).
 
+> Amended on 2026-12-04: a workspace's rename requires a reason too, kept in schema version 8's `workspace_renames` with the rename ([decision](../product-decisions.md#let-agents-rename-a-workspace), [ADR 0024](0024-rename-a-workspace-with-former-names.md)).
+
 The strict CLI records why every consequential change happened, keeps fog and instructions in history instead of deleting them, enforces the staleness rules agents declare, holds writes until instructions and the skill are acknowledged, and keeps a human note on entries ([decisions](../product-decisions.md#make-the-cli-as-strict-as-possible-for-agents)). Schema version 3 adds what that needs to the database ADR 0002 describes, in one forward-only migration after version 2's session log. As with every migration, the core backs up an existing database first (`ornotes.db.backup-v2-<time>`) and keeps every row.
 
 ## Columns

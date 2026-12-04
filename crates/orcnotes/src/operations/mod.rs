@@ -690,6 +690,7 @@ fn replay_with(
                     slot: common.writer.slot,
                 },
                 known,
+                service: None,
             },
             Recorded {
                 gids: common.new.gids.clone(),
@@ -709,21 +710,13 @@ fn replay_with(
         );
     }
     if let Operation::WorkspaceSnapshot(body) = operation {
-        // A snapshot's rows are at its writer's schema; until snapshots of
-        // other schemas are migrated on arrival, only this schema's apply
-        // (ADR 0019).
-        if envelope.schema != orcnotes_core::schema::SCHEMA_VERSION {
-            return (
-                store,
-                Err(Error::new(
-                    ErrorCode::Storage,
-                    format!(
-                        "a snapshot at schema {} can't be applied at schema {}",
-                        envelope.schema,
-                        orcnotes_core::schema::SCHEMA_VERSION
-                    ),
-                )),
-            );
+        // A snapshot's rows are at its writer's schema: one from an older
+        // schema is brought to this one on arrival, a step per schema, and
+        // one from a newer schema, or one no step reaches, is refused
+        // (ADR 0019, workspace-rename FR-016).
+        let mut snapshot = body.args.clone();
+        if let Err(error) = orcnotes_core::sync::snapshot::migrate(&mut snapshot, envelope.schema) {
+            return (store, Err(error));
         }
         // A snapshot is of the workspace its envelope names, and no other.
         if body.args.workspace_gid() != envelope.workspace.as_deref() {
@@ -759,7 +752,7 @@ fn replay_with(
                             orcnotes_core::sync::snapshot::remove_received(tx, gid)?;
                         }
                     }
-                    orcnotes_core::sync::snapshot::apply(tx, &body.args)
+                    orcnotes_core::sync::snapshot::apply(tx, &snapshot)
                 },
             )
         });

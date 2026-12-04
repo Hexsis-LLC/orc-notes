@@ -118,6 +118,13 @@ impl Context {
         self.store.expect("a replaying context holds its store")
     }
 
+    /// Whether the command runs to replay another write's operation, so
+    /// checks that only the writing machine makes are left out
+    /// (workspace-rename FR-004).
+    pub fn is_replaying(&self) -> bool {
+        self.replaying.is_some()
+    }
+
     /// Whether a write of the command committed.
     pub fn committed(&self) -> bool {
         self.committed

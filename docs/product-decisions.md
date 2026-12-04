@@ -81,6 +81,8 @@ Changed on 2026-12-02: the owner removed the block before any release wrote one,
 
 Changed on 2026-12-04: a workspace for work outside any repository now keeps the folder it was made in, in its own machine's database, never in the folder, so the app can show where it lives ([decision](#show-where-each-workspace-lives-on-every-machine)).
 
+Changed on 2026-12-04: a workspace's name can now change, through `orcnotes workspace rename`, while its repository can't. On its machine, a name the workspace had before stays reserved for it, and answers with a pointer to the current name ([decision](#let-agents-rename-a-workspace)).
+
 ## Let agents define and evolve their own workflows
 
 Accepted on 2026-11-28. Agents define each **Workflow**, its statuses, and the transitions between them, and reshape them as they learn how the user, their subagents, and the project work; the CLI moves existing entries to match. OR Notes enforces the transitions agents define and maps every status to a **Status group**. A new workspace starts from the CLI's baseline, from nothing, or from another workspace's workflows and instructions, and CLI updates never change an existing workspace. The agent's own instructions live in the database beside a reference generated from the live workflows, so an agent always reads how the workspace works today, not what the skill's examples said. OR Notes has no built-in threshold for stale work: the skill tells agents to check often and lets each decide what stale means.
@@ -283,6 +285,8 @@ Changed on 2026-12-01: an entry given a revisit time with `--revisit` isn't over
 Accepted on 2026-11-29. A status or a transition can require a reason, and the baseline requires one for every move to `dropped` and for reopening `done`. A reason is also always required to delete an entry, to remove a link, to move an entry or a fog item to another session, to reopen, delete, or restore a session, to dismiss a fog item, to remove an instruction, and for a workflow change that moves entries. Every reason is kept in history: on the entry's version, the workflow change, the session's events, the fog item's events, or the instruction's history ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
 
 Changed on 2026-11-29: restoring a deleted entry also requires a reason, kept on the version the restore writes, so history records why an entry came back as well as why it left. The orchestrator decided it under standing rule 5, from review of [PR #27](https://github.com/exaby73/or-notes/pull/27).
+
+Changed on 2026-12-04: renaming a workspace also requires a reason, kept with the rename in the workspace's history ([decision](#let-agents-rename-a-workspace)).
 
 ## Make every write explicit
 
@@ -712,6 +716,20 @@ So:
 - A pull request merges only when CI's `task check` is green at its head.
 
 `task check` still runs every check locally when someone wants a full run. CI checks Linux only, so code that builds only on macOS is checked before merge by the affected tests run on a Mac. This narrows [Run task check in CI on every pull request](#run-task-check-in-ci-on-every-pull-request), which kept a full `task check` on a Mac before every push.
+
+## Let agents rename a workspace
+
+Accepted on 2026-12-04. The owner said, relayed by the orchestrator: "Add rename workspace as a feature for agents". So an agent renames a workspace with `orcnotes workspace rename <new-name> --reason <text> --session <name>`, a session write, unlike `workspace delete`, which only a person runs. Asked whether a person can also rename a workspace in the app, the owner chose "Agents only (Recommended)": the app follows a rename and makes none, and its read-only boundary keeps its two exceptions, connecting and deleting ([decision](#keep-the-desktop-app-read-only-for-work)).
+
+The orchestrator decided the rest under the owner's standing rules:
+
+- **A pointer, not an alias.** The CLI refuses a name the workspace had before, its **Former name**, with `WORKSPACE_RENAMED`, naming the current one and the exact command to use instead, wherever it looks a workspace up by name: `--workspace`, `orcnotes://` references, `workspace link`, and `init --from`. The app opens the same place under the current name, with a toast. Nothing resolves a former name silently. This follows `INSTRUCTION_RENUMBERED` and `REFERENCE_SCHEME_RENAMED` ([ADR 0003](adr/0003-references-and-ids.md)).
+- **Former names stay reserved.** On the machine, no other workspace can take a former name, so an old reference never names another workspace. The workspace itself can take one back.
+- **A reason, kept.** `--reason` is required and kept with the rename, at most 2,000 characters, so a rename is never sent in parts.
+- **Whose workspace it is.** Another machine's workspace is refused with `WORKSPACE_ON_OTHER_MACHINE`, and so is a workspace this machine first shared under an earlier identity on the current service, until the `sync-service` track's phase 4 decides who owns it. The sync service takes a workspace's name only from the machine that first sent its operations.
+- **Schema 8.** A new table keeps every rename. Replay brings a snapshot from an older schema to the current one on arrival, so machines on either side of the bump catch up once both are updated, and the track keeps schema 8 on an integration branch until copies are proven across the bump.
+
+The Cadre track `workspace-rename` carries it out ([spec](../.cadre/tracks/workspace-rename/spec.md), [ADR 0024](adr/0024-rename-a-workspace-with-former-names.md), [issue #106](https://github.com/Hexsis-LLC/orc-notes/issues/106)).
 
 ## Show every machine's work in the main views, read-only
 

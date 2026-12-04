@@ -104,7 +104,7 @@ Cloudflare's proxy can also hold back the live stream; see [Check it](#check-it)
 
 ## Operations
 
-Once your machines run a release with sync's phase 3, they send the service every change they make, as operations, and fetch each other's. The service numbers and keeps every one, and never applies them. The overview lists each workspace the operations name, with how many there are, and each machine's Operations column says how many it hasn't applied yet ("Up to date" or "N behind"). The service's database, and so each nightly backup, grows with the work your machines do; it keeps every operation for now.
+Once your machines run a release with sync's phase 3, they send the service every change they make, as operations, and fetch each other's. The service numbers and keeps every one, and never applies them. The overview lists each workspace the operations name, by the name the machine that made it last gave it (its current name once a rename arrives), with how many there are, and each machine's Operations column says how many it hasn't applied yet ("Up to date" or "N behind"). The service's database, and so each nightly backup, grows with the work your machines do; it keeps every operation for now.
 
 ## Change the secret
 
