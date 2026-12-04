@@ -215,6 +215,13 @@ fn other_databases(
         return Ok(Vec::new());
     }
     let live = state.sync().live();
+    // Names the service listed when it last answered, for a machine the
+    // worker hasn't heard about yet.
+    let listed = orcnotes_core::sync::settings::Files::in_dir(state.dir())
+        .read()?
+        .connection
+        .map(|connection| connection.machines)
+        .unwrap_or_default();
     let Ok(entries) = std::fs::read_dir(orcnotes::copies::copies_dir(state.dir())) else {
         return Ok(Vec::new());
     };
@@ -236,10 +243,15 @@ fn other_databases(
             continue;
         };
         let known = live.machines.iter().find(|machine| machine.id == id);
+        let named = listed.iter().find(|machine| machine.id == id);
         databases.push(crate::places::Database {
             machine: crate::places::Machine {
-                name: known.map(|machine| machine.name.clone()),
-                slot: known.map(|machine| machine.slot),
+                name: known
+                    .map(|machine| machine.name.clone())
+                    .or_else(|| named.map(|machine| machine.name.clone())),
+                slot: known
+                    .map(|machine| machine.slot)
+                    .or_else(|| named.map(|machine| machine.slot)),
                 id: Some(id),
             },
             this: false,

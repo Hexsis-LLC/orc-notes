@@ -112,9 +112,18 @@ pub fn places(home: &Database, held: &Held, others: &[Database]) -> Vec<MachineP
                 .map(move |other| place(database, other, false))
         })
         .collect();
+    // By name, with any machine no name is known for last.
     elsewhere.sort_by(|a, b| {
-        (a.machine.name.as_deref(), a.workspace.as_str())
-            .cmp(&(b.machine.name.as_deref(), b.workspace.as_str()))
+        (
+            a.machine.name.is_none(),
+            a.machine.name.as_deref(),
+            a.workspace.as_str(),
+        )
+            .cmp(&(
+                b.machine.name.is_none(),
+                b.machine.name.as_deref(),
+                b.workspace.as_str(),
+            ))
     });
     std::iter::once(place(home, held, true))
         .chain(elsewhere)
@@ -207,6 +216,30 @@ mod tests {
         fn then_this_machine_has_no_status() {
             assert_eq!(act()[0].status, None);
         }
+    }
+
+    #[test]
+    fn given_machines_with_and_without_a_name_then_the_unnamed_one_comes_last() {
+        let mac = database(
+            "mac",
+            true,
+            vec![held("orc-notes", Some("github.com/acme/app"), "/mac")],
+        );
+        let mut unnamed = database(
+            "unnamed",
+            false,
+            vec![held("app", Some("github.com/acme/app"), "/x")],
+        );
+        unnamed.machine.name = None;
+        let zeta = database(
+            "zeta",
+            false,
+            vec![held("app", Some("github.com/acme/app"), "/z")],
+        );
+
+        let listed = places(&mac, &mac.workspaces[0], &[unnamed, zeta]);
+
+        assert_eq!(listed[2].machine.name, None);
     }
 
     #[test]

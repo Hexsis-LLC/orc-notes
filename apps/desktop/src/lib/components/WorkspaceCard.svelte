@@ -21,7 +21,14 @@
 
 	/** Named only once the machine is connected, so a machine that isn't shows no list. */
 	let connected = $derived(workspace.machines.some((place) => place.machine.id !== null));
-	let names = $derived(workspace.machines.map(machineName).join(', '));
+	/** One per machine: a machine can hold several workspaces for the same repository. */
+	let machines = $derived(
+		workspace.machines.filter(
+			(place, index, all) =>
+				all.findIndex((other) => other.machine.id === place.machine.id) === index
+		)
+	);
+	let names = $derived(machines.map(machineName).join(', '));
 
 	function machineName(place: MachinePlace): string {
 		return place.machine.name ?? 'Unnamed machine';
@@ -60,50 +67,15 @@
 				aria-controls={listId}
 				onclick={() => (open = !open)}
 			>
-				<span class="count">On {workspace.machines.length} machines</span>
+				<span class="count">
+					On {machines.length}
+					{machines.length === 1 ? 'machine' : 'machines'}
+				</span>
 				<span class="names">{names}</span>
 				<span class="chev"><Icon name="chevronDown" /></span>
 			</button>
 		{/if}
 	</div>
-	{#if connected && workspace.machines.length > 1}
-		<ul class="places" id={listId} hidden={!open} aria-label={`Machines ${workspace.name} is on`}>
-			{#each workspace.machines as place (`${place.machine.id}/${place.workspace}`)}
-				<li class="place">
-					<span class="machine">
-						{#if place.this}
-							<span class="machine-name">{machineName(place)}</span>
-							<span class="this">This machine</span>
-						{:else}
-							<a class="machine-name" href={resolve('/machines')}>{machineName(place)}</a>
-						{/if}
-					</span>
-					<span class="status">
-						{#if place.status === 'live'}
-							Live
-						{:else if place.status === 'seen' && place.last_seen}
-							Seen <RelativeTime iso={place.last_seen} />
-						{:else if place.status === 'never_connected'}
-							Never connected
-						{/if}
-					</span>
-					<span class="where">
-						{#if place.location}
-							<span class="path" title={place.location.path}>
-								<span class="visually-hidden">{kindLabel(place.location)}</span>
-								{place.location.path}
-							</span>
-						{:else}
-							<span class="none">Not received yet</span>
-						{/if}
-						{#if place.workspace !== workspace.name}
-							<span class="as">as {place.workspace}</span>
-						{/if}
-					</span>
-				</li>
-			{/each}
-		</ul>
-	{/if}
 	<dl class="metrics">
 		<div class="metric">
 			<dt>Last activity</dt>
@@ -135,6 +107,48 @@
 			target={{ kind: 'workspace', workspace: workspace.name }}
 		/>
 	</div>
+	<!-- After the metrics and Copy link, in reading order: the toggle above
+	     comes before Copy link, and the list it opens after it. -->
+	{#if connected && workspace.machines.length > 1}
+		<ul class="places" id={listId} hidden={!open} aria-label={`Machines ${workspace.name} is on`}>
+			{#each workspace.machines as place (`${place.machine.id}/${place.workspace}`)}
+				<li class="place">
+					<span class="machine">
+						{#if place.this}
+							<span class="machine-name" title={machineName(place)}>{machineName(place)}</span>
+							<span class="this">This machine</span>
+						{:else}
+							<a class="machine-name" href={resolve('/machines')} title={machineName(place)}>
+								{machineName(place)}
+							</a>
+						{/if}
+					</span>
+					<span class="status">
+						{#if place.status === 'live'}
+							Live
+						{:else if place.status === 'seen' && place.last_seen}
+							Seen <RelativeTime iso={place.last_seen} />
+						{:else if place.status === 'never_connected'}
+							Never connected
+						{/if}
+					</span>
+					<span class="where">
+						{#if place.location}
+							<span class="path" title={place.location.path}>
+								<span class="visually-hidden">{kindLabel(place.location)}</span>
+								{place.location.path}
+							</span>
+						{:else}
+							<span class="none">Not received yet</span>
+						{/if}
+						{#if place.workspace !== workspace.name}
+							<span class="as">as {place.workspace}</span>
+						{/if}
+					</span>
+				</li>
+			{/each}
+		</ul>
+	{/if}
 </article>
 
 <style>

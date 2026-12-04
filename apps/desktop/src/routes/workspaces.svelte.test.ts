@@ -252,6 +252,62 @@ describe('Given a connected machine whose workspace is on two other machines', (
 	});
 });
 
+describe('Given a connected machine whose workspace has two clones on one other machine', () => {
+	beforeEach(async () => {
+		const mac: MachinePlace = {
+			...on('MacBook Pro', 'orc-notes', '~/dev/orc-notes'),
+			this: true,
+			home: true,
+			relation: 'home',
+			status: null,
+			last_seen: null
+		};
+		mockBackend({
+			workspaces: () => ({
+				workspaces: [
+					card('orc-notes', {
+						machines: [
+							mac,
+							on('Omarchy', 'orc-notes', '~/code/orc-notes'),
+							on('Omarchy', 'orc-notes-2', '~/code/orc-notes-2')
+						]
+					})
+				]
+			}),
+			waiting_on_you: () => ({ total: 0, workspaces: [] })
+		});
+		render(Page);
+		await settle();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the card counts each machine once', () => {
+		expect(
+			within(cardFor('orc-notes')).getByRole('button', { name: /On 2 machines/ })
+		).toBeTruthy();
+	});
+
+	it('Then the card names each machine once', () => {
+		const toggle = within(cardFor('orc-notes')).getByRole('button', { name: /On 2 machines/ });
+
+		expect(toggle.textContent?.match(/Omarchy/g)?.length).toBe(1);
+	});
+
+	describe('When its machines are expanded', () => {
+		beforeEach(async () => {
+			within(cardFor('orc-notes'))
+				.getByRole('button', { name: /On 2 machines/ })
+				.click();
+			await settle();
+		});
+
+		it('Then each workspace keeps its own row', () => {
+			expect(within(cardFor('orc-notes')).getAllByRole('listitem')).toHaveLength(3);
+		});
+	});
+});
+
 describe('Given no workspaces', () => {
 	beforeEach(async () => {
 		mockBackend({

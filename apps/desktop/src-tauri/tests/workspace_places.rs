@@ -11,7 +11,6 @@ use support::sync_service::SyncService;
 use tempfile::TempDir;
 
 const REMOTE: &str = "github.com/acme/app";
-const OMARCHY: &str = "0193a1b2-0000-7000-8000-00000000000b";
 
 mod given_a_machine_that_isnt_connected_with_a_named_workspace {
     use super::*;
@@ -50,8 +49,12 @@ mod given_a_machine_that_isnt_connected_with_a_named_workspace {
 mod given_a_connected_machine_and_another_machines_copy_for_the_same_remote {
     use super::*;
 
-    fn act() -> (SyncService, TempDir, TempDir, Value) {
+    /// The service, the folders, the card, and Omarchy's ID: Omarchy is on
+    /// the service, so the connection lists it, and the sync worker isn't
+    /// running, so only that list names it.
+    fn act() -> (SyncService, TempDir, TempDir, Value, String) {
         let service = SyncService::start();
+        let (omarchy, _) = service.add_machine("omarchy");
         let (_uid, token) = service.add_machine("mac");
         let dir = tempfile::tempdir().unwrap();
         let (state, home) = support::state(dir.path());
@@ -65,17 +68,17 @@ mod given_a_connected_machine_and_another_machines_copy_for_the_same_remote {
         )
         .unwrap();
         add_repository(state.dir(), "orc-notes", "/mac/orc-notes");
-        let copy = orcnotes::copies::copy_dir(state.dir(), OMARCHY);
+        let copy = orcnotes::copies::copy_dir(state.dir(), &omarchy);
         std::fs::create_dir_all(&copy).unwrap();
         add_repository(&copy, "app", "/home/someone/app");
         add_named_in(&copy, "unrelated", "/home/someone/unrelated");
         let cards = commands::workspaces(&state).unwrap();
-        (service, dir, home, cards["workspaces"][0].clone())
+        (service, dir, home, cards["workspaces"][0].clone(), omarchy)
     }
 
     #[test]
     fn then_this_machine_comes_first() {
-        let (_service, _dir, _home, card) = act();
+        let (_service, _dir, _home, card, _) = act();
         assert_eq!(
             (&card["machines"][0]["this"], &card["machines"][0]["home"]),
             (&Value::Bool(true), &Value::Bool(true))
@@ -84,20 +87,26 @@ mod given_a_connected_machine_and_another_machines_copy_for_the_same_remote {
 
     #[test]
     fn then_the_other_machines_workspace_follows_with_its_location() {
-        let (_service, _dir, _home, card) = act();
+        let (_service, _dir, _home, card, omarchy) = act();
         assert_eq!(
             (
                 &card["machines"][1]["workspace"],
                 &card["machines"][1]["location"]["path"],
                 &card["machines"][1]["machine"]["id"],
             ),
-            (&json!("app"), &json!("/home/someone/app"), &json!(OMARCHY))
+            (&json!("app"), &json!("/home/someone/app"), &json!(omarchy))
         );
     }
 
     #[test]
+    fn then_the_other_machine_is_named_as_the_service_listed_it() {
+        let (_service, _dir, _home, card, _) = act();
+        assert_eq!(card["machines"][1]["machine"]["name"], "omarchy");
+    }
+
+    #[test]
     fn then_a_workspace_for_no_remote_isnt_listed() {
-        let (_service, _dir, _home, card) = act();
+        let (_service, _dir, _home, card, _) = act();
         assert_eq!(card["machines"].as_array().unwrap().len(), 2);
     }
 }
