@@ -6,12 +6,12 @@ import { followRename, forgetFollowedRenames } from './renamed';
 const goto = vi.hoisted(() => vi.fn());
 vi.mock('$app/navigation', () => ({ goto }));
 
-/** The core's refusal of the former name `ws`, now `renamed`. */
-function renamedError(): ApiError {
-	return new ApiError('WORKSPACE_RENAMED', "the workspace 'ws' is now named 'renamed'", {
-		workspace: 'ws',
-		now: 'renamed',
-		renamed_at: '2026-12-04T10:00:00.000Z'
+/** The core's refusal of the former name `from`, now `to`, renamed at `at`. */
+function renamedError(from = 'ws', to = 'renamed', at = '2026-12-04T10:00:00.000Z'): ApiError {
+	return new ApiError('WORKSPACE_RENAMED', `the workspace '${from}' is now named '${to}'`, {
+		workspace: from,
+		now: to,
+		renamed_at: at
 	});
 }
 
@@ -37,8 +37,12 @@ describe('Given the workspace ws renamed to renamed (workspace-rename FR-018, FR
 			followRename(renamedError());
 		});
 
-		it('Then the app opens the same place under the new name, in place of that history entry', () => {
-			expect(goto).toHaveBeenCalledWith('/w/renamed/list?session=s1', { replaceState: true });
+		it('Then the app opens the same place under the new name, in place of that history entry, keeping focus and scroll', () => {
+			expect(goto).toHaveBeenCalledWith('/w/renamed/list?session=s1', {
+				replaceState: true,
+				keepFocus: true,
+				noScroll: true
+			});
 		});
 
 		it('Then a toast says the workspace is now renamed', () => {
@@ -59,6 +63,22 @@ describe('Given the workspace ws renamed to renamed (workspace-rename FR-018, FR
 
 		it('Then the toast shows once', () => {
 			expect(toasts.items).toHaveLength(1);
+		});
+	});
+
+	describe('When ws becomes renamed, then ws again, then renamed again', () => {
+		beforeEach(() => {
+			at('/');
+			followRename(renamedError('ws', 'renamed', '2026-12-04T10:00:00.000Z'));
+			followRename(renamedError('renamed', 'ws', '2026-12-04T11:00:00.000Z'));
+			followRename(renamedError('ws', 'renamed', '2026-12-04T12:00:00.000Z'));
+		});
+
+		it('Then each rename says itself', () => {
+			expect(toasts.items.map((toast) => toast.text)).toEqual([
+				'The workspace renamed is now ws.',
+				'The workspace ws is now renamed.'
+			]);
 		});
 	});
 
@@ -116,7 +136,11 @@ describe('Given the workspace ws renamed to renamed (workspace-rename FR-018, FR
 
 		it('Then the app still follows the rename', () => {
 			followRename(renamedError());
-			expect(goto).toHaveBeenCalledWith('/w/renamed/list', { replaceState: true });
+			expect(goto).toHaveBeenCalledWith('/w/renamed/list', {
+				replaceState: true,
+				keepFocus: true,
+				noScroll: true
+			});
 		});
 	});
 

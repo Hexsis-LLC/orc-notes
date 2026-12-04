@@ -69,6 +69,18 @@ describe('Given the typed client (workspace-rename FR-018, FR-019)', () => {
 		});
 	});
 
+	describe('When a workspace is gone from the list with no former names naming it', () => {
+		beforeEach(async () => {
+			localStorage.setItem('orcnotes.view.ws', 'map');
+			mockBackend({ workspaces: () => ({ workspaces: [] }) });
+			await api.workspaces();
+		});
+
+		it('Then its remembered view stays, since only a rename moves it', () => {
+			expect(localStorage.getItem('orcnotes.view.ws')).toBe('map');
+		});
+	});
+
 	describe('When another command fails', () => {
 		it('Then the follower is not called', async () => {
 			const followed = vi.fn();

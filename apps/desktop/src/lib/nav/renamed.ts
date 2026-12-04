@@ -9,8 +9,25 @@ import type { ApiError } from '$lib/api/errors';
 import { moveView } from '$lib/prefs/preferences.svelte';
 import { toasts } from './toasts.svelte';
 
-/** The renames this run has said in a toast, as `from` and `to`. */
+/** The renames this run has said in a toast, each by its names and time. */
 const said = new Set<string>();
+
+/** How many reference openings are in flight, which go to their own place. */
+let openingReferences = 0;
+
+/**
+ * Runs `open`, a reference's opening, with the follower leaving the route
+ * to it: the opening retries a former name's reference under the new name
+ * and goes there itself, so the two never race.
+ */
+export async function openingReference<T>(open: () => Promise<T>): Promise<T> {
+	openingReferences += 1;
+	try {
+		return await open();
+	} finally {
+		openingReferences -= 1;
+	}
+}
 
 /** Lets the next rename say itself again, for tests. */
 export function forgetFollowedRenames(): void {
@@ -18,11 +35,14 @@ export function forgetFollowedRenames(): void {
 }
 
 /** The former name and the name now that a refusal names, or null. */
-export function renameOf(error: ApiError): { from: string; to: string } | null {
+export function renameOf(error: ApiError): { from: string; to: string; at: string } | null {
 	if (error.code !== 'WORKSPACE_RENAMED') return null;
 	const from = error.details?.workspace;
 	const to = error.details?.now;
-	return typeof from === 'string' && typeof to === 'string' ? { from, to } : null;
+	const at = error.details?.renamed_at;
+	return typeof from === 'string' && typeof to === 'string'
+		? { from, to, at: typeof at === 'string' ? at : '' }
+		: null;
 }
 
 /**
@@ -45,11 +65,13 @@ export function followRename(error: ApiError): boolean {
 	if (!rename) return false;
 	moveView(rename.from, rename.to);
 	const here = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-	const there = renamedPath(here, rename.from, rename.to);
-	// The path is an app route with the workspace's name swapped in.
+	const there = openingReferences > 0 ? null : renamedPath(here, rename.from, rename.to);
+	// The path is an app route with the workspace's name swapped in; the
+	// person stays where they were on the page.
 	// eslint-disable-next-line svelte/no-navigation-without-resolve
-	if (there) void goto(there, { replaceState: true });
-	const key = `${rename.from}\n${rename.to}`;
+	if (there) void goto(there, { replaceState: true, keepFocus: true, noScroll: true });
+	// Each rename says itself once, even a rename back and forth again.
+	const key = `${rename.from}\n${rename.to}\n${rename.at}`;
 	if (!said.has(key)) {
 		said.add(key);
 		toasts.show(`The workspace ${rename.from} is now ${rename.to}.`);

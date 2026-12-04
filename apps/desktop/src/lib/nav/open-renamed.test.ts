@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setRenameFollower } from '$lib/api/commands';
 import { clearMocks, mockBackend } from '$lib/api/testing';
-import { openReference } from './open';
+import { forgetOldLinkExplained, openReference } from './open';
+import { followRename, forgetFollowedRenames } from './renamed';
 import { toasts } from './toasts.svelte';
 
 const goto = vi.hoisted(() => vi.fn());
@@ -24,6 +26,37 @@ describe('Given the workspace ws renamed to renamed (workspace-rename FR-018)', 
 	afterEach(() => {
 		clearMocks();
 		toasts.clear();
+		setRenameFollower(null);
+		forgetFollowedRenames();
+		forgetOldLinkExplained();
+		history.replaceState({}, '', '/');
+	});
+
+	describe('When a reference to ws is opened while ws is on screen', () => {
+		beforeEach(async () => {
+			setRenameFollower(followRename);
+			history.replaceState({}, '', '/w/ws/list');
+			await openReference('orcnotes://ws/entry/e1');
+		});
+
+		it("Then the app goes only to the reference's place, never racing the follower", () => {
+			expect(goto.mock.calls.map(([route]) => route)).toEqual(['/w/renamed/entry/e1']);
+		});
+	});
+
+	describe('When an old OR Notes link to ws is opened', () => {
+		beforeEach(async () => {
+			await openReference('ornotes://ws/entry/e1');
+		});
+
+		it('Then the app opens the same place under the new name', () => {
+			expect(goto).toHaveBeenCalledWith('/w/renamed/entry/e1');
+		});
+
+		it('Then the toast still explains the old link, with its Copy new link', () => {
+			const explained = toasts.items.find((toast) => toast.text.includes('old OR Notes link'));
+			expect(explained?.action?.label).toBe('Copy new link');
+		});
 	});
 
 	describe('When a reference to ws is opened', () => {

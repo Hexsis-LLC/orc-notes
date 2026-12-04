@@ -2,7 +2,7 @@ import { goto } from '$app/navigation';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { toasts } from './toasts.svelte';
 import { api, ApiError } from '$lib/api';
-import { renameOf } from './renamed';
+import { openingReference, renameOf } from './renamed';
 
 /**
  * Whether this run has explained an old link. Stored text keeps old links
@@ -24,6 +24,18 @@ export function forgetOldLinkExplained(): void {
 export async function openReference(
 	text: string
 ): Promise<{ ok: true } | { ok: false; error: ApiError }> {
+	return openingReference(() => open(text, null));
+}
+
+/**
+ * Opens `text`; `explained` is the old OR Notes link it came from, when a
+ * retry under a workspace's new name opens it, so that link is still
+ * explained.
+ */
+async function open(
+	text: string,
+	explained: string | null
+): Promise<{ ok: true } | { ok: false; error: ApiError }> {
 	const reference = text.trim();
 	if (!reference) {
 		return {
@@ -33,9 +45,10 @@ export async function openReference(
 	}
 	// A link from before the rename to Orc Notes opens the same place, and
 	// the person learns the new form once a run, with the new link to copy.
-	const rewritten = rewriteOldReference(reference);
+	const rewritten = rewriteOldReference(reference) ?? explained;
+	const resolving = rewriteOldReference(reference) ?? reference;
 	try {
-		const { route } = await api.resolveReference(rewritten ?? reference);
+		const { route } = await api.resolveReference(resolving);
 		// The route is an app path the backend built from a parsed reference.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		await goto(route);
@@ -64,8 +77,9 @@ export async function openReference(
 		// FR-018).
 		const rename = renameOf(error);
 		if (rename) {
-			const now = renamedReference(rewritten ?? reference, rename.from, rename.to);
-			if (now) return openReference(now);
+			const now = renamedReference(resolving, rename.from, rename.to);
+			// An old link stays explained, its new link naming the new name.
+			if (now) return open(now, rewritten ? now : null);
 		}
 		// The field shows it inline too; a link from macOS or a note has only this.
 		toasts.error(`Couldn't open ${reference}: ${error.message}`);
