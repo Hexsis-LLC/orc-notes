@@ -191,7 +191,7 @@ Start at [docs/README.md](docs/README.md), the index of the project's docs. To s
 
 ```sh
 task setup   # install the pinned tools and agent skills
-task check   # run every check before you push
+task check   # run every check; CI runs it on every push
 ```
 
 Agents working in this repository start from [AGENTS.md](AGENTS.md). Changes are delivered through Cadre and reviewed by a separate agent, as AGENTS.md says.
