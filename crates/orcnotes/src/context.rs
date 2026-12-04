@@ -196,6 +196,18 @@ impl Context {
     }
 
     pub fn store(&mut self) -> Result<&mut Store> {
+        // A read of another machine's copy reads only through `read` and
+        // `read_db`, so nothing reads this machine's work in its place
+        // (sync-service FR-028).
+        if let Some(copy) = &self.reading {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "this command can't read {}'s copy; run it without --machine",
+                    copy.machine.name
+                ),
+            ));
+        }
         if self.store.is_none() {
             let mut store = Store::open_default()?;
             self.log(format!("database: {}", store.path().display()));
@@ -295,6 +307,15 @@ impl Context {
     /// The checkpoint the command's write opened, if any.
     pub fn opened_checkpoint(&mut self) -> Option<CheckpointDue> {
         self.checkpoint.take()
+    }
+
+    /// Runs a read against the database: this machine's, or, with
+    /// `--machine`, the other machine's read-only copy.
+    pub fn read_db<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+        if let Some(copy) = &self.reading {
+            return copy.open()?.read(f);
+        }
+        self.store()?.read(f)
     }
 
     /// Runs a read against the current workspace.

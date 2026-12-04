@@ -497,3 +497,247 @@ fn given_a_read_of_this_machines_own_work_when_it_is_shown_then_held_on_is_null(
 
     assert_eq!(listed["held_on"], Value::Null);
 }
+
+/// Every read that names a workspace takes `--machine` (FR-028, AC-024):
+/// each reads the Mac's copy on the PC.
+mod given_every_read_that_names_a_workspace {
+    use super::*;
+
+    const READS: &[&[&str]] = &[
+        &["workspace", "show"],
+        &["workspace", "list"],
+        &["session", "list"],
+        &["session", "show", "s1"],
+        &["entry", "show", "e1"],
+        &["entry", "list"],
+        &["entry", "transitions", "e1"],
+        &["entry", "history", "e1"],
+        &["entry", "human-note", "e1"],
+        &["workflow", "list"],
+        &["workflow", "show", "work"],
+        &["fog", "list"],
+        &["map"],
+        &["changes", "--since", "1d"],
+        &["log", "--session", "s1"],
+        &["friction", "list"],
+        &["friction", "policy"],
+        &["checkpoint", "list", "--session", "s1"],
+        &["instructions", "list"],
+        &["link", "entry", "e1"],
+    ];
+
+    #[test]
+    fn when_each_is_run_with_machine_then_each_succeeds() {
+        let (_service, _mac, pc) = setup();
+
+        let failed: Vec<String> = READS
+            .iter()
+            .filter_map(|read| {
+                let mut args = read.to_vec();
+                args.extend(["--workspace", "repo", "--machine", "mac"]);
+                let run = json_outside(&pc, &args);
+                (run["ok"] != true).then(|| format!("{read:?}: {}", run["error"]))
+            })
+            .collect();
+
+        assert_eq!(failed, Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_a_reference_is_shown_with_machine_then_it_is_refused_as_invalid_input() {
+        let (_service, _mac, pc) = setup();
+
+        let refused = json_outside(
+            &pc,
+            &["show", "orcnotes://repo/entry/e1", "--machine", "mac"],
+        );
+
+        assert_eq!(refused["error"]["code"], "INVALID_INPUT");
+    }
+
+    #[test]
+    fn when_sync_status_is_given_machine_then_it_is_refused_as_invalid_input() {
+        let (_service, _mac, pc) = setup();
+
+        let refused = json_outside(&pc, &["sync", "status", "--machine", "mac"]);
+
+        assert_eq!(refused["error"]["code"], "INVALID_INPUT");
+    }
+}
+
+mod given_the_macs_work_read_in_text_on_the_pc {
+    use super::*;
+
+    fn text(pc: &Env, args: &[&str]) -> String {
+        pc.run_with(&pc.outside(), args, &[]).stdout
+    }
+
+    #[test]
+    fn when_its_sessions_are_listed_then_each_names_the_mac() {
+        let (_service, _mac, pc) = setup();
+
+        let listed = text(
+            &pc,
+            &["session", "list", "--workspace", "repo", "--machine", "mac"],
+        );
+
+        assert!(listed.contains("(claude-code, open, on mac)"), "{listed}");
+    }
+
+    #[test]
+    fn when_its_entries_are_listed_then_each_names_its_owner() {
+        let (_service, _mac, pc) = setup();
+
+        let listed = text(
+            &pc,
+            &["entry", "list", "--workspace", "repo", "--machine", "mac"],
+        );
+
+        assert!(
+            listed.contains("(session s1 (claude-code) on mac"),
+            "{listed}"
+        );
+    }
+}
+
+#[test]
+fn given_the_macs_global_instruction_when_its_link_is_built_with_machine_then_it_names_the_mac() {
+    let (_service, _mac, pc) = setup();
+    let listed = json_outside(&pc, &["instructions", "list", "--all-machines"]);
+    let id = listed["data"]["other_machines"][0]["instructions"]["global"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let built = json_outside(
+        &pc,
+        &[
+            "link",
+            "instruction",
+            &id,
+            "--workspace",
+            "repo",
+            "--machine",
+            "mac",
+        ],
+    );
+
+    assert_eq!(
+        built["data"]["reference"],
+        format!("orcnotes://mac@/instruction/{id}")
+    );
+}
+
+#[test]
+fn given_every_machines_workspaces_listed_while_reading_the_mac_then_the_pcs_own_are_listed_too() {
+    let (_service, _mac, pc) = setup();
+
+    let listed = json_outside(
+        &pc,
+        &[
+            "workspace",
+            "list",
+            "--all-machines",
+            "--workspace",
+            "repo",
+            "--machine",
+            "mac",
+        ],
+    );
+
+    let names: Vec<&str> = listed["data"]["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["notes", "repo"]);
+}
+
+#[test]
+fn given_a_workspace_only_the_mac_holds_when_init_copies_from_it_then_the_advice_doesnt_send_it_to_the_mac()
+ {
+    let (_service, _mac, pc) = setup();
+
+    let refused = json_outside(&pc, &["init", "--workspace", "copied", "--from", "repo"]);
+
+    let message = refused["error"]["message"].as_str().unwrap();
+    assert!(
+        refused["error"]["code"] == "WORKSPACE_ON_OTHER_MACHINE"
+            && !message.contains("run this there"),
+        "{refused}"
+    );
+}
+
+/// Two other machines each hold a global instruction with the same number,
+/// and this machine has none (AC-027).
+#[test]
+fn given_two_machines_global_instructions_with_one_number_when_its_reference_is_shown_then_it_is_ambiguous()
+ {
+    let service = SyncService::start();
+    let mac = mac(&service);
+    let (_, token) = service.add_machine("arch");
+    let arch = Env::with_session();
+    arch.ok(&[
+        "instructions",
+        "add",
+        "Run the linter before pushing.",
+        "--layer",
+        "global",
+        "--cadence",
+        "start",
+    ]);
+    arch.ok(&[
+        "sync",
+        "connect",
+        &service.url(),
+        "--token",
+        &token,
+        "--share-workspaces",
+    ]);
+    arch.ok(&["sync", "now"]);
+    let pc = pc(&service);
+    let id = |env: &Env| {
+        json_outside(env, &["instructions", "list", "--layer", "global"])["data"]["instructions"][0]
+            ["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(id(&mac), id(&arch));
+
+    let refused = json_outside(
+        &pc,
+        &["show", &format!("orcnotes:///instruction/{}", id(&mac))],
+    );
+
+    assert_eq!(refused["error"]["code"], "REFERENCE_AMBIGUOUS");
+}
+
+#[test]
+fn given_a_machine_named_with_a_space_when_its_workspace_is_named_without_machine_then_the_advice_quotes_it()
+ {
+    let service = SyncService::start();
+    let (_, token) = service.add_machine("MacBook Pro");
+    let mac = Env::with_session();
+    mac.ok(&[
+        "sync",
+        "connect",
+        &service.url(),
+        "--token",
+        &token,
+        "--share-workspaces",
+    ]);
+    mac.ok(&["sync", "now"]);
+    let pc = pc(&service);
+
+    let refused = json_outside(&pc, &["entry", "list", "--workspace", "repo"]);
+
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--machine 'MacBook Pro'"),
+        "{refused}"
+    );
+}
