@@ -34,3 +34,36 @@ test.describe('Given the list on Linux at 360 px', () => {
 		expect([box!.x >= 0, box!.x + box!.width <= 360]).toEqual([true, true]);
 	});
 });
+
+// Review round 3 of #139: on a short window every toast stays in reach,
+// however many show, with their actions.
+test.describe('Given the workspace list on a window 1200 px wide and 240 px tall', () => {
+	test.beforeEach(async ({ page }) => {
+		await openView(page, '/', 'macos', 1200);
+		await page.setViewportSize({ width: 1200, height: 240 });
+	});
+
+	test('When a name clash, an old link, and a failure each show a toast, then every toast can be scrolled into the window', async ({
+		page
+	}) => {
+		const field = page.getByRole('textbox', { name: 'Open reference' });
+		for (const reference of [
+			'orcnotes://orc-notes/entry/e30',
+			'ornotes://skills',
+			'orcnotes://no-such-workspace'
+		]) {
+			await field.fill(reference);
+			await field.press('Enter');
+		}
+		const toaster = page.getByRole('region', { name: 'Notifications' });
+		await expect(toaster.locator('.toast')).toHaveCount(3);
+
+		const outside: string[] = [];
+		for (const toast of await toaster.locator('.toast').all()) {
+			await toast.scrollIntoViewIfNeeded();
+			const box = (await toast.boundingBox())!;
+			if (box.y < 0 || box.y + box.height > 240) outside.push(await toast.innerText());
+		}
+		expect(outside).toEqual([]);
+	});
+});
