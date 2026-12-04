@@ -59,6 +59,39 @@ mod given_a_connected_machine {
     }
 
     #[test]
+    fn then_the_version_that_wrote_a_human_note_names_its_session() {
+        let (_service, env, _) = setup();
+        assert_eq!(
+            query(
+                &env,
+                "SELECT s.name FROM entry_versions v JOIN sessions s ON s.id = v.session_id
+                  WHERE v.human_note IS NOT NULL ORDER BY v.id DESC LIMIT 1"
+            ),
+            Some("s1".to_owned())
+        );
+    }
+
+    #[test]
+    fn when_a_session_closes_and_reopens_then_it_still_names_it() {
+        let (_service, env, id) = setup();
+        env.ok(&["session", "start", "s2", "--harness", "claude-code"]);
+        env.ack_pending("s2");
+        env.ack_close("s2");
+        env.ok(&["session", "close", "s2"]);
+
+        env.ok(&["session", "reopen", "s2", "--reason", "Again."]);
+
+        assert_eq!(
+            query(
+                &env,
+                "SELECT m.gid FROM sessions s JOIN machines m ON m.id = s.machine_id
+                  WHERE s.name = 's2'"
+            ),
+            Some(id)
+        );
+    }
+
+    #[test]
     fn then_the_version_that_wrote_a_human_note_names_it() {
         let (_service, env, id) = setup();
         assert_eq!(

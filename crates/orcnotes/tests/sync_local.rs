@@ -65,7 +65,8 @@ mod given_a_connected_machines_operations {
     #[test]
     fn then_none_but_its_location_holds_the_checkouts_path() {
         let (_service, env) = connected();
-        let path = env.repo.display().to_string();
+        // The path the CLI records: the repository's canonical root.
+        let path = env.repo.canonicalize().unwrap().display().to_string();
         let holding: Vec<String> = recorded(&env)
             .into_iter()
             .filter(|text| text.contains(&path))

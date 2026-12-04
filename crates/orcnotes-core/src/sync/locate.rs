@@ -21,10 +21,11 @@ pub fn located_key(gid: &str) -> String {
 }
 
 /// Records a `workspace.locate`, in the write in progress, for each of this
-/// machine's workspaces whose location differs from the one it last
+/// machine's own workspaces whose location differs from the one it last
 /// recorded, each after the operations already recorded and with its own
 /// operation ID. Outside a connected or paused machine's write it records
-/// nothing.
+/// nothing. A workspace received from another machine is left out: where a
+/// checkout linked to one lives is for sync phase 4 (#115) to send.
 pub fn record_unlocated(tx: &Transaction<'_>) -> Result<()> {
     let Some(writer) = scope::writer() else {
         return Ok(());
@@ -36,6 +37,14 @@ pub fn record_unlocated(tx: &Transaction<'_>) -> Result<()> {
         let Some(gid) = workspace::gid(tx, &found)? else {
             continue;
         };
+        let received: Option<String> = tx.query_row(
+            "SELECT received_at FROM workspaces WHERE id = ?1",
+            [found.id],
+            |row| row.get(0),
+        )?;
+        if received.is_some() {
+            continue;
+        }
         let value = format!("{}:{}", location.kind.as_str(), location.path);
         let recorded: Option<String> = tx
             .query_row(

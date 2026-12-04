@@ -59,6 +59,21 @@ fn given_a_repository_when_its_workspace_is_made_then_its_location_is_the_reposi
     );
 }
 
+#[test]
+fn given_a_repository_when_a_session_starts_in_it_then_no_folder_is_recorded() {
+    let env = Env::with_session();
+    let store = orcnotes_core::Store::open(&env.data).unwrap();
+    let folders: i64 = store
+        .connection()
+        .query_row(
+            "SELECT COUNT(*) FROM sync_state WHERE key LIKE 'folder:%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(folders, 0);
+}
+
 /// A named workspace from before 0.5.1, which recorded no folder.
 mod given_a_named_workspace_with_no_folder {
     use super::*;
@@ -200,7 +215,8 @@ mod given_a_connected_machine {
 }
 
 #[test]
-fn given_a_connected_machine_with_a_synced_workspace_when_a_checkout_is_linked_to_it_then_it_sends_its_location()
+/// A received workspace's location is sync phase 4's to send (#115).
+fn given_a_connected_machine_with_a_synced_workspace_when_a_checkout_is_linked_to_it_then_it_sends_no_location()
  {
     let service = SyncService::start();
     let env = Env::new();
@@ -216,16 +232,11 @@ fn given_a_connected_machine_with_a_synced_workspace_when_a_checkout_is_linked_t
              VALUES ('0193b000-0000-7000-8000-000000000001', 'shared', 't', 'github.com/acme/app', 't')",
     );
 
+    let before = outbox(&env).len();
+
     env.ok(&["workspace", "link", "shared"]);
 
-    let last = outbox(&env).pop().unwrap();
-    assert_eq!(
-        (last.operation.kind(), last.workspace.as_deref()),
-        (
-            "workspace.locate".to_owned(),
-            Some("0193b000-0000-7000-8000-000000000001")
-        )
-    );
+    assert_eq!(outbox(&env).len(), before);
 }
 
 /// Machine A, connected, with its repository's workspace and a named one,
@@ -288,7 +299,7 @@ mod given_machine_as_operations_on_machine_b {
 }
 
 #[test]
-fn given_a_location_for_a_workspace_a_copy_lacks_when_b_applies_it_then_the_copy_stops() {
+fn given_a_location_for_a_workspace_a_copy_lacks_when_b_applies_it_then_the_copy_goes_on() {
     let (_service, a, _uid, ops) = machine_a();
     let locate: Vec<Relayed> = ops
         .into_iter()
@@ -300,7 +311,63 @@ fn given_a_location_for_a_workspace_a_copy_lacks_when_b_applies_it_then_the_copy
 
     let applied = copies::apply(&b.data, B, &locate).unwrap();
 
-    assert_eq!(applied.stopped.len(), 1);
+    assert_eq!(applied.stopped, Vec::new());
+}
+
+/// AC-004: a newer snapshot replaces the copy's workspace without its
+/// location, and the location that follows it puts it back.
+#[test]
+fn given_a_copy_with_a_location_when_a_newer_snapshot_and_its_location_come_then_it_keeps_the_location()
+ {
+    let (_service, a, uid, ops) = machine_a();
+    let b = Env::new();
+    b.ok(&["init"]);
+    copies::apply(&b.data, B, &ops).unwrap();
+    let again: Vec<Envelope> = ops
+        .iter()
+        .map(|op| op.envelope.clone())
+        .filter(|envelope| {
+            envelope.workspace.is_some()
+                && matches!(
+                    envelope.operation.kind().as_str(),
+                    "workspace.snapshot" | "workspace.locate"
+                )
+        })
+        .collect();
+    let next: Vec<Relayed> = relayed(&again)
+        .into_iter()
+        .map(|op| Relayed {
+            seq: op.seq + ops.len() as i64,
+            ..op
+        })
+        .collect();
+
+    let applied = copies::apply(&b.data, B, &next).unwrap();
+
+    assert_eq!(
+        (
+            applied.stopped,
+            location_in(&copies::copy_dir(&b.data, &uid), "repo")
+        ),
+        (Vec::new(), location_in(&a.data, "repo"))
+    );
+}
+
+/// Replaying another machine's writes records no folder from this one's.
+#[test]
+fn given_machine_as_writes_without_their_locations_when_b_applies_them_then_its_copy_records_no_folder()
+ {
+    let (_service, _a, uid, ops) = machine_a();
+    let without: Vec<Relayed> = ops
+        .into_iter()
+        .filter(|op| op.envelope.operation.kind() != "workspace.locate")
+        .collect();
+    let b = Env::new();
+    b.ok(&["init"]);
+
+    copies::apply(&b.data, B, &without).unwrap();
+
+    assert_eq!(location_in(&copies::copy_dir(&b.data, &uid), "q"), None);
 }
 
 /// AC-004: two machines through the service in process.

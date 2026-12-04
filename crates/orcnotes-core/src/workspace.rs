@@ -865,8 +865,9 @@ pub fn record_folder(conn: &Connection, workspace: &Workspace, folder: &Path) ->
 
 /// Sets the location of the workspace with global ID `gid`, as another
 /// machine sent it in `workspace.locate`, in that machine's read-only copy
-/// (workspace-locations FR-004). A workspace the copy doesn't hold is an
-/// error, so the copy stops, as for any row it hasn't received.
+/// (workspace-locations FR-004). A location for a workspace the copy doesn't
+/// hold changes nothing and doesn't stop the copy: it says only where a
+/// workspace lives, which the copy can do without.
 pub fn set_location(conn: &Connection, gid: &str, location: &Location) -> Result<()> {
     let id: Option<i64> = conn
         .query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
@@ -874,10 +875,7 @@ pub fn set_location(conn: &Connection, gid: &str, location: &Location) -> Result
         })
         .optional()?;
     let Some(id) = id else {
-        return Err(Error::new(
-            ErrorCode::WorkspaceNotFound,
-            format!("a location names the workspace {gid}, which this copy hasn't received"),
-        ));
+        return Ok(());
     };
     match location.kind {
         LocationKind::Repository => {
