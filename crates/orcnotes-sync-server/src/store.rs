@@ -469,8 +469,9 @@ impl Store {
         let stored = store_ops_in(&mut conn, machine, ops, now);
         if deleting {
             conn.pragma_update(None, "secure_delete", false)?;
-            finish_owed_checkpoint(&conn)?;
         }
+        // A checkpoint an erase owes is retried after every send (ADR 0017).
+        finish_owed_checkpoint(&conn)?;
         stored
     }
 
@@ -508,14 +509,41 @@ fn store_ops_in(
         let mut seqs = Vec::with_capacity(ops.len());
         let mut stored_any = false;
         for op in ops {
-            let same_op: Option<(i64, i64, i64)> = tx
+            let same_op: Option<(i64, i64, i64, Option<String>)> = tx
                 .query_row(
-                    "SELECT seq, machine_id, machine_seq FROM operations WHERE op = ?1",
+                    "SELECT seq, machine_id, machine_seq, workspace FROM operations WHERE op = ?1",
                     params![op.op],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
                 )
                 .optional()?;
-            if let Some((seq, machine_id, machine_seq)) = same_op {
+            // An operation marked scrubbed past the limit, which `ops::read`
+            // lets through from its own machine, is taken only as a repeat
+            // of the one this service stores: same op ID, machine, and
+            // `machine_seq`, and the same or no workspace (workspace-delete
+            // revision 10). No other operation but a lone delete passes the
+            // limit.
+            let oversized =
+                op.envelope.len() > crate::ops::MAX_OP_BYTES && op.kind != "workspace.delete";
+            let too_large = || {
+                Refusal::conflict(
+                    "OP_TOO_LARGE",
+                    format!(
+                        "The operation {} is {} bytes, over the {} an operation may be unless it repeats one this service stores; nothing in this send was stored.",
+                        op.op,
+                        op.envelope.len(),
+                        crate::ops::MAX_OP_BYTES
+                    ),
+                )
+            };
+            if let Some((seq, machine_id, machine_seq, workspace)) = same_op {
+                let same_workspace = workspace.is_none() || workspace == op.workspace;
+                if oversized
+                    && machine_id == machine.id
+                    && machine_seq == op.machine_seq
+                    && !same_workspace
+                {
+                    return Ok(Err(too_large()));
+                }
                 if machine_id == machine.id && machine_seq == op.machine_seq {
                     seqs.push(seq);
                     continue;
@@ -527,6 +555,9 @@ fn store_ops_in(
                         op.op
                     ),
                 )));
+            }
+            if oversized {
+                return Ok(Err(too_large()));
             }
             if op.machine_seq <= last {
                 return Ok(Err(Refusal::conflict(
@@ -556,9 +587,17 @@ fn store_ops_in(
             let mut envelope = op.envelope.clone();
             if let Some(gid) = &op.workspace {
                 if op.kind == "workspace.delete" {
-                    if let Some(owner) = first_sender(&tx, gid)?
-                        && owner != machine.id
-                    {
+                    let Some(owner) = first_sender(&tx, gid)? else {
+                        return Ok(Err(Refusal::conflict(
+                            "WORKSPACE_UNKNOWN",
+                            format!(
+                                "The operation {} deletes the workspace {gid}, which no operation this service stores names; nothing in this send was stored.",
+                                op.op
+                            ),
+                        )
+                        .with_details(serde_json::json!({ "workspace": gid }))));
+                    };
+                    if owner != machine.id {
                         return Ok(Err(Refusal::conflict(
                             "WORKSPACE_ON_OTHER_MACHINE",
                             format!(
@@ -598,8 +637,11 @@ fn store_ops_in(
                 let value: serde_json::Value = serde_json::from_str(&op.envelope)
                     .map_err(|error| StoreError(error.to_string()))?;
                 let parts = value["body"]["parts"].as_i64().unwrap_or(1);
-                if value["body"]["part"].as_i64().unwrap_or(1) >= parts {
-                    erase_workspace(&tx, machine, gid, op.machine_seq, parts, &received_at)?;
+                if value["body"]["part"].as_i64().unwrap_or(1) >= parts
+                    && let Some(refusal) =
+                        erase_workspace(&tx, machine, gid, op.machine_seq, parts, &received_at)?
+                {
+                    return Ok(Err(refusal));
                 }
                 continue;
             }
@@ -655,7 +697,7 @@ pub(crate) fn erase_workspace(
     last: i64,
     parts: i64,
     at: &str,
-) -> Result<()> {
+) -> Result<Option<crate::ops::Refusal>> {
     let malformed = |error: serde_json::Error| StoreError(error.to_string());
     let deletes: Vec<String> = tx
         .prepare(
@@ -689,27 +731,44 @@ pub(crate) fn erase_workspace(
         );
     }
     for envelope in scrubbed {
-        let (Some(op), Some(sender)) = (envelope["op"].as_str(), envelope["machine"].as_str())
-        else {
-            continue;
+        let op = envelope["op"].as_str().unwrap_or_default().to_owned();
+        let refused = |why: &str| {
+            Some(crate::ops::Refusal::conflict(
+                "SCRUBBED_REFUSED",
+                format!(
+                    "The delete of the workspace {gid} carries the operation {op} in scrubbed form, but {why}; nothing in this send was stored."
+                ),
+            ))
         };
-        if sender != machine.uid {
-            continue;
+        let text = envelope.to_string();
+        if envelope["machine"].as_str() != Some(machine.uid.as_str()) {
+            return Ok(refused("it names another machine"));
         }
-        let stored: Option<(i64, Option<String>)> = tx
+        if envelope["kind"] == "workspace.delete" {
+            return Ok(refused("it is itself a delete"));
+        }
+        if text.len() > orcnotes_core::sync::delete::LONE_DELETE_OVER {
+            return Ok(refused("it is too large"));
+        }
+        if !envelope["workspace"].is_null() && envelope["workspace"].as_str() != Some(gid) {
+            return Ok(refused("it names another workspace"));
+        }
+        let stored: Option<(i64, i64, Option<String>)> = tx
             .query_row(
-                "SELECT seq, workspace FROM operations WHERE op = ?1 AND machine_id = ?2",
+                "SELECT seq, machine_seq, workspace FROM operations WHERE op = ?1 AND machine_id = ?2",
                 params![op, machine.id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
-        let Some((seq, workspace)) = stored else {
+        let Some((seq, machine_seq, workspace)) = stored else {
             continue;
         };
         if workspace.as_deref().is_some_and(|stored| stored != gid) {
-            continue;
+            return Ok(refused("the stored operation is of another workspace"));
         }
-        let text = envelope.to_string();
+        if envelope["machine_seq"].as_i64() != Some(machine_seq) {
+            return Ok(refused("its machine_seq isn't the stored operation's"));
+        }
         tx.execute(
             "UPDATE operations SET kind = ?2, workspace = ?3, envelope = ?4, size = ?5 WHERE seq = ?1",
             params![
@@ -762,7 +821,7 @@ pub(crate) fn erase_workspace(
          ON CONFLICT(id) DO NOTHING",
         [at],
     )?;
-    Ok(())
+    Ok(None)
 }
 
 /// Turns the stored operation `seq`, whose envelope is `text`, into its

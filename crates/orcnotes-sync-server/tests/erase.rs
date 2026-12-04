@@ -116,18 +116,14 @@ async fn seeded() -> Seeded {
     Seeded { service, a, b }
 }
 
-/// A's delete: it scrubs its machine-level operation, erases its part, and
-/// carries a scrubbed form of B's operation, which the service must ignore.
+/// A's delete: it scrubs its machine-level operation and erases its part.
 fn a_delete(seeded: &Seeded, machine_seq: i64) -> Value {
-    let (a, b) = (&seeded.a.0, &seeded.b.0);
+    let a = &seeded.a.0;
     delete(
         a,
         machine_seq,
         (1, 1),
-        vec![
-            scrubbed(&machine_add(a, 3, "Global work")),
-            scrubbed(&machine_add(b, 1, "B's own")),
-        ],
+        vec![scrubbed(&machine_add(a, 3, "Global work"))],
         vec![format!("op-{a}-4")],
     )
 }
@@ -194,14 +190,6 @@ mod given_a_workspace_its_first_sender_deletes {
                 &scrubbed(&machine_add(&seeded.a.0, 3, "Global work"))
             )
         );
-    }
-
-    #[tokio::test]
-    async fn then_another_machines_operation_it_carries_is_left_as_it_was() {
-        let (seeded, _) = act().await;
-        let ops = relayed(&seeded.service, &seeded.b.1).await;
-        let own = by_op(&ops, &format!("op-{}-1", seeded.b.0));
-        assert_eq!(own["envelope"], machine_add(&seeded.b.0, 1, "B's own"));
     }
 
     #[tokio::test]
@@ -460,12 +448,42 @@ mod given_a_scrubbed_operation_over_the_limit_sent_again_whole {
     use super::*;
 
     #[tokio::test]
-    async fn when_its_own_machine_sends_it_then_the_service_stores_it() {
+    async fn when_its_own_machine_sends_it_again_as_stored_then_the_service_takes_it_as_a_repeat() {
         let seeded = seeded().await;
-        let (_, kept) = near_the_limit(&seeded.a.0, 6, 10);
+        let (op, kept) = near_the_limit(&seeded.a.0, 6, 10);
+        seeded.service.send_ops(&seeded.a.1, &[op]).await;
         assert!(kept.to_string().len() > orcnotes_sync_server::ops::MAX_OP_BYTES);
         let reply = seeded.service.send_ops(&seeded.a.1, &[kept]).await;
         assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+
+    #[tokio::test]
+    async fn when_the_service_doesnt_store_it_then_it_is_refused_as_too_large() {
+        let seeded = seeded().await;
+        let (_, kept) = near_the_limit(&seeded.a.0, 6, 10);
+        let reply = seeded.service.send_ops(&seeded.a.1, &[kept]).await;
+        assert_eq!(reply.code(), "OP_TOO_LARGE", "{}", reply.body);
+    }
+
+    #[tokio::test]
+    async fn when_it_names_another_workspace_than_the_stored_one_then_it_is_refused_as_too_large() {
+        let seeded = seeded().await;
+        let (mut op, mut kept) = near_the_limit(&seeded.a.0, 6, 10);
+        op["workspace"] = json!("gid-ws-kept");
+        seeded.service.send_ops(&seeded.a.1, &[op]).await;
+        kept["workspace"] = json!(GID);
+        let reply = seeded.service.send_ops(&seeded.a.1, &[kept]).await;
+        assert_eq!(reply.code(), "OP_TOO_LARGE", "{}", reply.body);
+    }
+
+    #[tokio::test]
+    async fn when_its_machine_seq_isnt_the_stored_ones_then_it_is_refused() {
+        let seeded = seeded().await;
+        let (op, mut kept) = near_the_limit(&seeded.a.0, 6, 10);
+        seeded.service.send_ops(&seeded.a.1, &[op]).await;
+        kept["machine_seq"] = json!(7);
+        let reply = seeded.service.send_ops(&seeded.a.1, &[kept]).await;
+        assert_eq!(reply.code(), "OP_CONFLICT", "{}", reply.body);
     }
 
     #[tokio::test]
@@ -500,5 +518,120 @@ mod given_an_unmarked_operation_over_the_limit {
         assert!(over.to_string().len() > orcnotes_sync_server::ops::MAX_OP_BYTES);
         let reply = seeded.service.send_ops(&seeded.a.1, &[over]).await;
         assert_eq!(reply.code(), "OP_TOO_LARGE", "{}", reply.body);
+    }
+}
+
+/// A's delete carrying `scrubbed` in scrubbed form, after A stored `stored`.
+async fn deleting_with(stored: Vec<Value>, scrubbed: Value) -> support::Reply {
+    let seeded = seeded().await;
+    if !stored.is_empty() {
+        let reply = seeded.service.send_ops(&seeded.a.1, &stored).await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+    let next = 6 + stored.len() as i64;
+    let mut delete = delete(&seeded.a.0, next, (1, 1), vec![scrubbed], vec![]);
+    delete["body"]["parted"] = json!([]);
+    seeded.service.send_ops(&seeded.a.1, &[delete]).await
+}
+
+mod given_a_delete_carrying_a_scrubbed_form_the_service_must_refuse {
+    use super::*;
+
+    const A: &str = "01a24166-0000-7000-8000-00000000000a";
+
+    #[tokio::test]
+    async fn when_it_names_another_machine_then_it_is_refused() {
+        let reply = deleting_with(vec![], scrubbed(&machine_add(A, 1, "Someone else's"))).await;
+        assert_eq!(reply.code(), "SCRUBBED_REFUSED", "{}", reply.body);
+    }
+}
+
+mod given_a_delete_carrying_a_bad_scrubbed_form_of_its_own {
+    use super::*;
+
+    /// A's own operation at `machine_seq` 3, with `change` made to its
+    /// scrubbed form.
+    async fn act(change: impl FnOnce(&mut Value)) -> support::Reply {
+        let seeded = seeded().await;
+        let a = seeded.a.0.clone();
+        let mut kept = scrubbed(&machine_add(&a, 3, "Global work"));
+        change(&mut kept);
+        let mut delete = delete(&a, 6, (1, 1), vec![kept], vec![]);
+        delete["body"]["parted"] = json!([]);
+        seeded.service.send_ops(&seeded.a.1, &[delete]).await
+    }
+
+    #[tokio::test]
+    async fn when_it_is_itself_a_delete_then_it_is_refused() {
+        let reply = act(|kept| kept["kind"] = json!("workspace.delete")).await;
+        assert_eq!(reply.code(), "SCRUBBED_REFUSED", "{}", reply.body);
+    }
+
+    #[tokio::test]
+    async fn when_it_names_another_workspace_then_it_is_refused() {
+        let reply = act(|kept| kept["workspace"] = json!("gid-ws-kept")).await;
+        assert_eq!(reply.code(), "SCRUBBED_REFUSED", "{}", reply.body);
+    }
+
+    #[tokio::test]
+    async fn when_its_machine_seq_isnt_the_stored_ones_then_it_is_refused() {
+        let reply = act(|kept| kept["machine_seq"] = json!(4)).await;
+        assert_eq!(reply.code(), "SCRUBBED_REFUSED", "{}", reply.body);
+    }
+}
+
+mod given_a_delete_over_the_limit_holding_two_scrubbed_forms_and_nothing_else {
+    use super::*;
+
+    #[tokio::test]
+    async fn when_it_arrives_then_it_is_refused_as_too_large() {
+        let seeded = seeded().await;
+        let a = seeded.a.0.clone();
+        let (op, kept) = near_the_limit(&a, 6, 10);
+        seeded.service.send_ops(&seeded.a.1, &[op]).await;
+        let mut delete = delete(
+            &a,
+            7,
+            (1, 1),
+            vec![kept, scrubbed(&machine_add(&a, 3, "Global work"))],
+            vec![],
+        );
+        delete["body"]["parted"] = json!([]);
+        let reply = seeded.service.send_ops(&seeded.a.1, &[delete]).await;
+        assert_eq!(reply.code(), "OP_TOO_LARGE", "{}", reply.body);
+    }
+}
+
+mod given_a_delete_of_a_workspace_no_stored_operation_names {
+    use super::*;
+
+    #[tokio::test]
+    async fn when_it_arrives_then_it_is_refused_as_unknown() {
+        let seeded = seeded().await;
+        let a = seeded.a.0.clone();
+        let mut delete = delete(&a, 6, (1, 1), vec![], vec![]);
+        delete["workspace"] = json!("gid-ws-never-sent");
+        let reply = seeded.service.send_ops(&seeded.a.1, &[delete]).await;
+        assert_eq!(reply.code(), "WORKSPACE_UNKNOWN", "{}", reply.body);
+    }
+}
+
+mod given_a_checkpoint_an_erase_owes {
+    use super::*;
+
+    #[tokio::test]
+    async fn when_any_send_follows_then_it_is_no_longer_owed() {
+        let seeded = seeded().await;
+        let store = &seeded.service.running().state.store;
+        store
+            .execute_for_tests(
+                "INSERT INTO checkpoint_owed (id, since) VALUES (1, '2026-12-04T00:00:00.000Z')",
+            )
+            .unwrap();
+        seeded
+            .service
+            .send_ops(&seeded.a.1, &[machine_add(&seeded.a.0, 6, "Later")])
+            .await;
+        assert_eq!(store.count_rows_for_tests("checkpoint_owed").unwrap(), 0);
     }
 }

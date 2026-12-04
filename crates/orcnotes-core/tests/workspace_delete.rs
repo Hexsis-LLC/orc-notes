@@ -1114,30 +1114,34 @@ mod given_a_global_instruction_kept_whole_near_the_limit {
 mod given_an_unsent_global_instruction_too_large_to_share_a_delete {
     use super::*;
 
-    /// Over `DELETE_SHARE` but under the limit, unsent, in the session.
+    /// Over `DELETE_SHARE` but under the limit, unsent, in the session: a
+    /// service may hold it after a send that timed out, so it keeps its
+    /// `machine_seq` whole and is carried, to be replaced by op ID.
     #[test]
-    fn when_it_is_deleted_then_it_is_split_rather_than_carried() {
+    fn when_it_is_deleted_then_it_stays_whole_and_is_carried_alone() {
         let mut seeded = connected(Seeded::new());
         shared(&seeded);
         let session = doomed_session(&seeded, "s1");
         let text = text_for_size(&session, orcnotes_core::sync::outbox::SPLIT_OVER - 300);
         queue(&seeded, &global_add(10, None, &session, &text, 0));
         workspace::delete(&mut seeded.store, "doomed").unwrap();
-        let instruction: Vec<String> = outbox_rows(&seeded)
+        let kind = outbox_rows(&seeded)
             .into_iter()
-            .filter(|row| row.3.is_none() && row.2 != "workspace.delete" && row.1 >= 10)
-            .map(|row| row.2)
+            .find(|row| row.0 == "op-big-10")
+            .map(|row| row.2);
+        let shares: Vec<usize> = outbox_rows(&seeded)
+            .into_iter()
+            .filter(|row| row.2 == "workspace.delete")
+            .map(|row| {
+                row.4["body"]["scrubbed_operations"]
+                    .as_array()
+                    .unwrap()
+                    .len()
+            })
             .collect();
-        let carried = recorded_delete(&seeded)["body"]["scrubbed_operations"]
-            .as_array()
-            .unwrap()
-            .len();
         assert_eq!(
-            (
-                instruction.iter().all(|kind| kind == "operation.part") && instruction.len() >= 2,
-                carried
-            ),
-            (true, 0)
+            (kind.as_deref(), shares.contains(&1)),
+            (Some("instructions.add"), true)
         );
     }
 }
@@ -1183,6 +1187,27 @@ mod given_a_sent_global_instruction_near_the_limit_carried_by_a_delete {
                 .map(|row| (row.1, row.2.clone()))
         };
         assert_eq!(row(&outbox_rows(&seeded)), row(&before));
+    }
+}
+
+mod given_an_unsent_global_instruction_the_marker_takes_past_the_limit {
+    use super::*;
+
+    /// Ten bytes under the limit, unsent: a service may have stored it after
+    /// a send that timed out, so its first part keeps its op ID.
+    #[test]
+    fn when_it_is_deleted_then_its_first_part_keeps_its_op_id() {
+        let mut seeded = connected(Seeded::new());
+        shared(&seeded);
+        let session = doomed_session(&seeded, "s1");
+        let text = text_for_size(&session, orcnotes_core::sync::outbox::SPLIT_OVER - 10);
+        queue(&seeded, &global_add(10, None, &session, &text, 0));
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        let first = outbox_rows(&seeded)
+            .into_iter()
+            .find(|row| row.2 == "operation.part" && row.4["body"]["part"] == 1)
+            .map(|row| (row.0, row.1));
+        assert_eq!(first, Some(("op-big-10".to_owned(), 10)));
     }
 }
 
