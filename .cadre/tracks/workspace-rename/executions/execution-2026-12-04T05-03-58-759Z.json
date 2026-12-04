@@ -4,7 +4,7 @@
   "executionId": "2026-12-04T05-03-58-759Z",
   "trackId": "workspace-rename",
   "status": "in_progress",
-  "checkpoint": "T1.1:completed",
+  "checkpoint": "T1.2:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -84,16 +84,48 @@
       "dependencies": [
         "T1.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "4b18bf8a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "task check passed on macOS at 4b18bf8a before the push. New tests: orcnotes-core tests/workspace_rename.rs (39: rename and history, NO_CHANGE, INVALID_NAME for New-Name and a--b, the 2,000-character reason cap, WORKSPACE_NAME_TAKEN for a live name and a former name with nothing changed, WORKSPACE_RENAMED from find_by_name and from --workspace inside the repository, WORKSPACE_MISMATCH kept for another name, init --workspace/--name/default name refused with WORKSPACE_NAME_TAKEN, a live name keeping WORKSPACE_EXISTS, taking back a former name, renames_since by session, WORKSPACE_ON_OTHER_MACHINE for received_at, and the per-service earlier-identity rule incl. S2/I2, S1/I3, re-added I4, other-service-only, and an unrecorded identity), tests/schema_8.rs (5: reaches 8, empty table, NOCASE index, names kept, backup-v7 written), tests/identity_record.rs (2: a write records identity for its service; reading sync.json records nothing). Pins updated: read_only (3 to 8), schema_7 (current schema), contract codes, skill rows for both codes.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The ownership check is workspace::check_rename_owner, separate from workspace::rename; T1.3's handler calls it unless Context::is_replaying().",
+          "Identity is recorded in sync::outbox::record_with_op when scope::Writer.service is set (writer_of sets it from the live or paused connection; replay's writer has None), and in orcnotes-sync-client try_send before sending; settings::writer only reads.",
+          "WORKSPACE_RENAMED's core message ends with generic advice ('use <new> from now on' / 'without --workspace' inside the repository); T1.3 replaces it with the exact command for the input.",
+          "Tests were written after the code in this group, not first; all were seen to pass, and the refusal cases each assert nothing changed where relevant.",
+          "The schema 7 snapshot fixture was captured once from f48ddf26 by a temporary ignored test, then removed (fixtures/README.md)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Workspace-delete's record of deletions isn't on main, so former names in it (FR-017) wait for whichever track lands second."
+        ],
+        "nextAction": "T1.3: the CLI command, with records() leaving the rename out until T1.4 adds its operation.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/workspace.rs",
+            "sha256": "f86ba541f6c4433c014586e7915c2edd1d2edee201de5e4070c27e2138fec519"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/identity.rs",
+            "sha256": "81dfb108ac2d391e0ef4b0932926ca60d9abae6f7aa2338f67a9661ab7bf4a8b"
+          },
+          {
+            "path": "crates/orcnotes-core/src/schema.rs",
+            "sha256": "7db67fa26efaa792cd42324fc913c7ec15d6d19fcfd84c5446ebb4887ad90c53"
+          },
+          {
+            "path": "crates/orcnotes/tests/fixtures/workspace-snapshot-schema-7.json",
+            "sha256": "ad77f28e7c736cc7381f501ffb8b47ca337d99e8e7b1010b9f7fd292e9d27297"
+          }
+        ]
+      }
     },
     "T1.3": {
       "commitGroup": "cli-rename",
