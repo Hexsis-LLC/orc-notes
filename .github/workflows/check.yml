@@ -1,8 +1,9 @@
 # Runs `task check` on every pull request and on each push to main, on
 # GitHub's hosted Ubuntu 24.04 runners: this repository is public, and the
 # owner's self-hosted runners take only private repositories, so a fork's
-# pull request never reaches the owner's machines. It checks Linux only, so it
-# doesn't replace running `task check` on a Mac. Releases don't use CI;
+# pull request never reaches the owner's machines. It's the full check: agents
+# run only the affected checks before a push, and a pull request merges only
+# when this is green at its head. It checks Linux only. Releases don't use CI;
 # they're built on the owner's machines (docs/operations/release.md).
 # docs/development/setup.md#continuous-integration says what runs here.
 name: Check

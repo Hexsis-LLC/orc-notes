@@ -70,7 +70,7 @@ If the browser still can't start, Playwright's error names the library it's miss
 
 A new push to a pull request cancels the run still going for it. The job uses no secrets and can only read the repository, and its actions are pinned to commits.
 
-The run checks Linux only. A green run doesn't replace `task check` on a Mac: run it there before you push, as `AGENTS.md` says, since the Mac has code and tests of its own. Releases don't use CI; [operations/release.md](../operations/release.md) says how they're built.
+This run is the full check: before you push, run only the checks your change affects, as `AGENTS.md` says, and a pull request merges only when this run is green at its head ([decision](../product-decisions.md#run-the-affected-checks-before-a-push-and-let-ci-run-task-check)). The run checks Linux only, so when you change code that builds only on macOS, run its tests on a Mac before you push. `task check` still runs everything locally when you want a full run. Releases don't use CI; [operations/release.md](../operations/release.md) says how they're built.
 
 To add a step, change the workflow and this section together. When you add a system library the desktop app links, add its `-dev` package to the workflow's apt step.
 
