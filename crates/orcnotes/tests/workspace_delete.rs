@@ -6,7 +6,7 @@
 
 mod support;
 
-use support::terminal::{Stdout, TerminalRun, run_at_terminal};
+use support::terminal::{Stdout, TerminalRun, run_at_terminal, run_piped_to_terminal};
 use support::{Env, Run};
 
 mod given_a_workspace {
@@ -85,6 +85,36 @@ mod given_a_workspace {
             run.stderr.lines().next().unwrap(),
             format!("error: {}", human_only(&name))
         );
+    }
+
+    mod when_its_name_is_piped_in_with_standard_output_at_a_terminal {
+        use super::*;
+
+        fn act() -> (Env, String, TerminalRun) {
+            let (env, name) = setup();
+            let run = run_piped_to_terminal(
+                &env,
+                &env.repo,
+                &["workspace", "delete", &name],
+                format!("{name}\n").as_bytes(),
+            );
+            (env, name, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_human_only() {
+            let (_, name, run) = act();
+            assert_eq!(
+                run.stderr.lines().next().unwrap(),
+                format!("error: {}", human_only(&name))
+            );
+        }
+
+        #[test]
+        fn then_the_workspace_is_still_there() {
+            let (env, name, _) = act();
+            assert!(listed(&env, &name));
+        }
     }
 
     mod when_it_is_deleted_at_a_terminal_with_json {
@@ -200,6 +230,45 @@ mod given_a_workspace {
         fn then_the_workspace_is_still_there() {
             let (env, name, _) = act();
             assert!(listed(&env, &name));
+        }
+    }
+
+    mod when_a_near_miss_of_its_name_is_typed_at_a_terminal {
+        use super::*;
+
+        /// Types `near` for the workspace's name; whether it was refused as
+        /// not confirmed, and whether the workspace is still listed.
+        fn act(near: impl Fn(&str) -> String) -> (bool, bool) {
+            let (env, name) = setup();
+            let typed = near(&name);
+            assert_ne!(typed, name);
+            let run = at_terminal(
+                &env,
+                &["workspace", "delete", &name],
+                &typed,
+                Stdout::Terminal,
+            );
+            let refused = run.stderr.lines().next()
+                == Some(&format!(
+                    "error: Not deleted: you typed '{typed}', not '{name}'."
+                ));
+            (refused, listed(&env, &name))
+        }
+
+        #[test]
+        fn with_a_trailing_space_then_it_is_refused_and_the_workspace_stays() {
+            assert_eq!(act(|name| format!("{name} ")), (true, true));
+        }
+
+        #[test]
+        fn in_another_case_then_it_is_refused_and_the_workspace_stays() {
+            assert_eq!(act(str::to_uppercase), (true, true));
+        }
+
+        #[test]
+        fn with_a_lookalike_letter_then_it_is_refused_and_the_workspace_stays() {
+            // A Cyrillic о for the Latin o.
+            assert_eq!(act(|name| name.replacen('o', "\u{43e}", 1)), (true, true));
         }
     }
 

@@ -38,6 +38,29 @@ pub fn run_at_terminal(
     typed: &[u8],
     stdout: Stdout,
 ) -> TerminalRun {
+    run(env, dir, args, typed, Stdin::Terminal, stdout)
+}
+
+/// Runs `orcnotes args` in `dir` with `env`'s folders, its standard output
+/// the pseudo-terminal and `piped` written to its standard input, a pipe.
+pub fn run_piped_to_terminal(env: &Env, dir: &Path, args: &[&str], piped: &[u8]) -> TerminalRun {
+    run(env, dir, args, piped, Stdin::Pipe, Stdout::Terminal)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stdin {
+    Terminal,
+    Pipe,
+}
+
+fn run(
+    env: &Env,
+    dir: &Path,
+    args: &[&str],
+    typed: &[u8],
+    stdin: Stdin,
+    stdout: Stdout,
+) -> TerminalRun {
     let pty = nix::pty::openpty(None, None).unwrap();
     let master = std::fs::File::from(pty.master);
     let mut command = Command::new(built_binary());
@@ -49,8 +72,11 @@ pub fn run_at_terminal(
         .env("CLAUDE_CONFIG_DIR", &env.claude)
         .env("PATH", &env.bin)
         .env("ORCNOTES_DATA_DIR", &env.data)
-        .stdin(Stdio::from(pty.slave.try_clone().unwrap()))
         .stderr(Stdio::piped());
+    match stdin {
+        Stdin::Terminal => command.stdin(Stdio::from(pty.slave.try_clone().unwrap())),
+        Stdin::Pipe => command.stdin(Stdio::piped()),
+    };
     for name in inherited_variables() {
         command.env_remove(name);
     }
@@ -58,14 +84,18 @@ pub fn run_at_terminal(
         Stdout::Terminal => command.stdout(Stdio::from(pty.slave.try_clone().unwrap())),
         Stdout::Pipe => command.stdout(Stdio::piped()),
     };
-    let child = command.spawn().unwrap();
+    let mut child = command.spawn().unwrap();
     // The command holds its own copies of the terminal's slave end until it
     // is dropped; only when every copy is closed does reading the master
     // end at the child's exit.
     drop(command);
     drop(pty.slave);
     let mut writer = master.try_clone().unwrap();
-    writer.write_all(typed).unwrap();
+    match child.stdin.take() {
+        // A command that refuses before reading may close the pipe first.
+        Some(mut pipe) => drop(pipe.write_all(typed)),
+        None => writer.write_all(typed).unwrap(),
+    }
     let mut reader = master;
     let collected = std::thread::spawn(move || {
         let mut out = Vec::new();
