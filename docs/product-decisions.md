@@ -579,6 +579,8 @@ Accepted on 2026-11-30. The owner said of the sync plan, version 4: "Audit any o
 
 Every kind of data follows five rules: shared configuration syncs and is checked again on replay; a session's work syncs and belongs to its session; holds are judged once, by the machine that wrote; history and counts are rebuilt by replay, never sent; and what belongs to a machine stays on it. The Cadre track `sync-service` carries it out in phases ([spec](../.cadre/tracks/sync-service/spec.md), ADRs [0015](adr/0015-sync-operations-and-ids.md), [0016](adr/0016-sync-transport.md), [0017](adr/0017-sync-service-stores-and-relays.md), and [0018](adr/0018-sync-machine-tokens-and-admin-secret.md)).
 
+Changed on 2026-12-04: decision 4 no longer holds for instructions. Global and harness instructions apply on all the owner's machines, and an instruction may be scoped to one machine ([Apply global and harness instructions on all the owner's machines](#apply-global-and-harness-instructions-on-all-the-owners-machines)). Global friction policies still stay per machine. Other machines' work also shows in the app's main views, read-only ([Show every machine's work in the main views, read-only](#show-every-machines-work-in-the-main-views-read-only)).
+
 Changed on 2026-12-04: a workspace's location on its machine, its repository's root or its folder, now goes to the other machines in `workspace.locate`, so they can show where it lives; the rest of what belongs to a machine still stays on it ([decision](#show-where-each-workspace-lives-on-every-machine)).
 
 ## Run task check in CI on every pull request
@@ -609,6 +611,8 @@ The Cadre track `desktop-layout-linux` carries this out ([spec](../.cadre/tracks
 ## Share every workspace when a machine connects
 
 Accepted on 2026-12-01. Asked how a workspace made before a machine connects should join sync, the owner chose "Share all on connect": "Connecting a machine sends a snapshot of every workspace it has." So connecting records a snapshot of each workspace on the machine, once per sync service (across a pause, [decision](#treat-disconnecting-as-a-pause)), with its entries, sessions, log, and history, to send ahead of the operations that follow, which then have a starting point on the owner's other machines. A workspace made while the machine is connected records its own creation instead. Because this sends every workspace's work, `orcnotes sync connect` is refused with `SYNC_SHARE_UNCONFIRMED`, naming the workspaces, until `--share-workspaces` says the user agreed, and Settings › Sync names them before its Connect and share. Global and harness instructions and global friction policies apply only on their own machine; connecting shares them too, once, under the same confirmation, for other machines to show read-only, labelled (decision 4 of [Build sync to the approved plan](#build-sync-to-the-approved-plan)). This narrows [Sync only between the owner's own machines, opt-in](#sync-only-between-the-owners-own-machines-opt-in) ([ADR 0019](adr/0019-typed-sync-operations.md), [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
+
+Changed on 2026-12-04: global and harness instructions no longer apply only on their own machine. They apply on all the owner's machines, and the shared copy is what the other machines apply, from 0.5.1 ([Apply global and harness instructions on all the owner's machines](#apply-global-and-harness-instructions-on-all-the-owners-machines)). Global friction policies still apply only on their own machine.
 
 ## Accept the sync service's deploy check with two parts waived
 
@@ -726,6 +730,26 @@ The orchestrator decided the rest under the owner's standing rules:
 - **Schema 8.** A new table keeps every rename. Replay brings a snapshot from an older schema to the current one on arrival, so machines on either side of the bump catch up once both are updated, and the track keeps schema 8 on an integration branch until copies are proven across the bump.
 
 The Cadre track `workspace-rename` carries it out ([spec](../.cadre/tracks/workspace-rename/spec.md), [ADR 0024](adr/0024-rename-a-workspace-with-former-names.md), [issue #106](https://github.com/Hexsis-LLC/orc-notes/issues/106)).
+
+## Show every machine's work in the main views, read-only
+
+Accepted on 2026-12-04. The owner said, relayed by the orchestrator ([#115](https://github.com/Hexsis-LLC/orc-notes/issues/115)): "I also want to see all workspaces from all machines in the Workspaces tab and be able to use that workspace and copy links and everything from any machine. It should tell me which workspace or which agent is working on here, and it should have a sync between them. Other agents should be able to see the synced workspace, know which session from which machine owns an entry, etc. Right now, it's difficult for me to work with you. I'm right now working on the AI Share workspace, but from my Mac while the agent is running on my Linux. I'm using T3 code, so I want to look at Orc Notes on my Mac, copy references, and look at the map from AI Share, which is Glasspage, and send it to the agent that's running on my Linux (but I'm copying it from my Mac app)."
+
+So, from 0.5.1 (the Cadre track `sync-service`, phase 4, [spec](../.cadre/tracks/sync-service/spec.md)):
+
+- The app shows every machine's workspaces in its Workspaces tab and opens another machine's workspace in the same views as one of its own: entries, human notes, maps, sessions, logs, activity, Waiting on you. Each is labelled with its machine and read-only, from this machine's read-only copy of that machine.
+- A reference may name the machine that owns its workspace, `orcnotes://<machine>@<workspace>/…`, so one copied on any machine opens the same thing on every machine, the owning one included ([ADR 0025](adr/0025-read-other-machines-work-and-qualify-references.md)). Every reference from before keeps its meaning.
+- Agents read other machines' work with `--machine`, and every entry names the session, harness, and machine that own it. Agents still write only to their own machine's work, until two-way sync.
+
+## Apply global and harness instructions on all the owner's machines
+
+Accepted on 2026-12-04. On Omarchy, an orchestrator's session didn't see the owner's harness instruction `i50`, made on the MacBook; the owner said "I expected you to see these global instructions and this may be a bug." Asked whether global and harness instructions should apply on every connected machine or stay per machine, the owner chose "Apply on all my machines" ([#116](https://github.com/Hexsis-LLC/orc-notes/issues/116)), and then said: "It should apply on all machines running T3 code because the instruction is harness-specific, and there could be a harness-plus-machine-specific instruction as well. There is a combination there. An instruction should be able to be machine-specific, harness-specific, or a combination of machine- and harness-specific. Most instructions, I believe, would be either a machine-specific one or a [harness]-specific one, with it very rarely being a combination one." (The transcript says "HANA", speech-to-text for "harness".)
+
+So an instruction's scope is global (every session on every connected machine), harness (that harness's sessions on every machine), machine (every session on one machine), or, rarely, machine and harness. Workspace instructions don't change. An instruction changes only on the machine that made it; pending state and acknowledgements stay with each session. Existing global and harness instructions keep their layer, and so apply on every machine. Global friction policies still apply only on their own machine.
+
+Asked how instruction numbers stay unique across machines, the owner chose "Number by machine slot": each machine's global, harness, and machine instructions take numbers ending in its slot followed by 0, the upgrade moves the numbers that don't fit, with pointers from the old ones, and every command keeps taking a plain `i<N>`. Asked when, the owner said "Everything in 0.5.1."
+
+This reverses part of decision 4 of [Build sync to the approved plan](#build-sync-to-the-approved-plan). It's built in phase 5 of the Cadre track `sync-service` ([spec](../.cadre/tracks/sync-service/spec.md)); until it ships, other machines' instructions are only read.
 
 ## Open
 

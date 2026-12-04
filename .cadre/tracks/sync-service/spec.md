@@ -2,7 +2,7 @@
 
 - Track: `sync-service`
 - Type: `feature`
-- Revision: 5
+- Revision: 6
 - Status: proposed
 
 ## Goal and scope
@@ -45,14 +45,14 @@ The track follows the plan's build phases. Track phase 6 is the plan's phase 4a 
 | 2 | 1 and 2 | The CLI's and the app's connection to the service; then identity, the data model, and the operation catalogue. No work moves. | L |
 | 3 | 3 | A live, read-only view of the other machines. | M |
 | 4 | — | Every machine's work in the main views and the CLI, read-only, with references that open on any machine. No schema change. | L |
-| 5 | — | Global, harness, and machine instructions that apply across the owner's machines. A schema change. | M |
+| 5 | — | Global, harness, and machine instructions that apply across the owner's machines. Schema 9, in 0.5.1. | M |
 | 6 | 4a | Two-way sync for session work. | L |
 | 7 | 4b | Shared workspace configuration. | M |
 | — | 5 | Optional end-to-end encryption: not scheduled, the owner's decision. | — |
 
 The plan put `orcnotes sync connect/status/disconnect` and the app's Settings › Sync in its phase 1. This track moves them to phase 2, so phase 1 is the service alone and adds no client code to the CLI or the app; phase 2 starts with them. The plan says to build phases 1 to 3, measure, then build 4a and 4b: phase 3's manual gate holds the measurements.
 
-Phase 4 ships in 0.5.1 with no schema change, because a schema change strands 0.5.0's snapshots until a snapshot from an older schema can be migrated on arrival, which `workspace-rename` builds (its FR-016). Phase 5 needs a schema change, so it waits for that migration on `main`, or builds it to the same spec (FR-033).
+Phase 4 ships in 0.5.1 with no schema change. Phase 5 ships in 0.5.1 too, as the owner said on 2026-12-04: "Everything in 0.5.1." It needs a schema change, and a schema change strands an older snapshot until it can be migrated on arrival, which `workspace-rename` builds with its schema 8 (its FR-016), also in 0.5.1. So phase 5 takes schema 9 on top of it, adds the step from 8 to 9, and starts once `workspace-rename`'s migration is on `main` (FR-033).
 
 In scope: everything in the phases above, the register and ADR changes they need, the service's deployment files and docs, and the skill and docs changes each phase's CLI changes need.
 
@@ -172,7 +172,7 @@ On 2026-12-04, asked whether global and harness instructions should apply on eve
   - **Operations:** `instructions.add` and `instructions.edit` bump their body version to 2, carrying the scope's machine as a `Ref`. Readers of version 1 are kept.
   - **Other machines' instructions:** another machine's global, harness, and machine instructions are kept in this machine's database as rows it doesn't own, by global ID. The CLI brings them up to date from that machine's copy before it works out what's due, only when the copy's cursor has moved. The app never does: ADR 0007's boundary doesn't change.
   - **Changing them:** editing or removing another machine's instruction is refused with `INSTRUCTION_ON_OTHER_MACHINE` (new), which names the machine and says to run it there.
-  - **Before it ships:** the change ships only once a snapshot from an older schema is migrated on arrival. That's `workspace-rename`'s FR-016: reused if it's on `main`, or built here to that spec, in which case `workspace-rename` takes the next schema number. The release notes say to upgrade the service before the machines.
+  - **Schema 9, after `workspace-rename`:** the change is schema 9, on top of `workspace-rename`'s schema 8 and its migration of an older snapshot on arrival (its FR-016, built in its T1.5, PR #123). This phase adds the step from 8 to 9, so a snapshot from schema 7 or 8 applies on a schema 9 machine, and starts once that migration is on `main`. Both reach `main` for 0.5.1, whose notes say to upgrade the service before the machines.
 - FR-034: **Applying them.** A session here gets every instruction, its own or another machine's, whose harness, if it has one, is the session's, and whose machine, if it has one, is this one.
   - **Per session:** pending state, acknowledgements, and `every:N` counts stay per session, on the session's machine.
   - **Changes from another machine:** another machine's instruction that's edited while pending here stays pending, with a `notice:`. One that's removed stops being pending, with a `notice:`.
@@ -210,7 +210,7 @@ On 2026-12-04, asked whether global and harness instructions should apply on eve
 - NFR-006: **Dependencies.** Every new crate's licence is MIT-compatible, recorded in the phase learning with its version. The service stays out of the CLI's and the app's dependency graphs, checked by a test. Changes to the workspace's root `Cargo.toml` and `Cargo.lock` stay minimal.
 - NFR-007: **The image.** Multi-stage, with a static binary on a distroless base, no shell or package manager, running as a non-root user; its size is recorded. It builds from the repository with no registry.
 - NFR-008: **Compatibility.** The CLI's contract only grows, under ADR 0004. Each operation carries `schema`, `written_by`, and a body version; readers for earlier body versions are kept, and recorded streams are replayed in tests on every release. The service accepts machines one release behind it, and is upgraded first.
-- NFR-010: **No schema change in 0.5.1.** Phase 4 changes no schema and no operation body, so 0.5.0's snapshots and copies keep applying. A 0.5.0 CLI given a machine-qualified reference refuses it as `INVALID_REFERENCE`, so the release notes say to update every machine.
+- NFR-010: **No schema change in phase 4.** Phase 4 changes no schema and no operation body, so it doesn't depend on any migration on arrival. 0.5.1 carries `workspace-rename`'s schema 8 and phase 5's schema 9, each with its step for older snapshots. A 0.5.0 CLI given a machine-qualified reference refuses it as `INVALID_REFERENCE`, so the release notes say to update every machine.
 - NFR-009: **Checks.** `task check` passes at the end of every phase and before every commit, and covers the new crates. Every test is Given/When/Then with the `gwt-tester` skill and follows `docs/development/writing-tests.md`. Every Svelte change uses the `svelte` MCP server and passes `svelte-autofixer`.
 
 ## Acceptance Criteria
@@ -269,7 +269,7 @@ On 2026-12-04, asked whether global and harness instructions should apply on eve
 
 ## Dependencies
 
-None. The track declares no Cadre dependencies. Phase 4 builds on `workspace-locations`' card (#113), which lands on `main` first; phase 5 waits for `workspace-rename`'s migration on arrival (FR-016) or builds it (FR-033). These are gates in the plan, not Cadre dependencies. It runs beside `release-arch-linux`, which changes the desktop app, the release scripts, and packaging on other branches; phase 1 touches none of those, keeping to a new crate, its deployment files and docs, the register, the ADRs, and Cadre's files.
+None. The track declares no Cadre dependencies. Phase 4 builds on `workspace-locations`' card (#113), which lands on `main` first; phase 5 starts once `workspace-rename`'s schema 8 and its migration on arrival (its FR-016) are on `main`, and takes schema 9 (FR-033). These are gates in the plan, not Cadre dependencies. It runs beside `release-arch-linux`, which changes the desktop app, the release scripts, and packaging on other branches; phase 1 touches none of those, keeping to a new crate, its deployment files and docs, the register, the ADRs, and Cadre's files.
 
 ## Additional Information
 
@@ -286,7 +286,7 @@ None. The track declares no Cadre dependencies. Phase 4 builds on `workspace-loc
 - `desktop-app`: Settings gains Sync (phase 2) and the views gain other machines' work, labelled (phase 3); ADR 0007's boundary changes as FR-013 says.
 - `tracking-health`, `strict-cli` (archived): their rules are split into checked again and judged once for replay; their tests keep passing without sync.
 - `workspace-locations` (#113): its card and machine-list function carry phase 4's cards for other machines, keyed by machine and workspace; its rows for another machine link to phase 4's views once they exist; its `workspace.locate` gives each machine's path. It lands first, and phase 4 merges `main` in.
-- `workspace-rename`: `WORKSPACE_ON_OTHER_MACHINE` and the owning machine are shared with phase 4; its former-name rule applies per holder in FR-027's resolver; its schema 8 and migration on arrival come before phase 5's schema change, or phase 5 builds the migration and rename takes the next number.
+- `workspace-rename`: `WORKSPACE_ON_OTHER_MACHINE` and the owning machine are shared with phase 4; its former-name rule applies per holder in FR-027's resolver; its schema 8 and migration on arrival come before phase 5's schema 9, which adds the step from 8 to 9.
 - `workspace-delete`: a delete applied to a copy removes that workspace from phase 4's cards and references (`WORKSPACE_NOT_FOUND`); Settings › Workspaces offers no Delete for another machine's workspace (its FR-013); it shares `WORKSPACE_ON_OTHER_MACHINE`.
 - Issue #114's fix: phase 4 shows its plain-words reason for a stopped copy and reads a stopped copy as it stands.
 - Later releases: the service and Orc Notes share the version; each release's notes say whether to upgrade the service first.
@@ -297,5 +297,6 @@ Pending. The owner pre-approved the plan on 2026-11-30 (decision 6 above); the o
 
 - Revision 2, 2026-11-30: sign-in never locks, as the owner answered "No lock" after review rounds 1 and 2 of PR #68 found that a lock on everyone let anyone keep the owner out and a lock per address could be dodged. FR-003, FR-004, FR-005, FR-008, FR-009, AC-003, AC-004, and AC-008 follow: a secret of at least 64 characters, per-day counts of wrong tries kept for 30 days, a sign-in rate limit per address, and `X-Forwarded-For` trusted only from a private peer. The owner's answer approves the substance; the orchestrator approves the revision under the owner's standing rule 2.
 - Revision 3, 2026-12-01: FR-009 and AC-004 compare the secret before the sign-in rate limit, so only wrong tries spend it and the right secret always signs in, after review round 3 of PR #68 found that the limit could keep out an owner sharing an attacker's address; FR-002 drops its lockout mention. Approved by the orchestrator under the owner's standing rule 2 and the owner's "No lock".
+- Revision 6, 2026-12-04: phase 5 ships in 0.5.1, as the owner said ("Everything in 0.5.1."), as schema 9 on top of `workspace-rename`'s schema 8 and its migration on arrival, adding the step from 8 to 9 (FR-033, NFR-010, Dependencies). The owner chose "Number by machine slot" for FR-035, as specified. Approved by the orchestrator under the owner's standing rules.
 - Revision 5, 2026-12-04: phases 4 and 5 are new, from the owner's requests of 2026-12-04 (#115, #116, quoted in their sections): FR-025 to FR-036, NFR-010, and AC-022 to AC-031. Phases 4 and 5 become phases 6 and 7, and their requirements and criteria keep their numbers. Rule 5 gets a Changed note. Approved by the orchestrator under the owner's standing rules.
 - Revision 4, 2026-12-03: FR-024 and AC-021 add Sync now, in Settings › Sync and as `orcnotes sync now`, which the owner asked for on 2026-12-03, so it's approved scope. Approved by the orchestrator under the owner's standing rules.
