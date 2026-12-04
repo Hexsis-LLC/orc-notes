@@ -36,6 +36,14 @@ const RETRYING: &str = "copy_delete_retrying";
 /// fails gets before its copy stops, to be rebuilt, and the delete tried
 /// again, at the next Sync now.
 pub const DELETE_TRIES: u32 = 5;
+/// The `sync_state` key, in a copy rebuilt after it stopped under
+/// [`REBUILD`], holding the `seq` it stopped at: a delete that runs out of
+/// tries again at that `seq` shows a rebuild didn't help.
+const REBUILT_FOR: &str = "copy_rebuilt_for";
+/// The version a copy is stopped under when a delete ran out of tries
+/// again after a rebuild: this machine's own database can't be written.
+/// Each Sync now tries the delete once more, never rebuilding the copy.
+pub const OWN_DATABASE: &str = "own-database";
 /// The version a copy is stopped under to be rebuilt at the next Sync now,
 /// which rebuilds any copy stopped under another version than this one.
 pub const REBUILD: &str = "rebuild";
@@ -303,15 +311,28 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
                         )?;
                         Ok(())
                     })?;
-                    let mut stopped = Stopped::new(
-                        &envelope.machine,
-                        op.seq,
-                        format!(
-                            "writing this machine's own database failed {tries} times applying the delete of the workspace {}: {why}; the copy is rebuilt at the next Sync now, which tries the delete again",
-                            envelope.workspace.as_deref().unwrap_or("?")
-                        ),
-                    );
-                    stopped.version = REBUILD.to_owned();
+                    let workspace = envelope.workspace.as_deref().unwrap_or("?");
+                    // Rebuilt once for this delete already, the copy isn't
+                    // what fails: it stops until the database is fixed,
+                    // rather than being fetched again at every Sync now.
+                    let rebuilt = read_key(store.connection(), REBUILT_FOR)? == Some(op.seq);
+                    let (why, version) = if rebuilt {
+                        (
+                            format!(
+                                "writing this machine's own database failed {tries} times applying the delete of the workspace {workspace}, and rebuilding the copy didn't help, so this machine's database can't be written: {why}; fix it, then run `orcnotes sync now`, which tries the delete again"
+                            ),
+                            OWN_DATABASE,
+                        )
+                    } else {
+                        (
+                            format!(
+                                "writing this machine's own database failed {tries} times applying the delete of the workspace {workspace}: {why}; the copy is rebuilt at the next Sync now, which tries the delete again"
+                            ),
+                            REBUILD,
+                        )
+                    };
+                    let mut stopped = Stopped::new(&envelope.machine, op.seq, why);
+                    stopped.version = version.to_owned();
                     write_stopped(dir, &stopped)?;
                     return Ok(Outcome::Stopped(stopped));
                 }
@@ -337,7 +358,10 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
             Ok(applied) => {
                 store.write_unscoped(|tx| {
                     advance(tx, COPY_CURSOR, op.seq)?;
-                    tx.execute("DELETE FROM sync_state WHERE key = ?1", [RETRYING])?;
+                    tx.execute(
+                        "DELETE FROM sync_state WHERE key IN (?1, ?2)",
+                        [RETRYING, REBUILT_FOR],
+                    )?;
                     Ok(())
                 })?;
                 let last = matches!(&envelope.operation,
@@ -743,6 +767,11 @@ pub fn restart_stopped(
         }
         let dir = copy_dir(data, &copy.machine);
         let _lock = lock_copy(&dir)?;
+        if copy.version == OWN_DATABASE {
+            try_delete_again(&dir, &copy)?;
+            restarted.push(copy.machine);
+            continue;
+        }
         for suffix in ["", "-wal", "-shm"] {
             let path = dir.join(format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE));
             match std::fs::remove_file(&path) {
@@ -750,6 +779,18 @@ pub fn restart_stopped(
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error.into()),
             }
+        }
+        if copy.version == REBUILD {
+            // Kept in the fresh copy, so a delete that runs out of tries
+            // at the same `seq` after the rebuild stops for good.
+            let mut store = Store::open(&dir)?;
+            store.write_unscoped(|tx| {
+                tx.execute(
+                    "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                    rusqlite::params![REBUILT_FOR, copy.seq.to_string()],
+                )?;
+                Ok(())
+            })?;
         }
         if let Err(error) = rebuild_copy(files, timeouts, &copy.machine, &dir) {
             // Stopped again as it was, so the next Sync now tries again
@@ -760,6 +801,34 @@ pub fn restart_stopped(
         restarted.push(copy.machine);
     }
     Ok(restarted)
+}
+
+/// Sets the copy in `dir`, stopped under [`OWN_DATABASE`] at its delete,
+/// to pull that delete again at this sync, with one try left: one that
+/// fails again stops it the same way, and one that works goes on.
+fn try_delete_again(dir: &Path, copy: &Stopped) -> Result<()> {
+    let retrying = Retrying {
+        machine: copy.machine.clone(),
+        seq: copy.seq,
+        tries: DELETE_TRIES - 1,
+        why: copy.why.clone(),
+    };
+    let text = serde_json::to_string(&retrying)?;
+    let mut store = Store::open(dir)?;
+    store.write_unscoped(|tx| {
+        tx.execute(
+            "DELETE FROM sync_state WHERE key IN (?1, ?2)",
+            [STOPPED, REPULL_STARTED],
+        )?;
+        for (key, value) in [(REPULL, (copy.seq - 1).to_string()), (RETRYING, text)] {
+            tx.execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![key, value],
+            )?;
+        }
+        Ok(())
+    })
 }
 
 /// Applies every operation of `machine` the service holds into its copy in

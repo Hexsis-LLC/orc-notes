@@ -1167,3 +1167,100 @@ mod given_a_copy_that_held_the_workspace_and_a_sync_whose_write_failed_in_this_m
         );
     }
 }
+
+/// [`synced_while_the_removal_fails`], synced on until its copy stops for
+/// good, with how many times it stopped to be rebuilt on the way.
+fn stopped_for_good() -> (SyncService, Env, String, usize) {
+    let (service, c, uid) = synced_while_the_removal_fails();
+    let mut rebuilds = 0;
+    for _ in 0..4 * copies::DELETE_TRIES {
+        c.ok(&["sync", "now"]);
+        match copies::stopped(&c.data).unwrap().first() {
+            Some(stopped) if stopped.version == copies::OWN_DATABASE => {
+                return (service, c, uid, rebuilds);
+            }
+            Some(_) => rebuilds += 1,
+            None => {}
+        }
+    }
+    panic!("the copy never stopped for good, after {rebuilds} rebuilds");
+}
+
+/// Marks the copy of `uid` in `c`, so a rebuild, which starts it afresh,
+/// shows by the mark's going.
+fn mark_the_copy(c: &Env, uid: &str) {
+    let store = orcnotes_core::Store::open(&copies::copy_dir(&c.data, uid)).unwrap();
+    store
+        .connection()
+        .execute(
+            "INSERT INTO sync_state (key, value) VALUES ('test_mark', '1')",
+            [],
+        )
+        .unwrap();
+}
+
+mod given_a_copy_whose_delete_kept_failing_in_this_machines_database {
+    use super::*;
+
+    #[test]
+    fn then_it_was_rebuilt_once() {
+        let (_service, _c, _, rebuilds) = stopped_for_good();
+        assert_eq!(rebuilds, 1);
+    }
+
+    #[test]
+    fn then_the_copy_stops_saying_a_rebuild_didnt_help() {
+        let (_service, c, _, _) = stopped_for_good();
+        let why = copies::stopped(&c.data).unwrap()[0].why.clone();
+        assert!(why.contains("rebuilding the copy didn't help"), "{why}");
+    }
+
+    #[test]
+    fn when_it_syncs_on_then_the_copy_stays_stopped() {
+        let (_service, c, _, _) = stopped_for_good();
+        for _ in 0..3 {
+            c.ok(&["sync", "now"]);
+        }
+        let stopped = copies::stopped(&c.data).unwrap();
+        assert_eq!(
+            stopped
+                .iter()
+                .map(|stopped| stopped.version.as_str())
+                .collect::<Vec<_>>(),
+            vec![copies::OWN_DATABASE]
+        );
+    }
+
+    #[test]
+    fn when_it_syncs_on_then_the_copy_isnt_rebuilt() {
+        let (_service, c, uid, _) = stopped_for_good();
+        mark_the_copy(&c, &uid);
+        for _ in 0..3 {
+            c.ok(&["sync", "now"]);
+        }
+        let copy = copies::copy_dir(&c.data, &uid);
+        assert_eq!(state_keys_in(&copy, "test_mark"), vec!["test_mark"]);
+    }
+
+    #[test]
+    fn when_the_database_is_fixed_and_it_syncs_then_the_workspace_goes() {
+        let (_service, c, _, _) = stopped_for_good();
+        rusqlite::Connection::open(c.data.join("orcnotes.db"))
+            .unwrap()
+            .execute_batch("DROP TRIGGER refuse;")
+            .unwrap();
+        c.ok(&["sync", "now"]);
+        assert!(!names_in(&c.data).contains(&"linked-secret".to_owned()));
+    }
+
+    #[test]
+    fn when_the_database_is_fixed_and_it_syncs_then_no_copy_is_stopped() {
+        let (_service, c, _, _) = stopped_for_good();
+        rusqlite::Connection::open(c.data.join("orcnotes.db"))
+            .unwrap()
+            .execute_batch("DROP TRIGGER refuse;")
+            .unwrap();
+        c.ok(&["sync", "now"]);
+        assert_eq!(copies::stopped(&c.data).unwrap(), vec![]);
+    }
+}

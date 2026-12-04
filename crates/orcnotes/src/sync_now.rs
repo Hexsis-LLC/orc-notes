@@ -67,6 +67,8 @@ impl Synced {
         for stopped in &self.stopped {
             let again = if stopped.version == copies::REBUILD {
                 "It's rebuilt at the next `orcnotes sync now`."
+            } else if stopped.version == copies::OWN_DATABASE {
+                "Each `orcnotes sync now` tries the delete again."
             } else {
                 "It starts again once this machine runs another version of Orc Notes, such as after an update, at the next `orcnotes sync now`."
             };
