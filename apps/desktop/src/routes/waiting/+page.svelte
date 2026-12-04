@@ -15,6 +15,7 @@
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { placeHref } from '$lib/nav/map-place';
 	import { placeKey } from '$lib/nav/places';
+	import { keyFor, nameOf } from '$lib/nav/machine';
 
 	// Each entry's body and human note, and each session's harness. One entry
 	// that can't be read, such as one deleted since the list was read, says so
@@ -23,7 +24,8 @@
 		const listed = await api.waitingOnYou();
 		const groups = await Promise.all(
 			listed.workspaces.map(async (group) => {
-				const ws = group.workspace;
+				const ws = keyFor(group);
+				const machine = group.read_only ? (group.machine?.name ?? null) : null;
 				const [detail, items] = await Promise.all([
 					api.workspace(ws).catch(() => null),
 					Promise.all(
@@ -49,7 +51,7 @@
 					(detail?.sessions ?? []).map((s) => [s.name, s.harness])
 				);
 				items.sort((a, b) => b.summary.updated_at.localeCompare(a.summary.updated_at));
-				return { workspace: ws, items, harnesses };
+				return { workspace: ws, machine, items, harnesses };
 			})
 		);
 		return { total: listed.total, groups };
@@ -74,7 +76,10 @@
 			<section aria-labelledby={`ws-${group.workspace}`}>
 				<h2 class="group" id={`ws-${group.workspace}`}>
 					<Icon name="folder" />
-					<a href={resolve('/w/[workspace]', { workspace: group.workspace })}>{group.workspace}</a>
+					<a href={resolve('/w/[workspace]', { workspace: group.workspace })}>
+						{nameOf(group.workspace)}
+					</a>
+					{#if group.machine}<span class="machine">On {group.machine}, read-only</span>{/if}
 					<span class="n">{group.items.length}</span>
 				</h2>
 				<ol>
@@ -131,6 +136,13 @@
 </div>
 
 <style>
+	/* Another machine's workspace names its machine, quieter than its name
+	   (sync-service FR-030). */
+	.machine {
+		flex: none;
+		font: var(--type-meta);
+		color: var(--text-3);
+	}
 	.unread {
 		margin: 0;
 		color: var(--text-2);

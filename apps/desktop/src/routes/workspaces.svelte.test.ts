@@ -401,3 +401,51 @@ describe('Given data the move from OR Notes brought into a new folder', () => {
 		});
 	});
 });
+
+describe("Given this machine's ai-share and the Mac's, read from its copy", () => {
+	const mac = { id: 'id-mac', name: 'mac' };
+
+	beforeEach(async () => {
+		mockBackend({
+			workspaces: () => ({
+				workspaces: [
+					card('ai-share', { machine: { id: 'id-pc', name: 'pc' }, read_only: false }),
+					card('ai-share', {
+						machine: mac,
+						read_only: true,
+						open_sessions: 1,
+						sessions: [{ name: 'lead', harness: 't3-code', machine: mac }]
+					})
+				]
+			}),
+			waiting_on_you: () => ({ total: 0, workspaces: [] }),
+			data_move_record: () => null
+		});
+		render(Page);
+		await settle();
+	});
+
+	afterEach(() => {
+		cleanup();
+		clearMocks();
+	});
+
+	const links = () =>
+		screen.getAllByRole('link', { name: 'ai-share' }).map((link) => link.getAttribute('href'));
+
+	it("Then this machine's card opens its own workspace", () => {
+		expect(links()).toContain('/w/ai-share');
+	});
+
+	it("Then the Mac's card opens the Mac's copy", () => {
+		expect(links()).toContain('/m/id-mac/w/ai-share');
+	});
+
+	it("Then the Mac's card says it's the Mac's, read-only", () => {
+		expect(screen.getByText("mac's workspace", { exact: false })).toBeTruthy();
+	});
+
+	it("Then the Mac's card names its open session and harness", () => {
+		expect(screen.getByText('lead', { exact: false }).textContent).toContain('t3-code');
+	});
+});

@@ -48,3 +48,14 @@ export function toVisible(path: string): string {
 	const [, name, machine, rest] = match;
 	return `/m/${machine}/w/${name}${rest ?? ''}`;
 }
+
+/** A card's or group's key: another machine's names its machine. */
+export function keyFor(item: {
+	name?: string;
+	workspace?: string;
+	read_only?: boolean;
+	machine?: { id: string } | null;
+}): string {
+	const name = item.name ?? item.workspace ?? '';
+	return workspaceKey(name, item.read_only ? (item.machine?.id ?? null) : null);
+}

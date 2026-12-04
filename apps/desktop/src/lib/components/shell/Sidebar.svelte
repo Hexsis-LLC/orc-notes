@@ -9,7 +9,13 @@
 	import Icon from '../Icon.svelte';
 	import type { IconName } from '../icons';
 
-	type SidebarWorkspace = { name: string; count?: number | null };
+	/** `name` is the workspace's key; another machine's shows its machine. */
+	type SidebarWorkspace = {
+		name: string;
+		label?: string;
+		machine?: string | null;
+		count?: number | null;
+	};
 
 	let {
 		children,
@@ -102,7 +108,8 @@
 					aria-current={current(href) ? 'page' : undefined}
 				>
 					<Icon name="folder" />
-					<span class="label">{workspace.name}</span>
+					<span class="label">{workspace.label ?? workspace.name}</span>
+					{#if workspace.machine}<span class="machine">{workspace.machine}</span>{/if}
 					{#if workspace.count}<span class="count">{workspace.count}</span>{/if}
 				</a>
 			{/each}
@@ -123,6 +130,13 @@
 </aside>
 
 <style>
+	/* Another machine's workspace names its machine, quieter than its name
+	   (sync-service FR-030). */
+	.machine {
+		flex: none;
+		font: var(--type-meta);
+		color: var(--text-3);
+	}
 	.side {
 		display: flex;
 		flex-direction: column;

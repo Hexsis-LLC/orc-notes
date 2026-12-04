@@ -34,10 +34,13 @@ export async function openReference(
 	// the person learns the new form once a run, with the new link to copy.
 	const rewritten = rewriteOldReference(reference);
 	try {
-		const { route } = await api.resolveReference(rewritten ?? reference);
+		const { route, notice } = await api.resolveReference(rewritten ?? reference);
 		// The route is an app path the backend built from a parsed reference.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		await goto(route);
+		// This machine's workspace opened, and another machine has one of the
+		// same name: say which reference opens theirs (sync-service FR-027).
+		if (notice) toasts.show(notice, { glyph: 'link' });
 		if (rewritten && !oldLinkExplained) {
 			oldLinkExplained = true;
 			toasts.show('That was an old OR Notes link. Links now start orcnotes://.', {

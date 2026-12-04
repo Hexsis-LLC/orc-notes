@@ -19,6 +19,7 @@
 	import OpenReference from '$lib/components/shell/OpenReference.svelte';
 	import RefreshControl from '$lib/components/shell/RefreshControl.svelte';
 	import Sidebar from '$lib/components/shell/Sidebar.svelte';
+	import { keyFor } from '$lib/nav/machine';
 	import Toolbar from '$lib/components/shell/Toolbar.svelte';
 	import { announceCountChanges } from '$lib/nav/announce.svelte';
 	import { copyReference } from '$lib/nav/copy';
@@ -70,7 +71,12 @@
 
 	let ready = $derived(database.value?.state === 'ready');
 	let sidebarWorkspaces = $derived(
-		(cards.value?.workspaces ?? []).map((w) => ({ name: w.name, count: w.waiting_on_human }))
+		(cards.value?.workspaces ?? []).map((w) => ({
+			name: keyFor(w),
+			label: w.name,
+			machine: w.read_only ? (w.machine?.name ?? null) : null,
+			count: w.waiting_on_human
+		}))
 	);
 
 	// macOS opened an orcnotes:// reference: route it like the field does (ADR 0009).

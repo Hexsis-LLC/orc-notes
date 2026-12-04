@@ -111,8 +111,42 @@ export const workspaces: WorkspaceCard[] = [
 		reference: 'orcnotes://security-pack',
 		location: null,
 		machines: [here('security-pack', null)]
+	},
+	// Omarchy's orc-notes, read from its copy here (sync-service FR-030): the
+	// same name as this machine's, so its key and reference name Omarchy.
+	{
+		name: 'orc-notes',
+		repo_root: null,
+		created_at: minutesAgo(3500),
+		last_activity_at: minutesAgo(4),
+		open_sessions: 1,
+		waiting_on_human: 1,
+		reference: 'orcnotes://Omarchy@orc-notes',
+		location: repository('~/code/orc-notes'),
+		machines: [
+			{
+				machine: omarchy,
+				this: false,
+				home: true,
+				relation: 'home',
+				status: 'live',
+				last_seen: minutesAgo(0),
+				workspace: 'orc-notes',
+				location: repository('~/code/orc-notes')
+			}
+		],
+		sessions: [
+			{ name: 'lead', harness: 't3-code', machine: { id: omarchy.id, name: omarchy.name } }
+		],
+		machine: { id: omarchy.id, name: omarchy.name },
+		read_only: true,
+		as_of: minutesAgo(1),
+		stopped: null
 	}
 ];
+
+/** Omarchy, whose read-only copy the fixtures hold (sync-service FR-030). */
+export const omarchyMachine = { id: omarchy.id, name: omarchy.name };
 
 export const sessions: Session[] = [
 	{

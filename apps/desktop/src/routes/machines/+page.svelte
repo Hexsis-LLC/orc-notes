@@ -7,6 +7,8 @@
 	another machine sends shows as it arrives.
 -->
 <script lang="ts">
+	import { workspaceKey } from '$lib/nav/machine';
+	import { resolve } from '$lib/nav/route';
 	import { onMount } from 'svelte';
 	import { api, live, onSyncChanged, type Instruction } from '$lib/api';
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
@@ -76,7 +78,15 @@
 						class="workspace"
 						aria-labelledby={`workspace-${machine.id}-${held.workspace.name}`}
 					>
-						<h3 id={`workspace-${machine.id}-${held.workspace.name}`}>{held.workspace.name}</h3>
+						<h3 id={`workspace-${machine.id}-${held.workspace.name}`}>
+							<a
+								href={resolve('/w/[workspace]', {
+									workspace: workspaceKey(held.workspace.name, machine.id)
+								})}
+							>
+								{held.workspace.name}
+							</a>
+						</h3>
 						{#if held.sessions.length === 0}
 							<p class="none">No sessions.</p>
 						{:else}

@@ -68,6 +68,37 @@ describe('Given a backend', () => {
 		});
 	});
 
+	describe("When another machine's entry is read by its key", () => {
+		beforeEach(async () => {
+			backend = mockBackend({ entry: () => ({}) });
+			await api.entry('ai-share@mac-id', 'e12');
+		});
+
+		it('Then the command gets the workspace and the machine apart', () => {
+			expect(backend.calls[0]).toEqual({
+				command: 'entry',
+				args: { workspace: 'ai-share', machine: 'mac-id', entry: 'e12' }
+			});
+		});
+	});
+
+	describe("When a reference to another machine's entry is built", () => {
+		beforeEach(async () => {
+			backend = mockBackend({ build_reference: () => ({ reference: '' }) });
+			await api.buildReference({ kind: 'entry', workspace: 'ai-share@mac-id', entry: 'e12' });
+		});
+
+		it('Then the command gets the target by name and the machine', () => {
+			expect(backend.calls[0]).toEqual({
+				command: 'build_reference',
+				args: {
+					target: { kind: 'entry', workspace: 'ai-share', entry: 'e12' },
+					machine: 'mac-id'
+				}
+			});
+		});
+	});
+
 	describe('When a command fails with the core error shape', () => {
 		let failure: unknown;
 

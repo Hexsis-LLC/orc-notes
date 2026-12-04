@@ -93,9 +93,9 @@ async function call<T>(command: CommandName, args: Record<string, unknown> = {})
  * A workspace key's name and machine as the commands take them: another
  * machine's workspace is read from its read-only copy (sync-service FR-030).
  */
-function on(key: string): { workspace: string; machine: string | null } {
+function on(key: string): { workspace: string; machine?: string } {
 	const { name, machine } = splitKey(key);
-	return { workspace: name, machine };
+	return machine ? { workspace: name, machine } : { workspace: name };
 }
 
 export const api = {
@@ -176,10 +176,10 @@ export const api = {
 		if (!('workspace' in target) || !target.workspace) {
 			return call<{ reference: string }>('build_reference', { target });
 		}
-		const { workspace, machine } = on(target.workspace);
+		const { workspace, ...machine } = on(target.workspace);
 		return call<{ reference: string }>('build_reference', {
 			target: { ...target, workspace },
-			machine
+			...machine
 		});
 	},
 	resolveReference: (reference: string) =>

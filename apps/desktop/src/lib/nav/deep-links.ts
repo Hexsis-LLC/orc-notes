@@ -2,7 +2,7 @@
 // window closing, or a test's mocks cleared); nothing is left to stop then.
 import { getCurrent } from '@tauri-apps/plugin-deep-link';
 import { goto } from '$app/navigation';
-import { resolve } from '$lib/nav/route';
+import { resolve } from '$app/paths';
 import { onOpenReference } from '$lib/api';
 import { openReference } from './open';
 

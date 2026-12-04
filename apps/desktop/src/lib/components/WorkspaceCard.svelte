@@ -3,8 +3,10 @@
 	last activity, open sessions, and entries waiting on you, with copy link.
 	On a connected machine it also names the machines the workspace is on,
 	collapsed behind their count, each with its location there
-	(workspace-locations FR-006). The whole card opens the workspace. Its
-	columns line up with every other card's.
+	(workspace-locations FR-006). Another machine's workspace names its
+	machine and says it's read-only here, and the card names every open
+	session with its harness (sync-service FR-030). The whole card opens the
+	workspace. Its columns line up with every other card's.
 -->
 <script lang="ts">
 	import { resolve } from '$lib/nav/route';
@@ -13,6 +15,7 @@
 	import CopyLink from './CopyLink.svelte';
 	import Icon from './Icon.svelte';
 	import StatusGlyph from './StatusGlyph.svelte';
+	import { keyFor } from '$lib/nav/machine';
 
 	let { workspace }: { workspace: WorkspaceCard } = $props();
 
@@ -29,6 +32,9 @@
 		)
 	);
 	let names = $derived(machines.map(machineName).join(', '));
+	/** Its key: another machine's names the machine, so it opens that copy. */
+	let key = $derived(keyFor(workspace));
+	let sessions = $derived(workspace.sessions ?? []);
 
 	function machineName(place: MachinePlace): string {
 		return place.machine.name ?? 'Unnamed machine';
@@ -42,8 +48,14 @@
 <article class="card">
 	<div class="name">
 		<h2>
-			<a href={resolve('/w/[workspace]', { workspace: workspace.name })}>{workspace.name}</a>
+			<a href={resolve('/w/[workspace]', { workspace: key })}>{workspace.name}</a>
 		</h2>
+		{#if workspace.read_only && workspace.machine}
+			<span class="owner">
+				<span class="badge">Read-only</span>
+				{workspace.machine.name}'s workspace
+			</span>
+		{/if}
 		{#if workspace.location}
 			<span class="path" title={workspace.location.path}>
 				<span class="visually-hidden">{kindLabel(workspace.location)}</span>
@@ -55,6 +67,15 @@
 				title="Recorded the next time an agent starts or resumes a session in it."
 			>
 				Folder not recorded yet
+			</span>
+		{/if}
+		{#if sessions.length > 0}
+			<span class="sessions">
+				<span class="visually-hidden">Open sessions:</span>
+				{#each sessions as open, index (`${open.machine?.id}/${open.name}`)}
+					{#if index > 0},{/if}
+					<span class="session">{open.name} <span class="harness">{open.harness}</span></span>
+				{/each}
 			</span>
 		{/if}
 		{#if connected && workspace.machines.length === 1}
@@ -104,7 +125,7 @@
 		<CopyLink
 			compact
 			label={`Copy link to ${workspace.name}`}
-			target={{ kind: 'workspace', workspace: workspace.name }}
+			target={{ kind: 'workspace', workspace: key }}
 		/>
 	</div>
 	<!-- After the metrics and Copy link, in reading order: the toggle above
@@ -210,6 +231,24 @@
 	}
 	.none {
 		font: var(--type-meta);
+		color: var(--text-3);
+	}
+	.owner,
+	.sessions {
+		font: var(--type-meta);
+		color: var(--text-2);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.badge {
+		margin-right: var(--space-1);
+		padding: 0 var(--space-2);
+		border: 1px solid var(--accent-line);
+		border-radius: 999px;
+		color: var(--accent);
+	}
+	.harness {
 		color: var(--text-3);
 	}
 	.on {

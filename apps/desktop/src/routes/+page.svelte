@@ -9,6 +9,7 @@
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { placeHref } from '$lib/nav/map-place';
 	import { placeKey } from '$lib/nav/places';
+	import { keyFor, nameOf } from '$lib/nav/machine';
 	import type { Attachment } from 'svelte/attachments';
 
 	setCrumbs(() => [{ label: 'Workspaces' }]);
@@ -30,7 +31,13 @@
 	let count = $derived(cards.value?.workspaces.length ?? 0);
 	let queue = $derived(
 		(waiting.value?.workspaces ?? [])
-			.flatMap((group) => group.entries.map((entry) => ({ workspace: group.workspace, entry })))
+			.flatMap((group) =>
+				group.entries.map((entry) => ({
+					workspace: keyFor(group),
+					machine: group.read_only ? (group.machine?.name ?? null) : null,
+					entry
+				}))
+			)
 			.sort((a, b) => Date.parse(b.entry.updated_at) - Date.parse(a.entry.updated_at))
 	);
 </script>
@@ -71,7 +78,7 @@
 					</div>
 				{:else if cards.value}
 					<ol>
-						{#each cards.value.workspaces as workspace (workspace.name)}
+						{#each cards.value.workspaces as workspace (keyFor(workspace))}
 							<li><WorkspaceCard {workspace} /></li>
 						{/each}
 					</ol>
@@ -90,7 +97,7 @@
 				<p class="hint">Nothing needs you right now.</p>
 			{:else}
 				<ol>
-					{#each queue as { workspace, entry } (`${workspace}/${entry.id}`)}
+					{#each queue as { workspace, machine, entry } (`${workspace}/${entry.id}`)}
 						<!-- Each opens the entry over its place on the map, so Back shows where it is. -->
 						<li
 							data-place={placeKey(workspace, entry.id)}
@@ -102,7 +109,9 @@
 								data-via={placeHref(workspace, entry.id, entry.parent)}
 							>
 								<span class="meta">
-									<span class="ws">{workspace}</span>
+									<span class="ws">
+										{nameOf(workspace)}{#if machine}&nbsp;· {machine}{/if}
+									</span>
 									<span class="id">{entry.id}</span>
 									<RelativeTime iso={entry.updated_at} />
 								</span>

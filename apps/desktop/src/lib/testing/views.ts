@@ -115,6 +115,20 @@ export const views: View[] = [
 		load: () => import('../../routes/w/[workspace]/entry/[entry]/+page.svelte')
 	},
 	{
+		name: "Omarchy's workspace, read from its copy",
+		route: '/w/[workspace]/list',
+		url: '/m/0193a1b2-0000-7000-8000-00000000000b/w/orc-notes/list',
+		params: { workspace: 'orc-notes@0193a1b2-0000-7000-8000-00000000000b' },
+		load: () => import('../../routes/w/[workspace]/list/+page.svelte')
+	},
+	{
+		name: 'an entry on Omarchy, read from its copy',
+		route: '/w/[workspace]/entry/[entry]',
+		url: '/m/0193a1b2-0000-7000-8000-00000000000b/w/orc-notes/entry/e30',
+		params: { workspace: 'orc-notes@0193a1b2-0000-7000-8000-00000000000b', entry: 'e30' },
+		load: () => import('../../routes/w/[workspace]/entry/[entry]/+page.svelte')
+	},
+	{
 		name: "an entry's human note",
 		route: '/w/[workspace]/entry/[entry]/human-note',
 		url: '/w/orc-notes/entry/e30/human-note',

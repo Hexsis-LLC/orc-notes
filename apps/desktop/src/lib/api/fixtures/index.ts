@@ -29,6 +29,7 @@ import {
 	sessions,
 	workflows,
 	workspaces,
+	omarchyMachine,
 	type FixtureEntry
 } from './data';
 
@@ -414,6 +415,12 @@ function resolveReference(reference: string): { route: string } {
 			`'${reference}' isn't a valid reference: it must start with orcnotes:// and name something Orc Notes holds.`,
 			{ reference }
 		);
+	// A reference naming Omarchy opens its copy, under /m/<id>.
+	const qualified = reference.match(/^orcnotes:\/\/([^@/]+)@(.*)$/);
+	if (qualified && decodeURIComponent(qualified[1]).toLowerCase() === 'omarchy') {
+		const { route } = resolveReference(`orcnotes://${qualified[2]}`);
+		return { route: route.replace(/^\/w\//, `/m/${omarchyMachine.id}/w/`) };
+	}
 	const match = reference.match(/^orcnotes:\/\/([a-z0-9-]*)(\/[^?#]*)?(\?[^#]*)?$/);
 	if (!match) throw invalid();
 	const [, workspace, path = '', query = ''] = match;
@@ -472,15 +479,22 @@ const handlers: Record<string, (args: Args) => unknown> = {
 			.filter((g) => g.entries.length > 0);
 		return { total: groups.reduce((n, g) => n + g.entries.length, 0), workspaces: groups };
 	},
-	workspace: ({ workspace }) => {
-		const card = workspaces.find((w) => w.name === workspace);
+	workspace: ({ workspace, machine }) => {
+		const card = workspaces.find(
+			(w) => w.name === workspace && (machine ? w.machine?.id === machine : !w.read_only)
+		);
 		if (!card) throw new Refusal('WORKSPACE_NOT_FOUND', `No workspace named ${String(workspace)}.`);
 		const { name, repo_root, created_at, last_activity_at } = card;
 		return {
 			workspace: { name, repo_root, created_at, last_activity_at },
 			sessions,
 			workflows,
-			reference: card.reference
+			reference: card.reference,
+			// Another machine's copy says where the read came from; the
+			// fixtures read the same entries for it.
+			...(machine && card.machine
+				? { held_on: { machine: card.machine, as_of: card.as_of ?? null, stopped: null } }
+				: {})
 		};
 	},
 	entries: ({ workspace, filter }) => {
