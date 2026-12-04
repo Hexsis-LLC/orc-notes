@@ -457,6 +457,10 @@ fn view_text(view: &InstructionsView) -> String {
         parts.push(section("Machine instructions", lines(&view.machine)));
     }
     parts.push(section("Workspace instructions", lines(&view.workspace)));
+    // Other machines' that would apply but don't (review round 1 of #142).
+    if !view.not_applied.is_empty() {
+        parts.push(section("Not applied here", lines(&view.not_applied)));
+    }
     parts.push("Workflows (live):".to_owned());
     for workflow in &view.workflows {
         parts.push(workflow_text(workflow));

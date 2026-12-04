@@ -1149,7 +1149,10 @@ pub fn other_machines(state: &AppState) -> CommandResult {
                 })?
                 .collect::<rusqlite::Result<_>>()?
             };
-            Ok((instruction_read::machine_instructions(tx)?, policies))
+            Ok((
+                instruction_read::machine_instructions(tx)?.own_only(),
+                policies,
+            ))
         }) else {
             continue;
         };

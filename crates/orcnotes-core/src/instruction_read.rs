@@ -8,7 +8,7 @@ use crate::instruction::{self, Instruction, Layer};
 use crate::reference::{Reference, Target};
 use crate::workflow_reference::{WorkflowReference, workflow_reference};
 use crate::workspace::{self, Workspace};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 
 /// An instruction with its reference.
@@ -36,6 +36,22 @@ pub struct MachineInstructions {
     /// instructions and its scope from another machine's (sync-service
     /// phase 5, FR-036).
     pub this_machine: Option<crate::machine::MachineRef>,
+}
+
+impl MachineInstructions {
+    /// Only the database's own: a copy of another machine also holds the
+    /// instructions that machine kept from others, which aren't its own
+    /// (review round 1 of #142, H2).
+    pub fn own_only(mut self) -> Self {
+        self.global.retain(|view| view.instruction.owned_here);
+        for group in &mut self.harness {
+            group
+                .instructions
+                .retain(|view| view.instruction.owned_here);
+        }
+        self.harness.retain(|group| !group.instructions.is_empty());
+        self
+    }
 }
 
 /// A workspace's own instructions and its workflows as the generated
@@ -190,6 +206,9 @@ pub fn resolve(conn: &Connection, reference: &Reference) -> Result<Instruction> 
         }
         live
     };
+    if within.is_none() {
+        ensure_this_machines(conn, reference, id)?;
+    }
     let (found, workspace) = find(conn, id, within, true)?;
     let expected = workspace.map(|w| w.name).unwrap_or_default();
     if expected != reference.workspace {
@@ -202,4 +221,66 @@ pub fn resolve(conn: &Connection, reference: &Reference) -> Result<Instruction> 
         ));
     }
     Ok(found)
+}
+
+/// For a reference to a global, harness, or machine instruction: one that
+/// names this machine names only this machine's own, so a number another
+/// machine's kept instruction holds here, after this machine's own moved
+/// off it, answers with where this machine's moved to; and one that names
+/// no machine, when both could be meant, is refused as ambiguous, naming
+/// each (review round 1 of #142, H1).
+fn ensure_this_machines(conn: &Connection, reference: &Reference, id: &str) -> Result<()> {
+    let number = instruction::parse_id(id)?;
+    let kept_owner: Option<String> = conn
+        .query_row(
+            "SELECT owner_machine FROM instructions
+              WHERE number = ?1 AND workspace_id IS NULL AND owner_machine IS NOT NULL",
+            [number],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(owner) = kept_owner else {
+        return Ok(());
+    };
+    let this = instruction::this_machine_named(conn)?;
+    let names_this = match (&reference.machine, &this) {
+        (Some(named), Some((this_id, this_name))) => {
+            named == this_id || named.eq_ignore_ascii_case(this_name)
+        }
+        _ => false,
+    };
+    let moved = instruction::moved_to(conn, number, None)?;
+    match (names_this, moved, &reference.machine) {
+        (true, Some(now), _) => Err(instruction::renumbered_error(number, now)),
+        (true, None, _) => Err(Error::new(
+            ErrorCode::InstructionNotFound,
+            format!(
+                "this machine has no instruction {id}; another machine's holds that number here"
+            ),
+        )),
+        (false, Some(now), None) => {
+            let owner_name: String = conn
+                .query_row(
+                    "SELECT name FROM machines WHERE gid = ?1 ORDER BY id DESC LIMIT 1",
+                    [&owner],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .unwrap_or(owner);
+            let theirs =
+                Reference::new("", Target::Instruction(id.to_owned())).on(Some(owner_name.clone()));
+            let ours = Reference::new("", Target::Instruction(format!("i{now}")))
+                .on(this.map(|(_, name)| name));
+            let texts = [theirs.to_string(), ours.to_string()];
+            Err(Error::new(
+                ErrorCode::ReferenceAmbiguous,
+                format!(
+                    "{id} is {owner_name}'s instruction here, and was also this machine's own before it moved to i{now}; name the one you mean: {}",
+                    texts.join(" or ")
+                ),
+            )
+            .with_details(serde_json::json!({"references": texts})))
+        }
+        _ => Ok(()),
+    }
 }

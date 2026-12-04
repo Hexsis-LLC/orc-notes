@@ -60,13 +60,20 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
         fresh.push((copy.machine.clone(), cursor, copied));
     }
     let this = (writer.this.gid.clone(), writer.this.name.clone());
-    let (this_known, said) = store.read(|tx| {
+    let listed: Vec<&str> = writer
+        .known
+        .iter()
+        .chain(std::iter::once(&writer.this))
+        .map(|machine| machine.gid.as_str())
+        .collect();
+    let (this_known, said, relisted) = store.read(|tx| {
         Ok((
             instruction::this_machine_named(tx)?.as_ref() == Some(&this),
             instruction::everywhere_said(tx)?,
+            listing_changed(tx, &listed)?,
         ))
     })?;
-    if fresh.is_empty() && this_known && said {
+    if fresh.is_empty() && this_known && said && !relisted {
         return Ok(Vec::new());
     }
     store.write(|tx| {
@@ -102,6 +109,7 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
                 )?;
             }
         }
+        notices.extend(mark_unlisted(tx, &listed)?);
         if let Some(everywhere) = instruction::now_everywhere(tx)?
             && !everywhere.is_empty()
         {
@@ -117,4 +125,73 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
         }
         Ok(notices)
     })
+}
+
+/// Each machine that owns instructions kept here, with whether the sync
+/// service lists it and whether this machine has marked it unlisted.
+fn owners(tx: &rusqlite::Transaction<'_>, listed: &[&str]) -> Result<Vec<(String, bool, bool)>> {
+    let mut stmt = tx.prepare(
+        "SELECT DISTINCT owner_machine,
+                EXISTS (SELECT 1 FROM sync_state WHERE key = 'unlisted_owner:' || owner_machine)
+           FROM instructions WHERE owner_machine IS NOT NULL",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+    })?;
+    let mut all = Vec::new();
+    for row in rows {
+        let (owner, marked) = row?;
+        let is_listed = listed.contains(&owner.as_str());
+        all.push((owner, is_listed, marked));
+    }
+    Ok(all)
+}
+
+/// Whether a machine that owns kept instructions was listed or unlisted
+/// since this machine last looked.
+fn listing_changed(tx: &rusqlite::Transaction<'_>, listed: &[&str]) -> Result<bool> {
+    Ok(owners(tx, listed)?
+        .iter()
+        .any(|(_, is_listed, marked)| is_listed == marked))
+}
+
+/// Once the sync service no longer lists a machine, the instructions kept
+/// from it stop applying here and stop being pending, with a notice, since
+/// they can't be changed from here; listed again, they apply again (review
+/// round 1 of #142, L4). Returns the notices.
+fn mark_unlisted(tx: &rusqlite::Transaction<'_>, listed: &[&str]) -> Result<Vec<String>> {
+    let mut notices = Vec::new();
+    for (owner, is_listed, marked) in owners(tx, listed)? {
+        let key = instruction::unlisted_key(&owner);
+        if is_listed {
+            if marked {
+                tx.execute("DELETE FROM sync_state WHERE key = ?1", [&key])?;
+            }
+            continue;
+        }
+        if marked {
+            continue;
+        }
+        tx.execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+            rusqlite::params![key, orcnotes_core::clock::now()],
+        )?;
+        tx.execute(
+            "DELETE FROM pending_instructions WHERE instruction_id IN
+                 (SELECT id FROM instructions WHERE owner_machine = ?1)",
+            [&owner],
+        )?;
+        let name: String = tx
+            .query_row(
+                "SELECT name FROM machines WHERE gid = ?1 ORDER BY id DESC LIMIT 1",
+                [&owner],
+                |row| row.get(0),
+            )
+            .optional()?
+            .unwrap_or_else(|| owner.clone());
+        notices.push(format!(
+            "the sync service no longer lists {name}, so the instructions kept from {name} no longer apply here and none of them is pending; `orcnotes instructions` lists them as not applied, and if {name} is added again and shares, they apply again"
+        ));
+    }
+    Ok(notices)
 }

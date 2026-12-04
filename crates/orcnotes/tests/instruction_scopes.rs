@@ -702,3 +702,490 @@ fn given_the_mac_adds_a_global_instruction_with_no_session_when_the_pc_syncs_the
         serde_json::json!([])
     );
 }
+
+/// Review round 1 of #142, H1: the Mac (slot 1) and the PC (slot 2) each
+/// had a global start instruction before connecting. The Mac's ends as
+/// i10; the PC's moves to i20, leaving a pointer at i10, the number the
+/// Mac's holds on the PC. The PC's new session s3 has both pending.
+mod given_the_macs_i10_kept_where_the_pc_once_had_its_own_i10 {
+    use super::*;
+
+    fn pre_connected(service: &SyncService, name: &str, text: &str) -> Env {
+        let (_, token) = service.add_machine(name);
+        let env = Env::with_session();
+        add(&env, text, &["--layer", "global"]);
+        env.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        env.ok(&["instructions", "list"]);
+        env.ok(&["sync", "now"]);
+        env
+    }
+
+    fn setup_numbers() -> (SyncService, Env, Env) {
+        let service = SyncService::start();
+        let mac = pre_connected(&service, "mac", "The Mac's own.");
+        let pc = pre_connected(&service, "pc", "The PC's own.");
+        mac.ok(&["sync", "now"]);
+        pc.ok(&["sync", "now"]);
+        pc.ok(&["session", "start", "s3", "--harness", "claude-code"]);
+        (service, mac, pc)
+    }
+
+    /// Acknowledges what's pending in `session` but `kept`.
+    fn ack_pending_except(env: &Env, session: &str, kept: &[&str]) {
+        let listed = env.json(&["instructions", "pending", "--session", session]);
+        for pending in listed["data"]["pending_instructions"].as_array().unwrap() {
+            let id = pending["id"].as_str().unwrap();
+            if !kept.contains(&id) {
+                env.ok(&["instructions", "ack", id, "--session", session]);
+            }
+        }
+    }
+
+    fn id_of(env: &Env, text: &str) -> String {
+        env.json(&["instructions", "list"])["data"]["instructions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|found| found["text"] == text)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    #[test]
+    fn then_the_macs_is_i10_and_the_pcs_is_i20_on_the_pc() {
+        let (_service, _mac, pc) = setup_numbers();
+
+        assert_eq!(
+            (id_of(&pc, "The Mac's own."), id_of(&pc, "The PC's own.")),
+            ("i10".to_owned(), "i20".to_owned())
+        );
+    }
+
+    #[test]
+    fn when_s3_acknowledges_i10_then_the_macs_is_no_longer_pending() {
+        let (_service, _mac, pc) = setup_numbers();
+
+        let acked = pc.json(&["instructions", "ack", "i10", "--session", "s3"]);
+
+        assert_eq!(
+            acked["data"]["acknowledgement"]["instruction"]["text"], "The Mac's own.",
+            "{acked}"
+        );
+    }
+
+    #[test]
+    fn when_s3_writes_for_i10_and_i20_then_the_write_succeeds() {
+        let (_service, _mac, pc) = setup_numbers();
+        ack_pending_except(&pc, "s3", &["i10", "i20"]);
+
+        let written = pc.json(&[
+            "fog",
+            "add",
+            "Is it done?",
+            "--session",
+            "s3",
+            "--for",
+            "i10",
+            "--for",
+            "i20",
+        ]);
+
+        assert_eq!(written["ok"], true, "{written}");
+    }
+
+    #[test]
+    fn when_the_reference_to_i10_names_no_machine_then_it_is_refused_as_ambiguous() {
+        let (_service, _mac, pc) = setup_numbers();
+
+        let shown = pc.json(&["show", "orcnotes:///instruction/i10"]);
+
+        assert_eq!(shown["error"]["code"], "REFERENCE_AMBIGUOUS", "{shown}");
+    }
+
+    #[test]
+    fn when_the_reference_to_i10_names_no_machine_then_the_refusal_names_both() {
+        let (_service, _mac, pc) = setup_numbers();
+
+        let shown = pc.json(&["show", "orcnotes:///instruction/i10"]);
+
+        assert_eq!(
+            shown["error"]["details"]["references"],
+            serde_json::json!([
+                "orcnotes://mac@/instruction/i10",
+                "orcnotes://pc@/instruction/i20"
+            ])
+        );
+    }
+
+    #[test]
+    fn when_the_reference_to_i10_names_the_pc_then_it_answers_with_i20() {
+        let (_service, _mac, pc) = setup_numbers();
+
+        let shown = pc.json(&["show", "orcnotes://pc@/instruction/i10"]);
+
+        assert_eq!(
+            (&shown["error"]["code"], &shown["error"]["details"]["now"]),
+            (&"INSTRUCTION_RENUMBERED".into(), &"i20".into())
+        );
+    }
+
+    #[test]
+    fn when_the_pc_links_i10_then_the_link_names_the_mac() {
+        let (_service, _mac, pc) = setup_numbers();
+
+        let linked = pc.json(&["link", "instruction", "i10"]);
+
+        assert_eq!(
+            linked["data"]["reference"], "orcnotes://mac@/instruction/i10",
+            "{linked}"
+        );
+    }
+}
+
+/// Review round 1 of #142, H2: a session on the PC comes due under the
+/// Mac's every:1 instruction, acknowledges it, and carries it out; each
+/// machine's copy of the others replays all of that.
+mod given_a_pc_session_that_acted_under_the_macs_instruction {
+    use super::*;
+
+    fn act_under_the_macs(mac: &Env, pc: &Env) {
+        let mut all = vec!["instructions", "add", "Commit often.", "--layer", "global"];
+        all.extend_from_slice(&["--cadence", "every:1"]);
+        let id = mac.json(&all)["data"]["instruction"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        sync(mac, pc);
+        // It comes due at each write: acknowledged once, carried out once.
+        pc.write(&["fog", "add", "One"]);
+        pc.ok(&["instructions", "ack", &id, "--session", "s1"]);
+        pc.write(&["fog", "add", "Two"]);
+        pc.write(&["fog", "add", "Three", "--for", &id]);
+        pc.ok(&["sync", "now"]);
+    }
+
+    fn stopped(env: &Env) -> Value {
+        env.json(&["sync", "status"])["data"]["stopped"].clone()
+    }
+
+    #[test]
+    fn when_the_mac_fetches_the_pcs_work_then_its_copy_of_the_pc_doesnt_stop() {
+        let (_service, mac, pc) = setup();
+        act_under_the_macs(&mac, &pc);
+
+        mac.ok(&["sync", "now"]);
+
+        assert_eq!(
+            (stopped(&mac), stopped(&pc)),
+            (serde_json::json!([]), serde_json::json!([]))
+        );
+    }
+
+    #[test]
+    fn when_the_mac_fetches_the_pcs_work_then_its_copy_holds_the_pcs_fog() {
+        let (_service, mac, pc) = setup();
+        act_under_the_macs(&mac, &pc);
+
+        mac.ok(&["sync", "now"]);
+
+        let fog = mac.json(&["fog", "list", "--machine", "pc", "--workspace", "repo"]);
+        assert_eq!(
+            fog["data"]["fog"].as_array().map(Vec::len),
+            Some(3),
+            "{fog}"
+        );
+    }
+
+    #[test]
+    fn when_the_mac_lists_the_pcs_instructions_then_its_own_isnt_among_them() {
+        let (_service, mac, pc) = setup();
+        act_under_the_macs(&mac, &pc);
+        mac.ok(&["sync", "now"]);
+
+        let listed = mac.json(&["instructions", "list", "--all-machines"]);
+
+        assert!(
+            !listed["data"]["other_machines"]
+                .to_string()
+                .contains("Commit often."),
+            "{listed}"
+        );
+    }
+
+    #[test]
+    fn when_a_third_machine_fetches_the_pcs_work_then_its_copy_of_the_pc_doesnt_stop() {
+        let (service, mac, pc) = setup();
+        let omarchy = connected(&service, "omarchy");
+        act_under_the_macs(&mac, &pc);
+
+        omarchy.ok(&["sync", "now"]);
+
+        assert_eq!(stopped(&omarchy), serde_json::json!([]));
+    }
+}
+
+// Review round 1 of #142, L1: the notice is said once, even after another
+// machine connects and this one keeps its instructions.
+#[test]
+fn given_a_machine_that_said_its_instructions_apply_everywhere_when_another_connects_and_they_sync_then_it_isnt_said_again()
+ {
+    let service = SyncService::start();
+    let (_, token) = service.add_machine("mac");
+    let mac = Env::with_session();
+    add(&mac, "Lint first.", &["--layer", "global"]);
+    mac.ok(&[
+        "sync",
+        "connect",
+        &service.url(),
+        "--token",
+        &token,
+        "--share-workspaces",
+    ]);
+    mac.ok(&["instructions", "list"]);
+    let pc = connected(&service, "pc");
+    add(&pc, "The PC's own.", &["--layer", "global"]);
+    pc.ok(&["sync", "now"]);
+    mac.ok(&["sync", "status"]);
+    mac.ok(&["sync", "now"]);
+
+    let next = mac.json(&["instructions", "list"]);
+
+    assert!(
+        next["ok"] == true
+            && !next["notices"]
+                .to_string()
+                .contains("now apply on every machine"),
+        "{next}"
+    );
+}
+
+// Review round 1 of #142, L3: the refusal's advice runs as written there.
+mod given_the_pc_changing_the_macs_instruction {
+    use super::*;
+
+    #[test]
+    fn when_it_edits_the_text_then_the_advice_carries_the_new_text() {
+        let (_service, mac, pc) = setup();
+        let id = add(&mac, "Lint first.", &["--layer", "global"]);
+        sync(&mac, &pc);
+
+        let refused = pc.json(&["instructions", "edit", &id, "--text", "Lint, then push."]);
+
+        let advice = format!("orcnotes instructions edit {id} --text 'Lint, then push.'");
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains(&advice),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn when_it_removes_it_then_the_advice_carries_the_reason() {
+        let (_service, mac, pc) = setup();
+        let id = add(&mac, "Lint first.", &["--layer", "global"]);
+        sync(&mac, &pc);
+
+        let refused = pc.json(&["instructions", "remove", &id, "--reason", "Not needed."]);
+
+        let advice = format!("orcnotes instructions remove {id} --reason 'Not needed.'");
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains(&advice),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn when_the_advice_is_run_on_the_mac_then_it_changes_the_instruction() {
+        let (_service, mac, pc) = setup();
+        let id = add(&mac, "Lint first.", &["--layer", "global"]);
+        sync(&mac, &pc);
+        pc.json(&["instructions", "edit", &id, "--text", "Lint, then push."]);
+
+        let run = mac.json(&["instructions", "edit", &id, "--text", "Lint, then push."]);
+
+        assert_eq!(
+            run["data"]["instruction"]["text"], "Lint, then push.",
+            "{run}"
+        );
+    }
+}
+
+/// Review round 1 of #142, L4: the Mac's start instruction, kept on the PC
+/// and pending in the PC's new session s3, then the Mac removed from the
+/// sync service.
+mod given_the_mac_removed_after_the_pc_kept_its_instruction {
+    use super::*;
+
+    fn setup_removed() -> (SyncService, Env, Env, String, String) {
+        let service = SyncService::start();
+        let (uid, token) = service.add_machine("mac");
+        let mac = Env::with_session();
+        mac.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        let pc = connected(&service, "pc");
+        let id = add(&mac, "Read the plan.", &["--layer", "global"]);
+        sync(&mac, &pc);
+        pc.ok(&["session", "start", "s3", "--harness", "claude-code"]);
+        service.remove(&uid);
+        pc.ok(&["sync", "status"]);
+        (service, mac, pc, id, uid)
+    }
+
+    fn pending(env: &Env, session: &str) -> Vec<String> {
+        env.json(&["instructions", "pending", "--session", session])["data"]["pending_instructions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|found| found["id"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn when_s3_lists_whats_pending_then_the_macs_isnt() {
+        let (_service, _mac, pc, id, _) = setup_removed();
+
+        assert!(!pending(&pc, "s3").contains(&id));
+    }
+
+    #[test]
+    fn when_s3_reads_its_instructions_then_the_macs_is_listed_as_not_applied() {
+        let (_service, _mac, pc, _, _) = setup_removed();
+
+        let text = pc.ok(&["instructions", "--session", "s3"]).stdout;
+
+        assert!(
+            text.contains("from mac, removed; not applied, start] Read the plan."),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn when_the_pc_reads_its_sync_status_then_it_names_the_mac() {
+        let (_service, _mac, pc, id, _) = setup_removed();
+
+        let status = pc.json(&["sync", "status"]);
+
+        assert_eq!(
+            status["data"]["unlisted_instructions"],
+            serde_json::json!([{
+                "machine": status["data"]["unlisted_instructions"][0]["machine"],
+                "name": "mac",
+                "instructions": [id],
+            }])
+        );
+    }
+
+    #[test]
+    fn when_the_mac_is_added_again_and_shares_then_its_instruction_applies_again() {
+        let (service, mac, pc, _, _) = setup_removed();
+        mac.ok(&["sync", "disconnect", "--reason", "Removed."]);
+        let (_, token) = service.add_machine("mac");
+        mac.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        mac.ok(&["sync", "now"]);
+        pc.ok(&["sync", "status"]);
+        pc.ok(&["sync", "now"]);
+
+        assert!(applying(&pc, "s3").contains(&"Read the plan.".to_owned()));
+    }
+}
+
+/// Review round 1 of #142, L5: the Mac's instruction, kept on the PC and
+/// pending in s3, whose next update clashes with the PC's own number, as
+/// a Mac on an older Orc Notes would send. Simulated in the PC's copy of
+/// the Mac, with its cursor moved on so the PC keeps it again.
+mod given_an_update_to_a_kept_instruction_held_back {
+    use super::*;
+
+    fn setup_held() -> (SyncService, Env, Env, String) {
+        let (service, mac, pc) = setup();
+        let own = add(&pc, "The PC's own.", &["--layer", "global"]);
+        let id = add(&mac, "Read the plan.", &["--layer", "global"]);
+        sync(&mac, &pc);
+        pc.ok(&["session", "start", "s3", "--harness", "claude-code"]);
+        let copies = pc.data.join("sync").join("machines");
+        let copy = std::fs::read_dir(&copies)
+            .unwrap()
+            .flatten()
+            .next()
+            .unwrap()
+            .path();
+        let conn = rusqlite::Connection::open(copy.join("orcnotes.db")).unwrap();
+        conn.execute(
+            "UPDATE instructions SET number = ?1 WHERE text = 'Read the plan.'",
+            [own.trim_start_matches('i').parse::<i64>().unwrap()],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE sync_state SET value = CAST(value AS INTEGER) + 1000 WHERE key = 'copy_cursor'",
+            [],
+        )
+        .unwrap();
+        (service, mac, pc, id)
+    }
+
+    #[test]
+    fn when_s3_lists_whats_pending_then_the_kept_one_isnt() {
+        let (_service, _mac, pc, id) = setup_held();
+
+        let listed = pc.json(&["instructions", "pending", "--session", "s3"]);
+
+        assert!(
+            !listed["data"]["pending_instructions"]
+                .to_string()
+                .contains(&format!("\"{id}\"")),
+            "{listed}"
+        );
+    }
+
+    #[test]
+    fn when_s3_reads_its_instructions_then_it_is_listed_as_held_back() {
+        let (_service, _mac, pc, _) = setup_held();
+
+        let text = pc.ok(&["instructions", "--session", "s3"]).stdout;
+
+        assert!(
+            text.contains("from mac, held back; not applied, start] Read the plan."),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn when_the_pc_reads_its_sync_status_then_it_lists_it_as_held() {
+        let (_service, _mac, pc, _) = setup_held();
+        pc.ok(&["instructions", "list"]);
+
+        let status = pc.json(&["sync", "status"]);
+
+        assert_eq!(
+            status["data"]["held_instructions"][0]["name"], "mac",
+            "{status}"
+        );
+    }
+}

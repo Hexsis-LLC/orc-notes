@@ -314,6 +314,12 @@ pub struct Instruction {
     /// with no machine, on a machine that is or was connected (FR-036).
     #[serde(skip)]
     pub everywhere: bool,
+    /// Why another machine's instruction kept here doesn't apply here:
+    /// `removed`, when the sync service no longer lists its machine, or
+    /// `held back`, while its update clashes with this machine's numbers
+    /// (review round 1 of #142, L4, L5).
+    #[serde(skip)]
+    pub not_applied: Option<String>,
     /// How it was removed; only a removed instruction carries it, as the
     /// fields `removed_at`, `removed_reason`, and `removed_session`.
     #[serde(flatten)]
@@ -565,6 +571,30 @@ pub fn ensure_current(conn: &Connection, number: i64, workspace: Option<i64>) ->
     if crate::sync::scope::replaying() {
         return Ok(());
     }
+    // A live instruction that holds the number now, this machine's own or
+    // one kept from another machine, wins over a pointer from it: another
+    // machine's instruction can take a number this machine's moved off
+    // (review round 1 of #142, H1).
+    let held: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM instructions
+                         WHERE number = ?1 AND removed_at IS NULL
+                           AND (workspace_id = ?2 OR workspace_id IS NULL))",
+        params![number, workspace],
+        |row| row.get(0),
+    )?;
+    if held {
+        return Ok(());
+    }
+    let moved = moved_to(conn, number, workspace)?;
+    match moved {
+        Some(now) => Err(renumbered_error(number, now)),
+        None => Ok(()),
+    }
+}
+
+/// Where this machine's own number `number` moved to, when a renumbering
+/// moved it, in `workspace` or among global and harness instructions.
+pub fn moved_to(conn: &Connection, number: i64, workspace: Option<i64>) -> Result<Option<i64>> {
     let moved: Option<i64> = conn
         .query_row(
             "SELECT i.number FROM instruction_renumbers r
@@ -581,19 +611,24 @@ pub fn ensure_current(conn: &Connection, number: i64, workspace: Option<i64>) ->
             |row| row.get(0),
         )
         .optional()?;
-    match moved {
-        Some(now) => Err(Error::new(
-            ErrorCode::InstructionRenumbered,
-            format!(
-                "i{number} is now i{now}: connecting this machine to a sync service renumbered it, so its global and harness instructions and synced ones never share a number; use i{now}"
-            ),
-        )
-        .with_details(serde_json::json!({
-            "instruction": format!("i{number}"),
-            "now": format!("i{now}"),
-        }))),
-        None => Ok(()),
-    }
+    Ok(moved)
+}
+
+/// The refusal of an old number `number`, now `now`. Connecting moved it,
+/// so a global, harness, or synced instruction never shares a number, or,
+/// since phase 5 of sync-service, the upgrade moved a global, harness, or
+/// machine one to this machine's slot (review round 1 of #142, L2).
+pub fn renumbered_error(number: i64, now: i64) -> Error {
+    Error::new(
+        ErrorCode::InstructionRenumbered,
+        format!(
+            "i{number} is now i{now}: this machine renumbered it, on connecting to a sync service or on moving its instructions to numbers ending in its slot, so no two instructions share a number; use i{now}"
+        ),
+    )
+    .with_details(serde_json::json!({
+        "instruction": format!("i{number}"),
+        "now": format!("i{now}"),
+    }))
 }
 
 /// How an instruction was removed (FR-019).
@@ -629,6 +664,9 @@ impl Instruction {
             && let Some(owner) = &self.owner
         {
             label.push_str(&format!(" · from {}", owner.name));
+            if let Some(why) = &self.not_applied {
+                label.push_str(&format!(", {why}; not applied"));
+            }
         }
         label
     }
@@ -658,7 +696,14 @@ macro_rules! columns {
          (SELECT name FROM machines WHERE machines.gid = instructions.owner_machine
            ORDER BY machines.id DESC LIMIT 1),
          (SELECT value FROM sync_state WHERE key = 'this_machine'),
-         (SELECT value FROM sync_state WHERE key = 'this_machine_name')"
+         (SELECT value FROM sync_state WHERE key = 'this_machine_name'),
+         (CASE WHEN instructions.owner_machine IS NULL THEN NULL
+               WHEN EXISTS (SELECT 1 FROM sync_state
+                             WHERE key = 'unlisted_owner:' || instructions.owner_machine)
+                 THEN 'removed'
+               WHEN EXISTS (SELECT 1 FROM sync_state
+                             WHERE key = 'held_instruction:' || instructions.gid)
+                 THEN 'held back' END)"
     };
 }
 
@@ -670,7 +715,24 @@ pub const THIS_MACHINE: &str = "this_machine";
 /// The SQL that's true of a row that applies on this machine: it has no
 /// machine, or its machine is this one.
 const APPLIES_HERE: &str = "(scope_machine IS NULL
-      OR scope_machine = (SELECT value FROM sync_state WHERE key = 'this_machine'))";
+      OR scope_machine = (SELECT value FROM sync_state WHERE key = 'this_machine'))
+     AND NOT (owner_machine IS NOT NULL
+              AND (EXISTS (SELECT 1 FROM sync_state WHERE key = 'unlisted_owner:' || owner_machine)
+                   OR EXISTS (SELECT 1 FROM sync_state WHERE key = 'held_instruction:' || gid)))";
+
+/// The `sync_state` key saying the sync service no longer lists the
+/// machine `owner`, so the instructions kept from it don't apply here
+/// (review round 1 of #142, L4).
+pub fn unlisted_key(owner: &str) -> String {
+    format!("unlisted_owner:{owner}")
+}
+
+/// The `sync_state` key saying the kept instruction `gid`'s update is held
+/// back, its new number clashing with this machine's, so it doesn't apply
+/// here until its machine is updated (review round 1 of #142, L5).
+fn held_key(gid: &str) -> String {
+    format!("held_instruction:{gid}")
+}
 
 /// The layer a row's columns make, as SQL: `machine` for one stored as
 /// `global` with a machine.
@@ -681,7 +743,7 @@ const SELECT: &str = concat!("SELECT ", columns!(), " FROM instructions");
 
 /// How many columns [`columns!`] names, so a query that adds its own after
 /// them reads those from here.
-const COLUMN_COUNT: usize = 16;
+const COLUMN_COUNT: usize = 17;
 
 const ORDER: &str = "ORDER BY CASE layer WHEN 'global' THEN 0 WHEN 'harness' THEN 1 ELSE 2 END, id";
 
@@ -727,6 +789,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Instruction> {
         },
         owned_here,
         everywhere,
+        not_applied: row.get(16)?,
         workspace_id: row.get(3)?,
         cadence: row.get(4)?,
         text: row.get(5)?,
@@ -972,7 +1035,7 @@ pub enum Rescope<'a> {
 
 /// Refuses a change to `instruction` when another machine owns it, with
 /// `INSTRUCTION_ON_OTHER_MACHINE` naming that machine (sync-service FR-033).
-fn ensure_owned_here(instruction: &Instruction, verb: &str) -> Result<()> {
+fn ensure_owned_here(instruction: &Instruction, verb: &str, flags: &str) -> Result<()> {
     if instruction.owned_here {
         return Ok(());
     }
@@ -983,7 +1046,7 @@ fn ensure_owned_here(instruction: &Instruction, verb: &str) -> Result<()> {
     Err(Error::new(
         ErrorCode::InstructionOnOtherMachine,
         format!(
-            "{} is {machine}'s instruction, kept here from its copy, so it changes only on {machine}; run `orcnotes instructions {verb} {}` there",
+            "{} is {machine}'s instruction, kept here from its copy, so it changes only on {machine}; run `orcnotes instructions {verb} {}{flags}` there",
             instruction.id, instruction.id
         ),
     )
@@ -1006,7 +1069,33 @@ pub fn edit_scoped(
     acting: Option<&Session>,
 ) -> Result<Instruction> {
     let instruction = get(conn, id, workspace)?;
-    ensure_owned_here(&instruction, "edit")?;
+    if !instruction.owned_here {
+        // The same change, as it runs on the owning machine (review round 1
+        // of #142, L3).
+        let mut flags = String::new();
+        if let Some(text) = text {
+            flags.push_str(&format!(" --text {}", shell_quote(text)));
+        }
+        if let Some(cadence) = cadence {
+            flags.push_str(&format!(" --cadence {cadence}"));
+        }
+        match rescope {
+            Some(Rescope::Machine(gid)) => {
+                let name: String = conn
+                    .query_row(
+                        "SELECT name FROM machines WHERE gid = ?1 ORDER BY id DESC LIMIT 1",
+                        [gid],
+                        |row| row.get(0),
+                    )
+                    .optional()?
+                    .unwrap_or_else(|| gid.to_owned());
+                flags.push_str(&format!(" --machine {}", shell_quote(&name)));
+            }
+            Some(Rescope::AnyMachine) => flags.push_str(" --any-machine"),
+            None => {}
+        }
+        ensure_owned_here(&instruction, "edit", &flags)?;
+    }
     if text.is_none() && cadence.is_none() && rescope.is_none() {
         return Err(Error::new(
             ErrorCode::InvalidInput,
@@ -1099,7 +1188,11 @@ pub fn remove(
     acting: Option<&Session>,
 ) -> Result<Instruction> {
     let instruction = get(conn, id, workspace)?;
-    ensure_owned_here(&instruction, "remove")?;
+    ensure_owned_here(
+        &instruction,
+        "remove",
+        &format!(" --reason {}", shell_quote(reason.as_str())),
+    )?;
     ensure_not_pending_in_open_sessions(conn, &instruction, "remove")?;
     let pending_in: Vec<String> = {
         let mut stmt = conn.prepare(
@@ -1363,6 +1456,10 @@ pub struct InstructionsView {
     /// The machine instructions for this machine (sync-service FR-032).
     pub machine: Vec<Instruction>,
     pub workspace: Vec<Instruction>,
+    /// Other machines' instructions kept here that would apply but don't:
+    /// their machine was removed from the sync service, or their update is
+    /// held back (review round 1 of #142, L4, L5).
+    pub not_applied: Vec<Instruction>,
     pub workflows: Vec<WorkflowReference>,
 }
 
@@ -1378,6 +1475,16 @@ pub fn view(
         harness: Vec::new(),
         machine: Vec::new(),
         workspace: Vec::new(),
+        not_applied: query(
+            conn,
+            "(layer = 'global' OR (layer = 'harness' AND harness = ?1))
+             AND (scope_machine IS NULL
+                  OR scope_machine = (SELECT value FROM sync_state WHERE key = 'this_machine'))
+             AND owner_machine IS NOT NULL AND removed_at IS NULL
+             AND (EXISTS (SELECT 1 FROM sync_state WHERE key = 'unlisted_owner:' || owner_machine)
+                  OR EXISTS (SELECT 1 FROM sync_state WHERE key = 'held_instruction:' || gid))",
+            &[&harness],
+        )?,
         workflows: workflow_reference(conn, workspace)?,
     };
     for instruction in applicable(conn, Some(workspace), harness)? {
@@ -1992,7 +2099,26 @@ fn pending_named(
 ) -> Result<Vec<Named>> {
     let mut instructions: Vec<Instruction> = Vec::new();
     for id in ids {
-        let instruction = get(conn, id, Some(workspace))?;
+        // The instruction pending in the session with that number comes
+        // first, whatever else the number once named (review round 1 of
+        // #142, H1).
+        let number = parse_id(id)?;
+        let pending: Option<Instruction> = conn
+            .query_row(
+                &format!(
+                    "{SELECT} JOIN pending_instructions p ON p.instruction_id = instructions.id
+                      WHERE p.session_id = ?1 AND instructions.number = ?2
+                        AND (instructions.workspace_id = ?3 OR instructions.workspace_id IS NULL)
+                      ORDER BY instructions.workspace_id IS NULL LIMIT 1"
+                ),
+                params![session.id, number, workspace.id],
+                from_row,
+            )
+            .optional()?;
+        let instruction = match pending {
+            Some(found) => found,
+            None => get(conn, id, Some(workspace))?,
+        };
         if instructions
             .iter()
             .any(|named| named.row_id == instruction.row_id)
@@ -2300,8 +2426,25 @@ pub fn keep_from(
         )?;
         if clash {
             kept.held.push(format!("i{}", copy.number));
+            // The row kept from before stops applying while its update is
+            // held back (review round 1 of #142, L5).
+            if let Some(old) = &existing {
+                conn.execute(
+                    "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO NOTHING",
+                    params![held_key(&copy.gid), clock::now()],
+                )?;
+                conn.execute(
+                    "DELETE FROM pending_instructions WHERE instruction_id = ?1",
+                    [old.row_id],
+                )?;
+            }
             continue;
         }
+        conn.execute(
+            "DELETE FROM sync_state WHERE key = ?1",
+            [held_key(&copy.gid)],
+        )?;
         let Some(old) = existing else {
             conn.execute(
                 "INSERT INTO instructions
@@ -2354,7 +2497,9 @@ pub fn keep_from(
             && old.scope.machine.as_ref().map(|m| &m.id) == copy.scope_machine.as_ref()
             && old.cadence.to_string() == copy.cadence
             && old.text == copy.text
-            && old.removal.as_ref().map(|r| &r.removed_at) == copy.removed_at.as_ref();
+            && old.removal.as_ref().map(|r| &r.removed_at) == copy.removed_at.as_ref()
+            // A machine added again shares under its new identity.
+            && old.owner.as_ref().map(|owner| &owner.id) == Some(&machine.gid);
         if unchanged {
             continue;
         }
@@ -2362,7 +2507,7 @@ pub fn keep_from(
         conn.execute(
             "UPDATE instructions SET number = ?2, layer = ?3, harness = ?4, cadence = ?5,
                     text = ?6, updated_at = ?7, removed_at = ?8, removed_reason = ?9,
-                    scope_machine = ?10
+                    scope_machine = ?10, owner_machine = ?11
               WHERE id = ?1",
             params![
                 old.row_id,
@@ -2374,7 +2519,8 @@ pub fn keep_from(
                 copy.updated_at,
                 copy.removed_at,
                 copy.removed_reason,
-                copy.scope_machine
+                copy.scope_machine,
+                machine.gid
             ],
         )?;
         let new = conn.query_row(&format!("{SELECT} WHERE id = ?1"), [old.row_id], from_row)?;
@@ -2466,4 +2612,18 @@ pub fn now_everywhere(conn: &Connection) -> Result<Option<Vec<Instruction>>> {
         &[],
     )?;
     Ok(Some(everywhere))
+}
+
+/// `text` as one shell word: as it is when it's plain, otherwise in single
+/// quotes.
+fn shell_quote(text: &str) -> String {
+    if !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./:@".contains(c))
+    {
+        text.to_owned()
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
+    }
 }

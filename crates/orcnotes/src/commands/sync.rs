@@ -161,6 +161,7 @@ fn status(files: &Files) -> CommandResult {
                     "stopped": [],
                     "rebuilding": rebuilding,
                     "held_instructions": [],
+                    "unlisted_instructions": [],
                     "last_disconnect": last.as_ref().map(disconnect_json),
                 }),
                 text,
@@ -218,6 +219,25 @@ fn status(files: &Files) -> CommandResult {
                     json!({"machine": id, "name": name, "instructions": instructions})
                 })
                 .collect();
+            // Each machine the service no longer lists, whose instructions
+            // kept here no longer apply (review round 1 of #142, L4).
+            let listed: Vec<&str> = connection
+                .machines
+                .iter()
+                .map(|machine| machine.id.as_str())
+                .chain(std::iter::once(connection.machine.id.as_str()))
+                .collect();
+            let unlisted: Vec<Value> = unlisted_instructions(&listed)?
+                .into_iter()
+                .map(|(id, name, instructions)| {
+                    text.push_str(&format!(
+                        "\nThe sync service no longer lists {name}, so its {} kept here {} applied; they apply again if {name} is added again and shares.",
+                        instructions.join(", "),
+                        if instructions.len() == 1 { "isn't" } else { "aren't" },
+                    ));
+                    json!({"machine": id, "name": name, "instructions": instructions})
+                })
+                .collect();
             Ok(Output::new(
                 json!({
                     "connected": true,
@@ -234,12 +254,56 @@ fn status(files: &Files) -> CommandResult {
                     "stopped": stopped,
                     "rebuilding": rebuilding,
                     "held_instructions": held,
+                    "unlisted_instructions": unlisted,
                     "last_disconnect": Value::Null,
                 }),
                 text,
             ))
         }
     }
+}
+
+/// Each machine the sync service no longer lists, by global ID and name,
+/// with the live instructions kept here from it (review round 1 of #142,
+/// L4).
+fn unlisted_instructions(
+    listed: &[&str],
+) -> orcnotes_core::Result<Vec<(String, String, Vec<String>)>> {
+    let dir = orcnotes_core::store::data_dir()?;
+    if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        return Ok(Vec::new());
+    }
+    let mut store = orcnotes_core::Store::open(&dir)?;
+    store.read(|tx| {
+        let mut stmt = tx.prepare(
+            "SELECT i.owner_machine,
+                    COALESCE((SELECT name FROM machines m WHERE m.gid = i.owner_machine
+                               ORDER BY m.id DESC LIMIT 1), i.owner_machine),
+                    'i' || i.number
+               FROM instructions i
+              WHERE i.owner_machine IS NOT NULL AND i.removed_at IS NULL
+              ORDER BY i.owner_machine, i.number",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut all: Vec<(String, String, Vec<String>)> = Vec::new();
+        for row in rows {
+            let (id, name, instruction) = row?;
+            if listed.contains(&id.as_str()) {
+                continue;
+            }
+            match all.last_mut() {
+                Some(last) if last.0 == id => last.2.push(instruction),
+                _ => all.push((id, name, vec![instruction])),
+            }
+        }
+        Ok(all)
+    })
 }
 
 /// Each other machine whose instructions are held back here, by global ID,
