@@ -808,3 +808,43 @@ fn given_a_copy_being_rebuilt_when_a_name_only_it_may_hold_is_read_then_it_is_re
 
     assert_eq!(refused["error"]["code"], "DATABASE_BUSY");
 }
+
+/// The same, on a PC that then disconnected, whose `sync now` would refuse
+/// (review of #133, L-b).
+mod given_a_copy_being_rebuilt_on_a_machine_that_disconnected {
+    use super::*;
+
+    fn refused() -> Value {
+        let (_service, _mac, pc) = setup();
+        let held = orcnotes::holders::Holdings::read(&pc.data).unwrap();
+        std::fs::write(held.copies[0].dir.join(orcnotes::copies::REBUILDING), b"").unwrap();
+        pc.ok(&["sync", "disconnect", "--reason", "Travelling."]);
+        json_outside(&pc, &["entry", "show", "e1", "--workspace", "repo"])
+    }
+
+    #[test]
+    fn when_a_name_only_it_may_hold_is_read_then_it_is_refused_as_not_found() {
+        assert_eq!(refused()["error"]["code"], "WORKSPACE_NOT_FOUND");
+    }
+
+    #[test]
+    fn when_a_name_only_it_may_hold_is_read_then_the_refusal_names_the_copy_being_rebuilt() {
+        assert_eq!(
+            refused()["error"]["details"]["rebuilding"][0]["name"],
+            "mac"
+        );
+    }
+
+    #[test]
+    fn when_a_name_only_it_may_hold_is_read_then_the_refusal_doesnt_advise_sync_now() {
+        let refused = refused();
+
+        assert!(
+            !refused["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("sync now"),
+            "{refused}"
+        );
+    }
+}
