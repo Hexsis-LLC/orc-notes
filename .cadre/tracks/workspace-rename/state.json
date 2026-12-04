@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "workspace-rename",
+  "title": "Let agents rename a workspace",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-c2cbf46ac6173080a9862b80ad76d6ea",
+    "plan": "op:track-c2cbf46ac6173080a9862b80ad76d6ea",
+    "dependencyContext": "op:track-c2cbf46ac6173080a9862b80ad76d6ea"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-c2cbf46ac6173080a9862b80ad76d6ea"
+    }
+  ]
+}

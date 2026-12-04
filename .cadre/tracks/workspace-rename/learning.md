@@ -1,0 +1,72 @@
+# Incremental Learning: Let agents rename a workspace
+
+Never overwrite an earlier phase. Each phase begins by reading the learning of every declared dependency phase. A root phase reads the marked Pattern Seed section below. Parallel sibling phases do not assume or consume each other's learning.
+
+<!-- cadre:pattern-seed:start -->
+## Pattern Seed
+
+<!-- cadre:memory:start -->
+{"schemaVersion":1,"specRevision":1,"planRevision":1,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+<!-- cadre:memory:end -->
+
+Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
+
+- Spec revision: 1
+- Plan revision: 1
+
+| Pattern | Relevance to this track | Constraints to carry forward |
+| --- | --- | --- |
+| `patterns/actionable-refusals.md` | New and changed refusals: `WORKSPACE_RENAMED`, `WORKSPACE_ON_OTHER_MACHINE`, `WORKSPACE_NAME_TAKEN` for a former name or a copy's name, `NO_CHANGE`, and `WORKSPACE_MISMATCH`'s narrower meaning. | `WORKSPACE_RENAMED`'s advice gives the exact command with the new name in backticks (`--workspace <new>`, `orcnotes://<new>/…`) and `details.now`. A test extracts that advice and runs it in temporary folders and `PATH`, then checks the command succeeds. `WORKSPACE_NAME_TAKEN` names the workspace and machine that hold the name, so the agent can choose another. List new codes between `NOT_INSTALLED_CLI` and `STALE_SESSIONS` so the skill test reads them. No refusal may block the command that clears it: a rename never needs the old name to be free. |
+| `patterns/core-invariant-guards.md` | Unique names and reserved former names are core rules that `init`, `workspace rename`, and replay can each break. | Put the checks in the core, used by the CLI and by replay, never in the CLI alone. Check uniqueness, ignoring case, against live names and former names on every path that sets a name: `init` (named, `--name`, default), `rename`, and replay of `workspace.rename`. Test that every refused rename leaves nothing changed, with only the refusal log's row written. |
+| `patterns/scope-guards-to-the-change.md` | The former-name lookup and reservation must apply only where the name can still mean the renamed workspace. | A live workspace with the name always wins over a former name, and a former name over the record of deletions. A workspace may take back its own former name. The service's name change and the copy check apply only to the workspace's own machine and to copies this machine holds. Test both ways: the guard fires on the renamed workspace's former name, and stays quiet on an unrelated name and on the workspace's own former name. |
+
+### Reference: constraints from `sync-service` and `workspace-delete`
+
+The track declares no Cadre dependency: the orchestrator's choice, as for workspace-delete, because it would hold the whole track until `sync-service` completes. Plan phase 2 gates on `sync-service` phase 3 being merged on `main`. These constraints, read on 2026-12-04, are reference material. Before building on one, reread its source. If the hash differs, reassess the constraint and record the change in the phase learning.
+
+| Source | SHA-256 when read |
+| --- | --- |
+| `.cadre/tracks/sync-service/spec.md` | `e542e3cc5ab9d2e74c56a2d922210d34de047897c235d1115b248f678f576b1c` |
+| `.cadre/tracks/sync-service/learning.md` | `b9ee109bb67b7973a8c3a95fd2906a65ef18749094c0ff68857d94b3fba034c4` |
+| `.cadre/tracks/workspace-delete/spec.md` | `1b64879a41370cc5de3832530bd5408095dd9c7ee61a3a96113aaa722d36b098` |
+| `.cadre/tracks/workspace-delete/learning.md` | `5e934c9d2ae3a82e5383bf2c79ddddd0a53298adcea0f0bcbfbd38fb4c12ef15` |
+
+| ID | Constraint | Source |
+| --- | --- | --- |
+| `sync-service-relays-without-rules` | The service stores, numbers, and relays operations and never runs the rules (FR-016, ADR 0017). On PR #101 at `558e85a`, it reads a body in one place only: the workspace's name from `workspace.create`, `workspace.snapshot`, and a part's `workspace_name` (`ops::read`), upserted into `workspaces (gid, name)` in `store.rs`. A rename's `to` joins that one place. | `sync-service/spec.md` |
+| `sync-envelope-strict` | Each kind carries a body version, and readers for earlier versions are kept. `Envelope::from_json` refuses unknown fields, and the service refuses an unknown kind (`UNKNOWN_KIND`) or a schema outside its range (FR-016, NFR-008, ADR 0019). `workspace.rename` is an addition at version 1, and the service deploys from `main`, so it upgrades first. | `sync-service/spec.md` |
+| `sync-write-never-refused-offline` | An unreachable service never refuses a write. It commits locally, is queued, and the CLI says `Sync: sent.` or `Sync: queued, …` (NFR-002, FR-017). | `sync-service/spec.md` |
+| `sync-replay-checks-again` | Replay checks again only names resolving, uniqueness, ownership, the workflow graph, finish checks, `HUMAN_NOTE_REQUIRED`, and `expect`. It never judges holds again, and an operation whose hold is gone is moot (FR-019). A replayed rename checks `expect`, validity, and uniqueness. | `sync-service/spec.md` |
+| `sync-read-only-copies` | Phase 3 applies other machines' operations into a read-only copy per machine (`sync/machines/<machine>/`, `orcnotes::copies`) through `operations::replay`. A copy that can't apply an operation stops, says why, and starts again on another version. Phase 4 folds the copies into the main database (FR-018, FR-019; PR #101 at `558e85a`, `crates/orcnotes/src/copies.rs`). | `sync-service/spec.md`, PR #101 |
+| `sync-snapshot-same-schema` | A snapshot applies only at its writer's schema until migration on arrival is built (ADR 0019). A schema bump means machines must update together for snapshots to apply. | `docs/adr/0019-typed-sync-operations.md`, `sync-service/spec.md` (NFR-008) |
+| `sync-pause-and-another-service` | Disconnecting is a pause: a paused machine records writes and sends them on connecting again to the same service. Connecting to another service is a fresh first connect, whose snapshots carry each workspace's current rows (decision "Treat disconnecting as a pause"; `sync-service` T3.2, T3.3). | `sync-service/learning.md` |
+| `sync-tests-in-process` | No test touches the real data folders or `~/.claude`. Service tests start the service in process on a random port with a temporary database, and tokens are made at runtime (NFR-001, NFR-009). | `sync-service/spec.md` |
+| `delete-other-machine` | A workspace with `received_at` set belongs to its machine and is refused with `WORKSPACE_ON_OTHER_MACHINE`. The service acts only for the machine that first sent the workspace's operations (FR-012, FR-013). The rename shares the code and the lookup. | `workspace-delete/spec.md` |
+| `delete-table-map` | FR-006's test fails on any table not placed in its map, so a table added on `main`, such as `workspace_renames`, must be placed when the integration branch merges `main`. | `workspace-delete/spec.md` |
+| `delete-record-and-precedence` | The record of deletions, `deleted-workspaces.json`, gives `WORKSPACE_DELETED` for a recorded name or path, with a live workspace winning (FR-007, FR-008). Former names sit between a live name and the record. | `workspace-delete/spec.md` |
+| `delete-erases-outbox` | Deleting a shared workspace turns every outbox row of it into an erased operation, and the service erases every stored one, a queued or sent rename included (FR-010, FR-012). | `workspace-delete/spec.md` |
+| `delete-view-key` | The app's remembered view is the `orcnotes.view.<workspace>` key, keyed by name, which a delete removes (FR-019, FR-020). A rename moves it. | `workspace-delete/spec.md`, `workspace-delete/learning.md` |
+<!-- cadre:pattern-seed:end -->
+
+## Phase 1: Decisions, schema 8, the command, and former names
+
+### Inputs read
+
+{{FILES_PATTERNS_DEPENDENCY_PHASE_LEARNING}}
+
+### Task observations
+
+{{OBSERVATIONS_WITH_TASK_AND_COMMIT}}
+
+### Decisions and corrections
+
+{{DECISIONS_AND_CORRECTIONS}}
+
+### Reusable pattern candidates
+
+{{CANDIDATES_OR_NONE}}
+
+### Phase completion
+
+- Commit: {{PHASE_COMPLETION_COMMIT}}
+- Human verification: {{APPROVAL_RECORD}}
