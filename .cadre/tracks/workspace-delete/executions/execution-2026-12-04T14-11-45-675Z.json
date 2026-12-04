@@ -4,7 +4,7 @@
   "executionId": "2026-12-04T14-11-45-675Z",
   "trackId": "workspace-delete",
   "status": "in_progress",
-  "checkpoint": "approved",
+  "checkpoint": "T2.3:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -284,7 +284,7 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -388,16 +388,41 @@
         "P1",
         "T2.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "e5146275bd6493461cd9c7769ce0dd29d481b00f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "crates/orcnotes/tests/receive_delete.rs: 17 pass on this Mac and on Linux in Docker, including the end-to-end re-pull against the service in process (removing the rewritten-part check fails it) and revision 10's name stripping in the copy (removing it fails the unique-name test; a shared name stays). T2.3's work is 6c8cdd44, fd52e90d, and e5146275; format and clippy clean on the touched crates. CI runs the full task check on #136.",
+      "approval": "The orchestrator's go-ahead on 2026-12-04 for T2.2 and T2.3, and its approval of revision 10 (digest 4d0166ab25cef9c49fd89b9877f380c94ab763aade6102e1ee7237f16a4a5e85), under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "receivers keep no store of received envelopes in phase 3, so FR-011's received operations are the copy's rows and its part keys",
+          "a copy keeps each unfinished part's arrival seq and body version as JSON in its part key; a legacy bare-text part with no seq stops the copy instead of re-pulling",
+          "the re-pull rewinds the copy cursor under its apply.lock and refetches the machine's operations, adapted from rebuild_copy",
+          "receivers strip session names in the copy's details by the deleting machine's rule, judged within the copy"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.4: the round trip with two or three machines and the service in process, the SYNC_DELETE_UNSENT refusals, and AC-005's full seeds.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/receive.rs",
+            "sha256": "b0c75a80e6073c0f773652aac1945f0b52f72eaa494e0c43e05417f64b7f9b72"
+          },
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "64f3b43dbf892a10502a964017bbcfaa7356d28df02cae5ccae450a79943e90a"
+          },
+          {
+            "path": "crates/orcnotes/tests/receive_delete.rs",
+            "sha256": "b28df8e07a3f22275eb2338cd6d9d312671f0a49b0eab661f53168b1be272974"
+          }
+        ]
+      }
     },
     "T2.4": {
       "commitGroup": "sync-round-trip",
