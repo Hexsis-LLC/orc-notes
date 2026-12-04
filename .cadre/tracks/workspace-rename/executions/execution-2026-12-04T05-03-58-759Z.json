@@ -4,7 +4,7 @@
   "executionId": "2026-12-04T05-03-58-759Z",
   "trackId": "workspace-rename",
   "status": "in_progress",
-  "checkpoint": "T1.2:completed",
+  "checkpoint": "T1.3:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -135,16 +135,46 @@
       "dependencies": [
         "T1.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b6c5bd9c",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: crates/orcnotes/tests/workspace_rename.rs (27 tests) was written before the code and seen to fail (25 failed, 2 vacuously passing because the subcommand didn't exist), then passed after. Affected tests per the owner's 2026-12-04 rule: cargo test -p orcnotes -p orcnotes-core --no-fail-fast all pass (contract command and JSON pins updated: workspace rename line and shape, former_names on workspace list, renames on workspace show, workspace_renames on changes); cargo clippy -p orcnotes -p orcnotes-core --all-targets -D warnings clean; task fmt applied. CI runs the full task check on push.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "records() leaves workspace rename out until T1.4 adds its operation, because store_write builds a recorded command's operation even unconnected and operation_of has no arm for it.",
+          "WORKSPACE_RENAMED advice is built in main.rs from argv: --workspace/--from values, workspace link's name, and reference hosts are replaced; inside the repository --workspace is dropped (core message ends with workspace::RENAMED_INSIDE_ADVICE); --json is left out of the advice.",
+          "The refusal log takes a WORKSPACE_RENAMED refusal's workspace from details.now via log_refusal_in.",
+          "The rename's JSON carries written_on (null locally) beside FR-003's fields; ADR 0004's note lists it.",
+          "Spec FR-008 names `orcnotes reference show`; the CLI's command is `orcnotes show <reference>`, which the tests and advice use."
+        ],
+        "failedApproaches": [
+          "A first test used `orcnotes reference show`, which doesn't exist; fixed to `orcnotes show`."
+        ],
+        "openQuestions": [
+          "The workspace link advice test needs a received workspace placed by replaying workspace.create and workspace.rename, so it moves to T1.4, which adds the rename's operation."
+        ],
+        "nextAction": "T1.4: the workspace.rename operation, its replay both ways, the snapshot's rows, the sync line, and the workspace link advice test; then T1.5 migration on arrival.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/workspace.rs",
+            "sha256": "6a47ef5229a15a449075b47f303f16d77092696d6e46aa6000e3b24202b2cc00"
+          },
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "3470af5f663b8659cfe4cd6198e9e3e50a666d16035a9883bfb37dff354bf1bb"
+          },
+          {
+            "path": "crates/orcnotes/tests/workspace_rename.rs",
+            "sha256": "7281114cca0b9b9ead55cdce3f2635963655e16bb05c45d344830c42979a3b6b"
+          }
+        ]
+      }
     },
     "T1.4": {
       "commitGroup": "rename-operation",
