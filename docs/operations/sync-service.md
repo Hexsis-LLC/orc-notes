@@ -2,11 +2,11 @@
 
 How to deploy `orcnotes-sync`, the service you host so your own machines sync through it, on Coolify, on Dokploy, or with plain Docker Compose, and how to back it up, restore it, upgrade it, and change its secret. Read this before you deploy the service or change `deploy/sync/`. The decisions behind it are in [product-decisions.md](../product-decisions.md#self-host-the-sync-service-with-docker-and-docker-compose), and the design in [ADR 0017](../adr/0017-sync-service-stores-and-relays.md) and [ADR 0018](../adr/0018-sync-machine-tokens-and-admin-secret.md).
 
-The service has its web UI, machines and their tokens, and the live stream. From 0.4.0, Orc Notes on your machines connects to it with `orcnotes sync connect` or Settings › Sync. From the release with sync's phase 3, each machine sends it the work it records, and shows the others' read-only. Anyone can host it: it serves one person's machines, and there's no hosted Orc Notes service or account.
+The service has its web UI, machines and their tokens, and the live stream. From 0.4.0, Orc Notes on your machines connects to it with `orcnotes sync connect` or Settings › Sync. From 0.5.0, each machine sends it the work it records, and shows the others' work read-only on the app's Other machines page. Anyone can host it: it serves one person's machines, and there's no hosted Orc Notes service or account.
 
 ## Which version to deploy
 
-Deploy from a release tag, `v0.4.0` or later: 0.4.0 is the first release whose machines connect to the service. `v0.3.2` was the first release with `deploy/sync/`, and `v0.3.1` and earlier have no service to deploy. Build from a tag, never from a branch, so you know which service you run ([decision](../product-decisions.md#build-sync-to-the-approved-plan), decision 11).
+Deploy from a release tag, `v0.5.0` or later: 0.5.0 is the first release whose machines send their work to the service. Upgrade the service before your machines ([Upgrade](#upgrade)). A `v0.4.0` service still serves machines on 0.4.0, the first release whose machines connect, but they send nothing. `v0.3.2` was the first release with `deploy/sync/`, and `v0.3.1` and earlier have no service to deploy. Build from a tag, never from a branch, so you know which service you run ([decision](../product-decisions.md#build-sync-to-the-approved-plan), decision 11).
 
 ## What you deploy
 
@@ -170,7 +170,7 @@ The backup holds the operations your machines had sent when it was taken, and no
 
 ## Upgrade
 
-Point Coolify or Dokploy at the new release tag ([which version](#which-version-to-deploy)), and redeploy. The service is down for a few seconds. It upgrades its own database at start, after the backup above, and refuses a database newer than itself, so to go back to an older release, restore the backup it took. Upgrade the service before your machines. Upgrading to the first release with operations adds them to its database (schema 2), after that backup; machines still on 0.4.0 keep connecting and showing Live as before, and send nothing until they're upgraded.
+Point Coolify or Dokploy at the new release tag ([which version](#which-version-to-deploy)), and redeploy. The service is down for a few seconds. It upgrades its own database at start, after the backup above, and refuses a database newer than itself, so to go back to an older release, restore the backup it took. Upgrade the service before your machines. Upgrading to 0.5.0, the first release with operations, adds them to its database (schema 2), after that backup; machines still on 0.4.0 keep connecting and showing Live as before, and send nothing until they're upgraded.
 
 ## When it won't start
 
