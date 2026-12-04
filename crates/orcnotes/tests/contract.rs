@@ -1606,7 +1606,6 @@ mod given_the_error_codes {
                 "WORKSPACE_NOT_LINKED",
                 "MACHINE_UNKNOWN",
                 "INSTRUCTION_RENUMBERED",
-                "WORKSPACE_ON_OTHER_MACHINE",
                 "REFERENCE_AMBIGUOUS",
                 "CHECKLIST_OPEN",
                 "CHECKLIST_ITEM_NOT_FOUND",

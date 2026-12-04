@@ -803,7 +803,10 @@ pub fn find_by_name(conn: &Connection, name: &str) -> Result<Workspace> {
         format!(
             "no workspace is named '{name}'; run `orcnotes workspace list`, or `orcnotes init --workspace {name}` to create it"
         ),
-    ))
+    )
+    // The CLI turns it into WORKSPACE_ON_OTHER_MACHINE when only another
+    // machine's copy holds the name (sync-service FR-028).
+    .with_details(serde_json::json!({"workspace": name})))
 }
 
 /// The workspace's global ID.

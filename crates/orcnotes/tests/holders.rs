@@ -462,3 +462,25 @@ fn given_a_copy_being_rebuilt_when_the_holdings_are_read_then_it_is_left_out() {
 
     assert!(held.copies.is_empty());
 }
+
+/// The Mac renamed `repo` after the PC fetched it: the PC's copy holds
+/// `repo` as a former name (review round 1, L1).
+#[test]
+fn given_a_copy_holding_a_former_name_when_it_is_located_then_the_copy_is_found() {
+    let service = SyncService::start();
+    let mac = connected(&service, "mac");
+    mac.write(&[
+        "workspace",
+        "rename",
+        "repo-two",
+        "--reason",
+        "Clearer name.",
+    ]);
+    mac.ok(&["sync", "now"]);
+    let pc = connected_without_repo(&service, "pc");
+    sync_now(&pc);
+
+    let located = holdings(&pc).locate("repo", None).unwrap();
+
+    assert_eq!(copy_name(&located.holder).as_deref(), Some("mac"));
+}
