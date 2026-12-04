@@ -1,8 +1,8 @@
 # Plan: Let a person delete a workspace
 
 - Track: `workspace-delete`
-- Spec revision: 7
-- Plan revision: 7
+- Spec revision: 8
+- Plan revision: 8
 - Status: proposed
 
 The track declares no Cadre dependency. The plan gates on `sync-service` instead. Here "phase N" means a phase of this plan, and "`sync-service` phase N" a phase of that track.
@@ -155,7 +155,7 @@ Manual verification:
     - readers of the earlier body versions kept;
   - a `machine.snapshot` checked to carry nothing of the workspace beyond the carve-out, and scrubbed the same way if it does;
   - `WORKSPACE_COPY_SOURCE` for a shared workspace that a live workspace (or a read-only copy) was copied from, by a `workspace.create` in the outbox or among received operations, naming each copy and its machine, and an unshared source deleting;
-  - `identity:<machine id>` keys in `sync_state`, written on connecting and kept through a switch of service, and `WORKSPACE_ON_OTHER_MACHINE` for a workspace whose earliest outbox row came from an earlier identity of this machine on the current service, explaining it, with an identity on another service not counting (FR-015);
+  - `identity:<machine id>` keys in `sync_state`, written on connecting, written for the current identity on the first read of `sync.json` when it has no record, and kept through a switch of service; and `WORKSPACE_ON_OTHER_MACHINE`, explaining it, for a workspace whose earliest outbox row among those of this machine's identities on the current service isn't the current identity's, with an identity on another service not counting and one with no record counting as the current service's. Cover the S2-I2, S1-I3, S1-I4 case, and a connection from before the keys. If `workspace-rename` reached `main` first, reuse its keys and recording rather than adding them again (FR-015);
   - a workspace never shared recording nothing;
   - a removed machine refusing a shared workspace with `SYNC_MACHINE_REMOVED` and deleting an unshared one (FR-015).
 
@@ -210,7 +210,7 @@ Manual verification:
     - the whole stream replays in stream order into a fresh database;
     - two operations over 256 KiB, each with some parts sent and B holding some unfinished: one of the workspace, every part of which is erased on A and the service; and a global instruction add of about 300 KiB made with `--session`, followed by a small edit, whose parts keep their op IDs and `seq`s everywhere, rewritten to the scrubbed add, any leftover part erased, B's earlier parts and `part:<of>:<n>` keys gone, and the add replaying before the edit (AC-005);
   - a shared copy source refused with `WORKSPACE_COPY_SOURCE` across machines (AC-007);
-  - the service refusing a `workspace.delete` from a machine other than the workspace's first sender (AC-008), a re-added machine refusing a workspace it shared under its earlier identity, and a switch of service not tripping that check (AC-010).
+  - the service refusing a `workspace.delete` from a machine other than the workspace's first sender (AC-008), a re-added machine refusing a workspace it shared under its earlier identity, including one first made on another service, and a switch of service not tripping that check (AC-010).
 
   Amend ADR 0004 for the flag, and the skill and `docs/development/cli.md`, saying a service this machine left, by a switch or `--abandon-deletes`, keeps the workspace for good (FR-010 to FR-016, FR-024, AC-005 to AC-010, NFR-006).
   - Task dependencies: T2.2, T2.3
@@ -348,6 +348,7 @@ Pending. The orchestrator approves the track under the owner's standing rules. E
 - Plan revision 5, 2026-12-04: review round 4 of PR #97. See `revisions/revision-5.md`.
 - Plan revision 6, 2026-12-04: `operation.part`, from `sync-service` phase 3's re-review. Plan phases 1 and 3 are complete, with their commits. See `revisions/revision-6.md`.
 - Plan revision 7, 2026-12-04: a machine-level operation sent in parts is rewritten in place, from the re-review of PR #105. See `revisions/revision-7.md`.
+- Plan revision 8, 2026-12-04: FR-015's earlier-identity check counts only the current service's rows, and records identities from before the keys, from the `workspace-rename` track's review. See `revisions/revision-8.md`.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->
