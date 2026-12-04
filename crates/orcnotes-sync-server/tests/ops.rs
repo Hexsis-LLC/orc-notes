@@ -331,3 +331,22 @@ async fn given_a_workspace_a_machine_created_when_the_overview_is_read_then_it_s
         "{page}"
     );
 }
+
+/// Review B L1 of PR #101: the token is checked before the body is read, so
+/// nobody without one makes the service read a large send.
+#[tokio::test]
+async fn given_no_machine_token_when_a_large_send_comes_then_it_is_refused_as_unauthorised() {
+    let service = TestService::start().await;
+    let body = format!("{{\"ops\":[\"{}\"]}}", "x".repeat(3 * 1024 * 1024));
+
+    let reply = service
+        .client
+        .post(service.url("/v1/ops"))
+        .header("content-type", "application/json")
+        .body(body)
+        .send()
+        .await
+        .expect("the service answers");
+
+    assert_eq!(reply.status().as_u16(), 401);
+}

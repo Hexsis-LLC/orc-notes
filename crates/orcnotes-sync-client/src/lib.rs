@@ -59,6 +59,9 @@ pub enum Failure {
         /// Whether this answer came from a retry after a 502, so a token
         /// the first attempt carried may already be spent.
         retried: bool,
+        /// What the service said beyond its message, such as the
+        /// `machine_seq` it expects after a `SEQ_GAP`.
+        details: Option<serde_json::Value>,
     },
     /// The service answered with something that isn't what it sends.
     Invalid(String),
@@ -157,6 +160,9 @@ pub struct ServiceView {
     pub version: String,
     /// The service's clock, as stored text.
     pub time: String,
+    /// The last operation's `seq` it holds; 0 from a service before phase 3.
+    #[serde(default)]
+    pub last_seq: i64,
 }
 
 /// This machine, as the service knows it.
@@ -215,6 +221,8 @@ struct ErrorBody {
 struct ErrorFields {
     code: String,
     message: String,
+    #[serde(default)]
+    details: Option<serde_json::Value>,
 }
 
 /// A client for one service.
@@ -279,9 +287,22 @@ impl Client {
     /// `GET /v1/ops?after=N`: up to 500 operations after the `seq` `after`,
     /// as JSON, each `{seq, received_at, envelope}`.
     pub fn catch_up(&self, machine_token: &str, after: i64) -> Result<CaughtUp, Failure> {
+        self.catch_up_at_most(machine_token, after, 500)
+    }
+
+    /// [`Client::catch_up`], at most `limit` of them.
+    pub fn catch_up_at_most(
+        &self,
+        machine_token: &str,
+        after: i64,
+        limit: usize,
+    ) -> Result<CaughtUp, Failure> {
         self.send(|agent| {
             agent
-                .get(self.url.join(&format!("/v1/ops?after={after}")))
+                .get(
+                    self.url
+                        .join(&format!("/v1/ops?after={after}&limit={limit}")),
+                )
                 .header("authorization", format!("Bearer {machine_token}"))
                 .header("orcnotes-version", orcnotes_core::VERSION)
                 .header(TIME_HEADER, orcnotes_core::clock::system_now())
@@ -324,6 +345,7 @@ fn read<T: serde::de::DeserializeOwned>(
             code: body.error.code,
             message: body.error.message,
             retried,
+            details: body.error.details,
         },
         Err(_) => Failure::Refused {
             status,
@@ -331,6 +353,7 @@ fn read<T: serde::de::DeserializeOwned>(
             message: "the service, or a proxy in front of it, answered without an Orc Notes error"
                 .to_owned(),
             retried,
+            details: None,
         },
     })
 }

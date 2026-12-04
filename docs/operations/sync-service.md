@@ -159,6 +159,14 @@ Then copy `~/orcnotes-sync-backups` to another machine or to storage of your own
 
    If you're unsure what changed, make a new connect token for every machine and reconnect each one: that replaces every machine token the backup brought back.
 
+### What a restore does to your machines' work
+
+The backup holds the operations your machines had sent when it was taken, and nothing after. The machines catch it up on their own; you needn't do anything for this part:
+
+- Each machine still holds every operation it sent. When its next send gets `SEQ_GAP` because the service expects an earlier one, it marks what it sent from there as unsent and sends it again, then carries on.
+- Each machine checks, before it catches up and before its app opens the live stream, that the service still holds the operation at its cursor. When it doesn't, as after a restore, the machine forgets its read-only copies of the other machines and rebuilds them from the service's first operation, so nothing numbered again after the restore is skipped.
+- So once each machine has written once, or run `orcnotes sync now`, or had its app open, the service holds everything again, in a new order. A machine whose app and CLI both stay off catches up the next time either runs.
+
 ## Upgrade
 
 Point Coolify or Dokploy at the new release tag ([which version](#which-version-to-deploy)), and redeploy. The service is down for a few seconds. It upgrades its own database at start, after the backup above, and refuses a database newer than itself, so to go back to an older release, restore the backup it took. Upgrade the service before your machines. Upgrading to the first release with operations adds them to its database (schema 2), after that backup; machines still on 0.4.0 keep connecting and showing Live as before, and send nothing until they're upgraded.

@@ -106,6 +106,20 @@ impl SyncService {
         self.running().state.store.last_seq().unwrap()
     }
 
+    /// Drops every operation after `seq`, as restoring a backup taken then
+    /// does: the numbering starts again after `seq` too.
+    pub fn lose_operations_after(&self, seq: i64) {
+        self.running()
+            .state
+            .store
+            .execute_for_tests(&format!(
+                "DELETE FROM operations WHERE seq > {seq};
+                 UPDATE sqlite_sequence SET seq = {seq} WHERE name = 'operations';
+                 UPDATE machines SET cursor = MIN(cursor, {seq});"
+            ))
+            .unwrap();
+    }
+
     /// Stops the service, so it no longer answers.
     pub fn stop(&mut self) {
         if let Some(running) = self.running.take() {

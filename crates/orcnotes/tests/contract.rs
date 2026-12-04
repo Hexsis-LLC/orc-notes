@@ -1590,6 +1590,7 @@ mod given_the_error_codes {
                 "SYNC_MACHINE_REMOVED",
                 "SYNC_SHARE_UNCONFIRMED",
                 "SYNC_NOT_CONNECTED",
+                "SYNC_OPERATION_REFUSED",
                 "WORKSPACE_NOT_LINKED",
                 "MACHINE_UNKNOWN",
                 "INSTRUCTION_RENUMBERED",

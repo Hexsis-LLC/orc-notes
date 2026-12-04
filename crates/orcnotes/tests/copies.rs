@@ -251,3 +251,50 @@ mod given_four_appliers_at_once {
         assert_eq!(copies::stopped(&b.data).unwrap(), Vec::new());
     }
 }
+
+/// Review B M1: a newer snapshot that can't apply leaves the copy's old
+/// workspace, since the removal and the apply are one transaction.
+mod given_a_copy_holding_a_workspace_and_a_newer_snapshot_that_cant_apply {
+    use super::*;
+
+    fn act() -> (Env, String, copies::Applied) {
+        let (_service, _a, uid, ops) = machine_a();
+        let b = machine_b();
+        copies::apply(&b.data, B, &ops).unwrap();
+        let mut broken = serde_json::to_value(&ops[0].envelope).unwrap();
+        broken["op"] = "0193a1b2-0000-7000-8000-0000000000fe".into();
+        broken["body"]["tables"][0]["table"] = "no_such_table".into();
+        let again = Relayed {
+            seq: ops.len() as i64 + 1,
+            received_at: "2026-12-03T10:00:00.000Z".to_owned(),
+            envelope: serde_json::from_value(broken).unwrap(),
+        };
+        let applied = copies::apply(&b.data, B, &[again]).unwrap();
+        (b, uid, applied)
+    }
+
+    #[test]
+    fn when_it_comes_then_the_copy_still_holds_the_workspace() {
+        let (b, uid, _) = act();
+        assert_eq!(names_in(&copies::copy_dir(&b.data, &uid)), ["repo"]);
+    }
+
+    #[test]
+    fn when_it_comes_then_the_copy_stops_at_it() {
+        let (_, uid, applied) = act();
+        assert_eq!(applied.stopped[0].machine, uid);
+    }
+}
+
+/// Review B L2 of PR #101: an older batch arriving after a newer one never
+/// moves the cursor back.
+#[test]
+fn given_a_machine_caught_up_when_an_older_batch_comes_again_then_its_cursor_stays() {
+    let (_service, _a, _uid, ops) = machine_a();
+    let b = machine_b();
+    copies::apply(&b.data, B, &ops).unwrap();
+
+    copies::apply(&b.data, B, &ops[..1]).unwrap();
+
+    assert_eq!(copies::cursor(&b.data).unwrap(), ops.len() as i64);
+}

@@ -748,6 +748,35 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
     }
 
     #[test]
+    fn when_its_copy_holds_a_global_friction_policy_then_other_machines_lists_it() {
+        let (connected, omarchy) = setup();
+        eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
+        let dir = orcnotes::copies::copy_dir(connected.state.dir(), &omarchy);
+        orcnotes_core::Store::open(&dir)
+            .unwrap()
+            .write(|tx| {
+                tx.execute(
+                    "INSERT INTO friction_policies (scope, kind, mode, user_said, set_at)
+                     VALUES ('global', NULL, 'fix', 'Fix friction as it comes.', 't')",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+
+        let others = commands::other_machines(&connected.state).unwrap();
+
+        assert_eq!(
+            (
+                &others["machines"][0]["friction_policies"][0]["kind"],
+                &others["machines"][0]["friction_policies"][0]["mode"]
+            ),
+            (&serde_json::json!("all"), &serde_json::json!("fix")),
+            "{others}"
+        );
+    }
+
+    #[test]
     fn when_the_worker_is_live_then_it_holds_the_live_lock() {
         let (connected, _) = setup();
 

@@ -46,7 +46,7 @@ impl Synced {
         }
         for stopped in &self.stopped {
             text.push_str(&format!(
-                " The copy of {} stopped at operation {}: {}.",
+                " The copy of the machine {} stopped at operation {}: {}. If this machine's Orc Notes is older than that machine's, update it here; the next `orcnotes sync now` starts the copy again.",
                 stopped.machine, stopped.seq, stopped.why
             ));
         }
@@ -86,22 +86,16 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         let before = waiting(files)?;
         report = send::send(files, timeouts, true);
         if let Some(failure) = report.failure.take() {
-            return Err(refusal(files, &url, failure, report.waiting));
+            return Err(refusal(files, &url, failure, Some(report.waiting)));
         }
         if report.state != State::Queued || report.waiting == 0 || report.waiting >= before {
             break;
         }
     }
-    let caught = copies::catch_up(files, timeouts).map_err(|error| match error.code {
-        ErrorCode::SyncServiceUnreachable => Error::new(
-            ErrorCode::SyncServiceUnreachable,
-            format!(
-                "the sync service at {url} didn't answer when asked for the other machines' operations ({}); what was sent stays sent. Check that {url}/healthz answers ok, then run `orcnotes sync now`",
-                error.message
-            ),
-        ),
-        _ => error,
-    })?;
+    // A copy that stopped starts again from the first operation, so one
+    // this build can now read or apply goes on (review B L3 of PR #101).
+    copies::restart_stopped(files.dir())?;
+    let caught = copies::catch_up(files, timeouts)?;
     let waiting = waiting(files)?;
     Ok(Synced {
         sent: waiting_before.saturating_sub(waiting),
@@ -122,9 +116,14 @@ fn waiting(files: &Files) -> Result<u64> {
     outbox::waiting(store.connection())
 }
 
-/// The refusal for a send the service didn't take: what's queued stays
-/// queued.
-fn refusal(files: &Files, url: &str, failure: Failure, waiting: u64) -> Error {
+/// The refusal for a request the service didn't answer as asked, sending
+/// or fetching (review A M3 of PR #101). `waiting` is how many of this
+/// machine's operations stay queued, when it was sending.
+pub(crate) fn refusal(files: &Files, url: &str, failure: Failure, waiting: Option<u64>) -> Error {
+    let kept = match waiting {
+        Some(n) => format!("the {n} operations queued here stay queued"),
+        None => "what was sent stays sent".to_owned(),
+    };
     match &failure {
         Failure::Refused { code, .. } if code == "MACHINE_REMOVED" => {
             match files.connection().ok().flatten() {
@@ -135,19 +134,33 @@ fn refusal(files: &Files, url: &str, failure: Failure, waiting: u64) -> Error {
         Failure::Refused { code, .. } if code == "TOKEN_INVALID" => Error::new(
             ErrorCode::SyncTokenInvalid,
             format!(
-                "the sync service at {url} no longer knows this machine's token, which a newer connect replaced; {waiting} operations stay queued. Make a new connect token for this machine in the web UI, run `orcnotes sync disconnect --reason <text>`, then `orcnotes sync connect {url} --token <connect-token>`"
+                "the sync service at {url} no longer knows this machine's token, which a newer connect replaced; {kept}. Make a new connect token for this machine in the web UI, run `orcnotes sync disconnect --reason <text>`, then `orcnotes sync connect {url} --token <connect-token>`"
             ),
         ),
+        Failure::Refused { code, message, .. } if send::permanent(&failure) => {
+            let fix = match code.as_str() {
+                "UNSUPPORTED_OPERATION" | "UNKNOWN_KIND" | "INVALID_OPERATION" => format!(
+                    "the service is older than this machine's Orc Notes {}: upgrade the sync service to it or later (docs/operations/sync-service.md, Upgrade), then run `orcnotes sync now`",
+                    orcnotes_core::VERSION
+                ),
+                _ => "this machine and the service disagree about what it sent; run `orcnotes sync status`, and report it with that output".to_owned(),
+            };
+            Error::new(
+                ErrorCode::SyncOperationRefused,
+                format!("the sync service at {url} refused an operation ({code}: {message}); {kept}, and writes keep trying. To fix it, {fix}"),
+            )
+            .with_details(serde_json::json!({ "service_code": code }))
+        }
         Failure::Unreachable(why) => Error::new(
             ErrorCode::SyncServiceUnreachable,
             format!(
-                "the sync service at {url} didn't answer ({why}); the {waiting} operations queued here stay queued, and nothing was fetched. Check that {url}/healthz answers ok, then run `orcnotes sync now`"
+                "the sync service at {url} didn't answer ({why}); {kept}. Check that {url}/healthz answers ok, then run `orcnotes sync now`"
             ),
         ),
         other => Error::new(
             ErrorCode::SyncServiceUnreachable,
             format!(
-                "{other}; the {waiting} operations queued here stay queued, and nothing was fetched. Run `orcnotes sync status` to see the service, then `orcnotes sync now`"
+                "{other}; {kept}. Check that {url}/healthz answers ok, then run `orcnotes sync now`"
             ),
         ),
     }

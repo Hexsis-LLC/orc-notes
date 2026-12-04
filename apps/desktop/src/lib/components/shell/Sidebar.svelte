@@ -37,7 +37,7 @@
 		{ route: '/waiting', label: 'Waiting on you', icon: 'inbox' },
 		{ route: '/instructions', label: 'Instructions', icon: 'book' }
 	] as const satisfies readonly { route: string; label: string; icon: IconName }[];
-	const synced = { route: '/machines', label: 'Other machines', icon: 'globe' } as const;
+	const synced = { route: '/machines', label: 'Other machines', icon: 'laptop' } as const;
 	let main = $derived(otherMachines > 0 ? [...always, synced] : always);
 
 	function current(href: string): boolean {

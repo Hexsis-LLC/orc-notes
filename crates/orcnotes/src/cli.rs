@@ -107,7 +107,8 @@ pub enum Kind {
     /// Manages Orc Notes itself: the skill (`skills install`, `skills
     /// status`, `skills ack`, and `skills remove`), so the skill gate never
     /// blocks the command that clears it, updates (`update`), and the sync
-    /// connection (`sync connect`, `sync status`, and `sync disconnect`),
+    /// connection (`sync connect`, `sync status`, `sync disconnect`, and
+    /// `sync now`),
     /// which touch no workspace, so neither the skill gate nor
     /// `SYNC_MACHINE_REMOVED` blocks them.
     Skills,

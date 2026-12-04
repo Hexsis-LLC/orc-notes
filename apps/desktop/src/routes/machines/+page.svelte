@@ -9,6 +9,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api, live, onSyncChanged, type Instruction } from '$lib/api';
+	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
+	import { glyphFor, groupLabels } from '$lib/components/entries/state';
+	import { cadenceLabel } from '$lib/format/cadence';
 	import { harnessName } from '$lib/format/harness';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 
@@ -65,13 +68,18 @@
 						{machine.name}'s work as it was then.
 					</p>
 				{/if}
+				{#if machine.workspaces.length === 0 && instructionsOf(machine.instructions).length === 0 && machine.friction_policies.length === 0}
+					<p class="none">Nothing from {machine.name} yet.</p>
+				{/if}
 				{#each machine.workspaces as held (held.workspace.name)}
 					<section
 						class="workspace"
 						aria-labelledby={`workspace-${machine.id}-${held.workspace.name}`}
 					>
 						<h3 id={`workspace-${machine.id}-${held.workspace.name}`}>{held.workspace.name}</h3>
-						{#if held.sessions.length > 0}
+						{#if held.sessions.length === 0}
+							<p class="none">No sessions.</p>
+						{:else}
 							<ul
 								class="sessions"
 								aria-label={`Sessions in ${held.workspace.name} on ${machine.name}`}
@@ -80,7 +88,7 @@
 									<li>
 										<span class="name">{session.name}</span>
 										<span class="meta">{harnessName(session.harness)}</span>
-										<span class="meta">{session.state}</span>
+										{#if session.state === 'closed'}<span class="meta">closed</span>{/if}
 										<span class="meta">{session.unfinished_count} unfinished</span>
 									</li>
 								{/each}
@@ -95,9 +103,10 @@
 							>
 								{#each held.entries as entry (entry.id)}
 									<li>
+										<StatusGlyph state={glyphFor(entry)} />
 										<span class="id">{entry.id}</span>
 										<span class="title">{entry.title}</span>
-										<span class="meta">{entry.status}</span>
+										<span class="meta">{entry.status} · {groupLabels[entry.status_group]}</span>
 										<span class="meta">{entry.session}</span>
 									</li>
 								{/each}
@@ -115,12 +124,25 @@
 								<li>
 									<span class="id">{instruction.id}</span>
 									<span class="title">{instruction.text}</span>
-									<span class="meta">{instruction.cadence}</span>
+									<span class="meta">{cadenceLabel(instruction.cadence)}</span>
 								</li>
 							{/each}
 						</ul>
 					</section>
 				{/each}
+				{#if machine.friction_policies.length > 0}
+					<section class="workspace" aria-label={`Friction policies on ${machine.name}`}>
+						<h3>Friction policies <span class="meta">apply only on {machine.name}</span></h3>
+						<ul class="entries">
+							{#each machine.friction_policies as policy (policy.kind)}
+								<li>
+									<span class="title">{policy.kind === 'all' ? 'Every kind' : policy.kind}</span>
+									<span class="meta">{policy.mode}</span>
+								</li>
+							{/each}
+						</ul>
+					</section>
+				{/if}
 			</section>
 		{/each}
 	{/if}

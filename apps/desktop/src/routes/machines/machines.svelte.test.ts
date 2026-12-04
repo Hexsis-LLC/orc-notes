@@ -67,8 +67,23 @@ const omarchy: OtherMachine = {
 				reference: 'orcnotes:///instruction/i20'
 			}
 		],
-		harness: []
-	}
+		harness: [
+			{
+				harness: 'codex',
+				instructions: [
+					{
+						id: 'i30',
+						layer: 'harness',
+						harness: 'codex',
+						cadence: 'every:5',
+						text: 'Reread the plan.',
+						reference: 'orcnotes:///instruction/i30'
+					}
+				]
+			}
+		]
+	},
+	friction_policies: [{ kind: 'all', mode: 'fix', set_at: '2026-12-03T10:00:00.000Z' }]
 };
 
 describe('Given another machine whose copy holds a workspace', () => {
@@ -95,8 +110,19 @@ describe('Given another machine whose copy holds a workspace', () => {
 		expect(screen.getByText('Check the board.')).toBeTruthy();
 	});
 
-	it('Then it says the view is read-only', () => {
-		expect(screen.getAllByText(/read-only/i).length).toBeGreaterThan(0);
+	it('Then it labels the machine as a read-only copy', () => {
+		const heading = screen.getByRole('heading', { level: 2, name: /omarchy/ });
+		expect(heading.textContent).toContain('read-only copy');
+	});
+
+	it("Then it lists the machine's harness instructions, with their cadence", () => {
+		const group = screen.getByRole('region', { name: 'Codex instructions on omarchy' });
+		expect(group.textContent).toContain('Every 5 writes');
+	});
+
+	it("Then it lists the machine's friction policies, saying they apply only there", () => {
+		const group = screen.getByRole('region', { name: 'Friction policies on omarchy' });
+		expect(group.textContent).toMatch(/apply only on omarchy[\s\S]*Every kind[\s\S]*fix/);
 	});
 
 	it('Then it offers no action on the entry', () => {
@@ -131,5 +157,63 @@ describe('Given no other machine', () => {
 
 	it('Then it says so', () => {
 		expect(screen.getByText(/No other machine's work here yet/)).toBeTruthy();
+	});
+});
+
+describe("Given the other machines couldn't be read", () => {
+	beforeEach(async () => {
+		mockBackend({
+			other_machines: () => {
+				throw { code: 'STORAGE', message: 'The copy is locked.', details: null };
+			}
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says why', () => {
+		expect(screen.getByText(/Couldn't read the other machines: The copy is locked./)).toBeTruthy();
+	});
+});
+
+describe('Given another machine whose copy holds nothing yet', () => {
+	beforeEach(async () => {
+		mockBackend({
+			other_machines: () => ({
+				machines: [
+					{
+						...omarchy,
+						workspaces: [],
+						instructions: { global: [], harness: [] },
+						friction_policies: []
+					}
+				]
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says so', () => {
+		expect(screen.getByText('Nothing from omarchy yet.')).toBeTruthy();
+	});
+});
+
+describe('Given a workspace with no sessions on another machine', () => {
+	beforeEach(async () => {
+		mockBackend({
+			other_machines: () => ({
+				machines: [{ ...omarchy, workspaces: [{ ...omarchy.workspaces[0], sessions: [] }] }]
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says the workspace has no sessions', () => {
+		expect(screen.getByText('No sessions.')).toBeTruthy();
 	});
 });

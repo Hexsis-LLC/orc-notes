@@ -357,6 +357,17 @@ impl SyncWorker {
         on_change: &dyn Fn(),
     ) -> Ended {
         let files = Files::in_dir(dir);
+        // A service restored from an earlier backup no longer holds what
+        // this machine's cursor names: the copies are rebuilt from the start
+        // (review B M2 of PR #101).
+        let checking = orcnotes_sync_client::Client::new(url, orcnotes_sync_client::INTERACTIVE);
+        match copies::ensure_cursor_current(dir, &checking, token) {
+            Ok(true) => crate::applog::line(
+                "sync: the service no longer held this machine's cursor; rebuilding the copies",
+            ),
+            Ok(false) => {}
+            Err(failure) => return Ended::from_failure(failure, Opened::No),
+        }
         let cursor = copies::cursor(dir).unwrap_or(0);
         let mut events = match stream::open_after(
             url,

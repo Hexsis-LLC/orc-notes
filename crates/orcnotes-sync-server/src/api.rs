@@ -550,11 +550,26 @@ struct Sent {
 pub async fn send_ops(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
-    body: axum::body::Bytes,
+    request: axum::extract::Request,
 ) -> Response {
+    // The token first, so nobody without one makes the service read up to
+    // 2 MiB (review B L1 of PR #101).
     let machine = match authenticate(&state, &headers) {
         Ok(machine) => machine,
         Err(response) => return response,
+    };
+    let body = match axum::body::to_bytes(request.into_body(), crate::ops::MAX_SEND_BYTES).await {
+        Ok(body) => body,
+        Err(_) => {
+            return tagged(
+                &machine,
+                error(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "SEND_TOO_LARGE",
+                    "A send may be at most 2 MiB; send fewer operations at once.",
+                ),
+            );
+        }
     };
     let ops = match crate::ops::read_send(&body, &machine.uid) {
         Ok(ops) => ops,

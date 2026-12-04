@@ -649,7 +649,7 @@ describe('Given a connected machine', () => {
 		afterEach(() => clearMocks());
 
 		it('Then it says how many it sent and received', () => {
-			expect(screen.getByText('Sent 1 and received 2 operations.')).toBeTruthy();
+			expect(screen.getByText('Sent 1 operation and received 2 operations.')).toBeTruthy();
 		});
 	});
 
@@ -725,3 +725,55 @@ function observeIntersections(): Intersections {
 		}
 	};
 }
+
+describe('Given a connected machine whose Sync now is still running', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => live(),
+			sync_now: () => new Promise(() => {})
+		});
+		await show();
+		await userEvent.setup().click(screen.getByRole('button', { name: 'Sync now' }));
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then its button says Syncing… and is disabled', () => {
+		const button = screen.getByRole('button', { name: 'Syncing…' }) as HTMLButtonElement;
+		expect(button.disabled).toBe(true);
+	});
+
+	it('Then Disconnect is disabled', () => {
+		const button = screen.getByRole('button', { name: 'Disconnect' }) as HTMLButtonElement;
+		expect(button.disabled).toBe(true);
+	});
+});
+
+describe('Given a Sync now that found a copy of another machine stopped', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => live([omarchy]),
+			sync_now: () => ({
+				sent: 0,
+				received: 1,
+				applied: 0,
+				waiting: 0,
+				seq: 3,
+				stopped: [{ machine: 'm2', seq: 3, why: 'its body is version 9' }],
+				summary: 'unused'
+			})
+		});
+		await show();
+		await userEvent.setup().click(screen.getByRole('button', { name: 'Sync now' }));
+		await settle();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it names the machine, not its ID', () => {
+		expect(
+			screen.getByText(/omarchy's work stopped updating here: its body is version 9/)
+		).toBeTruthy();
+	});
+});

@@ -204,61 +204,159 @@ fn try_send(files: &Files, timeouts: Timeouts, ignore_skip: bool) -> orcnotes_co
             ));
         }
     }
-    let unsent = outbox::unsent(store.connection(), &connection.machine.id, PER_SEND)?;
-    if unsent.is_empty() {
-        return Ok(Report {
-            state: if waiting_now == 0 {
-                State::Sent
-            } else {
-                State::Queued
-            },
-            seq: None,
-            waiting: waiting_now,
-            reason: (waiting_now > 0).then(|| "they were recorded by another identity".to_owned()),
-            failure: None,
-        });
-    }
+    // An operation too large for the service goes in parts, as 0.4.0's
+    // connect snapshot must (review B H1 of PR #101).
+    let machine = connection.machine.id.clone();
+    store.write(|tx| outbox::split_oversized(tx, &machine).map(|_| ()))?;
     let url = ServiceUrl::parse(&connection.service.url)
         .map_err(|why| orcnotes_core::Error::new(orcnotes_core::ErrorCode::Storage, why))?;
-    let envelopes: Vec<String> = unsent.iter().map(|op| op.envelope.clone()).collect();
+    let client = Client::new(&url, timeouts);
     let now = orcnotes_core::clock::system_now();
-    match Client::new(&url, timeouts).send_ops(&token, &envelopes) {
-        Ok(answer) => {
-            let sent: Vec<(String, i64)> =
-                answer.ops.into_iter().map(|op| (op.op, op.seq)).collect();
-            let seq = sent.last().map(|(_, seq)| *seq);
-            store.write(|tx| {
-                outbox::mark_sent(tx, &sent, &now)?;
-                outbox::set_send_failed_at(tx, None)
-            })?;
-            let waiting = outbox::waiting(store.connection())?;
-            Ok(Report {
-                state: if waiting == 0 {
+    let mut cap = PER_SEND;
+    let mut resent_after_gap = false;
+    loop {
+        let unsent = outbox::unsent(store.connection(), &machine, PER_SEND)?;
+        let waiting_now = outbox::waiting(store.connection())?;
+        if unsent.is_empty() {
+            return Ok(Report {
+                state: if waiting_now == 0 {
                     State::Sent
                 } else {
                     State::Queued
                 },
-                seq,
-                waiting,
-                reason: (waiting > 0).then(|| {
-                    format!("a send holds at most {PER_SEND}; the next write sends more, or run `orcnotes sync now`")
-                }),
+                seq: None,
+                waiting: waiting_now,
+                reason: (waiting_now > 0)
+                    .then(|| "they were recorded by another identity".to_owned()),
                 failure: None,
-            })
+            });
         }
-        Err(failure) => {
-            store.write(|tx| outbox::set_send_failed_at(tx, Some(&now)))?;
-            if let Failure::Refused { code, .. } = &failure
-                && code == "MACHINE_REMOVED"
-            {
-                crate::connection::mark_removed(files)?;
+        let envelopes = batch(&unsent, cap);
+        match client.send_ops(&token, &envelopes) {
+            Ok(answer) => {
+                let sent: Vec<(String, i64)> =
+                    answer.ops.into_iter().map(|op| (op.op, op.seq)).collect();
+                let seq = sent.last().map(|(_, seq)| *seq);
+                store.write(|tx| {
+                    outbox::mark_sent(tx, &sent, &now)?;
+                    outbox::set_send_failed_at(tx, None)
+                })?;
+                let waiting = outbox::waiting(store.connection())?;
+                return Ok(Report {
+                    state: if waiting == 0 {
+                        State::Sent
+                    } else {
+                        State::Queued
+                    },
+                    seq,
+                    waiting,
+                    reason: (waiting > 0).then(|| {
+                        format!("a send holds at most {PER_SEND} operations and {SEND_BYTES} bytes; the next write sends more, or run `orcnotes sync now`")
+                    }),
+                    failure: None,
+                });
             }
-            Ok(Report {
-                failure: Some(failure.clone()),
-                ..queued(waiting_now, reason(&failure))
-            })
+            // A proxy or the service found the send too big: half as many.
+            Err(Failure::Refused {
+                status: 413, code, ..
+            }) if code != "OP_TOO_LARGE" && envelopes.len() > 1 => {
+                cap = (envelopes.len() / 2).max(1);
+            }
+            // The service lost what it had, as after a restore from a backup
+            // (review B M2): send again from what it expects.
+            Err(Failure::Refused { code, details, .. })
+                if code == "SEQ_GAP" && !resent_after_gap =>
+            {
+                let expected = details
+                    .as_ref()
+                    .and_then(|details| details["expected"].as_i64())
+                    .unwrap_or(i64::MAX);
+                let resent = store.write(|tx| outbox::resend_from(tx, &machine, expected))?;
+                if resent == 0 {
+                    return failed(
+                        &mut store,
+                        files,
+                        &now,
+                        waiting_now,
+                        Failure::Refused {
+                            status: 409,
+                            code,
+                            message: format!(
+                                "the service expects machine_seq {expected}, which this machine never sent"
+                            ),
+                            retried: false,
+                            details,
+                        },
+                    );
+                }
+                resent_after_gap = true;
+            }
+            Err(failure) => return failed(&mut store, files, &now, waiting_now, failure),
         }
     }
+}
+
+/// The most bytes one send holds, under the service's 2 MiB, with room for
+/// the wrapper.
+pub const SEND_BYTES: usize = 2 * 1024 * 1024 - 64 * 1024;
+
+/// The oldest of `unsent`, up to `cap` and [`SEND_BYTES`] together, and at
+/// least one.
+fn batch(unsent: &[outbox::Unsent], cap: usize) -> Vec<String> {
+    let mut total = 0;
+    let mut envelopes = Vec::new();
+    for op in unsent.iter().take(cap) {
+        if !envelopes.is_empty() && total + op.envelope.len() + 1 > SEND_BYTES {
+            break;
+        }
+        total += op.envelope.len() + 1;
+        envelopes.push(op.envelope.clone());
+    }
+    envelopes
+}
+
+/// Whether waiting can't fix `failure`: the service refused what it was
+/// sent, so sending it again unchanged would be refused again.
+pub fn permanent(failure: &Failure) -> bool {
+    matches!(
+        failure,
+        Failure::Refused { code, .. } if [
+            "OP_TOO_LARGE",
+            "UNSUPPORTED_OPERATION",
+            "UNKNOWN_KIND",
+            "INVALID_OPERATION",
+            "OP_CONFLICT",
+            "SEQ_CONFLICT",
+            "SEQ_GAP",
+            "OP_MACHINE_MISMATCH",
+            "TOO_MANY_OPS",
+            "INVALID_REQUEST",
+        ]
+        .contains(&code.as_str())
+    )
+}
+
+/// A failed send: what's queued stays queued; a failure waiting may fix,
+/// such as an unreachable service, also starts the wait.
+fn failed(
+    store: &mut orcnotes_core::Store,
+    files: &Files,
+    now: &str,
+    waiting: u64,
+    failure: Failure,
+) -> orcnotes_core::Result<Report> {
+    if !permanent(&failure) {
+        store.write(|tx| outbox::set_send_failed_at(tx, Some(now)))?;
+    }
+    if let Failure::Refused { code, .. } = &failure
+        && code == "MACHINE_REMOVED"
+    {
+        crate::connection::mark_removed(files)?;
+    }
+    Ok(Report {
+        failure: Some(failure.clone()),
+        ..queued(waiting, reason(&failure))
+    })
 }
 
 /// Why a send failed, as the CLI's line says it.
@@ -272,6 +370,9 @@ fn reason(failure: &Failure) -> String {
             "the sync service no longer knows this machine's token; run `orcnotes sync status`"
                 .to_owned()
         }
+        Failure::Refused { code, message, .. } if permanent(failure) => format!(
+            "the sync service refused them ({code}: {message}); writes keep trying, and `orcnotes sync now` says what to do"
+        ),
         Failure::Refused { code, message, .. } => {
             format!("the sync service refused them ({code}: {message})")
         }

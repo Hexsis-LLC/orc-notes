@@ -780,7 +780,7 @@ pub fn other_machines(state: &AppState) -> CommandResult {
         };
         let mut store = store;
         let known = live.machines.iter().find(|machine| machine.id == id);
-        let (workspaces, instructions) = store.read(|tx| {
+        let (workspaces, instructions, friction_policies) = store.read(|tx| {
             let mut workspaces = Vec::new();
             for found in workspace::list(tx)? {
                 workspaces.push(json!({
@@ -789,7 +789,27 @@ pub fn other_machines(state: &AppState) -> CommandResult {
                     "workspace": found,
                 }));
             }
-            Ok((workspaces, instruction_read::machine_instructions(tx)?))
+            // Its global friction policies, which apply only on it (review A
+            // M1 of PR #101): `all` for the policy of every kind.
+            let policies: Vec<Value> = {
+                let mut stmt = tx.prepare(
+                    "SELECT IFNULL(kind, 'all'), mode, set_at FROM friction_policies
+                      WHERE scope = 'global' ORDER BY IFNULL(kind, '')",
+                )?;
+                stmt.query_map([], |row| {
+                    Ok(json!({
+                        "kind": row.get::<_, String>(0)?,
+                        "mode": row.get::<_, String>(1)?,
+                        "set_at": row.get::<_, String>(2)?,
+                    }))
+                })?
+                .collect::<rusqlite::Result<_>>()?
+            };
+            Ok((
+                workspaces,
+                instruction_read::machine_instructions(tx)?,
+                policies,
+            ))
         })?;
         machines.push(json!({
             "id": id,
@@ -799,6 +819,7 @@ pub fn other_machines(state: &AppState) -> CommandResult {
             "stopped": stopped.iter().find(|copy| copy.machine == id),
             "workspaces": workspaces,
             "instructions": instructions,
+            "friction_policies": friction_policies,
         }));
     }
     Ok(json!({ "machines": machines }))

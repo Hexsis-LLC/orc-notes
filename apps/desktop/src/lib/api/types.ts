@@ -362,6 +362,8 @@ export type OtherMachine = {
 		global: Instruction[];
 		harness: { harness: string; instructions: Instruction[] }[];
 	};
+	/** Its global friction policies, `all` for the policy of every kind; they apply only on it. */
+	friction_policies: { kind: string; mode: 'surface' | 'fix' | 'instruct'; set_at: string }[];
 };
 
 /** What Sync now did (sync-service FR-024). */

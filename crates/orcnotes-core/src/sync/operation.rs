@@ -96,6 +96,12 @@ pub enum Operation {
     /// machines to show read-only, labelled; they apply only on it.
     #[serde(rename = "machine.snapshot")]
     MachineSnapshot(Body<MachineSnapshot>),
+    /// One part of an operation too large to send whole, such as a big
+    /// workspace's snapshot: the sending machine splits it at send time
+    /// ([`crate::sync::outbox::split_oversized`]), and a receiver applies
+    /// the operation once it holds every part.
+    #[serde(rename = "operation.part")]
+    OperationPart(Body<OperationPart>),
     #[serde(rename = "workspace.set")]
     WorkspaceSet(Body<WorkspaceSet>),
     #[serde(rename = "machine.add")]
@@ -523,6 +529,15 @@ impl Operation {
                 effects: &body.effects,
             }),
             Operation::MachineSnapshot(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::OperationPart(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
                 carry_out: &body.carry_out,
@@ -1052,6 +1067,12 @@ impl Operation {
                 body.expect = expect;
                 body.effects = effects;
             }
+            Operation::OperationPart(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
             Operation::WorkspaceSet(body) => {
                 body.new = new;
                 body.writer = writer;
@@ -1410,6 +1431,19 @@ pub struct SnapshotTable {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MachineSnapshot {
     pub tables: Vec<SnapshotTable>,
+}
+
+/// One part of an operation split for sending: the whole operation's ID,
+/// this part's number from 1 and how many there are, the workspace's name
+/// when the whole is a workspace's snapshot (so the service can show it),
+/// and this part's slice of the whole envelope's JSON text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OperationPart {
+    pub of: String,
+    pub part: u32,
+    pub parts: u32,
+    pub workspace_name: Option<String>,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

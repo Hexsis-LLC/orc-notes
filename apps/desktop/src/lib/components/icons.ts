@@ -14,6 +14,11 @@ export const icons = {
 		['circle', { cx: '11', cy: '11', r: '7' }],
 		['path', { d: 'm20 20-3.5-3.5' }]
 	],
+	// Other machines: a laptop, its screen over its base.
+	laptop: [
+		['rect', { x: '4.5', y: '5', width: '15', height: '10.5', rx: '1.5' }],
+		['path', { d: 'M2.5 19h19' }]
+	],
 	workspaces: [
 		['path', { d: 'm12 3 9 4.5-9 4.5-9-4.5z' }],
 		['path', { d: 'm3 12 9 4.5 9-4.5' }],

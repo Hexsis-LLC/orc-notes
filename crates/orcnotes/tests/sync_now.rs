@@ -92,10 +92,8 @@ mod given_a_machine_with_a_queued_write_and_another_machines_work_on_the_service
 
         let synced = mac.json(&["sync", "now"]);
 
-        assert!(
-            synced["data"]["received"].as_u64().unwrap_or_default() >= 2,
-            "{synced}"
-        );
+        // Omarchy's share and its log line; mac's own echoes don't count.
+        assert_eq!(synced["data"]["received"], 2, "{synced}");
     }
 
     #[test]
@@ -232,4 +230,27 @@ mod given_a_connected_machine_the_admin_removed {
 
         assert_eq!(refused["error"]["code"], "SYNC_MACHINE_REMOVED");
     }
+}
+
+/// Review A M3: a removed machine with nothing to send is refused when it
+/// fetches, with the advice the send would give.
+#[test]
+fn given_a_removed_machine_with_nothing_queued_when_it_syncs_now_then_it_is_refused_as_removed_with_advice()
+ {
+    let service = SyncService::start();
+    let env = Env::new();
+    let uid = connect(&service, &env, "mac");
+    service.remove(&uid);
+
+    let refused = env.json(&["sync", "now"]);
+
+    let message = refused["error"]["message"].as_str().unwrap_or_default();
+    assert_eq!(
+        (
+            refused["error"]["code"].as_str(),
+            message.contains("`orcnotes sync disconnect")
+        ),
+        (Some("SYNC_MACHINE_REMOVED"), true),
+        "{refused}"
+    );
 }

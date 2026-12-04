@@ -138,6 +138,7 @@ pub fn read(value: &Value, machine: &str) -> Result<Incoming, Refusal> {
     let workspace_name = match &envelope.operation {
         Operation::WorkspaceCreate(body) => Some(body.args.name.clone()),
         Operation::WorkspaceSnapshot(body) => Some(body.args.name.clone()),
+        Operation::OperationPart(body) => body.args.workspace_name.clone(),
         _ => None,
     };
     Ok(Incoming {

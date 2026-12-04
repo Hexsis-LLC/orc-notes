@@ -10,7 +10,15 @@
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api, ApiError, live, onSyncChanged, type SyncMachine, type SyncStream } from '$lib/api';
+	import {
+		api,
+		ApiError,
+		live,
+		onSyncChanged,
+		type SyncedNow,
+		type SyncMachine,
+		type SyncStream
+	} from '$lib/api';
 	import ActionButton from '$lib/components/settings/ActionButton.svelte';
 	import RenumberedList from '$lib/components/settings/RenumberedList.svelte';
 	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
@@ -117,15 +125,46 @@
 		}
 	}
 
+	/** What Sync now did, for people: counts, and copies that stopped, by machine name. */
+	function syncedText(result: SyncedNow): string {
+		const operations = (n: number) => (n === 1 ? '1 operation' : `${n} operations`);
+		const parts = [`Sent ${operations(result.sent)} and received ${operations(result.received)}.`];
+		if (result.waiting > 0) parts.push(`${operations(result.waiting)} still waiting to be sent.`);
+		for (const copy of result.stopped) {
+			const name =
+				status.value?.machines.find((m) => m.id === copy.machine)?.name ?? 'Another machine';
+			parts.push(`${name}'s work stopped updating here: ${copy.why}.`);
+		}
+		return parts.join(' ');
+	}
+
+	/** Why Sync now couldn't, for people rather than as the CLI's advice (review A M4 of PR #101). */
+	function refusedText(error: ApiError): string {
+		switch (error.code) {
+			case 'SYNC_SERVICE_UNREACHABLE':
+				return "The sync service didn't answer. Check that it's up, then press Sync now. Nothing queued here was lost.";
+			case 'SYNC_MACHINE_REMOVED':
+				return 'The admin removed this machine from the sync service. Disconnect to leave sync, or add it again in the web UI and connect with its new token.';
+			case 'SYNC_TOKEN_INVALID':
+				return "The sync service no longer knows this machine's token. Make a new connect token for it in the web UI, then disconnect and connect again.";
+			case 'SYNC_NOT_CONNECTED':
+				return "This machine isn't connected to a sync service.";
+			case 'SYNC_OPERATION_REFUSED':
+				return "The sync service refused one of this machine's changes, which trying again won't fix. It may need upgrading to this version of Orc Notes.";
+			default:
+				return error.message;
+		}
+	}
+
 	async function syncNow() {
 		syncing = true;
 		synced = null;
 		try {
 			const result = await api.syncNow();
-			synced = { text: result.summary, failed: false };
+			synced = { text: syncedText(result), failed: false };
 			void status.refetch();
 		} catch (reason) {
-			synced = { text: ApiError.from(reason).message, failed: true };
+			synced = { text: refusedText(ApiError.from(reason)), failed: true };
 		} finally {
 			syncing = false;
 		}
@@ -240,15 +279,18 @@
 		{/if}
 		<SettingsRow label="Sync now">
 			{#snippet value()}
-				{#if synced}
-					<span role={synced.failed ? 'alert' : 'status'}>{synced.text}</span>
+				{#if synced?.failed}
+					<span role="alert">{synced.text}</span>
 				{:else}
-					<span>Send what's queued and fetch the other machines' work.</span>
+					<span aria-live="polite">
+						{#if syncing}Syncing…{:else if synced}{synced.text}{:else}Send what's queued and fetch
+							the other machines' work.{/if}
+					</span>
 				{/if}
 			{/snippet}
 			{#snippet control()}
 				<ActionButton disabled={syncing || busy} onclick={() => void syncNow()}>
-					Sync now
+					{syncing ? 'Syncing…' : 'Sync now'}
 				</ActionButton>
 			{/snippet}
 			{#snippet note()}
@@ -260,7 +302,9 @@
 				<span>Connected <RelativeTime iso={connection.connected_at} />.</span>
 			{/snippet}
 			{#snippet control()}
-				<ActionButton disabled={busy} onclick={() => void disconnect()}>Disconnect</ActionButton>
+				<ActionButton disabled={busy || syncing} onclick={() => void disconnect()}>
+					Disconnect
+				</ActionButton>
 			{/snippet}
 			{#snippet note()}
 				{#if error}<span role="alert">{error}</span>{:else if connection.removed_at}Disconnecting

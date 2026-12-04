@@ -110,7 +110,7 @@ The CLI makes no update request of its own. `orcnotes update` reads what the app
 
 ## Sync
 
-`orcnotes sync connect`, `sync status`, and `sync disconnect` reach the connected sync service through `crates/orcnotes-sync-client`, the client the app shares; until a machine connects there's no address, so nothing reaches the network. A connection lives in the data folder: `sync.json` and the machine token in `sync-token`, readable only by its user. The tests (`crates/orcnotes/tests/sync_connect.rs`) start the phase 1 sync service in process on a random loopback port with a temporary data folder (`tests/support/sync_service.rs`), never a real deployment; plain `http://` is accepted only on loopback.
+`orcnotes sync connect`, `sync status`, `sync disconnect`, and `sync now` reach the connected sync service through `crates/orcnotes-sync-client`, the client the app shares, and from phase 3 every write on a connected machine sends what's queued after it commits, within 1.5 seconds (`orcnotes_sync_client::send`); until a machine connects there's no address, so nothing reaches the network. A connection lives in the data folder: `sync.json` and the machine token in `sync-token`, readable only by its user. The tests (`crates/orcnotes/tests/sync_connect.rs`, `sync_send.rs`, `sync_now.rs`, `sync_limits.rs`, `sync_local.rs`, and `copies.rs`) start the sync service in process on a random loopback port with a temporary data folder (`tests/support/sync_service.rs`), never a real deployment; plain `http://` is accepted only on loopback.
 
 ### Operations
 
