@@ -383,6 +383,8 @@ export type OtherMachine = {
 	status: SyncMachine['status'] | null;
 	/** Set when the copy stopped at an operation it couldn't apply. */
 	stopped: StoppedCopyInfo | null;
+	/** Whether the copy is being rebuilt; nothing is read from it until it's whole. */
+	rebuilding?: boolean;
 	workspaces: { workspace: Workspace; sessions: Session[]; entries: EntrySummary[] }[];
 	/** Its global and harness instructions, as `machine_instructions` gives them here. */
 	instructions: {

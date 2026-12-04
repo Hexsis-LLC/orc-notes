@@ -614,3 +614,172 @@ fn given_a_copy_that_wont_open_when_the_status_is_read_then_it_still_answers() {
 
     assert_eq!(status["ok"], true, "{status}");
 }
+
+/// A rebuild a process left part-way, as when the app quits or a Sync now
+/// is stopped mid-rebuild: the copy's database is gone and its marker stays
+/// (review round 3 of #132, M1).
+fn interrupt_rebuild(env: &Env, machine: &str) -> std::path::PathBuf {
+    let dir = orcnotes::copies::copy_dir(&env.data, machine);
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(
+            dir.join(format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE)),
+        );
+    }
+    std::fs::write(dir.join(orcnotes::copies::REBUILDING), b"").unwrap();
+    dir
+}
+
+mod given_a_rebuild_a_process_left_part_way {
+    use super::*;
+
+    fn setup() -> (SyncService, Env, String, Env, std::path::PathBuf) {
+        let (service, omarchy, omarchy_id, mac) = mac_caught_up_with_omarchy();
+        let dir = interrupt_rebuild(&mac, &omarchy_id);
+        (service, omarchy, omarchy_id, mac, dir)
+    }
+
+    #[test]
+    fn when_the_status_is_read_then_it_names_the_copy_being_rebuilt() {
+        let (_service, _omarchy, omarchy_id, mac, _) = setup();
+
+        let status = mac.json(&["sync", "status"]);
+
+        assert_eq!(
+            status["data"]["rebuilding"][0]["machine"],
+            omarchy_id.as_str()
+        );
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_then_the_copy_is_rebuilt_whole() {
+        let (_service, _omarchy, omarchy_id, mac, _) = setup();
+
+        mac.ok(&["sync", "now"]);
+
+        assert_eq!(copied_log_texts(&mac, &omarchy_id), ["From omarchy."]);
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_then_the_marker_goes() {
+        let (_service, _omarchy, _, mac, dir) = setup();
+
+        mac.ok(&["sync", "now"]);
+
+        assert!(!dir.join(orcnotes::copies::REBUILDING).exists());
+    }
+
+    #[test]
+    fn when_a_read_names_its_machine_then_it_is_refused_as_busy() {
+        let (_service, _omarchy, _, mac, _) = setup();
+
+        let held = orcnotes::holders::Holdings::read(&mac.data).unwrap();
+        let refused = held.locate("repo", Some("omarchy")).unwrap_err();
+
+        assert_eq!(refused.code, orcnotes_core::ErrorCode::DatabaseBusy);
+    }
+
+    #[test]
+    fn when_its_lock_is_held_then_restarting_leaves_it_alone() {
+        let (_service, _omarchy, _, mac, dir) = setup();
+        let held = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("apply.lock"))
+            .unwrap();
+        held.lock().unwrap();
+
+        let restarted = orcnotes::copies::restart_stopped(
+            &orcnotes_core::sync::settings::Files::in_dir(&mac.data),
+            orcnotes_sync_client::INTERACTIVE,
+        )
+        .unwrap();
+
+        assert_eq!(
+            (
+                restarted,
+                dir.join(orcnotes::copies::REBUILDING).exists(),
+                dir.join(orcnotes_core::store::DATABASE_FILE).exists()
+            ),
+            (Vec::<String>::new(), true, false)
+        );
+    }
+}
+
+/// An interrupted rebuild whose marker kept no stop, whose resumed rebuild
+/// fails too, here on a token the service refuses (review of #132, L-a).
+mod given_an_empty_marker_whose_resumed_rebuild_fails {
+    use super::*;
+
+    fn setup() -> (SyncService, Env, String, Env) {
+        let (service, omarchy, omarchy_id, mac) = mac_caught_up_with_omarchy();
+        interrupt_rebuild(&mac, &omarchy_id);
+        let token = mac.data.join(orcnotes_core::sync::settings::TOKEN_FILE);
+        let kept = std::fs::read(&token).unwrap();
+        std::fs::write(&token, "not-the-token").unwrap();
+        let failed = orcnotes::copies::restart_stopped(
+            &orcnotes_core::sync::settings::Files::in_dir(&mac.data),
+            orcnotes_sync_client::INTERACTIVE,
+        );
+        assert!(failed.is_err(), "{failed:?}");
+        std::fs::write(&token, kept).unwrap();
+        (service, omarchy, omarchy_id, mac)
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_then_the_copy_is_rebuilt_whole() {
+        let (_service, _omarchy, omarchy_id, mac) = setup();
+
+        mac.ok(&["sync", "now"]);
+
+        assert_eq!(copied_log_texts(&mac, &omarchy_id), ["From omarchy."]);
+    }
+}
+
+/// A rebuild left part-way on a machine that then disconnected, whose
+/// `sync now` refuses, so nothing advises it (review of #132, L-b).
+mod given_a_rebuild_left_part_way_on_a_machine_that_disconnected {
+    use super::*;
+
+    fn setup() -> (SyncService, Env, String, Env) {
+        let (service, omarchy, omarchy_id, mac) = mac_caught_up_with_omarchy();
+        interrupt_rebuild(&mac, &omarchy_id);
+        mac.ok(&["sync", "disconnect", "--reason", "Travelling."]);
+        (service, omarchy, omarchy_id, mac)
+    }
+
+    #[test]
+    fn when_the_status_is_read_then_it_names_the_copy_being_rebuilt() {
+        let (_service, _omarchy, omarchy_id, mac) = setup();
+
+        let status = mac.json(&["sync", "status"]);
+
+        assert_eq!(
+            status["data"]["rebuilding"][0]["machine"],
+            omarchy_id.as_str()
+        );
+    }
+
+    #[test]
+    fn when_the_status_is_read_then_it_says_connecting_again_resumes_it() {
+        let (_service, _omarchy, _, mac) = setup();
+
+        let text = mac.ok(&["sync", "status"]).stdout;
+
+        assert!(
+            text.contains("resumes once this machine is connected to the sync service again")
+                && !text.contains("sync now"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn when_a_read_names_its_machine_then_the_refusal_doesnt_advise_sync_now() {
+        let (_service, _omarchy, _, mac) = setup();
+
+        let held = orcnotes::holders::Holdings::read(&mac.data).unwrap();
+        let refused = held.locate("repo", Some("omarchy")).unwrap_err();
+
+        assert!(!refused.message.contains("sync now"), "{}", refused.message);
+    }
+}

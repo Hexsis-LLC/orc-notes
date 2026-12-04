@@ -90,6 +90,9 @@ pub enum ErrorCode {
     WorkspaceNotLinked,
     MachineUnknown,
     InstructionRenumbered,
+    /// A reference without a machine names a workspace or instruction that
+    /// several other machines hold (sync-service FR-027).
+    ReferenceAmbiguous,
     /// An entry with an open checklist item can't finish.
     ChecklistOpen,
     /// The entry has no checklist item with that number.
@@ -109,8 +112,9 @@ pub enum ErrorCode {
     /// The name is a workspace's former name: the workspace was renamed, and
     /// `details.now` is its name now.
     WorkspaceRenamed,
-    /// The workspace belongs to another machine, or this machine first
-    /// shared it under an earlier identity, so only its owner may change it.
+    /// The workspace belongs to another machine, held here only as its
+    /// read-only copy (sync-service FR-028), or this machine first shared it
+    /// under an earlier identity, so only its owner may change it.
     WorkspaceOnOtherMachine,
     StaleSessions,
     InvalidInput,
@@ -207,6 +211,7 @@ impl ErrorCode {
         ErrorCode::WorkspaceNotLinked,
         ErrorCode::MachineUnknown,
         ErrorCode::InstructionRenumbered,
+        ErrorCode::ReferenceAmbiguous,
         ErrorCode::ChecklistOpen,
         ErrorCode::ChecklistItemNotFound,
         ErrorCode::ChecklistItemNotOpen,
@@ -310,6 +315,7 @@ impl ErrorCode {
             ErrorCode::WorkspaceNotLinked => "WORKSPACE_NOT_LINKED",
             ErrorCode::MachineUnknown => "MACHINE_UNKNOWN",
             ErrorCode::InstructionRenumbered => "INSTRUCTION_RENUMBERED",
+            ErrorCode::ReferenceAmbiguous => "REFERENCE_AMBIGUOUS",
             ErrorCode::ChecklistOpen => "CHECKLIST_OPEN",
             ErrorCode::ChecklistItemNotFound => "CHECKLIST_ITEM_NOT_FOUND",
             ErrorCode::ChecklistItemNotOpen => "CHECKLIST_ITEM_NOT_OPEN",

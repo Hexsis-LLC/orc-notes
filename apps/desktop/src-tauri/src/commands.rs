@@ -566,6 +566,13 @@ fn view_search(workspace: &str, filter: ViewFilter) -> String {
 /// exists (FR-017, ADR 0009).
 pub fn resolve_reference(state: &AppState, text: &str) -> CommandResult {
     let parsed = reference::parse(text)?;
+    // The resolver the CLI shares decides where it points; another
+    // machine's copy is never stood in for by this machine's item of the
+    // same name (sync-service FR-027).
+    let held = orcnotes::holders::Holdings::read(state.dir())?;
+    if let orcnotes::holders::Holder::Copy(copy) = held.resolve(&parsed)?.holder {
+        return Err(orcnotes::holders::not_readable_here(&parsed, &copy).into());
+    }
     let route = state.read(|tx| {
         if let Target::Instruction(_) = &parsed.target {
             let found = instruction_read::resolve(tx, &parsed)?;
@@ -874,13 +881,32 @@ pub fn other_machines(state: &AppState) -> CommandResult {
         else {
             continue;
         };
-        let store = match orcnotes_core::read_only::open(&dir)? {
-            orcnotes_core::read_only::Opened::Ready(store) => store,
-            orcnotes_core::read_only::Opened::Unavailable(_) => continue,
-        };
-        let mut store = store;
+        // A copy being rebuilt, or one that won't open or read mid-rebuild,
+        // is left out of this read rather than failing it (sync-service
+        // FR-026).
         let known = live.machines.iter().find(|machine| machine.id == id);
-        let (workspaces, instructions, friction_policies) = store.read(|tx| {
+        // A copy being rebuilt is named as being rebuilt, with nothing read
+        // from it until it's whole (review round 3 of #132, M1).
+        if dir.join(orcnotes::copies::REBUILDING).exists() {
+            machines.push(json!({
+                "id": id,
+                "name": known.map_or(id.as_str(), |machine| machine.name.as_str()),
+                "slot": known.map(|machine| machine.slot),
+                "status": known.map(|machine| machine.status.as_str()),
+                "stopped": Value::Null,
+                "rebuilding": true,
+                "workspaces": [],
+                "instructions": {"global": [], "harness": []},
+                "friction_policies": [],
+            }));
+            continue;
+        }
+        let Ok(orcnotes_core::read_only::Opened::Ready(mut store)) =
+            orcnotes_core::read_only::open(&dir)
+        else {
+            continue;
+        };
+        let Ok((workspaces, instructions, friction_policies)) = store.read(|tx| {
             let mut workspaces = Vec::new();
             for found in workspace::list(tx)? {
                 workspaces.push(json!({
@@ -910,7 +936,9 @@ pub fn other_machines(state: &AppState) -> CommandResult {
                 instruction_read::machine_instructions(tx)?,
                 policies,
             ))
-        })?;
+        }) else {
+            continue;
+        };
         machines.push(json!({
             "id": id,
             "name": known.map_or(id.as_str(), |machine| machine.name.as_str()),

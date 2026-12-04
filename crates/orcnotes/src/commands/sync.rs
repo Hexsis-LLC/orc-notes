@@ -124,6 +124,15 @@ pub fn run(command: &SyncCommand) -> CommandResult {
 fn status(files: &Files) -> CommandResult {
     match connection::status(files)? {
         Status::NotConnected(last) => {
+            // A paused connection keeps its copies, and one may have been
+            // left part-way through a rebuild (review of #132, L-b).
+            let machines = last
+                .as_ref()
+                .and_then(|last| last.paused.as_ref())
+                .map(|paused| paused.machines.clone())
+                .unwrap_or_default();
+            let mut rebuilding_text = String::new();
+            let rebuilding = rebuilding_lines(files, &machines, false, &mut rebuilding_text);
             let mut text = "This machine isn't connected to a sync service. To connect it, add it in your sync service's web UI and run `orcnotes sync connect <url> --token <connect-token>` with the connect token it shows.".to_owned();
             if let Some(last) = &last {
                 text.push_str(&format!(
@@ -140,6 +149,7 @@ fn status(files: &Files) -> CommandResult {
                     ));
                 }
             }
+            text.push_str(&rebuilding_text);
             Ok(Output::new(
                 json!({
                     "connected": false,
@@ -149,6 +159,7 @@ fn status(files: &Files) -> CommandResult {
                     "machines": [],
                     "queued": queued()?,
                     "stopped": [],
+                    "rebuilding": rebuilding,
                     "last_disconnect": last.as_ref().map(disconnect_json),
                 }),
                 text,
@@ -181,6 +192,11 @@ fn status(files: &Files) -> CommandResult {
                 text.push('\n');
                 text.push_str(&copy.line(name));
             }
+            // Each copy being rebuilt, which reads leave out until it's
+            // whole (review round 3 of #132, M1). A removed machine's
+            // `sync now` refuses, so it's never advised then (L-b).
+            let resumable = connection.removed_at.is_none() && !matches!(reach, Reach::Removed);
+            let rebuilding = rebuilding_lines(files, &connection.machines, resumable, &mut text);
             Ok(Output::new(
                 json!({
                     "connected": true,
@@ -195,12 +211,44 @@ fn status(files: &Files) -> CommandResult {
                     "machines": machines,
                     "queued": queued()?,
                     "stopped": stopped,
+                    "rebuilding": rebuilding,
                     "last_disconnect": Value::Null,
                 }),
                 text,
             ))
         }
     }
+}
+
+/// Each copy being rebuilt, by its machine as `machines` names it, which
+/// reads leave out until it's whole: a line for each, added to `text`, and
+/// its JSON row (review round 3 of #132, M1). `sync now` resumes one only
+/// while this machine is connected and not removed, so otherwise the line
+/// says connecting again does (L-b).
+fn rebuilding_lines(
+    files: &Files,
+    machines: &[orcnotes_core::sync::settings::Machine],
+    resumable: bool,
+    text: &mut String,
+) -> Vec<Value> {
+    crate::copies::rebuilding(files.dir())
+        .into_iter()
+        .map(|id| {
+            let name = machines
+                .iter()
+                .find(|machine| machine.id == id)
+                .map_or(id.clone(), |machine| machine.name.clone());
+            text.push_str(&format!(
+                "\nThe copy of {name} is being rebuilt; reads leave it out until it's whole. {}",
+                if resumable {
+                    "If no Sync now or app is running, `orcnotes sync now` resumes it."
+                } else {
+                    "It resumes once this machine is connected to the sync service again."
+                }
+            ));
+            json!({"machine": id, "name": name})
+        })
+        .collect()
 }
 
 /// How many operations wait in the outbox, unsent. A machine with no
