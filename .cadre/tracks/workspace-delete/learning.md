@@ -312,3 +312,20 @@ The orchestrator relayed 1 High, 7 Medium, and 6 Low; each was fixed on the PR t
 - **#136:** #135's head came in by merge (`57a64da`). The receiver now looks for a received row of the workspace in its own database on the last part whether or not the copy held it, as a copy rebuilt after the erase doesn't, recording it under the own database's name (H1); it blanks the `was` name of copy sources in its own outbox (M3; sent ones keep the name on the body-blind service); it checkpoints both databases, and the record of deletions names the copy whose checkpoint is owed, retried per database (M4). `repull` keeps `REPULL` until the pull finishes and resumes from where the cursor stands (M6). A copy holding a part from before the upgrade is stopped to be rebuilt at the next Sync now, and a delete a machine sent of a workspace its copy doesn't hold is ignored and logged (L5). M5 is `e514627`.
 - **M7 waits:** #122's `folder:<gid>` and `located:<gid>` keys go with a delete once `main` with #122 is merged in.
 
+
+### Round 2 of PRs #135 and #136 (at `9f2a3f9` and `9604141`)
+
+The orchestrator relayed 1 High, 2 Medium, and 5 Low. All were fixed, test first, with every new test checked against its fix undone: #135 at `e6d7116` and `09dcac8`, and #136 at `ea1aa3f` after #135 came in by merge (`fd5dd49`). The spec changes go through revision 13.
+
+- **High, a switch of service:** a delete carried every row of the workspace in the outbox, including rows of the machine's earlier identities, which the new service refuses, so the workspace stayed there. The delete now carries only rows whose machine is the current identity and scrubs the rest locally. The CLI test switches services and checks the new one erases the workspace (AC-011).
+- **Medium, renumbering:** the delete never renumbers a row after scrubbing. A carried row whose scrubbed form passes 256 KiB goes alone in a share at its own op ID and `machine_seq`, within 256 + 16 KiB, from its own machine only. The service replaces the operation if it holds it, stores it if its `machine_seq` is the machine's next, and refuses it otherwise. The split before scrubbing stays, but only for unsent rows already past the limit as written: the service can't hold those, and nothing after them has been sent, so renumbering them moves nothing it holds. Without that split, a 300 KiB unsent row couldn't be carried at all. Tests: a send that timed out (the service holds X, not Y), a row never sent, and a row that isn't the next one.
+- **Medium, pruning:** backups are ordered by the time they were taken: a nightly backup counts as `<date>T030000Z`. The file just written is never pruned.
+- **Lows:**
+  - the backup's location in `docs/operations/sync-service.md`;
+  - tests for `permanent()`'s `WORKSPACE_UNKNOWN` and `SCRUBBED_REFUSED`;
+  - the store's exemption for oversized operations, now limited to a lone delete;
+  - on #136, a pull again removes `REPULL` only if it still names where the pull began;
+  - "ignored" judged on the copy and the linked workspace together;
+  - a failed write to the own database on a delete's last part no longer stops the copy. The copy waits and pulls the delete again (`Outcome::Retry`). A pull again that meets the failure ends there with its markers kept: the marker it sets often equals the one it started from, so cleaning up at the end would have lost the retry, which the first fix did.
+- **Mutation gaps closed:** the own database's owed checkpoint, a pull resumed from the cursor, a marker changed during a pull, and the store's check for a stored operation of another workspace.
+- **Testing a failed write:** a held write lock fails the whole batch, because the cursor write at the end of `copies::apply` also needs the own database. A trigger that refuses `DELETE` on `workspaces` fails only the delete's write.
