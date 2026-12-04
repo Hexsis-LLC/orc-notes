@@ -4,7 +4,7 @@
   "executionId": "2026-12-04T15-52-33-295Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "T5.3:completed",
+  "checkpoint": "T5.4:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -1658,16 +1658,49 @@
         "P2",
         "T5.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "0f1b274e",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "apps/desktop/src/routes/instructions/instructions.svelte.test.ts (scope lines: Every machine, Only on this machine, Only on Omarchy, Every machine · from Omarchy, no owner for this machine's own, nothing of machines before connecting; focus by ID and by machine and ID) and apps/desktop/src-tauri/tests/instruction_scopes.rs (this_machine and owner, and none before connecting). Front end: pnpm check (0 errors), pnpm lint, pnpm test (908), pnpm test:layout (168); svelte-autofixer reports nothing on InstructionRows.svelte and the Instructions page. Desktop crate: scripts/test-desktop.sh, 34 binaries all passing; core 2045 passed; clippy and fmt clean; check-names clean. Screenshots on screens/sync-phase-5 (61a316a3), light and dark at 360 and 1200 px.",
+      "approval": "Orchestrator (T3 thread 1eba98bb) under the owner's standing rules: approved revise 8 (897f591b) and ordered T5.3, then T5.4, on #142.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Other machines' instructions show in the Instructions screen's own lists, kept by the CLI, each row naming where it applies and whose it is; the copy-based groups phase 4 added are removed, and the Other machines page keeps its per-machine summary.",
+          "A row is focused by its ID, or by <owning machine id>:<id>, so another machine's reference still opens it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "FR-030 and FR-033 wording to update at the next revise (N3 per-machine summary on Other machines; storage encoding)."
+        ],
+        "nextAction": "T5.5: the owner's manual verification of phase 5 on 0.5.1 (AC-031).",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/instructions/InstructionRows.svelte",
+            "sha256": "258ed5b579e2fedb6f455ff4e537f1ff3a28d1dbf2bc7072844cd1ba92ed1f3e"
+          },
+          {
+            "path": "apps/desktop/src/routes/instructions/+page.svelte",
+            "sha256": "013875d4ac9d214b6724b038583d90bcb3416e074688abdfea6ad44ecde63cf2"
+          },
+          {
+            "path": "apps/desktop/src/lib/format/scope.ts",
+            "sha256": "b5c8bb0dc7ab6d4690cc1ee1c9e67ad30879c9be2e4e6553ae5fe55830135fdb"
+          },
+          {
+            "path": "apps/desktop/src/routes/instructions/instructions.svelte.test.ts",
+            "sha256": "7c5017729d9de322783422b66c00515093db5be50e3bd3a608c54b75375d7bb4"
+          },
+          {
+            "path": "crates/orcnotes-core/src/instruction_read.rs",
+            "sha256": "4da6284e0b617e839bb33206ac4d60edc1a56a4dc568a31c9c0e8709aff301c1"
+          }
+        ]
+      }
     },
     "T5.5": {
       "id": "T5.5",
