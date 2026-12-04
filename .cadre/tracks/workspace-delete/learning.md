@@ -212,3 +212,19 @@ On 2026-12-04 the orchestrator showed the owner the list, the matched dialog, th
 
 - Commit: `4103030` (T3.1).
 - Human verification: passed. The owner reviewed the prototype on 2026-12-04, relayed by the orchestrator: "Looks good, build it".
+
+## Phase 2: Deleting everywhere
+
+### The gate (T2.1)
+
+`sync-service` phase 3 (PR #101) merged on `main` as `daa4a426` on 2026-12-04, after green CI, relayed by the orchestrator. `origin/main` was merged into `track/workspace-delete` as `088cc49`, without rebasing, after #105 (`286108b`) and revision 8 (#108, `3c26aac`). `GLOSSARY.md` and `docs/product-decisions.md` conflicted only where both sides added text, and both sides were kept. The core's and the CLI's delete, contract, and skill tests pass on the merge.
+
+### Inputs read
+
+- The Pattern Seed, with revisions 6 to 8's notes; phase 1's learning.
+- Phase 3's merged code on `daa4a426`:
+  - **`orcnotes-core::sync::operation`:** `operation.part` is `OperationPart {of, part, parts, workspace_name, text}`, parts numbered from 1. `workspace_name` is set only for a workspace's snapshot, so the service can show it; a deleted workspace's parts become erased operations, so it goes with them.
+  - **`orcnotes-core::sync::outbox::split_oversized`:** splitting happens at send time, to the machine's unsent operations over `SPLIT_OVER` (256 KiB). Each part gets a fresh op ID and the whole's `machine_seq` and the next ones; later unsent rows move up past them, and the whole's row is deleted, so only its parts' texts hold it. A part copies the whole's `workspace`, so a machine-level operation's parts have none. `PART_TEXT` is 192 KiB, leaving about 64 KiB under the limit for each rewritten part: far more than the `scrubbed` marker revision 7 needs, so the rewrite never needs more parts than the original. `resend_from` marks sent rows unsent when the service lost them.
+  - **`crates/orcnotes/src/copies.rs`:** a receiver applies each other machine's operations into a separate copy database, `sync/machines/<machine>/`, through `operations::replay`, which records no outbox rows there. So there is no store of received envelopes: FR-011's received operations are the copy's rows and its `part:<of>:<n>` keys. A part short of the last is kept as text under `part:<of>:<n>` in the copy's `sync_state`, and the copy's cursor moves past it; the last part reassembles the whole, refuses one naming another machine, applies it, and deletes the keys. A copy's cursor never moves back except through `reset`; `rebuild_copy` refetches a machine's operations from the start, the pattern revision 7's re-pull adapts. Each copy has its own `apply.lock`.
+  - **The service, `store.rs` and `ops.rs`:** `operations (seq, op UNIQUE, machine_id, machine_seq, workspace, kind, envelope, size, received_at)`, unique on `(machine_id, machine_seq)`, indexed on `workspace`. `ops::read` parses the whole envelope to check its kind and body version but stores envelope fields. A separate `workspaces (gid, name)` table keeps each workspace's name from `workspace.create`, a snapshot, or a part, so `erase_workspace` must delete the workspace's row there too (NFR-006). `store_ops` answers a repeat by op ID with its `seq`, and refuses `OP_CONFLICT`, `SEQ_CONFLICT`, and `SEQ_GAP`.
+- None of this is a difference that changes the spec's behaviour, so no `revise` is needed; the two notes for the build are the service's `workspaces` row and the copy cursor's rewind for the re-pull.
