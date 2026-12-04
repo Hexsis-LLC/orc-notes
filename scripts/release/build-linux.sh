@@ -73,6 +73,10 @@ fi
 
 # --- Preflight: refuse before building anything that couldn't ship. ---
 
+# The workspace-delete track's release gate: no release carries a
+# local-only delete (docs/operations/release.md). It names what's missing.
+cargo run --quiet --locked -p release-tools -- release-gate >/dev/null || exit 1
+
 [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] \
   || fail "the Linux release builds only on Linux x86_64, not $(uname -s) $(uname -m)"
 command -v pacman >/dev/null \
