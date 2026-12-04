@@ -129,7 +129,7 @@ Searched every doc, ADR, the skill, `README.md`, `AGENTS.md`, `GLOSSARY.md`, and
 | `docs/design/desktop-app.md` ("a read-only view for people") and `docs/development/desktop-app.md` (the views test, `task app:dev` safe on real data) | Agree until plan phase 4, whose T4.1 and T4.2 amend them. |
 | `README.md` ("a read-only desktop app") | Agrees until a release ships the delete; amended then, straight to `main`, as the owner decided for README changes. |
 | `skills/orcnotes/SKILL.md` | T1.4 adds the rule and the codes. |
-| `AGENTS.md`, `CLAUDE.md` | Agree: nothing about deleting workspaces. |
+| `AGENTS.md`, `CLAUDE.md` (line 3, "The app is a read-only view for people") | Agree until plan phase 4 adds the app's Delete; T4.1 amends both. The first search missed this line; the data-safety review found it. |
 | `.cadre/product.md`, `guidelines.md` | Need the refresh below. |
 
 ### What the next Cadre refresh must change
@@ -151,6 +151,23 @@ Searched every doc, ADR, the skill, `README.md`, `AGENTS.md`, `GLOSSARY.md`, and
   - the CLI tests, run against temporary `HOME`, `ORCNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and `PATH`: `HUMAN_ONLY` from a pipe, with standard input closed, and with `--json`; the typed name deleting it at a pseudo-terminal; `WORKSPACE_DELETED`, then `orcnotes init` making a new workspace;
   - the release check refusing this tree, and the script tests showing a dry run stops at it. `scripts/release/dry-run.sh` itself wasn't run, because it reads the owner's updater key in `~/.orcnotes-release`;
   - `task check` passing before the push.
+
+### Review round: the data-safety review of PRs #103 and #105
+
+On 2026-12-04 the orchestrator relayed a data-safety review: #105 had 0 High, 3 Medium, and 5 Low findings, and #103 had 5 Low. All were fixed, with no new Cadre nodes, following `sync-service`'s review rounds. #103's fixes went to `wd/t1-1-decisions` and were merged up through `wd/t3-1-prototype` into this branch, so the stack keeps every recorded commit.
+
+- **#105 M1, the two-workspace test:** the global groups now hold every global row, so a test checks that every row of every table falls into exactly one group (FR-006), and another compares every table after the delete with the table before it, less the workspace's rows, with only the named columns cleared. Nulling every global session reference now fails it, where before all 32 tests passed.
+- **#105 M2, the standard-input guard:** `tests/support/terminal.rs` gains `run_piped_to_terminal`, with standard input a pipe and standard output the pseudo-terminal; piping the name in is refused with `HUMAN_ONLY`, and the workspace stays. Without `!stdin().is_terminal()` both tests fail.
+- **#105 M3, a malformed record:** `finish_owed_checkpoints` is best-effort and returns nothing, so the store opens, `init` works, and the lookup degrades to `WORKSPACE_NOT_INITIALISED`, which it already did. A delete leaves a malformed record as it is and reports it unwritten. The store prints nothing: the core has no channel for notices, and the delete's own output names the file.
+- **#105 Lows:**
+  - the release gate refuses a tree where it can't read `cli.rs` or find `WorkspaceCommand`, and counts any `WorkspaceCommand::Delete` under `crates/orcnotes/src`; `build_linux.rs`'s stand-in repository gains a CLI without the command;
+  - a checkpoint error after the commit reports the checkpoint owed;
+  - the record's changes hold `deleted-workspaces.json.lock` (`flock`, through the core's existing `nix`). Its test holds the lock, waits until the delete commits, and finds no entry until it lets go; removing the lock fails it. A first version of the mutation only dropped the lock after taking it, which still blocked, so it proved nothing;
+  - `WORKSPACE_ON_OTHER_MACHINE`'s `details.machine` is null when unknown, and the message still says "another machine";
+  - tests for a trailing space, another case, and a Cyrillic lookalike letter, and for `WORKSPACE_NOT_LINKED` taking precedence over `WORKSPACE_DELETED` for a checkout whose remote a synced workspace shares.
+- **#103 Lows:** ADR 0023 says "on a machine the admin removed", as FR-014 and FR-015 do; the glossary's Orchestrator says the one change a person makes is deleting a whole workspace, and Erased operation says a scrubbed operation keeps its change to the machine's global rows; the register says the service keeps scrubbed operations in place, and lists the earlier-identity refusal with its `identity:<machine id>` keys (FR-015) and AC-018's check on this Mac against a loopback service.
+- **`AGENTS.md` and `CLAUDE.md`:** line 3, "The app is a read-only view for people", agrees only until plan phase 4. The agreement search above now says so, and revision 6 adds both files to T4.1's amendments.
+- Not tested: the checkpoint-error mapping, since SQLite's checkpoint can't be made to fail on demand without a fault-injection seam.
 
 ## Phase 3: The app's prototype
 
