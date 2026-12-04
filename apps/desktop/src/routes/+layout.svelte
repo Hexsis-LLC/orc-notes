@@ -6,7 +6,7 @@
 	import { onMount, tick } from 'svelte';
 	import { afterNavigate, goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import { api, live } from '$lib/api';
 	import Announcer from '$lib/components/Announcer.svelte';
 	import Toaster from '$lib/components/shell/Toaster.svelte';
@@ -19,6 +19,7 @@
 	import OpenReference from '$lib/components/shell/OpenReference.svelte';
 	import RefreshControl from '$lib/components/shell/RefreshControl.svelte';
 	import Sidebar from '$lib/components/shell/Sidebar.svelte';
+	import { keyFor } from '$lib/nav/machine';
 	import Toolbar from '$lib/components/shell/Toolbar.svelte';
 	import { announceCountChanges } from '$lib/nav/announce.svelte';
 	import { copyReference } from '$lib/nav/copy';
@@ -71,9 +72,18 @@
 	);
 
 	let ready = $derived(database.value?.state === 'ready');
-	let sidebarWorkspaces = $derived(
-		(cards.value?.workspaces ?? []).map((w) => ({ name: w.name, count: w.waiting_on_human }))
-	);
+	// Each row names its machine while other machines' are listed too:
+	// another machine's by name, this machine's as This machine (FR-030).
+	let sidebarWorkspaces = $derived.by(() => {
+		const all = cards.value?.workspaces ?? [];
+		const othersListed = all.some((w) => w.read_only);
+		return all.map((w) => ({
+			name: keyFor(w),
+			label: w.name,
+			machine: w.read_only ? (w.machine?.name ?? null) : othersListed ? 'This machine' : null,
+			count: w.waiting_on_human
+		}));
+	});
 
 	// macOS opened an orcnotes:// reference: route it like the field does (ADR 0009).
 	onMount(listenForDeepLinks);

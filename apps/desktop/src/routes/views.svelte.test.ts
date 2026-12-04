@@ -344,6 +344,41 @@ describe('Given Settings with the sample data on Linux', () => {
 	});
 });
 
+// Another machine's views read its copy, and say so (sync-service AC-026).
+describe.each(views.filter((view) => view.machine))('Given $name', (view) => {
+	let reads: { command: string; args: Record<string, unknown> }[];
+
+	beforeEach(async () => {
+		reads = [];
+		installFixtures((command, args) => reads.push({ command, args }));
+		state.route = view.route;
+		state.url = new URL(`http://app${view.url}`);
+		state.params = view.params;
+		await show((await view.load()).default);
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When it shows', () => {
+		it("Then every read of the workspace names the machine's copy", () => {
+			const named = reads.filter(({ args }) => args.workspace === 'orc-notes');
+			expect(
+				named.filter(({ args }) => args.machine !== view.machine!.id).map((r) => r.command)
+			).toEqual([]);
+		});
+
+		it('Then it reads the workspace at least once', () => {
+			expect(reads.some(({ args }) => args.workspace === 'orc-notes')).toBe(true);
+		});
+
+		it('Then the read-only bar names the machine', () => {
+			expect(
+				screen.getByRole('note', { name: `${view.machine!.name}'s workspace, read-only` })
+			).toBeTruthy();
+		});
+	});
+});
+
 /** Whether CSS takes `element` or one of its ancestors out of the layout. */
 function displayedNone(element: Element): boolean {
 	for (let at: Element | null = element; at; at = at.parentElement)
