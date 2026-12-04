@@ -2,7 +2,7 @@
 
 - Track: `workspace-rename`
 - Type: `feature`
-- Revision: 1
+- Revision: 2
 - Status: proposed
 
 ## Goal and scope
@@ -14,7 +14,7 @@ So an agent renames a workspace with `orcnotes workspace rename`, a session writ
 A workspace's name appears in references already handed out, in `--workspace`, in `workspace link` and `init --copy-from`, in the app's routes and stored views, and on the sync service and the owner's other machines. This track settles what each of them does after a rename:
 
 - **The CLI refuses a former name with a pointer.** A name the workspace had before is refused with `WORKSPACE_RENAMED`, naming the current one. Nothing resolves it silently. This follows the strict CLI ([decision](../../../docs/product-decisions.md#make-the-cli-as-strict-as-possible-for-agents)), and the two refusals with a pointer that are already there: `INSTRUCTION_RENUMBERED` and `REFERENCE_SCHEME_RENAMED` ([ADR 0003](../../../docs/adr/0003-references-and-ids.md)).
-- **The app follows a former name.** It opens the same place under the new name and says so in a toast, as it does for an `ornotes://` reference. The app is for people, so their experience comes first there.
+- **The app follows a former name.** It opens the same place under the new name and says so in a toast, as it does for a reference with the scheme from before the rename to Orc Notes (`REFERENCE_SCHEME_RENAMED`). The app is for people, so their experience comes first there.
 - **A former name is never reused.** On the machine that holds the workspace, no other workspace can take a former name, so an old reference never names another workspace. This follows the precedent that "an old number always answers with a pointer, never with another instruction" (ADR 0003).
 - **Shared workspaces rename everywhere.** A shared workspace's rename is a `workspace.rename` operation. The sync service and the other machines' read-only copies show the new name.
 
@@ -143,7 +143,7 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
 ### The desktop app
 
 - FR-017: **The app follows a rename.** The app makes no rename. It shows the new name everywhere, within the watcher's interval: the workspace list, the sidebar, every view's header and lineage, Waiting on you, and the Other machines page for a copy.
-  - When a route names a former name, the app opens the same place under the current name and replaces that history entry. This holds for a route open when the rename happens, an `orcnotes://` reference opened from outside, and a stop in back and forward. It shows a toast: "The workspace <old> is now <new>." This follows the approved toast ([decision](../../../docs/product-decisions.md#confirm-actions-that-show-nothing-with-a-small-toast)), and the app's handling of `ornotes://` references (ADR 0003).
+  - When a route names a former name, the app opens the same place under the current name and replaces that history entry. This holds for a route open when the rename happens, an `orcnotes://` reference opened from outside, and a stop in back and forward. It shows a toast: "The workspace <old> is now <new>." This follows the approved toast ([decision](../../../docs/product-decisions.md#confirm-actions-that-show-nothing-with-a-small-toast)), and the app's handling of references with the scheme from before the rename (ADR 0003).
   - The app's `workspace(name)` command answers a former name with the core's `WORKSPACE_RENAMED` and its `details.now`, and `workspaces` gains each card's `former_names`. No command is added, and ADR 0007's pinned lists don't change.
 - FR-018: **The stored view.** The app moves the remembered view, the `orcnotes.view.<old>` key in the webview's storage (`src/lib/prefs/preferences.svelte.ts`), to `orcnotes.view.<new>` when it first sees the rename, unless the new key is already set, and removes the old key. A failure to read or write storage is caught and stops nothing.
 - FR-019: **No prototype.** The app gains no control and no screen. Its only new visible behaviour is FR-017's toast, whose copy follows the approved toast, so no prototype is needed. The owner chose no rename in the app (Q1).
@@ -306,3 +306,5 @@ All questions are settled.
 ## Approval
 
 Pending. The orchestrator approves the track under the owner's standing rules, sending the digest. The owner answered Q1 on 2026-12-04: "Agents only (Recommended)". FR-020 records the answer in the register.
+
+- Revision 2, 2026-12-04: `scripts/check-names.sh` refused two lines that named the reference scheme from before the rename to Orc Notes. They now describe it without its name. Wording only. See `revisions/revision-2.md`.

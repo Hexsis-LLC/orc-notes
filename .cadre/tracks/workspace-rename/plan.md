@@ -1,8 +1,8 @@
 # Plan: Let agents rename a workspace
 
 - Track: `workspace-rename`
-- Spec revision: 1
-- Plan revision: 1
+- Spec revision: 2
+- Plan revision: 2
 - Status: proposed
 
 The track declares no Cadre dependency. The plan gates on `sync-service` instead. Here "phase N" means a phase of this plan, and "`sync-service` phase N" a phase of that track.
@@ -184,6 +184,8 @@ Every temporary folder is removed afterwards.
 ## Approval
 
 Pending. The orchestrator approves the track under the owner's standing rules. The owner answered Q1 on 2026-12-04: "Agents only (Recommended)".
+
+- Plan revision 2, 2026-12-04: records spec revision 2, a wording fix for the names check. The graph is unchanged. See `revisions/revision-2.md`.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->
