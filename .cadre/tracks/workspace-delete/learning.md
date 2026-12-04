@@ -96,7 +96,16 @@ So `implement` runs in a checkout of `track/workspace-delete`, and the journal m
 
 ### Task observations
 
-{{OBSERVATIONS_WITH_TASK_AND_COMMIT}}
+- T1.1 (`a9fe401`): the register entry and seven Changed notes, ADR 0023, the glossary, the overview, and notes on ADRs 0004 and 0005.
+- T1.2 (`5babf48`): `orcnotes_core::deletion`, re-exported as `workspace::delete`, taking `&mut Store` because it sets `secure_delete` and checkpoints around its `BEGIN IMMEDIATE` transaction. `REMOVE` lists the statements in foreign-key order, after clearing the four session references global rows hold.
+  - `workspace::find` turns `WORKSPACE_NOT_INITIALISED` and `WORKSPACE_NOT_FOUND` into `WORKSPACE_DELETED` through the record beside the connection's database (`conn.path()`).
+  - `Store::open` finishes an owed checkpoint with a busy timeout of 0, so a command never waits on the app.
+  - `tests/workspace_delete.rs` seeds two workspaces across every table with raw SQL through a `Store` (explicit global IDs skip the triggers), and places every table in a map of four kinds, with row groups for the eight mixed tables.
+  - NFR-005, timed by hand with the ignored test: the reference workspace (1,000 entries, 10,000 versions, 20 sessions) deletes in 48 ms in release and 69 ms in debug.
+- T1.3 (`7801e16`): `Kind::Person`, `orcnotes workspace delete <name>`, `HUMAN_ONLY` before anything is read, the summary and prompt written straight to the terminal, and `DELETE_NOT_CONFIRMED`. `main.rs` logs a `Person` command's refusals with no locator.
+  - The tests drive the built CLI through `tests/support/terminal.rs`, a pseudo-terminal from `nix` 0.32.0's `openpty` (MIT, already in `Cargo.lock` through the core), a unix-only dev-dependency with the `term` feature; `Cargo.lock` gains one dependency line.
+- T1.4 (`ffe2a8e`): the skill's rule and six rows, and `cli.md`'s Delete a workspace.
+- T1.5 (`a207319`): `release-tools release-gate`, run first in both build scripts' preflight; on this tree it refuses, naming all three missing pieces.
 
 ### Decisions and corrections
 
@@ -131,9 +140,14 @@ Searched every doc, ADR, the skill, `README.md`, `AGENTS.md`, `GLOSSARY.md`, and
 
 ### Reusable pattern candidates
 
-{{CANDIDATES_OR_NONE}}
+- **A table map that fails on any new table.** Deleting an aggregate across a growing schema: read `sqlite_master`, require each table, or each group of a mixed table's rows, to be placed in a map of kinds, and seed every group so the test means something. A later schema change fails the test until someone decides where the new table's rows go.
+- **A pseudo-terminal test, and dropping the `Command`.** `std::process::Command` keeps its `Stdio` file descriptors until it is dropped. A test that gives a child one end of a pseudo-terminal must drop the command after `spawn`, or reading the master never ends.
 
 ### Phase completion
 
-- Commit: {{PHASE_COMPLETION_COMMIT}}
-- Human verification: {{APPROVAL_RECORD}}
+- Commit: `a207319` (T1.5), the phase's last product commit.
+- Verification: in track mode, the orchestrator's persisted authorization covers the phase's verification. Evidence:
+  - the wisp's result, above;
+  - the CLI tests, run against temporary `HOME`, `ORCNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and `PATH`: `HUMAN_ONLY` from a pipe, with standard input closed, and with `--json`; the typed name deleting it at a pseudo-terminal; `WORKSPACE_DELETED`, then `orcnotes init` making a new workspace;
+  - the release check refusing this tree, and the script tests showing a dry run stops at it. `scripts/release/dry-run.sh` itself wasn't run, because it reads the owner's updater key in `~/.orcnotes-release`;
+  - `task check` passing before the push.
