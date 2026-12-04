@@ -3,7 +3,7 @@
 //! seconds a failed send waits, and say how many of each, or why it
 //! couldn't. `orcnotes sync now` and Settings › Sync's Sync now both run it.
 
-use crate::copies::{self, Stopped};
+use crate::copies::{self, Retrying, Stopped};
 use orcnotes_core::sync::outbox;
 use orcnotes_core::sync::settings::{self, Files};
 use orcnotes_core::{Error, ErrorCode, Result};
@@ -25,6 +25,9 @@ pub struct Synced {
     pub seq: i64,
     /// The copies of other machines that are stopped, and why.
     pub stopped: Vec<Stopped>,
+    /// The copies waiting to apply their machine's delete again, because
+    /// writing this machine's own database failed, and why.
+    pub retrying: Vec<Retrying>,
     /// Whether it rebuilt every copy, because the service no longer held
     /// the operation at this machine's cursor, as after a restore.
     pub rebuilt: bool,
@@ -62,13 +65,34 @@ impl Synced {
             ));
         }
         for stopped in &self.stopped {
+            let again = if stopped.version == copies::REBUILD {
+                "It's rebuilt at the next `orcnotes sync now`."
+            } else {
+                "It starts again once this machine runs another version of Orc Notes, such as after an update, at the next `orcnotes sync now`."
+            };
             text.push_str(&format!(
-                " The copy of the machine {} stopped at operation {}: {}. It starts again once this machine runs another version of Orc Notes, such as after an update, at the next `orcnotes sync now`.",
+                " The copy of the machine {} stopped at operation {}: {}. {again}",
                 stopped.machine, stopped.seq, stopped.why
             ));
         }
+        for retrying in &self.retrying {
+            text.push_str(&format!(" {}", retrying_line(retrying)));
+        }
         text
     }
+}
+
+/// Says that the copy `retrying` names waits to apply its machine's delete
+/// again, and why, for `sync now` and `sync status`.
+pub fn retrying_line(retrying: &Retrying) -> String {
+    format!(
+        "The copy of the machine {} waits to apply the delete at operation {} again, at the next sync: writing this machine's own database failed ({} of {} tries): {}.",
+        retrying.machine,
+        retrying.seq,
+        retrying.tries,
+        copies::DELETE_TRIES,
+        retrying.why
+    )
 }
 
 /// Sends every operation this machine queued, in sends of up to 100,
@@ -129,6 +153,7 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         // Every copy still stopped, not only those this run stopped, so the
         // reason shows each time.
         stopped: copies::stopped(files.dir())?,
+        retrying: copies::retrying(files.dir())?,
         rebuilt: caught.rebuilt,
         resent,
     })

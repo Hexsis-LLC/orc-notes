@@ -132,6 +132,8 @@ fn status(files: &Files) -> CommandResult {
                     ));
                 }
             }
+            let retrying = retrying()?;
+            text.push_str(&retrying_lines(&retrying));
             Ok(Output::new(
                 json!({
                     "connected": false,
@@ -140,6 +142,7 @@ fn status(files: &Files) -> CommandResult {
                     "service": Value::Null,
                     "machines": [],
                     "queued": queued()?,
+                    "retrying": retrying,
                     "last_disconnect": last.as_ref().map(disconnect_json),
                 }),
                 text,
@@ -160,6 +163,8 @@ fn status(files: &Files) -> CommandResult {
             };
             let mut text = status_text(&connection, &reach);
             text.push_str(&queued_line(queued()?));
+            let retrying = retrying()?;
+            text.push_str(&retrying_lines(&retrying));
             Ok(Output::new(
                 json!({
                     "connected": true,
@@ -173,6 +178,7 @@ fn status(files: &Files) -> CommandResult {
                     })),
                     "machines": machines,
                     "queued": queued()?,
+                    "retrying": retrying,
                     "last_disconnect": Value::Null,
                 }),
                 text,
@@ -190,6 +196,19 @@ fn queued() -> orcnotes_core::Result<u64> {
     }
     let mut store = orcnotes_core::Store::open(&dir)?;
     store.read(orcnotes_core::sync::outbox::queued)
+}
+
+/// The copies waiting to apply their machine's delete again, because
+/// writing this machine's own database failed (workspace-delete FR-011).
+fn retrying() -> orcnotes_core::Result<Vec<crate::copies::Retrying>> {
+    crate::copies::retrying(&orcnotes_core::store::data_dir()?)
+}
+
+fn retrying_lines(retrying: &[crate::copies::Retrying]) -> String {
+    retrying
+        .iter()
+        .map(|retrying| format!("\n{}", crate::sync_now::retrying_line(retrying)))
+        .collect()
 }
 
 fn queued_line(queued: u64) -> String {

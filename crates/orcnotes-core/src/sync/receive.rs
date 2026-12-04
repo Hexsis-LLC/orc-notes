@@ -21,7 +21,9 @@ use std::path::Path;
 /// What applying a delete did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Applied {
-    /// The workspace's name, when the copy held it and no longer does.
+    /// The workspace's name, when the copy held it and no longer does,
+    /// including when an earlier try of this delete removed it there and
+    /// then failed in this machine's own database.
     pub removed: Option<String>,
     /// How many unfinished parts it dropped.
     pub dropped_parts: usize,
@@ -62,6 +64,7 @@ pub fn apply_workspace_delete(
         if !last {
             return Ok((None, dropped_parts));
         }
+        let pending = pending_key(gid);
         let target: Option<(i64, String)> = tx
             .query_row(
                 "SELECT id, name FROM workspaces WHERE gid = ?1",
@@ -77,7 +80,27 @@ pub fn apply_workspace_delete(
             crate::sync::delete::strip_local_names(tx, &names)?;
             remove(tx, *id)?;
         }
-        Ok((target.map(|(_, name)| name), dropped_parts))
+        let removed = match target {
+            // Kept until the record of deletions names it, so a try that
+            // fails in this machine's own database leaves the name for the
+            // next (review round 3 of #136).
+            Some((_, name)) => {
+                tx.execute(
+                    "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    rusqlite::params![pending, name],
+                )?;
+                Some(name)
+            }
+            None => tx
+                .query_row(
+                    "SELECT value FROM sync_state WHERE key = ?1",
+                    [&pending],
+                    |row| row.get(0),
+                )
+                .optional()?,
+        };
+        Ok((removed, dropped_parts))
     };
     let (removed, dropped_parts) = secure(copy, in_copy)?;
     if !last {
@@ -147,12 +170,26 @@ pub fn apply_workspace_delete(
             },
         );
     }
+    if removed.is_some() {
+        // A failure leaves the name, which only another try of this delete
+        // reads.
+        let _ = copy.write_unscoped(|tx| {
+            tx.execute("DELETE FROM sync_state WHERE key = ?1", [pending_key(gid)])?;
+            Ok(())
+        });
+    }
     Ok(Applied {
         removed,
         dropped_parts,
         linked: was_linked,
         own_failed: None,
     })
+}
+
+/// The `sync_state` key, in a copy, naming the workspace `gid` a delete
+/// removed there until the record of deletions names it.
+fn pending_key(gid: &str) -> String {
+    format!("delete_pending:{gid}")
 }
 
 /// Runs `f` in one write transaction of `store` with `PRAGMA secure_delete`.

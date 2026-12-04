@@ -479,13 +479,25 @@ impl SyncWorker {
                                 // A copy that met a rewritten part pulls its
                                 // machine's operations again (workspace-delete
                                 // FR-011).
-                                if let Err(failure) = copies::repull(dir, &client, token) {
-                                    crate::applog::line(format!(
+                                let mut applied = applied;
+                                match copies::repull(dir, &client, token) {
+                                    Ok(pulled) => {
+                                        applied.ignored.extend(pulled.ignored);
+                                        applied.retrying.extend(pulled.retrying);
+                                        applied.stopped.extend(pulled.stopped);
+                                    }
+                                    Err(failure) => crate::applog::line(format!(
                                         "sync: couldn't pull a copy's operations again: {failure}"
-                                    ));
+                                    )),
                                 }
                                 for ignored in &applied.ignored {
                                     crate::applog::line(format!("sync: ignored {ignored}"));
+                                }
+                                for retrying in &applied.retrying {
+                                    crate::applog::line(format!(
+                                        "sync: {}",
+                                        orcnotes::sync_now::retrying_line(retrying)
+                                    ));
                                 }
                                 for stopped in &applied.stopped {
                                     crate::applog::line(format!(

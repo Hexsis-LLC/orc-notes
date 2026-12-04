@@ -905,6 +905,9 @@ mod given_a_copy_whose_pull_again_had_finished_when_it_is_asked_to_resume {
 /// A connected machine C linked to A's shared `repo`, whose own database
 /// refuses removing a workspace, after A deleted `repo` and sent the
 /// delete and C synced.
+/// Where the checkout [`synced_while_the_removal_fails`] links lives.
+const LINKED_CHECKOUT: &str = "/checkouts/linked";
+
 fn synced_while_the_removal_fails() -> (SyncService, Env, String) {
     let (service, a, uid) = machine_a();
     a.ok(&["sync", "now"]);
@@ -932,8 +935,8 @@ fn synced_while_the_removal_fails() -> (SyncService, Env, String) {
     let own = store.connection();
     own.execute(
         "INSERT INTO workspaces (name, repo_root, created_at, gid, received_at)
-         VALUES ('linked-secret', NULL, '2026-12-03T10:00:00.000Z', ?1, '2026-12-03T10:00:00.000Z')",
-        [gid],
+         VALUES ('linked-secret', ?1, '2026-12-03T10:00:00.000Z', ?2, '2026-12-03T10:00:00.000Z')",
+        [LINKED_CHECKOUT, &gid],
     )
     .unwrap();
     own.execute_batch(
@@ -949,6 +952,69 @@ fn synced_while_the_removal_fails() -> (SyncService, Env, String) {
 
 mod given_a_sync_whose_removal_failed_in_this_machines_database {
     use super::*;
+
+    fn allow_the_removal(c: &Env) {
+        rusqlite::Connection::open(c.data.join("orcnotes.db"))
+            .unwrap()
+            .execute_batch("DROP TRIGGER refuse;")
+            .unwrap();
+    }
+
+    #[test]
+    fn then_sync_status_says_why_the_copy_waits_to_apply_it_again() {
+        let (_service, c, _) = synced_while_the_removal_fails();
+        let status = c.json(&["sync", "status"]);
+        let why = status["data"]["retrying"][0]["why"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(why.contains("refused"), "{status}");
+    }
+
+    #[test]
+    fn when_the_removal_is_allowed_and_it_syncs_again_then_the_record_names_the_copys_workspace_its_checkout_and_its_copy()
+     {
+        let (_service, c, uid) = synced_while_the_removal_fails();
+        allow_the_removal(&c);
+        c.ok(&["sync", "now"]);
+        let record = orcnotes_core::deletion::record(&c.data).unwrap();
+        assert_eq!(
+            record
+                .iter()
+                .map(|deleted| (
+                    deleted.workspace.as_str(),
+                    deleted.repo_root.as_deref(),
+                    deleted.copy.as_deref()
+                ))
+                .collect::<Vec<_>>(),
+            vec![("repo", Some(LINKED_CHECKOUT), Some(uid.as_str()))]
+        );
+    }
+
+    #[test]
+    fn when_the_removal_is_allowed_and_it_syncs_again_then_no_copy_waits_to_apply_it_again() {
+        let (_service, c, _) = synced_while_the_removal_fails();
+        allow_the_removal(&c);
+        c.ok(&["sync", "now"]);
+        assert_eq!(copies::retrying(&c.data).unwrap(), vec![]);
+    }
+
+    #[test]
+    fn when_it_keeps_failing_then_the_copy_stops_saying_why() {
+        let (_service, c, _) = synced_while_the_removal_fails();
+        // A few syncs pass the tries a delete gets; the one after the copy
+        // stops would rebuild it, so the syncs end once it has.
+        for _ in 0..2 * copies::DELETE_TRIES {
+            if !copies::stopped(&c.data).unwrap().is_empty() {
+                break;
+            }
+            c.ok(&["sync", "now"]);
+        }
+        let stopped = copies::stopped(&c.data).unwrap();
+        assert!(
+            stopped.len() == 1 && stopped[0].why.contains("refused"),
+            "{stopped:?}"
+        );
+    }
 
     #[test]
     fn then_the_copy_still_waits_to_pull_the_delete_again() {
@@ -1015,5 +1081,89 @@ mod given_a_pull_again_that_meets_a_part_from_before_its_operation_was_rewritten
             )
             .unwrap();
         assert_eq!(waiting, (after + 1).to_string());
+    }
+}
+
+/// A connected machine C holding A's shared `repo` in its copy, with a
+/// workspace copied from it, whose database refuses changing an
+/// outbox envelope, after A deleted `repo` and sent the delete and C
+/// synced: blanking the copy source's name fails, and nothing is linked.
+fn synced_while_blanking_the_copy_source_fails() -> (SyncService, Env, String) {
+    let (service, a, uid) = machine_a();
+    a.ok(&["sync", "now"]);
+    let (_, token) = service.add_machine("box");
+    let c = Env::new();
+    c.ok(&[
+        "sync",
+        "connect",
+        &service.url(),
+        "--token",
+        &token,
+        "--share-workspaces",
+    ]);
+    c.ok(&["sync", "now"]);
+    // A copy made from `repo` and sent, as by an earlier identity of this
+    // machine, so no send or recovery picks it up again.
+    let gid: String = rusqlite::Connection::open(a.data.join("orcnotes.db"))
+        .unwrap()
+        .query_row(
+            "SELECT gid FROM workspaces WHERE name = 'repo'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let source = serde_json::json!({
+        "kind": "workspace.create",
+        "body": {"source": {"copy_from": {"gid": gid, "was": "repo"}}}
+    });
+    let store = orcnotes_core::Store::open(&c.data).unwrap();
+    store
+        .connection()
+        .execute_batch(&format!(
+            "INSERT INTO sync_outbox (op, machine, machine_seq, workspace, kind, envelope, recorded_at, sent_at, seq)
+             VALUES ('op-copy', 'gid-earlier', 1, 'gid-copy', 'workspace.create', '{source}', '2026-12-03T10:00:00.000Z', '2026-12-03T10:00:00.000Z', 1);
+             CREATE TRIGGER refuse BEFORE UPDATE OF envelope ON sync_outbox BEGIN SELECT RAISE(ABORT, 'refused'); END;"
+        ))
+        .unwrap();
+    drop(store);
+    delete_repo(&a);
+    a.ok(&["sync", "now"]);
+    c.ok(&["sync", "now"]);
+    (service, c, uid)
+}
+
+mod given_a_copy_that_held_the_workspace_and_a_sync_whose_write_failed_in_this_machines_database {
+    use super::*;
+
+    /// Lets the blanking through, then pulls the delete again.
+    fn retried() -> (SyncService, Env, String, copies::Pulled) {
+        let (service, c, uid) = synced_while_blanking_the_copy_source_fails();
+        rusqlite::Connection::open(c.data.join("orcnotes.db"))
+            .unwrap()
+            .execute_batch("DROP TRIGGER refuse;")
+            .unwrap();
+        let (client, token) = client_of(&c);
+        let pulled = copies::repull(&c.data, &client, &token).unwrap();
+        (service, c, uid, pulled)
+    }
+
+    #[test]
+    fn when_it_is_tried_again_then_it_isnt_logged_as_ignored() {
+        let (_service, _c, _, pulled) = retried();
+        assert!(pulled.ignored.is_empty(), "{pulled:?}");
+    }
+
+    #[test]
+    fn when_it_is_tried_again_then_the_record_names_the_copys_workspace_and_the_copy_owing_its_checkpoint()
+     {
+        let (_service, c, uid, _) = retried();
+        let record = orcnotes_core::deletion::record(&c.data).unwrap();
+        assert_eq!(
+            record
+                .iter()
+                .map(|deleted| (deleted.workspace.as_str(), deleted.copy.as_deref()))
+                .collect::<Vec<_>>(),
+            vec![("repo", Some(uid.as_str()))]
+        );
     }
 }

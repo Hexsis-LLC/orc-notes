@@ -28,9 +28,17 @@ const STOPPED: &str = "copy_stopped";
 const REPULL: &str = "copy_repull_after";
 /// The `sync_state` key, in the copy, saying a pull again has begun.
 const REPULL_STARTED: &str = "copy_repull_started";
+/// The `sync_state` key, in a copy, holding the delete it waits to apply
+/// again because writing this machine's own database failed: a
+/// [`Retrying`] (workspace-delete FR-011).
+const RETRYING: &str = "copy_delete_retrying";
+/// How many tries a delete whose write to this machine's own database
+/// fails gets before its copy stops, to be rebuilt, and the delete tried
+/// again, at the next Sync now.
+pub const DELETE_TRIES: u32 = 5;
 /// The version a copy is stopped under to be rebuilt at the next Sync now,
 /// which rebuilds any copy stopped under another version than this one.
-const REBUILD: &str = "rebuild";
+pub const REBUILD: &str = "rebuild";
 /// The `sync_state` key of this machine's own cursor, in its database: the
 /// last `seq` it has seen, which its operations carry as `base_seq` and
 /// it reports to the service.
@@ -67,6 +75,17 @@ impl Stopped {
     }
 }
 
+/// A copy waiting to apply its machine's delete again, because writing
+/// this machine's own database failed: the copy's machine, the delete's
+/// `seq`, how many tries failed so far, and why the last did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Retrying {
+    pub machine: String,
+    pub seq: i64,
+    pub tries: u32,
+    pub why: String,
+}
+
 /// What applying a batch did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Applied {
@@ -79,6 +98,8 @@ pub struct Applied {
     /// The deletes ignored in this batch, each saying which: one a machine
     /// sent of a workspace its copy doesn't hold (workspace-delete FR-011).
     pub ignored: Vec<String>,
+    /// The deletes that wait to be tried again in this batch.
+    pub retrying: Vec<Retrying>,
 }
 
 /// Where the copy of the machine `machine` lives in the data folder `data`.
@@ -183,7 +204,8 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
         }
         match apply_one(data, op)? {
             Outcome::Applied => applied.applied += 1,
-            Outcome::Skipped | Outcome::Retry => {}
+            Outcome::Skipped => {}
+            Outcome::Retry(retrying) => applied.retrying.push(retrying),
             Outcome::Stopped(stopped) => applied.stopped.push(stopped),
             Outcome::Ignored(why) => applied.ignored.push(why),
         }
@@ -215,7 +237,7 @@ enum Outcome {
     Ignored(String),
     /// Not applied: the copy waits and pulls the operation again at the
     /// next sync.
-    Retry,
+    Retry(Retrying),
 }
 
 fn apply_one(data: &Path, op: &Relayed) -> Result<Outcome> {
@@ -263,21 +285,61 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
         let data = dir.ancestors().nth(3).unwrap_or(dir);
         return match orcnotes_core::sync::apply_workspace_delete(&mut store, data, envelope) {
             // This machine's own database failed: the copy waits and pulls
-            // the delete again at the next sync, which retries it, rather
-            // than stopping.
+            // the delete again at the next sync, which retries it, up to
+            // `DELETE_TRIES` tries; then it stops, saying why, and is
+            // rebuilt at the next Sync now, which tries again.
             Ok(applied) if applied.own_failed.is_some() => {
+                let why = applied.own_failed.unwrap_or_default();
+                let earlier: Option<Retrying> = read_text(store.connection(), RETRYING)?
+                    .and_then(|text| serde_json::from_str(&text).ok());
+                let tries = earlier
+                    .filter(|earlier| earlier.seq == op.seq)
+                    .map_or(1, |earlier| earlier.tries + 1);
+                if tries >= DELETE_TRIES {
+                    store.write_unscoped(|tx| {
+                        tx.execute(
+                            "DELETE FROM sync_state WHERE key IN (?1, ?2, ?3)",
+                            rusqlite::params![RETRYING, REPULL, REPULL_STARTED],
+                        )?;
+                        Ok(())
+                    })?;
+                    let mut stopped = Stopped::new(
+                        &envelope.machine,
+                        op.seq,
+                        format!(
+                            "writing this machine's own database failed {tries} times applying the delete of the workspace {}: {why}; the copy is rebuilt at the next Sync now, which tries the delete again",
+                            envelope.workspace.as_deref().unwrap_or("?")
+                        ),
+                    );
+                    stopped.version = REBUILD.to_owned();
+                    write_stopped(dir, &stopped)?;
+                    return Ok(Outcome::Stopped(stopped));
+                }
+                let retrying = Retrying {
+                    machine: envelope.machine.clone(),
+                    seq: op.seq,
+                    tries,
+                    why,
+                };
+                let text = serde_json::to_string(&retrying)?;
                 store.write_unscoped(|tx| {
-                    tx.execute(
-                        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
-                         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                        rusqlite::params![REPULL, (op.seq - 1).to_string()],
-                    )?;
+                    for (key, value) in [(REPULL, (op.seq - 1).to_string()), (RETRYING, text)] {
+                        tx.execute(
+                            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                            rusqlite::params![key, value],
+                        )?;
+                    }
                     Ok(())
                 })?;
-                Ok(Outcome::Retry)
+                Ok(Outcome::Retry(retrying))
             }
             Ok(applied) => {
-                store.write_unscoped(|tx| advance(tx, COPY_CURSOR, op.seq))?;
+                store.write_unscoped(|tx| {
+                    advance(tx, COPY_CURSOR, op.seq)?;
+                    tx.execute("DELETE FROM sync_state WHERE key = ?1", [RETRYING])?;
+                    Ok(())
+                })?;
                 let last = matches!(&envelope.operation,
                     Operation::WorkspaceDelete(body) if body.args.part >= body.args.parts);
                 Ok(match (applied.removed.is_some() || applied.linked, last) {
@@ -474,14 +536,14 @@ fn held_parts(conn: &rusqlite::Connection, of: &str) -> Result<Vec<HeldPart>> {
 /// the first part it dropped, and every operation of its machine the
 /// service holds after that is applied in order, as `rebuild_copy` applies
 /// them from the first. Operations it had already applied come before
-/// that point, so none applies twice. Returns the machines it pulled for.
+/// that point, so none applies twice. Returns what it pulled.
 pub fn repull(
     data: &Path,
     client: &orcnotes_sync_client::Client,
     token: &str,
-) -> std::result::Result<Vec<String>, orcnotes_sync_client::Failure> {
+) -> std::result::Result<Pulled, orcnotes_sync_client::Failure> {
     let local = |error: orcnotes_core::Error| orcnotes_sync_client::Failure::Invalid(error.message);
-    let mut pulled = Vec::new();
+    let mut pulled = Pulled::default();
     let Ok(entries) = std::fs::read_dir(copies_dir(data)) else {
         return Ok(pulled);
     };
@@ -546,12 +608,19 @@ pub fn repull(
                     }
                 };
                 match apply_locked_with(&dir, &op, true).map_err(local)? {
-                    Outcome::Stopped(_) => break 'pulling,
+                    Outcome::Stopped(stopped) => {
+                        pulled.stopped.push(stopped);
+                        break 'pulling;
+                    }
                     // The pull ends here and keeps its markers, so the next
                     // sync resumes it from this operation: the marker it
                     // set may equal the one it started from.
-                    Outcome::Retry => continue 'copies,
-                    _ => {}
+                    Outcome::Retry(retrying) => {
+                        pulled.retrying.push(retrying);
+                        continue 'copies;
+                    }
+                    Outcome::Ignored(why) => pulled.ignored.push(why),
+                    Outcome::Applied | Outcome::Skipped => {}
                 }
             }
             if count < orcnotes_sync_client::send::CATCH_UP_PAGE {
@@ -570,9 +639,43 @@ pub fn repull(
                 Ok(())
             })
             .map_err(local)?;
-        pulled.push(machine);
+        pulled.machines.push(machine);
     }
     Ok(pulled)
+}
+
+/// What pulling the copies' operations again did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pulled {
+    /// The machines whose copies it pulled for, to the end.
+    pub machines: Vec<String>,
+    /// The deletes ignored, each saying which.
+    pub ignored: Vec<String>,
+    /// The deletes that wait to be tried again.
+    pub retrying: Vec<Retrying>,
+    /// The copies that stopped.
+    pub stopped: Vec<Stopped>,
+}
+
+/// Every copy waiting to apply its machine's delete again, and why.
+pub fn retrying(data: &Path) -> Result<Vec<Retrying>> {
+    let mut all = Vec::new();
+    let Ok(entries) = std::fs::read_dir(copies_dir(data)) else {
+        return Ok(all);
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.join(orcnotes_core::store::DATABASE_FILE).exists() {
+            continue;
+        }
+        let store = Store::open(&path)?;
+        if let Some(retrying) = read_text(store.connection(), RETRYING)?
+            .and_then(|text| serde_json::from_str(&text).ok())
+        {
+            all.push(retrying);
+        }
+    }
+    Ok(all)
 }
 
 /// Stops the copy in `store` at `seq`, for `why`.
@@ -698,7 +801,7 @@ fn rebuild_copy(
                     return Ok(());
                 }
             };
-            if let Outcome::Stopped(_) | Outcome::Retry = apply_locked(dir, &op)? {
+            if let Outcome::Stopped(_) | Outcome::Retry(_) = apply_locked(dir, &op)? {
                 return Ok(());
             }
         }
@@ -789,6 +892,8 @@ pub struct Page {
     pub stopped: Vec<Stopped>,
     /// The deletes ignored, each saying which.
     pub ignored: Vec<String>,
+    /// The deletes that wait to be tried again.
+    pub retrying: Vec<Retrying>,
 }
 
 /// Applies operations as the service relays them, `{seq, received_at,
@@ -812,6 +917,7 @@ pub fn apply_relayed(
         page.applied += applied.applied;
         page.stopped.extend(applied.stopped);
         page.ignored.extend(applied.ignored);
+        page.retrying.extend(applied.retrying);
         ops.clear();
         Ok(())
     };
