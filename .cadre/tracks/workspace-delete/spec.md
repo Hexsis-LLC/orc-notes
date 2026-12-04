@@ -2,7 +2,7 @@
 
 - Track: `workspace-delete`
 - Type: `feature`
-- Revision: 10
+- Revision: 11
 - Status: proposed
 
 ## Goal and scope
@@ -177,7 +177,7 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - a machine-level operation sent in parts names no workspace, so the delete reassembles its parts from the outbox to read it. When it names one of the workspace's sessions, the delete **rewrites it in place**, so it keeps its place in the stream:
     - **Why in place.** The service stores only the parts. The whole's ID (`of`) is never stored as an operation, so the service can't replace the whole by op ID, and an erased whole sent anew would land after operations written since, such as a later edit of the same instruction, which would then replay before its add. The scrubbed whole can also still be over 256 KiB.
     - **The rewrite.** The delete splits the scrubbed whole again into parts, each within the 256 KiB limit, that reuse the original parts' op IDs, `machine_seq`s, and `of`, in order, with the new count. Each is written at a new body version of `operation.part` (ADR 0019), which marks it as rewritten. The scrubbed whole holds no more than the original but the few bytes of the `scrubbed` marker; when those tip it past the original count at the usual slice size, each slice grows, up to the limit less the part's envelope, so it never needs more parts than the original had. Only an operation more than one marker larger than its parts could hold would be refused, rolling the delete back with `STORAGE`.
-    - **Before the rewrite**, the delete splits the machine's unsent operations over the limit into parts, as a send would, so an envelope it carries keeps its `machine_seq` when a paused machine sends later.
+    - **Unsent rows.** The service may hold an unsent row after a send that timed out, so the delete never renumbers one it might hold. An unsent row kept scrubbed within the limit stays whole and is carried, as a sent one is, and replaced by op ID if the service holds it. One the marker takes past the limit is split, after every row is scrubbed and before the delete records, as a send would, and its first part keeps the row's op ID, so a service that holds the row takes that part as a repeat and the delete replaces it.
     - **Leftovers.** Each original part the rewrite doesn't reuse becomes an erased operation, its op ID in `erased`.
     - **Carried.** The rewritten parts go in the `workspace.delete`'s `scrubbed`, so the service and every receiver replace the stored parts by op ID. The whole applies where its last rewritten part stands, before anything written after it;
   - a friction settlement whose global or harness instruction made it large enough to send in parts carries the workspace in each part. The delete rebuilds it from its parts and rewrites them in place, the same way, as its scrubbed `instructions.add` naming no workspace, so the instruction keeps its place in the stream;
@@ -237,7 +237,11 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - it turns its own outbox rows for that workspace, if it has any, into erased operations the same way;
   - it removes every part it holds unfinished of an operation the `workspace.delete` names in `parted`: the `part:<of>:<n>` keys in the sender's copy's `sync_state`, which name no workspace, so only the `of` finds them; and it turns any `operation.part` it stored whose op ID is in `erased` into an erased operation;
   - it replaces each operation the `workspace.delete` carries in scrubbed form, among its received operations and in its read-only share, by op ID, taking only envelopes whose `machine` is the sender's. For a machine-level operation sent in parts, it replaces each stored part with the rewritten part of the same op ID, and wherever it keeps the reassembled whole under its `of`, it replaces that with the whole reassembled from the rewritten parts;
-  - **a rewritten part that meets earlier parts of the same `of`.** A receiver part-way through such an operation when the service rewrites it would otherwise join old slices to new ones. So a receiver keeps, with each unfinished part, the `seq` it arrived at. When a part at the rewritten body version arrives for an `of` whose held parts are at the earlier version, it drops them and pulls again from the lowest of their `seq`s, applying nothing twice, as with any repeat. It gets the rewritten parts in order, and the whole applies where its last rewritten part stands, before any later operation;
+  - on the last part, whether or not the copy held the workspace, as a copy rebuilt after the service erased it doesn't: a received workspace with its global ID in this machine's own database goes too, under `secure_delete`, and is recorded under that name with its checkout's path, so a linked checkout gets `WORKSPACE_DELETED`. The service stores a delete only from the workspace's first sender, so a delete relayed here is the owner's;
+  - it blanks the `was` name of every copy source in this machine's own outbox that names the workspace. Copies already sent keep the name on the service, which reads no body: a known limit, settled with copy sources in `sync-service` phase 4;
+  - it checkpoints each database it removed from, and the record of deletions names the copy whose checkpoint is owed, so a later read-write open retries each;
+  - a delete a machine sent of a workspace its copy doesn't hold is ignored and logged;
+  - **a rewritten part that meets earlier parts of the same `of`.** A receiver part-way through such an operation when the service rewrites it would otherwise join old slices to new ones. So a receiver keeps, with each unfinished part, the `seq` it arrived at. When a part at the rewritten body version arrives for an `of` whose held parts are at the earlier version, it drops them and pulls again from the lowest of their `seq`s, applying nothing twice, as with any repeat. It gets the rewritten parts in order, and the whole applies where its last rewritten part stands, before any later operation. The copy keeps waiting until the pull finishes, so one that fails part way resumes from where its cursor stands. A part from before the upgrade, kept with no `seq`, can't be pulled from, so the copy is rebuilt from the start at the next Sync now instead;
   - it blanks the `was` name of every `CopyFrom` reference to the workspace (FR-010);
   - it sets `PRAGMA secure_delete = ON` for the transaction, and retries the TRUNCATE checkpoint as FR-005 does;
   - it removes the deleted workspace's session names from the copy's global instruction events' `details`, by FR-005's rule judged within that copy: only a name no session of another workspace in the copy has, as the owner's "Erase it there too" asks;
@@ -252,7 +256,9 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - the `workspace.delete`, with every part, is kept as the workspace's **tombstone**: the global ID and the scrubbed envelopes, which hold nothing of the workspace but the carve-out. A machine that missed it still learns of it, and gets the scrubbed forms;
   - each operation the `workspace.delete` carries in scrubbed form replaces its stored copy, matched by op ID. The service checks only envelope fields: each envelope's `machine` is the sender's, its `op` is stored with that machine, and its stored `workspace` is none or the deleted workspace. A listed operation keeps its place, so a friction settlement's scrubbed `instructions.add` stays rather than being erased. A rewritten part replaces the stored part with the same op ID, so a machine-level operation sent in parts keeps its `seq`s and its place in the stream; the service never needs the whole's ID;
   - an operation that arrives later for a deleted workspace is stored as an erased operation at once and relayed as one;
-  - the transaction runs with `PRAGMA secure_delete = ON`, and the service retries a `PRAGMA wal_checkpoint(TRUNCATE)` after it until one succeeds, keeping a flag in its own database while one is owed;
+  - a delete of a workspace no stored operation names is refused with `WORKSPACE_UNKNOWN`, and one carrying a scrubbed form that names another machine or workspace, is itself a delete, passes 256 KiB plus 16 KiB, or has another `machine_seq` than the stored operation's is refused with `SCRUBBED_REFUSED`; neither stores anything;
+  - an operation marked scrubbed past 256 KiB, sent again after a restore, is taken only as a repeat of the operation stored under its op ID, from the same machine, with the same `machine_seq` and the same or no workspace;
+  - the transaction runs with `PRAGMA secure_delete = ON`, and the service retries a `PRAGMA wal_checkpoint(TRUNCATE)` after every send and at each start until one succeeds, keeping a flag in its own database while one is owed;
   - the web UI stops listing the workspace.
 
   The service doesn't rewrite its nightly backups, as the owner chose ("Let them age out"). The erased workspace leaves the last of them after `ORCNOTES_SYNC_BACKUP_KEEP` nights (7 by default). `docs/operations/sync-service.md` says so, and that the admin can delete the backup files sooner by hand.
@@ -395,7 +401,7 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - the record of deletions, which keeps the workspace's name and repository path so a checkout can be told what happened (FR-007, FR-008);
   - the session references FR-005 sets to NULL, which hold nothing.
 
-  What can still hold the data outside those databases is named in the docs (FR-024): backups beside the database, the old data folder a rename kept, the record of deletions, and the service's nightly backups, which age out (FR-012).
+  What can still hold the data outside those databases is named in the docs (FR-024): backups beside the database, the old data folder a rename kept, the record of deletions, the service's nightly backups, which age out (FR-012), and the service's backup from before an upgrade and any copy of its volume kept elsewhere, which keep it until the admin removes them.
 - NFR-007: **Checks.** `task check` passes at the end of every plan phase and before every push. Every test is Given/When/Then with `gwt-tester` and follows `docs/development/writing-tests.md`. Every Svelte change uses the `svelte` MCP server and passes `svelte-autofixer`. The layout tests cover Settings › Workspaces and the dialog at every width.
 
 ## Acceptance Criteria
@@ -578,3 +584,4 @@ Pending. The orchestrator approves the track under the owner's standing rules, s
 - Revision 8, 2026-12-04: the `workspace-rename` track's review found two gaps in FR-015's earlier-identity check. See `revisions/revision-8.md`.
 - Revision 9, 2026-12-04: review round 1 of PR #110 (T2.1). See `revisions/revision-9.md`.
 - Revision 10, 2026-12-04: FR-005's same-name rule, receivers stripping names, and resending a carried operation. See `revisions/revision-10.md`.
+- Revision 11, 2026-12-04: the review of PRs #135 and #136. See `revisions/revision-11.md`.

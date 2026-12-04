@@ -1,8 +1,8 @@
 # Plan: Let a person delete a workspace
 
 - Track: `workspace-delete`
-- Spec revision: 10
-- Plan revision: 10
+- Spec revision: 11
+- Plan revision: 11
 - Status: proposed
 
 The track declares no Cadre dependency. The plan gates on `sync-service` instead. Here "phase N" means a phase of this plan, and "`sync-service` phase N" a phase of that track.
@@ -181,7 +181,7 @@ Manual verification:
   Time the erase of the reference workspace's operations. Amend ADR 0017, and say in `docs/operations/sync-service.md` that an erase leaves erased operations and the tombstone, that the nightly backups age out as the owner chose ("Let them age out"), and that the admin can delete them sooner by hand (FR-012, AC-005, NFR-005, NFR-006).
   - Task dependencies: T2.1
   - Commit group: service-erase
-- [ ] T2.3 Test first, on a receiving machine: `orcnotes_core::sync::apply_workspace_delete` applies a `workspace.delete` from the workspace's own machine in one transaction. Cover:
+- [x] T2.3 Test first, on a receiving machine: `orcnotes_core::sync::apply_workspace_delete` applies a `workspace.delete` from the workspace's own machine in one transaction. Cover: <!-- commit: e5146275bd6493461cd9c7769ce0dd29d481b00f -->
   - removing that workspace's every row from the read-only copy where `sync-service` phase 3 keeps the sender's work;
   - turning every received operation of it, in whatever store `sync-service` phase 3 adds, and any of this machine's own outbox rows for it, into erased operations;
   - removing the deleted workspace's session names from the copy's global instruction events' `details` when no other workspace's session in the copy has them, and keeping a shared name (revision 10);
@@ -356,6 +356,7 @@ Pending. The orchestrator approves the track under the owner's standing rules. E
 - Plan revision 8, 2026-12-04: FR-015's earlier-identity check counts only the current service's rows, and records identities from before the keys, from the `workspace-rename` track's review. See `revisions/revision-8.md`.
 - Plan revision 9, 2026-12-04: review round 1 of PR #110. See `revisions/revision-9.md`.
 - Plan revision 10, 2026-12-04: FR-005's same-name rule, receivers stripping names (T2.3), and resending a carried operation (T2.2). See `revisions/revision-10.md`.
+- Plan revision 11, 2026-12-04: the review of PRs #135 and #136: T2.2 keeps unsent rows within the limit whole, refuses bad scrubbed forms and unknown workspaces, and retries an owed checkpoint after every send; T2.3 applies a delete its copy never held, blanks copy sources, checkpoints both databases, pulls again safely, and logs an ignored delete. T2.3 is complete. See `revisions/revision-11.md`.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->

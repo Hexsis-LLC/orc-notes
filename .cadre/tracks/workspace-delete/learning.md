@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":10,"planRevision":10,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":11,"planRevision":11,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 10
-- Plan revision: 10
+- Spec revision: 11
+- Plan revision: 11
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -98,6 +98,10 @@ Reassessed in revision 9: the patterns, their hashes, and their applicability ar
 ### Names, receivers, and resends (revision 10)
 
 Reassessed in revision 10: the patterns, their hashes, and their applicability are unchanged. FR-005 now strips a session name from `details` only when no other workspace's session has it, receivers apply the same rule within their copies, and a recovery resend sends a carried operation again whole under its own op ID rather than splitting it. Revision 9 had to be prepared again after commits landed between its preparing and applying: nothing may be committed between those two steps.
+
+### The review of #135 and #136 (revision 11)
+
+Reassessed in revision 11: the patterns, their hashes, and their applicability are unchanged. The delete never renumbers an unsent row the service might hold, the service checks every scrubbed form it takes, and the receiver applies a delete whether or not its copy held the workspace; phase 2's learning has the detail.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: Decisions, the local delete, the CLI, and the release check
