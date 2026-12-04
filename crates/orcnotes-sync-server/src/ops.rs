@@ -79,12 +79,28 @@ impl Refusal {
 pub fn read(value: &Value, machine: &str) -> Result<Incoming, Refusal> {
     let text = value.to_string();
     let op = value["op"].as_str().unwrap_or("?").to_string();
-    if text.len() > MAX_OP_BYTES {
+    // A `workspace.delete` holding one scrubbed envelope and nothing else
+    // may pass the limit by its own envelope: the one inside is no larger
+    // than an operation this service already stored (workspace-delete
+    // revision 9). Read from envelope fields: the kind and the lists'
+    // lengths.
+    let lone_delete = value["kind"] == "workspace.delete"
+        && value["body"]["scrubbed_operations"]
+            .as_array()
+            .is_some_and(|scrubbed| scrubbed.len() == 1)
+        && value["body"]["erased"].as_array().is_none_or(Vec::is_empty)
+        && value["body"]["parted"].as_array().is_none_or(Vec::is_empty);
+    let limit = if lone_delete {
+        orcnotes_core::sync::delete::LONE_DELETE_OVER
+    } else {
+        MAX_OP_BYTES
+    };
+    if text.len() > limit {
         return Err(Refusal::new(
             StatusCode::PAYLOAD_TOO_LARGE,
             "OP_TOO_LARGE",
             format!(
-                "The operation {op} is {} bytes, over the {MAX_OP_BYTES} an operation may be; nothing in this send was stored.",
+                "The operation {op} is {} bytes, over the {limit} an operation may be; nothing in this send was stored.",
                 text.len()
             ),
         ));

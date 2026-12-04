@@ -1020,6 +1020,125 @@ mod given_an_unsent_machine_snapshot_the_marker_takes_over_the_limit {
     }
 }
 
+/// A global instruction in the session, kept whole, `under` bytes under
+/// the service's limit, sent or not; then the workspace is deleted. The
+/// delete's result, and every row still to send over the limit for its
+/// kind: a `workspace.delete` holding one scrubbed envelope alone may be up
+/// to `LONE_DELETE_OVER`, and every other row up to `SPLIT_OVER`. A sent
+/// row kept scrubbed isn't sent again: the delete carries it.
+fn near_the_limit(under: usize, sent: bool) -> (bool, Vec<(String, usize)>) {
+    use orcnotes_core::sync::delete::LONE_DELETE_OVER;
+    use orcnotes_core::sync::outbox::SPLIT_OVER;
+    let mut seeded = connected(Seeded::new());
+    shared(&seeded);
+    let session = doomed_session(&seeded, "s1");
+    let text = text_for_size(&session, SPLIT_OVER - under);
+    queue(&seeded, &global_add(10, None, &session, &text, 0));
+    if sent {
+        send_in_parts(&mut seeded);
+    }
+    let deleted = workspace::delete(&mut seeded.store, "doomed").is_ok();
+    let unsent: Vec<String> = seeded
+        .store
+        .connection()
+        .prepare("SELECT op FROM sync_outbox WHERE sent_at IS NULL")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let over = outbox_rows(&seeded)
+        .into_iter()
+        .filter(|row| unsent.contains(&row.0))
+        .filter_map(|row| {
+            let size = row.4.to_string().len();
+            let body = &row.4["body"];
+            let lone = row.2 == "workspace.delete"
+                && body["scrubbed_operations"].as_array().map(Vec::len) == Some(1)
+                && body["erased"].as_array().is_some_and(Vec::is_empty)
+                && body["parted"].as_array().is_some_and(Vec::is_empty);
+            let limit = if lone { LONE_DELETE_OVER } else { SPLIT_OVER };
+            (size > limit).then_some((row.2, size))
+        })
+        .collect();
+    (deleted, over)
+}
+
+mod given_a_global_instruction_kept_whole_near_the_limit {
+    use super::*;
+
+    #[test]
+    fn when_it_is_10_bytes_under_and_unsent_then_the_delete_is_recorded_within_the_limits() {
+        assert_eq!(near_the_limit(10, false), (true, Vec::new()));
+    }
+
+    #[test]
+    fn when_it_is_10_bytes_under_and_sent_then_the_delete_is_recorded_within_the_limits() {
+        assert_eq!(near_the_limit(10, true), (true, Vec::new()));
+    }
+
+    #[test]
+    fn when_it_is_100_bytes_under_and_unsent_then_the_delete_is_recorded_within_the_limits() {
+        assert_eq!(near_the_limit(100, false), (true, Vec::new()));
+    }
+
+    #[test]
+    fn when_it_is_100_bytes_under_and_sent_then_the_delete_is_recorded_within_the_limits() {
+        assert_eq!(near_the_limit(100, true), (true, Vec::new()));
+    }
+
+    #[test]
+    fn when_it_is_300_bytes_under_and_unsent_then_the_delete_is_recorded_within_the_limits() {
+        assert_eq!(near_the_limit(300, false), (true, Vec::new()));
+    }
+
+    #[test]
+    fn when_it_is_300_bytes_under_and_sent_then_the_delete_is_recorded_within_the_limits() {
+        assert_eq!(near_the_limit(300, true), (true, Vec::new()));
+    }
+
+    #[test]
+    fn when_it_is_600_bytes_under_and_unsent_then_the_delete_is_recorded_within_the_limits() {
+        assert_eq!(near_the_limit(600, false), (true, Vec::new()));
+    }
+
+    #[test]
+    fn when_it_is_600_bytes_under_and_sent_then_the_delete_is_recorded_within_the_limits() {
+        assert_eq!(near_the_limit(600, true), (true, Vec::new()));
+    }
+}
+
+mod given_an_unsent_global_instruction_too_large_to_share_a_delete {
+    use super::*;
+
+    /// Over `DELETE_SHARE` but under the limit, unsent, in the session.
+    #[test]
+    fn when_it_is_deleted_then_it_is_split_rather_than_carried() {
+        let mut seeded = connected(Seeded::new());
+        shared(&seeded);
+        let session = doomed_session(&seeded, "s1");
+        let text = text_for_size(&session, orcnotes_core::sync::outbox::SPLIT_OVER - 300);
+        queue(&seeded, &global_add(10, None, &session, &text, 0));
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        let instruction: Vec<String> = outbox_rows(&seeded)
+            .into_iter()
+            .filter(|row| row.3.is_none() && row.2 != "workspace.delete" && row.1 >= 10)
+            .map(|row| row.2)
+            .collect();
+        let carried = recorded_delete(&seeded)["body"]["scrubbed_operations"]
+            .as_array()
+            .unwrap()
+            .len();
+        assert_eq!(
+            (
+                instruction.iter().all(|kind| kind == "operation.part") && instruction.len() >= 2,
+                carried
+            ),
+            (true, 0)
+        );
+    }
+}
+
 mod given_parts_left_without_the_rest_naming_a_session {
     use super::*;
 
