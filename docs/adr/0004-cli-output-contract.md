@@ -4,7 +4,7 @@ status: accepted
 
 # Print text by default and one JSON envelope with `--json`
 
-> Amended on 2026-12-04: `orcnotes sync status` gains `rebuilding: [{machine, name}]`, each other machine's copy being rebuilt, which reads leave out until it's whole; a read of such a copy, or naming its machine, is refused with `DATABASE_BUSY` and `details.rebuilding`, never `WORKSPACE_NOT_FOUND` (review round 3 of PR #132).
+> Amended on 2026-12-04: `orcnotes sync status` gains `rebuilding: [{machine, name}]`, each other machine's copy being rebuilt, which reads leave out until it's whole; a read of such a copy, or naming its machine, is refused with `DATABASE_BUSY` and `details.rebuilding`, never `WORKSPACE_NOT_FOUND` (review round 3 of PR #132). Its message advises `orcnotes sync now` only while this machine is connected and not removed, when `sync now` resumes the rebuild; otherwise it says the rebuild resumes once this machine connects again, and `sync status` lists such copies, worded the same way, while disconnected too. A copy that a newer Orc Notes wrote is refused with `DATABASE_TOO_NEW`, and one from an older Orc Notes that isn't brought up to date yet with `DATABASE_BUSY`, never `WORKSPACE_NOT_FOUND`.
 
 > Amended on 2026-12-03: `orcnotes sync now` (sync-service FR-024) joins the commands: it sends everything queued and fetches the other machines' operations at once, and its `data` is `{sent, received, applied, waiting, seq, stopped}`, `stopped` listing each other machine's copy that stopped as `{machine, seq, why}`. A new code, `SYNC_NOT_CONNECTED`, refuses it on a machine that isn't connected; it also refuses with `SYNC_SERVICE_UNREACHABLE` and `SYNC_MACHINE_REMOVED`, keeping what's queued.
 
