@@ -196,6 +196,20 @@ impl Context {
         Ok(std::env::current_dir()?)
     }
 
+    /// The canonical folder the command runs in, when it names a workspace
+    /// with `--workspace` outside any repository and doesn't replay an
+    /// operation: the folder a named workspace records as its location
+    /// (workspace-locations FR-002).
+    pub fn named_folder(&self) -> Result<Option<PathBuf>> {
+        if self.replaying.is_some() {
+            return Ok(None);
+        }
+        match self.locator()? {
+            Locator::Named(_) => Ok(Some(self.cwd()?.canonicalize()?)),
+            _ => Ok(None),
+        }
+    }
+
     pub fn locator(&self) -> Result<Locator> {
         if let Some(replaying) = &self.replaying {
             return self.replay_locator(replaying);

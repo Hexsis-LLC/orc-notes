@@ -788,6 +788,117 @@ pub fn find_by_name(conn: &Connection, name: &str) -> Result<Workspace> {
         })
 }
 
+/// What a workspace's location is: its repository's root, or the folder a
+/// workspace outside any repository was made in (workspace-locations FR-001).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LocationKind {
+    Repository,
+    Folder,
+}
+
+impl LocationKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            LocationKind::Repository => "repository",
+            LocationKind::Folder => "folder",
+        }
+    }
+}
+
+/// Where a workspace lives on the machine whose database, or read-only copy,
+/// holds it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct Location {
+    pub path: String,
+    pub kind: LocationKind,
+}
+
+/// The `sync_state` key holding the folder of the workspace with global ID
+/// `gid`: machine-local, never sent as rows (ADR 0002's note of 2026-12-04).
+fn folder_key(gid: &str) -> String {
+    format!("folder:{gid}")
+}
+
+/// The workspace's location: `repo_root` when it's set, else the folder
+/// recorded for it, else none. It reads the same way from this machine's
+/// database and from a read-only copy of another machine.
+pub fn location(conn: &Connection, workspace: &Workspace) -> Result<Option<Location>> {
+    if let Some(root) = &workspace.repo_root {
+        return Ok(Some(Location {
+            path: root.clone(),
+            kind: LocationKind::Repository,
+        }));
+    }
+    let Some(gid) = gid(conn, workspace)? else {
+        return Ok(None);
+    };
+    let folder: Option<String> = conn
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = ?1",
+            [folder_key(&gid)],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(folder.map(|path| Location {
+        path,
+        kind: LocationKind::Folder,
+    }))
+}
+
+/// Records `folder` as the folder of `workspace`, a workspace outside any
+/// repository, when it has no location yet; a folder once recorded never
+/// changes (workspace-locations FR-002). Returns whether it recorded one.
+pub fn record_folder(conn: &Connection, workspace: &Workspace, folder: &Path) -> Result<bool> {
+    if workspace.repo_root.is_some() {
+        return Ok(false);
+    }
+    let Some(gid) = gid(conn, workspace)? else {
+        return Ok(false);
+    };
+    let inserted = conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO NOTHING",
+        params![folder_key(&gid), path_text(folder)],
+    )?;
+    Ok(inserted > 0)
+}
+
+/// Sets the location of the workspace with global ID `gid`, as another
+/// machine sent it in `workspace.locate`, in that machine's read-only copy
+/// (workspace-locations FR-004). A workspace the copy doesn't hold is an
+/// error, so the copy stops, as for any row it hasn't received.
+pub fn set_location(conn: &Connection, gid: &str, location: &Location) -> Result<()> {
+    let id: Option<i64> = conn
+        .query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
+            row.get(0)
+        })
+        .optional()?;
+    let Some(id) = id else {
+        return Err(Error::new(
+            ErrorCode::WorkspaceNotFound,
+            format!("a location names the workspace {gid}, which this copy hasn't received"),
+        ));
+    };
+    match location.kind {
+        LocationKind::Repository => {
+            conn.execute(
+                "UPDATE workspaces SET repo_root = ?2 WHERE id = ?1",
+                params![id, location.path],
+            )?;
+            conn.execute("DELETE FROM sync_state WHERE key = ?1", [folder_key(gid)])?;
+        }
+        LocationKind::Folder => {
+            conn.execute("UPDATE workspaces SET repo_root = NULL WHERE id = ?1", [id])?;
+            conn.execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![folder_key(gid), location.path],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// The workspace's global ID.
 pub fn gid(conn: &Connection, workspace: &Workspace) -> Result<Option<String>> {
     Ok(conn.query_row(
