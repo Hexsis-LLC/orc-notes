@@ -501,6 +501,30 @@ impl Store {
                 )
                 .with_details(serde_json::json!({ "expected": last + 1 }))));
             }
+            // A workspace belongs to the machine that first sent its
+            // operations: only it renames the workspace, and only its
+            // operations name it here, from every source of a name
+            // (workspace-rename FR-013).
+            let owner: Option<i64> = match &op.workspace {
+                Some(gid) => tx
+                    .query_row(
+                        "SELECT machine_id FROM operations WHERE workspace = ?1 ORDER BY seq LIMIT 1",
+                        params![gid],
+                        |row| row.get(0),
+                    )
+                    .optional()?,
+                None => None,
+            };
+            let owns = owner.is_none_or(|owner| owner == machine.id);
+            if op.kind == "workspace.rename" && !owns {
+                return Ok(Err(Refusal::forbidden(
+                    "WORKSPACE_ON_OTHER_MACHINE",
+                    format!(
+                        "The operation {} renames a workspace another machine first sent; only that machine renames it. Nothing in this send was stored.",
+                        op.op
+                    ),
+                )));
+            }
             tx.execute(
                 "INSERT INTO operations (op, machine_id, machine_seq, workspace, kind, envelope, size, received_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -518,7 +542,7 @@ impl Store {
             seqs.push(tx.last_insert_rowid());
             stored_any = true;
             last = op.machine_seq;
-            if let (Some(gid), Some(name)) = (&op.workspace, &op.workspace_name) {
+            if let (true, Some(gid), Some(name)) = (owns, &op.workspace, &op.workspace_name) {
                 tx.execute(
                     "INSERT INTO workspaces (gid, name) VALUES (?1, ?2)
                      ON CONFLICT(gid) DO UPDATE SET name = excluded.name",

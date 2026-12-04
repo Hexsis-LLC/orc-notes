@@ -104,6 +104,9 @@ pub enum Operation {
     OperationPart(Body<OperationPart>),
     #[serde(rename = "workspace.set")]
     WorkspaceSet(Body<WorkspaceSet>),
+    /// A workspace's rename (workspace-rename FR-011), at body version 1.
+    #[serde(rename = "workspace.rename")]
+    WorkspaceRename(Body<WorkspaceRename>),
     #[serde(rename = "machine.add")]
     MachineAdd(Body<MachineAdd>),
     #[serde(rename = "session.start")]
@@ -260,6 +263,10 @@ pub enum Expect {
     },
     /// A workflow's rename: the workflow, by its name before.
     WorkflowRename { workflow: Ref },
+    /// A workspace's rename: the workspace, by its name before
+    /// (workspace-rename FR-011). Replay doesn't check it yet; that is the
+    /// `sync-service` track's T5.1 and T5.2.
+    WorkspaceRename { workspace: Ref },
     /// A status's rename: the status, by its name before.
     StatusRename { status: StatusRef },
     /// A workspace's settings before `workspace set`.
@@ -547,6 +554,15 @@ impl Operation {
                 effects: &body.effects,
             }),
             Operation::WorkspaceSet(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::WorkspaceRename(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
                 carry_out: &body.carry_out,
@@ -1079,6 +1095,12 @@ impl Operation {
                 body.expect = expect;
                 body.effects = effects;
             }
+            Operation::WorkspaceRename(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
             Operation::MachineAdd(body) => {
                 body.new = new;
                 body.writer = writer;
@@ -1597,6 +1619,15 @@ pub struct InstructionAck {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkflowCreate {
     pub name: String,
+}
+
+/// A workspace's rename: the name it had, the name it takes, and why
+/// (workspace-rename FR-011).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceRename {
+    pub from: String,
+    pub to: String,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
