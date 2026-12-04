@@ -735,15 +735,19 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
     }
 
     #[test]
-    fn when_other_machines_are_read_then_its_workspace_is_listed() {
+    fn when_the_workspaces_are_read_then_its_workspace_is_listed_read_only() {
         let (connected, omarchy) = setup();
         eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
 
-        let others = commands::other_machines(&connected.state).unwrap();
+        let cards = commands::workspaces(&connected.state).unwrap();
 
-        assert_eq!(
-            others["machines"][0]["workspaces"][0]["workspace"]["name"], "theirs",
-            "{others}"
+        assert!(
+            cards["workspaces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|card| card["name"] == "theirs" && card["read_only"] == true),
+            "{cards}"
         );
     }
 
@@ -956,10 +960,14 @@ mod given_a_connected_app_whose_worker_isnt_running_and_another_machines_workspa
 
         commands::sync_now(&connected.state).unwrap();
 
-        let others = commands::other_machines(&connected.state).unwrap();
-        assert_eq!(
-            others["machines"][0]["workspaces"][0]["workspace"]["name"], "theirs",
-            "{others}"
+        let cards = commands::workspaces(&connected.state).unwrap();
+        assert!(
+            cards["workspaces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|card| card["name"] == "theirs" && card["read_only"] == true),
+            "{cards}"
         );
     }
 }

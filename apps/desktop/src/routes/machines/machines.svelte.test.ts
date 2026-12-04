@@ -12,50 +12,27 @@ async function show() {
 	flushSync();
 }
 
+/** Omarchy's orc-notes, as the workspaces command gives its card. */
+const omarchyCard = {
+	name: 'orc-notes',
+	repo_root: null,
+	created_at: '2026-12-03T10:00:00.000Z',
+	last_activity_at: null,
+	open_sessions: 1,
+	waiting_on_human: 0,
+	reference: 'orcnotes://omarchy@orc-notes',
+	location: null,
+	machines: [],
+	machine: { id: 'm2', name: 'omarchy' },
+	read_only: true
+};
+
 const omarchy: OtherMachine = {
 	id: 'm2',
 	name: 'omarchy',
 	slot: 2,
 	status: 'live',
 	stopped: null,
-	workspaces: [
-		{
-			workspace: {
-				name: 'orc-notes',
-				repo_root: null,
-				created_at: '2026-12-03T10:00:00.000Z',
-				last_activity_at: null
-			},
-			sessions: [
-				{
-					name: 'orchestrator',
-					harness: 'claude-code',
-					state: 'open',
-					created_at: '2026-12-03T10:00:00.000Z',
-					last_activity_at: null,
-					closed_at: null,
-					unfinished_count: 1,
-					fog_count: 0
-				}
-			],
-			entries: [
-				{
-					id: 'e12',
-					title: 'Ship the parser',
-					workflow: 'work',
-					status: 'doing',
-					status_group: 'in_progress',
-					needs_human: false,
-					session: 'orchestrator',
-					parent: null,
-					version: 1,
-					updated_at: '2026-12-03T10:00:00.000Z',
-					deleted: false,
-					has_human_note: false
-				}
-			]
-		}
-	],
 	instructions: {
 		global: [
 			{
@@ -88,7 +65,10 @@ const omarchy: OtherMachine = {
 
 describe('Given another machine whose copy holds a workspace', () => {
 	beforeEach(async () => {
-		mockBackend({ other_machines: () => ({ machines: [omarchy] }) });
+		mockBackend({
+			other_machines: () => ({ machines: [omarchy] }),
+			workspaces: () => ({ workspaces: [omarchyCard] })
+		});
 		await show();
 	});
 
@@ -98,12 +78,10 @@ describe('Given another machine whose copy holds a workspace', () => {
 		expect(screen.getByRole('heading', { level: 2, name: /omarchy/ })).toBeTruthy();
 	});
 
-	it('Then it lists the workspace', () => {
-		expect(screen.getByRole('heading', { name: /orc-notes/ })).toBeTruthy();
-	});
-
-	it("Then it lists the machine's entry", () => {
-		expect(screen.getByText('Ship the parser')).toBeTruthy();
+	it("Then its workspace opens Omarchy's copy in the main views", () => {
+		expect(screen.getByRole('link', { name: 'orc-notes' }).getAttribute('href')).toBe(
+			'/m/m2/w/orc-notes'
+		);
 	});
 
 	it("Then it lists the machine's own instructions", () => {
@@ -193,7 +171,6 @@ describe('Given another machine whose copy holds nothing yet', () => {
 				machines: [
 					{
 						...omarchy,
-						workspaces: [],
 						instructions: { global: [], harness: [] },
 						friction_policies: []
 					}
@@ -207,22 +184,5 @@ describe('Given another machine whose copy holds nothing yet', () => {
 
 	it('Then it says so', () => {
 		expect(screen.getByText('Nothing from omarchy yet.')).toBeTruthy();
-	});
-});
-
-describe('Given a workspace with no sessions on another machine', () => {
-	beforeEach(async () => {
-		mockBackend({
-			other_machines: () => ({
-				machines: [{ ...omarchy, workspaces: [{ ...omarchy.workspaces[0], sessions: [] }] }]
-			})
-		});
-		await show();
-	});
-
-	afterEach(() => clearMocks());
-
-	it('Then it says the workspace has no sessions', () => {
-		expect(screen.getByText('No sessions.')).toBeTruthy();
 	});
 });

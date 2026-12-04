@@ -73,7 +73,16 @@ mod given_a_connected_machine_and_another_machines_copy_for_the_same_remote {
         add_repository(&copy, "app", "/home/someone/app");
         add_named_in(&copy, "unrelated", "/home/someone/unrelated");
         let cards = commands::workspaces(&state).unwrap();
-        (service, dir, home, cards["workspaces"][0].clone(), omarchy)
+        // This machine's card: the list holds the copy's cards too
+        // (sync-service FR-030).
+        let own = cards["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|card| card["read_only"] == false)
+            .unwrap()
+            .clone();
+        (service, dir, home, own, omarchy)
     }
 
     #[test]

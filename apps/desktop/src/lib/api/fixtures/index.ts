@@ -759,22 +759,50 @@ const handlers: Record<string, (args: Args) => unknown> = {
 					to_renumber: [],
 					renumbered: []
 				},
-	// No other machine's copy unless asked: this one isn't connected.
+	// Omarchy's copy, whose orc-notes the workspaces list holds, and the
+	// MacBook Pro's stopped one when asked (sync-service FR-030).
 	other_machines: () => ({
-		machines: fixtureSyncStopped
-			? [
-					{
-						id: 'mbp',
-						name: 'MacBook Pro',
-						slot: 1,
-						status: 'live',
-						stopped: stoppedCopy,
-						workspaces: [],
-						instructions: { global: [], harness: [] },
-						friction_policies: []
-					}
-				]
-			: []
+		machines: [
+			{
+				id: omarchyMachine.id,
+				name: omarchyMachine.name,
+				slot: 2,
+				status: 'live',
+				stopped: null,
+				instructions: {
+					global: [],
+					harness: [
+						{
+							harness: 't3-code',
+							instructions: [
+								{
+									id: 'i20',
+									layer: 'harness',
+									harness: 't3-code',
+									cadence: 'start',
+									text: 'Read the plan before you start.',
+									reference: 'orcnotes://Omarchy@/instruction/i20'
+								}
+							]
+						}
+					]
+				},
+				friction_policies: []
+			},
+			...(fixtureSyncStopped
+				? [
+						{
+							id: 'mbp',
+							name: 'MacBook Pro',
+							slot: 1,
+							status: 'live',
+							stopped: stoppedCopy,
+							instructions: { global: [], harness: [] },
+							friction_policies: []
+						}
+					]
+				: [])
+		]
 	}),
 	sync_now: () => ({
 		sent: 0,

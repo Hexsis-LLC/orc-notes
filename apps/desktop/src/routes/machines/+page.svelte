@@ -1,8 +1,8 @@
 <!--
-	Other machines (sync-service FR-018): every other machine's work as this
-	machine's read-only copy of it holds it, labelled with its machine: its
-	workspaces with their sessions and entries, and its own global and harness
-	instructions. Nothing here can be changed: agents change a machine's work
+	Other machines (sync-service FR-018, FR-030): every other machine as this
+	machine's read-only copy of it holds it: whether its copy stopped, its
+	workspaces, which open in the main views, and its own global and harness
+	instructions and friction policies. Nothing here can be changed: agents change a machine's work
 	only on that machine (ADR 0007). It follows the sync worker, so work
 	another machine sends shows as it arrives.
 -->
@@ -11,14 +11,21 @@
 	import { resolve } from '$lib/nav/route';
 	import { onMount } from 'svelte';
 	import { api, live, onSyncChanged, type Instruction } from '$lib/api';
-	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
 	import StoppedCopy from '$lib/components/sync/StoppedCopy.svelte';
-	import { glyphFor, groupLabels } from '$lib/components/entries/state';
 	import { cadenceLabel } from '$lib/format/cadence';
 	import { harnessName } from '$lib/format/harness';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 
 	const result = live(() => api.otherMachines());
+	// Each machine's workspaces open in the main views, from its copy
+	// (sync-service FR-030); this page links to them.
+	const cards = live(() => api.workspaces());
+
+	function workspacesOn(machine: string) {
+		return (cards.value?.workspaces ?? []).filter(
+			(card) => card.read_only && card.machine?.id === machine
+		);
+	}
 
 	onMount(() => {
 		const pending = onSyncChanged(() => void result.refetch()).catch(() => null);
@@ -77,60 +84,32 @@
 						<p class="then">It shows {machine.name}'s work as it was then.</p>
 					</div>
 				{/if}
-				{#if machine.workspaces.length === 0 && instructionsOf(machine.instructions).length === 0 && machine.friction_policies.length === 0}
+				{#if workspacesOn(machine.id).length === 0 && instructionsOf(machine.instructions).length === 0 && machine.friction_policies.length === 0}
 					<p class="none">Nothing from {machine.name} yet.</p>
 				{/if}
-				{#each machine.workspaces as held (held.workspace.name)}
-					<section
-						class="workspace"
-						aria-labelledby={`workspace-${machine.id}-${held.workspace.name}`}
-					>
-						<h3 id={`workspace-${machine.id}-${held.workspace.name}`}>
-							<a
-								href={resolve('/w/[workspace]', {
-									workspace: workspaceKey(held.workspace.name, machine.id)
-								})}
-							>
-								{held.workspace.name}
-							</a>
-						</h3>
-						{#if held.sessions.length === 0}
-							<p class="none">No sessions.</p>
-						{:else}
-							<ul
-								class="sessions"
-								aria-label={`Sessions in ${held.workspace.name} on ${machine.name}`}
-							>
-								{#each held.sessions as session (session.name)}
-									<li>
-										<span class="name">{session.name}</span>
-										<span class="meta">{harnessName(session.harness)}</span>
-										{#if session.state === 'closed'}<span class="meta">closed</span>{/if}
-										<span class="meta">{session.unfinished_count} unfinished</span>
-									</li>
-								{/each}
-							</ul>
-						{/if}
-						{#if held.entries.length === 0}
-							<p class="none">No unfinished entries.</p>
-						{:else}
-							<ul
-								class="entries"
-								aria-label={`Entries in ${held.workspace.name} on ${machine.name}`}
-							>
-								{#each held.entries as entry (entry.id)}
-									<li>
-										<StatusGlyph state={glyphFor(entry)} />
-										<span class="id">{entry.id}</span>
-										<span class="title">{entry.title}</span>
-										<span class="meta">{entry.status} · {groupLabels[entry.status_group]}</span>
-										<span class="meta">{entry.session}</span>
-									</li>
-								{/each}
-							</ul>
-						{/if}
+				{#if workspacesOn(machine.id).length > 0}
+					<section class="workspace" aria-label={`Workspaces on ${machine.name}`}>
+						<h3>Workspaces</h3>
+						<ul class="sessions">
+							{#each workspacesOn(machine.id) as card (card.name)}
+								<li>
+									<a
+										class="name"
+										href={resolve('/w/[workspace]', {
+											workspace: workspaceKey(card.name, machine.id)
+										})}
+									>
+										{card.name}
+									</a>
+									<span class="meta">
+										{card.open_sessions}
+										{card.open_sessions === 1 ? 'open session' : 'open sessions'}
+									</span>
+								</li>
+							{/each}
+						</ul>
 					</section>
-				{/each}
+				{/if}
 				{#each instructionsOf(machine.instructions) as group (group.label)}
 					<section class="workspace" aria-label={`${group.label} instructions on ${machine.name}`}>
 						<h3>

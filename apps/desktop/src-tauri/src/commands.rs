@@ -1077,15 +1077,9 @@ pub fn other_machines(state: &AppState) -> CommandResult {
         };
         let mut store = store;
         let known = live.machines.iter().find(|machine| machine.id == id);
-        let (workspaces, instructions, friction_policies) = store.read(|tx| {
-            let mut workspaces = Vec::new();
-            for found in workspace::list(tx)? {
-                workspaces.push(json!({
-                    "sessions": session::list(tx, &found, true)?,
-                    "entries": entry::list(tx, &found, &ListFilter::default())?,
-                    "workspace": found,
-                }));
-            }
+        // Its workspaces open in the main views now (sync-service FR-030),
+        // so this gives only what belongs to the machine.
+        let (mut instructions, friction_policies) = store.read(|tx| {
             // Its global friction policies, which apply only on it (review A
             // M1 of PR #101): `all` for the policy of every kind.
             let policies: Vec<Value> = {
@@ -1102,19 +1096,27 @@ pub fn other_machines(state: &AppState) -> CommandResult {
                 })?
                 .collect::<rusqlite::Result<_>>()?
             };
-            Ok((
-                workspaces,
-                instruction_read::machine_instructions(tx)?,
-                policies,
-            ))
+            Ok((instruction_read::machine_instructions(tx)?, policies))
         })?;
+        // Each reference names the machine, so it opens this copy's
+        // instruction on every machine (FR-027).
+        let name = known.map_or(id.as_str(), |machine| machine.name.as_str());
+        for view in instructions.global.iter_mut().chain(
+            instructions
+                .harness
+                .iter_mut()
+                .flat_map(|h| h.instructions.iter_mut()),
+        ) {
+            view.reference = Reference::new("", Target::Instruction(view.instruction.id.clone()))
+                .on(Some(name))
+                .to_string();
+        }
         machines.push(json!({
             "id": id,
             "name": known.map_or(id.as_str(), |machine| machine.name.as_str()),
             "slot": known.map(|machine| machine.slot),
             "status": known.map(|machine| machine.status.as_str()),
             "stopped": stopped.iter().find(|copy| copy.machine == id),
-            "workspaces": workspaces,
             "instructions": instructions,
             "friction_policies": friction_policies,
         }));

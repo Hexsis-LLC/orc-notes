@@ -308,3 +308,12 @@ One High, five Mediums, nine Lows:
 - **H1:** `Holdings::read` read each copy's stopped reason through `copies::stopped`, which opened copies with `Store::open`, migrating and backing up an older-schema copy. The holdings now read it through `read_only::open`; `copies::stopped` itself is fixed in #129. Tested with a schema 6 copy.
 - **M1 to M5:** `--machine` on every workspace read, with the context refusing a read that would read this machine's work in its place; `link instruction --machine`; `show` and the app refusing a copy-held reference until they read copies; a left-over copy named by its global ID, listed machines winning a name; session and entry text naming the machine.
 - **Lows:** here checked first and a copy's `WORKSPACE_RENAMED` counting as holding the name; plain words for a copy that can't be read; `workspace list --all-machines` keeping this machine's own while reading another's; a quoted machine name in the advice; `init --from` advice; the register's Changed notes and the marked edit in the #116 quote; this learning; the docs not claiming the app's main views before T4.5.
+
+### Review round 2 (PRs #132, #133, #134, #137)
+
+- **N1, High:** with #137 alone, the front end linked other machines' cards and groups to this machine's workspace of the same name. T4.5's PR stacks on #137 and they merge together; T4.5 keys every card, group, and sidebar row by workspace and machine.
+- **N2:** the `WORKSPACE_ON_OTHER_MACHINE` advice is chosen by `takes_machine()`, so `session check` and the instructions due in a session name the machine to run on.
+- **N3:** `other_machines` drops its workspace listing in T4.5, as T4.4 said, rather than in #137: the Other machines page links to each machine's workspaces in the main views, and its instructions' references name the machine.
+- **N4, N5, N6:** the workspace command's reference names the machine; the glossary followed the app's views; `not_readable_here` went once nothing used it.
+- **Rebuilding copies:** `restart_stopped` writes a `rebuilding` marker while it rebuilds a copy, and the holdings leave such a copy out (FR-026).
+- **The pinned `--machine` reads** gained `entry diff`, `fog history`, `friction show`, `friction policy history`, `checkpoint show`, and `retro`.
