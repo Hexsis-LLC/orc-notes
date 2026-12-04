@@ -181,7 +181,7 @@ The **Operations** a **Machine** has recorded and not yet sent to the **Sync ser
 _Avoid_: Queue (alone), pending changes
 
 **Read-only copy**:
-A **Machine**'s copy of another machine's work, in its data folder, which it applies that machine's **Operations** into and never changes otherwise; the app shows it in its main views and the CLI reads it with `--machine`, labelled with its machine. Two-way sync folds the copies into the machine's own database.
+A **Machine**'s copy of another machine's work, in its data folder, which it applies that machine's **Operations** into and never changes otherwise; the app shows it on Other machines and the CLI reads it with `--machine`, labelled with its machine. Two-way sync folds the copies into the machine's own database.
 _Avoid_: Mirror, replica, cache
 
 **Owning machine**:
