@@ -38,8 +38,13 @@ pub struct Recorded {
     /// sync service; null for a machine that never was.
     pub deleted_on: Option<String>,
     /// Whether a `TRUNCATE` checkpoint has taken its deleted pages out of the
-    /// files since.
+    /// files since: this machine's database's, and the copy's too when
+    /// `copy` names one.
     pub checkpointed: bool,
+    /// The machine whose read-only copy held the workspace, when another
+    /// machine deleted it: its copy's database owes the checkpoint too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copy: Option<String>,
 }
 
 /// What deleting a workspace removes, shown before the person confirms
@@ -196,6 +201,7 @@ pub fn delete(store: &mut Store, name: &str) -> Result<Deleted> {
         deleted_at: crate::clock::now(),
         deleted_on,
         checkpointed,
+        copy: None,
     };
     let record_failure = append(&dir, recorded).err();
     Ok(Deleted {
@@ -301,11 +307,27 @@ pub(crate) fn finish_owed_checkpoints(conn: &Connection, dir: &Path) {
         if !checkpoint(conn, std::time::Duration::ZERO).unwrap_or(false) {
             return Ok(());
         }
-        for entry in &mut entries {
-            entry.checkpointed = true;
+        for entry in entries.iter_mut().filter(|entry| !entry.checkpointed) {
+            entry.checkpointed = match &entry.copy {
+                None => true,
+                Some(machine) => copy_checkpointed(dir, machine),
+            };
         }
         write(dir, &entries)
     });
+}
+
+/// Runs the checkpoint the read-only copy of `machine` in the data folder
+/// `dir` owes, without waiting for a reader; whether it took.
+fn copy_checkpointed(dir: &Path, machine: &str) -> bool {
+    let path = crate::sync::receive::copy_dir(dir, machine).join(crate::store::DATABASE_FILE);
+    if !path.exists() {
+        return true;
+    }
+    Connection::open(&path)
+        .ok()
+        .and_then(|conn| checkpoint(&conn, std::time::Duration::ZERO).ok())
+        .unwrap_or(false)
 }
 
 fn target(conn: &Connection, name: &str) -> Result<Target> {

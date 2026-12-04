@@ -485,3 +485,287 @@ mod given_a_copy_part_way_through_an_operation_its_machine_rewrote {
         assert!(!names_in(&copy).contains(&"repo".to_owned()));
     }
 }
+
+/// Whether any file of the database in `dir` holds `text`.
+fn files_hold(dir: &Path, text: &str) -> bool {
+    ["orcnotes.db", "orcnotes.db-wal"].iter().any(|name| {
+        std::fs::read(dir.join(name)).is_ok_and(|bytes| {
+            bytes
+                .windows(text.len())
+                .any(|window| window == text.as_bytes())
+        })
+    })
+}
+
+/// A machine whose own database keeps A's workspace as a received one its
+/// checkout `repo` is linked to, under the name `linked-secret`, with a copy
+/// of A that never held it, as one rebuilt after the service erased it; and
+/// a copy source naming it in its own outbox.
+fn rebuilt_after_the_erase(seeded: &Seeded) -> Env {
+    let c = Env::new();
+    let gid = seeded.since[0].envelope.workspace.clone().unwrap();
+    let source = serde_json::json!({
+        "kind": "workspace.create",
+        "body": {"source": {"copy_from": {"gid": gid, "was": "linked-secret"}}}
+    });
+    let store = orcnotes_core::Store::open(&c.data).unwrap();
+    store
+        .connection()
+        .execute(
+            "INSERT INTO workspaces (name, repo_root, created_at, gid, received_at)
+             VALUES ('linked-secret', ?1, '2026-12-03T10:00:00.000Z', ?2, '2026-12-03T10:00:00.000Z')",
+            rusqlite::params![c.repo.canonicalize().unwrap().display().to_string(), gid],
+        )
+        .unwrap();
+    store
+        .connection()
+        .execute(
+            "INSERT INTO sync_outbox (op, machine, machine_seq, workspace, kind, envelope, recorded_at)
+             VALUES ('op-copy', 'gid-c', 1, 'gid-copy', 'workspace.create', ?1, '2026-12-03T10:00:00.000Z')",
+            [source.to_string()],
+        )
+        .unwrap();
+    drop(store);
+    copies::apply(&c.data, B, &seeded.since).unwrap();
+    c
+}
+
+mod given_a_copy_rebuilt_after_the_service_erased_a_workspace_this_machine_linked {
+    use super::*;
+
+    #[test]
+    fn when_the_delete_comes_then_the_linked_checkout_is_told_it_was_deleted() {
+        let seeded = seeded();
+        let c = rebuilt_after_the_erase(&seeded);
+        let run = c.run(&["--json", "session", "list"]);
+        assert_eq!(
+            run.json()["error"]["code"],
+            "WORKSPACE_DELETED",
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
+    fn when_the_delete_comes_then_its_own_database_no_longer_holds_it() {
+        let seeded = seeded();
+        let c = rebuilt_after_the_erase(&seeded);
+        assert!(!names_in(&c.data).contains(&"linked-secret".to_owned()));
+    }
+
+    #[test]
+    fn when_the_delete_comes_then_no_file_of_its_database_holds_its_name() {
+        let seeded = seeded();
+        let c = rebuilt_after_the_erase(&seeded);
+        let store = orcnotes_core::Store::open(&c.data).unwrap();
+        drop(store);
+        assert!(!files_hold(&c.data, "linked-secret"));
+    }
+
+    #[test]
+    fn when_the_delete_comes_then_the_copy_source_in_its_outbox_loses_the_name() {
+        let seeded = seeded();
+        let c = rebuilt_after_the_erase(&seeded);
+        let store = orcnotes_core::Store::open(&c.data).unwrap();
+        let envelope: String = store
+            .connection()
+            .query_row(
+                "SELECT envelope FROM sync_outbox WHERE op = 'op-copy'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let envelope: serde_json::Value = serde_json::from_str(&envelope).unwrap();
+        assert_eq!(envelope["body"]["source"]["copy_from"]["was"], "");
+    }
+}
+
+mod given_a_copy_holding_a_workspace_its_machine_deleted_and_wrote_to {
+    use super::*;
+
+    #[test]
+    fn when_b_applies_the_delete_then_no_file_of_the_copy_holds_its_work() {
+        let seeded = seeded();
+        copies::apply(&seeded.b.data, B, &seeded.since).unwrap();
+        let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
+        assert!(!files_hold(&copy, "Shipped the parser."));
+    }
+}
+
+mod given_a_reader_holding_the_copys_log_when_the_delete_comes {
+    use super::*;
+
+    fn act() -> Seeded {
+        let seeded = seeded();
+        let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
+        let reader = rusqlite::Connection::open(copy.join("orcnotes.db")).unwrap();
+        reader
+            .execute_batch("BEGIN; SELECT COUNT(*) FROM workspaces;")
+            .unwrap();
+        copies::apply(&seeded.b.data, B, &seeded.since).unwrap();
+        drop(reader);
+        seeded
+    }
+
+    #[test]
+    fn then_the_record_marks_the_copys_checkpoint_owed() {
+        let seeded = act();
+        let record = orcnotes_core::deletion::record(&seeded.b.data).unwrap();
+        assert_eq!(
+            record
+                .iter()
+                .map(|deleted| (deleted.checkpointed, deleted.copy.clone()))
+                .collect::<Vec<_>>(),
+            vec![(false, Some(seeded.uid.clone()))]
+        );
+    }
+
+    #[test]
+    fn when_the_reader_ends_and_the_store_opens_then_the_copys_checkpoint_is_done() {
+        let seeded = act();
+        drop(orcnotes_core::Store::open(&seeded.b.data).unwrap());
+        let record = orcnotes_core::deletion::record(&seeded.b.data).unwrap();
+        assert!(record.iter().all(|deleted| deleted.checkpointed));
+    }
+}
+
+mod given_a_delete_from_a_machine_whose_copy_doesnt_hold_the_workspace {
+    use super::*;
+
+    #[test]
+    fn when_b_applies_it_then_it_is_ignored_and_said_so() {
+        let seeded = seeded();
+        let forged: Vec<Relayed> = seeded
+            .since
+            .iter()
+            .map(|op| {
+                let mut envelope = op.envelope.clone();
+                envelope.machine = "0193a1b2-0000-7000-8000-00000000000c".to_owned();
+                Relayed {
+                    envelope,
+                    ..op.clone()
+                }
+            })
+            .collect();
+        let applied = copies::apply(&seeded.b.data, B, &forged).unwrap();
+        assert_eq!(applied.ignored.len(), 1, "{applied:?}");
+    }
+}
+
+/// B, part way through A's large instruction when A deletes its workspace
+/// and the service rewrites the parts: B holds the first part from before,
+/// and is handed the rewritten second, so its copy waits to pull again.
+fn waiting_to_pull_again() -> (SyncService, Env, String) {
+    let (service, a, b, uid) = two_machines_and_a_large_global_instruction();
+    let (client, token) = client_of(&b);
+    // A send after a write holds about one part; `sync now` sends the rest.
+    a.ok(&["sync", "now"]);
+    // A page of a catch-up holds what fits, so the parts come one by one.
+    let mut parts: Vec<serde_json::Value> = Vec::new();
+    let mut after = copies::cursor(&b.data).unwrap();
+    while parts.len() < 2 {
+        let page = client.catch_up(&token, after).unwrap().ops;
+        assert!(!page.is_empty(), "the service holds fewer than two parts");
+        after = page.last().unwrap()["seq"].as_i64().unwrap();
+        parts.extend(
+            page.into_iter()
+                .filter(|raw| raw["envelope"]["kind"] == "operation.part"),
+        );
+    }
+    let seen = copies::cursor(&b.data).unwrap();
+    copies::apply_relayed(&b.data, "not-b", &parts[..1], seen).unwrap();
+    delete_repo(&a);
+    a.ok(&["sync", "now"]);
+    let before_second = parts[1]["seq"].as_i64().unwrap() - 1;
+    let second = client.catch_up(&token, before_second).unwrap().ops[0].clone();
+    assert_eq!(second["envelope"]["op"], parts[1]["envelope"]["op"]);
+    let seen = copies::cursor(&b.data).unwrap();
+    copies::apply_relayed(&b.data, "not-b", &[second], seen).unwrap();
+    (service, b, uid)
+}
+
+mod given_a_copy_waiting_to_pull_again {
+    use super::*;
+
+    #[test]
+    fn then_it_waits() {
+        let (_service, b, uid) = waiting_to_pull_again();
+        let copy = copies::copy_dir(&b.data, &uid);
+        assert_eq!(state_keys_in(&copy, "copy_repull_after").len(), 1);
+    }
+
+    #[test]
+    fn when_the_pull_fails_then_it_still_waits() {
+        let (_service, b, uid) = waiting_to_pull_again();
+        let url = orcnotes_sync_client::ServiceUrl::parse("http://localhost:9").unwrap();
+        let unreachable =
+            orcnotes_sync_client::Client::new(&url, orcnotes_sync_client::INTERACTIVE);
+        let (_, token) = client_of(&b);
+        assert!(copies::repull(&b.data, &unreachable, &token).is_err());
+        let copy = copies::copy_dir(&b.data, &uid);
+        assert_eq!(state_keys_in(&copy, "copy_repull_after").len(), 1);
+    }
+
+    #[test]
+    fn when_a_failed_pull_is_followed_by_a_sync_then_the_copy_holds_the_instruction_whole() {
+        let (_service, b, uid) = waiting_to_pull_again();
+        let url = orcnotes_sync_client::ServiceUrl::parse("http://localhost:9").unwrap();
+        let unreachable =
+            orcnotes_sync_client::Client::new(&url, orcnotes_sync_client::INTERACTIVE);
+        let (_, token) = client_of(&b);
+        let _ = copies::repull(&b.data, &unreachable, &token);
+        b.ok(&["sync", "now"]);
+        let copy = copies::copy_dir(&b.data, &uid);
+        let store = orcnotes_core::Store::open(&copy).unwrap();
+        let length: i64 = store
+            .connection()
+            .query_row(
+                "SELECT length(text) FROM instructions WHERE workspace_id IS NULL AND text LIKE 'Keep it.%'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(length > 256 * 1024);
+    }
+}
+
+mod given_a_copy_holding_a_part_an_earlier_orc_notes_kept_as_bare_text {
+    use super::*;
+
+    #[test]
+    fn when_a_rewritten_part_of_it_comes_then_the_copy_is_rebuilt_at_the_next_sync() {
+        let (service, a, b, uid) = two_machines_and_a_large_global_instruction();
+        let _ = &service;
+        let (client, token) = client_of(&b);
+        let after = copies::cursor(&b.data).unwrap();
+        let pending = client.catch_up(&token, after).unwrap().ops;
+        let first = pending
+            .iter()
+            .find(|raw| raw["envelope"]["kind"] == "operation.part")
+            .unwrap()
+            .clone();
+        let seen = copies::cursor(&b.data).unwrap();
+        copies::apply_relayed(&b.data, "not-b", std::slice::from_ref(&first), seen).unwrap();
+        // As an earlier Orc Notes kept it: the slice alone.
+        let copy = copies::copy_dir(&b.data, &uid);
+        {
+            let store = orcnotes_core::Store::open(&copy).unwrap();
+            store
+                .connection()
+                .execute(
+                    "UPDATE sync_state SET value = ?1 WHERE key LIKE 'part:%'",
+                    [first["envelope"]["body"]["text"].as_str().unwrap()],
+                )
+                .unwrap();
+        }
+        delete_repo(&a);
+        a.ok(&["sync", "now"]);
+        b.ok(&["sync", "now"]);
+        b.ok(&["sync", "now"]);
+        assert!(
+            copies::stopped(&b.data).unwrap().is_empty(),
+            "{:?}",
+            copies::stopped(&b.data)
+        );
+    }
+}

@@ -484,6 +484,9 @@ impl SyncWorker {
                                         "sync: couldn't pull a copy's operations again: {failure}"
                                     ));
                                 }
+                                for ignored in &applied.ignored {
+                                    crate::applog::line(format!("sync: ignored {ignored}"));
+                                }
                                 for stopped in &applied.stopped {
                                     crate::applog::line(format!(
                                         "sync: the copy of {} stopped at {}: {}",

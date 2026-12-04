@@ -45,9 +45,7 @@ pub fn apply_workspace_delete(
     };
     let args = &body.args;
     let last = args.part >= args.parts;
-    copy.connection()
-        .pragma_update(None, "secure_delete", true)?;
-    let result = copy.write_unscoped(|tx| {
+    let in_copy = |tx: &rusqlite::Transaction<'_>| -> Result<(Option<String>, usize)> {
         let mut dropped_parts = 0;
         for of in &args.parted {
             dropped_parts += tx.execute(
@@ -74,48 +72,59 @@ pub fn apply_workspace_delete(
             remove(tx, *id)?;
         }
         Ok((target.map(|(_, name)| name), dropped_parts))
-    });
-    copy.connection()
-        .pragma_update(None, "secure_delete", false)?;
-    let (removed, dropped_parts) = result?;
-    // A received workspace this machine keeps in its own database, as one
-    // it linked a checkout to, goes too, and its checkout is recorded so it
-    // is told the user deleted it (FR-008).
-    let mut repo_root = None;
-    if last && removed.is_some() {
-        let mut own = Store::open(data)?;
-        let linked: Option<(i64, Option<String>)> = own
-            .connection()
+    };
+    let (removed, dropped_parts) = secure(copy, in_copy)?;
+    if !last {
+        return Ok(Applied {
+            removed: None,
+            dropped_parts,
+        });
+    }
+    // This machine's own database, whether or not the copy held the
+    // workspace, as a copy rebuilt after the service erased it doesn't: a
+    // received workspace it keeps there, as one it linked a checkout to, goes
+    // too, and copies made from it lose its name (FR-011). The service
+    // stores a delete only from the workspace's first sender, so a delete
+    // relayed here is the owner's.
+    let mut own = Store::open(data)?;
+    let in_own = |tx: &rusqlite::Transaction<'_>| -> Result<Option<(String, Option<String>)>> {
+        blank_copy_sources(tx, gid)?;
+        let linked: Option<(i64, String, Option<String>)> = tx
             .query_row(
-                "SELECT id, repo_root FROM workspaces WHERE gid = ?1 AND received_at IS NOT NULL",
+                "SELECT id, name, repo_root FROM workspaces WHERE gid = ?1 AND received_at IS NOT NULL",
                 [gid],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
-        if let Some((id, root)) = linked {
-            own.connection()
-                .pragma_update(None, "secure_delete", true)?;
-            let removing = own.write_unscoped(|tx| remove(tx, id));
-            own.connection()
-                .pragma_update(None, "secure_delete", false)?;
-            removing?;
-            repo_root = root;
-        }
-    }
-    if let Some(name) = &removed {
-        let checkpointed =
-            checkpoint(copy.connection(), crate::store::BUSY_TIMEOUT).unwrap_or(false);
+        let Some((id, name, root)) = linked else {
+            return Ok(None);
+        };
+        let names = crate::sync::delete::session_names(tx, id)?;
+        crate::sync::delete::strip_local_names(tx, &names)?;
+        remove(tx, id)?;
+        Ok(Some((name, root)))
+    };
+    let linked = secure(&mut own, in_own)?;
+    let name = removed
+        .clone()
+        .or_else(|| linked.as_ref().map(|(name, _)| name.clone()));
+    if let Some(name) = name {
+        let copy_done = removed.is_none()
+            || checkpoint(copy.connection(), crate::store::BUSY_TIMEOUT).unwrap_or(false);
+        let own_done = linked.is_none()
+            || checkpoint(own.connection(), crate::store::BUSY_TIMEOUT).unwrap_or(false);
         // A failure to write the record leaves the delete applied: the copy
         // no longer holds the workspace, and a checkout is told it has none.
         let _ = append(
             data,
             Recorded {
-                workspace: name.clone(),
+                workspace: name,
                 gid: Some(gid.clone()),
-                repo_root,
+                repo_root: linked.and_then(|(_, root)| root),
                 deleted_at: crate::clock::now(),
                 deleted_on: Some(body.writer.name.clone()).filter(|name| !name.is_empty()),
-                checkpointed,
+                checkpointed: copy_done && own_done,
+                copy: removed.is_some().then(|| envelope.machine.clone()),
             },
         );
     }
@@ -123,4 +132,48 @@ pub fn apply_workspace_delete(
         removed,
         dropped_parts,
     })
+}
+
+/// Runs `f` in one write transaction of `store` with `PRAGMA secure_delete`.
+fn secure<T>(
+    store: &mut Store,
+    f: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>,
+) -> Result<T> {
+    store
+        .connection()
+        .pragma_update(None, "secure_delete", true)?;
+    let result = store.write_unscoped(f);
+    store
+        .connection()
+        .pragma_update(None, "secure_delete", false)?;
+    result
+}
+
+/// Blanks the `was` name of every copy source in this machine's outbox that
+/// names the deleted workspace `gid`, keeping the global ID for sync-service
+/// phase 4 (FR-010, FR-011). Copies already sent keep the name on the
+/// service, which reads no body.
+fn blank_copy_sources(tx: &rusqlite::Transaction<'_>, gid: &str) -> Result<()> {
+    let rows: Vec<(i64, String)> = tx
+        .prepare("SELECT id, envelope FROM sync_outbox WHERE kind = 'workspace.create'")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, text) in rows {
+        let mut envelope: serde_json::Value = serde_json::from_str(&text)?;
+        let source = &mut envelope["body"]["source"]["copy_from"];
+        if source["gid"].as_str() == Some(gid) && source["was"] != "" {
+            source["was"] = serde_json::Value::String(String::new());
+            tx.execute(
+                "UPDATE sync_outbox SET envelope = ?2 WHERE id = ?1",
+                rusqlite::params![id, envelope.to_string()],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Where the read-only copy of the machine `machine` lives in the data
+/// folder `data`, as the CLI keeps it.
+pub fn copy_dir(data: &Path, machine: &str) -> std::path::PathBuf {
+    data.join("sync").join("machines").join(machine)
 }

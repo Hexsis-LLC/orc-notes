@@ -26,6 +26,11 @@ const STOPPED: &str = "copy_stopped";
 /// earlier parts of the same operation (workspace-delete FR-011). Until the
 /// pull, the copy applies nothing more.
 const REPULL: &str = "copy_repull_after";
+/// The `sync_state` key, in the copy, saying a pull again has begun.
+const REPULL_STARTED: &str = "copy_repull_started";
+/// The version a copy is stopped under to be rebuilt at the next Sync now,
+/// which rebuilds any copy stopped under another version than this one.
+const REBUILD: &str = "rebuild";
 /// The `sync_state` key of this machine's own cursor, in its database: the
 /// last `seq` it has seen, which its operations carry as `base_seq` and
 /// it reports to the service.
@@ -71,6 +76,9 @@ pub struct Applied {
     pub cursor: i64,
     /// The copies that stopped in this batch.
     pub stopped: Vec<Stopped>,
+    /// The deletes ignored in this batch, each saying which: one a machine
+    /// sent of a workspace its copy doesn't hold (workspace-delete FR-011).
+    pub ignored: Vec<String>,
 }
 
 /// Where the copy of the machine `machine` lives in the data folder `data`.
@@ -177,6 +185,7 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
             Outcome::Applied => applied.applied += 1,
             Outcome::Skipped => {}
             Outcome::Stopped(stopped) => applied.stopped.push(stopped),
+            Outcome::Ignored(why) => applied.ignored.push(why),
         }
     }
     if let Some(last) = ops.iter().max_by_key(|op| op.seq) {
@@ -202,6 +211,8 @@ enum Outcome {
     Applied,
     Skipped,
     Stopped(Stopped),
+    /// Applied as nothing, and logged.
+    Ignored(String),
 }
 
 fn apply_one(data: &Path, op: &Relayed) -> Result<Outcome> {
@@ -227,12 +238,18 @@ fn lock_copy(dir: &Path) -> Result<std::fs::File> {
 
 /// Applies `op` into the copy in `dir`, whose `apply.lock` the caller holds.
 fn apply_locked(dir: &Path, op: &Relayed) -> Result<Outcome> {
+    apply_locked_with(dir, op, false)
+}
+
+/// [`apply_locked`]; `pulling` while the copy pulls its machine's operations
+/// again, which it otherwise waits for.
+fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome> {
     let mut store = Store::open(dir)?;
     if read_key(store.connection(), COPY_CURSOR)?.is_some_and(|seq| op.seq <= seq) {
         return Ok(Outcome::Skipped);
     }
     if read_text(store.connection(), STOPPED)?.is_some()
-        || read_key(store.connection(), REPULL)?.is_some()
+        || (!pulling && read_key(store.connection(), REPULL)?.is_some())
     {
         return Ok(Outcome::Skipped);
     }
@@ -242,9 +259,18 @@ fn apply_locked(dir: &Path, op: &Relayed) -> Result<Outcome> {
     if let Operation::WorkspaceDelete(_) = &envelope.operation {
         let data = dir.ancestors().nth(3).unwrap_or(dir);
         return match orcnotes_core::sync::apply_workspace_delete(&mut store, data, envelope) {
-            Ok(_) => {
+            Ok(applied) => {
                 store.write_unscoped(|tx| advance(tx, COPY_CURSOR, op.seq))?;
-                Ok(Outcome::Applied)
+                let last = matches!(&envelope.operation,
+                    Operation::WorkspaceDelete(body) if body.args.part >= body.args.parts);
+                Ok(match (&applied.removed, last) {
+                    (None, true) => Outcome::Ignored(format!(
+                        "a delete from {} of the workspace {} its copy doesn't hold",
+                        envelope.machine,
+                        envelope.workspace.as_deref().unwrap_or("?")
+                    )),
+                    _ => Outcome::Applied,
+                })
             }
             Err(error) => stop_copy(store, envelope, op.seq, error.message),
         };
@@ -266,15 +292,21 @@ fn apply_locked(dir: &Path, op: &Relayed) -> Result<Outcome> {
                     .any(|held| held.v <= orcnotes_core::sync::operation::BODY_VERSION)
             {
                 let Some(first) = held.iter().map(|held| held.seq).min().flatten() else {
-                    return stop_copy(
-                        store,
-                        envelope,
+                    // Parts from an earlier Orc Notes kept no sequence
+                    // numbers to pull from, so the copy is rebuilt from the
+                    // start at the next Sync now, as a copy an earlier
+                    // version stopped is.
+                    let mut stopped = Stopped::new(
+                        &envelope.machine,
                         op.seq,
                         format!(
-                            "the operation {} was rewritten while this copy held parts of it from an earlier Orc Notes, which kept no sequence numbers; it starts again under another version",
+                            "the operation {} was rewritten while this copy held parts of it from an earlier Orc Notes, which kept no sequence numbers; the copy is rebuilt",
                             part.of
                         ),
                     );
+                    stopped.version = REBUILD.to_owned();
+                    write_stopped(dir, &stopped)?;
+                    return Ok(Outcome::Stopped(stopped));
                 };
                 store.write_unscoped(|tx| {
                     tx.execute(
@@ -449,19 +481,33 @@ pub fn repull(
         let Some(after) = read_key(store.connection(), REPULL).map_err(local)? else {
             continue;
         };
-        store
-            .write_unscoped(|tx| {
-                tx.execute("DELETE FROM sync_state WHERE key = ?1", [REPULL])?;
+        // `REPULL` stays until the pull finishes, so one that fails part
+        // way is pulled again at the next catch-up, losing nothing.
+        let set = |store: &mut Store, key: &str, seq: i64| {
+            store.write_unscoped(|tx| {
                 tx.execute(
                     "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
                      ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    rusqlite::params![COPY_CURSOR, after.to_string()],
+                    rusqlite::params![key, seq.to_string()],
                 )?;
                 Ok(())
             })
-            .map_err(local)?;
-        drop(store);
-        let mut from = after;
+        };
+        // The first pull moves the copy's cursor back to just before the
+        // first part it dropped; one resumed after a failure goes on from
+        // where the cursor stands, so nothing applies twice.
+        let mut from = if read_key(store.connection(), REPULL_STARTED)
+            .map_err(local)?
+            .is_some()
+        {
+            read_key(store.connection(), COPY_CURSOR)
+                .map_err(local)?
+                .unwrap_or(after)
+        } else {
+            set(&mut store, COPY_CURSOR, after).map_err(local)?;
+            set(&mut store, REPULL_STARTED, after).map_err(local)?;
+            after
+        };
         'pulling: loop {
             let answer = client.catch_up(token, from)?;
             let count = answer.ops.len();
@@ -482,7 +528,7 @@ pub fn repull(
                         break 'pulling;
                     }
                 };
-                if let Outcome::Stopped(_) = apply_locked(&dir, &op).map_err(local)? {
+                if let Outcome::Stopped(_) = apply_locked_with(&dir, &op, true).map_err(local)? {
                     break 'pulling;
                 }
             }
@@ -490,6 +536,15 @@ pub fn repull(
                 break;
             }
         }
+        store
+            .write_unscoped(|tx| {
+                tx.execute(
+                    "DELETE FROM sync_state WHERE key IN (?1, ?2)",
+                    rusqlite::params![REPULL, REPULL_STARTED],
+                )?;
+                Ok(())
+            })
+            .map_err(local)?;
         pulled.push(machine);
     }
     Ok(pulled)
@@ -707,6 +762,8 @@ pub struct Page {
     pub applied: usize,
     /// The copies that stopped.
     pub stopped: Vec<Stopped>,
+    /// The deletes ignored, each saying which.
+    pub ignored: Vec<String>,
 }
 
 /// Applies operations as the service relays them, `{seq, received_at,
@@ -729,6 +786,7 @@ pub fn apply_relayed(
         let applied = apply(data, this_machine, ops)?;
         page.applied += applied.applied;
         page.stopped.extend(applied.stopped);
+        page.ignored.extend(applied.ignored);
         ops.clear();
         Ok(())
     };
