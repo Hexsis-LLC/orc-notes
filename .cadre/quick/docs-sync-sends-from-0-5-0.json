@@ -1,0 +1,213 @@
+{
+  "schemaVersion": 1,
+  "quickId": "docs-sync-sends-from-0-5-0",
+  "title": "Say in the docs that machines send their work from 0.5.0",
+  "intent": "Bring docs/operations/sync-service.md (its overview and which version to deploy) and docs/product/overview.md's network bullet up to date for 0.5.0: machines now send their work to the sync service and show the others' work. The README stays out of it.",
+  "outcome": "docs/operations/sync-service.md says each machine sends the service its work from 0.5.0 and shows the others' read-only on the app's Other machines page. It tells people to deploy from `v0.5.0` or later and to upgrade the service before their machines, notes that a `v0.4.0` service still serves 0.4.0 machines, which connect but send nothing, and its Upgrade section names 0.5.0 as the first release with operations. docs/product/overview.md's network bullet says that from 0.5.0 a connected machine sends its writes to the owner's sync service and receives the other machines' work, rather than that sending comes in a later release. The README is left for the owner's direct push to main after the release.",
+  "acceptance": [
+    "Neither doc says sending work to the sync service comes in a later release, or names the release with sync's phase 3 without its version.",
+    "sync-service.md tells people to deploy from v0.5.0 or later and to upgrade the service before their machines.",
+    "The README is unchanged."
+  ],
+  "affectedPaths": [
+    "docs/operations/sync-service.md",
+    "docs/product/overview.md"
+  ],
+  "verification": [
+    {
+      "check": "task check on macOS",
+      "result": "passed",
+      "evidence": "Exit 0 with these docs edits on top of the bump commit f4164357: Prettier, ESLint, svelte-check, Vitest (61 files, 769 tests), the Playwright layout suite (128 passed), the build, the names check, cargo fmt --check, clippy with -D warnings, and every Rust test (4563 passed, 0 failed)."
+    },
+    {
+      "check": "facts against the code and #101",
+      "result": "passed",
+      "evidence": "The Other machines page is apps/desktop/src/routes/machines/+page.svelte; sync-service.md's Upgrade section already says to upgrade the service before the machines and that 0.4.0 machines send nothing; Cargo.toml's workspace version is 0.5.0 in the bump commit f4164357."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/quick/docs-after-0-4-0.json",
+      "sha256": "0f7fd46df2736fd2b008de2dc5399fb5ac194e3830a65c8e8447d115cbeb53c4"
+    },
+    {
+      "path": ".cadre/quick/release-version-0-5-0.json",
+      "sha256": "6fad8c9baf24ff428443c8f0abf5e1f96c93b0e14c09bbbc598f889d65dfc952"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/executions/execution-2026-12-01T13-09-45-451Z.json",
+      "sha256": "2a21374f173601cb4206038062b4ab805207dedb8b42d79ab26a46eb8b5866eb"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/plan.md",
+      "sha256": "913fea04bd9437de002391d06de665f6fb6642179440a072250dea77c2c752fd"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/spec.md",
+      "sha256": "d0088fd485a94b2656759ab46095a5196b9f46795b0db76624b7d17018d7a18b"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "984a4c60556e450f2c5ada61d6a2f9bca3d0e686876bd103c17eb422df1c15b2"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/executions/execution-2026-12-02T06-28-02-904Z.json",
+      "sha256": "75fd6b83a7c5869d477d655e9e2c952f63964522f466d97456d8126f878ef1c0"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/plan.md",
+      "sha256": "0726cb79c55f36ddc283084f2f402f1b0f049a7e4dd7b87cc3414aeaca124cbd"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/spec.md",
+      "sha256": "fffee36a53b9000402ea22a2da89dfe3b2f991cf2ebea2becd2c6625605b3038"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "ae181c3de30b1b7895452374fae12b3227ebd65df2dae18e7c272ad9953aba71"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "eb2cb3c19d2a5472f589612279de76bdb17706d075615fc52734ae77dd59a2e7"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-03T11-50-39-999Z.json",
+      "sha256": "4c288810accde7179be9abbd783555244604b397bb3fd8321f6d909a1b3350a1"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "b840b8e049e42267d8811c9df4669abda7d55b4a7924de8c2c803d3714f060e6"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "fb0d0b75fc25525a9cd161d9e3c16cd54e0814e9fb1848040807c52bcd29f850"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "7ae3735d07a794c5300120a593da480e9fc92de0de5041a9d60463bddba81f19"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/plan.md",
+      "sha256": "7da03a472a7c2fe151240c2bef3e70f7e7421474e8c5472d5e687711ec286c78"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/spec.md",
+      "sha256": "1b64879a41370cc5de3832530bd5408095dd9c7ee61a3a96113aaa722d36b098"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "749018f4044b55e0b774cd5b088f209359b58cefc717939f646aa3ef1f052986"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "docs-after-0-4-0",
+    "release-version-0-5-0"
+  ],
+  "operation": "op:quick-9eac63f298bb9572171e2ca68df24488",
+  "product": {
+    "baseCommit": "f416435740d5679e6811a0f21d7477a1edeb7c78",
+    "verificationDigest": "5300715636f046c668ad41ff8a81a0bdcce06ab67f3dc34d3ca0fd7a51e71a80",
+    "changes": [
+      {
+        "path": "docs/operations/sync-service.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "972aceeef5a5e0c221361dbff5ac47c84d07f095e3ffe3c542a1d9e6ccba5e08"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "7aff78129e4d5be12337634c58094db3f958aefc0873ea762871ba4840c3bad9"
+        }
+      },
+      {
+        "path": "docs/product/overview.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "a56c6cf2c13a41261c8459dd1d6f9b8288d98e9e0c84741fc90d15e6592b029c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "dcc53c2a5391582abbd3e01c3961c5c4b61e7e65d8f64ac2c15ea2711a6975a7"
+        }
+      }
+    ]
+  }
+}
