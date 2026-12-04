@@ -2,6 +2,7 @@ import { goto } from '$app/navigation';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { toasts } from './toasts.svelte';
 import { api, ApiError } from '$lib/api';
+import { renameOf } from './renamed';
 
 /**
  * Whether this run has explained an old link. Stored text keeps old links
@@ -58,6 +59,14 @@ export async function openReference(
 		return { ok: true };
 	} catch (reason) {
 		const error = ApiError.from(reason);
+		// A reference to a workspace's former name opens the same place under
+		// its name now; the client's follower says so (workspace-rename
+		// FR-018).
+		const rename = renameOf(error);
+		if (rename) {
+			const now = renamedReference(rewritten ?? reference, rename.from, rename.to);
+			if (now) return openReference(now);
+		}
 		// The field shows it inline too; a link from macOS or a note has only this.
 		toasts.error(`Couldn't open ${reference}: ${error.message}`);
 		return { ok: false, error };
@@ -72,4 +81,16 @@ export function rewriteOldReference(reference: string): string | null {
 	return reference.startsWith('ornotes://')
 		? `orcnotes://${reference.slice('ornotes://'.length)}`
 		: null;
+}
+
+/**
+ * The same reference naming the workspace `to` where it named `from`, or
+ * null when its workspace isn't `from`.
+ */
+export function renamedReference(reference: string, from: string, to: string): string | null {
+	const prefix = `orcnotes://${from}`;
+	if (!reference.startsWith(prefix)) return null;
+	const rest = reference.slice(prefix.length);
+	if (rest !== '' && !/^[/?#]/.test(rest)) return null;
+	return `orcnotes://${to}${rest}`;
 }

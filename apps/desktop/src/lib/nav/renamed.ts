@@ -1,0 +1,58 @@
+// Following a workspace's rename (workspace-rename FR-017 to FR-019): the
+// one place every command's WORKSPACE_RENAMED goes. The app opens the same
+// place under the workspace's name now, in place of that history entry,
+// moves the view it remembered, and says so once in a toast. A rename is
+// never a delete: nothing here says a workspace went.
+
+import { goto } from '$app/navigation';
+import type { ApiError } from '$lib/api/errors';
+import { moveView } from '$lib/prefs/preferences.svelte';
+import { toasts } from './toasts.svelte';
+
+/** The renames this run has said in a toast, as `from` and `to`. */
+const said = new Set<string>();
+
+/** Lets the next rename say itself again, for tests. */
+export function forgetFollowedRenames(): void {
+	said.clear();
+}
+
+/** The former name and the name now that a refusal names, or null. */
+export function renameOf(error: ApiError): { from: string; to: string } | null {
+	if (error.code !== 'WORKSPACE_RENAMED') return null;
+	const from = error.details?.workspace;
+	const to = error.details?.now;
+	return typeof from === 'string' && typeof to === 'string' ? { from, to } : null;
+}
+
+/**
+ * The app path `path` (with its query and fragment) under the workspace's
+ * name now, or null when it doesn't open the workspace `from`.
+ */
+export function renamedPath(path: string, from: string, to: string): string | null {
+	const url = new URL(path, 'http://app');
+	const prefix = `/w/${encodeURIComponent(from)}`;
+	if (url.pathname !== prefix && !url.pathname.startsWith(`${prefix}/`)) return null;
+	return `/w/${encodeURIComponent(to)}${url.pathname.slice(prefix.length)}${url.search}${url.hash}`;
+}
+
+/**
+ * Follows the rename a refusal names: returns false for any other refusal,
+ * and does nothing then.
+ */
+export function followRename(error: ApiError): boolean {
+	const rename = renameOf(error);
+	if (!rename) return false;
+	moveView(rename.from, rename.to);
+	const here = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+	const there = renamedPath(here, rename.from, rename.to);
+	// The path is an app route with the workspace's name swapped in.
+	// eslint-disable-next-line svelte/no-navigation-without-resolve
+	if (there) void goto(there, { replaceState: true });
+	const key = `${rename.from}\n${rename.to}`;
+	if (!said.has(key)) {
+		said.add(key);
+		toasts.show(`The workspace ${rename.from} is now ${rename.to}.`);
+	}
+	return true;
+}
