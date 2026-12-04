@@ -279,13 +279,6 @@ impl SyncWorker {
                 self.wait(seen, None);
                 continue;
             };
-            // A machine connected before identities were recorded records
-            // its current one on the app's first read of `sync.json`
-            // (workspace-delete FR-015). Best-effort: a failure leaves the
-            // identity counted as the current service's.
-            if let Ok(mut store) = orcnotes_core::Store::open(dir) {
-                let _ = orcnotes_core::sync::identity::record_current(&mut store, &files);
-            }
             if connection.removed_at.is_some() {
                 self.set(on_change, |live| live.stream = Stream::Removed);
                 self.wait(seen, None);
