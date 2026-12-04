@@ -742,8 +742,11 @@ fn send_in_parts(seeded: &mut Seeded) {
         .unwrap();
 }
 
+/// An outbox row: its op, `machine_seq`, kind, workspace, and envelope.
+type OutboxRow = (String, i64, String, Option<String>, serde_json::Value);
+
 /// Every outbox row, oldest first, as `(op, machine_seq, kind, workspace, envelope)`.
-fn outbox_rows(seeded: &Seeded) -> Vec<(String, i64, String, Option<String>, serde_json::Value)> {
+fn outbox_rows(seeded: &Seeded) -> Vec<OutboxRow> {
     let mut stmt = seeded
         .store
         .connection()
@@ -1144,10 +1147,7 @@ mod given_a_sent_global_instruction_near_the_limit_carried_by_a_delete {
 
     /// Ten bytes under the limit, sent, kept scrubbed by the delete, then a
     /// restored service asks for everything again and a send splits.
-    fn act() -> (
-        Seeded,
-        Vec<(String, i64, String, Option<String>, serde_json::Value)>,
-    ) {
+    fn act() -> (Seeded, Vec<OutboxRow>) {
         let mut seeded = connected(Seeded::new());
         shared(&seeded);
         let session = doomed_session(&seeded, "s1");
@@ -1177,7 +1177,7 @@ mod given_a_sent_global_instruction_near_the_limit_carried_by_a_delete {
     #[test]
     fn when_a_restored_service_asks_again_then_it_goes_again_whole_under_its_own_op_id() {
         let (seeded, before) = act();
-        let row = |rows: &[(String, i64, String, Option<String>, serde_json::Value)]| {
+        let row = |rows: &[OutboxRow]| {
             rows.iter()
                 .find(|row| row.0 == "op-big-10")
                 .map(|row| (row.1, row.2.clone()))
