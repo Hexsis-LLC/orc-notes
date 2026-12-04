@@ -500,7 +500,8 @@ impl Operation {
 
     /// The body version of this kind's scrubbed form (workspace-delete
     /// FR-010), for the kinds a delete keeps scrubbed: machine-level writes,
-    /// and `operation.part` for a machine-level operation sent in parts.
+    /// a `machine.snapshot` whose instruction events named its sessions, and
+    /// `operation.part` for an operation sent in parts.
     pub fn scrubbed_body_version(&self) -> Option<u32> {
         match self {
             Operation::InstructionAdd(_)
@@ -509,6 +510,7 @@ impl Operation {
             | Operation::PolicySet(_)
             | Operation::PolicyClear(_)
             | Operation::MachineAdd(_)
+            | Operation::MachineSnapshot(_)
             | Operation::OperationPart(_) => Some(BODY_VERSION + 1),
             _ => None,
         }
