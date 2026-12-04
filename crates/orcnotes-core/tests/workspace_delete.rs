@@ -1139,6 +1139,53 @@ mod given_an_unsent_global_instruction_too_large_to_share_a_delete {
     }
 }
 
+mod given_a_sent_global_instruction_near_the_limit_carried_by_a_delete {
+    use super::*;
+
+    /// Ten bytes under the limit, sent, kept scrubbed by the delete, then a
+    /// restored service asks for everything again and a send splits.
+    fn act() -> (
+        Seeded,
+        Vec<(String, i64, String, Option<String>, serde_json::Value)>,
+    ) {
+        let mut seeded = connected(Seeded::new());
+        shared(&seeded);
+        let session = doomed_session(&seeded, "s1");
+        let text = text_for_size(&session, orcnotes_core::sync::outbox::SPLIT_OVER - 10);
+        queue(&seeded, &global_add(10, None, &session, &text, 0));
+        send_in_parts(&mut seeded);
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        let before = outbox_rows(&seeded);
+        seeded
+            .store
+            .write(|tx| orcnotes_core::sync::outbox::resend_from(tx, "gid-machine", 1).map(|_| ()))
+            .unwrap();
+        seeded
+            .store
+            .write(|tx| orcnotes_core::sync::outbox::split_oversized(tx, "gid-machine").map(|_| ()))
+            .unwrap();
+        (seeded, before)
+    }
+
+    #[test]
+    fn then_its_scrubbed_form_is_over_the_limit() {
+        let (_, before) = act();
+        let row = before.iter().find(|row| row.0 == "op-big-10").unwrap();
+        assert!(row.4.to_string().len() > orcnotes_core::sync::outbox::SPLIT_OVER);
+    }
+
+    #[test]
+    fn when_a_restored_service_asks_again_then_it_goes_again_whole_under_its_own_op_id() {
+        let (seeded, before) = act();
+        let row = |rows: &[(String, i64, String, Option<String>, serde_json::Value)]| {
+            rows.iter()
+                .find(|row| row.0 == "op-big-10")
+                .map(|row| (row.1, row.2.clone()))
+        };
+        assert_eq!(row(&outbox_rows(&seeded)), row(&before));
+    }
+}
+
 mod given_parts_left_without_the_rest_naming_a_session {
     use super::*;
 
