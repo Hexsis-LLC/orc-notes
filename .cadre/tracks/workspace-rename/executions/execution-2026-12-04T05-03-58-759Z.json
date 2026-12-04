@@ -4,7 +4,7 @@
   "executionId": "2026-12-04T05-03-58-759Z",
   "trackId": "workspace-rename",
   "status": "in_progress",
-  "checkpoint": "P3:completed",
+  "checkpoint": "T4.1:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -617,7 +617,7 @@
         "P2",
         "P3"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -637,16 +637,33 @@
         "P2",
         "P3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "439d0f8f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "origin/main (d9f9642a: #118, #128, sync-service revise 6, a quick) merged into track/workspace-rename by merge commit 439d0f8f; the one conflict, docs/product-decisions.md, kept both new entries (main's 'Run the affected checks...' then 'Let agents rename a workspace'); .cadre/tracks.md re-rendered with tracks_render. The merge changed no code (no diff under crates/, apps/, scripts/ from 7bf2a9d7). Affected tests on the merged tree pass: core workspace_rename, schema_8, snapshot_migrate; CLI workspace_rename, rename_operation, rename_round_trip, copies_rename (AC-010), replay; server workspace_names. scripts/check-names.sh passes. CI runs the full task check on the PR to main.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5 and its go for phase 4 (T3 thread 1eba98bb, 2026-12-04).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Main's register entry and the rename's sit side by side, both dated 2026-12-04, main's first.",
+          "The PR to main is the one PR of FR-024; its final review round follows T4.2 and phase 4's completion commit, so the reviewed head is the head that merges."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "If #129 or #122 land on main first, main is merged in again; rename stays schema 8."
+        ],
+        "nextAction": "T4.2: the last check before the merge on the integration branch.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      }
     },
     "T4.2": {
       "id": "T4.2",

@@ -194,3 +194,20 @@ Reassessed in revision 5: the three patterns, their hashes, and their applicabil
 
 - Commit: recorded by the phase's completion checkpoint, at `9b0187a2` and its Cadre checkpoint.
 - Human verification: track approval mode (policy v2) performs phase verification autonomously. The hands-on app run is left to the owner's AC-014. The orchestrator reviews the pull requests, and CI's full `task check` must pass before each merges.
+
+## Phase 4: The pull request to main
+
+### Inputs read
+
+- Phases 2 and 3's learning above, and `origin/main` at `d9f9642a`: #118, #128, `sync-service`'s revise 6, and a quick.
+
+### Task observations
+
+- **T4.1** (`439d0f8f`): `origin/main` was merged into `track/workspace-rename` by a merge commit.
+  - The one conflict was `docs/product-decisions.md`. Both new entries of 2026-12-04 were kept, `main`'s "Run the affected checks before a push and let CI run task check" first.
+  - `.cadre/tracks.md` was rendered again with `tracks_render`.
+  - The merge changed no code. The rename's tests pass on the merged tree, AC-010's copy tests included.
+
+### Decisions and corrections
+
+- **Correction to T4.1's handoff:** its source record for `docs/product-decisions.md` holds a placeholder SHA-256 of zeros, by mistake. The file's real hash at `439d0f8f` is `03a0032e008244f4bebac0b637aa9a109bae16e2c145d3ada3290cc7140d682b`. A completed checkpoint can't be amended, so this note is the correction. Trust this hash, not the journal's.
