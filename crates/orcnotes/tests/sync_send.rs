@@ -169,13 +169,29 @@ mod given_a_connected_machine_whose_service_doesnt_answer {
         let (_service, env, _) = setup();
         let unconnected = Env::new();
         unconnected.ok(&["init"]);
-        let start = Instant::now();
-        unconnected.ok(&WRITE);
-        let baseline = start.elapsed();
+        // The fastest of three writes each way, so one write a busy runner
+        // slows isn't taken for the network's wait. Each connected write
+        // waits on the service again: the 30 seconds a failed send skips
+        // the network for are cleared before it.
+        let timed = |env: &Env, n: usize| {
+            let name = format!("box-{n}");
+            let start = Instant::now();
+            env.ok(&["machine", "add", &name, "--reason", "A build box."]);
+            start.elapsed()
+        };
+        let baseline = (1..=3).map(|n| timed(&unconnected, n)).min().unwrap();
 
-        let start = Instant::now();
-        env.ok(&WRITE);
-        let added = start.elapsed().saturating_sub(baseline);
+        let connected = (1..=3)
+            .map(|n| {
+                env.sql(&format!(
+                    "DELETE FROM sync_state WHERE key = '{}'",
+                    orcnotes_core::sync::outbox::SEND_FAILED_KEY
+                ));
+                timed(&env, n)
+            })
+            .min()
+            .unwrap();
+        let added = connected.saturating_sub(baseline);
 
         // 1.5 seconds on the network, and a little for the CLI's own work
         // on a busy machine.
