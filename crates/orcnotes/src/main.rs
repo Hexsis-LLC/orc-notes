@@ -215,7 +215,7 @@ fn main() -> ExitCode {
             // A copy being rebuilt may hold the name: never say a workspace
             // is missing that an agent might then make anew (review round 3
             // of #132, L1).
-            failure.error = orcnotes::holders::being_rebuilt(&machine.name);
+            failure.error = orcnotes::holders::being_rebuilt(&machine.name, held.resumable);
         }
     }
     // A write that committed sends what this machine queued, within 1.5
