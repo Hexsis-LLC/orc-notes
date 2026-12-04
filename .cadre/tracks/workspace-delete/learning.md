@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":7,"planRevision":7,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":8,"planRevision":8,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 7
-- Plan revision: 7
+- Spec revision: 8
+- Plan revision: 8
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -86,6 +86,10 @@ Reassessed in revision 6: the patterns, their hashes, and their applicability ar
 ### A machine-level operation sent in parts (revision 7)
 
 Reassessed in revision 7: the patterns, their hashes, and their applicability are unchanged. The re-review of PR #105 found that revision 6's handling lost such an operation's place in the stream. The service stores only its parts, so it can't replace the whole by its `of`, and a scrubbed whole sent anew would land after a later edit of the same instruction. So the delete rewrites it in place: the scrubbed whole is split again into parts that reuse the original part IDs, any leftover part is erased, and the service and receivers replace stored parts by op ID. A receiver part-way through it drops its earlier slices and pulls again from their first `seq`.
+
+### The earlier-identity check (revision 8)
+
+Reassessed in revision 8: the patterns, their hashes, and their applicability are unchanged. The `workspace-rename` track's review found two gaps in FR-015. Taking the workspace's earliest outbox row overall let a workspace made on another service through, so the check now takes the earliest row among the current service's identities. Machines connected before the `identity:` keys existed, such as the owner's two on 0.4.0, had no record, so the current identity is recorded on the first read of `sync.json`, and an identity with no record counts as the current service's, as `workspace-rename`'s FR-004 says. Whichever track reaches `main` first adds the keys and the recording.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: Decisions, the local delete, the CLI, and the release check

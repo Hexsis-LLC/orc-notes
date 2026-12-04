@@ -2,7 +2,7 @@
 
 - Track: `workspace-delete`
 - Type: `feature`
-- Revision: 7
+- Revision: 8
 - Status: proposed
 
 ## Goal and scope
@@ -268,7 +268,11 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
     - a fresh connect to the same service under a new identity, after the admin re-adds the machine. The new identity isn't the workspace's own machine, so FR-011 would ignore its delete.
 
     Each would leave the workspace on the service and the other machines. As the orchestrator decided, consistent with "Refuse the switch", both refuse with `SYNC_DELETE_UNSENT`, naming the workspaces and the service. `--abandon-deletes` goes ahead, for a person at a terminal who types each workspace's name, as FR-014 says. `orcnotes sync disconnect` and Settings › Sync's Disconnect take the same flag and show the same refusal.
-  - **A workspace first shared under an earlier identity.** After the admin removes the machine and re-adds it, the machine connects under a new identity, while the service records the workspace's operations under the old one. The machine keeps, in a `sync_state` key per identity (`identity:<machine id>`, its value the service's ID), which service each of its identities belongs to, written when it connects and kept through a switch of service, unlike the `shared:` keys. A workspace counts as shared under an earlier identity when its earliest outbox row was written by an identity of this machine, other than the current one, that belongs to the current service. Rows of identities on another service don't count, so a switch of service never trips the check. `delete` refuses such a workspace with `WORKSPACE_ON_OTHER_MACHINE`, explaining that it was shared under this machine's earlier identity, which the service still holds as its owner, so the service wouldn't erase it (FR-012). The refusal stays until `sync-service` phase 4 decides ownership.
+  - **A workspace first shared under an earlier identity.** After the admin removes the machine and re-adds it, the machine connects under a new identity, while the service records the workspace's operations under the old one. The machine keeps, in a `sync_state` key per identity (`identity:<machine id>`, its value the service's ID), which service each of its identities belongs to, written when it connects and kept through a switch of service, unlike the `shared:` keys.
+    - **The rule.** Among the workspace's outbox rows written by an identity of this machine that belongs to the current service, the check takes the earliest. When that row's identity isn't the current one, the workspace counts as shared under an earlier identity. Rows of identities on another service don't count, so a switch of service never trips the check, and an earlier row on another service never hides an earlier identity on this one: a workspace made on S2 as identity I2, sent to S1 first as I3 after a switch, and then held by I4 after the admin removes and re-adds the machine, is refused, because its earliest row on S1 is I3's. A workspace with no row from any identity of the current service doesn't trip it.
+    - **Connections made before the keys existed.** The first time a build with this check reads `sync.json`, the machine records its current identity under the connection's service, if it has no record yet. An identity with no record counts as the current service's, as `workspace-rename`'s FR-004 says. That can refuse a delete the service would take, on a machine that switched services before the keys existed, with the refusal's advice, but never lets through one the service would refuse. This holds whichever of this track and `workspace-rename` reaches `main` first: the first adds the keys, the recording on first read, and the rule, and the second reuses them.
+
+    `delete` refuses such a workspace with `WORKSPACE_ON_OTHER_MACHINE`, explaining that it was shared under this machine's earlier identity, which the service still holds as its owner, so the service wouldn't erase it (FR-012). The refusal stays until `sync-service` phase 4 decides ownership.
 - FR-016: **A machine that missed the delete.** A machine that was offline, paused, or not yet connected catches up as `sync-service` phase 3 does, from its cursor. The workspace's operations reach it only as erased operations, and the tombstone removes any copy it holds (FR-011). A machine that connects for the first time after the delete receives erased operations and a tombstone for a workspace it never had, which is a no-op, and never sees the workspace's work.
 
 ### The desktop app
@@ -418,7 +422,9 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - each goes ahead with `--abandon-deletes`, only at a terminal with each workspace's name typed, after naming what stays on the service for good;
   - Settings › Sync shows the same refusal for Disconnect and Connect;
   - once re-added under a new identity, A refuses deleting a workspace it shared under the old one with `WORKSPACE_ON_OTHER_MACHINE`, explaining the earlier identity;
-  - after a switch to another service, a workspace whose earliest outbox row came from A's identity on the old service doesn't trip that check.
+  - after a switch to another service, a workspace whose earliest outbox row came from A's identity on the old service doesn't trip that check;
+  - a workspace made on S2 as I2, sent first to S1 as I3 after a switch, is refused once A is re-added to S1 as I4;
+  - a connection made before the `identity:` keys existed gets its current identity recorded on the first read of `sync.json`, and an identity with no record counts as the current service's.
 - AC-011: `workspace_delete_preview` and `workspace_delete` are the only commands added to the pinned command and capability lists, and `abandon_deletes` the only argument added to `sync_connect` and `sync_disconnect`. `workspace_delete` deletes through the core, records the operation, refuses a wrong `confirm` and an older schema, and leaves the views reading through the read-only store.
 - AC-012: Settings › Workspaces lists the workspaces, labelling another machine's with its machine and disabling its Delete…. In the dialog:
   - Delete workspace is enabled only while the field matches;
@@ -499,7 +505,7 @@ All questions are settled.
     - scrubbed forms dropping all of `carry_out`, `effects`, and the session's rows in `new` (FR-010);
     - the deleting machine computing scrubbed envelopes and `workspace.delete` carrying them, so the service stays body-blind (FR-009, FR-012);
     - a friction settlement's global instruction kept as a scrubbed `instructions.add` (FR-010);
-    - identities recorded per service for the earlier-identity check (FR-015).
+    - identities recorded per service for the earlier-identity check, including the record made on the first read of `sync.json` (FR-015).
 - **The owner's two later answers, both the recommendations:**
   - **Connecting to another service while a delete waits for the old one:** "Refuse the switch". This is `SYNC_DELETE_UNSENT`, with `--abandon-deletes` for an old service that is gone for good (FR-014). The rejected options were connecting and warning, then dropping the deletes, and keeping them queued beside a second connection.
   - **The service's nightly backups:** "Let them age out", with a line in the deploy guide (FR-012). The rejected option was rewriting every backup on each erase.
@@ -558,3 +564,4 @@ Pending. The orchestrator approves the track under the owner's standing rules, s
 - Revision 5, 2026-12-04: review round 4 of PR #97 at `951bbe1`, a full round, found 4 Medium and 10 Low issues. See `revisions/revision-5.md`.
 - Revision 6, 2026-12-04: `sync-service` phase 3's re-review (PR #101) found that `operation.part` holds a deleted workspace's text in two places this spec didn't cover. See `revisions/revision-6.md`.
 - Revision 7, 2026-12-04: the re-review of PR #105 found that a machine-level operation sent in parts would lose its place in the stream. See `revisions/revision-7.md`.
+- Revision 8, 2026-12-04: the `workspace-rename` track's review found two gaps in FR-015's earlier-identity check. See `revisions/revision-8.md`.
