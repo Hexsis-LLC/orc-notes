@@ -1,0 +1,401 @@
+{
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-04T06-06-58-686Z",
+  "trackId": "workspace-locations",
+  "status": "in_progress",
+  "checkpoint": "P2:completed",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 1,
+  "planCommit": "59e02d0087576454c03e302b3e853a5c6f101642",
+  "planSource": ".cadre/tracks/workspace-locations/plan.md",
+  "graphDigest": "7c2ab28be7a7d015e609e35ecd229c06dd6988eda53eaeb5ce9c3d723fffd8dc",
+  "baseCommit": "c644f1a1ee4e4fdc8d0a061aae14ab2bbe384cca",
+  "startedAt": "2026-12-04T06:06:58.686Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "dda4565085f52a3542c17cbd7f4a9cc137a6778a",
+      "mergeCommit": "dda4565085f52a3542c17cbd7f4a9cc137a6778a",
+      "verification": "Phase 1 tasks T1.1 to T1.5 complete; full CLI, core, and service suites pass at dda4565 with --no-fail-fast; learning recorded for P1.",
+      "approval": "Track approval mode under the orchestrator's approval of digest 1200957f…",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "decisions",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "3acca0b03776b4c6a1ac7b2d1582562e51dfceda",
+      "mergeCommit": null,
+      "verification": "Agreement search over docs/, GLOSSARY.md, skills/ for the location rule, repo_root, 'stays on it', 'No repository', LOCAL_COLUMNS: register (two Changed notes), product/overview.md, ADRs 0002/0015/0019 amended; quiet-neutral prototypes are dated records and keep their text; skill unaffected. Links point at existing anchors.",
+      "approval": "Track approval mode, orchestrator approval of digest 1200957f… under the owner's standing rules; Q1 answered (a) by the orchestrator.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Register entry 'Show where each workspace lives, on every machine' quotes the owner's #113 words; narrows rule five for workspace locations only.",
+          "Named workspace folder stored in sync_state key folder:<gid> (ADR 0002 note); workspace.locate documented in ADR 0019; pre-connect rows' machine rule in ADR 0015."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.2: workspace::location and folder recording.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "95403dc0e0ea9e70def3c9de6c1b2ba184ddd28c753f9f2e567d0c011b95f4d5"
+          },
+          {
+            "path": "docs/adr/0019-typed-sync-operations.md",
+            "sha256": "dc151a7de771137edad378b1d201788b3a0226e76239a544e834e7840a1bf923"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "core-location",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5a30cba422a1b03a9a00b0a151f7042ef39ecf63",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --test locations at 5a30cba: 5 passed (folder at init --workspace, repository location, folder recorded at session start and resume, first folder kept); full orcnotes/orcnotes-core/orcnotes-sync-server suites passed after T1.3 on the same tree.",
+      "approval": "Track approval mode under the orchestrator's approval of digest 1200957f…",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "workspace::location reads repo_root, then sync_state folder:<gid>; record_folder inserts only when neither exists.",
+          "Context::named_folder gives the canonical cwd only for Locator::Named and never while replaying; init and session start/resume call record_folder in their own transaction."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.3 locate operation (done in 1f505ec).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/workspace.rs",
+            "sha256": "b17ebd458b0ec1b0b6c86fb00ec2a0a42a43765f5d97fef4e5e71f3dc9a13b41"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "locate-operation",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1f505ec48b834f3a86471e974676e9e8be9b9df3",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --test locations: 19 passed (create then locate; snapshot then locate on connect; no duplicate locate; first write and sync now backfill; link sends location; copy holds repository and folder; copy lacking the workspace stops; two machines in process via sync now). cargo test -p orcnotes -p orcnotes-core -p orcnotes-sync-server: all passed after updating operations.rs's init test to the command's first operation. orcnotes-sync-server ops.rs: service accepts workspace.locate and no web UI page shows the path. clippy -D warnings clean, cargo fmt applied.",
+      "approval": "Track approval mode under the orchestrator's approval of digest 1200957f…",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "One core function, sync::locate::record_unlocated, compares each workspace's location with sync_state located:<gid> and records workspace.locate for any difference; it runs in Context::store_write after the command's own operation (never while replaying), in share_all after the snapshots (each shared workspace's located key cleared first), and in the CLI's sync now handler on a connected machine. The app's sync_now records none.",
+          "Fresh first connect clears located:% with shared:%.",
+          "Replay sets repo_root (repository) or the folder key (folder) in the copy through workspace::set_location; a missing workspace returns WORKSPACE_NOT_FOUND, which stops the copy.",
+          "Correction: T1.2's handoff recorded a wrong SHA-256 for crates/orcnotes-core/src/workspace.rs; the file at 5a30cba hashes 662f2a89d914d0c96bd9e23eb6b0783a80d1c218666c58cac069efd941217de5."
+        ],
+        "failedApproaches": [
+          "Simulating an older machine by deleting outbox rows left a machine_seq gap the service refused (SEQ_GAP); the test deletes only located: keys instead."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.4 machine-tie tests.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/locate.rs",
+            "sha256": "5bd7f95dd41b15275479557c9ad53069c7126e37ea0377907b7b0c4160924b17"
+          },
+          {
+            "path": "crates/orcnotes/tests/locations.rs",
+            "sha256": "4db79505cbbb20c1a1cab04bcaade77fdf59203b657e1c39a2730e57c56eef52"
+          },
+          {
+            "path": "crates/orcnotes-core/src/workspace.rs",
+            "sha256": "662f2a89d914d0c96bd9e23eb6b0783a80d1c218666c58cac069efd941217de5"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "machine-tie",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "29e227c6d4a8bc5dda6ee3d8232438c7a524fad4",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --test machine_tie: 5 passed (a session started on a connected machine names it; the version that wrote a human note names it in written_on; a pre-connect session still names no machine after resume; its versions name none; its snapshot carries a null machine_id). Copies keeping machine_id and written_on are already pinned by tests/replay.rs's copy comparison, whose LOCAL_COLUMNS leave neither out, so it was not extended. clippy clean.",
+      "approval": "Track approval mode under the orchestrator's approval of digest 1200957f…",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "What holds: entries.session_id NOT NULL; entry_versions carry session_id and written_on (human_note on the version); sessions.machine_id set at start on a connected or paused machine and never changed (resume and reopen don't touch it; session moves are sync-service T4.4); replay writes envelope.machine as the writer; snapshots carry both as written.",
+          "The one gap: sessions and versions from before a machine connected name no machine, in their database and in copies; they belong to the database or copy that holds them. ADR 0015's note records it; sync-service phase 4's fold should stamp them."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.5 phase verification, then phase 2.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/machine_tie.rs",
+            "sha256": "a009fd9b506646d49e0ddbf30173b7211d208996f69658467e87d5915613f2a7"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "id": "T1.5",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "dda4565085f52a3542c17cbd7f4a9cc137a6778a",
+      "mergeCommit": null,
+      "verification": "At dda4565: cargo test --no-fail-fast -p orcnotes -p orcnotes-core -p orcnotes-sync-server passed with no failure; cargo fmt --all --check clean; clippy -D warnings clean on the three crates. Two machines in process through the service (tests/locations.rs given_two_machines_on_one_service): after sync now, the Mac's copy of Omarchy holds Omarchy's named workspace's folder and Omarchy's copy of the Mac holds the Mac's repository root; the machine-A-on-B copy tests hold both a repository and a folder location.",
+      "approval": "Track approval mode: phase verification run by the agent under the orchestrator's approval of digest 1200957f…; not a human approval.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1d92152672c4c28f8e0663ea85b76dec3e0dbe1a",
+      "mergeCommit": "1d92152672c4c28f8e0663ea85b76dec3e0dbe1a",
+      "verification": "Phase 2 tasks T2.1 to T2.4 complete; front-end checks, layout suite, and desktop crate tests pass at 1d92152; learning recorded for P2.",
+      "approval": "Track approval mode under the orchestrator's approval of digest 1200957f…",
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "app-command",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "981015da69e36e052a6179932e7fb7625c99a4e6",
+      "mergeCommit": null,
+      "verification": "scripts/test-desktop.sh --no-fail-fast: every desktop test passed (boundary's command list unchanged); --test workspace_places 5 passed (unconnected: folder location, one row with no machine; connected with a copy: this machine first as home, other machine's workspace for the same remote with its location and id, a no-remote workspace left out); places unit tests 6 passed. clippy -D warnings clean. NFR-001: a release build of a scratch copy of bench_reads timed `workspaces` at 2.2 ms on the reference workspace with two copies and a connection (3 machines on the card); the scratch example was deleted.",
+      "approval": "Track approval mode under the orchestrator's approval of digest 1200957f…",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "places::places(home, held, others) is a pure function over an index of each database (this machine's and each copy); #115 calls it with another machine's index as home. Matching is by global ID or non-null Git remote; rows after the home are sorted by machine name then workspace name.",
+          "workspaces reads copies only while sync.json has a connection; a copy that can't be opened or read is left out. Statuses come from the sync worker's live machines list; this machine's row has none."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.2 card and fixtures.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/places.rs",
+            "sha256": "589119251d0174e65f6a86f7ce5b24d8de1ce42c3304da66715e8934aa2c7369"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/workspace_places.rs",
+            "sha256": "51b5a7ab0652b0870d1a0a279e97dd530e4a31ab15f8c9eb253cecdea4404ba3"
+          }
+        ]
+      }
+    },
+    "T2.2": {
+      "commitGroup": "app-card",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "21a958852ac567c07dfd4e5746e6d67dda75cecb",
+      "mergeCommit": null,
+      "verification": "pnpm check: 0 errors, 0 warnings; pnpm lint (Prettier and ESLint) clean; pnpm test: 61 files, 780 tests passed, including the views test's axe-core, keyboard reach, and no-work-action checks; svelte-autofixer reported no issues or suggestions on WorkspaceCard.svelte; tests/layout/home.spec.ts: 27 passed, including the expanded card at 360, 480, 720, and 1200 px on macOS and Linux with no layout problems and one path edge per list. Screenshots read in light and dark at 360 and 1200 px.",
+      "approval": "Track approval mode under the orchestrator's approval of digest 1200957f…",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The card's path line shows the location for both kinds, with a visually hidden 'Repository at' or 'Folder at'; a missing folder reads 'Folder not recorded yet' with a tooltip.",
+          "Connected only when a machine row has an id: one row reads 'On <name> only'; more give a native button 'On N machines · names ⌄' (aria-expanded, aria-controls), collapsed by default and not remembered. The list follows the name in the DOM, so Tab reaches the toggle and the rows before Copy link.",
+          "Rows use three columns (160 px, 128 px, path) only in a cards column of 640 px or more; below, each row stacks, because at 1200 px the cards column beside Waiting on you is about 480 px and three columns cut every path. The chevron sits after the names so every line starts on the name's edge.",
+          "Another machine's name links to /machines until #115 gives it a card."
+        ],
+        "failedApproaches": [
+          "Three columns down to 480 px squeezed paths to '~' in the 1200 px window's narrow cards column.",
+          "A chevron hanging in the card's padding sat 4 px from the border."
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.3 docs and the PR's screenshots.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/WorkspaceCard.svelte",
+            "sha256": "f5a5c2c8c7860fa4d023e88bd8059dbda8efd86016f1e5be66894c628f280ca6"
+          },
+          {
+            "path": "apps/desktop/src/routes/workspaces.svelte.test.ts",
+            "sha256": "8f723b748888f522e23e464b8293ad54bc0ce060d5403dd66a11461366e92963"
+          }
+        ]
+      }
+    },
+    "T2.3": {
+      "commitGroup": "app-docs",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1d92152672c4c28f8e0663ea85b76dec3e0dbe1a",
+      "mergeCommit": null,
+      "verification": "docs/design/desktop-app.md gains Location and MachinePlace in the shared shapes, the workspaces command's location and machines, a 'The workspace card' section, and the narrow-window rule for the machines list; docs/development/desktop-app.md's fixture notes name the connected fixtures. Twenty headless Playwright screenshots over the dev fixtures (the orc-notes card collapsed and expanded, the security-pack card with no folder, and the whole page, each light and dark at 360 and 1200 px) are on branch screens/workspace-locations (8951d09), not for main, for the PR body. pnpm test:layout: 144 passed.",
+      "approval": "Track approval mode under the orchestrator's approval of digest 1200957f…",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Screenshots live on a separate branch with only the images, so main carries no finished-card images; the PR links them by raw URL."
+        ],
+        "failedApproaches": [
+          "A shell-built tree read '$entries100644' as a variable and made the branch at HEAD; it was deleted and rebuilt with git plumbing from Python."
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.4 phase verification, push, open the PR, read CI.",
+        "sources": [
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "1cd425b535131596afdbbf9f0c16b9defae1a9765b8c24c35ada8d9e863557c3"
+          }
+        ]
+      }
+    },
+    "T2.4": {
+      "id": "T2.4",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1d92152672c4c28f8e0663ea85b76dec3e0dbe1a",
+      "mergeCommit": null,
+      "verification": "At 1d92152, over the dev fixtures and the screenshots: the card collapsed and expanded, light and dark, at 360 and 1200 px; the machines list's path column starts at one edge (home.spec.ts, both platforms, four widths); 'Folder not recorded yet' and 'Not received yet' read in place; pnpm check, pnpm lint, pnpm test (780), pnpm test:layout (144), the desktop crate's tests, and clippy all pass.",
+      "approval": "Track approval mode: phase verification run by the agent under the orchestrator's approval of digest 1200957f…; the owner's look at the screenshots comes before the release, through the orchestrator.",
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.1": {
+      "id": "T3.1",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}
