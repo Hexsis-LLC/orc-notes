@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-833009ad3211db33997e5864951b99b6",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "7b6f23c7495fab9cb16c07835d041e578c286e86c08fd08e8d4b0aa398a8f46f",
+  "baseCommit": "6b2f99de6b35b1dbf4badc3119bf7b9b6136b5fa",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/workspace-list-location.json",
+      "sha256": "66957d2068423f63aeb7c8185121b43736da1f5899a35526ff29dcbee8331fdc"
+    }
+  ]
+}

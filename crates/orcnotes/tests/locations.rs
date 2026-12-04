@@ -428,6 +428,118 @@ mod given_two_machines_on_one_service {
     }
 }
 
+/// `orcnotes workspace list` names where each workspace lives
+/// (review L2 of PR #122): a folder outside any repository, or a repository.
+mod given_a_repository_workspace_and_a_folder_workspace {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::new();
+        env.ok(&["init"]);
+        run_ok(&env, &env.outside(), &["init", "--workspace", "q"]);
+        env
+    }
+
+    /// The `workspace list` JSON entry for `name`.
+    fn listed(env: &Env, name: &str) -> Value {
+        env.json(&["workspace", "list"])["data"]["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|workspace| workspace["name"] == name)
+            .unwrap()
+            .clone()
+    }
+
+    #[test]
+    fn when_they_are_listed_then_the_folder_workspaces_json_gives_its_folder() {
+        let env = setup();
+        let folder = env.outside().canonicalize().unwrap();
+        assert_eq!(
+            listed(&env, "q")["location"],
+            serde_json::json!({"path": folder.display().to_string(), "kind": "folder"})
+        );
+    }
+
+    #[test]
+    fn when_they_are_listed_then_the_repository_workspaces_json_gives_its_root() {
+        let env = setup();
+        let root = env.repo.canonicalize().unwrap();
+        assert_eq!(
+            listed(&env, "repo")["location"],
+            serde_json::json!({"path": root.display().to_string(), "kind": "repository"})
+        );
+    }
+
+    #[test]
+    fn when_they_are_listed_then_the_folder_workspaces_line_names_its_folder() {
+        let env = setup();
+        let folder = env.outside().canonicalize().unwrap();
+        let text = env.ok(&["workspace", "list"]).stdout;
+        let line = text.lines().find(|line| line.starts_with("q ")).unwrap();
+        assert!(line.contains(&folder.display().to_string()), "{line}");
+    }
+
+    #[test]
+    fn when_they_are_listed_then_the_repository_workspaces_line_names_its_root() {
+        let env = setup();
+        let root = env.repo.canonicalize().unwrap();
+        let text = env.ok(&["workspace", "list"]).stdout;
+        let line = text.lines().find(|line| line.starts_with("repo ")).unwrap();
+        assert!(line.contains(&root.display().to_string()), "{line}");
+    }
+}
+
+#[test]
+fn given_a_folder_workspace_when_its_reference_is_shown_then_its_line_names_its_folder() {
+    let env = Env::new();
+    run_ok(&env, &env.outside(), &["init", "--workspace", "q"]);
+    let folder = env.outside().canonicalize().unwrap();
+
+    let text = env.ok(&["show", "orcnotes://q"]).stdout;
+
+    let first = text.lines().next().unwrap();
+    assert!(first.contains(&folder.display().to_string()), "{first}");
+}
+
+/// Two locations from one sender for one workspace, the second moving it
+/// from a folder to a repository (review L3 of PR #122): the copy keeps the
+/// second.
+#[test]
+fn given_two_locations_from_one_machine_when_b_applies_them_then_its_copy_holds_the_second() {
+    let (_service, _a, uid, ops) = machine_a();
+    let first = ops
+        .iter()
+        .find(|op| match &op.envelope.operation {
+            Operation::WorkspaceLocate(body) => body.args.workspace.was == "q",
+            _ => false,
+        })
+        .unwrap()
+        .clone();
+    let mut second = first.clone();
+    second.seq = ops.len() as i64 + 1;
+    second.envelope.op = "0193a1b2-0000-7000-8000-0000000000f2".to_owned();
+    second.envelope.machine_seq += 1000;
+    if let Operation::WorkspaceLocate(body) = &mut second.envelope.operation {
+        body.args.path = "/home/someone/code/q".to_owned();
+        body.args.kind = LocationKind::Repository;
+    }
+    let mut all = ops.clone();
+    all.push(second);
+    let b = Env::new();
+    b.ok(&["init"]);
+
+    copies::apply(&b.data, B, &all).unwrap();
+
+    assert_eq!(
+        location_in(&copies::copy_dir(&b.data, &uid), "q"),
+        Some(Location {
+            path: "/home/someone/code/q".to_owned(),
+            kind: LocationKind::Repository,
+        })
+    );
+}
+
 // Utilities ----------------------------------------------------------------
 
 /// A machine added and connected, sharing its workspaces: its ID.
