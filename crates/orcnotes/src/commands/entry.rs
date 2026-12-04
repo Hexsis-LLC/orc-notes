@@ -693,6 +693,22 @@ fn changed(verb: &str, entry: &Entry) -> Output {
 
 /// An entry as `entry show` prints it, with its fog items: the open ones,
 /// then the dismissed ones with their reasons.
+/// Who owns an entry, as `entry show` prints it (sync-service FR-029):
+/// `Owner: <session> (<harness>) on <machine>`, the machine being the
+/// session's, or the one whose work is read when it records none.
+pub fn owner_line(owner: &orcnotes_core::entry::Owner) -> String {
+    let machine = owner
+        .machine
+        .as_ref()
+        .map(|machine| machine.name.clone())
+        .or_else(|| crate::holders::reader().map(|machine| machine.name))
+        .unwrap_or_else(|| "this machine".to_owned());
+    format!(
+        "  Owner: {} ({}) on {machine}",
+        owner.session, owner.harness
+    )
+}
+
 pub fn entry_output(entry: &Entry, deleted_links: &[String], fog_items: &[FogItem]) -> Output {
     let mark = |id: &String| {
         if deleted_links.contains(id) {
@@ -743,6 +759,7 @@ pub fn entry_output(entry: &Entry, deleted_links: &[String], fog_items: &[FogIte
             clock::age(&entry.updated_at),
             clock::age(&entry.created_at)
         ),
+        owner_line(&entry.owner),
     ];
     if let Some(next) = next_step_line(
         entry.status_group,

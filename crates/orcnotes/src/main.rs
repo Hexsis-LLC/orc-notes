@@ -116,6 +116,34 @@ fn main() -> ExitCode {
     let mut cli = cli;
     let mut ctx = context::Context::new(&cli, command.clone());
     let kind = cli.command.kind();
+    // `--machine` reads another machine's read-only copy, and only the
+    // reads that name a workspace take it (sync-service FR-028).
+    let mut reader = orcnotes::holders::this_machine(&data_dir);
+    if let Some(machine) = &cli.machine {
+        let chosen = if cli.command.takes_machine() {
+            orcnotes::holders::Holdings::read(&data_dir).and_then(|held| held.machine(machine))
+        } else {
+            Err(orcnotes_core::Error::new(
+                orcnotes_core::ErrorCode::InvalidInput,
+                format!(
+                    "--machine isn't used here: it reads another machine's read-only copy, so only reads that name a workspace take it ({}); run the command without --machine, on {machine} to change its work",
+                    MACHINE_READS
+                ),
+            ))
+        };
+        match chosen {
+            Ok(orcnotes::holders::Holder::Copy(copy)) => {
+                reader = Some(copy.machine.clone());
+                ctx.read_from(copy);
+            }
+            Ok(orcnotes::holders::Holder::Here) => {}
+            Err(error) => {
+                log(error.code);
+                return output::emit(Err(error.into()), cli.json, &notices, data_moved);
+            }
+        }
+    }
+    orcnotes::holders::set_reader(reader.clone());
     // A write records what it meant, on a connected machine (sync-service
     // FR-015). Its files and standard input are read once, here, so the
     // operation holds what the command read.
@@ -158,6 +186,55 @@ fn main() -> ExitCode {
         && commands::skills::acknowledged(&mut ctx).unwrap_or(false);
     notices.extend(refresh.notice(acknowledged));
     let mut result = commands::run(&cli.command, &mut ctx);
+    if let Ok(output) = &mut result {
+        if let Some(machine) = &reader {
+            orcnotes::holders::fill_owners(&mut output.data, machine);
+        }
+        if let Some(copy) = ctx.reading() {
+            output.held_on = Some((copy.held_on(), copy.line()));
+        }
+    }
+    // A workspace only another machine holds is that machine's
+    // (sync-service FR-028): a read names `--machine`, a write runs there.
+    if let Err(failure) = &mut result
+        && failure.error.code == orcnotes_core::ErrorCode::WorkspaceNotFound
+        && cli.machine.is_none()
+        && let Some(name) = failure
+            .error
+            .details
+            .as_ref()
+            .and_then(|details| details["workspace"].as_str())
+            .map(str::to_owned)
+        && let Ok(held) = orcnotes::holders::Holdings::read(&data_dir)
+    {
+        if let Ok(Some(copy)) = held.owner_elsewhere(&name) {
+            let init = matches!(cli.command, cli::Command::Init(_));
+            let reads_copies = cli.command.takes_machine();
+            failure.error = on_other_machine(&args, reads_copies, init, &name, &copy.machine.name);
+        } else if let Some(machine) = held.rebuilding.first() {
+            // A copy being rebuilt may hold the name: never say a workspace
+            // is missing that an agent might then make anew (review round 3
+            // of #132, L1). While this machine can resume the rebuild it's
+            // busy; otherwise `sync now` would refuse, so the refusal stays
+            // and names the copies being rebuilt (review of #133, L-b).
+            if held.resumable {
+                failure.error = orcnotes::holders::being_rebuilt(&machine.name, true);
+            } else {
+                let names: Vec<&str> = held
+                    .rebuilding
+                    .iter()
+                    .map(|machine| machine.name.as_str())
+                    .collect();
+                failure.error.message.push_str(&format!(
+                    "; the copy of {} here is being rebuilt and may hold it, which resumes once this machine is connected to the sync service again",
+                    names.join(", ")
+                ));
+                if let Some(details) = failure.error.details.as_mut() {
+                    details["rebuilding"] = serde_json::json!(held.rebuilding);
+                }
+            }
+        }
+    }
     // A write that committed sends what this machine queued, within 1.5
     // seconds; a service that doesn't answer leaves it queued, and says so
     // (sync-service FR-017).
@@ -217,6 +294,59 @@ fn main() -> ExitCode {
         );
     }
     output::emit(result, cli.json, &notices, data_moved)
+}
+
+/// The reads that take `--machine`, as its refusal lists them.
+const MACHINE_READS: &str = "every read that names a workspace, with --workspace, but `show`, `session check`, and the instructions due in a session";
+
+/// The refusal for a workspace only another machine holds: a read gets
+/// the same command with `--machine`, a write the machine to run it on.
+fn on_other_machine(
+    args: &[std::ffi::OsString],
+    reads_copies: bool,
+    init: bool,
+    workspace: &str,
+    machine: &str,
+) -> orcnotes_core::Error {
+    let quoted = if machine
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+    {
+        machine.to_owned()
+    } else {
+        format!("'{}'", machine.replace('\'', "'\\''"))
+    };
+    // Only a read that takes --machine is advised to add it (review round
+    // 2, N2); any other command runs on the machine the workspace is on.
+    let advice = if reads_copies {
+        let words: Vec<String> = std::iter::once(orcnotes_core::names::CLI.to_owned())
+            .chain(args.iter().skip(1).map(|arg| {
+                let text = arg.to_string_lossy();
+                if text.chars().all(|c| !c.is_whitespace() && c != '\'') {
+                    text.into_owned()
+                } else {
+                    format!("'{}'", text.replace('\'', "'\\''"))
+                }
+            }))
+            .collect();
+        format!(
+            "this machine holds only its read-only copy; read it with `{} --machine {quoted}`",
+            words.join(" ")
+        )
+    } else if init {
+        // Run there, `init --from` would make the workspace there (review
+        // round 1, L6).
+        "this machine holds only its read-only copy, which a new workspace can't be made from yet; make it from one of this machine's workspaces, or from the baseline without --from".to_owned()
+    } else {
+        format!(
+            "this machine holds only its read-only copy, so its work changes only on {machine}; run this there, or ask the agent working on {machine}"
+        )
+    };
+    orcnotes_core::Error::new(
+        orcnotes_core::ErrorCode::WorkspaceOnOtherMachine,
+        format!("the workspace '{workspace}' belongs to {machine}; {advice}"),
+    )
+    .with_details(serde_json::json!({"workspace": workspace, "machine": machine}))
 }
 
 /// Whether the refusal log already holds a refusal in `session` with the

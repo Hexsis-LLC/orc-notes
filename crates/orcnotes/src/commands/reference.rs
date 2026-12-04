@@ -23,13 +23,26 @@ pub fn link(command: &LinkCommand, ctx: &mut Context) -> CommandResult {
     // global or harness one, so it doesn't need the current workspace.
     if let LinkCommand::Instruction { instruction } = command {
         let locator = ctx.locator().ok();
-        let built = ctx.store()?.read(|tx| {
+        let built = ctx.read_db(|tx| {
             let within = locator
                 .as_ref()
                 .and_then(|locator| workspace::find(tx, locator).ok())
                 .map(|found| found.id);
             instruction_read::reference_of_in(tx, instruction, within)
         })?;
+        let data_dir = orcnotes_core::store::data_dir()?;
+        let held = crate::holders::Holdings::read(&data_dir)?;
+        let holder = match ctx.reading() {
+            Some(copy) => crate::holders::Holder::Copy(copy.clone()),
+            None => crate::holders::Holder::Here,
+        };
+        let built = if built.workspace.is_empty() {
+            let qualifier = held.instruction_qualifier(&holder, instruction)?;
+            built.on(qualifier)
+        } else {
+            let qualifier = held.qualifier(&holder, &built.workspace)?;
+            built.on(qualifier)
+        };
         let text = built.to_string();
         return Ok(Output::new(json!({"reference": text}), text));
     }
@@ -91,26 +104,56 @@ pub fn link(command: &LinkCommand, ctx: &mut Context) -> CommandResult {
         };
         Ok(Reference::new(workspace.name.clone(), target))
     })?;
+    // A reference names the owning machine when the workspace is another
+    // machine's, or when another machine holds one with the same name
+    // (sync-service FR-027).
+    let data_dir = orcnotes_core::store::data_dir()?;
+    let held = crate::holders::Holdings::read(&data_dir)?;
+    let holder = match ctx.reading() {
+        Some(copy) => crate::holders::Holder::Copy(copy.clone()),
+        None => crate::holders::Holder::Here,
+    };
+    let built = {
+        let qualifier = held.qualifier(&holder, &built.workspace)?;
+        built.on(qualifier)
+    };
     let text = built.to_string();
     Ok(Output::new(json!({"reference": text}), text))
 }
 
 pub fn show(args: &ShowArgs, ctx: &mut Context) -> CommandResult {
     let parsed = reference::parse(&args.reference)?;
-    // The one resolver decides where the reference points; another
-    // machine's copy is never stood in for by this machine's item of the
-    // same name (sync-service FR-027).
-    let held = crate::holders::Holdings::read(&orcnotes_core::store::data_dir()?)?;
-    if let crate::holders::Holder::Copy(copy) = held.resolve(&parsed)?.holder {
-        return Err(crate::holders::not_readable_here(&parsed, &copy).into());
-    }
-    let store = ctx.store()?;
+    // The one resolver finds what the reference names, here or in another
+    // machine's read-only copy (sync-service FR-027).
+    let data_dir = orcnotes_core::store::data_dir()?;
+    let held = crate::holders::Holdings::read(&data_dir)?;
+    let located = held.resolve(&parsed)?;
+    let notice = located.notice(&parsed);
+    let mut output = match &located.holder {
+        crate::holders::Holder::Here => {
+            let store = ctx.store()?;
+            store.read(|tx| shown(tx, &parsed))?
+        }
+        crate::holders::Holder::Copy(copy) => {
+            crate::holders::set_reader(Some(copy.machine.clone()));
+            let mut output = copy.open()?.read(|tx| shown(tx, &parsed))?;
+            crate::holders::fill_owners(&mut output.data, &copy.machine);
+            output.held_on = Some((copy.held_on(), copy.line()));
+            output
+        }
+    };
+    output.notices.extend(notice);
+    Ok(output)
+}
+
+/// What a reference names, read in `tx`.
+fn shown(tx: &rusqlite::Transaction<'_>, parsed: &Reference) -> orcnotes_core::Result<Output> {
     if matches!(parsed.target, Target::Instruction(_)) {
-        let found = store.read(|tx| instruction_read::resolve(tx, &parsed))?;
+        let found = instruction_read::resolve(tx, parsed)?;
         return Ok(instruction_output(&found));
     }
-    store
-        .read(|tx| {
+    {
+        {
             let found = workspace::find_by_name(tx, &parsed.workspace)?;
             Ok(match &parsed.target {
                 Target::Workspace => {
@@ -208,8 +251,8 @@ pub fn show(args: &ShowArgs, ctx: &mut Context) -> CommandResult {
                 }
                 Target::Instruction(_) => unreachable!("shown above"),
             })
-        })
-        .map_err(Into::into)
+        }
+    }
 }
 
 /// An instruction a reference names: `<id> [<layer>, <cadence>] <text>`.

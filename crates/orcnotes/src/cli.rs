@@ -31,6 +31,12 @@ pub struct Cli {
     #[arg(long = "for", global = true, value_name = "INSTRUCTION")]
     pub carry_out: Vec<String>,
 
+    /// Read another machine's work from its read-only copy here, by the
+    /// machine's name; only reads that name a workspace take it, with
+    /// --workspace.
+    #[arg(long, global = true, value_name = "NAME")]
+    pub machine: Option<String>,
+
     /// Write diagnostic logging to standard error.
     #[arg(long, global = true)]
     pub verbose: bool,
@@ -121,7 +127,7 @@ impl Command {
         match self {
             Command::Init(_) => Kind::Write,
             Command::Workspace(command) => match command {
-                WorkspaceCommand::List | WorkspaceCommand::Show => Kind::Read,
+                WorkspaceCommand::List { .. } | WorkspaceCommand::Show => Kind::Read,
                 WorkspaceCommand::Set { .. }
                 | WorkspaceCommand::Rename { .. }
                 | WorkspaceCommand::Link { .. } => Kind::Write,
@@ -265,7 +271,7 @@ impl Command {
         match self {
             Command::Init(_) => uses(false),
             Command::Workspace(command) => match command {
-                WorkspaceCommand::List | WorkspaceCommand::Show => uses(false),
+                WorkspaceCommand::List { .. } | WorkspaceCommand::Show => uses(false),
                 WorkspaceCommand::Set { .. } | WorkspaceCommand::Rename { .. } => uses(true),
                 WorkspaceCommand::Link { .. } => uses(false),
             },
@@ -397,6 +403,22 @@ impl Command {
     /// takes it: every session write takes it, which is every command that
     /// runs through `session_work::session_write`, and nothing else does.
     /// Every subcommand is listed, so a new one must be classified.
+    /// Whether the command takes `--machine`: the reads that name a
+    /// workspace, which read another machine's read-only copy with it
+    /// (sync-service FR-028). The list is pinned by a test.
+    pub fn takes_machine(&self) -> bool {
+        match self {
+            // A reference names its own machine; a context check and the
+            // instructions due in a session belong to this machine's
+            // sessions.
+            Command::Show(_) | Command::Session(SessionCommand::Check { .. }) => false,
+            Command::Instructions(args) => {
+                matches!(args.command, Some(InstructionsCommand::List { .. }))
+            }
+            _ => self.kind() == Kind::Read,
+        }
+    }
+
     pub fn refuses_carry_out(&self) -> Option<&'static str> {
         let takes = |takes: bool| {
             if takes {
@@ -408,7 +430,7 @@ impl Command {
         match self {
             Command::Init(_) => takes(false),
             Command::Workspace(command) => match command {
-                WorkspaceCommand::List | WorkspaceCommand::Show => takes(false),
+                WorkspaceCommand::List { .. } | WorkspaceCommand::Show => takes(false),
                 WorkspaceCommand::Set { .. } | WorkspaceCommand::Rename { .. } => takes(true),
                 WorkspaceCommand::Link { .. } => takes(false),
             },
@@ -536,7 +558,12 @@ pub struct InitArgs {
 #[derive(Debug, Clone, Subcommand)]
 pub enum WorkspaceCommand {
     /// List every workspace.
-    List,
+    List {
+        /// Also list every other machine's workspaces, from their read-only
+        /// copies here, each with its machine.
+        #[arg(long)]
+        all_machines: bool,
+    },
     /// Show the current workspace.
     Show,
     /// Link this checkout to a synced workspace another machine made for
@@ -833,6 +860,11 @@ pub enum InstructionsCommand {
         /// List only removed instructions, with their reasons.
         #[arg(long)]
         removed: bool,
+        /// Also list every other machine's global and harness instructions,
+        /// from their read-only copies here, each with its machine. They
+        /// apply only on their own machine.
+        #[arg(long)]
+        all_machines: bool,
     },
     /// Acknowledge instructions pending in the acting session, once you
     /// have done what each says.

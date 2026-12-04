@@ -438,16 +438,16 @@ mod given_a_left_over_copy_of_a_machine_added_again {
 }
 
 #[test]
-fn given_a_reference_naming_another_machine_when_it_is_shown_where_reading_copies_isnt_built_then_it_is_refused_not_opened_here()
+fn given_a_reference_naming_another_machine_when_it_is_shown_then_the_copy_is_read_not_this_machines_own()
  {
     let service = SyncService::start();
     let _mac = connected(&service, "mac");
     let pc = connected(&service, "pc");
     sync_now(&pc);
 
-    let refused = pc.json(&["show", "orcnotes://mac@repo/entry/e1"]);
+    let shown = pc.json(&["show", "orcnotes://mac@repo/entry/e1"]);
 
-    assert_eq!(refused["error"]["code"], "WORKSPACE_ON_OTHER_MACHINE");
+    assert_eq!(shown["held_on"]["machine"]["name"], "mac");
 }
 
 #[test]

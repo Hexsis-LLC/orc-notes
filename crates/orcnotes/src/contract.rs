@@ -64,10 +64,10 @@ mod tests {
     }
 
     const PINNED: &[&str] = &[
-        "orcnotes --json --workspace --session --for --verbose",
+        "orcnotes --json --workspace --session --for --machine --verbose",
         "orcnotes init --empty --from --name",
         "orcnotes workspace",
-        "orcnotes workspace list",
+        "orcnotes workspace list --all-machines",
         "orcnotes workspace show",
         "orcnotes workspace link <name>",
         "orcnotes workspace rename <new_name> --reason",
@@ -87,7 +87,7 @@ mod tests {
         "orcnotes instructions add <text> --layer --harness --cadence",
         "orcnotes instructions edit <id> --text --cadence",
         "orcnotes instructions remove <id> --reason",
-        "orcnotes instructions list --layer --harness --removed",
+        "orcnotes instructions list --layer --harness --removed --all-machines",
         "orcnotes instructions ack <id>... --note",
         "orcnotes instructions pending",
         "orcnotes workflow",
