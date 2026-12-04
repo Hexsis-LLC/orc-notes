@@ -21,6 +21,11 @@ use std::path::{Path, PathBuf};
 const COPY_CURSOR: &str = "copy_cursor";
 /// The `sync_state` key holding why a copy stopped, in the copy.
 const STOPPED: &str = "copy_stopped";
+/// The `sync_state` key holding the `seq` a copy pulls its machine's
+/// operations again after, in the copy: set when a rewritten part meets
+/// earlier parts of the same operation (workspace-delete FR-011). Until the
+/// pull, the copy applies nothing more.
+const REPULL: &str = "copy_repull_after";
 /// The `sync_state` key of this machine's own cursor, in its database: the
 /// last `seq` it has seen, which its operations carry as `base_seq` and
 /// it reports to the service.
@@ -226,23 +231,74 @@ fn apply_locked(dir: &Path, op: &Relayed) -> Result<Outcome> {
     if read_key(store.connection(), COPY_CURSOR)?.is_some_and(|seq| op.seq <= seq) {
         return Ok(Outcome::Skipped);
     }
-    if read_text(store.connection(), STOPPED)?.is_some() {
+    if read_text(store.connection(), STOPPED)?.is_some()
+        || read_key(store.connection(), REPULL)?.is_some()
+    {
         return Ok(Outcome::Skipped);
     }
     let envelope = &op.envelope;
+    // Another machine's delete of its own workspace (workspace-delete
+    // FR-011), applied in place of replay.
+    if let Operation::WorkspaceDelete(_) = &envelope.operation {
+        let data = dir.ancestors().nth(3).unwrap_or(dir);
+        return match orcnotes_core::sync::apply_workspace_delete(&mut store, data, envelope) {
+            Ok(_) => {
+                store.write_unscoped(|tx| advance(tx, COPY_CURSOR, op.seq))?;
+                Ok(Outcome::Applied)
+            }
+            Err(error) => stop_copy(store, envelope, op.seq, error.message),
+        };
+    }
     // A part of an operation sent in parts is kept until the last arrives,
     // which applies the whole (review B H1 of PR #101).
     let whole = match &envelope.operation {
         Operation::OperationPart(body) => {
             let part = &body.args;
+            // A part rewritten by its machine's delete of a workspace
+            // (workspace-delete FR-010) meeting parts of the same operation
+            // from before the rewrite: they'd join old slices to new ones,
+            // so they're dropped and the copy pulls its machine's operations
+            // again from the first of them (FR-011).
+            let held = held_parts(store.connection(), &part.of)?;
+            if body.v > orcnotes_core::sync::operation::BODY_VERSION
+                && held
+                    .iter()
+                    .any(|held| held.v <= orcnotes_core::sync::operation::BODY_VERSION)
+            {
+                let Some(first) = held.iter().map(|held| held.seq).min().flatten() else {
+                    return stop_copy(
+                        store,
+                        envelope,
+                        op.seq,
+                        format!(
+                            "the operation {} was rewritten while this copy held parts of it from an earlier Orc Notes, which kept no sequence numbers; it starts again under another version",
+                            part.of
+                        ),
+                    );
+                };
+                store.write_unscoped(|tx| {
+                    tx.execute(
+                        "DELETE FROM sync_state WHERE key LIKE ?1",
+                        [format!("part:{}:%", part.of)],
+                    )?;
+                    tx.execute(
+                        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        rusqlite::params![REPULL, (first - 1).to_string()],
+                    )?;
+                    Ok(())
+                })?;
+                return Ok(Outcome::Skipped);
+            }
             if part.part < part.parts {
                 let key = format!("part:{}:{}", part.of, part.part);
+                let value = serde_json::json!({"seq": op.seq, "v": body.v, "text": part.text});
                 orcnotes_core::sync::scope::with_cursor(COPY_CURSOR, op.seq, || {
                     store.write_unscoped(|tx| {
                         tx.execute(
                             "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
                              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                            rusqlite::params![key, part.text],
+                            rusqlite::params![key, value.to_string()],
                         )?;
                         Ok(())
                     })
@@ -251,7 +307,11 @@ fn apply_locked(dir: &Path, op: &Relayed) -> Result<Outcome> {
             }
             let mut text = String::new();
             for number in 1..part.parts {
-                match read_text(store.connection(), &format!("part:{}:{number}", part.of))? {
+                let held = held
+                    .iter()
+                    .find(|held| held.number == number)
+                    .map(|held| held.text.clone());
+                match held {
                     Some(piece) => text.push_str(&piece),
                     None => {
                         return stop_copy(
@@ -319,6 +379,120 @@ fn apply_locked(dir: &Path, op: &Relayed) -> Result<Outcome> {
         }
         Err(error) => stop_copy(store, envelope, op.seq, error.message),
     }
+}
+
+/// A part a copy holds of an unfinished operation: its number, the `seq` it
+/// arrived at, its body version, and its slice. A part an earlier release
+/// kept as bare text has no `seq` and counts as version 1.
+struct HeldPart {
+    number: u32,
+    seq: Option<i64>,
+    v: u32,
+    text: String,
+}
+
+/// The parts the copy holds of the operation `of`.
+fn held_parts(conn: &rusqlite::Connection, of: &str) -> Result<Vec<HeldPart>> {
+    let prefix = format!("part:{of}:");
+    let mut stmt = conn.prepare("SELECT key, value FROM sync_state WHERE key LIKE ?1")?;
+    let rows: Vec<(String, String)> = stmt
+        .query_map([format!("{prefix}%")], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(key, value)| {
+            let number = key.strip_prefix(&prefix)?.parse().ok()?;
+            Some(match serde_json::from_str::<serde_json::Value>(&value) {
+                Ok(held) if held["text"].is_string() => HeldPart {
+                    number,
+                    seq: held["seq"].as_i64(),
+                    v: held["v"].as_u64().unwrap_or(1) as u32,
+                    text: held["text"].as_str().unwrap_or_default().to_owned(),
+                },
+                _ => HeldPart {
+                    number,
+                    seq: None,
+                    v: 1,
+                    text: value,
+                },
+            })
+        })
+        .collect())
+}
+
+/// Pulls again the operations of each copy waiting to (workspace-delete
+/// FR-011): with its `apply.lock` held, its cursor goes back to just before
+/// the first part it dropped, and every operation of its machine the
+/// service holds after that is applied in order, as `rebuild_copy` applies
+/// them from the first. Operations it had already applied come before
+/// that point, so none applies twice. Returns the machines it pulled for.
+pub fn repull(
+    data: &Path,
+    client: &orcnotes_sync_client::Client,
+    token: &str,
+) -> std::result::Result<Vec<String>, orcnotes_sync_client::Failure> {
+    let local = |error: orcnotes_core::Error| orcnotes_sync_client::Failure::Invalid(error.message);
+    let mut pulled = Vec::new();
+    let Ok(entries) = std::fs::read_dir(copies_dir(data)) else {
+        return Ok(pulled);
+    };
+    for entry in entries.flatten() {
+        let Some(machine) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if !is_machine_id(&machine) {
+            continue;
+        }
+        let dir = copy_dir(data, &machine);
+        let _lock = lock_copy(&dir).map_err(local)?;
+        let mut store = Store::open(&dir).map_err(local)?;
+        let Some(after) = read_key(store.connection(), REPULL).map_err(local)? else {
+            continue;
+        };
+        store
+            .write_unscoped(|tx| {
+                tx.execute("DELETE FROM sync_state WHERE key = ?1", [REPULL])?;
+                tx.execute(
+                    "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    rusqlite::params![COPY_CURSOR, after.to_string()],
+                )?;
+                Ok(())
+            })
+            .map_err(local)?;
+        drop(store);
+        let mut from = after;
+        'pulling: loop {
+            let answer = client.catch_up(token, from)?;
+            let count = answer.ops.len();
+            for raw in answer.ops {
+                from = raw["seq"].as_i64().unwrap_or(from);
+                if raw["envelope"]["machine"].as_str() != Some(machine.as_str()) {
+                    continue;
+                }
+                let op = match Envelope::from_json(&raw["envelope"].to_string()) {
+                    Ok(envelope) => Relayed {
+                        seq: from,
+                        received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
+                        envelope,
+                    },
+                    Err(error) => {
+                        write_stopped(&dir, &Stopped::new(&machine, from, error.message))
+                            .map_err(local)?;
+                        break 'pulling;
+                    }
+                };
+                if let Outcome::Stopped(_) = apply_locked(&dir, &op).map_err(local)? {
+                    break 'pulling;
+                }
+            }
+            if count < orcnotes_sync_client::send::CATCH_UP_PAGE {
+                break;
+            }
+        }
+        pulled.push(machine);
+    }
+    Ok(pulled)
 }
 
 /// Stops the copy in `store` at `seq`, for `why`.
@@ -509,6 +683,7 @@ pub fn catch_up(
         let answer = client.catch_up(&token, after).map_err(failed)?;
         let count = answer.ops.len();
         let page = apply_relayed(data, &connection.machine.id, &answer.ops, seen)?;
+        repull(data, &client, &token).map_err(failed)?;
         caught.received += page.received;
         caught.applied += page.applied;
         caught.stopped.extend(page.stopped);

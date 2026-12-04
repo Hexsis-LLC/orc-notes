@@ -524,7 +524,15 @@ fn record_delete(tx: &Transaction<'_>, gid: &str, erasing: Erasing) -> Result<()
         } else {
             crate::sync::scope::new_gid()
         };
-        let operation = Operation::WorkspaceDelete(empty_body(args));
+        let mut body = empty_body(args);
+        if let Some(writer) = crate::sync::scope::writer() {
+            body.writer = Writer {
+                name: writer.this.name,
+                slot: writer.this.slot,
+                known: Vec::new(),
+            };
+        }
+        let operation = Operation::WorkspaceDelete(body);
         let recorded =
             crate::sync::outbox::record_with_op(tx, Some(gid.to_owned()), operation, op)?;
         if let Some(envelope) = recorded

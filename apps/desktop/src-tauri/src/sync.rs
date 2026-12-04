@@ -483,6 +483,14 @@ impl SyncWorker {
                             i64::MAX,
                         ) {
                             Ok(applied) => {
+                                // A copy that met a rewritten part pulls its
+                                // machine's operations again (workspace-delete
+                                // FR-011).
+                                if let Err(failure) = copies::repull(dir, &client, token) {
+                                    crate::applog::line(format!(
+                                        "sync: couldn't pull a copy's operations again: {failure}"
+                                    ));
+                                }
                                 for stopped in &applied.stopped {
                                     crate::applog::line(format!(
                                         "sync: the copy of {} stopped at {}: {}",

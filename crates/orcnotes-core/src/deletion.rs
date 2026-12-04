@@ -421,7 +421,7 @@ const REMOVE: &[&str] = &[
     "DELETE FROM workspaces WHERE id = ?1",
 ];
 
-fn remove(tx: &Transaction<'_>, workspace: i64) -> Result<()> {
+pub(crate) fn remove(tx: &Transaction<'_>, workspace: i64) -> Result<()> {
     for sql in REMOVE {
         tx.execute(sql, [workspace])?;
     }
@@ -430,7 +430,7 @@ fn remove(tx: &Transaction<'_>, workspace: i64) -> Result<()> {
 
 /// Runs a `TRUNCATE` checkpoint, waiting up to `wait` for readers; whether
 /// it completed. A database that isn't in WAL mode has nothing to truncate.
-fn checkpoint(conn: &Connection, wait: std::time::Duration) -> Result<bool> {
+pub(crate) fn checkpoint(conn: &Connection, wait: std::time::Duration) -> Result<bool> {
     conn.busy_timeout(wait)?;
     let busy: rusqlite::Result<i64> =
         conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0));
@@ -458,7 +458,7 @@ fn machine_name(dir: &Path) -> Option<String> {
 
 /// Adds `entry` to the record of deletions in `dir`. A record that can't
 /// be read is left as it is.
-fn append(dir: &Path, entry: Recorded) -> std::result::Result<(), RecordFailure> {
+pub(crate) fn append(dir: &Path, entry: Recorded) -> std::result::Result<(), RecordFailure> {
     let path = dir.join(RECORD_FILE).display().to_string();
     let unwritable = |error: Error| RecordFailure::Unwritable {
         path: path.clone(),
