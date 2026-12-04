@@ -43,7 +43,6 @@ export const workspaces: WorkspaceCard[] = [
 		open_sessions: 1,
 		waiting_on_human: 2,
 		reference: 'orcnotes://orc-notes',
-		former_names: [],
 		location: repository('~/dev/hexsis/internal/orc_notes'),
 		machines: [
 			here('orc-notes', repository('~/dev/hexsis/internal/orc_notes')),
@@ -67,7 +66,8 @@ export const workspaces: WorkspaceCard[] = [
 				workspace: 'orc-notes-arch',
 				location: repository('~/code/orc-notes')
 			}
-		]
+		],
+		former_names: []
 	},
 	{
 		name: 'skills',
@@ -77,9 +77,9 @@ export const workspaces: WorkspaceCard[] = [
 		open_sessions: 1,
 		waiting_on_human: 1,
 		reference: 'orcnotes://skills',
-		former_names: [],
 		location: repository('~/dev/exaby73/skills'),
-		machines: [here('skills', repository('~/dev/exaby73/skills'))]
+		machines: [here('skills', repository('~/dev/exaby73/skills'))],
+		former_names: []
 	},
 	{
 		name: 'reading-list',
@@ -89,9 +89,9 @@ export const workspaces: WorkspaceCard[] = [
 		open_sessions: 2,
 		waiting_on_human: 0,
 		reference: 'orcnotes://reading-list',
-		former_names: [],
 		location: { path: '~/Documents/reading-list', kind: 'folder' },
-		machines: [here('reading-list', { path: '~/Documents/reading-list', kind: 'folder' })]
+		machines: [here('reading-list', { path: '~/Documents/reading-list', kind: 'folder' })],
+		former_names: []
 	},
 	{
 		name: 'hexsis-site',
@@ -101,9 +101,9 @@ export const workspaces: WorkspaceCard[] = [
 		open_sessions: 0,
 		waiting_on_human: 0,
 		reference: 'orcnotes://hexsis-site',
-		former_names: [],
 		location: repository('~/dev/hexsis/site'),
-		machines: [here('hexsis-site', repository('~/dev/hexsis/site'))]
+		machines: [here('hexsis-site', repository('~/dev/hexsis/site'))],
+		former_names: []
 	},
 	{
 		name: 'security-pack',
@@ -113,9 +113,9 @@ export const workspaces: WorkspaceCard[] = [
 		open_sessions: 0,
 		waiting_on_human: 0,
 		reference: 'orcnotes://security-pack',
-		former_names: [],
 		location: null,
-		machines: [here('security-pack', null)]
+		machines: [here('security-pack', null)],
+		former_names: []
 	},
 	// Omarchy's orc-notes, read from its copy here (sync-service FR-030): the
 	// same name as this machine's, so its key and reference name Omarchy.

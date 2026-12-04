@@ -1,8 +1,8 @@
 # Plan: Show where each workspace lives, on every machine
 
 - Track: `workspace-locations`
-- Spec revision: 2
-- Plan revision: 2
+- Spec revision: 3
+- Plan revision: 3
 - Status: proposed
 
 The track ships in 0.5.1 in one pull request from `track/workspace-locations` to `main`, which phase 4's check follows. Phase 2 starts once phase 1's commits are on that branch. Phase 3 applies review round 1 of that pull request (PR #122), as the orchestrator relayed it on 2026-12-04.
@@ -99,13 +99,13 @@ Review round 1 of PR #122 at `55d6d0e0` (0 High, 3 Medium, 8 Low) is fixed in on
 
 Manual verification, by the orchestrator, on the PR: CI's `task check` green on the pushed head, and the per-finding summary.
 
-- [ ] T3.1 Test first, in the core and the CLI: `record_unlocated` skips workspaces with `received_at` set, so `workspace link` records none; `workspace.locate` replay ignores a workspace the copy doesn't hold; `sync_local` compares with the repository's canonical root; a newer snapshot followed by its location keeps it in a copy (AC-004); a session started in a repository records no folder; replaying another machine's writes records no folder; `machine_tie.rs` asserts a version names its session and that `session reopen` leaves the machine. ADR 0019's note follows (review M5, L5, L10; FR-003, FR-004, FR-007, FR-009).
+- [x] T3.1 Test first, in the core and the CLI: `record_unlocated` skips workspaces with `received_at` set, so `workspace link` records none; `workspace.locate` replay ignores a workspace the copy doesn't hold; `sync_local` compares with the repository's canonical root; a newer snapshot followed by its location keeps it in a copy (AC-004); a session started in a repository records no folder; replaying another machine's writes records no folder; `machine_tie.rs` asserts a version names its session and that `session reopen` leaves the machine. ADR 0019's note follows (review M5, L5, L10; FR-003, FR-004, FR-007, FR-009). <!-- commit: 77903fdb57684739c7fe1760b9a7775100b87b1a -->
   - Task dependencies: none
   - Commit group: review-sync
-- [ ] T3.2 Test first, in the app: the card counts and names each machine once by ID, keeping one row per workspace, with a view test of two workspaces on one machine; the list comes after the metrics and Copy link in the DOM, with the toggle before Copy link; `.machine-name` carries a `title`; machine names fall back to the connection's list and an unnamed machine sorts last (review M2, L6, L7, L8; FR-005, FR-006).
+- [x] T3.2 Test first, in the app: the card counts and names each machine once by ID, keeping one row per workspace, with a view test of two workspaces on one machine; the list comes after the metrics and Copy link in the DOM, with the toggle before Copy link; `.machine-name` carries a `title`; machine names fall back to the connection's list and an unnamed machine sorts last (review M2, L6, L7, L8; FR-005, FR-006). <!-- commit: 98fd4f003bc385d3393e84fccf8c5a77346cbe3b -->
   - Task dependencies: none
   - Commit group: review-app
-- [ ] T3.3 Docs: README's privacy text says a connected machine sends each workspace's location, which the service relays and never shows; the register records that the orchestrator took the owner's #113 words as the decision; the PR's release note says when a 0.5.0 copy restarts; a screenshot of a cards column at least 640 px wide with three columns joins the PR (review M1, L4, L8, L9; FR-008, FR-009, AC-006).
+- [x] T3.3 Docs: README's privacy text says a connected machine sends each workspace's location, which the service relays and never shows; the register records that the orchestrator took the owner's #113 words as the decision; the PR's release note says when a 0.5.0 copy restarts; a screenshot of a cards column at least 640 px wide with three columns joins the PR (review M1, L4, L8, L9; FR-008, FR-009, AC-006). <!-- commit: 6bd496ce00d47f2a635a82d09654c92c3b10ab0e -->
   - Task dependencies: T3.2
   - Commit group: review-docs
 - [ ] T3.4 User Manual Verification

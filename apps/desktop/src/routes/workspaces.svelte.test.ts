@@ -28,9 +28,9 @@ const card = (name: string, extra: Partial<WorkspaceCard>): WorkspaceCard => ({
 	open_sessions: 0,
 	waiting_on_human: 0,
 	reference: `orcnotes://${name}`,
-	former_names: [],
 	location: { path: `~/dev/${name}`, kind: 'repository' },
 	machines: [alone(name, `~/dev/${name}`)],
+	former_names: [],
 	...extra
 });
 

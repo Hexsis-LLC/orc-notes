@@ -16,9 +16,9 @@ function cards(...names: string[]): Cards {
 			open_sessions: 0,
 			waiting_on_human: 0,
 			reference: `orcnotes://${name}`,
-			former_names: [],
 			location: null,
-			machines: []
+			machines: [],
+			former_names: []
 		}))
 	};
 }
