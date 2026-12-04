@@ -117,8 +117,19 @@ A toast confirms an action that has no result of its own on screen ([decision](.
   - copy link from any button (the toolbar's, a card's, a row's, a workspace card's, a Waiting on you item's, a human note's, an instruction's), ⌘⇧C, and the app menu: "Link copied";
   - refresh by its button, ⌘R, or the app menu: "Up to date", in place of the spoken-only "Refreshed";
   - in Settings: installing, updating, or removing the skill; turning the update check on or off; and Check now, which says why updates aren't available;
+  - following a workspace's rename: "The workspace <old> is now <new>.", once per rename in a run ([Following a rename](#following-a-rename));
   - every failure with nothing else to show it: a link that can't be copied, a refresh that fails, a reference that can't open (from Open reference, which also shows it inline, a link in a note, or macOS), a skill action the core refuses (also inline), the update switch, Check now, Reveal in Finder, and a web link the browser can't open.
 - **What doesn't:** navigating, opening a map, a filter or toggle, the key, zooming, Reveal in Finder and web links that work (Finder and the browser show them), and Back's return, which has its own highlight and announcement.
+
+### Following a rename
+
+An agent can rename a workspace; the app follows and makes none ([decision](../product-decisions.md#let-agents-rename-a-workspace), [ADR 0024](../adr/0024-rename-a-workspace-with-former-names.md)). Routes and references name a workspace, so a former name can still arrive: a view open when the rename happens, a stop in back and forward, or an `orcnotes://` reference from outside.
+
+- **One handler.** Every command that takes a workspace's name answers a former name with `WORKSPACE_RENAMED` and `details.now`. The typed client hands each such refusal to one follower (`setRenameFollower` in `src/lib/api/commands.ts`, set by the root layout to `followRename` in `src/lib/nav/renamed.ts`).
+- **The same place, under the new name.** When the current route opens the former name, the follower goes to the same path, query, and fragment under the new name, replacing that history entry and keeping focus and scroll. Until it does, a read refused with `WORKSPACE_RENAMED` is still loading: the view shows no error line, and the toolbar counts no failure. A reference to the former name opens again with the new name (`src/lib/nav/open.ts`), and the follower leaves the route to it, so the two never race. An old OR Notes link to a renamed workspace is still explained, its Copy new link giving the link with the new name.
+- **The toast** says "The workspace <old> is now <new>." once per rename, by its time, so a rename back and forth again says each one. It is information, never an error: a rename is never treated as a delete, and a name gone from the list removes no remembered view.
+- **The remembered view** (`orcnotes.view.<workspace>`) moves to the new name, unless the new name has its own, and the former name's key goes. It moves when a refusal names the rename, and when the workspace list's cards give `former_names`, so a rename the app never met as a refusal moves it too. A storage failure changes nothing else.
+- **Everywhere else** the new name shows within the watcher's interval, as every live read reads it.
 
 ### Settings
 
@@ -189,7 +200,7 @@ type Instruction = {
 | Command | Arguments | Returns |
 | --- | --- | --- |
 | `database_status` | none | `{ state: 'ready' \| 'missing' \| 'older' \| 'newer', path: string, schema_version: number \| null, app_schema_version: number }`; the app's schema version is the core's, 5, and it also reads schemas 3 and 4 as `ready`, through a copy in memory migrated to 5, never changing the file (ADR 0007) |
-| `workspaces` | none | `{ workspaces: (Workspace & { open_sessions: number; waiting_on_human: number; reference: string })[] }`, most recently active first, then by creation |
+| `workspaces` | none | `{ workspaces: (Workspace & { open_sessions: number; waiting_on_human: number; reference: string; former_names: string[] })[] }`, most recently active first, then by creation; `former_names` are the names each had before a rename, oldest first |
 | `waiting_on_you` | none | `{ total: number, workspaces: { workspace: string; entries: EntrySummary[] }[] }`, each group most recently changed first |
 | `workspace` | `{ workspace }` | `{ workspace: Workspace, sessions: Session[], workflows: Workflow[], reference: string }`, sessions including closed ones |
 | `entries` | `{ workspace, filter }` | `{ entries: EntrySummary[], fog: FogItem[] }`; `filter` holds ADR 0003's filters: `session`, `workflow`, `status`, `group`, `needs_human`, `parent`, `text`, `all`, `deleted`. Each entry also carries `rollup`, what's inside it (below). |
@@ -232,7 +243,7 @@ Only Orc Notes' own management writes anything (ADR 0007): the three skill comma
 
 ### Errors
 
-A failed command rejects with `{ code: string, message: string, details: object | null }`, the core's error code, message, and details, as in the CLI's JSON envelope. Besides the core's codes, a command on a database that isn't ready rejects with `DATABASE_MISSING`, `DATABASE_TOO_OLD`, or `DATABASE_TOO_NEW`, and the front end shows the matching screen.
+A failed command rejects with `{ code: string, message: string, details: object | null }`, the core's error code, message, and details, as in the CLI's JSON envelope. `WORKSPACE_RENAMED` goes to the one follower of [Following a rename](#following-a-rename) as well. Besides the core's codes, a command on a database that isn't ready rejects with `DATABASE_MISSING`, `DATABASE_TOO_OLD`, or `DATABASE_TOO_NEW`, and the front end shows the matching screen.
 
 ### Events
 

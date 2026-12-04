@@ -15,6 +15,8 @@ export type WorkspaceCard = Workspace & {
 	open_sessions: number;
 	waiting_on_human: number;
 	reference: string;
+	/** The names it had before a rename, oldest first. */
+	former_names: string[];
 };
 
 export type Session = {

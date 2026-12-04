@@ -160,3 +160,37 @@ Reassessed in revision 5: the three patterns, their hashes, and their applicabil
 
 - Commit: recorded by the phase's completion checkpoint, at `c268a385` and its Cadre checkpoint.
 - Human verification: track approval mode (policy v2) performs phase verification autonomously. The orchestrator reviews each pull request (#125, #126, and T2.3's), and CI's full `task check` must pass before each merges.
+
+## Phase 3: The app follows a rename
+
+### Inputs read
+
+- Phase 1's learning. The app's `src-tauri/src/{commands,error}.rs`, its test support (`seeded`, `every_read`), and the front end's `lib/api/{commands,errors,live.svelte,types,testing}.ts`, `lib/nav/{open,deep-links,toasts.svelte}.ts`, `lib/prefs/preferences.svelte.ts`, and `routes/+layout.svelte` and `routes/w/[workspace]/`. Also `docs/design/desktop-app.md`'s Toasts and the command contract.
+
+### Task observations
+
+- **T3.1** (`9e27b4f0`): every app command that names a workspace goes through the core's `find_by_name`, so a former name was already answered with `WORKSPACE_RENAMED` and `details.now`. The only red test was the cards' `former_names`, now on the core's `WorkspaceCard`. 6 tests:
+  - every named read is refused for the former name;
+  - `details.now` on `workspace` and `resolve_reference`;
+  - the new name answers;
+  - `former_names` on the cards;
+  - the Other machines page shows a copy's new name.
+
+  The boundary pins are unchanged. ADRs 0007 and 0009 got notes.
+- **T3.2** (`9b0187a2`): one follower (`lib/nav/renamed.ts`), set by the root layout on the typed client (`setRenameFollower`). It replaces the route under the new name, toasts once per rename as information, and moves the remembered view. `openReference` retries a former name's reference with the new name, and the workspace list's `former_names` move views too. 17 front-end tests, written first.
+- **T3.3:** this phase's hands-on check, `task app:dev` with a temporary data folder, would open a window on the owner's desktop, which the builder may not do, so it wasn't run here. AC-014, the owner's track-level check, includes exactly that: A's app following the rename with the toast. The automated tests above stand in for it until then.
+
+### Decisions and corrections
+
+- **The follower is plain TypeScript, not a `.svelte.ts` module.** It holds no reactive state, and the lint rule would otherwise require Svelte's reactive `Set` and `URL`.
+- **It reads the current route from `window.location`**, since the app has no base path. The tests set it with `history.replaceState`.
+- **No delete toast exists on `main` yet** (workspace-delete's FR-020 isn't there). The rule that a rename is never a delete is held by the follower's toast being information, never an error. Whichever track lands second keeps it.
+
+### Reusable pattern candidates
+
+- **One follower for a cross-cutting refusal,** registered on the typed client by the root layout. This keeps the API layer free of navigation while every command's refusal reaches one handler.
+
+### Phase completion
+
+- Commit: recorded by the phase's completion checkpoint, at `9b0187a2` and its Cadre checkpoint.
+- Human verification: track approval mode (policy v2) performs phase verification autonomously. The hands-on app run is left to the owner's AC-014. The orchestrator reviews the pull requests, and CI's full `task check` must pass before each merges.
