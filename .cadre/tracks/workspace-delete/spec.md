@@ -2,7 +2,7 @@
 
 - Track: `workspace-delete`
 - Type: `feature`
-- Revision: 9
+- Revision: 10
 - Status: proposed
 
 ## Goal and scope
@@ -105,7 +105,7 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
     - `friction_policies.session_id` with scope `global`;
     - `friction_policy_events.session_id` with scope `global`.
 
-    A global or harness instruction's `removed` event also lists, by name in `details` (`{"sessions": [...]}`), the sessions it was pending in when it was removed. The delete removes the names of the workspace's sessions from that list. `details` names no workspace, so a session of another workspace with the same name loses its name there too.
+    A global or harness instruction's `removed` event also lists, by name in `details` (`{"sessions": [...]}`), the sessions it was pending in when it was removed. The delete removes the names of the workspace's sessions from that list, but only a name no session of any other workspace has: `details` names no workspace, so a shared name stays, and the delete never changes what belongs to another workspace. Sessions of workspaces deleted earlier are gone, so they keep no name. New `details` should name sessions by global ID, so a later delete removes exactly its own; that's a change to how instructions are removed, recommended as a follow-up outside this track.
   - **Handles the sync bookkeeping** as FR-010 says.
 
   Global and harness instructions and global friction policies keep every other column. Machines, skill acknowledgements, `received_machine_shares`, and every other workspace's rows stay untouched.
@@ -161,7 +161,9 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
 
     The envelope's `workspace`, `machine`, and `written_at` say which workspace, which machine, and when. When the lists would take it past the service's 256 KiB limit for one operation, the delete is recorded as several `workspace.delete` operations in a row, each carrying a share of them, numbered `part` and `parts`. The service erases on the last part. It isn't sent as `operation.part`, whose slices the service, reading no body, couldn't read. In the JSON the list of scrubbed envelopes is `scrubbed_operations`, since a body's own `scrubbed` marks a scrubbed operation and the two share the flattened body.
 
-    **One scrubbed envelope near the limit.** A scrubbed envelope is never larger than the operation the service already stored, at most 256 KiB, but the `workspace.delete` around it adds its own envelope, so a share holding one envelope within about that much of the limit would pass it. Such an envelope goes in a share of its own, and the service accepts a `workspace.delete` holding exactly one scrubbed envelope up to 256 KiB plus 16 KiB, which no other operation may pass. (Revision 9 recommends this; the orchestrator chooses. The other options are in `revisions/revision-9.md`.)
+    **One scrubbed envelope near the limit.** A scrubbed envelope is never larger than the operation the service already stored, at most 256 KiB, but the `workspace.delete` around it adds its own envelope, so a share holding one envelope within about that much of the limit would pass it. Such an envelope goes in a share of its own, and the service accepts a `workspace.delete` holding exactly one scrubbed envelope up to 256 KiB plus 16 KiB, which no other operation may pass. The orchestrator chose this in revision 9; the other options are in `revisions/revision-9.md`.
+
+    **Sending a carried operation again.** A sent operation kept whole within that margin of the limit stays in the outbox a little over 256 KiB once scrubbed, and the `workspace.delete` carries it. When a restored service asks again for operations it lost (`resend_from`), such a row is never split into parts: it goes again whole, under its own op ID, and the service accepts an operation whose body carries the `scrubbed` marker up to the same 256 KiB plus 16 KiB. Splitting it would give its parts new op IDs, and the service would hold parts nothing could replace.
   - `operation.erased`: an **erased operation**, which keeps an operation's `op`, `machine`, `machine_seq`, and `workspace` and holds no body, so a sequence keeps no gap and repeats still match. Every machine applies it as a no-op.
 
   Both are additions under ADR 0015's per-kind versions. A machine too old to read them stops with `sync-service` phase 4's `SYNC_UPDATE_REQUIRED`, or with whatever check `sync-service` phase 3 has for an unknown kind.
@@ -238,6 +240,7 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - **a rewritten part that meets earlier parts of the same `of`.** A receiver part-way through such an operation when the service rewrites it would otherwise join old slices to new ones. So a receiver keeps, with each unfinished part, the `seq` it arrived at. When a part at the rewritten body version arrives for an `of` whose held parts are at the earlier version, it drops them and pulls again from the lowest of their `seq`s, applying nothing twice, as with any repeat. It gets the rewritten parts in order, and the whole applies where its last rewritten part stands, before any later operation;
   - it blanks the `was` name of every `CopyFrom` reference to the workspace (FR-010);
   - it sets `PRAGMA secure_delete = ON` for the transaction, and retries the TRUNCATE checkpoint as FR-005 does;
+  - it removes the deleted workspace's session names from the copy's global instruction events' `details`, by FR-005's rule judged within that copy: only a name no session of another workspace in the copy has, as the owner's "Erase it there too" asks;
   - it records the deletion (FR-007), so a checkout this machine linked to that workspace with `orcnotes workspace link` gets `WORKSPACE_DELETED`.
 
   The app's views of the workspace return to the workspace list (FR-020). A `workspace.delete` for a workspace this machine never received is a no-op, and applying one twice changes nothing.
@@ -574,3 +577,4 @@ Pending. The orchestrator approves the track under the owner's standing rules, s
 - Revision 7, 2026-12-04: the re-review of PR #105 found that a machine-level operation sent in parts would lose its place in the stream. See `revisions/revision-7.md`.
 - Revision 8, 2026-12-04: the `workspace-rename` track's review found two gaps in FR-015's earlier-identity check. See `revisions/revision-8.md`.
 - Revision 9, 2026-12-04: review round 1 of PR #110 (T2.1). See `revisions/revision-9.md`.
+- Revision 10, 2026-12-04: FR-005's same-name rule, receivers stripping names, and resending a carried operation. See `revisions/revision-10.md`.
