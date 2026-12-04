@@ -1646,7 +1646,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workspace list",
-        "{workspaces:[{created_at:_,former_names:[],idle_after:_,last_activity_at:_,name:_,repo_root:_}]}",
+        "{workspaces:[{created_at:_,former_names:[],idle_after:_,last_activity_at:_,location:{kind:_,path:_},name:_,repo_root:_}]}",
     ),
     (
         "workspace show",

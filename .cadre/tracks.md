@@ -16,4 +16,5 @@ Generated from track-local `state.json` files by the Cadre MCP server.
 | `sync-service` Sync the owner's machines through a self-hosted service | feature | in_progress | 6 |
 | `tracking-health` Tracking health | feature | completed | 3 |
 | `workspace-delete` Let a person delete a workspace | feature | planned | 5 |
+| `workspace-locations` Show where each workspace lives, on every machine | feature | in_progress | 3 |
 | `workspace-rename` Let agents rename a workspace | feature | in_progress | 5 |

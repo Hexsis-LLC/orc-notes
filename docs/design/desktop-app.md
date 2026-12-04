@@ -107,6 +107,14 @@ Every card, row, and item that opens an entry is a place, `data-place="<workspac
 - **The transition:** opening grows the new screen out of the place's rectangle into the whole screen by `clip-path`, over a frozen copy of the page left behind; going back shrinks a frozen copy of the page into the place, fading at the end. 220 ms, eased, no bounce. It clips a copy with the Web Animations API rather than using the View Transitions API, which needs Safari 18's WebKit and so isn't on every Mac at the app's macOS 13 floor. With reduced motion, nothing animates and pages switch at once.
 - **The highlight:** `data-returned` draws an accent ring and a soft accent tint inside the place for 1.5 s, fading after the first 40%. With reduced motion it shows still and goes when the time is up, so it never depends on motion.
 
+### The workspace card
+
+Each card on the workspace list shows where its workspace lives ([decision](../product-decisions.md#show-where-each-workspace-lives-on-every-machine), `src/lib/components/WorkspaceCard.svelte`).
+
+- **Its location:** the line under the name is the location's path in the mono face, a repository's root or a folder alike, named "Repository at" or "Folder at" for assistive technology. A workspace outside any repository whose folder no agent has recorded yet reads "Folder not recorded yet", with a tooltip saying it's recorded the next time an agent starts or resumes a session in it.
+- **Its machines:** on a connected machine, a third line names them. With one, "On <machine> only", in the meta style. With more, a native button, "On N machines · <names>" and a chevron, the names truncated with an ellipsis, collapsed by default and not remembered; it and the list sit above the layer that makes the whole card open the workspace, and Tab reaches them after the card's link and before Copy link.
+- **The list:** under the metrics, across the card, after a hairline rule, its left edge on the name's. Each row is the machine's name (this machine's followed by "This machine"; another's a link to Other machines), its status (Live, Seen and when, or Never connected), and the location's path, or "Not received yet", followed by "as <name>" when that machine's workspace has another name. The three columns line up down the list in a cards column 640 px wide or more; below, each row puts the name and status on one line and the path under them.
+
 ### Toasts
 
 A toast confirms an action that has no result of its own on screen ([decision](../product-decisions.md#confirm-actions-that-show-nothing-with-a-small-toast); `src/lib/nav/toasts.svelte.ts`, `Toaster.svelte`).
@@ -160,6 +168,18 @@ The contract matches the core at schema version 5: track `strict-cli`'s human no
 type Group = 'todo' | 'in_progress' | 'waiting' | 'done';
 
 type Workspace = { name: string; repo_root: string | null; created_at: string; last_activity_at: string | null };
+// Where a workspace lives on a machine: its repository's root, or the folder
+// a workspace outside any repository was made in (workspace-locations FR-001).
+type Location = { path: string; kind: 'repository' | 'folder' };
+// One machine a workspace is on (FR-005).
+type MachinePlace = {
+	machine: { id: string | null; name: string | null; slot: number | null }; // all null on a machine that isn't connected
+	this: boolean; home: boolean; // home: the machine whose database holds the card's workspace
+	relation: 'home' | 'same_repository';
+	status: 'live' | 'seen' | 'never_connected' | null; last_seen: string | null; // null for this machine
+	workspace: string; // that machine's workspace's name
+	location: Location | null; // null while that machine hasn't sent it
+};
 type Session = {
 	name: string; harness: string; state: 'open' | 'closed';
 	created_at: string; last_activity_at: string | null; closed_at: string | null;
@@ -200,7 +220,7 @@ type Instruction = {
 | Command | Arguments | Returns |
 | --- | --- | --- |
 | `database_status` | none | `{ state: 'ready' \| 'missing' \| 'older' \| 'newer', path: string, schema_version: number \| null, app_schema_version: number }`; the app's schema version is the core's, 5, and it also reads schemas 3 and 4 as `ready`, through a copy in memory migrated to 5, never changing the file (ADR 0007) |
-| `workspaces` | none | `{ workspaces: (Workspace & { open_sessions: number; waiting_on_human: number; reference: string; former_names: string[] })[] }`, most recently active first, then by creation; `former_names` are the names each had before a rename, oldest first |
+| `workspaces` | none | `{ workspaces: (Workspace & { open_sessions: number; waiting_on_human: number; reference: string; former_names: string[]; location: Location \| null; machines: MachinePlace[] })[] }`, most recently active first, then by creation; `former_names` are the names each had before a rename, oldest first. `location` is the workspace's on this machine. `machines` starts with this machine, then, while it's connected, each other machine whose read-only copy holds a workspace with the same global ID or the same non-null Git remote, by machine name, with its status from the sync worker; `src-tauri/src/places.rs` builds it for a card of any machine's workspace. |
 | `waiting_on_you` | none | `{ total: number, workspaces: { workspace: string; entries: EntrySummary[] }[] }`, each group most recently changed first |
 | `workspace` | `{ workspace }` | `{ workspace: Workspace, sessions: Session[], workflows: Workflow[], reference: string }`, sessions including closed ones |
 | `entries` | `{ workspace, filter }` | `{ entries: EntrySummary[], fog: FogItem[] }`; `filter` holds ADR 0003's filters: `session`, `workflow`, `status`, `group`, `needs_human`, `parent`, `text`, `all`, `deleted`. Each entry also carries `rollup`, what's inside it (below). |
@@ -303,7 +323,7 @@ A unit test checks that every text colour reaches 4.5:1 on every surface it's se
 - **Narrow windows** ([decision](../product-decisions.md#make-the-desktop-app-responsive-down-to-phone-width)): every view works from 360 px up. The shell has one window breakpoint: below 720 px the sidebar is a drawer ([The window](#the-window)). Everything else follows the room its own box has, through container queries, so a view lays out the same with the sidebar beside it or away:
   - the toolbar gives up the live time below 720 px, the shortcut hints below 600 px, Copy link's label below 480 px, and a quiet Live status below 400 px, where Back and Forward close up at 24 px each, Refresh is a square, and the gaps are 4 px. Every control stays, for the keyboard. What goes from sight stays in its control's name, through the one `.visually-hidden` helper, which the controls apply from the width the toolbar shares (`toolbar-room.ts`), since a container query can't apply a class. The breadcrumb shows four crumbs, then the first and current ones, then the current one alone, always with the "…" menu for the levels it folds; below 160 px the crumbs and the menu give up their waiting marks to the eye, keeping the counts in their names;
   - a workspace's header drops its tabs' icons below 680 px and folds the tabs into a View menu below 500 px; the sessions menu truncates a long name;
-  - home keeps the cards and Waiting on you side by side from 880 px, and stacks them below; a card puts its metrics under its name below 680 px, and stacks them as label and value rows below 400 px;
+  - home keeps the cards and Waiting on you side by side from 880 px, and stacks them below; a card puts its metrics under its name below 680 px, and stacks them as label and value rows below 400 px; a card's list of machines keeps its three columns from 640 px and stacks each row below;
   - the list stacks each row below 480 px (ID, title, and copy link, then status and when), Activity drops Session below 720 px and stacks below 520 px, instructions put their cadence under their text below 560 px, and the workflow reference fits as many 280 px columns as have room;
   - an entry puts its details under its note below 760 px, and the page scrolls as one column;
   - Open reference drops its shortcut hint in a field narrower than 200 px, so its placeholder reads whole.

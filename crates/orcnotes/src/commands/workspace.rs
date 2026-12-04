@@ -17,8 +17,14 @@ pub fn init(args: &InitArgs, ctx: &mut Context) -> CommandResult {
         (None, true) => InitSource::Empty,
         (None, false) => InitSource::Baseline,
     };
-    let created =
-        ctx.store_write(|tx| workspace::init(tx, &locator, args.name.as_deref(), &source))?;
+    let folder = ctx.named_folder()?;
+    let created = ctx.store_write(|tx| {
+        let created = workspace::init(tx, &locator, args.name.as_deref(), &source)?;
+        if let Some(folder) = &folder {
+            workspace::record_folder(tx, &created, folder)?;
+        }
+        Ok(created)
+    })?;
     let from = match &source {
         InitSource::Baseline => "the baseline".to_owned(),
         InitSource::Empty => "nothing".to_owned(),
@@ -44,7 +50,8 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                     .into_iter()
                     .map(|found| {
                         let former = workspace::former_names(tx, &found)?;
-                        Ok((found, former))
+                        let location = workspace::location(tx, &found)?;
+                        Ok((found, former, location))
                     })
                     .collect::<orcnotes_core::Result<Vec<_>>>()
             })?;
@@ -53,17 +60,18 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
             } else {
                 listed
                     .iter()
-                    .map(|(found, _)| line(found))
+                    .map(|(found, _, location)| line(found, location.as_ref()))
                     .collect::<Vec<_>>()
                     .join("\n")
             };
             // Each workspace gains the names it had before (workspace-rename
-            // FR-006).
+            // FR-006) and where it lives here (workspace-locations FR-001).
             let workspaces: Vec<serde_json::Value> = listed
                 .iter()
-                .map(|(found, former)| {
+                .map(|(found, former, location)| {
                     let mut value = to_value(found);
                     value["former_names"] = json!(former);
+                    value["location"] = json!(location);
                     value
                 })
                 .collect();
@@ -115,7 +123,9 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                 )
                 .into());
             };
-            let linked = ctx.store()?.write(|tx| workspace::link(tx, &root, name))?;
+            // Through the command's write, so the linked checkout's location
+            // reaches the other machines (workspace-locations FR-003).
+            let linked = ctx.store_write(|tx| workspace::link(tx, &root, name))?;
             Ok(Output::new(
                 json!({"workspace": to_value(&linked)}),
                 format!(
@@ -125,14 +135,19 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
             ))
         }
         WorkspaceCommand::Show => {
-            let (found, views, renames) = ctx.read(|tx, workspace| {
+            let (found, views, renames, location) = ctx.read(|tx, workspace| {
                 Ok((
                     workspace.clone(),
                     workspace::threshold_views(tx, workspace)?,
                     workspace::renames(tx, workspace)?,
+                    workspace::location(tx, workspace)?,
                 ))
             })?;
-            let mut text = format!("{}\n{}", line(&found), thresholds_text(&views));
+            let mut text = format!(
+                "{}\n{}",
+                line(&found, location.as_ref()),
+                thresholds_text(&views)
+            );
             if !renames.is_empty() {
                 text.push_str("\nRenamed:");
                 for rename in &renames {
@@ -342,11 +357,15 @@ fn plural(count: i64, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 
-fn line(workspace: &Workspace) -> String {
+/// One workspace as a line, with where it lives here: its repository's
+/// root or its folder (workspace-locations FR-001).
+fn line(workspace: &Workspace, location: Option<&workspace::Location>) -> String {
     format!(
         "{}  {}  last activity {}  {}",
         workspace.name,
-        workspace.repo_root.as_deref().unwrap_or("(no repository)"),
+        location.map_or("(folder not recorded yet)", |location| location
+            .path
+            .as_str()),
         workspace
             .last_activity_at
             .as_deref()
