@@ -238,7 +238,10 @@ fn given_queued_operations_over_2_mib_together_when_the_machine_syncs_now_then_a
     connect(&service, &env, "mac");
     env.write(&["log", "add", "First."]);
     point_at(&env, &never_answers());
-    let body = "x".repeat(200 * 1024);
+    // In a file: Linux takes no single argument over 128 KiB.
+    let body = tempfile::NamedTempFile::new().unwrap();
+    std::fs::write(body.path(), "x".repeat(200 * 1024)).unwrap();
+    let body = body.path().to_str().unwrap().to_owned();
     for n in 0..12 {
         env.write(&[
             "entry",
@@ -248,7 +251,7 @@ fn given_queued_operations_over_2_mib_together_when_the_machine_syncs_now_then_a
             "work",
             "--status",
             "todo",
-            "--body",
+            "--body-file",
             &body,
         ]);
     }

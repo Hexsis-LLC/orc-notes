@@ -42,8 +42,11 @@ fn given_a_connected_machine_when_it_changes_only_machine_local_settings_then_it
     let (_service, env) = connected();
     let before = recorded(&env).len();
 
-    env.ok(&["update", "checks", "off"]);
-    env.ok(&["update", "checks", "on"]);
+    // Linux has no update checks: its package manager updates Orc Notes.
+    if !cfg!(target_os = "linux") {
+        env.ok(&["update", "checks", "off"]);
+        env.ok(&["update", "checks", "on"]);
+    }
     env.ok(&["sync", "status"]);
 
     assert_eq!(recorded(&env).len(), before);
