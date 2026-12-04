@@ -67,6 +67,10 @@ fn repository() -> (Sandbox, PathBuf) {
         copy(path);
     }
     std::fs::write(repo.join("packaging/deb/shlibs"), "libc.so.6\tlibc6\n").unwrap();
+    // A CLI without `workspace delete`, so the release gate passes.
+    let cli = repo.join("crates/orcnotes/src/cli.rs");
+    std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+    std::fs::write(&cli, "pub enum WorkspaceCommand {\n    List,\n}\n").unwrap();
     std::fs::write(repo.join(".gitignore"), "target/\n").unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["add", "."]);

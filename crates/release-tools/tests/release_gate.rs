@@ -99,6 +99,45 @@ mod given_a_delete_variant_in_another_enum {
     }
 }
 
+mod given_a_tree_without_the_cli {
+    use super::*;
+
+    #[test]
+    fn when_it_is_checked_then_it_is_refused_as_unable_to_tell() {
+        let tree = tree(&[(OPERATION, "pub enum Operation {}\n")]);
+        let message = release_gate::check(tree.path()).unwrap_err().0;
+        assert!(message.contains("can't tell whether the tree has `orcnotes workspace delete`"));
+    }
+}
+
+mod given_a_cli_without_the_workspace_enum {
+    use super::*;
+
+    #[test]
+    fn when_it_is_checked_then_it_is_refused_as_unable_to_tell() {
+        let tree = tree(&[(COMMAND, "pub enum Command {\n    Init,\n}\n")]);
+        let message = release_gate::check(tree.path()).unwrap_err().0;
+        assert!(message.contains("has no `pub enum WorkspaceCommand {`"));
+    }
+}
+
+mod given_the_command_used_outside_the_enum_it_is_looked_for_in {
+    use super::*;
+
+    #[test]
+    fn when_it_is_checked_then_it_is_refused() {
+        let tree = tree(&[
+            (COMMAND, without_command()),
+            (
+                "crates/orcnotes/src/commands/workspace.rs",
+                "WorkspaceCommand::Delete { name } => delete(name, ctx),\n",
+            ),
+        ]);
+        let message = release_gate::check(tree.path()).unwrap_err().0;
+        assert!(message.contains("workspace-delete track's release gate holds"));
+    }
+}
+
 // --- Utilities ---
 
 /// A temporary tree holding `files`, each path relative to its root.
