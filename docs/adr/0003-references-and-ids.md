@@ -14,6 +14,8 @@ status: accepted
 
 > Amended on 2026-12-03: the 2026-12-01 note's "in every workspace this machine held when it connected" means a workspace that existed when connecting renumbered; its "No machine ever hands out an old global or harness number in a workspace this machine held" holds only for those. A workspace this machine makes afterwards, connected or paused, gets no `instruction_floor`, since its sessions only ever knew the new numbers. So an old global or harness number isn't refused there (`created_at` after the move's `renumbered_at`), and when another machine numbers an instruction there with it, `i<N>` names that instruction rather than pointing at the moved global one ([issue #82](https://github.com/Hexsis-LLC/orc-notes/issues/82)).
 
+> Amended on 2026-12-04: an agent can rename a workspace with `orcnotes workspace rename`. A workspace's name is still unique on the machine, and its **Former names** are reserved for it there too, compared ignoring case. References keep their form, with the current name as their host. The CLI refuses a former name, in a reference, `--workspace`, `workspace link`, or `init --copy-from`, with `WORKSPACE_RENAMED`, naming the current name in `details.now`; the desktop app opens the same place under the current name. So, as with renumbered instructions, an old name always answers with a pointer, never with another workspace ([decision](../product-decisions.md#let-agents-rename-a-workspace), [ADR 0024](0024-rename-a-workspace-with-former-names.md)).
+
 Agents type IDs into the CLI and paste **References** between the CLI, the desktop app, and the agent chat, so both formats are public interfaces that follow semantic versioning.
 
 ## IDs
