@@ -1,8 +1,8 @@
 # Plan: Let a person delete a workspace
 
 - Track: `workspace-delete`
-- Spec revision: 14
-- Plan revision: 14
+- Spec revision: 15
+- Plan revision: 15
 - Status: proposed
 
 The track declares no Cadre dependency. The plan gates on `sync-service` instead. Here "phase N" means a phase of this plan, and "`sync-service` phase N" a phase of that track.
@@ -199,7 +199,8 @@ Manual verification:
   - an erased operation being a no-op;
   - a delete for a workspace never received, or applied twice, changing nothing;
   - revision 13: a delete judged ignored only when neither the copy nor a linked workspace held it; a failed write to this machine's own database on the last part making the copy wait and pull the delete again rather than stop it, including during a pull again; and a pull again removing its marker only while the marker still names the point it began from;
-  - revision 14: a waiting delete's reason in `retrying` from `sync status` and `sync now`, and in the app's log; the copy stopping, saying why, after five tries, to be rebuilt at the next Sync now, and a success before then clearing it; and the copy keeping the removed workspace's name until the record names it, so a retry records the copy's workspace and the copy, linked or not, and isn't judged ignored.
+  - revision 14: a waiting delete's reason in `retrying` from `sync status` and `sync now`, and in the app's log; the copy stopping, saying why, after five tries, to be rebuilt at the next Sync now, and a success before then clearing it; and the copy keeping the removed workspace's name until the record names it, so a retry records the copy's workspace and the copy, linked or not, and isn't judged ignored;
+  - revision 15: a copy rebuilt once for a delete that ran out of tries, then stopped under `own-database` when they run out again, never rebuilt after, each Sync now trying the delete once more; and the contract pinning a `retrying` item in `sync status`.
 
   Add `sync-service` phase 3's tables to FR-006's map (FR-011, FR-013, FR-016, AC-005, AC-007, AC-008).
   - Task dependencies: T2.1
@@ -364,6 +365,7 @@ Pending. The orchestrator approves the track under the owner's standing rules. E
 - Plan revision 12, 2026-12-04: T2.2's service writes its pre-upgrade backup among the nightly backups, so it ages out with them. See `revisions/revision-12.md`.
 - Plan revision 13, 2026-12-04: round 2 of the review of PRs #135 and #136: T2.2 never renumbers a scrubbed row, carries only the current identity's rows, and prunes backups by time taken; T2.3 retries a failed own-database write and judges an ignored delete on the copy and the link together. See `revisions/revision-13.md`.
 - Plan revision 14, 2026-12-04: round 3 of the review of PRs #135 and #136: T2.2 checks a new marked operation's workspace; T2.3 reports and bounds a delete's retries and keeps the removed name for them. See `revisions/revision-14.md`.
+- Plan revision 15, 2026-12-05: the re-check of PR #136: T2.3 rebuilds a copy only once for a delete its own database refuses. See `revisions/revision-15.md`.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->

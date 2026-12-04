@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":14,"planRevision":14,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":15,"planRevision":15,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 14
-- Plan revision: 14
+- Spec revision: 15
+- Plan revision: 15
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -114,6 +114,10 @@ Reassessed in revision 13: the patterns, their hashes, and their applicability a
 ### Round 3 of #135 and #136 (revision 14)
 
 Reassessed in revision 14: the patterns, their hashes, and their applicability are unchanged. A retried delete says why and has a bound, and the copy keeps the name it removed for the retry; phase 2's learning has the detail.
+
+### The re-check of #136 (revision 15)
+
+Reassessed in revision 15: the patterns, their hashes, and their applicability are unchanged. A copy is rebuilt once for a delete its own database refuses, then stops for good; phase 2's learning has the detail.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: Decisions, the local delete, the CLI, and the release check
@@ -348,3 +352,10 @@ The orchestrator relayed two Mediums on #136 and two Lows on #135; the owner cho
 - **#135:** a marked operation stored new at the next `machine_seq` must name in its marker a workspace this machine first sent; a test covers the backup just written surviving a same-date nightly run with one kept.
 - **AC numbers:** check a criterion's number against the spec before citing it; round 2's "AC-011" was AC-010.
 
+### The re-check of PR #136 (at `05a7b30`)
+
+#135 merged into `track/workspace-delete` and #136 was retargeted there. The re-check found one Medium in round 3's retry bound; the owner chose "Fix it, then merge".
+
+- **A rebuild wiped the try count.** A copy stopped under the rebuild version is deleted and fetched again at the next Sync now, so a database that can never be written stopped, rebuilt, and stopped again at every few syncs, refetching all of history each time. The rebuild now marks the fresh copy with the delete's `seq` (`copy_rebuilt_for`). Tries that run out again at that `seq` stop the copy under `own-database`, saying a rebuild didn't help. Sync now never rebuilds such a copy: it sets it to pull the delete again with one try left, so a fixed database applies it at the next Sync now and a broken one stops it again at once. A success clears the mark.
+- **Counting rebuilds in a test:** a rebuild starts the copy's database afresh, so a key written into the copy after the stop shows by its going whether a later sync rebuilt it.
+- **Contract:** a `retrying` item's shape is pinned in `sync status`, from a copy holding the state a refused delete leaves, written from the real `Retrying` type.
