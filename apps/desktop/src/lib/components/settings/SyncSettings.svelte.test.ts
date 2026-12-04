@@ -644,6 +644,7 @@ describe('Given a connected machine', () => {
 					waiting: 0,
 					seq: 3,
 					stopped: [],
+					retrying: [],
 					rebuilt: false,
 					resent: 0,
 					summary: 'Sent 1 and received 2 operations.'
@@ -769,6 +770,7 @@ describe('Given a Sync now that found a copy of another machine stopped', () => 
 				waiting: 0,
 				seq: 3,
 				stopped: [{ machine: 'm2', seq: 3, why: 'its body is version 9' }],
+				retrying: [],
 				rebuilt: false,
 				resent: 0,
 				summary: 'unused'
@@ -797,6 +799,7 @@ function syncedNow(changes: Record<string, unknown> = {}) {
 		waiting: 0,
 		seq: 3,
 		stopped: [],
+		retrying: [],
 		rebuilt: false,
 		resent: 0,
 		summary: 'unused',

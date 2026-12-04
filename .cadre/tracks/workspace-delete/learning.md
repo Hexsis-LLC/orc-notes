@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":8,"planRevision":8,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":15,"planRevision":15,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 8
-- Plan revision: 8
+- Spec revision: 15
+- Plan revision: 15
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -90,6 +90,34 @@ Reassessed in revision 7: the patterns, their hashes, and their applicability ar
 ### The earlier-identity check (revision 8)
 
 Reassessed in revision 8: the patterns, their hashes, and their applicability are unchanged. The `workspace-rename` track's review found two gaps in FR-015. Taking the workspace's earliest outbox row overall let a workspace made on another service through, so the check now takes the earliest row among the current service's identities. Machines connected before the `identity:` keys existed, such as the owner's two on 0.4.0, had no record, so the current identity is recorded on the first read of `sync.json`, and an identity with no record counts as the current service's, as `workspace-rename`'s FR-004 says. Whichever track reaches `main` first adds the keys and the recording.
+
+### Review round 1 of PR #110 (revision 9)
+
+Reassessed in revision 9: the patterns, their hashes, and their applicability are unchanged. The review found a friction settlement sent in parts losing its global instruction, a rewrite that could need one more part, carried envelopes moving on a paused machine's later split, session names kept in instruction events' `details`, and identities recorded on reads. The fixes are in phase 2's learning; the spec now says each, and identities are recorded in write transactions and before sending, as the orchestrator decided for both tracks.
+
+### Names, receivers, and resends (revision 10)
+
+Reassessed in revision 10: the patterns, their hashes, and their applicability are unchanged. FR-005 now strips a session name from `details` only when no other workspace's session has it, receivers apply the same rule within their copies, and a recovery resend sends a carried operation again whole under its own op ID rather than splitting it. Revision 9 had to be prepared again after commits landed between its preparing and applying: nothing may be committed between those two steps.
+
+### The review of #135 and #136 (revision 11)
+
+Reassessed in revision 11: the patterns, their hashes, and their applicability are unchanged. The delete never renumbers an unsent row the service might hold, the service checks every scrubbed form it takes, and the receiver applies a delete whether or not its copy held the workspace; phase 2's learning has the detail.
+
+### The pre-upgrade backup (revision 12)
+
+Reassessed in revision 12: the patterns, their hashes, and their applicability are unchanged. The orchestrator chose the preferred fix for M2: the service writes its backup before an upgrade into `backups/`, named among the nightly backups, so it ages out with them, as the owner's "Let them age out" asks; off-site copies of the volume still keep a deleted workspace until the admin removes them.
+
+### Round 2 of #135 and #136 (revision 13)
+
+Reassessed in revision 13: the patterns, their hashes, and their applicability are unchanged. The orchestrator decided the delete never renumbers a row once scrubbed; a split before scrubbing stays only for unsent rows already past the limit as written, which the service can't hold. The delete carries only the current identity's rows, and a receiver retries a failed write to its own database rather than stopping the copy. Phase 2's learning has the detail.
+
+### Round 3 of #135 and #136 (revision 14)
+
+Reassessed in revision 14: the patterns, their hashes, and their applicability are unchanged. A retried delete says why and has a bound, and the copy keeps the name it removed for the retry; phase 2's learning has the detail.
+
+### The re-check of #136 (revision 15)
+
+Reassessed in revision 15: the patterns, their hashes, and their applicability are unchanged. A copy is rebuilt once for a delete its own database refuses, then stops for good; phase 2's learning has the detail.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: Decisions, the local delete, the CLI, and the release check
@@ -282,3 +310,52 @@ The orchestrator relayed the re-review: the High, M3, M4, and every Low held; th
 - **M2's split came before the scrub.** The marker could take an unsent row over the limit after the delete's split, and the next send's split then moved a carried envelope's `machine_seq` (the reviewer's probe: `op-small-11` carried at 11 became 12). The delete now scrubs and rewrites first, then splits, then reads what it carries from the outbox rows as they finally stand. Tests keep the probe, for a global instruction and for a `machine.snapshot` ten bytes under the limit, each with a later small operation and a send's split after the delete; the old order fails both.
 - **Lows:** the sequence-number test now queues a later small operation and runs a send's split after the delete; a CLI test covers the line after a leave, removing the machine, letting a write learn it, and disconnecting.
 
+### T2.2 and T2.3 after revisions 9 and 10
+
+- **T2.2 (`8b1d4c4`, `4f8f3e5`):** option 1, which the orchestrator chose. A scrubbed envelope too large to share a `workspace.delete` goes in a share of its own, which the machine and the service accept up to 256 KiB plus 16 KiB (`LONE_DELETE_OVER`); a `workspace.delete` is never split. An unsent row kept whole past `DELETE_SHARE` is split in the delete (`outbox::split_over`). A recovery resend never splits a row a recorded `workspace.delete` carries: it goes again whole under its own op ID, and the service accepts an operation marked scrubbed from its own machine within the same bound, still refusing an unmarked one, or one from another machine, over 256 KiB. The near-limit table (10, 100, 300, 600 bytes under, unsent and sent) is tests. A sent row kept scrubbed near the limit stays in the outbox a little over 256 KiB, carried by the delete.
+- **T2.3 (`6c8cdd4`, `fd52e90`, `e514627`):** `orcnotes_core::sync::apply_workspace_delete`, applied into the sending machine's copy in place of replay. Phase 3 keeps no received envelopes, so a copy's rows and its `part:` keys are all a receiver holds of a workspace. A copy keeps each unfinished part's arrival `seq` and body version as JSON in its key; a rewritten part that meets earlier ones drops them and the copy pulls its machine's operations again from the first, rewinding its cursor under its `apply.lock` (adapted from `rebuild_copy`), in `sync now` and the app's worker. A bare-text part from an earlier build, with no `seq`, stops the copy instead. Revision 10: the copy's global instruction events lose the deleted workspace's session names by the deleting machine's rule, judged within the copy. `Env::in_process` in the CLI's test support seeds large writes without a huge argument.
+- **Applying a revise:** a commit landing between preparing a revise and applying it makes Cadre refuse the apply, and a fresh prepare gets a new digest. Revision 9 was prepared three times for this; nothing is committed between the two steps now.
+
+### Review of PRs #135 and #136 (at `ad55c1c` and `fd52e90`)
+
+The orchestrator relayed 1 High, 7 Medium, and 6 Low; each was fixed on the PR that owns it, test first, and every new test fails with its fix undone.
+
+- **#135:** the `DELETE_SHARE` split is gone, since the service may hold an unsent row of 240-256 KiB after a send that timed out; such a row stays whole and is carried, replaced by op ID. A row the marker takes past the limit is still split, and its first part keeps its op ID, so a service holding it takes the part as a repeat. The service refuses a scrubbed form naming another machine or workspace, that is itself a delete, is too large, or has another `machine_seq` (`SCRUBBED_REFUSED`), and a delete of a workspace no stored operation names (`WORKSPACE_UNKNOWN`); an owed checkpoint is retried after every send; an operation marked scrubbed past 256 KiB is taken only as a repeat of the stored one. The docs say the pre-upgrade backup and off-site copies keep a deleted workspace. The delete names its writer on #135.
+- **#136:** #135's head came in by merge (`57a64da`). The receiver now looks for a received row of the workspace in its own database on the last part whether or not the copy held it, as a copy rebuilt after the erase doesn't, recording it under the own database's name (H1); it blanks the `was` name of copy sources in its own outbox (M3; sent ones keep the name on the body-blind service); it checkpoints both databases, and the record of deletions names the copy whose checkpoint is owed, retried per database (M4). `repull` keeps `REPULL` until the pull finishes and resumes from where the cursor stands (M6). A copy holding a part from before the upgrade is stopped to be rebuilt at the next Sync now, and a delete a machine sent of a workspace its copy doesn't hold is ignored and logged (L5). M5 is `e514627`.
+- **M7 waits:** #122's `folder:<gid>` and `located:<gid>` keys go with a delete once `main` with #122 is merged in.
+
+
+### Round 2 of PRs #135 and #136 (at `9f2a3f9` and `9604141`)
+
+The orchestrator relayed 1 High, 2 Medium, and 5 Low. All were fixed, test first, with every new test checked against its fix undone: #135 at `e6d7116` and `09dcac8`, and #136 at `ea1aa3f` after #135 came in by merge (`fd5dd49`). The spec changes go through revision 13.
+
+- **High, a switch of service:** a delete carried every row of the workspace in the outbox, including rows of the machine's earlier identities, which the new service refuses, so the workspace stayed there. The delete now carries only rows whose machine is the current identity and scrubs the rest locally. The CLI test switches services and checks the new one erases the workspace (AC-011).
+- **Medium, renumbering:** the delete never renumbers a row after scrubbing. A carried row whose scrubbed form passes 256 KiB goes alone in a share at its own op ID and `machine_seq`, within 256 + 16 KiB, from its own machine only. The service replaces the operation if it holds it, stores it if its `machine_seq` is the machine's next, and refuses it otherwise. The split before scrubbing stays, but only for unsent rows already past the limit as written: the service can't hold those, and nothing after them has been sent, so renumbering them moves nothing it holds. Without that split, a 300 KiB unsent row couldn't be carried at all. Tests: a send that timed out (the service holds X, not Y), a row never sent, and a row that isn't the next one.
+- **Medium, pruning:** backups are ordered by the time they were taken: a nightly backup counts as `<date>T030000Z`. The file just written is never pruned.
+- **Lows:**
+  - the backup's location in `docs/operations/sync-service.md`;
+  - tests for `permanent()`'s `WORKSPACE_UNKNOWN` and `SCRUBBED_REFUSED`;
+  - the store's exemption for oversized operations, now limited to a lone delete;
+  - on #136, a pull again removes `REPULL` only if it still names where the pull began;
+  - "ignored" judged on the copy and the linked workspace together;
+  - a failed write to the own database on a delete's last part no longer stops the copy. The copy waits and pulls the delete again (`Outcome::Retry`). A pull again that meets the failure ends there with its markers kept: the marker it sets often equals the one it started from, so cleaning up at the end would have lost the retry, which the first fix did.
+- **Mutation gaps closed:** the own database's owed checkpoint, a pull resumed from the cursor, a marker changed during a pull, and the store's check for a stored operation of another workspace.
+- **Testing a failed write:** a held write lock fails the whole batch, because the cursor write at the end of `copies::apply` also needs the own database. A trigger that refuses `DELETE` on `workspaces` fails only the delete's write.
+
+### Round 3 of PRs #135 and #136 (at `1519cb2` and `8b3cdd8`)
+
+The orchestrator relayed two Mediums on #136 and two Lows on #135; the owner chose "Fix, light check, merge". All were fixed with every new test checked against its fix undone: #135 at `67d58bb`, #136 at `05a7b30` after #135 came in by merge. The spec changes are revision 14.
+
+- **A permanent own-database failure wedged the copy silently.** `Outcome::Retry` now carries a `Retrying` (`machine`, `seq`, `tries`, `why`), stored in the copy and reported by `apply`, `repull` (which now returns `Pulled`), `sync now`, `sync status`, and the app's log. After five tries the copy stops under the rebuild version, so the next Sync now rebuilds it and tries again rather than waiting for another version of Orc Notes; a success clears the retry. Every attempt counts, and a sync can make two (the page, then its pull again), so five tries pass in a few syncs.
+- **The retry lost the copy's name.** The first try commits the copy's removal before the own database fails, so the retry found nothing there and judged the delete ignored, with no copy in the record. The copy's transaction now keeps the name under `delete_pending:<gid>` until the record names it.
+- **Testing a failure with nothing linked:** with nothing linked, the own database's only write is blanking copy sources, so a sent `workspace.create` row from another identity, naming the workspace as its source, with a trigger refusing `UPDATE OF envelope` on `sync_outbox`, fails it without touching sends. `init --from` can't name another machine's workspace, since the copies live in their own databases.
+- **#135:** a marked operation stored new at the next `machine_seq` must name in its marker a workspace this machine first sent; a test covers the backup just written surviving a same-date nightly run with one kept.
+- **AC numbers:** check a criterion's number against the spec before citing it; round 2's "AC-011" was AC-010.
+
+### The re-check of PR #136 (at `05a7b30`)
+
+#135 merged into `track/workspace-delete` and #136 was retargeted there. The re-check found one Medium in round 3's retry bound; the owner chose "Fix it, then merge".
+
+- **A rebuild wiped the try count.** A copy stopped under the rebuild version is deleted and fetched again at the next Sync now, so a database that can never be written stopped, rebuilt, and stopped again at every few syncs, refetching all of history each time. The rebuild now marks the fresh copy with the delete's `seq` (`copy_rebuilt_for`). Tries that run out again at that `seq` stop the copy under `own-database`, saying a rebuild didn't help. Sync now never rebuilds such a copy: it sets it to pull the delete again with one try left, so a fixed database applies it at the next Sync now and a broken one stops it again at once. A success clears the mark.
+- **Counting rebuilds in a test:** a rebuild starts the copy's database afresh, so a key written into the copy after the stop shows by its going whether a later sync rebuilt it.
+- **Contract:** a `retrying` item's shape is pinned in `sync status`, from a copy holding the state a refused delete leaves, written from the real `Retrying` type.

@@ -682,6 +682,30 @@ fn shapes() -> Vec<(String, String)> {
             .json(),
     );
     record("sync status", env.json(&["sync", "status"]));
+    // A copy waiting to apply its machine's delete again, as one whose
+    // write to this machine's own database failed holds it
+    // (workspace-delete FR-011).
+    let copy = orcnotes::copies::copy_dir(&env.data, "0193b000-0000-7000-8000-000000000009");
+    std::fs::create_dir_all(&copy).unwrap();
+    let retrying = orcnotes::copies::Retrying {
+        machine: "0193b000-0000-7000-8000-000000000009".to_owned(),
+        seq: 7,
+        tries: 1,
+        why: "the database refused".to_owned(),
+    };
+    orcnotes_core::Store::open(&copy)
+        .unwrap()
+        .connection()
+        .execute(
+            "INSERT INTO sync_state (key, value) VALUES ('copy_delete_retrying', ?1)",
+            [serde_json::to_string(&retrying).unwrap()],
+        )
+        .unwrap();
+    record(
+        "sync status (a copy retrying a delete)",
+        env.json(&["sync", "status"]),
+    );
+    std::fs::remove_dir_all(&copy).unwrap();
     record(
         "sync disconnect",
         env.json(&["sync", "disconnect", "--reason", "Done."]),
@@ -2002,7 +2026,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "sync status",
-        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},service:{id:_,skew_seconds:_,time:_,version:_}}",
+        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},retrying:[],service:{id:_,skew_seconds:_,time:_,version:_}}",
+    ),
+    (
+        "sync status (a copy retrying a delete)",
+        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},retrying:[{machine:_,seq:_,tries:_,why:_}],service:{id:_,skew_seconds:_,time:_,version:_}}",
     ),
     (
         "sync disconnect",
@@ -2010,7 +2038,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "sync status (not connected)",
-        "{connected:_,connection:_,last_disconnect:{at:_,machine_name:_,paused:_,reason:_,service_url:_},machines:[],queued:_,reach:_,service:_}",
+        "{connected:_,connection:_,last_disconnect:{at:_,machine_name:_,paused:_,reason:_,service_url:_},machines:[],queued:_,reach:_,retrying:[],service:_}",
     ),
 ];
 

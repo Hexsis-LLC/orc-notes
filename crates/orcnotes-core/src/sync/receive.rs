@@ -1,0 +1,237 @@
+//! Applying another machine's `workspace.delete` (workspace-delete FR-011):
+//! the receiving machine removes the workspace from that machine's
+//! read-only copy, drops the parts it holds unfinished of the operations the
+//! delete names, and records the deletion, so a checkout it linked is told
+//! the user deleted it.
+//!
+//! A read-only copy holds only its own machine's work, and a delete is
+//! applied into the copy of the machine that sent it, so a delete one
+//! machine sends of another's workspace finds nothing to remove there.
+//! Phase 3 keeps no received envelopes, so there are no received
+//! operations to erase: what a copy holds of a workspace is its rows, and
+//! its unfinished parts.
+
+use crate::deletion::{Recorded, append, checkpoint, remove};
+use crate::error::Result;
+use crate::store::Store;
+use crate::sync::operation::{Envelope, Operation};
+use rusqlite::OptionalExtension;
+use std::path::Path;
+
+/// What applying a delete did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Applied {
+    /// The workspace's name, when the copy held it and no longer does,
+    /// including when an earlier try of this delete removed it there and
+    /// then failed in this machine's own database.
+    pub removed: Option<String>,
+    /// How many unfinished parts it dropped.
+    pub dropped_parts: usize,
+    /// Whether this machine's own database held the workspace, linked to a
+    /// checkout, and no longer does.
+    pub linked: bool,
+    /// Why writing this machine's own database failed on the last part,
+    /// which a later sync retries: the copy's part is done.
+    pub own_failed: Option<String>,
+}
+
+/// Applies the `workspace.delete` `envelope` into `copy`, the read-only
+/// copy of the machine that sent it, in one transaction with
+/// `PRAGMA secure_delete`, then retries the TRUNCATE checkpoint and records
+/// the deletion in the record of deletions in `data`, this machine's data
+/// folder. Each part drops the unfinished parts its `parted` names; the
+/// last part removes the workspace. A delete of a workspace the copy never
+/// held, or one applied twice, changes nothing.
+pub fn apply_workspace_delete(
+    copy: &mut Store,
+    data: &Path,
+    envelope: &Envelope,
+) -> Result<Applied> {
+    let (Operation::WorkspaceDelete(body), Some(gid)) = (&envelope.operation, &envelope.workspace)
+    else {
+        return Ok(Applied::default());
+    };
+    let args = &body.args;
+    let last = args.part >= args.parts;
+    let in_copy = |tx: &rusqlite::Transaction<'_>| -> Result<(Option<String>, usize)> {
+        let mut dropped_parts = 0;
+        for of in &args.parted {
+            dropped_parts += tx.execute(
+                "DELETE FROM sync_state WHERE key LIKE 'part:' || ?1 || ':%'",
+                [of],
+            )?;
+        }
+        if !last {
+            return Ok((None, dropped_parts));
+        }
+        let pending = pending_key(gid);
+        let target: Option<(i64, String)> = tx
+            .query_row(
+                "SELECT id, name FROM workspaces WHERE gid = ?1",
+                [gid],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        if let Some((id, _)) = &target {
+            // The copy's global instruction events name the workspace's
+            // sessions, as on its own machine; a name another workspace's
+            // session in the copy shares stays (revision 10).
+            let names = crate::sync::delete::session_names(tx, *id)?;
+            crate::sync::delete::strip_local_names(tx, &names)?;
+            remove(tx, *id)?;
+        }
+        let removed = match target {
+            // Kept until the record of deletions names it, so a try that
+            // fails in this machine's own database leaves the name for the
+            // next (review round 3 of #136).
+            Some((_, name)) => {
+                tx.execute(
+                    "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    rusqlite::params![pending, name],
+                )?;
+                Some(name)
+            }
+            None => tx
+                .query_row(
+                    "SELECT value FROM sync_state WHERE key = ?1",
+                    [&pending],
+                    |row| row.get(0),
+                )
+                .optional()?,
+        };
+        Ok((removed, dropped_parts))
+    };
+    let (removed, dropped_parts) = secure(copy, in_copy)?;
+    if !last {
+        return Ok(Applied {
+            dropped_parts,
+            ..Applied::default()
+        });
+    }
+    // This machine's own database, whether or not the copy held the
+    // workspace, as a copy rebuilt after the service erased it doesn't: a
+    // received workspace it keeps there, as one it linked a checkout to, goes
+    // too, and copies made from it lose its name (FR-011). The service
+    // stores a delete only from the workspace's first sender, so a delete
+    // relayed here is the owner's.
+    let failed = |error: crate::Error| Applied {
+        removed: removed.clone(),
+        dropped_parts,
+        own_failed: Some(error.message),
+        ..Applied::default()
+    };
+    let mut own = match Store::open(data) {
+        Ok(own) => own,
+        Err(error) => return Ok(failed(error)),
+    };
+    let in_own = |tx: &rusqlite::Transaction<'_>| -> Result<Option<(String, Option<String>)>> {
+        blank_copy_sources(tx, gid)?;
+        let linked: Option<(i64, String, Option<String>)> = tx
+            .query_row(
+                "SELECT id, name, repo_root FROM workspaces WHERE gid = ?1 AND received_at IS NOT NULL",
+                [gid],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let Some((id, name, root)) = linked else {
+            return Ok(None);
+        };
+        let names = crate::sync::delete::session_names(tx, id)?;
+        crate::sync::delete::strip_local_names(tx, &names)?;
+        remove(tx, id)?;
+        Ok(Some((name, root)))
+    };
+    let linked = match secure(&mut own, in_own) {
+        Ok(linked) => linked,
+        Err(error) => return Ok(failed(error)),
+    };
+    let was_linked = linked.is_some();
+    let name = removed
+        .clone()
+        .or_else(|| linked.as_ref().map(|(name, _)| name.clone()));
+    if let Some(name) = name {
+        let copy_done = removed.is_none()
+            || checkpoint(copy.connection(), crate::store::BUSY_TIMEOUT).unwrap_or(false);
+        let own_done = linked.is_none()
+            || checkpoint(own.connection(), crate::store::BUSY_TIMEOUT).unwrap_or(false);
+        // A failure to write the record leaves the delete applied: the copy
+        // no longer holds the workspace, and a checkout is told it has none.
+        let _ = append(
+            data,
+            Recorded {
+                workspace: name,
+                gid: Some(gid.clone()),
+                repo_root: linked.and_then(|(_, root)| root),
+                deleted_at: crate::clock::now(),
+                deleted_on: Some(body.writer.name.clone()).filter(|name| !name.is_empty()),
+                checkpointed: copy_done && own_done,
+                copy: removed.is_some().then(|| envelope.machine.clone()),
+            },
+        );
+    }
+    if removed.is_some() {
+        // A failure leaves the name, which only another try of this delete
+        // reads.
+        let _ = copy.write_unscoped(|tx| {
+            tx.execute("DELETE FROM sync_state WHERE key = ?1", [pending_key(gid)])?;
+            Ok(())
+        });
+    }
+    Ok(Applied {
+        removed,
+        dropped_parts,
+        linked: was_linked,
+        own_failed: None,
+    })
+}
+
+/// The `sync_state` key, in a copy, naming the workspace `gid` a delete
+/// removed there until the record of deletions names it.
+fn pending_key(gid: &str) -> String {
+    format!("delete_pending:{gid}")
+}
+
+/// Runs `f` in one write transaction of `store` with `PRAGMA secure_delete`.
+fn secure<T>(
+    store: &mut Store,
+    f: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>,
+) -> Result<T> {
+    store
+        .connection()
+        .pragma_update(None, "secure_delete", true)?;
+    let result = store.write_unscoped(f);
+    store
+        .connection()
+        .pragma_update(None, "secure_delete", false)?;
+    result
+}
+
+/// Blanks the `was` name of every copy source in this machine's outbox that
+/// names the deleted workspace `gid`, keeping the global ID for sync-service
+/// phase 4 (FR-010, FR-011). Copies already sent keep the name on the
+/// service, which reads no body.
+fn blank_copy_sources(tx: &rusqlite::Transaction<'_>, gid: &str) -> Result<()> {
+    let rows: Vec<(i64, String)> = tx
+        .prepare("SELECT id, envelope FROM sync_outbox WHERE kind = 'workspace.create'")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, text) in rows {
+        let mut envelope: serde_json::Value = serde_json::from_str(&text)?;
+        let source = &mut envelope["body"]["source"]["copy_from"];
+        if source["gid"].as_str() == Some(gid) && source["was"] != "" {
+            source["was"] = serde_json::Value::String(String::new());
+            tx.execute(
+                "UPDATE sync_outbox SET envelope = ?2 WHERE id = ?1",
+                rusqlite::params![id, envelope.to_string()],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Where the read-only copy of the machine `machine` lives in the data
+/// folder `data`, as the CLI keeps it.
+pub fn copy_dir(data: &Path, machine: &str) -> std::path::PathBuf {
+    data.join("sync").join("machines").join(machine)
+}

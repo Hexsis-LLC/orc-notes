@@ -83,31 +83,6 @@ fn workspace_gid(env: &Env) -> String {
         .unwrap()
 }
 
-/// Runs `args` in this test process, in `env`'s checkout and data folder: for writes with arguments too large for one process
-/// argument on Linux (128 KiB). It records the operation and sends
-/// nothing; the next write through the CLI sends it.
-fn in_process(env: &Env, args: &[&str]) {
-    use clap::Parser;
-    use orcnotes_core::sync::settings::{Files, writer};
-    let mut all = vec!["orcnotes"];
-    all.extend_from_slice(args);
-    let mut cli = orcnotes::cli::Cli::parse_from(all);
-    let mut store = Store::open(&env.data).unwrap();
-    store.set_writer(writer(&Files::in_dir(&env.data)).unwrap());
-    let mut ctx = orcnotes::context::Context::new(&cli, String::new())
-        .with_store(store)
-        .with_cwd(env.repo.clone());
-    // Recorded as the binary records a write.
-    let prepared = orcnotes::operations::prepare(&mut cli.command).unwrap();
-    ctx.record_as(cli.command.clone(), prepared);
-    if let Err(failure) = orcnotes::commands::run(&cli.command, &mut ctx) {
-        panic!(
-            "in process: {} ({:?})",
-            failure.error.message, failure.error.code
-        );
-    }
-}
-
 /// Deletes the workspace `repo` at a terminal, typing its name.
 fn delete(env: &Env) {
     let run = run_at_terminal(
@@ -516,20 +491,17 @@ mod given_operations_sent_in_parts {
         let (service, env, _) = connected();
         env.ack_pending("s1");
         let big = "Keep it. ".repeat(300 * 1024 / 9);
-        in_process(
-            &env,
-            &[
-                "--session",
-                "s1",
-                "instructions",
-                "add",
-                &big,
-                "--layer",
-                "global",
-                "--cadence",
-                "start",
-            ],
-        );
+        env.in_process(&[
+            "--session",
+            "s1",
+            "instructions",
+            "add",
+            &big,
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
         let id = env.json(&["instructions", "list", "--layer", "global"])["data"]["instructions"]
             .as_array()
             .unwrap()
@@ -545,20 +517,17 @@ mod given_operations_sent_in_parts {
             .to_owned();
         env.write(&["instructions", "edit", &id, "--text", "Keep it short."]);
         let secret = "Secret plan ".repeat(300 * 1024 / 12);
-        in_process(
-            &env,
-            &[
-                "--session",
-                "s1",
-                "instructions",
-                "add",
-                &secret,
-                "--layer",
-                "workspace",
-                "--cadence",
-                "start",
-            ],
-        );
+        env.in_process(&[
+            "--session",
+            "s1",
+            "instructions",
+            "add",
+            &secret,
+            "--layer",
+            "workspace",
+            "--cadence",
+            "start",
+        ]);
         // A write through the CLI sends what the in-process ones recorded.
         env.write(&["log", "add", "Sent the rest."]);
         let gid = workspace_gid(&env);
@@ -798,24 +767,21 @@ mod given_a_friction_settlement_adding_a_large_global_instruction {
             env.write(&["friction", "add", "shell", "--key", KEY]);
         }
         let text = "Quote it. ".repeat(300 * 1024 / 10);
-        in_process(
-            &env,
-            &[
-                "--session",
-                "s1",
-                "friction",
-                "settle",
-                KEY,
-                "--outcome",
-                "instruction",
-                "--add-instruction",
-                &text,
-                "--layer",
-                "global",
-                "--cadence",
-                "start",
-            ],
-        );
+        env.in_process(&[
+            "--session",
+            "s1",
+            "friction",
+            "settle",
+            KEY,
+            "--outcome",
+            "instruction",
+            "--add-instruction",
+            &text,
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
         env.write(&["log", "add", "Sent the settlement."]);
         delete(&env);
         (service, env, text)
@@ -975,20 +941,17 @@ mod given_a_large_global_instruction_the_service_stored_though_the_send_timed_ou
         let (service, env, _) = connected();
         env.ack_pending("s1");
         let text = "a".repeat(247 * 1024);
-        in_process(
-            &env,
-            &[
-                "--session",
-                "s1",
-                "instructions",
-                "add",
-                &text,
-                "--layer",
-                "global",
-                "--cadence",
-                "start",
-            ],
-        );
+        env.in_process(&[
+            "--session",
+            "s1",
+            "instructions",
+            "add",
+            &text,
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
         env.write(&["log", "add", "Sends the instruction."]);
         let op = outbox(&env)
             .into_iter()
