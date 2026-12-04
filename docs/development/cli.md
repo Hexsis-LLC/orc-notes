@@ -31,6 +31,25 @@ A notice, such as the one after a refresh, prints on standard output as a `notic
 
 Without `ORCNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `task install` installs the binary for real use into `~/.local/bin`, which must come before any other `orcnotes` on your PATH ([setup.md](setup.md#install-the-cli)), so it is the installed CLI whether you run it as `orcnotes` or by that path.
 
+## Delete a workspace
+
+Only a person deletes a workspace ([decision](../product-decisions.md#let-only-a-person-delete-a-workspace), [ADR 0023](../adr/0023-let-only-a-person-delete-a-workspace.md)): with `orcnotes workspace delete <name>`, from any folder, or in the desktop app under Settings › Workspaces.
+
+- **Who:** the command goes ahead only when its standard input and standard output are both terminals and `--json` isn't given. Otherwise it refuses with `HUMAN_ONLY`, telling an agent to ask the user, and changes no work; its one write is the refusal log's row, which names no session or workspace. It takes no `--session` and no `--reason`, and the skill gate doesn't hold it. A harness that gives its agent a pseudo-terminal could get past the check, so the skill also tells agents never to try.
+- **The confirmation:** it shows the workspace's repository, its sessions (naming the open ones), its entries and how many are unfinished, its fog items, log lines, and workspace instructions, and, for a shared workspace, the sync service it is erased from. Then the person types the workspace's name. Anything else, or the end of input, refuses with `DELETE_NOT_CONFIRMED` and changes nothing.
+- **What goes:** the workspace and every row it owns, in one transaction. Global and harness instructions and global friction policies stay, without the deleted session they name. It can't be undone, and Orc Notes makes no backup of it first.
+- **Afterwards:** a checkout of its repository, or `--workspace <name>`, is refused with `WORKSPACE_DELETED`, which tells an agent to ask the user before `orcnotes init` makes a new one. `orcnotes init` itself is unchanged.
+- **Other machines:** deleting a shared workspace on the machine it belongs to erases it from the sync service and every other machine, once the delete reaches the service; a machine that is offline or paused sends it when it next reaches the service. Another machine's workspace is refused with `WORKSPACE_ON_OTHER_MACHINE`: delete it there. A service this machine left, by switching to another service or with `--abandon-deletes`, keeps the workspace, and the other machines on it keep their copies, for good. Until deleting everywhere is built on the integration branch, a shared workspace is refused with the temporary `WORKSPACE_SHARED`, which never ships.
+
+What can still hold a deleted workspace's data, each removed by hand:
+
+- the migration backups beside the database, `orcnotes.db.backup-v<N>-*`, and the connect backups, `orcnotes.db.backup-<label>-*`;
+- on a machine moved from before the rename to Orc Notes, the old data folder the move kept beside the data folder, `<old identifier>.backup-<stamp>` (`data_move::backup_path`, [ADR 0012](../adr/0012-rename-to-orc-notes.md));
+- the record of deletions, `deleted-workspaces.json` in the data folder, which keeps each deleted workspace's name and repository path so a checkout can be told what happened;
+- the sync service's nightly backups, which age out ([sync-service.md](../operations/sync-service.md)).
+
+While another program, such as the app, is reading the database, the deleted data stays in the database's files until the next checkpoint; the command says so, and the next command that opens the database finishes it.
+
 ## Upgrade an existing install to schema version 7
 
 0.4.0, a minor version because the change is breaking ([ADR 0004](../adr/0004-cli-output-contract.md)), migrates the database to schema version 7 ([ADR 0021](../adr/0021-schema-version-7-checklists-retros-and-refusal-log.md)) and adds checklists, `entry reopen`, revisit times, retros, the refusal log, the context check, and `orcnotes session check`. It refuses what 0.3.x let through:
