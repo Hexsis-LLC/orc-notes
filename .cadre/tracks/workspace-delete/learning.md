@@ -266,3 +266,12 @@ On 2026-12-04 the orchestrator relayed the review of #110 at `b1b2427`: 1 High, 
   - the CLI sends after a person's delete and prints its `Sync:` line, and says when a service this machine left keeps the workspace (`Deleted.left_service`);
   - identities are recorded in the CLI's write transactions, in the delete's, and in the transaction a send opens before sending, never on a read; the app records only through its sends (the orchestrator's decision, for this track and `workspace-rename`);
   - tests isolate each recording path (a write that skips the network; `sync now` with no write; a read records nothing), and a core test seeds a part left over by a rewrite (an operation whose holds take two parts).
+
+### Re-review of PR #110 at `62e57ae`
+
+The orchestrator relayed the re-review: the High, M3, M4, and every Low held; the M1 and M2 fixes each left a Medium.
+
+- **M1's widened part was too large to carry.** `fit` widened a part up to the service's limit, and the `workspace.delete` carrying it then passed the limit and refused. It now cuts even slices of about the whole divided by the part count, each capped so the part fits inside a `workspace.delete` (`DELETE_SHARE` less the part's envelope). An end-to-end core test sends a global instruction in two nearly full parts and checks that every part and delete stays within the limit; the old `fit` fails it.
+- **M2's split came before the scrub.** The marker could take an unsent row over the limit after the delete's split, and the next send's split then moved a carried envelope's `machine_seq` (the reviewer's probe: `op-small-11` carried at 11 became 12). The delete now scrubs and rewrites first, then splits, then reads what it carries from the outbox rows as they finally stand. Tests keep the probe, for a global instruction and for a `machine.snapshot` ten bytes under the limit, each with a later small operation and a send's split after the delete; the old order fails both.
+- **Lows:** the sequence-number test now queues a later small operation and runs a send's split after the delete; a CLI test covers the line after a leave, removing the machine, letting a write learn it, and disconnecting.
+
