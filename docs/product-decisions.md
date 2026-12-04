@@ -579,9 +579,9 @@ Accepted on 2026-11-30. The owner said of the sync plan, version 4: "Audit any o
 
 Every kind of data follows five rules: shared configuration syncs and is checked again on replay; a session's work syncs and belongs to its session; holds are judged once, by the machine that wrote; history and counts are rebuilt by replay, never sent; and what belongs to a machine stays on it. The Cadre track `sync-service` carries it out in phases ([spec](../.cadre/tracks/sync-service/spec.md), ADRs [0015](adr/0015-sync-operations-and-ids.md), [0016](adr/0016-sync-transport.md), [0017](adr/0017-sync-service-stores-and-relays.md), and [0018](adr/0018-sync-machine-tokens-and-admin-secret.md)).
 
-Changed on 2026-12-04: a workspace's location on its machine, its repository's root or its folder, now goes to the other machines in `workspace.locate`, so they can show where it lives; the rest of what belongs to a machine still stays on it ([decision](#show-where-each-workspace-lives-on-every-machine)).
-
 Changed on 2026-12-04: decision 4 no longer holds for instructions. Global and harness instructions apply on all the owner's machines, and an instruction may be scoped to one machine ([Apply global and harness instructions on all the owner's machines](#apply-global-and-harness-instructions-on-all-the-owners-machines)). Global friction policies still stay per machine. Other machines' work also shows in the app's main views, read-only ([Show every machine's work in the main views, read-only](#show-every-machines-work-in-the-main-views-read-only)).
+
+Changed on 2026-12-04: a workspace's location on its machine, its repository's root or its folder, now goes to the other machines in `workspace.locate`, so they can show where it lives; the rest of what belongs to a machine still stays on it ([decision](#show-where-each-workspace-lives-on-every-machine)).
 
 ## Run task check in CI on every pull request
 

@@ -120,6 +120,40 @@ mod given_a_connected_machine_and_another_machines_copy_for_the_same_remote {
     }
 }
 
+#[test]
+fn given_another_machines_copy_being_rebuilt_when_the_cards_are_read_then_its_machine_isnt_listed()
+{
+    let service = SyncService::start();
+    let (omarchy, _) = service.add_machine("omarchy");
+    let (_uid, token) = service.add_machine("mac");
+    let dir = tempfile::tempdir().unwrap();
+    let (state, _home) = support::state(dir.path());
+    commands::sync_connect(
+        &state,
+        &service.url(),
+        &token,
+        Vec::new(),
+        Default::default(),
+        Vec::new(),
+    )
+    .unwrap();
+    add_repository(state.dir(), "orc-notes", "/mac/orc-notes");
+    let copy = orcnotes::copies::copy_dir(state.dir(), &omarchy);
+    std::fs::create_dir_all(&copy).unwrap();
+    add_repository(&copy, "app", "/home/someone/app");
+    std::fs::write(copy.join(orcnotes::copies::REBUILDING), b"").unwrap();
+
+    let cards = commands::workspaces(&state).unwrap();
+
+    let own = cards["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|card| card["read_only"] == false)
+        .unwrap();
+    assert_eq!(own["machines"].as_array().unwrap().len(), 1, "{own}");
+}
+
 /// The owner's headline case ("where the workspace lives, on which
 /// machines"): the other machine's copy filled the way sync fills it, by
 /// applying that machine's own outbox, its `workspace.locate` included.

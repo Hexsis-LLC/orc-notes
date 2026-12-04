@@ -315,6 +315,11 @@ fn other_databases(
         else {
             continue;
         };
+        // A copy being rebuilt is half-written; it's left out until it's
+        // whole (review round 3 of #132, M1).
+        if dir.join(orcnotes::copies::REBUILDING).exists() {
+            continue;
+        }
         let Ok(orcnotes_core::read_only::Opened::Ready(mut store)) =
             orcnotes_core::read_only::open(&dir)
         else {
