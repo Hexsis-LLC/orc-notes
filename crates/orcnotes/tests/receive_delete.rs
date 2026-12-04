@@ -301,7 +301,9 @@ fn two_machines_and_a_large_global_instruction() -> (SyncService, Env, Env, Stri
     ]);
     b.ok(&["sync", "now"]);
     let big = "Keep it. ".repeat(300 * 1024 / 9);
-    a.write(&[
+    a.in_process(&[
+        "--session",
+        "s1",
         "instructions",
         "add",
         &big,
@@ -310,6 +312,8 @@ fn two_machines_and_a_large_global_instruction() -> (SyncService, Env, Env, Stri
         "--cadence",
         "start",
     ]);
+    // A write through the CLI sends what the in-process one recorded.
+    a.write(&["log", "add", "Sent the instruction."]);
     (service, a, b, uid)
 }
 

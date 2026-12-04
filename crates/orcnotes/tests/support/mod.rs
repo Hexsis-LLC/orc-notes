@@ -54,6 +54,31 @@ pub struct Env {
 }
 
 impl Env {
+    /// Runs `args` in this test process, in the environment's checkout and
+    /// data folder, recorded as the binary records a write: for arguments
+    /// too large for one process argument on Linux (128 KiB). It sends
+    /// nothing; the next write through the CLI sends what it recorded.
+    pub fn in_process(&self, args: &[&str]) {
+        use clap::Parser;
+        use orcnotes_core::sync::settings::{Files, writer};
+        let mut all = vec!["orcnotes"];
+        all.extend_from_slice(args);
+        let mut cli = orcnotes::cli::Cli::parse_from(all);
+        let mut store = orcnotes_core::Store::open(&self.data).unwrap();
+        store.set_writer(writer(&Files::in_dir(&self.data)).unwrap());
+        let mut ctx = orcnotes::context::Context::new(&cli, String::new())
+            .with_store(store)
+            .with_cwd(self.repo.clone());
+        let prepared = orcnotes::operations::prepare(&mut cli.command).unwrap();
+        ctx.record_as(cli.command.clone(), prepared);
+        if let Err(failure) = orcnotes::commands::run(&cli.command, &mut ctx) {
+            panic!(
+                "in process: {} ({:?})",
+                failure.error.message, failure.error.code
+            );
+        }
+    }
+
     /// A new environment with the skill installed and acknowledged, so writes
     /// pass the skill gate.
     pub fn new() -> Env {
