@@ -112,6 +112,12 @@ pub enum ErrorCode {
     /// resumed. Also refuses `session check --have-all` before the plain
     /// check printed the instructions.
     ContextCheck,
+    /// The name is a workspace's former name: the workspace was renamed, and
+    /// `details.now` is its name now.
+    WorkspaceRenamed,
+    /// The workspace belongs to another machine, or this machine first
+    /// shared it under an earlier identity, so only its owner may change it.
+    WorkspaceOnOtherMachine,
     StaleSessions,
     InvalidInput,
     InvalidReference,
@@ -215,6 +221,8 @@ impl ErrorCode {
         ErrorCode::ReopenNotAllowed,
         ErrorCode::HumanStepNeedsHumanStatus,
         ErrorCode::ContextCheck,
+        ErrorCode::WorkspaceRenamed,
+        ErrorCode::WorkspaceOnOtherMachine,
         ErrorCode::StaleSessions,
         ErrorCode::InvalidInput,
         ErrorCode::InvalidReference,
@@ -318,6 +326,8 @@ impl ErrorCode {
             ErrorCode::ReopenNotAllowed => "REOPEN_NOT_ALLOWED",
             ErrorCode::HumanStepNeedsHumanStatus => "HUMAN_STEP_NEEDS_HUMAN_STATUS",
             ErrorCode::ContextCheck => "CONTEXT_CHECK",
+            ErrorCode::WorkspaceRenamed => "WORKSPACE_RENAMED",
+            ErrorCode::WorkspaceOnOtherMachine => "WORKSPACE_ON_OTHER_MACHINE",
             ErrorCode::StaleSessions => "STALE_SESSIONS",
             ErrorCode::InvalidInput => "INVALID_INPUT",
             ErrorCode::InvalidReference => "INVALID_REFERENCE",

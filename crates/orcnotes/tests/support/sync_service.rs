@@ -101,6 +101,18 @@ impl SyncService {
             .unwrap();
     }
 
+    /// The workspace names the service shows, as its web UI lists them.
+    pub fn workspace_names(&self) -> Vec<String> {
+        self.running()
+            .state
+            .store
+            .workspace_counts()
+            .unwrap()
+            .into_iter()
+            .map(|count| count.name)
+            .collect()
+    }
+
     /// The last operation's `seq` the service holds, 0 before the first.
     pub fn last_seq(&self) -> i64 {
         self.running().state.store.last_seq().unwrap()

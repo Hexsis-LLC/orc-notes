@@ -378,10 +378,17 @@ fn apply_locked(dir: &Path, op: &Relayed) -> Result<Outcome> {
         match &applying.operation {
             // A machine's own instructions and policies, mirrored as rows, so
             // its later changes to them replay in its copy.
+            // A share from an older schema is brought to this one first, and
+            // one from a newer schema stops the copy (workspace-rename FR-016).
             Operation::MachineSnapshot(body) => {
-                let result = store.write_unscoped(|tx| {
-                    orcnotes_core::sync::snapshot::mirror_machine(tx, &body.args)
-                });
+                let mut share = body.args.clone();
+                let result =
+                    orcnotes_core::sync::snapshot::migrate_machine(&mut share, applying.schema)
+                        .and_then(|()| {
+                            store.write_unscoped(|tx| {
+                                orcnotes_core::sync::snapshot::mirror_machine(tx, &share)
+                            })
+                        });
                 (store, result)
             }
             // Replay replaces a workspace the copy received with a newer

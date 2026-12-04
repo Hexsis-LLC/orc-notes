@@ -1002,9 +1002,24 @@ mod given_a_workspace_with_work_from_before_its_machine_connected {
     }
 
     #[test]
-    fn when_its_snapshot_is_from_another_schema_then_replaying_it_is_refused() {
+    fn when_its_snapshot_is_from_a_newer_schema_then_replaying_it_is_refused() {
         let (_service, _env, mut operations) = recorded_after_sharing();
-        operations[0].schema -= 1;
+        operations[0].schema += 1;
+
+        let (_dir, replayed) = replayed(&operations[..1]);
+
+        assert!(
+            replayed
+                .as_ref()
+                .is_err_and(|why| why.contains("can't be applied at schema")),
+            "{replayed:?}"
+        );
+    }
+
+    #[test]
+    fn when_its_snapshot_is_from_a_schema_with_no_step_then_replaying_it_is_refused() {
+        let (_service, _env, mut operations) = recorded_after_sharing();
+        operations[0].schema = 6;
 
         let (_dir, replayed) = replayed(&operations[..1]);
 
@@ -1123,5 +1138,67 @@ mod given_an_operation_naming_an_entry_of_its_workspace {
             "{}",
             refused.message
         );
+    }
+}
+
+/// The schema 7 `workspace.snapshot` committed before schema 8
+/// (workspace-rename FR-016; `tests/fixtures/README.md`).
+fn schema_7_snapshot() -> orcnotes_core::sync::operation::Envelope {
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/workspace-snapshot-schema-7.json"),
+    )
+    .unwrap();
+    orcnotes_core::sync::operation::Envelope::from_json(&text).unwrap()
+}
+
+mod given_a_snapshot_a_schema_7_build_recorded {
+    use super::*;
+
+    mod when_it_is_replayed_into_an_empty_database_at_this_schema {
+        use super::*;
+
+        fn act() -> (tempfile::TempDir, Result<(), String>) {
+            let snapshot = schema_7_snapshot();
+            assert_eq!(snapshot.schema, 7);
+            replayed(&[snapshot])
+        }
+
+        #[test]
+        fn then_it_applies() {
+            assert_eq!(act().1, Ok(()));
+        }
+
+        #[test]
+        fn then_its_workspace_is_there_with_its_name() {
+            let (dir, _) = act();
+            let conn = rusqlite::Connection::open(dir.path().join("orcnotes.db")).unwrap();
+            let name: String = conn
+                .query_row("SELECT name FROM workspaces", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(name, "repo");
+        }
+
+        #[test]
+        fn then_it_has_no_renames() {
+            let (dir, _) = act();
+            let conn = rusqlite::Connection::open(dir.path().join("orcnotes.db")).unwrap();
+            let renames: i64 = conn
+                .query_row("SELECT COUNT(*) FROM workspace_renames", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(renames, 0);
+        }
+
+        #[test]
+        fn then_its_entries_are_there() {
+            let (dir, _) = act();
+            let conn = rusqlite::Connection::open(dir.path().join("orcnotes.db")).unwrap();
+            let entries: i64 = conn
+                .query_row("SELECT COUNT(*) FROM entries", [], |row| row.get(0))
+                .unwrap();
+            assert!(entries > 0);
+        }
     }
 }

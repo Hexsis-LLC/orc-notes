@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { ApiError } from './errors';
+import { moveViews } from '$lib/prefs/preferences.svelte';
 import type {
 	ActivityItem,
 	Comparison,
@@ -78,12 +79,33 @@ export const commandNames = [
 
 export type CommandName = (typeof commandNames)[number];
 
+/** Who follows a workspace's rename when a command refuses its former name. */
+let renameFollower: ((error: ApiError) => void) | null = null;
+
+/**
+ * Sets the one handler every command's `WORKSPACE_RENAMED` goes to
+ * (workspace-rename FR-018), or none with null. The app's root layout sets
+ * it, so the client stays free of navigation.
+ */
+export function setRenameFollower(follower: ((error: ApiError) => void) | null): void {
+	renameFollower = follower;
+}
+
 async function call<T>(command: CommandName, args: Record<string, unknown> = {}): Promise<T> {
+	let value: T;
 	try {
-		return await invoke<T>(command, args);
+		value = await invoke<T>(command, args);
 	} catch (reason) {
-		throw ApiError.from(reason);
+		const error = ApiError.from(reason);
+		if (error.code === 'WORKSPACE_RENAMED') renameFollower?.(error);
+		throw error;
 	}
+	// A rename the app never met as a refusal still moves the view it
+	// remembered for the workspace's former name (FR-019).
+	if (command === 'workspaces') {
+		moveViews((value as { workspaces?: WorkspaceCard[] }).workspaces ?? []);
+	}
+	return value;
 }
 
 export const api = {

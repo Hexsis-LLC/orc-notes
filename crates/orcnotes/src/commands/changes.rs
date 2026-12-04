@@ -13,7 +13,7 @@ use crate::render::{
 };
 use orcnotes_core::clock;
 use orcnotes_core::entry::{self, Change};
-use orcnotes_core::{checkpoint, fog, friction, retro, session};
+use orcnotes_core::{checkpoint, fog, friction, retro, session, workspace};
 use serde_json::json;
 
 /// `changes`: the entries changed since a point, then the session events,
@@ -23,7 +23,7 @@ use serde_json::json;
 pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
     let since = entry::parse_since(&args.since)?;
     let session = ctx.session_flag.clone();
-    let (changes, events, fog_events, friction, checkpoints, retros) =
+    let (changes, events, fog_events, friction, checkpoints, retros, renames) =
         ctx.read(|tx, workspace| {
             let changes = entry::changes_since(tx, workspace, &since, session.as_deref())?;
             let after = entry::since_time(tx, workspace, &since)?;
@@ -33,7 +33,16 @@ pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
             let friction = friction::changes_since(tx, workspace, &after, session_row)?;
             let checkpoints = checkpoint::changes_since(tx, workspace, &after, session_row)?;
             let retros = retro::recorded_since(tx, workspace, &after, session_row)?;
-            Ok((changes, events, fog_events, friction, checkpoints, retros))
+            let renames = workspace::renames_since(tx, workspace, &after, session_row)?;
+            Ok((
+                changes,
+                events,
+                fog_events,
+                friction,
+                checkpoints,
+                retros,
+                renames,
+            ))
         })?;
     let text =
         if changes.is_empty()
@@ -42,6 +51,7 @@ pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
             && friction.is_empty()
             && checkpoints.is_empty()
             && retros.is_empty()
+            && renames.is_empty()
         {
             format!("Nothing changed since {}.", args.since)
         } else {
@@ -113,6 +123,13 @@ pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
                     }),
                 ));
             }
+            if !renames.is_empty() {
+                text.push_str("\n\n");
+                text.push_str(&section(
+                    "Workspace renames",
+                    renames.iter().map(crate::commands::workspace::rename_line),
+                ));
+            }
             text
         };
     Ok(Output::new(
@@ -124,6 +141,7 @@ pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
             "friction": to_value(&friction),
             "checkpoints": to_value(&checkpoints),
             "retros": to_value(&retros),
+            "workspace_renames": to_value(&renames),
         }),
         text,
     ))

@@ -210,6 +210,7 @@ pub fn writer_of(connection: &Connection) -> crate::sync::scope::Writer {
     crate::sync::scope::Writer {
         this: machine(&connection.machine),
         known: connection.machines.iter().map(machine).collect(),
+        service: Some(connection.service.id.clone()),
     }
 }
 
