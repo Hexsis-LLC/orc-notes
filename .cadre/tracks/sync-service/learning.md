@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":4,"planRevision":5,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":5,"planRevision":6,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 4
-- Plan revision: 5
+- Spec revision: 5
+- Plan revision: 6
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -25,6 +25,7 @@ Reassessed in revision 2 against refresh `20261130d`'s pattern text: `actionable
 Reassessed in refresh `20261201`: `actionable-refusals` gained the install-advice rule (quick records from PR #69) and the sync service's start-up refusals (this track's phase 1), so its hash moves from `feb5822d…` to `4800e090…`. `orcnotes-sync unlock`, which review round 2 removed, leaves the constraints. `core-invariant-guards` and `scope-guards-to-the-change` are unchanged and still apply from phase 4. The same refresh brings `.cadre/product.md`, `tech-stack.md`, and `guidelines.md` up to date with the sync decisions, the service crate and its dependency boundary, the network uses, and CI, as Phase 1's "What the Cadre refresh must change before phase 2" lists; the spec and plan are unchanged.
 Reassessed in revision 4: phase 3 gains three tasks from PR #77's fix round; the patterns, their hashes, and their applicability are unchanged.
 Reassessed in revision 5: Sync now (T3.9) adds `orcnotes sync now` and its refusals, `SYNC_NOT_CONNECTED` new among them, which follow `actionable-refusals`; the patterns, their hashes, and their applicability are otherwise unchanged.
+Reassessed in revision 6: phases 4 and 5 add `REFERENCE_AMBIGUOUS`, `INSTRUCTION_ON_OTHER_MACHINE`, and the CLI's use of `WORKSPACE_ON_OTHER_MACHINE` (shared with `workspace-rename` and `workspace-delete`), which follow `actionable-refusals`: the advice names the exact `--machine <name>` or qualified reference to use, or the machine to run a write on, and a test follows it. `scope-guards-to-the-change` applies to phase 5: an edit or removal on the owning machine checks only its own sessions' pending instructions, and a received change never refuses a write here, only gives a notice. `core-invariant-guards` applies to phase 5's scope checks, made in the core on every path that adds, edits, or refreshes an instruction. The patterns and their hashes are unchanged.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: The decisions and the sync service
