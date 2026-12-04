@@ -819,6 +819,38 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
         assert!(stopped);
     }
 
+    /// Issue #114: a copy 0.5.0 stopped over an operation's recorded holds
+    /// starts again when the worker's stream opens, with no Sync now.
+    #[test]
+    fn when_its_copy_was_stopped_over_recorded_holds_then_the_worker_rebuilds_it() {
+        let connected = connected();
+        let (omarchy, _) = connected.service.add_machine("omarchy");
+        connected.service.send_snapshot_as(&omarchy, "theirs");
+        let dir = orcnotes::copies::copy_dir(connected.state.dir(), &omarchy);
+        std::fs::create_dir_all(&dir).unwrap();
+        let stopped = serde_json::json!({
+            "machine": omarchy,
+            "seq": 1,
+            "version": "0.5.0",
+            "why": "replaying an operation raised other holds than it recorded: {} instead of {}",
+        });
+        orcnotes_core::Store::open(&dir)
+            .unwrap()
+            .write_unscoped(|tx| {
+                tx.execute(
+                    "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)",
+                    [stopped.to_string()],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+
+        start_worker(&connected.state);
+
+        let rebuilt = eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
+        assert!(rebuilt, "{:?}", copy_names(&connected.state, &omarchy));
+    }
+
     #[test]
     fn when_the_worker_is_live_then_it_holds_the_live_lock() {
         let (connected, _) = setup();
