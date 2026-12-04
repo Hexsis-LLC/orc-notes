@@ -121,13 +121,14 @@ Each card on the workspace list shows where its workspace lives ([decision](../p
 
 A toast confirms an action that has no result of its own on screen ([decision](../product-decisions.md#confirm-actions-that-show-nothing-with-a-small-toast); `src/lib/nav/toasts.svelte.ts`, `Toaster.svelte`).
 
-- **Where and how:** in the window's bottom right corner, on the gutter, clear of the map's zoom control and Key on the left. One line on the raised surface with a hairline border, a glyph before it, and a dismiss button. At most two show; a newer one pushes out the oldest. Each goes after 2 s, waiting while the pointer rests on the toasts. An error has the accent's border, tint, and alert glyph, gives the reason, and stays until it's dismissed.
+- **Where and how:** in the window's bottom right corner, on the gutter, clear of the map's zoom control and Key on the left. One line on the raised surface with a hairline border, a glyph before it, and a dismiss button. At most two show; a newer one pushes out the oldest, but never one with an action, which stays until it's used or dismissed. Each goes after 2 s, waiting while the pointer rests on the toasts. An error has the accent's border, tint, and alert glyph, gives the reason, and stays until it's dismissed.
 - **Heard too:** every toast is announced through the app's one polite live region. With reduced motion it appears and goes with no fade.
 - **What gets one:**
   - copy link from any button (the toolbar's, a card's, a row's, a workspace card's, a Waiting on you item's, a human note's, an instruction's), ⌘⇧C, and the app menu: "Link copied";
   - refresh by its button, ⌘R, or the app menu: "Up to date", in place of the spoken-only "Refreshed";
   - in Settings: installing, updating, or removing the skill; turning the update check on or off; and Check now, which says why updates aren't available;
   - following a workspace's rename: "The workspace <old> is now <new>.", once per rename in a run ([Following a rename](#following-a-rename));
+  - a reference without a machine that opened this machine's workspace when other machines have one of the same name: one toast giving every such machine's reference, with an Open <machine>'s action for each (sync-service FR-027, FR-030);
   - every failure with nothing else to show it: a link that can't be copied, a refresh that fails, a reference that can't open (from Open reference, which also shows it inline, a link in a note, or macOS), a skill action the core refuses (also inline), the update switch, Check now, Reveal in Finder, and a web link the browser can't open.
 - **What doesn't:** navigating, opening a map, a filter or toggle, the key, zooming, Reveal in Finder and web links that work (Finder and the browser show them), and Back's return, which has its own highlight and announcement.
 

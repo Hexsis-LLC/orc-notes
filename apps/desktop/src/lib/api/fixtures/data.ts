@@ -684,8 +684,21 @@ export const entries: Record<string, FixtureEntry[]> = {
 		})
 	],
 	'reading-list': [],
-	'hexsis-site': []
+	'hexsis-site': [],
+	'security-pack': []
 };
+
+/**
+ * Omarchy's own orc-notes, which its copy here holds (sync-service FR-030):
+ * the same work as this machine's, but its question about session logs is
+ * still open, so exactly one entry, e30, waits on you there, as its card
+ * counts.
+ */
+export const omarchyEntries: FixtureEntry[] = entries['orc-notes'].map((e) =>
+	e.id === 'e23'
+		? { ...structuredClone(e), status: 'open', versions: structuredClone(e.versions.slice(0, 1)) }
+		: structuredClone(e)
+);
 
 export const fog: Record<string, FogItem[]> = {
 	'orc-notes': [

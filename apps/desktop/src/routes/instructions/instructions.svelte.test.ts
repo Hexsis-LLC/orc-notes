@@ -39,6 +39,14 @@ async function show(search = '') {
 	flushSync();
 }
 
+/**
+ * The row that has focus, or null when focus is anywhere else: with no row
+ * focused it's the body, whose text holds every row's (review round 2 of
+ * #139, M1).
+ */
+const focusedRow = () =>
+	document.activeElement?.matches('li.row.focused') ? document.activeElement : null;
+
 const section = (name: RegExp) =>
 	screen.getByRole('heading', { level: 2, name }).closest('section')!;
 
@@ -104,7 +112,7 @@ describe('Given global instructions i1 and i2, a claude-code i3, and a codex i4'
 		beforeEach(() => show('?focus=i3'));
 
 		it('Then i3 takes focus', () => {
-			expect(document.activeElement?.textContent).toContain('Instruction i3');
+			expect(focusedRow()?.textContent).toContain('Instruction i3');
 		});
 	});
 });
@@ -180,7 +188,7 @@ describe("Given the MacBook Pro's instructions and Omarchy's kept here", () => {
 		beforeEach(() => show('?focus=id-omarchy:i20'));
 
 		it("Then Omarchy's i20 takes focus", () => {
-			expect(document.activeElement?.textContent).toContain('Instruction i20');
+			expect(focusedRow()?.textContent).toContain('Instruction i20');
 		});
 	});
 
@@ -188,7 +196,7 @@ describe("Given the MacBook Pro's instructions and Omarchy's kept here", () => {
 		beforeEach(() => show('?focus=i20'));
 
 		it('Then i20 takes focus', () => {
-			expect(document.activeElement?.textContent).toContain('Instruction i20');
+			expect(focusedRow()?.textContent).toContain('Instruction i20');
 		});
 	});
 });
