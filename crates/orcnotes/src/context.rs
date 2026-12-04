@@ -256,6 +256,10 @@ impl Context {
                         moves.join(", ")
                     ));
                 }
+                // Other machines' instructions, kept here from their copies,
+                // before the command works out what's due (FR-033).
+                let kept = crate::kept::keep(&mut store, writer)?;
+                self.notices.extend(kept);
             }
             self.store = Some(store);
         }
@@ -293,6 +297,18 @@ impl Context {
     /// found by its name here, or the one the operation creates; for a
     /// machine-level write, which names none, its acting session's.
     fn replay_locator(&self, replaying: &crate::operations::Replaying) -> Result<Locator> {
+        // A machine-level write with no acting session, such as a global
+        // instruction's change, acts in no workspace, as it did where it
+        // was written outside any (sync-service phase 5).
+        if replaying.workspace_gid.is_none()
+            && replaying.session_gid.is_none()
+            && replaying.created.is_none()
+        {
+            return Err(Error::new(
+                ErrorCode::NotInWorkspace,
+                "the operation acts in no workspace",
+            ));
+        }
         let found = match (
             &replaying.workspace_gid,
             &replaying.session_gid,

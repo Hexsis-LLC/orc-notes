@@ -1,11 +1,15 @@
-//! Instructions: global, harness, and workspace layers, each with a cadence
-//! that says when it is due, and the instructions view (spec FR-024 to
-//! FR-027). Due instructions stay pending in a session until acknowledged,
+//! Instructions: global, harness, machine, and workspace layers, each with a
+//! cadence that says when it is due, and the instructions view (spec FR-024
+//! to FR-027). On connected machines, global and harness instructions apply
+//! on every machine, and one can be scoped to one machine; another
+//! machine's are kept here from its copy (sync-service phase 5, FR-032 to
+//! FR-036). Due instructions stay pending in a session until acknowledged,
 //! and hold its writes until then, or, for close instructions a refused close
 //! stored, its next close (ADR 0006).
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
+use crate::machine::MachineRef;
 use crate::session::{self, Session};
 use crate::types::{Reason, StalenessRule, validate_harness, validate_slug};
 use crate::workflow_reference::{WorkflowReference, workflow_reference};
@@ -25,19 +29,39 @@ pub enum Layer {
     Global,
     /// Every session in one harness.
     Harness,
+    /// Every session on one machine, in any harness (sync-service phase 5,
+    /// FR-032).
+    Machine,
     /// Every session in one workspace.
     Workspace,
 }
 
 impl Layer {
-    pub const ALL: [Layer; 3] = [Layer::Global, Layer::Harness, Layer::Workspace];
+    pub const ALL: [Layer; 4] = [
+        Layer::Global,
+        Layer::Harness,
+        Layer::Machine,
+        Layer::Workspace,
+    ];
 
-    /// The stored and JSON form: `global`, `harness`, or `workspace`.
+    /// The JSON and CLI form: `global`, `harness`, `machine`, or
+    /// `workspace`.
     pub fn as_str(self) -> &'static str {
         match self {
             Layer::Global => "global",
             Layer::Harness => "harness",
+            Layer::Machine => "machine",
             Layer::Workspace => "workspace",
+        }
+    }
+
+    /// The stored form: a machine instruction is stored as `global` with
+    /// its `scope_machine`, so the layer's `CHECK` stays as it is (ADR
+    /// 0002's 2026-12-04 note).
+    fn stored(self) -> &'static str {
+        match self {
+            Layer::Machine => "global",
+            layer => layer.as_str(),
         }
     }
 }
@@ -58,7 +82,7 @@ impl FromStr for Layer {
             .ok_or_else(|| {
                 Error::new(
                     ErrorCode::InvalidInput,
-                    format!("'{text}' isn't a layer; use global, harness, or workspace"),
+                    format!("'{text}' isn't a layer; use global, harness, machine, or workspace"),
                 )
             })
     }
@@ -260,7 +284,8 @@ impl Moment {
     }
 }
 
-/// An instruction as agents see it: `{id, layer, harness, cadence, text}`.
+/// An instruction as agents see it: `{id, layer, harness, cadence, text,
+/// scope, owner}`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Instruction {
     #[serde(skip)]
@@ -274,10 +299,36 @@ pub struct Instruction {
     pub harness: Option<String>,
     pub cadence: Cadence,
     pub text: String,
+    /// Which sessions it applies to: its layer, its harness, and the one
+    /// machine it applies on, if any (sync-service phase 5, FR-036).
+    pub scope: Scope,
+    /// The machine that owns it: this machine for its own once this machine
+    /// has connected, the other machine for one kept here from that
+    /// machine's copy, and none for a workspace instruction or on a machine
+    /// that never connected (FR-036).
+    pub owner: Option<MachineRef>,
+    /// Whether this machine owns it, so it can change here (FR-033).
+    #[serde(skip)]
+    pub owned_here: bool,
+    /// Whether it applies on every machine: a global or harness instruction
+    /// with no machine, on a machine that is or was connected (FR-036).
+    #[serde(skip)]
+    pub everywhere: bool,
     /// How it was removed; only a removed instruction carries it, as the
     /// fields `removed_at`, `removed_reason`, and `removed_session`.
     #[serde(flatten)]
     pub removal: Option<Removal>,
+}
+
+/// Which sessions an instruction applies to (sync-service phase 5, FR-032):
+/// `layer` and `harness` as the instruction has them, and `machine`, the one
+/// machine it applies on, for a machine instruction and for one harness on
+/// one machine.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Scope {
+    pub layer: Layer,
+    pub harness: Option<String>,
+    pub machine: Option<MachineRef>,
 }
 
 /// An instruction given a new number when its machine connected, so global
@@ -555,13 +606,41 @@ pub struct Removal {
 }
 
 impl Instruction {
-    /// The layer as text output names it: `global`, `harness <name>`, or
-    /// `workspace` (ADR 0004).
+    /// The scope as text output names it (ADR 0004): `global`, `harness
+    /// <name>`, `machine <machine>`, or `workspace`; then, on a connected
+    /// machine, `· every machine` for a global or harness one with no
+    /// machine, or `· on <machine>` for one harness on one machine; then
+    /// `· from <machine>` for another machine's (sync-service FR-036), such
+    /// as `harness t3-code · every machine · from MacBook Pro`.
     pub fn layer_label(&self) -> String {
-        match (&self.layer, &self.harness) {
-            (Layer::Harness, Some(harness)) => format!("harness {harness}"),
-            (layer, _) => layer.as_str().to_owned(),
+        let mut label = match (&self.layer, &self.harness, &self.scope.machine) {
+            (Layer::Harness, Some(harness), _) => format!("harness {harness}"),
+            (Layer::Machine, _, Some(machine)) => format!("machine {}", machine.name),
+            (layer, _, _) => layer.as_str().to_owned(),
+        };
+        match (&self.layer, &self.scope.machine) {
+            (Layer::Harness, Some(machine)) => label.push_str(&format!(" · on {}", machine.name)),
+            (Layer::Global | Layer::Harness, None) if self.everywhere => {
+                label.push_str(" · every machine");
+            }
+            _ => {}
         }
+        if !self.owned_here
+            && let Some(owner) = &self.owner
+        {
+            label.push_str(&format!(" · from {}", owner.name));
+        }
+        label
+    }
+
+    /// Whether it applies on the machine `here` (its global ID, or `None`
+    /// on a machine that never connected): it has no machine, or `here` is
+    /// its machine (FR-034).
+    pub fn applies_on(&self, here: Option<&str>) -> bool {
+        self.scope
+            .machine
+            .as_ref()
+            .is_none_or(|machine| Some(machine.id.as_str()) == here)
     }
 }
 
@@ -572,11 +651,37 @@ macro_rules! columns {
          instructions.cadence, instructions.text, instructions.removed_at,
          instructions.removed_reason,
          (SELECT name FROM sessions WHERE sessions.id = instructions.removed_session_id),
-         instructions.number"
+         instructions.number, instructions.scope_machine,
+         (SELECT name FROM machines WHERE machines.gid = instructions.scope_machine
+           ORDER BY machines.id DESC LIMIT 1),
+         instructions.owner_machine,
+         (SELECT name FROM machines WHERE machines.gid = instructions.owner_machine
+           ORDER BY machines.id DESC LIMIT 1),
+         (SELECT value FROM sync_state WHERE key = 'this_machine'),
+         (SELECT value FROM sync_state WHERE key = 'this_machine_name')"
     };
 }
 
+/// The `sync_state` key holding this machine's global ID once it has
+/// connected, which says which machine instructions apply here, even while
+/// the connection is paused (sync-service phase 5, FR-034).
+pub const THIS_MACHINE: &str = "this_machine";
+
+/// The SQL that's true of a row that applies on this machine: it has no
+/// machine, or its machine is this one.
+const APPLIES_HERE: &str = "(scope_machine IS NULL
+      OR scope_machine = (SELECT value FROM sync_state WHERE key = 'this_machine'))";
+
+/// The layer a row's columns make, as SQL: `machine` for one stored as
+/// `global` with a machine.
+const LAYER_OF_ROW: &str =
+    "(CASE WHEN layer = 'global' AND scope_machine IS NOT NULL THEN 'machine' ELSE layer END)";
+
 const SELECT: &str = concat!("SELECT ", columns!(), " FROM instructions");
+
+/// How many columns [`columns!`] names, so a query that adds its own after
+/// them reads those from here.
+const COLUMN_COUNT: usize = 16;
 
 const ORDER: &str = "ORDER BY CASE layer WHEN 'global' THEN 0 WHEN 'harness' THEN 1 ELSE 2 END, id";
 
@@ -586,11 +691,42 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Instruction> {
     // from its slot; for every instruction from before schema 6 it's the row
     // ID (ADR 0003's 2026-12-01 note).
     let number: i64 = row.get(9)?;
+    let machine = |id: Option<String>, name: Option<String>| {
+        id.map(|id| MachineRef {
+            name: name.unwrap_or_else(|| id.clone()),
+            id,
+        })
+    };
+    let stored: Layer = row.get(1)?;
+    let harness: Option<String> = row.get(2)?;
+    let scope_machine = machine(row.get(10)?, row.get(11)?);
+    let owner_machine = machine(row.get(12)?, row.get(13)?);
+    let this = machine(row.get(14)?, row.get(15)?);
+    let layer = match (stored, &scope_machine) {
+        (Layer::Global, Some(_)) => Layer::Machine,
+        (layer, _) => layer,
+    };
+    let owned_here = owner_machine.is_none();
+    let everywhere = this.is_some()
+        && matches!(layer, Layer::Global | Layer::Harness)
+        && scope_machine.is_none();
     Ok(Instruction {
         row_id,
         id: format!("i{number}"),
-        layer: row.get(1)?,
-        harness: row.get(2)?,
+        layer,
+        harness: harness.clone(),
+        scope: Scope {
+            layer,
+            harness,
+            machine: scope_machine,
+        },
+        owner: match layer {
+            Layer::Workspace => None,
+            _ if owned_here => this,
+            _ => owner_machine,
+        },
+        owned_here,
+        everywhere,
         workspace_id: row.get(3)?,
         cadence: row.get(4)?,
         text: row.get(5)?,
@@ -692,7 +828,7 @@ fn validate_text(text: &str) -> Result<&str> {
 
 /// Adds an instruction, recording an `added` event made by `acting`, if any.
 /// The harness layer needs a harness, the workspace layer a workspace, and
-/// no other layer takes a harness.
+/// no other layer takes a harness. [`add_scoped`] adds one for one machine.
 pub fn add(
     conn: &Connection,
     layer: Layer,
@@ -702,7 +838,53 @@ pub fn add(
     text: &str,
     acting: Option<&Session>,
 ) -> Result<Instruction> {
+    add_scoped(conn, layer, harness, None, workspace, cadence, text, acting)
+}
+
+/// Refuses a machine the layer doesn't take, or a machine layer without one,
+/// with `INVALID_INPUT` (sync-service FR-032): `--layer machine` needs
+/// `--machine`, the harness layer takes one for one harness on one machine,
+/// and the global and workspace layers take none. Run before the machine's
+/// name is looked up, so the flags' shape is refused first.
+pub fn check_scope(layer: Layer, harness: Option<&str>, machine: bool) -> Result<()> {
+    match (layer, machine) {
+        (Layer::Machine, false) => Err(Error::new(
+            ErrorCode::InvalidInput,
+            "a machine instruction needs its machine; give --machine <name>",
+        )),
+        (Layer::Machine, true) if harness.is_some() => Err(Error::new(
+            ErrorCode::InvalidInput,
+            "a machine instruction takes no harness; for one harness on one machine use --layer harness --harness <harness> --machine <name>",
+        )),
+        (Layer::Global, true) => Err(Error::new(
+            ErrorCode::InvalidInput,
+            "a global instruction applies on every machine, so it takes no --machine; use --layer machine --machine <name> for one machine, or drop --machine",
+        )),
+        (Layer::Workspace, true) => Err(Error::new(
+            ErrorCode::InvalidInput,
+            "a workspace instruction applies in its workspace on every machine, so it takes no --machine; drop --machine, or use --layer machine --machine <name> for every session on one machine",
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// [`add`], scoped to the machine `machine` names by its global ID: a
+/// machine instruction, or a harness one for one harness on that machine
+/// (sync-service FR-032). The caller has checked the machine is one this
+/// machine knows.
+#[allow(clippy::too_many_arguments)]
+pub fn add_scoped(
+    conn: &Connection,
+    layer: Layer,
+    harness: Option<&str>,
+    machine: Option<&str>,
+    workspace: Option<&Workspace>,
+    cadence: Cadence,
+    text: &str,
+    acting: Option<&Session>,
+) -> Result<Instruction> {
     let text = validate_text(text)?;
+    check_scope(layer, harness, machine.is_some())?;
     let (harness, workspace_id) = match layer {
         Layer::Harness => {
             let harness = harness.ok_or_else(|| {
@@ -720,7 +902,7 @@ pub fn add(
                 format!("a {layer} instruction takes no harness; use --layer harness"),
             ));
         }
-        Layer::Global => (None, None),
+        Layer::Global | Layer::Machine => (None, None),
         Layer::Workspace => {
             let workspace = workspace.ok_or_else(|| {
                 Error::new(
@@ -732,15 +914,17 @@ pub fn add(
         }
     };
     conn.execute(
-        "INSERT INTO instructions (layer, harness, workspace_id, cadence, text, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+        "INSERT INTO instructions
+             (layer, harness, workspace_id, cadence, text, created_at, updated_at, scope_machine)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6, ?7)",
         params![
-            layer.as_str(),
+            layer.stored(),
             harness,
             workspace_id,
             cadence.to_string(),
             text,
-            clock::now()
+            clock::now(),
+            machine
         ],
     )?;
     let added = conn.query_row(
@@ -773,21 +957,86 @@ pub fn edit(
     cadence: Option<Cadence>,
     acting: Option<&Session>,
 ) -> Result<Instruction> {
+    edit_scoped(conn, id, workspace, text, cadence, None, acting)
+}
+
+/// How `instructions edit` changes an instruction's machine (sync-service
+/// FR-032).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rescope<'a> {
+    /// Applies on the one machine this global ID names (`--machine`).
+    Machine(&'a str),
+    /// Applies on every machine again (`--any-machine`).
+    AnyMachine,
+}
+
+/// Refuses a change to `instruction` when another machine owns it, with
+/// `INSTRUCTION_ON_OTHER_MACHINE` naming that machine (sync-service FR-033).
+fn ensure_owned_here(instruction: &Instruction, verb: &str) -> Result<()> {
+    if instruction.owned_here {
+        return Ok(());
+    }
+    let machine = instruction
+        .owner
+        .as_ref()
+        .map_or("another machine", |owner| owner.name.as_str());
+    Err(Error::new(
+        ErrorCode::InstructionOnOtherMachine,
+        format!(
+            "{} is {machine}'s instruction, kept here from its copy, so it changes only on {machine}; run `orcnotes instructions {verb} {}` there",
+            instruction.id, instruction.id
+        ),
+    )
+    .with_details(serde_json::json!({
+        "instruction": instruction.id,
+        "machine": instruction.owner,
+    })))
+}
+
+/// [`edit`], also rescoping a global or harness instruction to one machine,
+/// or back to every machine, with `rescope` (sync-service FR-032). Another
+/// machine's instruction is refused with `INSTRUCTION_ON_OTHER_MACHINE`.
+pub fn edit_scoped(
+    conn: &Connection,
+    id: &str,
+    workspace: Option<&Workspace>,
+    text: Option<&str>,
+    cadence: Option<Cadence>,
+    rescope: Option<Rescope<'_>>,
+    acting: Option<&Session>,
+) -> Result<Instruction> {
     let instruction = get(conn, id, workspace)?;
-    if text.is_none() && cadence.is_none() {
+    ensure_owned_here(&instruction, "edit")?;
+    if text.is_none() && cadence.is_none() && rescope.is_none() {
         return Err(Error::new(
             ErrorCode::InvalidInput,
-            "give new text, a new cadence, or both",
+            "give new text, a new cadence, a machine with --machine, or --any-machine",
+        ));
+    }
+    if rescope.is_some() && instruction.layer == Layer::Workspace {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{} is a workspace instruction, which applies in its workspace on every machine, so --machine and --any-machine don't change it",
+                instruction.id
+            ),
         ));
     }
     let text = text.map(validate_text).transpose()?;
+    let old_machine = instruction.scope.machine.as_ref().map(|m| m.id.as_str());
+    let new_machine = match rescope {
+        Some(Rescope::Machine(machine)) => Some(machine),
+        Some(Rescope::AnyMachine) => None,
+        None => old_machine,
+    };
     if text.is_none_or(|text| text == instruction.text)
         && cadence.is_none_or(|cadence| cadence == instruction.cadence)
+        && new_machine == old_machine
     {
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
-                "{} already has this text and cadence; nothing changed",
+                "{} already has this text, cadence, and machine; nothing changed",
                 instruction.id
             ),
         )
@@ -796,12 +1045,13 @@ pub fn edit(
     ensure_not_pending_in_open_sessions(conn, &instruction, "edit")?;
     conn.execute(
         "UPDATE instructions SET text = COALESCE(?2, text), cadence = COALESCE(?3, cadence),
-                updated_at = ?4 WHERE id = ?1",
+                updated_at = ?4, scope_machine = ?5 WHERE id = ?1",
         params![
             instruction.row_id,
             text,
             cadence.map(|cadence| cadence.to_string()),
-            clock::now()
+            clock::now(),
+            new_machine
         ],
     )?;
     let edited = conn.query_row(
@@ -809,11 +1059,15 @@ pub fn edit(
         [instruction.row_id],
         from_row,
     )?;
-    let details = if edited.cadence == instruction.cadence {
+    let mut details = if edited.cadence == instruction.cadence {
         None
     } else {
         cadence_start(conn, &edited, acting)?
     };
+    if new_machine != old_machine {
+        let details = details.get_or_insert_with(|| serde_json::json!({}));
+        details["machine"] = serde_json::json!({"from": old_machine, "to": new_machine});
+    }
     record_event(
         conn,
         &Event {
@@ -845,6 +1099,7 @@ pub fn remove(
     acting: Option<&Session>,
 ) -> Result<Instruction> {
     let instruction = get(conn, id, workspace)?;
+    ensure_owned_here(&instruction, "remove")?;
     ensure_not_pending_in_open_sessions(conn, &instruction, "remove")?;
     let pending_in: Vec<String> = {
         let mut stmt = conn.prepare(
@@ -1044,11 +1299,13 @@ pub fn list(
     }
     query(
         conn,
-        "(layer = 'global'
-           OR (layer = 'harness' AND (?1 IS NULL OR harness = ?1))
-           OR (layer = 'workspace' AND workspace_id = ?2))
-         AND (?3 IS NULL OR layer = ?3)
-         AND (removed_at IS NOT NULL) = ?4",
+        &format!(
+            "(layer = 'global'
+               OR (layer = 'harness' AND (?1 IS NULL OR harness = ?1))
+               OR (layer = 'workspace' AND workspace_id = ?2))
+             AND (?3 IS NULL OR {LAYER_OF_ROW} = ?3)
+             AND (removed_at IS NOT NULL) = ?4"
+        ),
         &[
             &harness,
             &workspace.map(|workspace| workspace.id),
@@ -1059,8 +1316,10 @@ pub fn list(
 }
 
 /// The live instructions that apply to a session in `workspace` and
-/// `harness`: the global ones, `harness`'s, and `workspace`'s, ordered by
-/// layer then ID. A removed instruction never applies, so it is never due.
+/// `harness` on this machine: the global ones, `harness`'s, and
+/// `workspace`'s, this machine's own and other machines' alike, each with no
+/// machine or with this one (sync-service FR-034), ordered by layer then ID.
+/// A removed instruction never applies, so it is never due.
 pub fn applicable(
     conn: &Connection,
     workspace: Option<&Workspace>,
@@ -1071,10 +1330,13 @@ pub fn applicable(
     }
     query(
         conn,
-        "(layer = 'global'
-           OR (layer = 'harness' AND harness = ?1)
-           OR (layer = 'workspace' AND workspace_id = ?2))
-         AND removed_at IS NULL",
+        &format!(
+            "(layer = 'global'
+               OR (layer = 'harness' AND harness = ?1)
+               OR (layer = 'workspace' AND workspace_id = ?2))
+             AND {APPLIES_HERE}
+             AND removed_at IS NULL"
+        ),
         &[&harness, &workspace.map(|workspace| workspace.id)],
     )
 }
@@ -1098,6 +1360,8 @@ pub fn due(
 pub struct InstructionsView {
     pub global: Vec<Instruction>,
     pub harness: Vec<Instruction>,
+    /// The machine instructions for this machine (sync-service FR-032).
+    pub machine: Vec<Instruction>,
     pub workspace: Vec<Instruction>,
     pub workflows: Vec<WorkflowReference>,
 }
@@ -1112,6 +1376,7 @@ pub fn view(
     let mut view = InstructionsView {
         global: Vec::new(),
         harness: Vec::new(),
+        machine: Vec::new(),
         workspace: Vec::new(),
         workflows: workflow_reference(conn, workspace)?,
     };
@@ -1119,6 +1384,7 @@ pub fn view(
         match instruction.layer {
             Layer::Global => view.global.push(instruction),
             Layer::Harness => view.harness.push(instruction),
+            Layer::Machine => view.machine.push(instruction),
             Layer::Workspace => view.workspace.push(instruction),
         }
     }
@@ -1360,9 +1626,9 @@ pub fn pending(conn: &Connection, session: &Session) -> Result<Vec<PendingInstru
     let rows = stmt.query_map([session.id], |row| {
         Ok(PendingInstruction {
             instruction: from_row(row)?,
-            moment: row.get(10)?,
-            write_count: row.get(11)?,
-            due_at: row.get(12)?,
+            moment: row.get(COLUMN_COUNT)?,
+            write_count: row.get(COLUMN_COUNT + 1)?,
+            due_at: row.get(COLUMN_COUNT + 2)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1884,4 +2150,320 @@ fn not_pending_error(
                 .collect::<Vec<_>>(),
         })),
     )
+}
+
+/// Records `machine` as this machine's global ID, under [`THIS_MACHINE`], so
+/// machine instructions apply here even while the connection is paused
+/// (sync-service phase 5, FR-034). Writes only when it changed.
+pub fn record_this_machine(conn: &Connection, machine: &str, name: &str) -> Result<()> {
+    for (key, value) in [(THIS_MACHINE, machine), (THIS_MACHINE_NAME, name)] {
+        conn.execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE value IS NOT excluded.value",
+            params![key, value],
+        )?;
+    }
+    Ok(())
+}
+
+/// This machine's name as the sync service last gave it, with
+/// [`THIS_MACHINE`].
+const THIS_MACHINE_NAME: &str = "this_machine_name";
+
+/// This machine's global ID and name, once it has connected.
+pub fn this_machine_named(conn: &Connection) -> Result<Option<(String, String)>> {
+    Ok(conn
+        .query_row(
+            "SELECT a.value, b.value FROM sync_state a, sync_state b
+              WHERE a.key = ?1 AND b.key = ?2",
+            [THIS_MACHINE, THIS_MACHINE_NAME],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?)
+}
+
+/// This machine's global ID, once it has connected.
+pub fn this_machine(conn: &Connection) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = ?1",
+            [THIS_MACHINE],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// One of a machine's own global, harness, or machine instructions as its
+/// database holds it: what another machine keeps from that machine's copy
+/// (sync-service phase 5, FR-033).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Copied {
+    pub gid: String,
+    pub number: i64,
+    /// The stored layer, `global` or `harness`.
+    pub layer: String,
+    pub harness: Option<String>,
+    pub scope_machine: Option<String>,
+    pub cadence: String,
+    pub text: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub removed_at: Option<String>,
+    pub removed_reason: Option<String>,
+}
+
+/// The database's own global, harness, and machine instructions, removed
+/// ones included: read from another machine's copy, what this machine
+/// keeps of it.
+pub fn own_for_others(conn: &Connection) -> Result<Vec<Copied>> {
+    let mut stmt = conn.prepare(
+        "SELECT gid, number, layer, harness, scope_machine, cadence, text, created_at,
+                updated_at, removed_at, removed_reason
+           FROM instructions
+          WHERE workspace_id IS NULL AND owner_machine IS NULL AND gid IS NOT NULL
+          ORDER BY number",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok(Copied {
+            gid: row.get(0)?,
+            number: row.get(1)?,
+            layer: row.get(2)?,
+            harness: row.get(3)?,
+            scope_machine: row.get(4)?,
+            cadence: row.get(5)?,
+            text: row.get(6)?,
+            created_at: row.get(7)?,
+            updated_at: row.get(8)?,
+            removed_at: row.get(9)?,
+            removed_reason: row.get(10)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// What [`keep_from`] did: the notices for sessions here, and the IDs held
+/// back because their numbers clash with this machine's.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Kept {
+    pub notices: Vec<String>,
+    pub held: Vec<String>,
+}
+
+/// The names of the open sessions `instruction` is pending in, with their
+/// workspaces.
+fn pending_in_open_sessions(conn: &Connection, instruction: i64) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.name || ' (workspace ''' || w.name || ''')' FROM pending_instructions p
+           JOIN sessions s ON s.id = p.session_id
+           JOIN workspaces w ON w.id = s.workspace_id
+          WHERE p.instruction_id = ?1 AND s.closed_at IS NULL AND s.deleted_at IS NULL
+          ORDER BY w.name, s.name",
+    )?;
+    let rows = stmt.query_map([instruction], |row| row.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Keeps `machine`'s own global, harness, and machine instructions,
+/// `copied` from its copy, as rows this machine doesn't own, by global ID
+/// (sync-service phase 5, FR-033, FR-034, FR-035):
+///
+/// - a new one is added, unless its number is one this machine already
+///   uses, which happens while that machine isn't updated: it's held back,
+///   and its ID is in [`Kept::held`];
+/// - a changed one is changed. One pending in a session here stays pending,
+///   with a notice, while it still applies here; one removed, or kept to
+///   another machine, stops being pending, with a notice.
+///
+/// Changes and additions record their events, so an `every:<N>` cadence
+/// counts as it does for this machine's own. This machine's own
+/// instructions are never touched.
+pub fn keep_from(
+    conn: &Connection,
+    machine: &crate::sync::scope::Machine,
+    copied: &[Copied],
+) -> Result<Kept> {
+    crate::machine::remember(conn, machine)?;
+    let here = this_machine(conn)?;
+    let mut kept = Kept::default();
+    for copy in copied {
+        let existing = conn
+            .query_row(&format!("{SELECT} WHERE gid = ?1"), [&copy.gid], from_row)
+            .optional()?;
+        if existing.as_ref().is_some_and(|found| found.owned_here) {
+            continue;
+        }
+        let clash: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM instructions
+                             WHERE workspace_id IS NULL AND number = ?1 AND gid IS NOT ?2)",
+            params![copy.number, copy.gid],
+            |row| row.get(0),
+        )?;
+        if clash {
+            kept.held.push(format!("i{}", copy.number));
+            continue;
+        }
+        let Some(old) = existing else {
+            conn.execute(
+                "INSERT INTO instructions
+                     (gid, number, layer, harness, cadence, text, created_at, updated_at,
+                      removed_at, removed_reason, scope_machine, owner_machine)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                params![
+                    copy.gid,
+                    copy.number,
+                    copy.layer,
+                    copy.harness,
+                    copy.cadence,
+                    copy.text,
+                    copy.created_at,
+                    copy.updated_at,
+                    copy.removed_at,
+                    copy.removed_reason,
+                    copy.scope_machine,
+                    machine.gid
+                ],
+            )?;
+            if copy.removed_at.is_none() {
+                let added = conn.query_row(
+                    &format!("{SELECT} WHERE id = ?1"),
+                    [conn.last_insert_rowid()],
+                    from_row,
+                )?;
+                record_event(
+                    conn,
+                    &Event {
+                        instruction: &added,
+                        kind: "added",
+                        old: None,
+                        new: Some(&added),
+                        reason: None,
+                        details: cadence_start(conn, &added, None)?,
+                        acting: None,
+                    },
+                )?;
+            }
+            continue;
+        };
+        let stored_layer = match old.layer {
+            Layer::Machine => "global",
+            layer => layer.as_str(),
+        };
+        let unchanged = old.id == format!("i{}", copy.number)
+            && stored_layer == copy.layer
+            && old.harness == copy.harness
+            && old.scope.machine.as_ref().map(|m| &m.id) == copy.scope_machine.as_ref()
+            && old.cadence.to_string() == copy.cadence
+            && old.text == copy.text
+            && old.removal.as_ref().map(|r| &r.removed_at) == copy.removed_at.as_ref();
+        if unchanged {
+            continue;
+        }
+        let pending = pending_in_open_sessions(conn, old.row_id)?;
+        conn.execute(
+            "UPDATE instructions SET number = ?2, layer = ?3, harness = ?4, cadence = ?5,
+                    text = ?6, updated_at = ?7, removed_at = ?8, removed_reason = ?9,
+                    scope_machine = ?10
+              WHERE id = ?1",
+            params![
+                old.row_id,
+                copy.number,
+                copy.layer,
+                copy.harness,
+                copy.cadence,
+                copy.text,
+                copy.updated_at,
+                copy.removed_at,
+                copy.removed_reason,
+                copy.scope_machine
+            ],
+        )?;
+        let new = conn.query_row(&format!("{SELECT} WHERE id = ?1"), [old.row_id], from_row)?;
+        let worded = old.text != new.text || old.cadence != new.cadence;
+        if worded && old.removal.is_none() && new.removal.is_none() {
+            record_event(
+                conn,
+                &Event {
+                    instruction: &new,
+                    kind: "edited",
+                    old: Some(&old),
+                    new: Some(&new),
+                    reason: None,
+                    details: if old.cadence == new.cadence {
+                        None
+                    } else {
+                        cadence_start(conn, &new, None)?
+                    },
+                    acting: None,
+                },
+            )?;
+        }
+        let applies = new.removal.is_none() && new.applies_on(here.as_deref());
+        if !applies {
+            conn.execute(
+                "DELETE FROM pending_instructions WHERE instruction_id = ?1",
+                [old.row_id],
+            )?;
+        }
+        if pending.is_empty() {
+            continue;
+        }
+        let sessions = pending.join(", ");
+        let notice = match (&new.removal, applies) {
+            (Some(removal), _) => format!(
+                "{} removed {} ({}), which was pending in {sessions} here; it's no longer pending",
+                machine.name, new.id, removal.removed_reason
+            ),
+            (None, false) => format!(
+                "{} kept {} to {}, so it no longer applies here and isn't pending in {sessions} any more",
+                machine.name,
+                new.id,
+                new.scope
+                    .machine
+                    .as_ref()
+                    .map_or("another machine", |other| other.name.as_str())
+            ),
+            (None, true) if worded => format!(
+                "{} changed {}, which is pending in {sessions} here; it stays pending, and now says: {} ({})",
+                machine.name, new.id, new.text, new.cadence
+            ),
+            (None, true) => continue,
+        };
+        kept.notices.push(notice);
+    }
+    Ok(kept)
+}
+
+/// The `sync_state` key set once this machine has said which of its
+/// instructions now apply on every machine (sync-service phase 5, FR-036).
+const SCOPES_NOTICE: &str = "instruction_scopes_notice";
+
+/// Whether [`now_everywhere`] has said its instructions, so a read can tell
+/// whether a write is due.
+pub fn everywhere_said(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sync_state WHERE key = ?1)",
+        [SCOPES_NOTICE],
+        |row| row.get(0),
+    )?)
+}
+
+/// Once, on a connected machine: this machine's own live global and harness
+/// instructions with no machine, which now apply on every machine
+/// (sync-service phase 5, FR-036), or `None` once it has been said. The
+/// caller says them in a notice.
+pub fn now_everywhere(conn: &Connection) -> Result<Option<Vec<Instruction>>> {
+    if everywhere_said(conn)? {
+        return Ok(None);
+    }
+    conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+        params![SCOPES_NOTICE, clock::now()],
+    )?;
+    let everywhere = query(
+        conn,
+        "workspace_id IS NULL AND owner_machine IS NULL AND scope_machine IS NULL
+         AND removed_at IS NULL",
+        &[],
+    )?;
+    Ok(Some(everywhere))
 }

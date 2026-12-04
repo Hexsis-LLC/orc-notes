@@ -310,10 +310,11 @@ const MACHINE_TABLES: &[(&str, &str)] = &[
     ),
 ];
 
-/// This machine's global and harness instructions and global friction
-/// policies, with their history: what its share carries, for other
-/// machines to show read-only, labelled (decision 4 of "Build sync to the
-/// approved plan"). They apply only on this machine.
+/// This machine's own global, harness, and machine instructions and global
+/// friction policies, with their history: what its share carries. The other
+/// machines keep its instructions and apply them as each one's scope says
+/// (sync-service phase 5, FR-033); its friction policies apply only on this
+/// machine (decision 4 of "Build sync to the approved plan").
 pub fn take_machine(conn: &Connection) -> Result<MachineSnapshot> {
     Ok(MachineSnapshot {
         tables: take_tables(conn, MACHINE_TABLES, None)?,

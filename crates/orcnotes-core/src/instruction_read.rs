@@ -26,7 +26,8 @@ pub struct HarnessInstructions {
     pub instructions: Vec<InstructionView>,
 }
 
-/// The machine's instructions: the global ones, then each harness's.
+/// The machine's instructions: the global and machine ones, then each
+/// harness's, this machine's own and other machines' kept here.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MachineInstructions {
     pub global: Vec<InstructionView>,
@@ -58,7 +59,10 @@ pub fn machine_instructions(conn: &Connection) -> Result<MachineInstructions> {
     };
     for found in instruction::list(conn, None, None, None, false)? {
         match (found.layer, found.harness.clone()) {
-            (Layer::Global, _) => machine.global.push(view(found, "")),
+            // A machine instruction applies in every harness, so it's
+            // listed with the global ones, its scope saying its machine
+            // (sync-service FR-036).
+            (Layer::Global | Layer::Machine, _) => machine.global.push(view(found, "")),
             (Layer::Harness, Some(harness)) => {
                 let item = view(found, "");
                 match machine.harness.iter_mut().find(|g| g.harness == harness) {

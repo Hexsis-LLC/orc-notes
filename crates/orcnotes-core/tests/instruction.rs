@@ -246,9 +246,11 @@ mod given_a_global_instruction {
     }
 
     // The instruction object is part of the JSON contract (ADR 0004), so its
-    // fields are pinned exactly.
+    // fields are pinned exactly; `scope` and `owner` came with sync-service
+    // phase 5 (FR-036). This machine never connected, so it names no
+    // machine.
     #[test]
-    fn then_it_serializes_to_exactly_id_layer_harness_cadence_and_text() {
+    fn then_it_serializes_to_exactly_id_layer_harness_cadence_text_scope_and_owner() {
         let (_, added) = setup();
 
         let json = serde_json::to_value(&added).unwrap();
@@ -261,6 +263,8 @@ mod given_a_global_instruction {
                 "harness": null,
                 "cadence": "start",
                 "text": "Say hello",
+                "scope": {"layer": "global", "harness": null, "machine": null},
+                "owner": null,
             })
         );
     }

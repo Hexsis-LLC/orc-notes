@@ -150,6 +150,7 @@ fn status(files: &Files) -> CommandResult {
                     "queued": queued()?,
                     "stopped": [],
                     "rebuilding": [],
+                    "held_instructions": [],
                     "last_disconnect": last.as_ref().map(disconnect_json),
                 }),
                 text,
@@ -198,6 +199,27 @@ fn status(files: &Files) -> CommandResult {
                     json!({"machine": id, "name": name})
                 })
                 .collect();
+            // Each other machine's instructions held back here, their
+            // numbers clashing with this machine's until that machine is
+            // updated (sync-service phase 5, FR-035).
+            let held: Vec<Value> = held_instructions()?
+                .into_iter()
+                .map(|(id, instructions)| {
+                    let name = connection
+                        .machines
+                        .iter()
+                        .find(|machine| machine.id == id)
+                        .map_or(id.clone(), |machine| machine.name.clone());
+                    text.push_str(&format!(
+                        "
+{name}'s {} {} applied here: {} numbered as this machine's are, because {name} runs an older Orc Notes. Update Orc Notes on {name}, and its instructions move to its own numbers and apply here.",
+                        instructions.join(", "),
+                        if instructions.len() == 1 { "isn't" } else { "aren't" },
+                        if instructions.len() == 1 { "it's" } else { "they're" },
+                    ));
+                    json!({"machine": id, "name": name, "instructions": instructions})
+                })
+                .collect();
             Ok(Output::new(
                 json!({
                     "connected": true,
@@ -213,12 +235,43 @@ fn status(files: &Files) -> CommandResult {
                     "queued": queued()?,
                     "stopped": stopped,
                     "rebuilding": rebuilding,
+                    "held_instructions": held,
                     "last_disconnect": Value::Null,
                 }),
                 text,
             ))
         }
     }
+}
+
+/// Each other machine whose instructions are held back here, by global ID,
+/// with their IDs, as this machine last kept them (sync-service phase 5,
+/// FR-035).
+fn held_instructions() -> orcnotes_core::Result<Vec<(String, Vec<String>)>> {
+    let dir = orcnotes_core::store::data_dir()?;
+    if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        return Ok(Vec::new());
+    }
+    let mut store = orcnotes_core::Store::open(&dir)?;
+    let prefix = crate::kept::held_key("");
+    store.read(|tx| {
+        let mut stmt = tx.prepare(
+            "SELECT substr(key, ?2), value FROM sync_state WHERE substr(key, 1, ?1) = ?3 ORDER BY key",
+        )?;
+        let rows = stmt.query_map(
+            rusqlite::params![prefix.len() as i64, prefix.len() as i64 + 1, prefix],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )?;
+        let mut held = Vec::new();
+        for row in rows {
+            let (machine, value) = row?;
+            let ids: Vec<String> = serde_json::from_str(&value).unwrap_or_default();
+            if !ids.is_empty() {
+                held.push((machine, ids));
+            }
+        }
+        Ok(held)
+    })
 }
 
 /// How many operations wait in the outbox, unsent. A machine with no
