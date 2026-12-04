@@ -122,10 +122,6 @@ pub enum ErrorCode {
     /// service yet.
     SyncDeleteUnsent,
     StaleSessions,
-    /// Temporary, until deleting everywhere is built (workspace-delete
-    /// FR-010): a workspace shared with a sync service can't be deleted yet.
-    /// Never reaches `main` or a release.
-    WorkspaceShared,
     InvalidInput,
     InvalidReference,
     DatabaseBusy,
@@ -233,7 +229,6 @@ impl ErrorCode {
         ErrorCode::WorkspaceCopySource,
         ErrorCode::SyncDeleteUnsent,
         ErrorCode::StaleSessions,
-        ErrorCode::WorkspaceShared,
         ErrorCode::InvalidInput,
         ErrorCode::InvalidReference,
         ErrorCode::DatabaseBusy,
@@ -341,7 +336,6 @@ impl ErrorCode {
             ErrorCode::WorkspaceCopySource => "WORKSPACE_COPY_SOURCE",
             ErrorCode::SyncDeleteUnsent => "SYNC_DELETE_UNSENT",
             ErrorCode::StaleSessions => "STALE_SESSIONS",
-            ErrorCode::WorkspaceShared => "WORKSPACE_SHARED",
             ErrorCode::InvalidInput => "INVALID_INPUT",
             ErrorCode::InvalidReference => "INVALID_REFERENCE",
             ErrorCode::DatabaseBusy => "DATABASE_BUSY",

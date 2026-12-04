@@ -516,6 +516,7 @@ pub fn workspace_create(machine: &str, machine_seq: i64, gid: &str, name: &str) 
 fn body<T>(args: T) -> orcnotes_core::sync::operation::Body<T> {
     use orcnotes_core::sync::operation::{BODY_VERSION, Body, Writer};
     Body {
+        scrubbed: None,
         v: BODY_VERSION,
         session: None,
         carry_out: Vec::new(),

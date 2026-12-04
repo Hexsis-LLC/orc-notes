@@ -192,6 +192,9 @@ impl Context {
             // FR-014): they take short IDs in its slot and record it.
             let files = orcnotes_core::sync::settings::Files::default_location()?;
             store.set_writer(orcnotes_core::sync::settings::writer(&files)?);
+            // A machine connected before identities were recorded records
+            // its current one now (workspace-delete FR-015).
+            orcnotes_core::sync::identity::record_current(&mut store, &files)?;
             self.store = Some(store);
         }
         Ok(self.store.as_mut().expect("opened above"))
@@ -236,14 +239,27 @@ impl Context {
                 .ok(),
             _ => None,
         };
+        // A machine-level write with no acting session, as a scrubbed one
+        // whose session no longer exists anywhere, acts in no workspace
+        // (workspace-delete FR-010).
+        let machine_level = replaying.workspace_gid.is_none()
+            && replaying.session_gid.is_none()
+            && replaying.created.is_none();
         found
             .or_else(|| replaying.created.as_ref().map(|(name, _)| name.clone()))
             .map(Locator::Named)
             .ok_or_else(|| {
-                Error::new(
-                    ErrorCode::WorkspaceNotFound,
-                    "the operation names a workspace this machine hasn't received",
-                )
+                if machine_level {
+                    Error::new(
+                        ErrorCode::NotInWorkspace,
+                        "the operation is a machine-level write with no acting session, so it acts in no workspace",
+                    )
+                } else {
+                    Error::new(
+                        ErrorCode::WorkspaceNotFound,
+                        "the operation names a workspace this machine hasn't received",
+                    )
+                }
             })
     }
 

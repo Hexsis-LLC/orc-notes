@@ -147,10 +147,29 @@ pub fn delete(store: &mut Store, name: &str) -> Result<Deleted> {
     store
         .connection()
         .pragma_update(None, "secure_delete", true)?;
+    // A machine connected before identities were recorded records its
+    // current one first (FR-015).
+    let files = crate::sync::settings::Files::in_dir(&dir);
+    let _ = crate::sync::identity::record_current(store, &files);
     let removed = store.write(|tx| {
         let target = target(tx, name)?;
         ensure_deletable(tx, &target)?;
+        let shared = match &target.gid {
+            Some(gid) => crate::sync::delete::shared(tx, gid)?,
+            None => false,
+        };
+        let Some(gid) = target.gid.clone().filter(|_| shared) else {
+            remove(tx, target.id)?;
+            return Ok(target);
+        };
+        // A shared workspace is deleted everywhere (FR-009, FR-010).
+        crate::sync::delete::ensure_deletable(tx, &files, &target.name, &gid)?;
+        let sessions = crate::sync::delete::session_gids(tx, target.id)?;
+        let before = crate::sync::delete::all_gids(tx)?;
         remove(tx, target.id)?;
+        let after = crate::sync::delete::all_gids(tx)?;
+        let owned = before.difference(&after).cloned().collect();
+        crate::sync::delete::erase(tx, &gid, &sessions, &owned)?;
         Ok(target)
     });
     store
@@ -304,8 +323,7 @@ fn target(conn: &Connection, name: &str) -> Result<Target> {
     })
 }
 
-/// Refuses another machine's workspace (FR-013) and, until deleting
-/// everywhere is built, a shared one (FR-010).
+/// Refuses another machine's workspace (FR-013).
 fn ensure_deletable(conn: &Connection, target: &Target) -> Result<()> {
     if target.received {
         let machine: Option<String> = conn
@@ -325,24 +343,6 @@ fn ensure_deletable(conn: &Connection, target: &Target) -> Result<()> {
             ),
         )
         .with_details(json!({"workspace": target.name, "machine": machine})));
-    }
-    if let Some(gid) = &target.gid {
-        let shared: bool = conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM sync_outbox WHERE workspace = ?1)
-                 OR EXISTS (SELECT 1 FROM sync_state WHERE key LIKE 'shared:%:' || ?1)",
-            [gid],
-            |row| row.get(0),
-        )?;
-        if shared {
-            return Err(Error::new(
-                ErrorCode::WorkspaceShared,
-                format!(
-                    "The workspace '{}' is shared with a sync service, and deleting it everywhere isn't built yet on this branch; it can't be deleted here until it is.",
-                    target.name
-                ),
-            )
-            .with_details(json!({"workspace": target.name})));
-        }
     }
     Ok(())
 }

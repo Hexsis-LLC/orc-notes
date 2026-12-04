@@ -1,0 +1,730 @@
+//! Deleting a shared workspace on the machine it belongs to
+//! (workspace-delete FR-009, FR-010, T2.1): every outbox row of the
+//! workspace, sent or not, becomes an erased operation; machine-level writes
+//! made in its sessions, and a friction settlement's global instruction,
+//! are kept scrubbed; a machine-level operation sent in parts is rewritten
+//! in place; one `workspace.delete` carries what the service and the other
+//! machines need; and the whole stream still replays in order.
+#![cfg(unix)]
+
+mod support;
+
+use orcnotes_core::Store;
+use serde_json::Value;
+use support::Env;
+use support::sync_service::SyncService;
+use support::terminal::{Stdout, run_at_terminal};
+
+/// The friction key the settlement settles, and the user's words for the
+/// policy that makes it pending.
+const KEY: &str = "shell:quote-in-log-text";
+const WORDS: &str = "fix shell friction, don't just tell me";
+
+/// A connected machine with the workspace `repo` and its session `s1`,
+/// whose start instructions are still pending, and the service.
+fn connected() -> (SyncService, Env, String) {
+    let service = SyncService::start();
+    let (_, token) = service.add_machine("mac");
+    let env = Env::new();
+    env.ok(&["sync", "connect", &service.url(), "--token", &token]);
+    env.ok(&["init"]);
+    let started = env.json(&["session", "start", "s1", "--harness", "claude-code"]);
+    let start = started["data"]["instructions"][0]["id"]
+        .as_str()
+        .or_else(|| started["instructions"][0]["id"].as_str())
+        .unwrap()
+        .to_owned();
+    (service, env, start)
+}
+
+/// The outbox, oldest first, as stored.
+fn outbox(env: &Env) -> Vec<Row> {
+    let store = Store::open(&env.data).unwrap();
+    let mut stmt = store
+        .connection()
+        .prepare(
+            "SELECT op, machine_seq, kind, workspace, sent_at IS NOT NULL, envelope FROM sync_outbox ORDER BY id",
+        )
+        .unwrap();
+    stmt.query_map([], |row| {
+        Ok(Row {
+            op: row.get(0)?,
+            machine_seq: row.get(1)?,
+            kind: row.get(2)?,
+            workspace: row.get(3)?,
+            sent: row.get(4)?,
+            envelope: serde_json::from_str(&row.get::<_, String>(5)?).unwrap(),
+        })
+    })
+    .unwrap()
+    .collect::<rusqlite::Result<_>>()
+    .unwrap()
+}
+
+#[derive(Debug, Clone)]
+struct Row {
+    op: String,
+    machine_seq: i64,
+    kind: String,
+    workspace: Option<String>,
+    sent: bool,
+    envelope: Value,
+}
+
+fn workspace_gid(env: &Env) -> String {
+    let store = Store::open(&env.data).unwrap();
+    store
+        .connection()
+        .query_row(
+            "SELECT gid FROM workspaces WHERE name = 'repo'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// Deletes the workspace `repo` at a terminal, typing its name.
+fn delete(env: &Env) {
+    let run = run_at_terminal(
+        env,
+        &env.repo,
+        &["workspace", "delete", "repo"],
+        b"repo\n",
+        Stdout::Terminal,
+    );
+    assert_eq!(run.code, 0, "{run:?}");
+}
+
+/// Replays `rows` into an empty database, in order.
+fn replayed(rows: &[Row]) -> (tempfile::TempDir, Result<(), String>) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    for (index, row) in rows.iter().enumerate() {
+        let envelope =
+            match orcnotes_core::sync::operation::Envelope::from_json(&row.envelope.to_string()) {
+                Ok(envelope) => envelope,
+                Err(error) => {
+                    return (
+                        dir,
+                        Err(format!(
+                            "operation {index} ({}) unreadable: {error}",
+                            row.kind
+                        )),
+                    );
+                }
+            };
+        let (back, result) =
+            orcnotes::operations::replay(store, &envelope, "2026-12-01T12:00:00.000Z");
+        store = back;
+        if let Err(error) = result {
+            return (
+                dir,
+                Err(format!("operation {index} ({}): {error}", row.kind)),
+            );
+        }
+    }
+    (dir, Ok(()))
+}
+
+/// The global instructions of the database in `dir`, as `(gid, text)`.
+fn global_instructions(dir: &std::path::Path) -> Vec<(String, String)> {
+    let store = Store::open(dir).unwrap();
+    let mut stmt = store
+        .connection()
+        .prepare("SELECT gid, text FROM instructions WHERE workspace_id IS NULL ORDER BY gid")
+        .unwrap();
+    stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+mod given_a_shared_workspace_with_machine_level_writes_in_its_session {
+    use super::*;
+
+    /// The machine, its outbox before the delete, the workspace's global
+    /// ID, and the op ID of each named write.
+    struct Seeded {
+        _service: SyncService,
+        env: Env,
+        before: Vec<Row>,
+        gid: String,
+        ops: Ops,
+    }
+
+    struct Ops {
+        global_add: String,
+        settlement: String,
+        outside: String,
+        unsent: String,
+    }
+
+    fn last_op(env: &Env) -> String {
+        outbox(env).last().unwrap().op.clone()
+    }
+
+    fn setup() -> Seeded {
+        let (service, env, start) = connected();
+        // A global instruction added in the session, carrying out its start
+        // instruction with `--for`, so it holds a carry-out and the
+        // acknowledgement it made.
+        env.write(&[
+            "instructions",
+            "add",
+            "Keep the build green",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+            "--for",
+            &start,
+        ]);
+        let global_add = last_op(&env);
+        env.ack_pending("s1");
+        env.write(&[
+            "entry",
+            "add",
+            "Secret plan",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        // `machine add` takes no session, so it is never one of its writes.
+        env.ok(&["machine", "add", "buildbox", "--reason", "The build box."]);
+        env.write(&[
+            "friction",
+            "policy",
+            "set",
+            "all",
+            "instruct",
+            "--scope",
+            "global",
+            "--user-said",
+            WORDS,
+        ]);
+        for _ in 0..3 {
+            env.write(&["friction", "add", "shell", "--key", KEY]);
+        }
+        env.write(&[
+            "friction",
+            "settle",
+            KEY,
+            "--outcome",
+            "instruction",
+            "--add-instruction",
+            "Quote log text with single quotes",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+        let settlement = last_op(&env);
+        // A global instruction added outside any session is an ordinary
+        // machine-level write.
+        env.ok(&[
+            "instructions",
+            "add",
+            "Outside any session",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+        let outside = last_op(&env);
+        let mut service = service;
+        service.stop();
+        env.write(&[
+            "instructions",
+            "add",
+            "Written while the service is down",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+        let unsent = last_op(&env);
+        let gid = workspace_gid(&env);
+        let before = outbox(&env);
+        delete(&env);
+        Seeded {
+            _service: service,
+            env,
+            before,
+            gid,
+            ops: Ops {
+                global_add,
+                settlement,
+                outside,
+                unsent,
+            },
+        }
+    }
+
+    fn row<'a>(rows: &'a [Row], op: &str) -> &'a Row {
+        rows.iter().find(|row| row.op == op).unwrap()
+    }
+
+    #[test]
+    fn then_some_of_its_operations_were_sent_and_some_not() {
+        let seeded = setup();
+        let sent: Vec<bool> = seeded.before.iter().map(|row| row.sent).collect();
+        assert!(sent.contains(&true) && sent.contains(&false), "{sent:?}");
+    }
+
+    #[test]
+    fn then_every_outbox_row_of_the_workspace_is_an_erased_operation() {
+        let seeded = setup();
+        let after = outbox(&seeded.env);
+        let kinds: Vec<&str> = after
+            .iter()
+            .filter(|row| row.workspace.as_deref() == Some(&seeded.gid))
+            .filter(|row| row.kind != "workspace.delete")
+            .map(|row| row.kind.as_str())
+            .collect();
+        assert!(
+            !kinds.is_empty() && kinds.iter().all(|kind| *kind == "operation.erased"),
+            "{kinds:?}"
+        );
+    }
+
+    #[test]
+    fn then_each_erased_operation_keeps_its_ids_and_sequence_numbers() {
+        let seeded = setup();
+        let after = outbox(&seeded.env);
+        for before in seeded
+            .before
+            .iter()
+            .filter(|row| row.workspace.as_deref() == Some(&seeded.gid))
+        {
+            let now = row(&after, &before.op);
+            assert_eq!(
+                (now.machine_seq, now.sent, now.envelope["machine"].clone()),
+                (
+                    before.machine_seq,
+                    before.sent,
+                    before.envelope["machine"].clone()
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn then_no_outbox_row_holds_its_work() {
+        let seeded = setup();
+        let text: String = outbox(&seeded.env)
+            .iter()
+            .map(|row| row.envelope.to_string())
+            .collect();
+        assert!(!text.contains("Secret plan"));
+    }
+
+    #[test]
+    fn then_it_records_one_workspace_delete_after_everything_else() {
+        let seeded = setup();
+        let after = outbox(&seeded.env);
+        let deletes: Vec<&Row> = after
+            .iter()
+            .filter(|row| row.kind == "workspace.delete")
+            .collect();
+        assert_eq!(
+            (
+                deletes.len(),
+                after.last().unwrap().kind.as_str(),
+                deletes[0].workspace.as_deref()
+            ),
+            (1, "workspace.delete", Some(seeded.gid.as_str()))
+        );
+    }
+
+    #[test]
+    fn then_its_shared_keys_are_gone() {
+        let seeded = setup();
+        let store = Store::open(&seeded.env.data).unwrap();
+        let keys: i64 = store
+            .connection()
+            .query_row(
+                "SELECT COUNT(*) FROM sync_state WHERE key LIKE 'shared:%:' || ?1",
+                [&seeded.gid],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(keys, 0);
+    }
+
+    #[test]
+    fn then_the_global_instruction_added_in_the_session_is_scrubbed_keeping_its_session() {
+        let seeded = setup();
+        let after = outbox(&seeded.env);
+        let body = &row(&after, &seeded.ops.global_add).envelope["body"];
+        assert_eq!(
+            (
+                body["v"].clone(),
+                body["scrubbed"]["workspace"].as_str(),
+                body["session"]["was"].as_str(),
+                body["text"].as_str()
+            ),
+            (
+                Value::from(2),
+                Some(seeded.gid.as_str()),
+                Some("s1"),
+                Some("Keep the build green")
+            )
+        );
+    }
+
+    #[test]
+    fn then_its_carry_out_holds_and_the_acknowledgement_it_made_are_gone() {
+        let seeded = setup();
+        let before = &row(&seeded.before, &seeded.ops.global_add).envelope["body"];
+        let rows = outbox(&seeded.env);
+        let after = &row(&rows, &seeded.ops.global_add).envelope["body"];
+        let gids = |body: &Value| body["new"]["gids"].as_array().unwrap().len();
+        assert_eq!(
+            (
+                before["carry_out"].as_array().unwrap().is_empty(),
+                after["carry_out"].as_array().unwrap().is_empty(),
+                after["effects"]["pending"].as_array().unwrap().is_empty(),
+                gids(after) < gids(before),
+            ),
+            (false, true, true, true)
+        );
+    }
+
+    #[test]
+    fn then_the_friction_settlement_is_a_scrubbed_global_instruction_add_naming_no_workspace() {
+        let seeded = setup();
+        let after = outbox(&seeded.env);
+        let settled = row(&after, &seeded.ops.settlement);
+        assert_eq!(
+            (
+                settled.kind.as_str(),
+                settled.workspace.clone(),
+                settled.envelope["workspace"].clone(),
+                settled.envelope["body"]["text"].as_str(),
+                settled.envelope["body"]["key"].is_null(),
+                settled.envelope["body"]["scrubbed"]["workspace"].as_str(),
+            ),
+            (
+                "instructions.add",
+                None,
+                Value::Null,
+                Some("Quote log text with single quotes"),
+                true,
+                Some(seeded.gid.as_str())
+            )
+        );
+    }
+
+    #[test]
+    fn then_an_ordinary_write_has_no_scrubbed_field() {
+        let seeded = setup();
+        let after = outbox(&seeded.env);
+        let outside = row(&after, &seeded.ops.outside);
+        assert!(outside.envelope["body"].get("scrubbed").is_none());
+    }
+
+    #[test]
+    fn then_the_delete_carries_each_scrubbed_operation() {
+        let seeded = setup();
+        let after = outbox(&seeded.env);
+        let carried: Vec<String> = after.last().unwrap().envelope["body"]["scrubbed_operations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|envelope| envelope["op"].as_str().unwrap().to_owned())
+            .collect();
+        for op in [
+            &seeded.ops.global_add,
+            &seeded.ops.settlement,
+            &seeded.ops.unsent,
+        ] {
+            assert!(carried.contains(op), "{op} not in {carried:?}");
+        }
+    }
+
+    #[test]
+    fn then_the_delete_carries_each_scrubbed_operation_as_the_outbox_holds_it() {
+        let seeded = setup();
+        let after = outbox(&seeded.env);
+        for carried in after.last().unwrap().envelope["body"]["scrubbed_operations"]
+            .as_array()
+            .unwrap()
+        {
+            let op = carried["op"].as_str().unwrap();
+            assert_eq!(carried, &row(&after, op).envelope);
+        }
+    }
+
+    #[test]
+    fn then_the_whole_stream_replays_into_an_empty_database() {
+        let seeded = setup();
+        let (_dir, result) = replayed(&outbox(&seeded.env));
+        assert_eq!(result, Ok(()));
+    }
+
+    #[test]
+    fn then_the_replayed_global_instructions_are_the_writers() {
+        let seeded = setup();
+        let (dir, _) = replayed(&outbox(&seeded.env));
+        assert_eq!(
+            global_instructions(&seeded.env.data),
+            global_instructions(dir.path())
+        );
+    }
+}
+
+mod given_operations_sent_in_parts {
+    use super::*;
+
+    struct Seeded {
+        _service: SyncService,
+        env: Env,
+        before: Vec<Row>,
+        gid: String,
+    }
+
+    /// A global instruction of about 300 KiB added in the session and then
+    /// edited, whose edit is sent in parts too, since what it expected holds
+    /// the old text, and a workspace instruction of about 300 KiB, all sent.
+    fn setup() -> Seeded {
+        let (service, env, _) = connected();
+        env.ack_pending("s1");
+        let big = "Keep it. ".repeat(300 * 1024 / 9);
+        let added = env.write(&[
+            "instructions",
+            "add",
+            &big,
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+        let id = added["data"]["instruction"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        env.write(&["instructions", "edit", &id, "--text", "Keep it short."]);
+        let secret = "Secret plan ".repeat(300 * 1024 / 12);
+        env.write(&[
+            "instructions",
+            "add",
+            &secret,
+            "--layer",
+            "workspace",
+            "--cadence",
+            "start",
+        ]);
+        let gid = workspace_gid(&env);
+        let before = outbox(&env);
+        delete(&env);
+        Seeded {
+            _service: service,
+            env,
+            before,
+            gid,
+        }
+    }
+
+    /// The parts of `rows` naming no workspace, and those of the workspace.
+    fn parts(rows: &[Row], workspace: Option<&str>) -> Vec<Row> {
+        rows.iter()
+            .filter(|row| row.workspace.as_deref() == workspace)
+            .filter(|row| {
+                row.kind == "operation.part"
+                    || (row.kind == "operation.erased" && workspace.is_some())
+            })
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn then_both_were_sent_in_parts() {
+        let seeded = setup();
+        let machine = parts(&seeded.before, None).len();
+        let workspace = parts(&seeded.before, Some(&seeded.gid))
+            .iter()
+            .filter(|row| row.kind == "operation.part")
+            .count();
+        assert_eq!((machine >= 2, workspace >= 2), (true, true));
+    }
+
+    #[test]
+    fn then_the_instruction_adds_parts_keep_their_ids_and_sequence_numbers() {
+        let seeded = setup();
+        let ids = |rows: &[Row]| -> Vec<(String, i64)> {
+            parts(rows, None)
+                .iter()
+                .map(|row| (row.op.clone(), row.machine_seq))
+                .collect()
+        };
+        assert_eq!(ids(&outbox(&seeded.env)), ids(&seeded.before));
+    }
+
+    #[test]
+    fn then_the_instruction_adds_parts_are_rewritten_to_its_scrubbed_form() {
+        let seeded = setup();
+        for part in parts(&outbox(&seeded.env), None) {
+            assert_eq!(
+                (
+                    part.envelope["body"]["v"].clone(),
+                    part.envelope["body"]["scrubbed"]["workspace"].as_str()
+                ),
+                (Value::from(2), Some(seeded.gid.as_str()))
+            );
+        }
+    }
+
+    #[test]
+    fn then_the_rewritten_parts_join_into_its_scrubbed_add() {
+        let seeded = setup();
+        let all = parts(&outbox(&seeded.env), None);
+        let of = all[0].envelope["body"]["of"].clone();
+        let text: String = all
+            .iter()
+            .filter(|part| part.envelope["body"]["of"] == of)
+            .map(|part| part.envelope["body"]["text"].as_str().unwrap().to_owned())
+            .collect();
+        let whole: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            (
+                whole["kind"].as_str(),
+                whole["body"]["scrubbed"]["workspace"].as_str()
+            ),
+            (Some("instructions.add"), Some(seeded.gid.as_str()))
+        );
+    }
+
+    #[test]
+    fn then_the_workspaces_parts_are_erased() {
+        let seeded = setup();
+        let kinds: Vec<String> = parts(&outbox(&seeded.env), Some(&seeded.gid))
+            .iter()
+            .map(|row| row.kind.clone())
+            .collect();
+        assert!(
+            kinds.iter().all(|kind| kind == "operation.erased"),
+            "{kinds:?}"
+        );
+    }
+
+    #[test]
+    fn then_the_delete_names_every_operation_sent_in_parts_in_parted() {
+        // The edit is sent in parts too: what it expected holds the old text.
+        let seeded = setup();
+        let expected: std::collections::BTreeSet<String> = seeded
+            .before
+            .iter()
+            .filter(|row| row.kind == "operation.part")
+            .map(|row| row.envelope["body"]["of"].as_str().unwrap().to_owned())
+            .collect();
+        let after = outbox(&seeded.env);
+        let parted: std::collections::BTreeSet<String> =
+            after.last().unwrap().envelope["body"]["parted"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|of| of.as_str().unwrap().to_owned())
+                .collect();
+        assert_eq!(parted, expected);
+    }
+
+    #[test]
+    fn then_the_stream_replays_with_the_add_before_its_edit() {
+        let seeded = setup();
+        let after = outbox(&seeded.env);
+        // A receiver applies the whole once it holds every part: replay the
+        // stream as one would, joining the parts.
+        let mut joined: Vec<Row> = Vec::new();
+        let mut held = String::new();
+        for row in after {
+            if row.kind == "operation.part" {
+                held.push_str(row.envelope["body"]["text"].as_str().unwrap());
+                if row.envelope["body"]["part"] == row.envelope["body"]["parts"] {
+                    joined.push(Row {
+                        kind: "joined".to_owned(),
+                        envelope: serde_json::from_str(&std::mem::take(&mut held)).unwrap(),
+                        ..row
+                    });
+                }
+            } else {
+                joined.push(row);
+            }
+        }
+        let (dir, result) = replayed(&joined);
+        assert_eq!(
+            (
+                result,
+                global_instructions(dir.path())
+                    .into_iter()
+                    .any(|(_, text)| text == "Keep it short.")
+            ),
+            (Ok(()), true)
+        );
+    }
+}
+
+mod given_a_workspace_a_live_workspace_was_copied_from {
+    use super::*;
+
+    #[test]
+    fn when_it_is_deleted_then_it_is_refused_naming_the_copy() {
+        let (_service, env, _) = connected();
+        let other = env.root.path().join("other");
+        std::fs::create_dir_all(other.join(".git")).unwrap();
+        let made = env
+            .command(&other)
+            .args(["init", "--from", "repo"])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let run = run_at_terminal(
+            &env,
+            &env.repo,
+            &["workspace", "delete", "repo"],
+            b"repo\n",
+            Stdout::Terminal,
+        );
+        assert!(
+            run.stderr.contains("is the copy source of 'other'"),
+            "{run:?}"
+        );
+    }
+}
+
+mod given_a_machine_that_never_connected {
+    use super::*;
+
+    #[test]
+    fn when_its_workspace_is_deleted_then_nothing_is_recorded_to_send() {
+        let env = Env::with_session();
+        delete(&env);
+        assert!(outbox(&env).is_empty());
+    }
+}
+
+mod given_a_machine_that_connects {
+    use super::*;
+
+    #[test]
+    fn then_its_identity_is_recorded_under_the_service() {
+        let (_service, env, _) = connected();
+        let settings: Value =
+            serde_json::from_str(&std::fs::read_to_string(env.data.join("sync.json")).unwrap())
+                .unwrap();
+        let machine = settings["connection"]["machine"]["id"].as_str().unwrap();
+        let store = Store::open(&env.data).unwrap();
+        let service: String = store
+            .connection()
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = 'identity:' || ?1",
+                [machine],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            service,
+            settings["connection"]["service"]["id"].as_str().unwrap()
+        );
+    }
+}

@@ -335,6 +335,7 @@ pub fn split_oversized(tx: &Transaction<'_>, machine: &str) -> Result<usize> {
                 written_at: whole["written_at"].as_str().unwrap_or_default().to_owned(),
                 base_seq: whole["base_seq"].as_i64().unwrap_or(0),
                 operation: Operation::OperationPart(Body {
+                    scrubbed: None,
                     v: BODY_VERSION,
                     session: None,
                     carry_out: Vec::new(),
@@ -376,7 +377,7 @@ pub fn split_oversized(tx: &Transaction<'_>, machine: &str) -> Result<usize> {
 
 /// `text` in pieces whose JSON strings, escapes counted, are at most `limit`
 /// bytes each, cut only between characters.
-fn chunks(text: &str, limit: usize) -> Vec<String> {
+pub(crate) fn chunks(text: &str, limit: usize) -> Vec<String> {
     let mut pieces = Vec::new();
     let mut piece = String::new();
     let mut size = 2;

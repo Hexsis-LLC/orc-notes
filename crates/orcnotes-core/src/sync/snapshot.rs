@@ -1103,6 +1103,9 @@ pub fn share_all(
         // What this machine recorded while it wasn't connected goes first,
         // as the owner's "Disconnecting is a pause" has it.
         crate::sync::outbox::settle_backlog(tx, backlog)?;
+        // The identity this machine connects as belongs to `service`, kept
+        // through a later switch of service (workspace-delete FR-015).
+        crate::sync::identity::record(tx, &writer.this.gid, service)?;
         let to_share = unshared_rows(tx, Some(service))?;
         let sharing: Vec<i64> = to_share.iter().map(|(id, ..)| *id).collect();
         let renumbered = crate::instruction::renumber_for_sync(tx, &sharing)?;
@@ -1162,6 +1165,7 @@ pub fn share_all(
         // machines to show read-only; numbered as the renumbering left them.
         if !machine.is_empty() {
             let body = Body {
+                scrubbed: None,
                 v: operation::BODY_VERSION,
                 session: None,
                 carry_out: Vec::new(),
@@ -1189,6 +1193,7 @@ pub fn share_all(
         let mut shared = Vec::new();
         for (id, gid, name) in to_share {
             let body = Body {
+                scrubbed: None,
                 v: operation::BODY_VERSION,
                 session: None,
                 carry_out: Vec::new(),

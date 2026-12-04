@@ -1506,8 +1506,7 @@ mod given_the_error_codes {
     // track's UPDATES_FROM_PACKAGE_MANAGER (ADR 0004's 2026-11-30 notes),
     // and the sync-service track's SYNC_ codes (ADR 0004's 2026-12-01 note),
     // and the workspace-delete track's six codes from HUMAN_ONLY to
-    // SYNC_DELETE_UNSENT (ADR 0004's 2026-12-03 note), with its temporary
-    // WORKSPACE_SHARED after STALE_SESSIONS, which plan phase 2 removes.
+    // SYNC_DELETE_UNSENT (ADR 0004's 2026-12-03 note).
     #[test]
     fn then_they_are_exactly_the_contract_codes() {
         let codes: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
@@ -1610,7 +1609,6 @@ mod given_the_error_codes {
                 "WORKSPACE_COPY_SOURCE",
                 "SYNC_DELETE_UNSENT",
                 "STALE_SESSIONS",
-                "WORKSPACE_SHARED",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",
                 "DATABASE_BUSY",

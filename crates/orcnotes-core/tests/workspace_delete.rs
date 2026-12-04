@@ -59,7 +59,7 @@ mod given_two_workspaces_seeded_across_every_table {
         }
         for group in MAP {
             let workspaces: &[(i64, &str)] = match group.kind {
-                Kind::Owned | Kind::SyncBookkeeping => &[seeded.doomed, seeded.kept],
+                Kind::Owned | Kind::SyncBookkeeping | Kind::Erased => &[seeded.doomed, seeded.kept],
                 _ => &[seeded.doomed],
             };
             let rows: BTreeSet<i64> = workspaces
@@ -313,7 +313,7 @@ mod given_a_workspace_from_another_machine {
     }
 }
 
-mod given_a_shared_workspace {
+mod given_a_workspace_shared_on_a_machine_that_writes_to_no_service {
     use super::*;
 
     fn setup() -> Seeded {
@@ -321,9 +321,10 @@ mod given_a_shared_workspace {
         seeded
             .store
             .connection()
-            .execute(
-                "INSERT INTO sync_state (key, value) VALUES ('shared:svc-1:gid-ws-doomed', '2026-12-01T00:00:00.000Z')",
-                [],
+            .execute_batch(
+                "INSERT INTO sync_state (key, value) VALUES ('shared:svc-1:gid-ws-doomed', '2026-12-01T00:00:00.000Z');
+                 INSERT INTO sync_outbox (op, machine, machine_seq, workspace, kind, envelope, recorded_at, sent_at, seq)
+                 VALUES ('op-doomed', 'gid-machine', 9, 'gid-ws-doomed', 'entry.add', '{\"kind\": \"entry.add\", \"body\": {\"title\": \"Secret\"}}', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:01.000Z', 41);",
             )
             .unwrap();
         seeded
@@ -332,44 +333,277 @@ mod given_a_shared_workspace {
     mod when_it_is_deleted {
         use super::*;
 
-        fn act() -> (Error, Snapshot, Snapshot) {
+        fn act() -> Seeded {
             let mut seeded = setup();
-            let before = snapshot(seeded.store.connection());
-            let error = workspace::delete(&mut seeded.store, "doomed").unwrap_err();
-            let after = snapshot(seeded.store.connection());
-            (error, before, after)
+            workspace::delete(&mut seeded.store, "doomed").unwrap();
+            seeded
         }
 
         #[test]
-        fn then_it_is_refused_until_deleting_everywhere_is_built() {
-            assert_eq!(act().0.code, ErrorCode::WorkspaceShared);
+        fn then_it_is_gone() {
+            assert!(!workspace_exists(act().store.connection(), "doomed"));
         }
 
         #[test]
-        fn then_nothing_changes() {
-            let (_, before, after) = act();
-            assert_eq!(before, after);
+        fn then_its_shared_keys_are_gone() {
+            let seeded = act();
+            let keys: i64 = seeded
+                .store
+                .connection()
+                .query_row(
+                    "SELECT COUNT(*) FROM sync_state WHERE key LIKE 'shared:%:gid-ws-doomed'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(keys, 0);
+        }
+
+        #[test]
+        fn then_its_outbox_row_is_an_erased_operation_keeping_its_ids_and_sequence_numbers() {
+            let seeded = act();
+            let row: (String, String, i64, String, String, i64) = seeded
+                .store
+                .connection()
+                .query_row(
+                    "SELECT op, machine, machine_seq, kind, sent_at, seq FROM sync_outbox WHERE workspace = 'gid-ws-doomed'",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                row,
+                (
+                    "op-doomed".to_owned(),
+                    "gid-machine".to_owned(),
+                    9,
+                    "operation.erased".to_owned(),
+                    "2026-12-01T00:00:01.000Z".to_owned(),
+                    41
+                )
+            );
+        }
+
+        #[test]
+        fn then_its_outbox_row_holds_none_of_its_work() {
+            let seeded = act();
+            let envelope: String = seeded
+                .store
+                .connection()
+                .query_row(
+                    "SELECT envelope FROM sync_outbox WHERE workspace = 'gid-ws-doomed'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert!(!envelope.contains("Secret"), "{envelope}");
+        }
+
+        #[test]
+        fn then_it_records_no_delete_to_send() {
+            let seeded = act();
+            let deletes: i64 = seeded
+                .store
+                .connection()
+                .query_row(
+                    "SELECT COUNT(*) FROM sync_outbox WHERE kind = 'workspace.delete'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(deletes, 0);
         }
     }
 }
 
-mod given_a_workspace_with_rows_in_the_outbox {
+/// Writes `sync.json` in `seeded`'s data folder: connected to the service
+/// `svc-1` as the identity `I4`, removed by the admin when `removed`.
+fn connect_as_i4(seeded: &Seeded, removed: bool) {
+    let settings = serde_json::json!({
+        "connection": {
+            "service": {"url": "http://localhost:9", "id": "svc-1"},
+            "machine": {"id": "I4", "name": "mac", "slot": 1},
+            "machines": [],
+            "connected_at": AT,
+            "removed_at": if removed { serde_json::json!(AT) } else { serde_json::Value::Null },
+        }
+    });
+    std::fs::write(seeded.dir.path().join("sync.json"), settings.to_string()).unwrap();
+}
+
+/// Adds to `seeded`'s outbox a row of the doomed workspace written by the
+/// identity `machine`, after any already there.
+fn outbox_row_by(seeded: &Seeded, machine: &str) {
+    seeded
+        .store
+        .connection()
+        .execute(
+            "INSERT INTO sync_outbox (op, machine, machine_seq, workspace, kind, envelope, recorded_at)
+             VALUES ('op-' || ?1 || '-' || (SELECT COUNT(*) FROM sync_outbox), ?1, 1 + (SELECT COUNT(*) FROM sync_outbox), 'gid-ws-doomed', 'entry.add', '{}', ?2)",
+            params![machine, AT],
+        )
+        .unwrap();
+}
+
+/// Records that the identity `machine` belongs to the service `service`.
+fn identity(seeded: &Seeded, machine: &str, service: &str) {
+    seeded
+        .store
+        .connection()
+        .execute(
+            "INSERT INTO sync_state (key, value) VALUES ('identity:' || ?1, ?2)",
+            params![machine, service],
+        )
+        .unwrap();
+}
+
+mod given_a_workspace_made_on_another_service_then_first_sent_to_this_one_by_an_earlier_identity {
+    use super::*;
+
+    /// Made on svc-2 as I2, sent first to svc-1 as I3 after a switch, and
+    /// now held by I4 after the admin removed the machine and added it again.
+    fn setup() -> Seeded {
+        let seeded = Seeded::new();
+        connect_as_i4(&seeded, false);
+        identity(&seeded, "I2", "svc-2");
+        identity(&seeded, "I3", "svc-1");
+        outbox_row_by(&seeded, "I2");
+        outbox_row_by(&seeded, "I3");
+        outbox_row_by(&seeded, "I4");
+        seeded
+    }
+
+    mod when_it_is_deleted {
+        use super::*;
+
+        fn act() -> (Seeded, Error) {
+            let mut seeded = setup();
+            let error = workspace::delete(&mut seeded.store, "doomed").unwrap_err();
+            (seeded, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_on_another_machine() {
+            assert_eq!(act().1.code, ErrorCode::WorkspaceOnOtherMachine);
+        }
+
+        #[test]
+        fn then_its_details_name_the_earlier_identity() {
+            assert_eq!(act().1.details.unwrap()["earlier_identity"], "I3");
+        }
+
+        #[test]
+        fn then_it_is_still_there() {
+            let (seeded, _) = act();
+            assert!(workspace_exists(seeded.store.connection(), "doomed"));
+        }
+    }
+}
+
+mod given_a_workspace_this_identity_sent_first_to_this_service_after_a_switch {
     use super::*;
 
     #[test]
-    fn when_it_is_deleted_then_it_is_refused_until_deleting_everywhere_is_built() {
+    fn when_it_is_deleted_then_it_is_deleted() {
         let mut seeded = Seeded::new();
+        connect_as_i4(&seeded, false);
+        identity(&seeded, "I2", "svc-2");
+        identity(&seeded, "I4", "svc-1");
+        outbox_row_by(&seeded, "I2");
+        outbox_row_by(&seeded, "I4");
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        assert!(!workspace_exists(seeded.store.connection(), "doomed"));
+    }
+}
+
+mod given_a_workspace_first_sent_by_an_identity_with_no_record {
+    use super::*;
+
+    #[test]
+    fn when_it_is_deleted_then_the_identity_counts_as_this_services_and_it_is_refused() {
+        let mut seeded = Seeded::new();
+        connect_as_i4(&seeded, false);
+        outbox_row_by(&seeded, "I3");
+        outbox_row_by(&seeded, "I4");
+        let error = workspace::delete(&mut seeded.store, "doomed").unwrap_err();
+        assert_eq!(error.code, ErrorCode::WorkspaceOnOtherMachine);
+    }
+}
+
+mod given_a_connection_from_before_identities_were_recorded {
+    use super::*;
+
+    #[test]
+    fn when_a_workspace_is_deleted_then_the_current_identity_is_recorded_under_its_service() {
+        let mut seeded = Seeded::new();
+        connect_as_i4(&seeded, false);
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        let service: String = seeded
+            .store
+            .connection()
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = 'identity:I4'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(service, "svc-1");
+    }
+}
+
+mod given_a_machine_the_admin_removed {
+    use super::*;
+
+    #[test]
+    fn when_a_shared_workspace_is_deleted_then_it_is_refused_as_removed() {
+        let mut seeded = Seeded::new();
+        connect_as_i4(&seeded, true);
+        outbox_row_by(&seeded, "I4");
+        let error = workspace::delete(&mut seeded.store, "doomed").unwrap_err();
+        assert_eq!(error.code, ErrorCode::SyncMachineRemoved);
+    }
+
+    #[test]
+    fn when_a_workspace_it_never_shared_is_deleted_then_it_is_deleted() {
+        let mut seeded = Seeded::new();
+        connect_as_i4(&seeded, true);
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        assert!(!workspace_exists(seeded.store.connection(), "doomed"));
+    }
+}
+
+mod given_a_workspace_a_live_workspace_was_copied_from {
+    use super::*;
+
+    #[test]
+    fn when_it_is_deleted_then_its_details_name_each_copy_and_its_machine() {
+        let mut seeded = Seeded::new();
+        connect_as_i4(&seeded, false);
+        outbox_row_by(&seeded, "I4");
+        let envelope = serde_json::json!({
+            "kind": "workspace.create",
+            "body": {"source": {"copy_from": {"gid": "gid-ws-doomed", "was": "doomed"}}, "writer": {"name": "mac"}}
+        });
         seeded
             .store
             .connection()
             .execute(
                 "INSERT INTO sync_outbox (op, machine, machine_seq, workspace, kind, envelope, recorded_at)
-                 VALUES ('op-doomed', 'gid-machine', 9, 'gid-ws-doomed', 'entry.add', '{}', '2026-12-01T00:00:00.000Z')",
-                [],
+                 VALUES ('op-copy', 'I4', 99, 'gid-ws-kept', 'workspace.create', ?1, ?2)",
+                params![envelope.to_string(), AT],
             )
             .unwrap();
         let error = workspace::delete(&mut seeded.store, "doomed").unwrap_err();
-        assert_eq!(error.code, ErrorCode::WorkspaceShared);
+        assert_eq!(
+            (error.code, error.details),
+            (
+                ErrorCode::WorkspaceCopySource,
+                Some(serde_json::json!({
+                    "workspace": "doomed",
+                    "copies": [{"workspace": "kept", "machine": "mac"}]
+                }))
+            )
+        );
     }
 }
 
@@ -804,9 +1038,12 @@ enum Kind {
     MachineLocal,
     /// Operations that name no workspace: the machine's global history.
     MachineLevel,
-    /// Sync bookkeeping keyed by the workspace's global ID; until plan phase
-    /// 2 a workspace with any is refused (`WORKSPACE_SHARED`).
+    /// Sync bookkeeping keyed by the workspace's global ID, which a delete
+    /// removes: its `shared:` keys (FR-010).
     SyncBookkeeping,
+    /// The workspace's outbox rows, which a delete keeps as erased
+    /// operations, with their IDs and sequence numbers (FR-010).
+    Erased,
 }
 
 /// One group of a table's rows: `rows` selects the group's rows, for the
@@ -1046,7 +1283,7 @@ const MAP: &[Group] = &[
     },
     Group {
         table: "sync_outbox",
-        kind: Kind::SyncBookkeeping,
+        kind: Kind::Erased,
         rows: "workspace = ?2",
     },
     Group {

@@ -178,6 +178,7 @@ fn snapshot_envelope(
             written_at: orcnotes_core::clock::system_now(),
             base_seq: 0,
             operation: Operation::WorkspaceSnapshot(Body {
+                scrubbed: None,
                 v: BODY_VERSION,
                 session: None,
                 carry_out: Vec::new(),

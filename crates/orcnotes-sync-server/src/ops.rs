@@ -130,7 +130,7 @@ pub fn read(value: &Value, machine: &str) -> Result<Incoming, Refusal> {
         }
     })?;
     let body_version = envelope.operation.common(|common| common.v);
-    if body_version == 0 || body_version > envelope.operation.body_version() {
+    if body_version == 0 || body_version > envelope.operation.readable_body_version() {
         return Err(Refusal::unsupported(format!(
             "The operation {op}'s body is at version {body_version}, which this service doesn't read; upgrade the sync service first, then send again."
         )));
