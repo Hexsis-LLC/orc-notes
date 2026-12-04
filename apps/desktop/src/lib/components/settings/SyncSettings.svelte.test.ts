@@ -621,8 +621,17 @@ describe('Given a connected machine whose copy of another machine stopped', () =
 
 	afterEach(() => clearMocks());
 
-	it('Then it says which machine stopped, and why', () => {
-		expect(screen.getByText(/omarchy stopped at operation 7: its body is version 9/)).toBeTruthy();
+	it('Then it says in one plain line which machine stopped, and where', () => {
+		expect(
+			screen.getByText(
+				"Stopped at omarchy's operation 7: this version can't apply it yet. Updating Orc Notes usually fixes it."
+			)
+		).toBeTruthy();
+	});
+
+	it('Then the reason itself waits, collapsed, under Details', () => {
+		const reason = screen.getByText('its body is version 9');
+		expect((reason.closest('details') as HTMLDetailsElement).open).toBe(false);
 	});
 
 	it('Then it says the copy starts again on another version, at the next Sync now', () => {
@@ -781,10 +790,14 @@ describe('Given a Sync now that found a copy of another machine stopped', () => 
 
 	afterEach(() => clearMocks());
 
-	it('Then it names the machine, not its ID', () => {
+	it('Then it names the machine, not its ID, in plain words', () => {
 		expect(
-			screen.getByText(/omarchy's work stopped updating here: its body is version 9/)
+			screen.getByText(/omarchy's work stopped updating here at its operation 3/)
 		).toBeTruthy();
+	});
+
+	it('Then it leaves the reason itself out of what Sync now says', () => {
+		expect(screen.queryByText(/stopped updating here.*its body is version 9/)).toBeNull();
 	});
 });
 

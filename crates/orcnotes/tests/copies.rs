@@ -364,3 +364,177 @@ mod given_parts_whose_whole_names_another_machine {
         );
     }
 }
+
+/// Issue #114: Mac's session had a write-cadence instruction and work that
+/// went stale while nothing was sent, then a write opened a cadence
+/// checkpoint with an item per entry and made the instruction pending. The
+/// rows aged here, as days passing do, are in no operation, so a copy
+/// re-deriving those holds gets others; it applies the recorded ones.
+mod given_a_write_that_opened_a_cadence_checkpoint_after_work_went_stale {
+    use super::*;
+
+    /// A's operations, with the last write's recorded effects, and B's
+    /// copy of A after applying them.
+    fn act() -> (Env, String, Vec<Relayed>, copies::Applied) {
+        let service = SyncService::start();
+        let (uid, token) = service.add_machine("mac");
+        let a = Env::with_session();
+        a.relax_context_check();
+        a.write(&[
+            "workspace",
+            "set",
+            "--checkpoint-every",
+            "2",
+            "--checkpoint-min-interval",
+            "1m",
+            "--user-said",
+            "Check every two writes.",
+        ]);
+        a.write(&[
+            "instructions",
+            "add",
+            "Re-read the plan.",
+            "--layer",
+            "global",
+            "--cadence",
+            "every:3/1h",
+        ]);
+        a.ack_pending("s1");
+        a.write(&[
+            "entry",
+            "add",
+            "Ship the parser",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        a.ack_pending("s1");
+        a.write(&[
+            "entry",
+            "add",
+            "Write the docs",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        a.ack_pending("s1");
+        a.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        // Days pass with nothing sent: the entries and the last checkpoint
+        // age where only this machine sees it.
+        a.sql(
+            "UPDATE entries SET updated_at = '2026-11-01T00:00:00.000Z',
+                    checked_at = '2026-11-01T00:00:00.000Z',
+                    next_step_changed_at = '2026-11-01T00:00:00.000Z';
+             UPDATE checkpoints SET settled_at = '2026-11-01T00:00:00.000Z',
+                    opened_at = '2026-11-01T00:00:00.000Z'
+              WHERE settled_at IS NOT NULL;
+             UPDATE entries SET next_by = 'human' WHERE title = 'Write the docs';
+             UPDATE instruction_acks SET acked_at = '2026-11-01T00:00:00.000Z';
+             UPDATE instruction_events SET at = '2026-11-01T00:00:00.000Z';
+             UPDATE session_events SET at = '2026-10-31T00:00:00.000Z';
+             UPDATE sessions SET write_count = write_count + 40;",
+        );
+        a.ok(&["--session", "s1", "log", "add", "Back at it."]);
+        let ops = relayed(&a, 0);
+        let b = machine_b();
+        let applied = copies::apply(&b.data, B, &ops).unwrap();
+        (b, uid, ops, applied)
+    }
+
+    /// The checkpoints the operations recorded opening, with their items'
+    /// global IDs.
+    fn recorded_checkpoints(ops: &[Relayed]) -> Vec<(String, Vec<String>)> {
+        ops.iter()
+            .flat_map(|op| {
+                op.envelope
+                    .operation
+                    .common(|common| common.effects.clone())
+                    .checkpoints
+            })
+            .map(|checkpoint| {
+                (
+                    checkpoint.gid,
+                    checkpoint.items.into_iter().map(|item| item.gid).collect(),
+                )
+            })
+            .collect()
+    }
+
+    fn copied_checkpoints(b: &Env, uid: &str) -> Vec<(String, Vec<String>)> {
+        let mut store = orcnotes_core::Store::open(&copies::copy_dir(&b.data, uid)).unwrap();
+        store
+            .read(|tx| {
+                let mut stmt = tx.prepare(
+                    "SELECT c.gid, (SELECT json_group_array(gid) FROM
+                         (SELECT gid FROM checkpoint_items WHERE checkpoint_id = c.id ORDER BY number))
+                       FROM checkpoints c WHERE c.gid IS NOT NULL ORDER BY c.id",
+                )?;
+                let rows = stmt
+                    .query_map([], |row| {
+                        let items: String = row.get(1)?;
+                        Ok((row.get(0)?, serde_json::from_str(&items).unwrap()))
+                    })?
+                    .collect::<rusqlite::Result<_>>()?;
+                Ok(rows)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn when_b_applies_them_then_no_copy_stops() {
+        let (_, _, _, applied) = act();
+        assert_eq!(applied.stopped, Vec::new());
+    }
+
+    #[test]
+    fn when_b_applies_them_then_the_copy_holds_the_recorded_checkpoints_with_their_global_ids() {
+        let (b, uid, ops, _) = act();
+        let recorded = recorded_checkpoints(&ops);
+        let copied = copied_checkpoints(&b, &uid);
+        assert!(
+            !recorded.is_empty() && copied.ends_with(&recorded),
+            "recorded {recorded:?}, copied {copied:?}"
+        );
+    }
+
+    #[test]
+    fn when_b_applies_them_then_the_copy_holds_the_recorded_pending_instruction() {
+        let (b, uid, ops, _) = act();
+        let recorded: Vec<(String, i64)> = ops
+            .iter()
+            .flat_map(|op| {
+                op.envelope
+                    .operation
+                    .common(|common| common.effects.clone())
+                    .pending
+            })
+            .map(|pending| (pending.instruction.gid, pending.write_count))
+            .collect();
+        let mut store = orcnotes_core::Store::open(&copies::copy_dir(&b.data, &uid)).unwrap();
+        let copied: Vec<(String, i64)> = store
+            .read(|tx| {
+                let mut stmt = tx.prepare(
+                    "SELECT i.gid, p.write_count FROM pending_instructions p
+                       JOIN instructions i ON i.id = p.instruction_id ORDER BY i.gid",
+                )?;
+                let rows = stmt
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect::<rusqlite::Result<_>>()?;
+                Ok(rows)
+            })
+            .unwrap();
+        assert!(
+            recorded.iter().any(|pending| copied.contains(pending)),
+            "recorded {recorded:?}, copied {copied:?}"
+        );
+    }
+}

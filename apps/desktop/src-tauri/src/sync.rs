@@ -455,6 +455,26 @@ impl SyncWorker {
                                     error.message
                                 )),
                             }
+                            // A copy an earlier version stopped starts again,
+                            // as after an update, without a Sync now (issue
+                            // #114).
+                            match copies::restart_stopped(&files, orcnotes_sync_client::INTERACTIVE)
+                            {
+                                Ok(restarted) if !restarted.is_empty() => {
+                                    crate::applog::line(format!(
+                                        "sync: rebuilt the stopped copies of {}",
+                                        restarted.join(", ")
+                                    ));
+                                    let stopped = copies::stopped(dir).unwrap_or_default();
+                                    self.set(on_change, |live| live.stopped = stopped);
+                                    on_change();
+                                }
+                                Ok(_) => {}
+                                Err(error) => crate::applog::line(format!(
+                                    "sync: couldn't rebuild a stopped copy: {}",
+                                    error.message
+                                )),
+                            }
                             let skew = orcnotes_sync_client::skew_seconds(&hello.service.time);
                             self.set(on_change, |live| {
                                 live.machines = hello.machines;

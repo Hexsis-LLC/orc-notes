@@ -47,6 +47,16 @@ pub struct Stopped {
 }
 
 impl Stopped {
+    /// The stop as one plain line for the CLI's text, naming the machine as
+    /// `name` (issue #114); the reason itself, which may be a long technical
+    /// message, stays in the JSON as `why`.
+    pub fn line(&self, name: &str) -> String {
+        format!(
+            "The copy of {name} stopped at its operation {}: this version can't apply it yet. Updating Orc Notes usually fixes it: the copy starts again at the next `orcnotes sync now` under another version. `--json` gives the full reason.",
+            self.seq
+        )
+    }
+
     fn new(machine: &str, seq: i64, why: impl Into<String>) -> Stopped {
         Stopped {
             machine: machine.to_owned(),
@@ -297,7 +307,9 @@ fn apply_locked(dir: &Path, op: &Relayed) -> Result<Outcome> {
             }
             // Replay replaces a workspace the copy received with a newer
             // snapshot of it in one transaction (issue #84, review B M1).
-            _ => operations::replay(store, applying, &op.received_at),
+            // A copy keeps the holds each operation recorded as facts
+            // (issue #114).
+            _ => operations::replay_into_copy(store, applying, &op.received_at),
         }
     });
     match result {
@@ -372,8 +384,10 @@ pub fn reset(data: &Path) -> Result<()> {
 /// `apply.lock` throughout, so the app's worker waits rather than applying a
 /// later operation into an empty copy. This machine's cursor stays where it
 /// is, so nothing the app moved past is missed (review round 2 of PR #101).
-/// A copy this version stopped stays stopped. Returns the machines it
-/// restarted.
+/// A copy this version stopped stays stopped, unless replay re-judging an
+/// operation's recorded holds stopped it, which copies no longer do (issue
+/// #114). Sync now and the app's worker, when its stream opens, call it.
+/// Returns the machines it restarted.
 pub fn restart_stopped(
     files: &orcnotes_core::sync::settings::Files,
     timeouts: orcnotes_sync_client::Timeouts,
@@ -381,7 +395,13 @@ pub fn restart_stopped(
     let data = files.dir();
     let mut restarted = Vec::new();
     for copy in stopped(data)? {
-        if copy.version == orcnotes_core::VERSION || !is_machine_id(&copy.machine) {
+        // A copy stopped because replay re-judged an operation's recorded
+        // holds can apply now that copies keep them as facts, whatever
+        // version stopped it (issue #114).
+        let holds_differed = copy.why.starts_with(crate::operations::HOLDS_DIFFER);
+        if (copy.version == orcnotes_core::VERSION && !holds_differed)
+            || !is_machine_id(&copy.machine)
+        {
             continue;
         }
         let dir = copy_dir(data, &copy.machine);

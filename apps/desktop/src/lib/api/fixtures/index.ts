@@ -71,6 +71,83 @@ export function setFixtureDatabase(state: 'ready' | 'missing' | 'older' | 'newer
 	fixtureDatabase = state;
 }
 
+/**
+ * Whether the fixtures report this machine connected, with its copy of the
+ * MacBook Pro stopped at the long reason 0.5.0 gave (issue #114): only when
+ * a layout test or a dev URL asks, with `?sync=stopped`.
+ */
+let fixtureSyncStopped = false;
+
+export function setFixtureSyncStopped(stopped: boolean): void {
+	fixtureSyncStopped = stopped;
+}
+
+/** The reason 0.5.0 gave for the stop in issue #114, as one long line. */
+const stoppedWhy = `replaying an operation raised other holds than it recorded: ${JSON.stringify({
+	pending: [
+		{
+			session: { gid: '01a23b68-0000-7000-8000-000000000001', was: 'orchestrator' },
+			instruction: { gid: '01a23b68-0000-7000-8000-000000000050', was: 'i50' },
+			moment: 'write',
+			write_count: 1304,
+			due_at: '2026-12-03T10:17:25.331Z'
+		}
+	],
+	checkpoints: [
+		{
+			gid: '01a23f9d-2adf-75c6-9e18-5646b6051f2f',
+			number: 62,
+			opened_by: 'cadence',
+			items: ['overdue', 'human_step_misplaced', 'next_step_stale', 'entry_not_updated'].map(
+				(kind, number) => ({ gid: `01a23f9d-2adf-75c6-9e18-56${number}`, number, kind })
+			)
+		}
+	],
+	friction_pending: []
+})} instead of ${JSON.stringify({ pending: [], checkpoints: [], friction_pending: [] })}`;
+
+const stoppedCopy = { machine: 'mbp', seq: 12, why: stoppedWhy, version: '0.5.0' };
+
+const connectedStopped = {
+	connected: true,
+	connection: {
+		service: { url: 'https://sync.example.com', id: 'svc' },
+		machine: { id: 'omarchy', name: 'Omarchy', slot: 2 },
+		machines: [],
+		connected_at: '2026-12-01T10:00:00.000Z',
+		removed_at: null
+	},
+	last_disconnect: null,
+	stream: { state: 'live', since: '2026-12-04T09:00:00.000Z' },
+	machines: [
+		{
+			id: 'omarchy',
+			name: 'Omarchy',
+			slot: 2,
+			version: '0.5.0',
+			status: 'live',
+			last_seen: null,
+			this: true
+		},
+		{
+			id: 'mbp',
+			name: 'MacBook Pro',
+			slot: 1,
+			version: '0.5.0',
+			status: 'live',
+			last_seen: null,
+			this: false
+		}
+	],
+	service_version: '0.5.0',
+	skew_seconds: 0,
+	stopped: [stoppedCopy],
+	to_share: [],
+	to_share_machine: { instructions: [], friction_policies: [] },
+	to_renumber: [],
+	renumbered: []
+};
+
 const linuxUpdates = {
 	enabled: false,
 	delivery: 'package_manager' as const,
@@ -643,23 +720,42 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	data_move_record: () => null,
 	platform: () => ({ platform: fixturePlatform }),
 	quit_app: () => null,
-	// A machine that isn't connected to a sync service.
-	sync_status: () => ({
-		connected: false,
-		connection: null,
-		last_disconnect: null,
-		stream: { state: 'off' },
-		machines: [],
-		service_version: null,
-		skew_seconds: null,
-		stopped: [],
-		to_share: [],
-		to_share_machine: { instructions: [], friction_policies: [] },
-		to_renumber: [],
-		renumbered: []
+	// A machine that isn't connected to a sync service, unless asked for one
+	// whose copy of another stopped.
+	sync_status: () =>
+		fixtureSyncStopped
+			? connectedStopped
+			: {
+					connected: false,
+					connection: null,
+					last_disconnect: null,
+					stream: { state: 'off' },
+					machines: [],
+					service_version: null,
+					skew_seconds: null,
+					stopped: [],
+					to_share: [],
+					to_share_machine: { instructions: [], friction_policies: [] },
+					to_renumber: [],
+					renumbered: []
+				},
+	// No other machine's copy unless asked: this one isn't connected.
+	other_machines: () => ({
+		machines: fixtureSyncStopped
+			? [
+					{
+						id: 'mbp',
+						name: 'MacBook Pro',
+						slot: 1,
+						status: 'live',
+						stopped: stoppedCopy,
+						workspaces: [],
+						instructions: { global: [], harness: [] },
+						friction_policies: []
+					}
+				]
+			: []
 	}),
-	// No other machine's copy: this one isn't connected.
-	other_machines: () => ({ machines: [] }),
 	sync_now: () => ({
 		sent: 0,
 		received: 0,
