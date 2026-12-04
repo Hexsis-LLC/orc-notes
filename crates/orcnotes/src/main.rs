@@ -205,12 +205,18 @@ fn main() -> ExitCode {
             .as_ref()
             .and_then(|details| details["workspace"].as_str())
             .map(str::to_owned)
-        && let Ok(Some(copy)) = orcnotes::holders::Holdings::read(&data_dir)
-            .and_then(|held| held.owner_elsewhere(&name))
+        && let Ok(held) = orcnotes::holders::Holdings::read(&data_dir)
     {
-        let init = matches!(cli.command, cli::Command::Init(_));
-        let reads_copies = cli.command.takes_machine();
-        failure.error = on_other_machine(&args, reads_copies, init, &name, &copy.machine.name);
+        if let Ok(Some(copy)) = held.owner_elsewhere(&name) {
+            let init = matches!(cli.command, cli::Command::Init(_));
+            let reads_copies = cli.command.takes_machine();
+            failure.error = on_other_machine(&args, reads_copies, init, &name, &copy.machine.name);
+        } else if let Some(machine) = held.rebuilding.first() {
+            // A copy being rebuilt may hold the name: never say a workspace
+            // is missing that an agent might then make anew (review round 3
+            // of #132, L1).
+            failure.error = orcnotes::holders::being_rebuilt(&machine.name);
+        }
     }
     // A write that committed sends what this machine queued, within 1.5
     // seconds; a service that doesn't answer leaves it queued, and says so
