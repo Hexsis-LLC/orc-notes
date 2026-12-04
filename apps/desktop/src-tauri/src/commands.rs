@@ -1074,7 +1074,20 @@ pub fn other_machines(state: &AppState) -> CommandResult {
         // A copy being rebuilt, or one that won't open or read mid-rebuild,
         // is left out of this read rather than failing it (sync-service
         // FR-026).
+        let known = live.machines.iter().find(|machine| machine.id == id);
+        // A copy being rebuilt is named as being rebuilt, with nothing read
+        // from it until it's whole (review round 3 of #132, M1).
         if dir.join(orcnotes::copies::REBUILDING).exists() {
+            machines.push(json!({
+                "id": id,
+                "name": known.map_or(id.as_str(), |machine| machine.name.as_str()),
+                "slot": known.map(|machine| machine.slot),
+                "status": known.map(|machine| machine.status.as_str()),
+                "stopped": Value::Null,
+                "rebuilding": true,
+                "instructions": {"global": [], "harness": []},
+                "friction_policies": [],
+            }));
             continue;
         }
         let Ok(orcnotes_core::read_only::Opened::Ready(mut store)) =
@@ -1082,7 +1095,6 @@ pub fn other_machines(state: &AppState) -> CommandResult {
         else {
             continue;
         };
-        let known = live.machines.iter().find(|machine| machine.id == id);
         // Its workspaces open in the main views now (sync-service FR-030),
         // so this gives only what belongs to the machine.
         let Ok((mut instructions, friction_policies)) = store.read(|tx| {

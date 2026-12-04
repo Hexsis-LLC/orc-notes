@@ -84,7 +84,12 @@
 						<p class="then">It shows {machine.name}'s work as it was then.</p>
 					</div>
 				{/if}
-				{#if workspacesOn(machine.id).length === 0 && instructionsOf(machine.instructions).length === 0 && machine.friction_policies.length === 0}
+				{#if machine.rebuilding}
+					<p class="none">
+						This copy of {machine.name}'s work is being rebuilt. It shows here again once it's
+						whole.
+					</p>
+				{:else if workspacesOn(machine.id).length === 0 && instructionsOf(machine.instructions).length === 0 && machine.friction_policies.length === 0}
 					<p class="none">Nothing from {machine.name} yet.</p>
 				{/if}
 				{#if workspacesOn(machine.id).length > 0}
