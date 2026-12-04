@@ -42,6 +42,9 @@ pub struct Context {
     replaying: Option<crate::operations::Replaying>,
     /// Whether a write of the command committed.
     committed: bool,
+    /// The other machine's read-only copy a read reads, with `--machine`
+    /// (sync-service FR-028).
+    reading: Option<crate::holders::Copy>,
 }
 
 impl Context {
@@ -58,7 +61,19 @@ impl Context {
             recording: None,
             replaying: None,
             committed: false,
+            reading: None,
         }
+    }
+
+    /// Makes the command's reads read `copy`, another machine's read-only
+    /// copy, instead of this machine's database.
+    pub fn read_from(&mut self, copy: crate::holders::Copy) {
+        self.reading = Some(copy);
+    }
+
+    /// The other machine's copy the command reads, if any.
+    pub fn reading(&self) -> Option<&crate::holders::Copy> {
+        self.reading.as_ref()
     }
 
     /// A context that records `command`'s operation, with the inputs it
@@ -94,6 +109,7 @@ impl Context {
             recording: None,
             replaying: Some(replaying),
             committed: false,
+            reading: None,
         }
     }
 
@@ -286,6 +302,17 @@ impl Context {
         &mut self,
         f: impl FnOnce(&Transaction<'_>, &Workspace) -> Result<T>,
     ) -> Result<T> {
+        if let Some(copy) = &self.reading {
+            let name = self.workspace_flag.clone().ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidInput,
+                    "--machine reads another machine's copy, which has no checkout here; name the workspace with --workspace <name>",
+                )
+            })?;
+            return copy
+                .open()?
+                .read(|tx| f(tx, &workspace::find_by_name(tx, &name)?));
+        }
         let locator = self.locator()?;
         self.store()?.read(|tx| {
             let workspace = workspace::find(tx, &locator)?;

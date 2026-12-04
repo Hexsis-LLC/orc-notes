@@ -84,13 +84,14 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             layer,
             harness,
             removed,
+            all_machines,
         }) => {
             let locator = ctx.locator();
             let listed = ctx.store()?.read(|tx| {
                 let workspace = optional_workspace(tx, &locator)?.ok();
                 instruction::list(tx, workspace.as_ref(), *layer, harness.as_deref(), *removed)
             })?;
-            let text = match (listed.is_empty(), removed) {
+            let mut text = match (listed.is_empty(), removed) {
                 (true, false) => "No instructions.".to_owned(),
                 (true, true) => "No removed instructions.".to_owned(),
                 (false, _) => listed
@@ -99,10 +100,38 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
                     .collect::<Vec<_>>()
                     .join("\n"),
             };
-            Ok(Output::new(
-                json!({"instructions": to_value(&listed)}),
-                text,
-            ))
+            let mut data = json!({"instructions": to_value(&listed)});
+            // Other machines' global and harness instructions, read-only
+            // and labelled (sync-service FR-031).
+            if *all_machines {
+                let data_dir = orcnotes_core::store::data_dir()?;
+                let others = crate::holders::Holdings::read(&data_dir)?.machine_instructions()?;
+                let mut rows = Vec::new();
+                for (machine, found) in &others {
+                    let views = found
+                        .global
+                        .iter()
+                        .chain(found.harness.iter().flat_map(|h| h.instructions.iter()));
+                    let mut lines = Vec::new();
+                    for view in views {
+                        lines.push(format!(
+                            "  {} {}",
+                            listed_line(&view.instruction),
+                            view.reference
+                        ));
+                    }
+                    if !lines.is_empty() {
+                        text.push_str(&format!(
+                            "\n\nOn {}, read-only (they apply only there):\n{}",
+                            machine.name,
+                            lines.join("\n")
+                        ));
+                    }
+                    rows.push(json!({"machine": machine, "instructions": to_value(found)}));
+                }
+                data["other_machines"] = json!(rows);
+            }
+            Ok(Output::new(data, text))
         }
     }
 }

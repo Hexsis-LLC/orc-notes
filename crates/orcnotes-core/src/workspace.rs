@@ -785,6 +785,7 @@ pub fn find_by_name(conn: &Connection, name: &str) -> Result<Workspace> {
                 ErrorCode::WorkspaceNotFound,
                 format!("no workspace is named '{name}'; run `orcnotes workspace list`, or `orcnotes init --workspace {name}` to create it"),
             )
+            .with_details(serde_json::json!({"workspace": name}))
         })
 }
 

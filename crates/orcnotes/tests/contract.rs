@@ -711,9 +711,10 @@ mod given_the_envelopes {
     use super::*;
 
     // The envelope keys are the contract every agent parses first; `sync`
-    // joined them with sync's phase 3 (sync-service FR-017).
+    // joined them with sync's phase 3 (sync-service FR-017), and `held_on`
+    // with its phase 4 (FR-028).
     #[test]
-    fn then_a_success_envelope_has_exactly_ok_data_instructions_friction_due_checkpoint_notices_session_data_moved_and_sync()
+    fn then_a_success_envelope_has_exactly_ok_data_instructions_friction_due_checkpoint_notices_session_data_moved_sync_and_held_on()
      {
         let env = Env::with_session();
 
@@ -728,6 +729,7 @@ mod given_the_envelopes {
                 "data",
                 "data_moved",
                 "friction_due",
+                "held_on",
                 "instructions",
                 "notices",
                 "ok",

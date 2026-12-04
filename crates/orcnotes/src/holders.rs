@@ -545,3 +545,70 @@ fn copy_details(dir: &Path, id: &str) -> (Option<String>, Option<String>) {
         .flatten();
     (name, as_of)
 }
+
+/// The machine whose work this command reads: the copy's machine with
+/// `--machine`, or this machine. An owner whose session records no machine
+/// runs on it (FR-029).
+static READER: std::sync::Mutex<Option<Machine>> = std::sync::Mutex::new(None);
+
+/// Sets the machine whose work this command reads.
+pub fn set_reader(machine: Option<Machine>) {
+    if let Ok(mut reader) = READER.lock() {
+        *reader = machine;
+    }
+}
+
+/// The machine whose work this command reads, when it's known.
+pub fn reader() -> Option<Machine> {
+    READER.lock().ok().and_then(|reader| reader.clone())
+}
+
+/// This machine, from its connection, live or paused, without reading
+/// any copy.
+pub fn this_machine(data: &Path) -> Option<Machine> {
+    let settings = Files::in_dir(data).read().ok()?;
+    let connection = settings
+        .connection
+        .as_ref()
+        .or_else(|| settings.last_disconnect.as_ref()?.paused.as_ref())?;
+    Some(Machine {
+        id: connection.machine.id.clone(),
+        name: connection.machine.name.clone(),
+    })
+}
+
+/// Fills in, through a command's JSON data, every owner's machine and every
+/// session's machine that's null with `machine` (FR-029).
+pub fn fill_owners(data: &mut serde_json::Value, machine: &Machine) {
+    let value = json!({"id": machine.id, "name": machine.name});
+    fill(data, &value);
+}
+
+fn fill(data: &mut serde_json::Value, machine: &serde_json::Value) {
+    match data {
+        serde_json::Value::Object(object) => {
+            let is_session = object.contains_key("write_count") && object.contains_key("harness");
+            if is_session
+                && object
+                    .get("machine")
+                    .is_some_and(serde_json::Value::is_null)
+            {
+                object.insert("machine".to_owned(), machine.clone());
+            }
+            if let Some(serde_json::Value::Object(owner)) = object.get_mut("owner")
+                && owner.get("machine").is_some_and(serde_json::Value::is_null)
+            {
+                owner.insert("machine".to_owned(), machine.clone());
+            }
+            for value in object.values_mut() {
+                fill(value, machine);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                fill(item, machine);
+            }
+        }
+        _ => {}
+    }
+}

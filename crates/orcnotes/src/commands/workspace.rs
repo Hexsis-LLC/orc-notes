@@ -38,17 +38,65 @@ pub fn init(args: &InitArgs, ctx: &mut Context) -> CommandResult {
 
 pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
     match command {
-        WorkspaceCommand::List => {
-            let workspaces = ctx.store()?.read(|tx| workspace::list(tx))?;
-            let text = if workspaces.is_empty() {
+        WorkspaceCommand::List { all_machines } => {
+            // With --machine, that machine's copy's workspaces.
+            let workspaces = match ctx.reading() {
+                Some(copy) => copy.open()?.read(|tx| workspace::list(tx))?,
+                None => ctx.store()?.read(|tx| workspace::list(tx))?,
+            };
+            let mut text = if workspaces.is_empty() {
                 "No workspaces yet; run `orcnotes init` in a repository.".to_owned()
             } else {
                 workspaces.iter().map(line).collect::<Vec<_>>().join("\n")
             };
-            Ok(Output::new(
-                json!({"workspaces": to_value(&workspaces)}),
-                text,
-            ))
+            if !*all_machines {
+                return Ok(Output::new(
+                    json!({"workspaces": to_value(&workspaces)}),
+                    text,
+                ));
+            }
+            // Every machine's workspaces, each with its machine
+            // (sync-service FR-028).
+            let data_dir = orcnotes_core::store::data_dir()?;
+            let held = crate::holders::Holdings::read(&data_dir)?;
+            let here = match ctx.reading() {
+                Some(copy) => Some(copy.machine.clone()),
+                None => held.this.clone(),
+            };
+            let mut rows: Vec<serde_json::Value> = workspaces
+                .iter()
+                .map(|found| {
+                    let mut row = to_value(found);
+                    row["machine"] = json!(here);
+                    row
+                })
+                .collect();
+            for copy in &held.copies {
+                if ctx
+                    .reading()
+                    .is_some_and(|reading| reading.machine == copy.machine)
+                {
+                    continue;
+                }
+                let Ok(mut store) = copy.open() else {
+                    continue;
+                };
+                let theirs = store.read(|tx| workspace::list(tx))?;
+                if !theirs.is_empty() {
+                    text.push_str(&format!(
+                        "\n\nOn {}, read-only (read with --machine {}):\n{}",
+                        copy.machine.name,
+                        copy.machine.name,
+                        theirs.iter().map(line).collect::<Vec<_>>().join("\n")
+                    ));
+                }
+                for found in &theirs {
+                    let mut row = to_value(found);
+                    row["machine"] = json!(copy.machine);
+                    rows.push(row);
+                }
+            }
+            Ok(Output::new(json!({"workspaces": rows}), text))
         }
         WorkspaceCommand::Link { name } => {
             let cwd = ctx.cwd()?;
