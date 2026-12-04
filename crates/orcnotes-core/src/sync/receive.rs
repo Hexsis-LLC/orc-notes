@@ -66,6 +66,11 @@ pub fn apply_workspace_delete(
             )
             .optional()?;
         if let Some((id, _)) = &target {
+            // The copy's global instruction events name the workspace's
+            // sessions, as on its own machine; a name another workspace's
+            // session in the copy shares stays (revision 10).
+            let names = crate::sync::delete::session_names(tx, *id)?;
+            crate::sync::delete::strip_local_names(tx, &names)?;
             remove(tx, *id)?;
         }
         Ok((target.map(|(_, name)| name), dropped_parts))

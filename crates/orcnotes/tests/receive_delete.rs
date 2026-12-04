@@ -18,8 +18,8 @@ use support::terminal::{Stdout, run_at_terminal};
 /// Machine B's ID, for applying without a service.
 const B: &str = "0193a1b2-0000-7000-8000-00000000000b";
 
-/// Machine A: connected, sharing its workspace `repo`, with a log line its
-/// session wrote after.
+/// Machine A: connected, sharing its workspace `repo`, with a log line and
+/// a global instruction its session wrote after.
 fn machine_a() -> (SyncService, Env, String) {
     let service = SyncService::start();
     let (uid, token) = service.add_machine("mac");
@@ -33,6 +33,15 @@ fn machine_a() -> (SyncService, Env, String) {
         "--share-workspaces",
     ]);
     env.write(&["log", "add", "Shipped the parser."]);
+    env.write(&[
+        "instructions",
+        "add",
+        "Keep it tidy.",
+        "--layer",
+        "global",
+        "--cadence",
+        "start",
+    ]);
     (service, env, uid)
 }
 
@@ -205,6 +214,90 @@ mod given_a_copy_holding_a_workspace_its_machine_deleted {
         copies::apply(&seeded.b.data, B, &forged).unwrap();
         let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
         assert!(names_in(&copy).contains(&"repo".to_owned()));
+    }
+}
+
+/// Sets the `details` of every global instruction event in `copy` to name
+/// the sessions `names`.
+fn name_sessions_in(copy: &Path, names: &[&str]) {
+    let store = orcnotes_core::Store::open(copy).unwrap();
+    store
+        .connection()
+        .execute(
+            "UPDATE instruction_events SET details = ?1
+              WHERE instruction_id IN (SELECT id FROM instructions WHERE workspace_id IS NULL)",
+            [serde_json::json!({ "sessions": names }).to_string()],
+        )
+        .unwrap();
+}
+
+fn global_details_in(copy: &Path) -> Vec<String> {
+    let store = orcnotes_core::Store::open(copy).unwrap();
+    let mut stmt = store
+        .connection()
+        .prepare(
+            "SELECT IFNULL(details, '') FROM instruction_events
+              WHERE instruction_id IN (SELECT id FROM instructions WHERE workspace_id IS NULL)",
+        )
+        .unwrap();
+    stmt.query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+mod given_a_copy_whose_instruction_events_name_the_deleted_workspaces_session {
+    use super::*;
+
+    fn act(shared_name: bool) -> Vec<String> {
+        let seeded = seeded();
+        let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
+        name_sessions_in(&copy, &["s1", "elsewhere"]);
+        if shared_name {
+            // Another workspace in the copy with a session of the same name.
+            let store = orcnotes_core::Store::open(&copy).unwrap();
+            store
+                .connection()
+                .execute_batch(
+                    "INSERT INTO workspaces (name, repo_root, created_at, gid)
+                     VALUES ('other', NULL, '2026-12-03T10:00:00.000Z', 'gid-other');
+                     INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at, gid, machine_id)
+                     SELECT w.id, 's1', 'codex', '2026-12-03T10:00:00.000Z', '2026-12-03T10:00:00.000Z', 'gid-other-s1', s.machine_id
+                       FROM workspaces w, sessions s WHERE w.name = 'other' LIMIT 1;",
+                )
+                .unwrap();
+        }
+        copies::apply(&seeded.b.data, B, &seeded.since).unwrap();
+        global_details_in(&copy)
+    }
+
+    #[test]
+    fn then_the_copy_holds_global_instruction_events() {
+        let seeded = seeded();
+        let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
+        assert!(!global_details_in(&copy).is_empty());
+    }
+
+    #[test]
+    fn when_b_applies_the_delete_then_they_no_longer_name_it() {
+        let details = act(false);
+        assert!(
+            details
+                .iter()
+                .all(|details| details == "{\"sessions\":[\"elsewhere\"]}"),
+            "{details:?}"
+        );
+    }
+
+    #[test]
+    fn when_another_workspace_in_the_copy_shares_the_name_then_they_still_name_it() {
+        let details = act(true);
+        assert!(
+            details
+                .iter()
+                .all(|details| details == "{\"sessions\":[\"s1\",\"elsewhere\"]}"),
+            "{details:?}"
+        );
     }
 }
 
