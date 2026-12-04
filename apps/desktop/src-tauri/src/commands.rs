@@ -781,13 +781,19 @@ pub fn other_machines(state: &AppState) -> CommandResult {
         else {
             continue;
         };
-        let store = match orcnotes_core::read_only::open(&dir)? {
-            orcnotes_core::read_only::Opened::Ready(store) => store,
-            orcnotes_core::read_only::Opened::Unavailable(_) => continue,
+        // A copy being rebuilt, or one that won't open or read mid-rebuild,
+        // is left out of this read rather than failing it (sync-service
+        // FR-026).
+        if dir.join(orcnotes::copies::REBUILDING).exists() {
+            continue;
+        }
+        let Ok(orcnotes_core::read_only::Opened::Ready(mut store)) =
+            orcnotes_core::read_only::open(&dir)
+        else {
+            continue;
         };
-        let mut store = store;
         let known = live.machines.iter().find(|machine| machine.id == id);
-        let (workspaces, instructions, friction_policies) = store.read(|tx| {
+        let Ok((workspaces, instructions, friction_policies)) = store.read(|tx| {
             let mut workspaces = Vec::new();
             for found in workspace::list(tx)? {
                 workspaces.push(json!({
@@ -817,7 +823,9 @@ pub fn other_machines(state: &AppState) -> CommandResult {
                 instruction_read::machine_instructions(tx)?,
                 policies,
             ))
-        })?;
+        }) else {
+            continue;
+        };
         machines.push(json!({
             "id": id,
             "name": known.map_or(id.as_str(), |machine| machine.name.as_str()),

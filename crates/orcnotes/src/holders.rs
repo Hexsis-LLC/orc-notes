@@ -50,6 +50,15 @@ impl Copy {
     pub fn open(&self) -> Result<ReadOnlyStore> {
         use orcnotes_core::read_only::DatabaseState;
         let name = &self.machine.name;
+        // A copy that began a rebuild after the holdings were read is not
+        // read half-built (sync-service FR-026).
+        if self.dir.join(copies::REBUILDING).exists() {
+            return Err(Error::new(
+                ErrorCode::WorkspaceNotFound,
+                format!("{name}'s copy here is being rebuilt; try again in a moment"),
+            )
+            .with_details(json!({"machine": name})));
+        }
         match read_only::open(&self.dir)? {
             Opened::Ready(store) => Ok(store),
             Opened::Unavailable(status) => Err(Error::new(
