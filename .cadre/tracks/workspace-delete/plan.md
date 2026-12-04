@@ -1,8 +1,8 @@
 # Plan: Let a person delete a workspace
 
 - Track: `workspace-delete`
-- Spec revision: 13
-- Plan revision: 13
+- Spec revision: 14
+- Plan revision: 14
 - Status: proposed
 
 The track declares no Cadre dependency. The plan gates on `sync-service` instead. Here "phase N" means a phase of this plan, and "`sync-service` phase N" a phase of that track.
@@ -177,7 +177,8 @@ Manual verification:
   - the service reading only `kind` and `workspace`;
   - a `workspace.delete` holding exactly one scrubbed envelope accepted up to 256 KiB plus 16 KiB, as the orchestrator chose in revision 9, and every other operation still refused over 256 KiB, but for one whose body carries the `scrubbed` marker, resent whole after a restore (revision 10);
   - `resend_from` never splitting a row a recorded `workspace.delete` carries: it goes again whole under its own op ID (revision 10);
-  - revision 13: the delete never renumbering a row once scrubbed, and splitting before scrubbing only an unsent row already past the limit as written; a carried row the marker takes past the limit sent whole, alone in its share, and the service taking such a row only as a repeat or at the machine's next `machine_seq` (a send that timed out after storing X, not Y; a row never sent; a row that isn't the next one); carrying only the current identity's rows, so a switch of service still erases the workspace on the new service (AC-010); and pruning backups by the time each was taken, never the one just written.
+  - revision 13: the delete never renumbering a row once scrubbed, and splitting before scrubbing only an unsent row already past the limit as written; a carried row the marker takes past the limit sent whole, alone in its share, and the service taking such a row only as a repeat or at the machine's next `machine_seq` (a send that timed out after storing X, not Y; a row never sent; a row that isn't the next one); carrying only the current identity's rows, so a switch of service still erases the workspace on the new service (AC-010); and pruning backups by the time each was taken, never the one just written;
+  - revision 14: storing a marked operation past the limit at the next `machine_seq` only when its marker names a workspace this machine first sent, and a test that the backup just written is never pruned (an upgrade backup at 10:00, then that date's nightly backup, keeping one).
 
   Time the erase of the reference workspace's operations. Amend ADR 0017, and say in `docs/operations/sync-service.md` that an erase leaves erased operations and the tombstone, that the nightly backups age out as the owner chose ("Let them age out"), and that the admin can delete them sooner by hand (FR-012, AC-005, NFR-005, NFR-006).
   - Task dependencies: T2.1
@@ -197,7 +198,8 @@ Manual verification:
   - ignoring and logging a delete sent by any other machine;
   - an erased operation being a no-op;
   - a delete for a workspace never received, or applied twice, changing nothing;
-  - revision 13: a delete judged ignored only when neither the copy nor a linked workspace held it; a failed write to this machine's own database on the last part making the copy wait and pull the delete again rather than stop it, including during a pull again; and a pull again removing its marker only while the marker still names the point it began from.
+  - revision 13: a delete judged ignored only when neither the copy nor a linked workspace held it; a failed write to this machine's own database on the last part making the copy wait and pull the delete again rather than stop it, including during a pull again; and a pull again removing its marker only while the marker still names the point it began from;
+  - revision 14: a waiting delete's reason in `retrying` from `sync status` and `sync now`, and in the app's log; the copy stopping, saying why, after five tries, to be rebuilt at the next Sync now, and a success before then clearing it; and the copy keeping the removed workspace's name until the record names it, so a retry records the copy's workspace and the copy, linked or not, and isn't judged ignored.
 
   Add `sync-service` phase 3's tables to FR-006's map (FR-011, FR-013, FR-016, AC-005, AC-007, AC-008).
   - Task dependencies: T2.1
@@ -361,6 +363,7 @@ Pending. The orchestrator approves the track under the owner's standing rules. E
 - Plan revision 11, 2026-12-04: the review of PRs #135 and #136: T2.2 keeps unsent rows within the limit whole, refuses bad scrubbed forms and unknown workspaces, and retries an owed checkpoint after every send; T2.3 applies a delete its copy never held, blanks copy sources, checkpoints both databases, pulls again safely, and logs an ignored delete. T2.3 is complete. See `revisions/revision-11.md`.
 - Plan revision 12, 2026-12-04: T2.2's service writes its pre-upgrade backup among the nightly backups, so it ages out with them. See `revisions/revision-12.md`.
 - Plan revision 13, 2026-12-04: round 2 of the review of PRs #135 and #136: T2.2 never renumbers a scrubbed row, carries only the current identity's rows, and prunes backups by time taken; T2.3 retries a failed own-database write and judges an ignored delete on the copy and the link together. See `revisions/revision-13.md`.
+- Plan revision 14, 2026-12-04: round 3 of the review of PRs #135 and #136: T2.2 checks a new marked operation's workspace; T2.3 reports and bounds a delete's retries and keeps the removed name for them. See `revisions/revision-14.md`.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->

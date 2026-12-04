@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":13,"planRevision":13,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":14,"planRevision":14,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 13
-- Plan revision: 13
+- Spec revision: 14
+- Plan revision: 14
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -110,6 +110,10 @@ Reassessed in revision 12: the patterns, their hashes, and their applicability a
 ### Round 2 of #135 and #136 (revision 13)
 
 Reassessed in revision 13: the patterns, their hashes, and their applicability are unchanged. The orchestrator decided the delete never renumbers a row once scrubbed; a split before scrubbing stays only for unsent rows already past the limit as written, which the service can't hold. The delete carries only the current identity's rows, and a receiver retries a failed write to its own database rather than stopping the copy. Phase 2's learning has the detail.
+
+### Round 3 of #135 and #136 (revision 14)
+
+Reassessed in revision 14: the patterns, their hashes, and their applicability are unchanged. A retried delete says why and has a bound, and the copy keeps the name it removed for the retry; phase 2's learning has the detail.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: Decisions, the local delete, the CLI, and the release check
@@ -333,3 +337,14 @@ The orchestrator relayed 1 High, 2 Medium, and 5 Low. All were fixed, test first
   - a failed write to the own database on a delete's last part no longer stops the copy. The copy waits and pulls the delete again (`Outcome::Retry`). A pull again that meets the failure ends there with its markers kept: the marker it sets often equals the one it started from, so cleaning up at the end would have lost the retry, which the first fix did.
 - **Mutation gaps closed:** the own database's owed checkpoint, a pull resumed from the cursor, a marker changed during a pull, and the store's check for a stored operation of another workspace.
 - **Testing a failed write:** a held write lock fails the whole batch, because the cursor write at the end of `copies::apply` also needs the own database. A trigger that refuses `DELETE` on `workspaces` fails only the delete's write.
+
+### Round 3 of PRs #135 and #136 (at `1519cb2` and `8b3cdd8`)
+
+The orchestrator relayed two Mediums on #136 and two Lows on #135; the owner chose "Fix, light check, merge". All were fixed with every new test checked against its fix undone: #135 at `67d58bb`, #136 at `05a7b30` after #135 came in by merge. The spec changes are revision 14.
+
+- **A permanent own-database failure wedged the copy silently.** `Outcome::Retry` now carries a `Retrying` (`machine`, `seq`, `tries`, `why`), stored in the copy and reported by `apply`, `repull` (which now returns `Pulled`), `sync now`, `sync status`, and the app's log. After five tries the copy stops under the rebuild version, so the next Sync now rebuilds it and tries again rather than waiting for another version of Orc Notes; a success clears the retry. Every attempt counts, and a sync can make two (the page, then its pull again), so five tries pass in a few syncs.
+- **The retry lost the copy's name.** The first try commits the copy's removal before the own database fails, so the retry found nothing there and judged the delete ignored, with no copy in the record. The copy's transaction now keeps the name under `delete_pending:<gid>` until the record names it.
+- **Testing a failure with nothing linked:** with nothing linked, the own database's only write is blanking copy sources, so a sent `workspace.create` row from another identity, naming the workspace as its source, with a trigger refusing `UPDATE OF envelope` on `sync_outbox`, fails it without touching sends. `init --from` can't name another machine's workspace, since the copies live in their own databases.
+- **#135:** a marked operation stored new at the next `machine_seq` must name in its marker a workspace this machine first sent; a test covers the backup just written surviving a same-date nightly run with one kept.
+- **AC numbers:** check a criterion's number against the spec before citing it; round 2's "AC-011" was AC-010.
+
