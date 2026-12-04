@@ -99,6 +99,10 @@ const TABLES: &[(&str, &str)] = &[
         "SELECT * FROM workspace_setting_events WHERE workspace_id = ?1",
     ),
     (
+        "workspace_renames",
+        "SELECT * FROM workspace_renames WHERE workspace_id = ?1",
+    ),
+    (
         "checkpoints",
         "SELECT * FROM checkpoints WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
     ),

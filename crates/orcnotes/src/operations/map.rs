@@ -170,6 +170,15 @@ impl Naming<'_> {
         .ok_or_else(|| missing("machine", name))
     }
 
+    /// The name the acting workspace has now, before the write changes it.
+    fn workspace_name(&self) -> Result<String> {
+        Ok(self.conn.query_row(
+            "SELECT name FROM workspaces WHERE id = ?1",
+            [self.workspace_id()?],
+            |row| row.get(0),
+        )?)
+    }
+
     fn workspace_named(&self, name: &str) -> Result<Ref> {
         self.one(
             "SELECT gid FROM workspaces WHERE name = ?1",
@@ -275,14 +284,10 @@ impl Naming<'_> {
 }
 
 /// Whether `command` is a write whose operation is recorded: every write
-/// but `workspace link`, which links only this machine's checkout, and, until
-/// its operation is added (workspace-rename T1.4), `workspace rename`.
+/// but `workspace link`, which links only this machine's checkout.
 pub fn records(command: &Command) -> bool {
     command.kind() == crate::cli::Kind::Write
-        && !matches!(
-            command,
-            Command::Workspace(WorkspaceCommand::Link { .. } | WorkspaceCommand::Rename { .. })
-        )
+        && !matches!(command, Command::Workspace(WorkspaceCommand::Link { .. }))
 }
 
 /// Whether the write acts in a workspace, so its envelope names one: every
@@ -345,6 +350,13 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                     (None, true) => op::InitSource::Empty,
                     (None, false) => op::InitSource::Baseline,
                 },
+            })?)
+        }
+        Command::Workspace(WorkspaceCommand::Rename { new_name, reason }) => {
+            Operation::WorkspaceRename(n.body(op::WorkspaceRename {
+                from: n.workspace_name()?,
+                to: new_name.clone(),
+                reason: reason.clone(),
             })?)
         }
         Command::Workspace(WorkspaceCommand::Set {
@@ -1372,6 +1384,10 @@ pub fn command_of(
                 user_said: a.user_said.clone(),
             })
         }
+        Operation::WorkspaceRename(b) => Command::Workspace(WorkspaceCommand::Rename {
+            new_name: b.args.to.clone(),
+            reason: b.args.reason.clone(),
+        }),
         Operation::MachineAdd(b) => Command::Machine(MachineCommand::Add {
             name: b.args.name.clone(),
             reason: b.args.reason.clone(),
