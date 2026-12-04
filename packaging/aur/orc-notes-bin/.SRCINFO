@@ -1,6 +1,6 @@
 pkgbase = orc-notes-bin
 	pkgdesc = Local tracker where orchestrator agents keep their commitments: app and CLI
-	pkgver = 0.4.0
+	pkgver = 0.5.0
 	pkgrel = 1
 	url = https://github.com/Hexsis-LLC/orc-notes
 	arch = x86_64
@@ -22,7 +22,7 @@ pkgbase = orc-notes-bin
 	conflicts = orcnotes
 	options = !strip
 	options = !debug
-	source_x86_64 = Orc.Notes_0.4.0_linux_x86_64.tar.gz::https://github.com/Hexsis-LLC/orc-notes/releases/download/v0.4.0/Orc.Notes_0.4.0_linux_x86_64.tar.gz
-	sha256sums_x86_64 = a3dad3ef74d11051d9c9c38d51d40d19160522d898a73dc969827dc605e552d9
+	source_x86_64 = Orc.Notes_0.5.0_linux_x86_64.tar.gz::https://github.com/Hexsis-LLC/orc-notes/releases/download/v0.5.0/Orc.Notes_0.5.0_linux_x86_64.tar.gz
+	sha256sums_x86_64 = c708d744bbe1c7f7b2b7c551ddee379488f4b4625895a0d2e9bf703a4309d0f9
 
 pkgname = orc-notes-bin
