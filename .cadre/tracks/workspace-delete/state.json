@@ -4,41 +4,23 @@
   "title": "Let a person delete a workspace",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 8,
+  "checkpoint": "ready",
+  "revision": 9,
   "dependencies": [],
   "commits": {
-    "spec": "op:revise-ca3a91546cdd90bfafda526b58926ea5",
-    "plan": "op:revise-ca3a91546cdd90bfafda526b58926ea5",
-    "dependencyContext": "op:revise-ca3a91546cdd90bfafda526b58926ea5"
+    "spec": "op:revise-54c69d12a03c10ba0a063a5cad23f7fb",
+    "plan": "op:revise-54c69d12a03c10ba0a063a5cad23f7fb",
+    "dependencyContext": "op:revise-54c69d12a03c10ba0a063a5cad23f7fb"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "088cc49c6a053a738b254f29b0763f79fd3926c9",
-    "expectedCommit": "cadre(implement): start workspace-delete",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-04T04-08-39-644Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-04T04:08:39.644Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-12-04T04-08-39-644Z",
     "journal": "executions/execution-2026-12-04T04-08-39-644Z.json",
-    "mode": "sequential",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
-    "graphDigest": "f0e79129369c27fcf0eeb86a50c1e47b9661e2852caf2992554a8ec7c15420c9",
-    "planRevision": 8
-  },
-  "lastExecution": {
-    "executionId": "2026-12-04T00-14-50-680Z",
-    "journal": "executions/execution-2026-12-04T00-14-50-680Z.json",
-    "approvalMode": "track",
-    "approvalPolicyVersion": 2,
-    "planRevision": 5,
-    "graphDigest": "fce981bd6b5a0ff5135598b06b62e485f5d366d47ecb592099cbe33a47fb3a80"
+    "planRevision": 8,
+    "graphDigest": "f0e79129369c27fcf0eeb86a50c1e47b9661e2852caf2992554a8ec7c15420c9"
   },
   "reviewCycles": [],
   "history": [
@@ -92,6 +74,37 @@
     {
       "action": "revise",
       "commit": "op:revise-ca3a91546cdd90bfafda526b58926ea5"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-54c69d12a03c10ba0a063a5cad23f7fb",
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "088cc49c6a053a738b254f29b0763f79fd3926c9",
+        "expectedCommit": "cadre(implement): start workspace-delete",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-04T04-08-39-644Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-04T04:08:39.644Z",
+        "executionId": "2026-12-04T04-08-39-644Z",
+        "journal": "executions/execution-2026-12-04T04-08-39-644Z.json",
+        "mode": "sequential",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "f0e79129369c27fcf0eeb86a50c1e47b9661e2852caf2992554a8ec7c15420c9",
+        "planRevision": 8
+      },
+      "previousLastExecution": {
+        "executionId": "2026-12-04T00-14-50-680Z",
+        "journal": "executions/execution-2026-12-04T00-14-50-680Z.json",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "planRevision": 5,
+        "graphDigest": "fce981bd6b5a0ff5135598b06b62e485f5d366d47ecb592099cbe33a47fb3a80"
+      }
     }
   ]
 }

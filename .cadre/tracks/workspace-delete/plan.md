@@ -1,8 +1,8 @@
 # Plan: Let a person delete a workspace
 
 - Track: `workspace-delete`
-- Spec revision: 8
-- Plan revision: 8
+- Spec revision: 9
+- Plan revision: 9
 - Status: proposed
 
 The track declares no Cadre dependency. The plan gates on `sync-service` instead. Here "phase N" means a phase of this plan, and "`sync-service` phase N" a phase of that track.
@@ -139,7 +139,7 @@ Manual verification:
 - the release check now passes on this tree;
 - `task check` passes.
 
-- [ ] T2.1 **Gate.** First check that `sync-service` phase 3 (its T3.1 to T3.8: relayed operations, sending, the stream, and the read-only view) is merged on `main`, and merge `main` into `track/workspace-delete`. Until it is, stop and report; build nothing. Then remove the temporary `WORKSPACE_SHARED` refusal, its code from `ErrorCode::ALL`, and its pin in `tests/contract.rs`. Change FR-006's map entry for the workspace's `sync_outbox` rows from refused to erased. Then, test first, in `orcnotes-core`, cover:
+- [x] T2.1 **Gate.** First check that `sync-service` phase 3 (its T3.1 to T3.8: relayed operations, sending, the stream, and the read-only view) is merged on `main`, and merge `main` into `track/workspace-delete`. Until it is, stop and report; build nothing. Then remove the temporary `WORKSPACE_SHARED` refusal, its code from `ErrorCode::ALL`, and its pin in `tests/contract.rs`. Change FR-006's map entry for the workspace's `sync_outbox` rows from refused to erased. Then, test first, in `orcnotes-core`, cover: <!-- commit: 11c03472055a3ccaf78ffe62a0d717348c645d04 -->
   - the `workspace.delete` and `operation.erased` kinds in `Operation`, with their body versions, and a reader that doesn't know them stopping as `sync-service` phase 3 or 4 does (FR-009);
   - `delete` of a shared workspace (one with a `shared:` key or any outbox row), in the delete's transaction:
     - turning **every** outbox row of the workspace, sent or unsent, the sent snapshot included, into an erased operation that keeps `op`, `machine`, `machine_seq`, `workspace`, `seq`, and `sent_at`;
@@ -159,10 +159,12 @@ Manual verification:
   - a workspace never shared recording nothing;
   - a removed machine refusing a shared workspace with `SYNC_MACHINE_REMOVED` and deleting an unshared one (FR-015).
 
+  Revision 9 adds, from review round 1 of PR #110: a friction settlement sent in parts rewritten in place as its `instructions.add`; a rewrite fitted into the original count; the machine's unsent operations over the limit split before the delete records; parts left without the rest erased when they name a session; the workspace's session names removed from global instruction events' `details` and from any `machine.snapshot`; the CLI sending after a person's delete; identities recorded in write transactions and before sending, never on a read; and tests that seed large writes in process, since Linux refuses an argument over 128 KiB.
+
   Amend ADRs 0015 and 0019: the two kinds, `workspace.delete`'s scrubbed envelopes and parts, the scrubbed body versions, `operation.part`'s rewritten body version, and how replay applies a scrubbed operation (FR-009, FR-010, FR-015, AC-005, AC-007, AC-008, AC-010).
   - Task dependencies: none
   - Commit group: sync-operations
-- [ ] T2.2 Test first, in `crates/orcnotes-sync-server`, against the service in process. `erase_workspace` stores a `workspace.delete` and, in the same transaction, turns every stored operation of that workspace into an erased operation that keeps `seq`, `received_at`, `op`, `machine`, and `machine_seq`. Cover:
+- [x] T2.2 Test first, in `crates/orcnotes-sync-server`, against the service in process. `erase_workspace` stores a `workspace.delete` and, in the same transaction, turns every stored operation of that workspace into an erased operation that keeps `seq`, `received_at`, `op`, `machine`, and `machine_seq`. Cover: <!-- commit: 08078f46 -->
   - erasing only for the machine that first sent the workspace's operations, and refusing a `workspace.delete` from any other with `WORKSPACE_ON_OTHER_MACHINE`, erasing nothing, and the sending machine stopping at it and reporting it in `sync status`;
   - turning every stored `operation.part` of the workspace, and each leftover part the `workspace.delete` lists in `erased` once checked as the sender's own part on envelope fields, into an erased operation;
   - replacing each stored part of a rewritten machine-level operation with the rewritten part of the same op ID, so its `seq`s stay;
@@ -172,7 +174,8 @@ Manual verification:
   - keeping the tombstone, and storing and relaying any later operation for the workspace as an erased operation;
   - no `SEQ_GAP`, repeat, or cursor change for any machine afterwards;
   - the web UI no longer listing the workspace, and the erase event holding only its global ID and the count;
-  - the service reading only `kind` and `workspace`.
+  - the service reading only `kind` and `workspace`;
+  - if the orchestrator chooses revision 9's recommendation, a `workspace.delete` holding exactly one scrubbed envelope accepted up to 256 KiB plus 16 KiB, and every other operation still refused over 256 KiB.
 
   Time the erase of the reference workspace's operations. Amend ADR 0017, and say in `docs/operations/sync-service.md` that an erase leaves erased operations and the tombstone, that the nightly backups age out as the owner chose ("Let them age out"), and that the admin can delete them sooner by hand (FR-012, AC-005, NFR-005, NFR-006).
   - Task dependencies: T2.1
@@ -349,6 +352,7 @@ Pending. The orchestrator approves the track under the owner's standing rules. E
 - Plan revision 6, 2026-12-04: `operation.part`, from `sync-service` phase 3's re-review. Plan phases 1 and 3 are complete, with their commits. See `revisions/revision-6.md`.
 - Plan revision 7, 2026-12-04: a machine-level operation sent in parts is rewritten in place, from the re-review of PR #105. See `revisions/revision-7.md`.
 - Plan revision 8, 2026-12-04: FR-015's earlier-identity check counts only the current service's rows, and records identities from before the keys, from the `workspace-rename` track's review. See `revisions/revision-8.md`.
+- Plan revision 9, 2026-12-04: review round 1 of PR #110. See `revisions/revision-9.md`.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->
