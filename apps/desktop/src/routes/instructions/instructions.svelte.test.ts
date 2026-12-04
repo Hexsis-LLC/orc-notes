@@ -40,12 +40,15 @@ async function show(search = '') {
 }
 
 /**
- * The row that has focus, or null when focus is anywhere else: with no row
- * focused it's the body, whose text holds every row's (review round 2 of
- * #139, M1).
+ * The list item holding `text`, found by its role: the row a focus test
+ * expects to have focus, which the body never is (review rounds 2 and 3 of
+ * #139).
  */
-const focusedRow = () =>
-	document.activeElement?.matches('li.row.focused') ? document.activeElement : null;
+const rowHolding = (text: string) => {
+	const rows = screen.getAllByRole('listitem').filter((row) => row.textContent?.includes(text));
+	expect(rows).toHaveLength(1);
+	return rows[0];
+};
 
 const section = (name: RegExp) =>
 	screen.getByRole('heading', { level: 2, name }).closest('section')!;
@@ -112,7 +115,7 @@ describe('Given global instructions i1 and i2, a claude-code i3, and a codex i4'
 		beforeEach(() => show('?focus=i3'));
 
 		it('Then i3 takes focus', () => {
-			expect(focusedRow()?.textContent).toContain('Instruction i3');
+			expect(document.activeElement).toBe(rowHolding('Instruction i3'));
 		});
 	});
 });
@@ -151,7 +154,7 @@ describe("Given this machine's global i1 and Omarchy's global i1", () => {
 		beforeEach(() => show('?focus=id-omarchy:i1'));
 
 		it("Then Omarchy's i1 takes focus", () => {
-			expect(focusedRow()?.textContent).toContain("Omarchy's i1");
+			expect(document.activeElement).toBe(rowHolding("Omarchy's i1"));
 		});
 	});
 
@@ -159,7 +162,7 @@ describe("Given this machine's global i1 and Omarchy's global i1", () => {
 		beforeEach(() => show('?focus=i1'));
 
 		it("Then this machine's i1 takes focus", () => {
-			expect(focusedRow()?.textContent).toContain('Instruction i1');
+			expect(document.activeElement).toBe(rowHolding('Instruction i1'));
 		});
 	});
 });

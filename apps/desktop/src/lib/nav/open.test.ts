@@ -115,6 +115,17 @@ describe('Given a workspace of the same name on Omarchy', () => {
 		});
 	});
 
+	// Review round 3 of #139: opening it again replaces the notice.
+	describe('When the same reference opens four more times', () => {
+		beforeEach(async () => {
+			for (let i = 0; i < 4; i++) await openReference('orcnotes://ws/entry/e1');
+		});
+
+		it('Then one notice shows', () => {
+			expect(labels()).toEqual([["Open Omarchy's"]]);
+		});
+	});
+
 	describe("When the notice's action is chosen", () => {
 		beforeEach(async () => {
 			await toasts.items[0].actions[0].run();
