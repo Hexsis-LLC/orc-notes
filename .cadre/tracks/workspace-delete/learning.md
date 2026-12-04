@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":12,"planRevision":12,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":13,"planRevision":13,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 12
-- Plan revision: 12
+- Spec revision: 13
+- Plan revision: 13
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -106,6 +106,10 @@ Reassessed in revision 11: the patterns, their hashes, and their applicability a
 ### The pre-upgrade backup (revision 12)
 
 Reassessed in revision 12: the patterns, their hashes, and their applicability are unchanged. The orchestrator chose the preferred fix for M2: the service writes its backup before an upgrade into `backups/`, named among the nightly backups, so it ages out with them, as the owner's "Let them age out" asks; off-site copies of the volume still keep a deleted workspace until the admin removes them.
+
+### Round 2 of #135 and #136 (revision 13)
+
+Reassessed in revision 13: the patterns, their hashes, and their applicability are unchanged. The orchestrator decided the delete never renumbers a row once scrubbed; a split before scrubbing stays only for unsent rows already past the limit as written, which the service can't hold. The delete carries only the current identity's rows, and a receiver retries a failed write to its own database rather than stopping the copy. Phase 2's learning has the detail.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: Decisions, the local delete, the CLI, and the release check
