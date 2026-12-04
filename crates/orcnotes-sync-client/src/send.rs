@@ -226,7 +226,13 @@ fn try_send(
     // An operation too large for the service goes in parts, as 0.4.0's
     // connect snapshot must (review B H1 of PR #101).
     let machine = connection.machine.id.clone();
-    store.write(|tx| outbox::split_oversized(tx, &machine).map(|_| ()))?;
+    store.write(|tx| {
+        // Before anything reaches the service, this identity's service is
+        // recorded, as a connection made before the record existed has none
+        // (workspace-rename FR-004).
+        orcnotes_core::sync::identity::record(tx, &machine, &connection.service.id)?;
+        outbox::split_oversized(tx, &machine).map(|_| ())
+    })?;
     let url = ServiceUrl::parse(&connection.service.url)
         .map_err(|why| orcnotes_core::Error::new(orcnotes_core::ErrorCode::Storage, why))?;
     let client = Client::new(&url, timeouts);

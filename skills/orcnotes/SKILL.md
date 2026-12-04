@@ -460,6 +460,8 @@ What to do for each code the strict CLI and 0.3.0 added:
 | `REOPEN_NOT_ALLOWED` | The entry's workflow has no transition from its finished status to an unfinished one. Add one with the `orcnotes workflow transition add` command the refusal gives, then reopen the entry. |
 | `HUMAN_STEP_NEEDS_HUMAN_STATUS` | A next step the human takes needs a status that needs the human (`details.statuses`). Move the entry there with the `orcnotes entry status` command the refusal gives, with a human note, or give the step to `agent` or `subagent`. |
 | `CONTEXT_CHECK` | The session has written for a while since its last context check, so your context may have been compacted. Run `orcnotes session check --session <name>`, answer honestly with `--have-all`, `--missing <ids>`, or `--reload` ([After compaction](#after-compaction)), then run the command again. |
+| `WORKSPACE_RENAMED` | The workspace was renamed, and that is its former name. Use the name in `details.now`, as the refusal's command shows, in every reference and `--workspace` from now on. |
+| `WORKSPACE_ON_OTHER_MACHINE` | The workspace belongs to another machine, or this machine first shared it under an earlier identity. Rename it on the machine it belongs to; for an earlier identity, ask the user. |
 | `STALE_SESSIONS` | Close each listed session, or keep it with `orcnotes session keep <name> --reason <text>`. |
 
 ## The skill itself

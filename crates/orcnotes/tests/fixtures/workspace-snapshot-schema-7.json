@@ -1,0 +1,1118 @@
+{
+  "base_seq": 0,
+  "body": {
+    "carry_out": [],
+    "effects": {
+      "checkpoints": [],
+      "friction_pending": [],
+      "pending": []
+    },
+    "expect": {
+      "check": "nothing"
+    },
+    "name": "repo",
+    "new": {
+      "gids": [],
+      "numbers": []
+    },
+    "remote_url": null,
+    "session": null,
+    "tables": [
+      {
+        "columns": [
+          "id",
+          "gid",
+          "name",
+          "slot",
+          "kind",
+          "reason",
+          "added_at"
+        ],
+        "rows": [],
+        "table": "machines"
+      },
+      {
+        "columns": [
+          "id",
+          "name",
+          "created_at",
+          "next_entry_number",
+          "next_fog_number",
+          "session_idle_after_secs",
+          "drift_after",
+          "friction_after",
+          "checkpoint_every",
+          "checkpoint_min_interval_secs",
+          "gid",
+          "remote_url",
+          "instruction_floor",
+          "context_check_every",
+          "context_check_after_secs"
+        ],
+        "rows": [
+          [
+            1,
+            "repo",
+            "2026-12-04T05:24:48.134Z",
+            2,
+            1,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "01a23f83-2186-70ed-a947-dfe0a46b28a0",
+            null,
+            0,
+            null,
+            null
+          ]
+        ],
+        "table": "workspaces"
+      },
+      {
+        "columns": [
+          "id",
+          "workspace_id",
+          "name",
+          "created_at",
+          "gid"
+        ],
+        "rows": [
+          [
+            1,
+            1,
+            "work",
+            "2026-12-04T05:24:48.134Z",
+            "01a23f83-2186-70ed-a947-dfe1b302f912"
+          ],
+          [
+            2,
+            1,
+            "question",
+            "2026-12-04T05:24:48.134Z",
+            "01a23f83-2187-7294-9953-43d348c5bef8"
+          ],
+          [
+            3,
+            1,
+            "check",
+            "2026-12-04T05:24:48.134Z",
+            "01a23f83-2187-7294-9953-43df99fe5f80"
+          ]
+        ],
+        "table": "workflows"
+      },
+      {
+        "columns": [
+          "id",
+          "workflow_id",
+          "name",
+          "status_group",
+          "needs_human",
+          "position",
+          "requires_reason",
+          "check_within_secs",
+          "gid"
+        ],
+        "rows": [
+          [
+            1,
+            1,
+            "todo",
+            "todo",
+            0,
+            0,
+            0,
+            null,
+            "01a23f83-2186-70ed-a947-dfe22ce63b66"
+          ],
+          [
+            2,
+            1,
+            "doing",
+            "in_progress",
+            0,
+            1,
+            0,
+            null,
+            "01a23f83-2186-70ed-a947-dfe36d52696e"
+          ],
+          [
+            3,
+            1,
+            "waiting",
+            "waiting",
+            0,
+            2,
+            0,
+            null,
+            "01a23f83-2186-70ed-a947-dfe42ebb584a"
+          ],
+          [
+            4,
+            1,
+            "needs-human",
+            "waiting",
+            1,
+            3,
+            0,
+            null,
+            "01a23f83-2186-70ed-a947-dfe57309d008"
+          ],
+          [
+            5,
+            1,
+            "done",
+            "done",
+            0,
+            4,
+            0,
+            null,
+            "01a23f83-2187-7294-9953-43c781fd4e2f"
+          ],
+          [
+            6,
+            1,
+            "dropped",
+            "done",
+            0,
+            5,
+            1,
+            null,
+            "01a23f83-2187-7294-9953-43c84e414b7a"
+          ],
+          [
+            7,
+            2,
+            "open",
+            "todo",
+            0,
+            0,
+            0,
+            null,
+            "01a23f83-2187-7294-9953-43d4a5a8d284"
+          ],
+          [
+            8,
+            2,
+            "asked",
+            "waiting",
+            1,
+            1,
+            0,
+            null,
+            "01a23f83-2187-7294-9953-43d570e5c0b5"
+          ],
+          [
+            9,
+            2,
+            "answered",
+            "done",
+            0,
+            2,
+            0,
+            null,
+            "01a23f83-2187-7294-9953-43d6c1419ab4"
+          ],
+          [
+            10,
+            2,
+            "dropped",
+            "done",
+            0,
+            3,
+            1,
+            null,
+            "01a23f83-2187-7294-9953-43d720e4c24c"
+          ],
+          [
+            11,
+            3,
+            "todo",
+            "todo",
+            0,
+            0,
+            0,
+            null,
+            "01a23f83-2187-7294-9953-43e0dc1b6c18"
+          ],
+          [
+            12,
+            3,
+            "doing",
+            "in_progress",
+            0,
+            1,
+            0,
+            null,
+            "01a23f83-2187-7294-9953-43e16857f1bc"
+          ],
+          [
+            13,
+            3,
+            "done",
+            "done",
+            0,
+            2,
+            0,
+            null,
+            "01a23f83-2187-7294-9953-43e2e1c8daef"
+          ],
+          [
+            14,
+            3,
+            "dropped",
+            "done",
+            0,
+            3,
+            1,
+            null,
+            "01a23f83-2187-7294-9953-43e3c4c6afc8"
+          ]
+        ],
+        "table": "statuses"
+      },
+      {
+        "columns": [
+          "id",
+          "workflow_id",
+          "from_status_id",
+          "to_status_id",
+          "requires_reason",
+          "gid"
+        ],
+        "rows": [
+          [
+            1,
+            1,
+            1,
+            2,
+            0,
+            "01a23f83-2187-7294-9953-43c96e2ec11d"
+          ],
+          [
+            2,
+            1,
+            2,
+            3,
+            0,
+            "01a23f83-2187-7294-9953-43cad37b9011"
+          ],
+          [
+            3,
+            1,
+            3,
+            2,
+            0,
+            "01a23f83-2187-7294-9953-43cb4c28716b"
+          ],
+          [
+            4,
+            1,
+            2,
+            4,
+            0,
+            "01a23f83-2187-7294-9953-43cca2202f39"
+          ],
+          [
+            5,
+            1,
+            4,
+            2,
+            0,
+            "01a23f83-2187-7294-9953-43cd14abd73b"
+          ],
+          [
+            6,
+            1,
+            2,
+            5,
+            0,
+            "01a23f83-2187-7294-9953-43ce59a2e93d"
+          ],
+          [
+            7,
+            1,
+            5,
+            2,
+            1,
+            "01a23f83-2187-7294-9953-43cfc7637752"
+          ],
+          [
+            8,
+            1,
+            null,
+            6,
+            0,
+            "01a23f83-2187-7294-9953-43d083997e24"
+          ],
+          [
+            9,
+            1,
+            5,
+            1,
+            1,
+            "01a23f83-2187-7294-9953-43d108656fc6"
+          ],
+          [
+            10,
+            1,
+            6,
+            1,
+            1,
+            "01a23f83-2187-7294-9953-43d2bb81b525"
+          ],
+          [
+            11,
+            2,
+            7,
+            8,
+            0,
+            "01a23f83-2187-7294-9953-43d88e9ba418"
+          ],
+          [
+            12,
+            2,
+            8,
+            9,
+            0,
+            "01a23f83-2187-7294-9953-43d93031f878"
+          ],
+          [
+            13,
+            2,
+            7,
+            9,
+            0,
+            "01a23f83-2187-7294-9953-43da97cbb06f"
+          ],
+          [
+            14,
+            2,
+            8,
+            7,
+            0,
+            "01a23f83-2187-7294-9953-43db951e54d1"
+          ],
+          [
+            15,
+            2,
+            null,
+            10,
+            0,
+            "01a23f83-2187-7294-9953-43dccdb83e93"
+          ],
+          [
+            16,
+            2,
+            9,
+            7,
+            1,
+            "01a23f83-2187-7294-9953-43dd9afd7f12"
+          ],
+          [
+            17,
+            2,
+            10,
+            7,
+            1,
+            "01a23f83-2187-7294-9953-43de9f8f0fcd"
+          ],
+          [
+            18,
+            3,
+            11,
+            12,
+            0,
+            "01a23f83-2187-7294-9953-43e4fce93b58"
+          ],
+          [
+            19,
+            3,
+            12,
+            11,
+            0,
+            "01a23f83-2187-7294-9953-43e55b4b7f35"
+          ],
+          [
+            20,
+            3,
+            12,
+            13,
+            0,
+            "01a23f83-2187-7294-9953-43e60fe0e803"
+          ],
+          [
+            21,
+            3,
+            null,
+            14,
+            0,
+            "01a23f83-2187-7294-9953-43e7ddf5ac16"
+          ],
+          [
+            22,
+            3,
+            13,
+            11,
+            1,
+            "01a23f83-2187-7294-9953-43e893f62c12"
+          ],
+          [
+            23,
+            3,
+            14,
+            11,
+            1,
+            "01a23f83-2187-7294-9953-43e999d890e8"
+          ]
+        ],
+        "table": "transitions"
+      },
+      {
+        "columns": [
+          "id",
+          "workspace_id",
+          "name",
+          "harness",
+          "write_count",
+          "created_at",
+          "last_activity_at",
+          "closed_at",
+          "deleted_at",
+          "gid",
+          "machine_id",
+          "context_active_secs",
+          "context_last_write_at"
+        ],
+        "rows": [
+          [
+            1,
+            1,
+            "s1",
+            "claude-code",
+            3,
+            "2026-12-04T05:24:48.148Z",
+            "2026-12-04T05:24:48.224Z",
+            null,
+            null,
+            "01a23f83-2194-71aa-bc6d-b0a1d037a8c2",
+            null,
+            0,
+            "2026-12-04T05:24:48.224Z"
+          ]
+        ],
+        "table": "sessions"
+      },
+      {
+        "columns": [
+          "id",
+          "workspace_id",
+          "workflow_id",
+          "workflow_name",
+          "session_id",
+          "change",
+          "changed_at",
+          "reason",
+          "op",
+          "written_on",
+          "applied_at"
+        ],
+        "rows": [],
+        "table": "workflow_changes"
+      },
+      {
+        "columns": [
+          "id",
+          "layer",
+          "harness",
+          "workspace_id",
+          "cadence",
+          "text",
+          "created_at",
+          "updated_at",
+          "removed_at",
+          "removed_reason",
+          "removed_session_id",
+          "gid",
+          "number"
+        ],
+        "rows": [
+          [
+            1,
+            "workspace",
+            null,
+            1,
+            "start",
+            "Record every commitment as an entry before you act on it: work, a question you owe the user, or something to check, test, research, or prototype.",
+            "2026-12-04T05:24:48.134Z",
+            "2026-12-04T05:24:48.134Z",
+            null,
+            null,
+            null,
+            "01a23f83-2187-7294-9953-43eab603b338",
+            1
+          ],
+          [
+            2,
+            "workspace",
+            null,
+            1,
+            "close",
+            "Before you close the session, move or abandon every unfinished entry and resolve every fog item.",
+            "2026-12-04T05:24:48.134Z",
+            "2026-12-04T05:24:48.134Z",
+            null,
+            null,
+            null,
+            "01a23f83-2187-7294-9953-43ebecf801d1",
+            2
+          ]
+        ],
+        "table": "instructions"
+      },
+      {
+        "columns": [
+          "id",
+          "session_id",
+          "text",
+          "written_at",
+          "gid"
+        ],
+        "rows": [
+          [
+            1,
+            1,
+            "Started before connecting.",
+            "2026-12-04T05:24:48.209Z",
+            "01a23f83-21d2-76ac-9c5e-844d4e41f88d"
+          ]
+        ],
+        "table": "log_lines"
+      },
+      {
+        "columns": [
+          "id",
+          "workspace_id",
+          "number",
+          "session_id",
+          "workflow_id",
+          "status_id",
+          "title",
+          "body",
+          "parent_id",
+          "version",
+          "created_at",
+          "updated_at",
+          "deleted_at",
+          "human_note",
+          "checked_at",
+          "next_step",
+          "next_by",
+          "next_step_changed_at",
+          "next_step_log_mark",
+          "gid",
+          "runs_on",
+          "revisit_at"
+        ],
+        "rows": [
+          [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            "Before",
+            "",
+            null,
+            2,
+            "2026-12-04T05:24:48.194Z",
+            "2026-12-04T05:24:48.224Z",
+            null,
+            null,
+            "2026-12-04T05:24:48.224Z",
+            "Start.",
+            "agent",
+            "2026-12-04T05:24:48.194Z",
+            null,
+            "01a23f83-21c4-7377-b7cb-88eb415aa6e6",
+            null,
+            null
+          ]
+        ],
+        "table": "entries"
+      },
+      {
+        "columns": [
+          "entry_id",
+          "kind",
+          "target_id"
+        ],
+        "rows": [],
+        "table": "links"
+      },
+      {
+        "columns": [
+          "id",
+          "entry_id",
+          "version",
+          "session_id",
+          "written_at",
+          "changed",
+          "snapshot",
+          "reason",
+          "human_note",
+          "op",
+          "written_on",
+          "applied_at"
+        ],
+        "rows": [
+          [
+            1,
+            1,
+            1,
+            1,
+            "2026-12-04T05:24:48.194Z",
+            "[\"created\"]",
+            "{\"title\":\"Before\",\"body\":\"\",\"workflow\":\"work\",\"status\":\"todo\",\"status_group\":\"todo\",\"needs_human\":false,\"session\":\"s1\",\"parent\":null,\"blocked_by\":[],\"related_to\":[],\"deleted\":false,\"next_step\":\"Start.\",\"next_by\":\"agent\",\"checklist\":[],\"revisit_at\":null}",
+            null,
+            null,
+            null,
+            null,
+            "2026-12-04T05:24:48.194Z"
+          ],
+          [
+            2,
+            1,
+            2,
+            1,
+            "2026-12-04T05:24:48.224Z",
+            "[\"checklist\"]",
+            "{\"title\":\"Before\",\"body\":\"\",\"workflow\":\"work\",\"status\":\"todo\",\"status_group\":\"todo\",\"needs_human\":false,\"session\":\"s1\",\"parent\":null,\"blocked_by\":[],\"related_to\":[],\"deleted\":false,\"next_step\":\"Start.\",\"next_by\":\"agent\",\"checklist\":[{\"number\":1,\"text\":\"Checked before connecting\",\"state\":\"open\",\"evidence\":null,\"reason\":null,\"added_at\":\"2026-12-04T05:24:48.224Z\",\"settled_at\":null}],\"revisit_at\":null}",
+            null,
+            null,
+            null,
+            null,
+            "2026-12-04T05:24:48.224Z"
+          ]
+        ],
+        "table": "entry_versions"
+      },
+      {
+        "columns": [
+          "id",
+          "gid",
+          "entry_id",
+          "number",
+          "text",
+          "state",
+          "evidence",
+          "reason",
+          "added_at",
+          "added_session_id",
+          "settled_at",
+          "settled_session_id"
+        ],
+        "rows": [
+          [
+            1,
+            "01a23f83-21e2-7136-9e07-b4800df91334",
+            1,
+            1,
+            "Checked before connecting",
+            "open",
+            null,
+            null,
+            "2026-12-04T05:24:48.224Z",
+            1,
+            null,
+            null
+          ]
+        ],
+        "table": "entry_checklist_items"
+      },
+      {
+        "columns": [
+          "id",
+          "workspace_id",
+          "number",
+          "session_id",
+          "entry_id",
+          "title",
+          "created_at",
+          "updated_at",
+          "resolution",
+          "resolved_at",
+          "reason",
+          "promoted_entry_id",
+          "gid"
+        ],
+        "rows": [],
+        "table": "fog_items"
+      },
+      {
+        "columns": [
+          "id",
+          "fog_id",
+          "session_id",
+          "kind",
+          "reason",
+          "details",
+          "at",
+          "op",
+          "written_on",
+          "applied_at"
+        ],
+        "rows": [],
+        "table": "fog_events"
+      },
+      {
+        "columns": [
+          "log_line_id",
+          "entry_id"
+        ],
+        "rows": [
+          [
+            1,
+            1
+          ]
+        ],
+        "table": "log_line_entries"
+      },
+      {
+        "columns": [
+          "log_line_id",
+          "entry_id"
+        ],
+        "rows": [],
+        "table": "log_line_follow_ups"
+      },
+      {
+        "columns": [
+          "id",
+          "instruction_id",
+          "kind",
+          "old_text",
+          "new_text",
+          "old_cadence",
+          "new_cadence",
+          "reason",
+          "details",
+          "session_id",
+          "at",
+          "op",
+          "written_on",
+          "applied_at"
+        ],
+        "rows": [
+          [
+            1,
+            1,
+            "added",
+            null,
+            "Record every commitment as an entry before you act on it: work, a question you owe the user, or something to check, test, research, or prototype.",
+            null,
+            "start",
+            null,
+            null,
+            null,
+            "2026-12-04T05:24:48.134Z",
+            null,
+            null,
+            "2026-12-04T05:24:48.134Z"
+          ],
+          [
+            2,
+            2,
+            "added",
+            null,
+            "Before you close the session, move or abandon every unfinished entry and resolve every fog item.",
+            null,
+            "close",
+            null,
+            null,
+            null,
+            "2026-12-04T05:24:48.134Z",
+            null,
+            null,
+            "2026-12-04T05:24:48.134Z"
+          ]
+        ],
+        "table": "instruction_events"
+      },
+      {
+        "columns": [
+          "session_id",
+          "instruction_id",
+          "moment",
+          "write_count",
+          "due_at"
+        ],
+        "rows": [],
+        "table": "pending_instructions"
+      },
+      {
+        "columns": [
+          "id",
+          "session_id",
+          "instruction_id",
+          "moment",
+          "due_at",
+          "acked_at",
+          "note",
+          "write_count",
+          "evidence",
+          "gid"
+        ],
+        "rows": [
+          [
+            1,
+            1,
+            1,
+            "start",
+            "2026-12-04T05:24:48.148Z",
+            "2026-12-04T05:24:48.159Z",
+            null,
+            0,
+            null,
+            "01a23f83-21a0-77b1-a7df-6f0949ed86b3"
+          ]
+        ],
+        "table": "instruction_acks"
+      },
+      {
+        "columns": [
+          "id",
+          "session_id",
+          "kind",
+          "reason",
+          "details",
+          "acting_session_id",
+          "at",
+          "op",
+          "written_on",
+          "applied_at"
+        ],
+        "rows": [
+          [
+            1,
+            1,
+            "started",
+            null,
+            "{\"write_count\":0}",
+            1,
+            "2026-12-04T05:24:48.148Z",
+            null,
+            null,
+            "2026-12-04T05:24:48.148Z"
+          ]
+        ],
+        "table": "session_events"
+      },
+      {
+        "columns": [
+          "id",
+          "workspace_id",
+          "setting",
+          "old_value",
+          "new_value",
+          "user_said",
+          "session_id",
+          "at",
+          "op",
+          "written_on",
+          "applied_at"
+        ],
+        "rows": [],
+        "table": "workspace_setting_events"
+      },
+      {
+        "columns": [
+          "id",
+          "session_id",
+          "number",
+          "opened_at",
+          "opened_by",
+          "opened_write_count",
+          "opened_log_mark",
+          "settled_at",
+          "gid"
+        ],
+        "rows": [
+          [
+            1,
+            1,
+            1,
+            "2026-12-04T05:24:48.171Z",
+            "run",
+            0,
+            null,
+            "2026-12-04T05:24:48.183Z",
+            "01a23f83-21ac-73a9-aa74-cd3f48818c0c"
+          ]
+        ],
+        "table": "checkpoints"
+      },
+      {
+        "columns": [
+          "id",
+          "checkpoint_id",
+          "number",
+          "kind",
+          "entry_id",
+          "fog_id",
+          "log_line_id",
+          "outcome",
+          "note",
+          "settled_version_id",
+          "settled_fog_event_id",
+          "details",
+          "settled_at",
+          "gid"
+        ],
+        "rows": [
+          [
+            1,
+            1,
+            1,
+            "friction",
+            null,
+            null,
+            null,
+            "none",
+            null,
+            null,
+            null,
+            "{\"occurrence_mark\":0}",
+            "2026-12-04T05:24:48.183Z",
+            "01a23f83-21ad-7252-b3ce-599a7d627bd5"
+          ]
+        ],
+        "table": "checkpoint_items"
+      },
+      {
+        "columns": [
+          "id",
+          "gid",
+          "session_id",
+          "number",
+          "summary",
+          "since",
+          "recorded_at"
+        ],
+        "rows": [],
+        "table": "retros"
+      },
+      {
+        "columns": [
+          "id",
+          "retro_id",
+          "kind",
+          "instruction_id",
+          "entry_id",
+          "url"
+        ],
+        "rows": [],
+        "table": "retro_links"
+      },
+      {
+        "columns": [
+          "id",
+          "workspace_id",
+          "key",
+          "kind",
+          "created_at",
+          "pending_session_id",
+          "gid"
+        ],
+        "rows": [],
+        "table": "friction_keys"
+      },
+      {
+        "columns": [
+          "id",
+          "key_id",
+          "session_id",
+          "note",
+          "recorded_at",
+          "gid"
+        ],
+        "rows": [],
+        "table": "friction_occurrences"
+      },
+      {
+        "columns": [
+          "id",
+          "key_id",
+          "session_id",
+          "outcome",
+          "note",
+          "link",
+          "instruction_id",
+          "reason",
+          "covers_occurrence_id",
+          "settled_at",
+          "gid"
+        ],
+        "rows": [],
+        "table": "friction_settlements"
+      },
+      {
+        "columns": [
+          "id",
+          "scope",
+          "workspace_id",
+          "kind",
+          "mode",
+          "user_said",
+          "session_id",
+          "set_at",
+          "gid"
+        ],
+        "rows": [],
+        "table": "friction_policies"
+      },
+      {
+        "columns": [
+          "id",
+          "scope",
+          "workspace_id",
+          "kind",
+          "old_mode",
+          "new_mode",
+          "user_said",
+          "session_id",
+          "at",
+          "op",
+          "written_on",
+          "applied_at"
+        ],
+        "rows": [],
+        "table": "friction_policy_events"
+      }
+    ],
+    "v": 1,
+    "writer": {
+      "known": [
+        {
+          "id": "01a23f83-1e11-76ec-a633-8f625290d1c8",
+          "name": "mac",
+          "slot": 1
+        }
+      ],
+      "name": "mac",
+      "slot": 1
+    }
+  },
+  "kind": "workspace.snapshot",
+  "machine": "01a23f83-1e11-76ec-a633-8f625290d1c8",
+  "machine_seq": 1,
+  "op": "01a23f83-21f7-71af-92bd-536bd196fb04",
+  "schema": 7,
+  "v": 1,
+  "workspace": "01a23f83-2186-70ed-a947-dfe0a46b28a0",
+  "written_at": "2026-12-04T05:24:48.244Z",
+  "written_by": "0.5.0"
+}

@@ -36,6 +36,11 @@ pub struct Writer {
     pub this: Machine,
     /// Every machine the service last listed, this one included.
     pub known: Vec<Machine>,
+    /// The ID of the service this machine writes as `this` for, on its own
+    /// connection, live or paused; `None` for another machine's write that
+    /// a replay applies. A write records this identity's service
+    /// ([`crate::sync::identity`]).
+    pub service: Option<String>,
 }
 
 /// What a write recorded: its new rows' global IDs and short-ID numbers, in

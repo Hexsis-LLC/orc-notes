@@ -1600,6 +1600,8 @@ mod given_the_error_codes {
                 "REOPEN_NOT_ALLOWED",
                 "HUMAN_STEP_NEEDS_HUMAN_STATUS",
                 "CONTEXT_CHECK",
+                "WORKSPACE_RENAMED",
+                "WORKSPACE_ON_OTHER_MACHINE",
                 "STALE_SESSIONS",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",

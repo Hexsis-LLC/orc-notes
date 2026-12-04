@@ -11,6 +11,7 @@ const MIGRATIONS: &[&str] = &[
     MIGRATION_5,
     MIGRATION_6,
     MIGRATION_7,
+    MIGRATION_8,
 ];
 
 /// Builds the schema only up to `target`, on a database that has none, so
@@ -76,6 +77,9 @@ fn after(conn: &Connection, version: i64) -> Result<()> {
         conn.execute_batch(&schema_7_triggers())?;
         crate::baseline::add_reopen_transitions(conn)?;
     }
+    if version == 8 {
+        conn.execute_batch(&history_trigger("workspace_renames"))?;
+    }
     Ok(())
 }
 
@@ -130,7 +134,16 @@ const SCHEMA_6_FACT_TABLES: &[&str] = &["checkpoints", "checkpoint_items"];
 
 /// The history tables, each row of which gains the operation that wrote it,
 /// the machine that wrote it, and when this machine applied it.
-pub const HISTORY_TABLES: &[&str] = SCHEMA_6_HISTORY_TABLES;
+pub const HISTORY_TABLES: &[&str] = &[
+    "entry_versions",
+    "workflow_changes",
+    "session_events",
+    "fog_events",
+    "instruction_events",
+    "friction_policy_events",
+    "workspace_setting_events",
+    "workspace_renames",
+];
 
 /// The history tables as schema 6 made them.
 const SCHEMA_6_HISTORY_TABLES: &[&str] = &[
@@ -946,4 +959,27 @@ CREATE UNIQUE INDEX checkpoint_items_number ON checkpoint_items(checkpoint_id, n
 -- revisit_due items; without this, opening one scans every item ever
 -- raised (retro-findings NFR-001).
 CREATE INDEX checkpoint_items_entry ON checkpoint_items(entry_id, kind);
+"#;
+
+/// Schema version 8 ([ADR 0024](../../../docs/adr/0024-rename-a-workspace-with-former-names.md))
+/// keeps every rename of a workspace in `workspace_renames`, a history table
+/// like `workspace_setting_events`: its `from_name`s are the workspace's
+/// former names, which the name lookups answer with a pointer, found through
+/// the index that ignores case. It changes no row, so a workspace from before
+/// it has no former names.
+const MIGRATION_8: &str = r#"
+CREATE TABLE workspace_renames (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id),
+    from_name TEXT NOT NULL,
+    to_name TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    renamed_at TEXT NOT NULL,
+    op TEXT,
+    written_on TEXT,
+    applied_at TEXT
+);
+CREATE INDEX workspace_renames_workspace ON workspace_renames(workspace_id, id);
+CREATE INDEX workspace_renames_from ON workspace_renames(from_name COLLATE NOCASE);
 "#;
