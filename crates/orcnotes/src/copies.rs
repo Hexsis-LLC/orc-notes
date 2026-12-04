@@ -309,6 +309,38 @@ fn lock_copy(dir: &Path) -> Result<std::fs::File> {
     Ok(lock)
 }
 
+/// Takes the copy in `dir`'s `apply.lock` if no one holds it, or `None`
+/// while another process or thread does, such as a rebuild that's running.
+fn try_lock_copy(dir: &Path) -> Result<Option<std::fs::File>> {
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("apply.lock"))?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(lock)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
+    }
+}
+
+/// The machines whose copy carries the rebuilding marker: being rebuilt
+/// now, or left mid-rebuild by a process that ended (review round 3 of
+/// #132, M1).
+pub fn rebuilding(data: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(copies_dir(data)) else {
+        return Vec::new();
+    };
+    let mut machines: Vec<String> = entries
+        .flatten()
+        .filter(|entry| entry.path().join(REBUILDING).exists())
+        .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
+        .filter(|machine| is_machine_id(machine))
+        .collect();
+    machines.sort();
+    machines
+}
+
 /// Applies `op` into the copy in `dir`, whose `apply.lock` the caller holds.
 fn apply_locked(dir: &Path, op: &Relayed) -> Result<Outcome> {
     let mut store = Store::open(dir)?;
@@ -485,6 +517,24 @@ pub fn restart_stopped(
 ) -> Result<Vec<String>> {
     let data = files.dir();
     let mut restarted = Vec::new();
+    // A rebuild a process left part-way, ended before its guard removed the
+    // marker: no one holds the copy's lock, so it's rebuilt again from the
+    // stop the marker kept (review round 3 of #132, M1). One whose lock is
+    // held is still being rebuilt, and is left alone.
+    for machine in rebuilding(data) {
+        let dir = copy_dir(data, &machine);
+        let Some(_lock) = try_lock_copy(&dir)? else {
+            continue;
+        };
+        let Ok(marker) = std::fs::read_to_string(dir.join(REBUILDING)) else {
+            continue;
+        };
+        let stop = serde_json::from_str(&marker).unwrap_or_else(|_| {
+            Stopped::new(&machine, 0, "a rebuild of this copy was interrupted")
+        });
+        rebuild_locked(files, timeouts, &machine, &dir, &stop)?;
+        restarted.push(machine);
+    }
     for copy in stopped(data)? {
         // A copy stopped because replay re-judged an operation's recorded
         // holds can apply now that copies keep them as facts, whatever
@@ -502,27 +552,42 @@ pub fn restart_stopped(
         if read_stop(&dir).as_ref() != Some(&copy) {
             continue;
         }
-        // Readers leave the copy out while it's rebuilt (sync-service
-        // FR-026); the marker goes once it's whole or stopped again.
-        std::fs::write(dir.join(REBUILDING), b"")?;
-        let _rebuilt = Rebuilt(dir.join(REBUILDING));
-        for suffix in ["", "-wal", "-shm"] {
-            let path = dir.join(format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE));
-            match std::fs::remove_file(&path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
-        if let Err(error) = rebuild_copy(files, timeouts, &copy.machine, &dir) {
-            // Stopped again as it was, so the next Sync now tries again
-            // rather than applying later operations into a part-built copy.
-            write_stopped(&dir, &copy)?;
-            return Err(error);
-        }
+        rebuild_locked(files, timeouts, &copy.machine, &dir, &copy)?;
         restarted.push(copy.machine);
     }
     Ok(restarted)
+}
+
+/// Clears the copy in `dir` and rebuilds it from the service's first
+/// operation of `machine`, the caller holding its `apply.lock`. The
+/// rebuilding marker holds `stop` throughout, so a process that ends
+/// part-way leaves a marker the next [`restart_stopped`] resumes from; the
+/// marker goes once the copy is whole or stopped again.
+fn rebuild_locked(
+    files: &orcnotes_core::sync::settings::Files,
+    timeouts: orcnotes_sync_client::Timeouts,
+    machine: &str,
+    dir: &Path,
+    stop: &Stopped,
+) -> Result<()> {
+    // Readers leave the copy out while it's rebuilt (sync-service FR-026).
+    std::fs::write(dir.join(REBUILDING), serde_json::to_string(stop)?)?;
+    let _rebuilt = Rebuilt(dir.join(REBUILDING));
+    for suffix in ["", "-wal", "-shm"] {
+        let path = dir.join(format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE));
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    if let Err(error) = rebuild_copy(files, timeouts, machine, dir) {
+        // Stopped again as it was, so the next Sync now tries again rather
+        // than applying later operations into a part-built copy.
+        write_stopped(dir, stop)?;
+        return Err(error);
+    }
+    Ok(())
 }
 
 /// Removes a copy's rebuilding marker when the rebuild ends, however it

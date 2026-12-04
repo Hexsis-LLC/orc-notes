@@ -781,3 +781,15 @@ mod given_a_session_check_naming_the_macs_workspace_on_the_pc {
         assert_eq!(run["ok"], true, "{run}");
     }
 }
+
+/// The Mac's copy on the PC is being rebuilt (review round 3 of #132, L1).
+#[test]
+fn given_a_copy_being_rebuilt_when_a_name_only_it_may_hold_is_read_then_it_is_refused_as_busy() {
+    let (_service, _mac, pc) = setup();
+    let held = orcnotes::holders::Holdings::read(&pc.data).unwrap();
+    std::fs::write(held.copies[0].dir.join(orcnotes::copies::REBUILDING), b"").unwrap();
+
+    let refused = json_outside(&pc, &["entry", "show", "e1", "--workspace", "repo"]);
+
+    assert_eq!(refused["error"]["code"], "DATABASE_BUSY");
+}

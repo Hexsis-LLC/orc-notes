@@ -149,6 +149,7 @@ fn status(files: &Files) -> CommandResult {
                     "machines": [],
                     "queued": queued()?,
                     "stopped": [],
+                    "rebuilding": [],
                     "last_disconnect": last.as_ref().map(disconnect_json),
                 }),
                 text,
@@ -181,6 +182,22 @@ fn status(files: &Files) -> CommandResult {
                 text.push('\n');
                 text.push_str(&copy.line(name));
             }
+            // Each copy being rebuilt, which reads leave out until it's
+            // whole (review round 3 of #132, M1).
+            let rebuilding: Vec<Value> = crate::copies::rebuilding(files.dir())
+                .into_iter()
+                .map(|id| {
+                    let name = connection
+                        .machines
+                        .iter()
+                        .find(|machine| machine.id == id)
+                        .map_or(id.clone(), |machine| machine.name.clone());
+                    text.push_str(&format!(
+                        "\nThe copy of {name} is being rebuilt; reads leave it out until it's whole. If no Sync now or app is running, `orcnotes sync now` resumes it."
+                    ));
+                    json!({"machine": id, "name": name})
+                })
+                .collect();
             Ok(Output::new(
                 json!({
                     "connected": true,
@@ -195,6 +212,7 @@ fn status(files: &Files) -> CommandResult {
                     "machines": machines,
                     "queued": queued()?,
                     "stopped": stopped,
+                    "rebuilding": rebuilding,
                     "last_disconnect": Value::Null,
                 }),
                 text,

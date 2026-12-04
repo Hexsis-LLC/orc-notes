@@ -614,3 +614,94 @@ fn given_a_copy_that_wont_open_when_the_status_is_read_then_it_still_answers() {
 
     assert_eq!(status["ok"], true, "{status}");
 }
+
+/// A rebuild a process left part-way, as when the app quits or a Sync now
+/// is stopped mid-rebuild: the copy's database is gone and its marker stays
+/// (review round 3 of #132, M1).
+fn interrupt_rebuild(env: &Env, machine: &str) -> std::path::PathBuf {
+    let dir = orcnotes::copies::copy_dir(&env.data, machine);
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(
+            dir.join(format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE)),
+        );
+    }
+    std::fs::write(dir.join(orcnotes::copies::REBUILDING), b"").unwrap();
+    dir
+}
+
+mod given_a_rebuild_a_process_left_part_way {
+    use super::*;
+
+    fn setup() -> (SyncService, Env, String, Env, std::path::PathBuf) {
+        let (service, omarchy, omarchy_id, mac) = mac_caught_up_with_omarchy();
+        let dir = interrupt_rebuild(&mac, &omarchy_id);
+        (service, omarchy, omarchy_id, mac, dir)
+    }
+
+    #[test]
+    fn when_the_status_is_read_then_it_names_the_copy_being_rebuilt() {
+        let (_service, _omarchy, omarchy_id, mac, _) = setup();
+
+        let status = mac.json(&["sync", "status"]);
+
+        assert_eq!(
+            status["data"]["rebuilding"][0]["machine"],
+            omarchy_id.as_str()
+        );
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_then_the_copy_is_rebuilt_whole() {
+        let (_service, _omarchy, omarchy_id, mac, _) = setup();
+
+        mac.ok(&["sync", "now"]);
+
+        assert_eq!(copied_log_texts(&mac, &omarchy_id), ["From omarchy."]);
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_then_the_marker_goes() {
+        let (_service, _omarchy, _, mac, dir) = setup();
+
+        mac.ok(&["sync", "now"]);
+
+        assert!(!dir.join(orcnotes::copies::REBUILDING).exists());
+    }
+
+    #[test]
+    fn when_a_read_names_its_machine_then_it_is_refused_as_busy() {
+        let (_service, _omarchy, _, mac, _) = setup();
+
+        let held = orcnotes::holders::Holdings::read(&mac.data).unwrap();
+        let refused = held.locate("repo", Some("omarchy")).unwrap_err();
+
+        assert_eq!(refused.code, orcnotes_core::ErrorCode::DatabaseBusy);
+    }
+
+    #[test]
+    fn when_its_lock_is_held_then_restarting_leaves_it_alone() {
+        let (_service, _omarchy, _, mac, dir) = setup();
+        let held = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("apply.lock"))
+            .unwrap();
+        held.lock().unwrap();
+
+        let restarted = orcnotes::copies::restart_stopped(
+            &orcnotes_core::sync::settings::Files::in_dir(&mac.data),
+            orcnotes_sync_client::INTERACTIVE,
+        )
+        .unwrap();
+
+        assert_eq!(
+            (
+                restarted,
+                dir.join(orcnotes::copies::REBUILDING).exists(),
+                dir.join(orcnotes_core::store::DATABASE_FILE).exists()
+            ),
+            (Vec::<String>::new(), true, false)
+        );
+    }
+}

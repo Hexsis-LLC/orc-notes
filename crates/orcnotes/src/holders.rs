@@ -53,28 +53,33 @@ impl Copy {
         // A copy that began a rebuild after the holdings were read is not
         // read half-built (sync-service FR-026).
         if self.dir.join(copies::REBUILDING).exists() {
-            return Err(Error::new(
-                ErrorCode::WorkspaceNotFound,
-                format!("{name}'s copy here is being rebuilt; try again in a moment"),
-            )
-            .with_details(json!({"machine": name})));
+            return Err(being_rebuilt(name));
         }
         match read_only::open(&self.dir)? {
             Opened::Ready(store) => Ok(store),
-            Opened::Unavailable(status) => Err(Error::new(
-                ErrorCode::WorkspaceNotFound,
-                match status.state {
-                    DatabaseState::Newer => format!(
+            Opened::Unavailable(status) => Err(match status.state {
+                // A copy a newer Orc Notes wrote, or one not there yet, is
+                // never a missing workspace, which an agent might make anew
+                // (review round 3 of #132, L1).
+                DatabaseState::Newer => Error::new(
+                    ErrorCode::DatabaseTooNew,
+                    format!(
                         "{name}'s copy here was written by a newer Orc Notes than this one; update Orc Notes on this machine to read it"
                     ),
-                    DatabaseState::Older => format!(
+                ),
+                DatabaseState::Older => Error::new(
+                    ErrorCode::DatabaseBusy,
+                    format!(
                         "{name}'s copy here is from an older Orc Notes and is brought up to date when this machine next applies {name}'s work; run `orcnotes sync now`, then try again"
                     ),
-                    _ => format!(
+                ),
+                _ => Error::new(
+                    ErrorCode::DatabaseBusy,
+                    format!(
                         "this machine holds no copy of {name}'s work yet; run `orcnotes sync now`, then try again"
                     ),
-                },
-            )
+                ),
+            }
             .with_details(json!({"machine": name}))),
         }
     }
@@ -134,6 +139,9 @@ pub struct Holdings {
     pub this: Option<Machine>,
     /// Every other machine's copy, by machine name.
     pub copies: Vec<Copy>,
+    /// The machines whose copy is being rebuilt, left out of `copies`
+    /// until it's whole (FR-026).
+    pub rebuilding: Vec<Machine>,
 }
 
 impl Holdings {
@@ -149,6 +157,7 @@ impl Holdings {
             name: connection.machine.name.clone(),
         });
         let mut found = Vec::new();
+        let mut rebuilding = Vec::new();
         if let Ok(entries) = std::fs::read_dir(copies::copies_dir(data)) {
             for entry in entries.flatten() {
                 let dir = entry.path();
@@ -156,10 +165,20 @@ impl Holdings {
                     continue;
                 };
                 // A copy being rebuilt is left out until it's whole
-                // (FR-026).
-                if !dir.join(orcnotes_core::store::DATABASE_FILE).exists()
-                    || dir.join(copies::REBUILDING).exists()
-                {
+                // (FR-026), and named as being rebuilt.
+                if dir.join(copies::REBUILDING).exists() {
+                    if !this.as_ref().is_some_and(|this| this.id == id) {
+                        let listed = connection
+                            .and_then(|c| c.machines.iter().find(|machine| machine.id == id))
+                            .map(|machine| machine.name.clone());
+                        rebuilding.push(Machine {
+                            id: id.to_owned(),
+                            name: listed.unwrap_or_else(|| id.to_owned()),
+                        });
+                    }
+                    continue;
+                }
+                if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
                     continue;
                 }
                 if this.as_ref().is_some_and(|this| this.id == id) {
@@ -189,6 +208,7 @@ impl Holdings {
             data: data.to_owned(),
             this,
             copies: found,
+            rebuilding,
         })
     }
 
@@ -205,6 +225,9 @@ impl Holdings {
         let matches = |known: &Machine| known.name.to_lowercase() == wanted || known.id == machine;
         if self.this.as_ref().is_some_and(matches) {
             return Ok(Holder::Here);
+        }
+        if let Some(machine) = self.rebuilding.iter().find(|known| matches(known)) {
+            return Err(being_rebuilt(&machine.name));
         }
         let mut named: Vec<&Copy> = self.copies.iter().filter(|c| matches(&c.machine)).collect();
         // A machine the service lists comes before a left-over copy of the
@@ -474,6 +497,16 @@ impl Holdings {
         }
         Ok(all)
     }
+}
+
+/// The refusal for a copy being rebuilt: never a missing workspace, which
+/// an agent might make anew (review round 3 of #132, L1).
+pub fn being_rebuilt(machine: &str) -> Error {
+    Error::new(
+        ErrorCode::DatabaseBusy,
+        format!("{machine}'s copy here is being rebuilt; run `orcnotes sync now`, then try again"),
+    )
+    .with_details(json!({"machine": machine, "rebuilding": true}))
 }
 
 /// Where a workspace or reference resolved.
