@@ -221,8 +221,25 @@ fn main() -> ExitCode {
         } else if let Some(machine) = held.rebuilding.first() {
             // A copy being rebuilt may hold the name: never say a workspace
             // is missing that an agent might then make anew (review round 3
-            // of #132, L1).
-            failure.error = orcnotes::holders::being_rebuilt(&machine.name);
+            // of #132, L1). While this machine can resume the rebuild it's
+            // busy; otherwise `sync now` would refuse, so the refusal stays
+            // and names the copies being rebuilt (review of #133, L-b).
+            if held.resumable {
+                failure.error = orcnotes::holders::being_rebuilt(&machine.name, true);
+            } else {
+                let names: Vec<&str> = held
+                    .rebuilding
+                    .iter()
+                    .map(|machine| machine.name.as_str())
+                    .collect();
+                failure.error.message.push_str(&format!(
+                    "; the copy of {} here is being rebuilt and may hold it, which resumes once this machine is connected to the sync service again",
+                    names.join(", ")
+                ));
+                if let Some(details) = failure.error.details.as_mut() {
+                    details["rebuilding"] = serde_json::json!(held.rebuilding);
+                }
+            }
         }
     }
     // A write that committed sends what this machine queued, within 1.5

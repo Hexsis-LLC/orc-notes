@@ -43,6 +43,10 @@ pub struct Copy {
     /// A copy left from a machine removed and added again isn't listed.
     #[serde(skip)]
     pub listed: bool,
+    /// Whether a rebuild of it can resume now: this machine is connected
+    /// and not removed, so `sync now` runs (review of #132, L-b).
+    #[serde(skip)]
+    pub resumable: bool,
 }
 
 impl Copy {
@@ -53,7 +57,7 @@ impl Copy {
         // A copy that began a rebuild after the holdings were read is not
         // read half-built (sync-service FR-026).
         if self.dir.join(copies::REBUILDING).exists() {
-            return Err(being_rebuilt(name));
+            return Err(being_rebuilt(name, self.resumable));
         }
         match read_only::open(&self.dir)? {
             Opened::Ready(store) => Ok(store),
@@ -142,12 +146,19 @@ pub struct Holdings {
     /// The machines whose copy is being rebuilt, left out of `copies`
     /// until it's whole (FR-026).
     pub rebuilding: Vec<Machine>,
+    /// Whether a rebuild can resume now: this machine is connected and not
+    /// removed, so `sync now` runs (review of #132, L-b).
+    pub resumable: bool,
 }
 
 impl Holdings {
     /// Reads what the data folder `data` holds.
     pub fn read(data: &Path) -> Result<Holdings> {
         let settings = Files::in_dir(data).read().unwrap_or_default();
+        let resumable = settings
+            .connection
+            .as_ref()
+            .is_some_and(|connection| connection.removed_at.is_none());
         let connection: Option<&Connection> = settings
             .connection
             .as_ref()
@@ -199,6 +210,7 @@ impl Holdings {
                     as_of,
                     stopped,
                     listed: listed.is_some(),
+                    resumable,
                     dir,
                 });
             }
@@ -209,6 +221,7 @@ impl Holdings {
             this,
             copies: found,
             rebuilding,
+            resumable,
         })
     }
 
@@ -227,7 +240,7 @@ impl Holdings {
             return Ok(Holder::Here);
         }
         if let Some(machine) = self.rebuilding.iter().find(|known| matches(known)) {
-            return Err(being_rebuilt(&machine.name));
+            return Err(being_rebuilt(&machine.name, self.resumable));
         }
         let mut named: Vec<&Copy> = self.copies.iter().filter(|c| matches(&c.machine)).collect();
         // A machine the service lists comes before a left-over copy of the
@@ -501,12 +514,26 @@ impl Holdings {
 
 /// The refusal for a copy being rebuilt: never a missing workspace, which
 /// an agent might make anew (review round 3 of #132, L1).
-pub fn being_rebuilt(machine: &str) -> Error {
+pub fn being_rebuilt(machine: &str, resumable: bool) -> Error {
     Error::new(
         ErrorCode::DatabaseBusy,
-        format!("{machine}'s copy here is being rebuilt; run `orcnotes sync now`, then try again"),
+        format!(
+            "{machine}'s copy here is being rebuilt; {}",
+            resuming(resumable)
+        ),
     )
-    .with_details(json!({"machine": machine, "rebuilding": true}))
+    .with_details(json!({"machine": machine, "rebuilding": true, "resumable": resumable}))
+}
+
+/// What resumes a copy's rebuild: `sync now` while this machine is
+/// connected and not removed; otherwise connecting again, since `sync now`
+/// would refuse (review of #132, L-b).
+pub fn resuming(resumable: bool) -> &'static str {
+    if resumable {
+        "run `orcnotes sync now`, then try again"
+    } else {
+        "it resumes once this machine is connected to the sync service again"
+    }
 }
 
 /// Where a workspace or reference resolved.

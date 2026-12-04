@@ -529,8 +529,13 @@ pub fn restart_stopped(
         let Ok(marker) = std::fs::read_to_string(dir.join(REBUILDING)) else {
             continue;
         };
-        let stop = serde_json::from_str(&marker).unwrap_or_else(|_| {
-            Stopped::new(&machine, 0, "a rebuild of this copy was interrupted")
+        // A marker that won't parse keeps no stop, so the rebuild stands in
+        // one no version wrote: if this rebuild fails too, the copy is left
+        // stopped with it, and the next Sync now tries again rather than
+        // waiting for another version (review of #132, L-a).
+        let stop = serde_json::from_str(&marker).unwrap_or_else(|_| Stopped {
+            version: String::new(),
+            ..Stopped::new(&machine, 0, "a rebuild of this copy was interrupted")
         });
         rebuild_locked(files, timeouts, &machine, &dir, &stop)?;
         restarted.push(machine);
@@ -571,7 +576,11 @@ fn rebuild_locked(
     stop: &Stopped,
 ) -> Result<()> {
     // Readers leave the copy out while it's rebuilt (sync-service FR-026).
-    std::fs::write(dir.join(REBUILDING), serde_json::to_string(stop)?)?;
+    // The marker is written whole or not at all: a process that ends while
+    // writing it leaves no half-written one (review of #132, L-a).
+    let partial = dir.join(format!("{REBUILDING}.partial"));
+    std::fs::write(&partial, serde_json::to_string(stop)?)?;
+    std::fs::rename(&partial, dir.join(REBUILDING))?;
     let _rebuilt = Rebuilt(dir.join(REBUILDING));
     for suffix in ["", "-wal", "-shm"] {
         let path = dir.join(format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE));
