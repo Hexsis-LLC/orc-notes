@@ -4,7 +4,7 @@
   "title": "Let a person delete a workspace",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "ready",
+  "checkpoint": "executing",
   "revision": 8,
   "dependencies": [],
   "commits": {
@@ -13,7 +13,25 @@
     "dependencyContext": "op:revise-ca3a91546cdd90bfafda526b58926ea5"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "088cc49c6a053a738b254f29b0763f79fd3926c9",
+    "expectedCommit": "cadre(implement): start workspace-delete",
+    "approvedArtifacts": [
+      "executions/execution-2026-12-04T04-08-39-644Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-12-04T04:08:39.644Z",
+    "executionId": "2026-12-04T04-08-39-644Z",
+    "journal": "executions/execution-2026-12-04T04-08-39-644Z.json",
+    "mode": "sequential",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "f0e79129369c27fcf0eeb86a50c1e47b9661e2852caf2992554a8ec7c15420c9",
+    "planRevision": 8
+  },
   "lastExecution": {
     "executionId": "2026-12-04T00-14-50-680Z",
     "journal": "executions/execution-2026-12-04T00-14-50-680Z.json",
