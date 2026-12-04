@@ -267,9 +267,19 @@ pub fn waiting_on_you(state: &AppState) -> CommandResult {
 
 /// A workspace with its sessions, open and closed, and its workflows.
 pub fn workspace(state: &AppState, machine: Option<&str>, name: &str) -> CommandResult {
+    // Its reference names the owning machine when FR-027 says it should
+    // (review round 2, N4).
+    let held = orcnotes::holders::Holdings::read(state.dir())?;
+    let holder = match machine {
+        Some(machine) => orcnotes::holders::Holder::Copy(state.copy(machine)?),
+        None => orcnotes::holders::Holder::Here,
+    };
+    let qualifier = held.qualifier(&holder, name)?;
     state.read_on(machine, |tx| {
         let found = find(tx, name)?;
-        let reference = Reference::new(&found.name, Target::Workspace).to_string();
+        let reference = Reference::new(&found.name, Target::Workspace)
+            .on(qualifier)
+            .to_string();
         Ok(json!({
             "sessions": session::list(tx, &found, true)?,
             "workflows": workflow_reference(tx, &found)?,
