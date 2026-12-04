@@ -190,9 +190,12 @@ export const api = {
 			before
 		}),
 	machineInstructions: () =>
-		call<{ global: Instruction[]; harness: { harness: string; instructions: Instruction[] }[] }>(
-			'machine_instructions'
-		),
+		call<{
+			global: Instruction[];
+			harness: { harness: string; instructions: Instruction[] }[];
+			/** This machine once it has connected (sync-service FR-036). */
+			this_machine?: MachineRef | null;
+		}>('machine_instructions'),
 	workspaceInstructions: (workspace: string) =>
 		call<{ instructions: Instruction[]; workflows: Workflow[] }>(
 			'workspace_instructions',

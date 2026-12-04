@@ -32,6 +32,10 @@ pub struct HarnessInstructions {
 pub struct MachineInstructions {
     pub global: Vec<InstructionView>,
     pub harness: Vec<HarnessInstructions>,
+    /// This machine, once it has connected, so the app can tell its own
+    /// instructions and its scope from another machine's (sync-service
+    /// phase 5, FR-036).
+    pub this_machine: Option<crate::machine::MachineRef>,
 }
 
 /// A workspace's own instructions and its workflows as the generated
@@ -56,6 +60,8 @@ pub fn machine_instructions(conn: &Connection) -> Result<MachineInstructions> {
     let mut machine = MachineInstructions {
         global: Vec::new(),
         harness: Vec::new(),
+        this_machine: instruction::this_machine_named(conn)?
+            .map(|(id, name)| crate::machine::MachineRef { id, name }),
     };
     for found in instruction::list(conn, None, None, None, false)? {
         match (found.layer, found.harness.clone()) {
