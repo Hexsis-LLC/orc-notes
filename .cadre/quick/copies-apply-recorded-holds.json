@@ -1,0 +1,440 @@
+{
+  "schemaVersion": 1,
+  "quickId": "copies-apply-recorded-holds",
+  "title": "Copies keep recorded holds as facts, and say a stop plainly (issue #114, 0.5.1)",
+  "intent": "Fix issue #114 for 0.5.1: a read-only copy applies each replayed operation's recorded holds as facts, with their recorded global IDs, instead of re-deriving and comparing them; copies stopped under 0.5.0 rebuild on upgrade; Settings › Sync shows a stopped copy's reason in one plain line with the detail collapsed, and the CLI gives a readable line.",
+  "outcome": "Replay into a read-only copy (operations::replay_into_copy, Holds::Recorded) runs the command and, when the holds it raised differ from the recorded ones, removes them and writes the recorded pending instructions, checkpoints with items, and pending friction with the writer's global IDs and row IDs; when they match it only assigns the recorded global IDs, as before. Replay with Holds::Checked keeps the strict comparison for a main database. restart_stopped also restarts a copy stopped with the holds-differ reason whatever version stopped it, and the app's worker calls it when its stream opens. Settings › Sync's Copies stopped row and Other machines show one plain line with the reason collapsed under Details in a wrapping, scrolling block; sync status gains data.stopped with the full reason, and sync status and sync now give a plain line. ADR 0019, the design doc, and the skill say so.",
+  "acceptance": [
+    "A write that opened a cadence checkpoint with items and made an every:3/1h instruction pending, after the writer's rows aged outside any operation, applies in another machine's copy, which holds the recorded checkpoint and item global IDs and the recorded pending instruction.",
+    "A copy stopped as 0.5.0 stopped it over differing holds rebuilds at sync now and when the app's worker opens its stream, with no version change.",
+    "Settings › Sync and Other machines say a stopped copy in one plain line with the reason collapsed, and nothing overflows at 360 or 1200 px, Details closed or open, on macOS and Linux.",
+    "sync status and sync now keep the full reason in JSON and give a plain text line."
+  ],
+  "affectedPaths": [
+    "apps/desktop/src-tauri/src/sync.rs",
+    "apps/desktop/src-tauri/tests/sync.rs",
+    "apps/desktop/src/lib/api/fixtures/index.ts",
+    "apps/desktop/src/lib/components/settings/SyncSettings.svelte",
+    "apps/desktop/src/lib/components/settings/SyncSettings.svelte.test.ts",
+    "apps/desktop/src/lib/components/sync/StoppedCopy.svelte",
+    "apps/desktop/src/routes/+layout.ts",
+    "apps/desktop/src/routes/machines/+page.svelte",
+    "apps/desktop/src/routes/machines/machines.svelte.test.ts",
+    "apps/desktop/tests/layout/stopped-copy.spec.ts",
+    "crates/orcnotes/src/commands/sync.rs",
+    "crates/orcnotes/src/copies.rs",
+    "crates/orcnotes/src/operations/mod.rs",
+    "crates/orcnotes/src/sync_now.rs",
+    "crates/orcnotes/tests/contract.rs",
+    "crates/orcnotes/tests/copies.rs",
+    "crates/orcnotes/tests/sync_now.rs",
+    "docs/adr/0019-typed-sync-operations.md",
+    "docs/design/desktop-app.md",
+    "skills/orcnotes/SKILL.md"
+  ],
+  "verification": [
+    {
+      "check": "cargo test -p orcnotes --test copies --test sync_now --test replay --test contract --test sync_limits --test sync_local --test skill_text --test skills --test sync_connect --test sync_send",
+      "result": "passed",
+      "evidence": "macOS: copies 21, sync_now 27, replay 13, contract 34, sync_limits 21, sync_local 5, skill_text 12, skills 61, sync_connect 71, sync_send 16, all passed; each new test failed before its fix (copy stopped with 'raised other holds than it recorded'; 0.5.0 stop not restarted; text carried the raw reason)."
+    },
+    {
+      "check": "scripts/test-desktop.sh --test sync --test commands --test ipc",
+      "result": "passed",
+      "evidence": "macOS: sync 48, commands 29, ipc 8 passed; the worker rebuild test failed against main's worker."
+    },
+    {
+      "check": "Linux in Docker (rust:1.100.1, normal user): orcnotes copies, sync_now, replay, contract, sync_limits, sync_local, skill_text; desktop sync and commands",
+      "result": "passed",
+      "evidence": "All passed: CLI_EXIT=0, DESKTOP_EXIT=0."
+    },
+    {
+      "check": "pnpm: vitest related, svelte-check --fail-on-warnings, eslint and prettier on touched files, playwright tests/layout/stopped-copy.spec.ts, svelte-autofixer",
+      "result": "passed",
+      "evidence": "Vitest 239 passed; svelte-check 0 errors 0 warnings; eslint clean; layout 12 passed (4 of them fail on main's markup); autofixer no issues on StoppedCopy, SyncSettings, machines page."
+    },
+    {
+      "check": "cargo fmt --all; cargo clippy -p orcnotes -p orcnotes-desktop --all-targets -D warnings",
+      "result": "passed",
+      "evidence": "No changes left by fmt; clippy clean."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/executions/execution-2026-12-01T13-09-45-451Z.json",
+      "sha256": "2a21374f173601cb4206038062b4ab805207dedb8b42d79ab26a46eb8b5866eb"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/plan.md",
+      "sha256": "913fea04bd9437de002391d06de665f6fb6642179440a072250dea77c2c752fd"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/spec.md",
+      "sha256": "d0088fd485a94b2656759ab46095a5196b9f46795b0db76624b7d17018d7a18b"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "984a4c60556e450f2c5ada61d6a2f9bca3d0e686876bd103c17eb422df1c15b2"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/executions/execution-2026-12-02T06-28-02-904Z.json",
+      "sha256": "75fd6b83a7c5869d477d655e9e2c952f63964522f466d97456d8126f878ef1c0"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/plan.md",
+      "sha256": "0726cb79c55f36ddc283084f2f402f1b0f049a7e4dd7b87cc3414aeaca124cbd"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/spec.md",
+      "sha256": "fffee36a53b9000402ea22a2da89dfe3b2f991cf2ebea2becd2c6625605b3038"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "ae181c3de30b1b7895452374fae12b3227ebd65df2dae18e7c272ad9953aba71"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "eb2cb3c19d2a5472f589612279de76bdb17706d075615fc52734ae77dd59a2e7"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-03T11-50-39-999Z.json",
+      "sha256": "4c288810accde7179be9abbd783555244604b397bb3fd8321f6d909a1b3350a1"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "b840b8e049e42267d8811c9df4669abda7d55b4a7924de8c2c803d3714f060e6"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "fb0d0b75fc25525a9cd161d9e3c16cd54e0814e9fb1848040807c52bcd29f850"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "7ae3735d07a794c5300120a593da480e9fc92de0de5041a9d60463bddba81f19"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/plan.md",
+      "sha256": "7da03a472a7c2fe151240c2bef3e70f7e7421474e8c5472d5e687711ec286c78"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/spec.md",
+      "sha256": "1b64879a41370cc5de3832530bd5408095dd9c7ee61a3a96113aaa722d36b098"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "749018f4044b55e0b774cd5b088f209359b58cefc717939f646aa3ef1f052986"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/plan.md",
+      "sha256": "dbf8c84d233329477b54afbd335772a8751dfd0247eec79349cc41e1cf78f0c0"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/spec.md",
+      "sha256": "568cf6e886ec8ca537f54218603640b3bea52a72a39555f267a08dc78414f612"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": "2ed8ada6e792b0eac6f09f2a9cf63f5cd89e694416c62b010c6b6bb9f5c790f1"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [],
+  "operation": "op:quick-456ecbc3b4ae79647f77452e45da5bda",
+  "product": {
+    "baseCommit": "84f17f593e1cbeff7441a024a8cd4eee71ace698",
+    "verificationDigest": "6575c42d79d00dc223e5cbeba1c7179bc70e6e36bdb34c86acd14f2130ae7539",
+    "changes": [
+      {
+        "path": "apps/desktop/src-tauri/src/sync.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "01fc878444f23db08c78b03051fb66f8a165460274bf51ba789b40e1868167be"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "44d7bd86ca05a19c390aaa31dde634a7faf3ea467a64813a814fdeba0dba90e9"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/sync.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "fb219419870e8a8d003aa9a56a47ca5a8d1095b4451a7aa1615bd3448c8ed18c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "4979b399579951a80352c695311d63ad34cd40efae0ff8bd06a5462cce70b1ba"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/api/fixtures/index.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "bed0ad09a388ae8269f53dd567f35d920740812cc7e0ca8a054167060056251d"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "78ddb4873bf824deea4b24601c082ead96bd177bce1e0790b4fffc99b97d2037"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/settings/SyncSettings.svelte",
+        "before": {
+          "mode": "100644",
+          "sha256": "9a98eadb41f7caa273c3bb2a0bf9efa504cc13a694108d40611de2a2c64eb659"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "e80e8918f045d821241e847aa211fd8169777412904ad5bf65b3905e85e1c9cb"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/settings/SyncSettings.svelte.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "53faeddec6448f1add209a26677589eaca0606617372c457275b1eb3a67bbe9a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "58c63be5b8b5b7b3bf0d4b838fe63c01895999eed421e4c72a36e2f8659de3d6"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/sync/StoppedCopy.svelte",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "2a8756dcbedf5986e9a2ac57a872632e3f193b6d2b8aa0ef6d770d01700774c2"
+        }
+      },
+      {
+        "path": "apps/desktop/src/routes/+layout.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "b21e7e6aa4fb035e89ca548ce426fb8b90ce5d855295702a3b4d6c6a87b0b43d"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "074b3457b0d3e45b73491bb6985670faf4349ab51c40faac39d624c2418a9247"
+        }
+      },
+      {
+        "path": "apps/desktop/src/routes/machines/+page.svelte",
+        "before": {
+          "mode": "100644",
+          "sha256": "7e307ae60cf0592acea754992f830621a0dd0d68e431ab079bf5ffbad8ff85cf"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "4395ea515948212684b3c9a78230facd6569b58d7462bf7daf4e111503d2624b"
+        }
+      },
+      {
+        "path": "apps/desktop/src/routes/machines/machines.svelte.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "9bf8c12be0d5aa8fb373e9bf60fe214d4bc296520469615dea887c9ae0d28df9"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "2f0873c4230947e3581e4dadc8840343beba67f5e2b9427f477971a2fb0bdee8"
+        }
+      },
+      {
+        "path": "apps/desktop/tests/layout/stopped-copy.spec.ts",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "719520dfae7f8b5c4a2fc8ef36d49792edc2b780111dd24c87e79ba36a6185aa"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/commands/sync.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "4abe22961f4760c14317d754fa95cd0e319003a8c8251259048a8a3e6f43951d"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "0c96dde6fde0d9de074f44764f632003d0453989918629813ea7b350d122fa9d"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/copies.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "4fbbf143b5f0a3a6f7727b65faca8a27bdf119768b95faec9f7da2bba1f37c98"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8d3aa63def7cbaccbbf5797b4bffbf3eb751c05bce29f1346591f77a5f8687c0"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/operations/mod.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "b8f0fcc3de26d18455d8b9a4207f28c5fdabf71bbb620898931ecc84c4c9b212"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "1732cdf3d1502bf215341a802c3b9e441581c7c4a424666f60e3a6bc41cfa526"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/sync_now.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "b3372f4eb748134ad33a6ba18b557d6baf046d81f0d631f6dc4b2942de49ad23"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "29f74f3c44682058ab3085555f25d883f69e68692df8370567117e568bf056ca"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/contract.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "b976f9723ead4d018b8af535c718c220ca05284b2af7952adfee61dc43f403c3"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "68035a89f6781808e816e54ebe671efb631529334220ef3754c3570e3ccb8611"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/copies.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "e5fa9b13739fa8f2c5d8d6bc8e7541808352dd90a8fbdc03883566913c28a2a7"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "3fd9ee1db1121b2666b30483728228f321c93dfddfe3aed4736a77783f50f7a8"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/sync_now.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "de4c3c564ce50f66f19bf73386bef19c5430213772a5cd882db4f7e8f515ab9c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c6669e649d307d482f80d73e4286f982c45daff7311190e63589586bc56dd3cf"
+        }
+      },
+      {
+        "path": "docs/adr/0019-typed-sync-operations.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "c8d7443a490118b219b4cd3083c07b1b667253a126bea7ea46687c5a03b0f843"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "9f623df09196296c917cdf38624005030a9a7fd38a5ae98562df4c0dff3843bb"
+        }
+      },
+      {
+        "path": "docs/design/desktop-app.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "16c36985e2134e3c34fea6584f9d8a8704d0a9d32a022c52393de59b371a7883"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "318a32297162c44fc715a2d3d603651b1d07eb3994680d1e81600424ee180dec"
+        }
+      },
+      {
+        "path": "skills/orcnotes/SKILL.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "860f677caf10f25320da559c751362204bdbb458fb90f8196d44534090ced939"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "3d937be540ac5469d799d0f10e87fdba7940854c4be6a46732e262088e43a6d9"
+        }
+      }
+    ]
+  }
+}

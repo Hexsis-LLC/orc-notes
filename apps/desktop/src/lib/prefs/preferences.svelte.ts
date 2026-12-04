@@ -41,6 +41,33 @@ export function rememberView(workspace: string, view: EntriesView): void {
 	write(viewKey(workspace), view);
 }
 
+function remove(key: string): void {
+	try {
+		localStorage.removeItem(key);
+	} catch {
+		// Storage is unavailable: nothing was kept to remove.
+	}
+}
+
+/**
+ * Moves the view remembered for a workspace's former name to its name now,
+ * unless the new name has its own, and forgets the former name's
+ * (workspace-rename FR-019). A storage failure changes nothing.
+ */
+export function moveView(from: string, to: string): void {
+	const stored = read(viewKey(from));
+	if (stored === null) return;
+	if (read(viewKey(to)) === null) write(viewKey(to), stored);
+	remove(viewKey(from));
+}
+
+/** Moves each workspace's former names' remembered views to its name now. */
+export function moveViews(cards: { name: string; former_names?: string[] }[]): void {
+	for (const card of cards) {
+		for (const former of card.former_names ?? []) moveView(former, card.name);
+	}
+}
+
 class FogPreference {
 	show = $state(read(fogKey) === 'true');
 

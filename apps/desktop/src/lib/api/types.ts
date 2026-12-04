@@ -15,6 +15,8 @@ export type WorkspaceCard = Workspace & {
 	open_sessions: number;
 	waiting_on_human: number;
 	reference: string;
+	/** The names it had before a rename, oldest first. */
+	former_names: string[];
 };
 
 export type Session = {
@@ -338,7 +340,7 @@ export type SyncStatus = {
 	/** How many seconds this machine's clock is ahead of the service's, from its last `hello`; null before one (sync-service FR-018). */
 	skew_seconds: number | null;
 	/** The read-only copies of other machines that stopped at an operation they couldn't apply. */
-	stopped: { machine: string; seq: number; why: string }[];
+	stopped: StoppedCopyInfo[];
 };
 
 /** A machine's own global and harness instructions, by short ID, and global friction policies, as `<kind>: <mode>`. */
@@ -355,7 +357,7 @@ export type OtherMachine = {
 	slot: number | null;
 	status: SyncMachine['status'] | null;
 	/** Set when the copy stopped at an operation it couldn't apply. */
-	stopped: { machine: string; seq: number; why: string } | null;
+	stopped: StoppedCopyInfo | null;
 	workspaces: { workspace: Workspace; sessions: Session[]; entries: EntrySummary[] }[];
 	/** Its global and harness instructions, as `machine_instructions` gives them here. */
 	instructions: {
@@ -366,6 +368,18 @@ export type OtherMachine = {
 	friction_policies: { kind: string; mode: 'surface' | 'fix' | 'instruct'; set_at: string }[];
 };
 
+/** What kind of stop a copy's is (issue #114). */
+export type StopCause = 'unreadable' | 'holds_differed' | 'other';
+
+/** A read-only copy of another machine that stopped, at the service's `seq`. */
+export type StoppedCopyInfo = {
+	machine: string;
+	seq: number;
+	why: string;
+	/** Absent from a stop recorded before 0.5.1 read as any other. */
+	cause?: StopCause;
+};
+
 /** What Sync now did (sync-service FR-024). */
 export type SyncedNow = {
 	sent: number;
@@ -373,7 +387,7 @@ export type SyncedNow = {
 	applied: number;
 	waiting: number;
 	seq: number;
-	stopped: { machine: string; seq: number; why: string }[];
+	stopped: StoppedCopyInfo[];
 	/** Whether it fetched the other machines' work again, as the service no longer held what this machine had seen. */
 	rebuilt: boolean;
 	/** How many of this machine's operations it sent again, as the service had lost them. */

@@ -16,6 +16,7 @@ const card = (name: string, extra: Partial<WorkspaceCard>): WorkspaceCard => ({
 	open_sessions: 0,
 	waiting_on_human: 0,
 	reference: `orcnotes://${name}`,
+	former_names: [],
 	...extra
 });
 

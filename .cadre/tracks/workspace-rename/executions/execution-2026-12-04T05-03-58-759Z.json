@@ -1,0 +1,731 @@
+{
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-04T05-03-58-759Z",
+  "trackId": "workspace-rename",
+  "status": "in_progress",
+  "checkpoint": "P4:completed",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 5,
+  "planCommit": "13d3185d26ff6cecfb28cde43c87ea9111431b7d",
+  "planSource": ".cadre/tracks/workspace-rename/plan.md",
+  "graphDigest": "a4298cd88c4d4bb1f7e3825f1a5d34691420aa34c461081fc49b8ef6820a108d",
+  "baseCommit": "84f17f593e1cbeff7441a024a8cd4eee71ace698",
+  "startedAt": "2026-12-04T05:03:58.759Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1ee2beca",
+      "mergeCommit": "1ee2beca",
+      "verification": "Every phase 1 task is complete with its commit (5f97489c, 4b18bf8a, b6c5bd9c, 2bc0206c, fccf4758, 1ee2beca) and T1.7's verification recorded; the phase learning is written. Affected tests pass at each commit; CI's full task check gates each PR before it merges into track/workspace-rename.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5 (T3 thread 1eba98bb, 2026-12-04).",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "decisions",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5f97489c",
+      "mergeCommit": null,
+      "verification": "Every relative link and anchor in the eight touched docs resolves (scripted check, 0 failures); scripts/check-names.sh passes with the new ADR staged. Agreement search over docs/, README.md, GLOSSARY.md, the skill, AGENTS.md and .cadre/{product,guidelines,tech-stack}.md for statements that a workspace name is fixed or set once: ADR 0002 (workspaces' unique slug name) and ADR 0003 (names unique on the machine) given amendment notes; register 'Scope workspaces to repositories' and 'Require a reason for every consequential change' given Changed notes; docs/product/overview.md, the skill, and .cadre files agree (none says a name can't change), so the next refresh needs no .cadre change for this.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of the workspace-rename track, revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADR numbered 0024, not 0023: 0023 is taken on track/workspace-delete (let-only-a-person-delete-a-workspace), which hasn't reached main.",
+          "ADR 0002 amended as an agreement-search finding beyond the plan's 0003-0005.",
+          "ADRs 0007, 0009, 0015, 0017, 0019 and 0021 are amended in the tasks that change what they record (T1.3, T1.4, T1.5, T2.1, T3.1)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.2: capture the schema 7 snapshot fixture first, then schema 8 and workspace::rename test first.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "91e8e347cf625f2a6a0450703c6e0551bf941e8d67d62ea10c7a17184ad1acc0"
+          },
+          {
+            "path": "docs/adr/0024-rename-a-workspace-with-former-names.md",
+            "sha256": "eb266218a190f5a710fce71e7e96ae6411951d3c6805a9887bae261addef0202"
+          },
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "4e94b876b43aea9cd98da12b185a4bf2884416f22e6657f24359bb0dfbc0599d"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "core-rename",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4b18bf8a",
+      "mergeCommit": null,
+      "verification": "task check passed on macOS at 4b18bf8a before the push. New tests: orcnotes-core tests/workspace_rename.rs (39: rename and history, NO_CHANGE, INVALID_NAME for New-Name and a--b, the 2,000-character reason cap, WORKSPACE_NAME_TAKEN for a live name and a former name with nothing changed, WORKSPACE_RENAMED from find_by_name and from --workspace inside the repository, WORKSPACE_MISMATCH kept for another name, init --workspace/--name/default name refused with WORKSPACE_NAME_TAKEN, a live name keeping WORKSPACE_EXISTS, taking back a former name, renames_since by session, WORKSPACE_ON_OTHER_MACHINE for received_at, and the per-service earlier-identity rule incl. S2/I2, S1/I3, re-added I4, other-service-only, and an unrecorded identity), tests/schema_8.rs (5: reaches 8, empty table, NOCASE index, names kept, backup-v7 written), tests/identity_record.rs (2: a write records identity for its service; reading sync.json records nothing). Pins updated: read_only (3 to 8), schema_7 (current schema), contract codes, skill rows for both codes.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The ownership check is workspace::check_rename_owner, separate from workspace::rename; T1.3's handler calls it unless Context::is_replaying().",
+          "Identity is recorded in sync::outbox::record_with_op when scope::Writer.service is set (writer_of sets it from the live or paused connection; replay's writer has None), and in orcnotes-sync-client try_send before sending; settings::writer only reads.",
+          "WORKSPACE_RENAMED's core message ends with generic advice ('use <new> from now on' / 'without --workspace' inside the repository); T1.3 replaces it with the exact command for the input.",
+          "Tests were written after the code in this group, not first; all were seen to pass, and the refusal cases each assert nothing changed where relevant.",
+          "The schema 7 snapshot fixture was captured once from f48ddf26 by a temporary ignored test, then removed (fixtures/README.md)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Workspace-delete's record of deletions isn't on main, so former names in it (FR-017) wait for whichever track lands second."
+        ],
+        "nextAction": "T1.3: the CLI command, with records() leaving the rename out until T1.4 adds its operation.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/workspace.rs",
+            "sha256": "f86ba541f6c4433c014586e7915c2edd1d2edee201de5e4070c27e2138fec519"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/identity.rs",
+            "sha256": "81dfb108ac2d391e0ef4b0932926ca60d9abae6f7aa2338f67a9661ab7bf4a8b"
+          },
+          {
+            "path": "crates/orcnotes-core/src/schema.rs",
+            "sha256": "7db67fa26efaa792cd42324fc913c7ec15d6d19fcfd84c5446ebb4887ad90c53"
+          },
+          {
+            "path": "crates/orcnotes/tests/fixtures/workspace-snapshot-schema-7.json",
+            "sha256": "ad77f28e7c736cc7381f501ffb8b47ca337d99e8e7b1010b9f7fd292e9d27297"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "cli-rename",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b6c5bd9c",
+      "mergeCommit": null,
+      "verification": "Test first: crates/orcnotes/tests/workspace_rename.rs (27 tests) was written before the code and seen to fail (25 failed, 2 vacuously passing because the subcommand didn't exist), then passed after. Affected tests per the owner's 2026-12-04 rule: cargo test -p orcnotes -p orcnotes-core --no-fail-fast all pass (contract command and JSON pins updated: workspace rename line and shape, former_names on workspace list, renames on workspace show, workspace_renames on changes); cargo clippy -p orcnotes -p orcnotes-core --all-targets -D warnings clean; task fmt applied. CI runs the full task check on push.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "records() leaves workspace rename out until T1.4 adds its operation, because store_write builds a recorded command's operation even unconnected and operation_of has no arm for it.",
+          "WORKSPACE_RENAMED advice is built in main.rs from argv: --workspace/--from values, workspace link's name, and reference hosts are replaced; inside the repository --workspace is dropped (core message ends with workspace::RENAMED_INSIDE_ADVICE); --json is left out of the advice.",
+          "The refusal log takes a WORKSPACE_RENAMED refusal's workspace from details.now via log_refusal_in.",
+          "The rename's JSON carries written_on (null locally) beside FR-003's fields; ADR 0004's note lists it.",
+          "Spec FR-008 names `orcnotes reference show`; the CLI's command is `orcnotes show <reference>`, which the tests and advice use."
+        ],
+        "failedApproaches": [
+          "A first test used `orcnotes reference show`, which doesn't exist; fixed to `orcnotes show`."
+        ],
+        "openQuestions": [
+          "The workspace link advice test needs a received workspace placed by replaying workspace.create and workspace.rename, so it moves to T1.4, which adds the rename's operation."
+        ],
+        "nextAction": "T1.4: the workspace.rename operation, its replay both ways, the snapshot's rows, the sync line, and the workspace link advice test; then T1.5 migration on arrival.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/workspace.rs",
+            "sha256": "6a47ef5229a15a449075b47f303f16d77092696d6e46aa6000e3b24202b2cc00"
+          },
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "3470af5f663b8659cfe4cd6198e9e3e50a666d16035a9883bfb37dff354bf1bb"
+          },
+          {
+            "path": "crates/orcnotes/tests/workspace_rename.rs",
+            "sha256": "7281114cca0b9b9ead55cdce3f2635963655e16bb05c45d344830c42979a3b6b"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "rename-operation",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "2bc0206c",
+      "mergeCommit": null,
+      "verification": "New tests crates/orcnotes/tests/rename_operation.rs (15) pass: one workspace.rename recorded with from/to/reason at v1, envelope workspace and Expect::WorkspaceRename by global ID with was 'repo', the sync field and the Sync: last line, a two-rename stream replaying into an empty database with the writer's name and workspace_renames rows, a replayed rename applying to a received workspace while the CLI's rename there is refused with WORKSPACE_ON_OTHER_MACHINE, `workspace link repo` refused with WORKSPACE_RENAMED whose advice `orcnotes workspace link renamed` runs, a snapshot of a renamed workspace carrying its renames, and a copy's CopyFrom keeping was 'repo'. Affected tests: cargo test -p orcnotes -p orcnotes-core -p orcnotes-sync-server -p orcnotes-sync-client --no-fail-fast all pass; clippy -D warnings clean on all four; task fmt applied. CI runs the full task check.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The operation and its command mapping were written before these tests; the tests were then run and passed, so this group isn't strictly test-first.",
+          "Test machines settle their first checkpoint through the CLI (settle_first_checkpoints off), as replay.rs does: the test Env's core shortcut records no operation, so replay would otherwise open a checkpoint the writer didn't record.",
+          "The unconnected case (nothing recorded) is already covered by sync-service's tests of records(); the rename takes the same path."
+        ],
+        "failedApproaches": [
+          "A first version relied on Env's core checkpoint shortcut; replay then raised a checkpoint the operation didn't record."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.5: migration on arrival of a schema 7 snapshot, inverting replay.rs's pinned test, with the committed fixture.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/operations/map.rs",
+            "sha256": "f917e2685291a45277eae978250ca8416f64002b2a10273c840affcdded0ec57"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/operation.rs",
+            "sha256": "e77d412873883303bebbbdeb6f8bdaffed793d96ef04a6207c8bf34072bf41ed"
+          },
+          {
+            "path": "crates/orcnotes/tests/rename_operation.rs",
+            "sha256": "3968f1b76d622922dcb774f3fb7b29ad4fad67c5ff086ac459eeb583de84699b"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "snapshot-migration",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "fccf4758",
+      "mergeCommit": null,
+      "verification": "Test first: the four schema 7 fixture tests in tests/replay.rs were seen red (3 failed: the snapshot was refused at schema 7) before migrate existed, then passed. The pinned test is now when_its_snapshot_is_from_a_newer_schema_then_replaying_it_is_refused, plus a schema 6 refusal. New core tests/snapshot_migrate.rs (6) cover OLDEST_MIGRATABLE, a 7 snapshot unchanged, a 7 snapshot carrying workspace_renames refused, the current schema unchanged, newer and 6 refused. Affected tests: cargo test -p orcnotes -p orcnotes-core --no-fail-fast all pass; clippy -D warnings clean; task fmt applied. CI runs the full task check.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "No step from 6 to 7: machines first connected at schema 7 (0.4.0), so no schema 6 snapshot exists, and a step would have to repeat schema 7's migration, which adds the baseline's reopen transitions to baseline workflows. Recorded as OLDEST_MIGRATABLE = 7.",
+          "Migration runs in operations::replay, which phase 3's copies use too, so a copy rebuilding across the bump migrates the older snapshot."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.6: the skill and docs/development/cli.md (the release.md gate was dropped in revision 4); then T1.7, phase 1's verification.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "b8059208cca8c0a83a85c9455b15fbd9df07f203d78da106bdb0efa87ec3de38"
+          },
+          {
+            "path": "crates/orcnotes/tests/replay.rs",
+            "sha256": "9c106260a4d5c4b001675b44d084a450c0d6efb61e831d120c7985f16e7b8ada"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/snapshot_migrate.rs",
+            "sha256": "b680b674ce9e8691383afafe547b10ddad5bcaa9f4e82cac2c0eccc0696c383e"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "commitGroup": "cli-docs",
+      "id": "T1.6",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.4",
+        "T1.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1ee2beca",
+      "mergeCommit": null,
+      "verification": "skill_text test passes with both new codes' rows (added in T1.2) and the new rules; skill tests in orcnotes-core (skill, skill_ack) and orcnotes (skill_gate, skill_ack, skill_text) all pass; every relative link in docs/development/cli.md resolves. The release.md gate this task once held was dropped in revision 4 (integration branch instead).",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The skill's workspace bullet carries the whole rename rule; the error-code rows came with the codes in T1.2.",
+          "cli.md's section names the code paths (workspace::rename, check_rename_owner, main.rs's advice and refusal log, workspace_renames) and the two test files."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.7: phase 1's manual verification with temporary folders (AC-013), then the phase's completion and learning.",
+        "sources": [
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "ad6f492c8616d44cc4d761ac07c84678ee40478291dd21f9f3de9fea51a782f9"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "cda2c0abd6502c2cc3340e240b78aa9a546d2b87d4860eaf606d9729236d358e"
+          }
+        ]
+      }
+    },
+    "T1.7": {
+      "id": "T1.7",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5",
+        "T1.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1ee2beca",
+      "mergeCommit": null,
+      "verification": "AC-013 by hand with the built CLI and temporary HOME, ORCNOTES_DATA_DIR, CLAUDE_CONFIG_DIR and XDG_DATA_HOME (removed after): a rename printed 'Renamed the workspace 'repo' to 'renamed'.' and the former-name line; `--workspace repo workspace show` outside the repository was refused with WORKSPACE_RENAMED and its advice `orcnotes --workspace renamed workspace show` ran; `--workspace repo init` was refused with WORKSPACE_NAME_TAKEN; workspace show listed the rename. A release-build rename took 11.4 ms. Every group's affected tests pass at its commit, and CI's full task check was green on #111 and #119 when last read; the later PRs' CI is pending.",
+      "approval": "Track approval mode (policy v2): phase verification is performed autonomously under the orchestrator's approval of workspace-rename revision 5 (T3 thread 1eba98bb, 2026-12-04). No human approval is claimed; the orchestrator reviews each PR.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c268a385",
+      "mergeCommit": "c268a385",
+      "verification": "Every phase 2 task is complete with its commit (04c7503b, a320de7e, c268a385) and T2.4's verification recorded; the phase learning is written.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5 (T3 thread 1eba98bb, 2026-12-04).",
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "service-name",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "04c7503b",
+      "mergeCommit": null,
+      "verification": "Gate checked: sync-service phase 3 (#101) on main at daa4a426, main merged in. Test first: crates/orcnotes-sync-server/tests/workspace_names.rs (5) seen red (4 failed, one passing only because no rename name was read yet), then green: the first sender's rename shows its new name in the overview; another machine's rename refused 403 WORKSPACE_ON_OTHER_MACHINE, storing nothing (a different op at its machine_seq 1 is then accepted) and leaving the name; another machine's creation of the workspace stored with its name ignored. sync-client unit test: the refusal is permanent. Affected tests: cargo test -p orcnotes-sync-server -p orcnotes-sync-client all pass (tests/ops.rs's no-token 3 MB send failed once under full parallel load, passed twice alone and in its file; pre-existing, untouched); clippy clean.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The owner is computed per operation inside store_ops's transaction from the workspace's first stored operation, so a workspace's first operation in a send makes its sender the owner.",
+          "The erased-workspace rule (no name from a late rename) waits for workspace-delete's erase on main; it isn't built here.",
+          "The client counts WORKSPACE_ON_OTHER_MACHINE as permanent: waiting can't fix it."
+        ],
+        "failedApproaches": [
+          "A first stores-nothing test reused the rename's op ID and passed vacuously; it now sends a distinct op at the same machine_seq."
+        ],
+        "openQuestions": [
+          "tests/ops.rs's no-token large-send test is flaky under heavy parallel load; not changed here."
+        ],
+        "nextAction": "T2.2: copies replay a rename, other_machines shows it, and copies rebuild across the schema bump with the schema 7 fixture.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-server/src/store.rs",
+            "sha256": "6449694c0e821aca9bc17312a6dafe3b1744e8593d4cf55616ff77b53aaf3adb"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/src/ops.rs",
+            "sha256": "11c433adc360a03cd5fd76092c58e9bf1b8f08838ccd69d806e411a1c2b4976e"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/workspace_names.rs",
+            "sha256": "20a8f710d79c54e5096e569ee59c8fa2663f99cc53837a3296c8a85671123240"
+          }
+        ]
+      }
+    },
+    "T2.2": {
+      "commitGroup": "copies-rename",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a320de7e",
+      "mergeCommit": null,
+      "verification": "crates/orcnotes/tests/copies_rename.rs (7) pass against the sync service in process: a copy holds another machine's renamed name after sync now; a stream whose first operation is the committed schema 7 snapshot (stored on the service as another machine's) applies with no copy stopping, the copy holding 'repo' and the schema 8 machine.add after it; a copy left as a schema 7 build would (create_at_version 7, copy_stopped at seq 2 by 0.4.0) is rebuilt by sync now, no longer stops, and holds both. These are AC-010. clippy clean on the tests; task fmt applied.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The older build's machine is simulated on the service: its operations (the fixture, renumbered as its machine_seq 1, and a schema 8 machine.add) are inserted with the service's test SQL hook, so the stream starts with a real schema 7 snapshot.",
+          "No product code changed: copies replay through operations::replay, which migrates since T1.5.",
+          "The app's Other machines page reads each copy's workspace::list, so it shows the copy's new name; its own test belongs to phase 3 (T3.1)."
+        ],
+        "failedApproaches": [
+          "A hand-made machine.add without new.gids was refused on replay as making more rows than recorded."
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.3: the two-machine round trip with the service in process: offline and paused, a switch of service, a re-added machine's refusal.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/copies_rename.rs",
+            "sha256": "69f8ed59409e2defbf103e6c95fa4dcebb8beb6447de09c43e599bb48ae024cd"
+          }
+        ]
+      }
+    },
+    "T2.3": {
+      "commitGroup": "sync-round-trip",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c268a385",
+      "mergeCommit": null,
+      "verification": "crates/orcnotes/tests/rename_round_trip.rs (11) pass with the service in process: the service shows the new name and omarchy's copy of mac shows it; with the service not answering the rename is local, sync state queued, the service and omarchy keep 'repo', and after mac reaches the service omarchy shows 'renamed'; paused, the rename is queued, the service keeps 'repo', and connecting again to the same service sends it; a switch of service shares a snapshot named 'renamed' carrying one workspace_renames row; a machine removed and re-added is refused with WORKSPACE_ON_OTHER_MACHINE naming its first identity in details.earlier_identity, and the service never gets the name. clippy clean; task fmt applied. The workspace-delete cases wait for that track's phase 2 on main.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Tests send the share at once after connecting (sync now): a fresh connect after removal drops the old identity's unsent operations, so an unsent first share leaves the service with no owner but the new identity, and the earlier-identity check, rightly, allows the rename then.",
+          "SyncService gains workspace_names(), reading the service's workspaces table through its store."
+        ],
+        "failedApproaches": [
+          "A first setup named both machines' workspaces 'repo' and never sent mac's share, so five assertions read the wrong state."
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.4: phase 2's verification and learning, then the PR; phase 3 (the app) is ready.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/rename_round_trip.rs",
+            "sha256": "606b1cae022bdea13eb6791bb21dc307090f24519b12f1035572a5baf00e2db0"
+          }
+        ]
+      }
+    },
+    "T2.4": {
+      "id": "T2.4",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c268a385",
+      "mergeCommit": null,
+      "verification": "The two-machine tests with the service in process pass (rename_round_trip 11, copies_rename 7, server workspace_names 5) and their end state is recorded in the phase learning: the service's workspaces row shows the first sender's new name, the other machine's copy holds it, and a refused or offline rename leaves the old name until sent. AC-010's copy tests across the schema bump pass on this branch. CI's full task check runs on each PR.",
+      "approval": "Track approval mode (policy v2): phase verification performed autonomously under the orchestrator's approval of workspace-rename revision 5 (T3 thread 1eba98bb, 2026-12-04); no human approval is claimed.",
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9b0187a2",
+      "mergeCommit": "9b0187a2",
+      "verification": "Every phase 3 task is complete with its commit (9e27b4f0, 9b0187a2) and T3.3's verification recorded, its hands-on app run deferred to AC-014; the phase learning is written.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5 (T3 thread 1eba98bb, 2026-12-04).",
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "app-commands",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9e27b4f0",
+      "mergeCommit": null,
+      "verification": "Test first: apps/desktop/src-tauri/tests/renamed.rs (6) seen red on the cards' former_names (the other five already pass, since every app command looks a workspace up through the core's find_by_name) and green after. Covers every read naming 'ws' (every_read) refused with WORKSPACE_RENAMED, details.now on workspace and resolve_reference, 'renamed' answering, cards' former_names ['ws'], and other_machines showing a copy's renamed workspace. scripts/test-desktop.sh (every desktop test, boundary pins unchanged) and cargo test -p orcnotes-core pass; clippy clean on both.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "former_names lives on the core's WorkspaceCard, so the app's card JSON gains it with no app code.",
+          "ADR 0007's and 0009's notes were added here; ADR 0007's pinned lists are unchanged (boundary tests pass)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.2: the front end's one handler for WORKSPACE_RENAMED, the toast, the stored view's key, and the types and fixtures, test first, with svelte-autofixer.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/tests/renamed.rs",
+            "sha256": "4feb64d7c825366baa577e03f2a9d15ceb6e39bc21421706cf4d72b937f111f1"
+          },
+          {
+            "path": "crates/orcnotes-core/src/overview.rs",
+            "sha256": "440f81859e09924f0943a616b3ac3702f2d87bf24a9ba76ca95473bde06b4784"
+          }
+        ]
+      }
+    },
+    "T3.2": {
+      "commitGroup": "app-follow",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9b0187a2",
+      "mergeCommit": null,
+      "verification": "Test first: lib/nav/renamed.test.ts, lib/api/renamed-client.test.ts, and lib/nav/open-renamed.test.ts (17) seen red (all 3 files failing) then green. They cover: the same route under the new name with replaceState; the toast's text, shown once per rename and as info (never an error, so never a delete); staying put when another workspace is on screen; the remembered view moving, the new name's own view kept, and a storage failure not stopping the follow; another refusal not followed; the client passing WORKSPACE_RENAMED from any command to the one follower and still rejecting; the workspaces read moving views by former_names; and a reference to the former name opening under the new one with no error toast. Front end: pnpm lint, pnpm check (0 errors, 0 warnings), pnpm test (64 files, 786 tests), and pnpm build pass; svelte-autofixer reports nothing on routes/+layout.svelte.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5, relayed in T3 thread 1eba98bb on 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The follower is registered from the root layout through setRenameFollower, so the API layer stays free of navigation.",
+          "The follower lives in lib/nav/renamed.ts (plain TypeScript): its Set and URL aren't reactive state, and the .svelte.ts lint rule would demand Svelte's reactive classes.",
+          "It reads the current route from window.location, as the app's routes have no base path."
+        ],
+        "failedApproaches": [
+          "renamed.svelte.ts tripped svelte/prefer-svelte-reactivity for its plain Set and URL."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.3: phase 3's verification; the hands-on app run waits for the owner (it would open a window on the desktop).",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/nav/renamed.ts",
+            "sha256": "a188ff6950efb84fdb7ac92bfb5efed7fd9c4a508853364f05abaf8b7872b94e"
+          },
+          {
+            "path": "apps/desktop/src/lib/api/commands.ts",
+            "sha256": "4c6f855753070e28f7d0a733542c9d490e98fb93e7fc2d94ba48db071a0c8977"
+          },
+          {
+            "path": "apps/desktop/src/lib/nav/renamed.test.ts",
+            "sha256": "9592cb8f95bdb85af74f27661186e9cf97b96b21b4acb32bcf02141163d2aa63"
+          }
+        ]
+      }
+    },
+    "T3.3": {
+      "id": "T3.3",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "T3.1",
+        "T3.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9b0187a2",
+      "mergeCommit": null,
+      "verification": "Automated: the desktop crate's tests (scripts/test-desktop.sh, incl. tests/renamed.rs) and the front end's lint, svelte-check, 786 Vitest tests, and build pass, including the follower, the reference retry, and the stored view's move. NOT run: the hands-on `task app:dev` check with a temporary data folder, which would open a window on the owner's desktop; it is left to the owner's track-level check AC-014, which covers the app following a rename with the toast. CI's full task check gates the PRs.",
+      "approval": "Track approval mode (policy v2): phase verification performed autonomously under the orchestrator's approval of workspace-rename revision 5 (T3 thread 1eba98bb, 2026-12-04); no human approval is claimed, and the hands-on part is explicitly deferred to AC-014.",
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f4207a9a",
+      "mergeCommit": "f4207a9a",
+      "verification": "T4.1 (439d0f8f, main merged in, PR #138 opened) and T4.2's verification are recorded; the phase learning is written.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5 and its go for phase 4 (T3 thread 1eba98bb, 2026-12-04).",
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "integrate",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "439d0f8f",
+      "mergeCommit": null,
+      "verification": "origin/main (d9f9642a: #118, #128, sync-service revise 6, a quick) merged into track/workspace-rename by merge commit 439d0f8f; the one conflict, docs/product-decisions.md, kept both new entries (main's 'Run the affected checks...' then 'Let agents rename a workspace'); .cadre/tracks.md re-rendered with tracks_render. The merge changed no code (no diff under crates/, apps/, scripts/ from 7bf2a9d7). Affected tests on the merged tree pass: core workspace_rename, schema_8, snapshot_migrate; CLI workspace_rename, rename_operation, rename_round_trip, copies_rename (AC-010), replay; server workspace_names. scripts/check-names.sh passes. CI runs the full task check on the PR to main.",
+      "approval": "Track approval mode (policy v2) under the orchestrator's approval of workspace-rename revision 5 and its go for phase 4 (T3 thread 1eba98bb, 2026-12-04).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Main's register entry and the rename's sit side by side, both dated 2026-12-04, main's first.",
+          "The PR to main is the one PR of FR-024; its final review round follows T4.2 and phase 4's completion commit, so the reviewed head is the head that merges."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "If #129 or #122 land on main first, main is merged in again; rename stays schema 8."
+        ],
+        "nextAction": "T4.2: the last check before the merge on the integration branch.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      }
+    },
+    "T4.2": {
+      "id": "T4.2",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "P3",
+        "T4.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f4207a9a",
+      "mergeCommit": null,
+      "verification": "On the integration branch at f4207a9a (main merged in): AC-010's copy tests (copies_rename, 7) and the two-machine tests (rename_round_trip 11, server workspace_names 5) pass, with the rest of the rename's tests. By hand with the built CLI and temporary HOME, ORCNOTES_DATA_DIR, CLAUDE_CONFIG_DIR and XDG_DATA_HOME (removed after): a rename printed 'Renamed the workspace 'repo' to 'renamed'.'; `orcnotes show orcnotes://repo/instruction/i1` outside the repository was refused with WORKSPACE_RENAMED and its advice `orcnotes show orcnotes://renamed/instruction/i1` ran. The full task check is CI's on PR #138, under the owner's rule of 2026-12-04.",
+      "approval": "Track approval mode (policy v2): phase verification performed autonomously under the orchestrator's approval of workspace-rename revision 5 and its go for phase 4 (T3 thread 1eba98bb, 2026-12-04); the orchestrator's final review round and green CI gate PR #138's merge.",
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.1": {
+      "id": "T5.1",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}

@@ -167,7 +167,14 @@ pub struct Before {
     checkpoint: i64,
     friction: BTreeMap<i64, Option<i64>>,
     workspace: i64,
+    /// `sqlite_sequence`'s checkpoint and checkpoint-item counters, none
+    /// before the first row, so a copy keeping the recorded holds puts them
+    /// back as they were (review of PR #129).
+    sequences: [Option<i64>; 2],
 }
+
+/// The tables whose `sqlite_sequence` counters [`Before`] keeps.
+const SEQUENCED: [&str; 2] = ["checkpoints", "checkpoint_items"];
 
 impl Before {
     pub fn capture(tx: &Transaction<'_>) -> Result<Before> {
@@ -191,6 +198,20 @@ impl Before {
             workspace: tx.query_row("SELECT IFNULL(MAX(id), 0) FROM workspaces", [], |row| {
                 row.get(0)
             })?,
+            sequences: {
+                use rusqlite::OptionalExtension;
+                let mut sequences = [None; 2];
+                for (slot, table) in sequences.iter_mut().zip(SEQUENCED) {
+                    *slot = tx
+                        .query_row(
+                            "SELECT seq FROM sqlite_sequence WHERE name = ?1",
+                            [table],
+                            |row| row.get(0),
+                        )
+                        .optional()?;
+                }
+                sequences
+            },
         })
     }
 
@@ -383,10 +404,33 @@ pub fn record(tx: &Transaction<'_>, draft: Draft) -> Result<()> {
 
 // Replay ------------------------------------------------------------------
 
+/// How a replay that checks its holds says they differ from the recorded
+/// ones. A copy stopped for it before 0.5.1 can apply again, since copies
+/// keep the recorded holds as facts from then (issue #114).
+pub const HOLDS_DIFFER: &str = "replaying an operation raised other holds than it recorded";
+
+/// What a replay does with the holds an operation recorded: the pending
+/// instructions, checkpoints, and pending friction its write raised.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holds {
+    /// Raise them again and check they're the ones recorded, failing on any
+    /// difference: for a replay that must judge what the writer judged.
+    Checked,
+    /// Keep the recorded ones as facts, with their global IDs, in place of
+    /// any the replay raised: what a read-only copy of another machine does,
+    /// since holds that depend on the clock and on the writer's own state,
+    /// such as staleness, cadence checkpoints, and `every:<N>/<duration>`
+    /// instructions, come out otherwise where and when the copy replays
+    /// them (issue #114).
+    Recorded,
+}
+
 /// What a replay checks its holds against.
 #[derive(Debug, Clone)]
 pub struct Replaying {
     pub effects: Effects,
+    /// Whether the recorded holds are checked or kept as facts.
+    pub holds: Holds,
     /// The workspace the operation acts in, by global ID.
     pub workspace_gid: Option<String>,
     /// The workspace's name and Git remote, when the operation creates it.
@@ -403,11 +447,15 @@ pub struct Replaying {
 pub fn reconcile(tx: &Transaction<'_>, replaying: &Replaying, before: &Before) -> Result<()> {
     let mine = before.effects(tx)?;
     let recorded = &replaying.effects;
+    if replaying.holds == Holds::Recorded && mine.judged() != recorded.judged() {
+        keep_recorded(tx, replaying, before)?;
+        return created_remote(tx, replaying, before);
+    }
     if mine.judged() != recorded.judged() {
         return Err(Error::new(
             ErrorCode::Storage,
             format!(
-                "replaying an operation raised other holds than it recorded: {} instead of {}",
+                "{HOLDS_DIFFER}: {} instead of {}",
                 serde_json::to_string(&mine).unwrap_or_default(),
                 serde_json::to_string(recorded).unwrap_or_default()
             ),
@@ -431,6 +479,11 @@ pub fn reconcile(tx: &Transaction<'_>, replaying: &Replaying, before: &Before) -
             )?;
         }
     }
+    created_remote(tx, replaying, before)
+}
+
+/// Gives a workspace the replayed write created the writer's Git remote.
+fn created_remote(tx: &Transaction<'_>, replaying: &Replaying, before: &Before) -> Result<()> {
     if let Some((_, remote)) = &replaying.created {
         tx.execute(
             "UPDATE workspaces SET remote_url = ?2, received_at = ?3 WHERE id > ?1",
@@ -440,12 +493,170 @@ pub fn reconcile(tx: &Transaction<'_>, replaying: &Replaying, before: &Before) -
     Ok(())
 }
 
+/// Replaces the holds the replayed write raised with the ones the operation
+/// recorded, as facts, with the global IDs the writer gave them ([`Holds::Recorded`]).
+/// A recorded hold naming a row the copy doesn't hold fails the replay.
+fn keep_recorded(tx: &Transaction<'_>, replaying: &Replaying, before: &Before) -> Result<()> {
+    // What this replay raised goes.
+    let raised = before.effects(tx)?;
+    for pending in &raised.pending {
+        tx.execute(
+            "DELETE FROM pending_instructions
+              WHERE session_id = (SELECT id FROM sessions WHERE gid = ?1)
+                AND instruction_id = (SELECT id FROM instructions WHERE gid = ?2)",
+            params![pending.session.gid, pending.instruction.gid],
+        )?;
+    }
+    tx.execute(
+        "DELETE FROM checkpoint_items WHERE checkpoint_id > ?1",
+        [before.checkpoint],
+    )?;
+    tx.execute("DELETE FROM checkpoints WHERE id > ?1", [before.checkpoint])?;
+    // The counters go back to what they were before the write, so the
+    // recorded checkpoints take the row IDs the raised ones did.
+    for (table, sequence) in SEQUENCED.iter().zip(before.sequences) {
+        match sequence {
+            Some(sequence) => tx.execute(
+                "UPDATE sqlite_sequence SET seq = ?2 WHERE name = ?1",
+                params![table, sequence],
+            )?,
+            None => tx.execute("DELETE FROM sqlite_sequence WHERE name = ?1", [table])?,
+        };
+    }
+    let friction: Vec<(i64, Option<i64>)> = {
+        let mut stmt = tx.prepare("SELECT id, pending_session_id FROM friction_keys")?;
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    for (id, pending) in friction {
+        let was = before.friction.get(&id).copied().flatten();
+        if pending.is_some() && pending != was {
+            tx.execute(
+                "UPDATE friction_keys SET pending_session_id = ?2 WHERE id = ?1",
+                params![id, was],
+            )?;
+        }
+    }
+    // What the writer recorded comes in its place.
+    let missing = |what: &str| {
+        Error::new(
+            ErrorCode::Storage,
+            format!("an operation's recorded holds name {what} this copy doesn't hold"),
+        )
+    };
+    let id_of = |sql: &str, gid: &str| -> Result<Option<i64>> {
+        use rusqlite::OptionalExtension;
+        Ok(tx.query_row(sql, [gid], |row| row.get(0)).optional()?)
+    };
+    let session_id = |gid: &str| {
+        id_of("SELECT id FROM sessions WHERE gid = ?1", gid)?
+            .ok_or_else(|| missing(&format!("the session {gid}")))
+    };
+    let recorded = &replaying.effects;
+    for pending in &recorded.pending {
+        let instruction = id_of(
+            "SELECT id FROM instructions WHERE gid = ?1",
+            &pending.instruction.gid,
+        )?
+        .ok_or_else(|| missing(&format!("the instruction {}", pending.instruction.gid)))?;
+        tx.execute(
+            "INSERT OR REPLACE INTO pending_instructions
+                 (session_id, instruction_id, moment, write_count, due_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                session_id(&pending.session.gid)?,
+                instruction,
+                pending.moment,
+                pending.write_count,
+                pending.due_at
+            ],
+        )?;
+    }
+    for checkpoint in &recorded.checkpoints {
+        tx.execute(
+            "INSERT INTO checkpoints
+                 (session_id, number, opened_at, opened_by, opened_write_count,
+                  opened_log_mark, gid)
+             VALUES (?1, ?2, ?3, ?4, ?5, (SELECT MAX(id) FROM log_lines), ?6)",
+            params![
+                session_id(&checkpoint.session.gid)?,
+                checkpoint.number,
+                checkpoint.opened_at,
+                checkpoint.opened_by,
+                checkpoint.opened_write_count,
+                checkpoint.gid
+            ],
+        )?;
+        let id = tx.last_insert_rowid();
+        for item in &checkpoint.items {
+            let row = |table: &str, gid: &Option<String>| -> Result<Option<i64>> {
+                match gid {
+                    None => Ok(None),
+                    Some(gid) => id_of(&format!("SELECT id FROM {table} WHERE gid = ?1"), gid)?
+                        .map(Some)
+                        .ok_or_else(|| missing(&format!("the {table} row {gid}"))),
+                }
+            };
+            tx.execute(
+                "INSERT INTO checkpoint_items
+                     (checkpoint_id, number, kind, entry_id, fog_id, log_line_id, details, gid)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    id,
+                    item.number,
+                    item.kind,
+                    row("entries", &item.entry)?,
+                    row("fog_items", &item.fog)?,
+                    row("log_lines", &item.log_line)?,
+                    item.details,
+                    item.gid
+                ],
+            )?;
+        }
+    }
+    for friction in &recorded.friction_pending {
+        let Some(session) = &friction.session else {
+            continue;
+        };
+        let changed = tx.execute(
+            "UPDATE friction_keys SET pending_session_id = ?2
+              WHERE key = ?1
+                AND workspace_id = (SELECT workspace_id FROM sessions WHERE id = ?2)",
+            params![friction.key, session_id(&session.gid)?],
+        )?;
+        if changed == 0 {
+            return Err(missing(&format!("the friction key {}", friction.key)));
+        }
+    }
+    Ok(())
+}
+
 /// Replays one recorded operation into `store`, as this machine applying it
-/// at `applied_at`. The store comes back whatever happened.
+/// at `applied_at`, checking the holds it raises against the recorded ones
+/// ([`Holds::Checked`]). The store comes back whatever happened.
 pub fn replay(
+    store: orcnotes_core::Store,
+    envelope: &Envelope,
+    applied_at: &str,
+) -> (orcnotes_core::Store, Result<()>) {
+    replay_with(store, envelope, applied_at, Holds::Checked)
+}
+
+/// [`replay`] into a read-only copy of another machine, keeping the holds
+/// the operation recorded as facts ([`Holds::Recorded`], issue #114).
+pub fn replay_into_copy(
+    store: orcnotes_core::Store,
+    envelope: &Envelope,
+    applied_at: &str,
+) -> (orcnotes_core::Store, Result<()>) {
+    replay_with(store, envelope, applied_at, Holds::Recorded)
+}
+
+fn replay_with(
     mut store: orcnotes_core::Store,
     envelope: &Envelope,
     applied_at: &str,
+    holds: Holds,
 ) -> (orcnotes_core::Store, Result<()>) {
     if envelope.v != orcnotes_core::sync::operation::ENVELOPE_VERSION {
         return (
@@ -479,6 +690,7 @@ pub fn replay(
                     slot: common.writer.slot,
                 },
                 known,
+                service: None,
             },
             Recorded {
                 gids: common.new.gids.clone(),
@@ -498,21 +710,13 @@ pub fn replay(
         );
     }
     if let Operation::WorkspaceSnapshot(body) = operation {
-        // A snapshot's rows are at its writer's schema; until snapshots of
-        // other schemas are migrated on arrival, only this schema's apply
-        // (ADR 0019).
-        if envelope.schema != orcnotes_core::schema::SCHEMA_VERSION {
-            return (
-                store,
-                Err(Error::new(
-                    ErrorCode::Storage,
-                    format!(
-                        "a snapshot at schema {} can't be applied at schema {}",
-                        envelope.schema,
-                        orcnotes_core::schema::SCHEMA_VERSION
-                    ),
-                )),
-            );
+        // A snapshot's rows are at its writer's schema: one from an older
+        // schema is brought to this one on arrival, a step per schema, and
+        // one from a newer schema, or one no step reaches, is refused
+        // (ADR 0019, workspace-rename FR-016).
+        let mut snapshot = body.args.clone();
+        if let Err(error) = orcnotes_core::sync::snapshot::migrate(&mut snapshot, envelope.schema) {
+            return (store, Err(error));
         }
         // A snapshot is of the workspace its envelope names, and no other.
         if body.args.workspace_gid() != envelope.workspace.as_deref() {
@@ -548,7 +752,7 @@ pub fn replay(
                             orcnotes_core::sync::snapshot::remove_received(tx, gid)?;
                         }
                     }
-                    orcnotes_core::sync::snapshot::apply(tx, &body.args)
+                    orcnotes_core::sync::snapshot::apply(tx, &snapshot)
                 },
             )
         });
@@ -603,6 +807,7 @@ pub fn replay(
     preload(replayed.human_notes.clone());
     let replaying = Replaying {
         effects,
+        holds,
         workspace_gid: envelope.workspace.clone(),
         created: match operation {
             Operation::WorkspaceCreate(body) => {

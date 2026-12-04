@@ -86,3 +86,6 @@ apps/desktop/src-tauri/tests/data_folder.rs # tests of the app finding data from
 docs/adr/0014-linux-release.md :: x-scheme-handler/ornotes # the desktop file registers the old scheme so old links still open, as tauri.conf.json does
 packaging/linux/com.hexsis.orcnotes.desktop :: x-scheme-handler/ornotes # the desktop file registers the old scheme so old links still open, as tauri.conf.json does
 crates/release-tools/tests/desktop_file.rs :: x-scheme-handler/ornotes # the test pins the old scheme the desktop file registers
+apps/desktop/src/lib/nav/open-renamed.test.ts :: OR Notes link|ornotes://ws/ # the app still explains a link in the scheme from before the rename to Orc Notes, and this test opens one
+apps/desktop/src/lib/nav/open.ts :: old OR Notes link # names the link in the scheme from before the rename to Orc Notes, which the app still explains
+docs/design/desktop-app.md :: An old OR Notes link to a renamed workspace # names the link in the scheme from before the rename to Orc Notes, which the app still explains
