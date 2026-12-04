@@ -1,8 +1,8 @@
 # Plan: Let a person delete a workspace
 
 - Track: `workspace-delete`
-- Spec revision: 5
-- Plan revision: 5
+- Spec revision: 6
+- Plan revision: 6
 - Status: proposed
 
 The track declares no Cadre dependency. The plan gates on `sync-service` instead. Here "phase N" means a phase of this plan, and "`sync-service` phase N" a phase of that track.
@@ -56,14 +56,14 @@ Manual verification:
 - `scripts/release/dry-run.sh` (or `dry-run-linux.sh`) on this tree refuses at the release check;
 - `task check` passes.
 
-- [ ] T1.1 Record the wisp's result in the phase learning, and stop if it reported a failure (FR-026, AC-016). Load the `docs-governance` and `domain-modeling` skills. Then do the docs work:
+- [x] T1.1 Record the wisp's result in the phase learning, and stop if it reported a failure (FR-026, AC-016). Load the `docs-governance` and `domain-modeling` skills. Then do the docs work: <!-- commit: a9fe4011ebd674ac1e71e29c2e360666f251dbea -->
   - **The register.** Add the entry "Let only a person delete a workspace", quoting the owner's six answers of 2026-12-03 exactly and recording the orchestrator's decisions (the spec's Goal and its Settled section). Add the six dated Changed notes FR-022 names, plus any the agreement search finds. The note on "Build sync to the approved plan" records decision 13's exception, quoting "Erase it there too".
   - **The agreement search.** Run it and record each outcome in the phase learning, with what the next Cadre refresh must change in `.cadre/`.
   - **The glossary.** Update `GLOSSARY.md`'s Workspace and Outbox, and add Erased operation, Tombstone, Record of deletions, and Read-only copy.
   - **The ADRs.** Check `docs/adr/` on `main` for the next free number, write the ADR of FR-023 with its options considered, and list it in `docs/adr/README.md`. Amend ADR 0004 with the command, the `Person` kind, the flag `--abandon-deletes`, the six codes, and where `WORKSPACE_DELETED` takes over (FR-022, FR-023, FR-024, AC-015).
   - Task dependencies: none
   - Commit group: decisions
-- [ ] T1.2 Test first, in `orcnotes-core`, covering:
+- [x] T1.2 Test first, in `orcnotes-core`, covering: <!-- commit: 5babf48505d6ad037c4629e3c70bfe4749bbb4c3 -->
   - `workspace::delete` in one `BEGIN IMMEDIATE` transaction, with foreign keys on and `PRAGMA secure_delete = ON`, removing every row FR-005 lists, the refusal log's rows included, with no backup;
   - the temporary `WORKSPACE_SHARED` refusal for a workspace with a `shared:` key or any outbox row, with FR-010's message, which T2.1 removes;
   - setting `instruction_events.session_id`, `instructions.removed_session_id`, and the global rows' `friction_policies.session_id` and `friction_policy_events.session_id` to NULL first;
@@ -81,7 +81,7 @@ Manual verification:
   Add the six `ErrorCode`s between `NOT_INSTALLED_CLI` and `STALE_SESSIONS`, and the temporary `WORKSPACE_SHARED` after `STALE_SESSIONS` in `ErrorCode::ALL`, outside the range `tests/skill_text.rs` reads, with no skill row. Pin it in `tests/contract.rs` for now. Check that no backup file appears. Time a delete of the reference workspace and record it in the learning (FR-005 to FR-008, FR-013, AC-003, AC-004, NFR-002, NFR-005).
   - Task dependencies: T1.1
   - Commit group: core-delete
-- [ ] T1.3 Test first, in `crates/orcnotes`:
+- [x] T1.3 Test first, in `crates/orcnotes`: <!-- commit: 7801e16db6f732ce5df27c7f55e3690ec97b1dfc -->
   - `orcnotes workspace delete <name>` with the new `Kind::Person` classified in `Command::kind()`, skipping the skill gate, the session protocol, and the context check, and running after `NOT_INSTALLED_CLI`;
   - `HUMAN_ONLY` with FR-002's exact message and details when standard input or standard output isn't a terminal or `--json` is given, before the workspace is read, with its one refusal-log row naming no session or workspace, and no other change;
   - at a terminal, through a pseudo-terminal test crate whose licence is checked and recorded, FR-003's summary saying it makes no backup, the typed name, `DELETE_NOT_CONFIRMED` for anything else or the end of input, and FR-004's output;
@@ -90,7 +90,7 @@ Manual verification:
   Pin the command, its output, and the codes in the contract tests. Per the `actionable-refusals` pattern, pin `HUMAN_ONLY`'s advice by exact text rather than running it, saying why in the test's comment, and run `WORKSPACE_DELETED`'s `orcnotes init` advice in a test (FR-001 to FR-004, FR-008, AC-001, AC-002, AC-004, NFR-003, NFR-004).
   - Task dependencies: T1.2
   - Commit group: cli-delete
-- [ ] T1.4 Update `skills/orcnotes/SKILL.md`. Agents never delete a workspace:
+- [x] T1.4 Update `skills/orcnotes/SKILL.md`. Agents never delete a workspace: <!-- commit: ffe2a8ee7824b543b39c9ee8b276b4bad89a0ecb -->
   - on `HUMAN_ONLY`, ask the user and try nothing else;
   - on `WORKSPACE_DELETED`, ask the user before `orcnotes init`;
   - on `SYNC_DELETE_UNSENT`, ask the user.
@@ -98,7 +98,7 @@ Manual verification:
   Add a row for each of the six codes, and check that the skill text test covers them. Add "Delete a workspace" to `docs/development/cli.md`: the command, the confirmation, and that it can't be undone. It covers what happens on the other machines, and what still holds the data: `orcnotes.db.backup-v<N>-*` and `orcnotes.db.backup-<label>-*` beside the database; on a machine moved from before the rename, the old data folder the move kept, `<old identifier>.backup-<stamp>` (`data_move::backup_path`); and the record of deletions, `deleted-workspaces.json`, with each deleted workspace's name and repository path. The person removes all of these by hand. The doc also names the service's nightly backups. It says a service this machine left keeps the workspace for good (FR-007, FR-024, AC-015).
   - Task dependencies: T1.3
   - Commit group: cli-docs
-- [ ] T1.5 Test first, after reading `docs/operations/release.md`: the release check in the preflight of `scripts/release/build-macos.sh` and `build-linux.sh`, which their dry runs reach. It reads the tree for FR-025's four exact markers:
+- [x] T1.5 Test first, after reading `docs/operations/release.md`: the release check in the preflight of `scripts/release/build-macos.sh` and `build-linux.sh`, which their dry runs reach. It reads the tree for FR-025's four exact markers: <!-- commit: a20731925f24515af56c53313b3562c5001f44b3 -->
   - a `Delete` variant inside the `pub enum WorkspaceCommand {` block of `crates/orcnotes/src/cli.rs`, read to its closing `}` at the same indentation, with a test that a `Delete` in another enum doesn't count;
   - `#[serde(rename = "workspace.delete")]` in `crates/orcnotes-core/src/sync/operation.rs`;
   - `fn erase_workspace` in `crates/orcnotes-sync-server/src/`;
@@ -111,9 +111,9 @@ Manual verification:
   List it in `release.md`'s "What the scripts refuse" (FR-025, AC-014).
   - Task dependencies: T1.3
   - Commit group: release-gate
-- [ ] T1.6 User Manual Verification
+- [x] T1.6 User Manual Verification <!-- commit: a20731925f24515af56c53313b3562c5001f44b3 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `a20731925f24515af56c53313b3562c5001f44b3`
 
 ## Phase 2: Deleting everywhere
 
@@ -148,7 +148,8 @@ Manual verification:
   - machine-level operations written in the workspace's sessions (a global or harness instruction's add, edit, or remove, a global friction policy's set or clear, and `machine add`), sent or unsent:
     - each rewritten into FR-010's scrubbed form at a new body version of its kind, keeping its machine-level change, the machine-level rows' IDs in `new`, and the `session` Ref, and dropping all of `carry_out`, all of `effects`, and the IDs of rows made in the session (such as `--for`'s acknowledgements) from `new`;
     - a `friction settle --add-instruction … --layer global` kept as a scrubbed machine-level `instructions.add` with the instruction's global ID and number, and no key, note, outcome, or workspace;
-    - their scrubbed envelopes carried in the `workspace.delete`, split into numbered parts when they'd pass the 256 KiB limit;
+    - their scrubbed envelopes carried in the `workspace.delete`'s `scrubbed`, split into numbered `workspace.delete` parts when they'd pass the 256 KiB limit;
+  - operations sent in parts (`operation.part`, `sync-service` phase 3): every part of the workspace's operations becoming an erased operation; a machine-level operation sent in parts reassembled from the outbox and, when it names one of the workspace's sessions, its parts erased, their op IDs in `erased`, and its scrubbed whole in `scrubbed`; and the `of` of each in `parted`;
     - ordinary writes kept at the current body version with `scrubbed` left out, so `Envelope::from_json` round-trips them;
     - the whole stream, scrubbed operations included, replaying in stream order into a fresh database;
     - readers of the earlier body versions kept;
@@ -163,6 +164,7 @@ Manual verification:
   - Commit group: sync-operations
 - [ ] T2.2 Test first, in `crates/orcnotes-sync-server`, against the service in process. `erase_workspace` stores a `workspace.delete` and, in the same transaction, turns every stored operation of that workspace into an erased operation that keeps `seq`, `received_at`, `op`, `machine`, and `machine_seq`. Cover:
   - erasing only for the machine that first sent the workspace's operations, and refusing a `workspace.delete` from any other with `WORKSPACE_ON_OTHER_MACHINE`, erasing nothing, and the sending machine stopping at it and reporting it in `sync status`;
+  - turning every stored `operation.part` of the workspace, and each one the `workspace.delete` lists in `erased` once checked as the sender's own part on envelope fields, into an erased operation;
   - replacing the stored copy of each operation the `workspace.delete` carries in scrubbed form, by op ID, checking only envelope fields (the sender's `machine`, a stored `op`, and a `workspace` that is none or the deleted one), and keeping a listed friction settlement's scrubbed `instructions.add` rather than erasing it;
   - erasing only on the last part of a split `workspace.delete`;
   - `PRAGMA secure_delete = ON` for the transaction, and a TRUNCATE checkpoint retried after it until one succeeds;
@@ -179,6 +181,7 @@ Manual verification:
   - turning every received operation of it, in whatever store `sync-service` phase 3 adds, and any of this machine's own outbox rows for it, into erased operations;
   - replacing each operation the `workspace.delete` carries in scrubbed form, among its received operations and in its read-only share, by op ID, taking only the sender's envelopes;
   - blanking the `was` name of every `CopyFrom` reference to the workspace;
+  - removing every unfinished part it holds of an operation the `workspace.delete` names in `parted` (the `part:<of>:<n>` keys in the sender's copy's `sync_state`), and turning any stored part in `erased` into an erased operation;
   - `PRAGMA secure_delete = ON` for the transaction, and the TRUNCATE checkpoint retried as FR-005 does;
   - a `workspace.delete` from another machine ignored, tested by applying it here directly (AC-008);
   - recording it in `deleted-workspaces.json`, so a checkout linked to it gets `WORKSPACE_DELETED`;
@@ -202,6 +205,7 @@ Manual verification:
     - the friction settlement is kept as a scrubbed `instructions.add`;
     - the service and the other machine hold the same scrubbed envelopes;
     - the whole stream replays in stream order into a fresh database;
+    - two operations over 256 KiB, one of the workspace and one machine-level naming its session, each with some parts sent and B holding some unfinished: every part is erased on A and the service, B's `part:<of>:<n>` keys for them are gone, and the machine-level one is kept as its scrubbed whole (AC-005);
   - a shared copy source refused with `WORKSPACE_COPY_SOURCE` across machines (AC-007);
   - the service refusing a `workspace.delete` from a machine other than the workspace's first sender (AC-008), a re-added machine refusing a workspace it shared under its earlier identity, and a switch of service not tripping that check (AC-010).
 
@@ -233,7 +237,7 @@ The owner reviews it, and their comments are recorded for phase 4.
 Manual verification:
 - the owner reviews the prototype's screenshots and approves it, or asks for changes, which are recorded in the learning (AC-017).
 
-- [ ] T3.1 Load `impeccable` and read `docs/design/desktop-app.md`'s Settings, Toasts, and Visual design. Build the prototype in `docs/design/prototypes/workspace-delete/` with a README:
+- [x] T3.1 Load `impeccable` and read `docs/design/desktop-app.md`'s Settings, Toasts, and Visual design. Build the prototype in `docs/design/prototypes/workspace-delete/` with a README: <!-- commit: 4103030729e484fdccdbe8f09679594c69f9d5f9 -->
   - use the app's tokens and spacing scale;
   - keep the accent off the destructive button;
   - lay out every width from 360 px.
@@ -241,9 +245,9 @@ Manual verification:
   Take its screenshots offscreen in headless Chromium and publish them for the owner's review, with a link in the learning (FR-014, FR-018, FR-019, FR-021).
   - Task dependencies: none
   - Commit group: prototype
-- [ ] T3.2 User Manual Verification
+- [x] T3.2 User Manual Verification <!-- commit: 4103030729e484fdccdbe8f09679594c69f9d5f9 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `4103030729e484fdccdbe8f09679594c69f9d5f9`
 
 ## Phase 4: Delete in the app, and the pull request to main
 
@@ -277,7 +281,7 @@ Manual verification (AC-018), the owner's last check before the merge, on this M
   - the sync worker sending the operation;
   - the two commands and the argument in `AppManifest::commands`, `capabilities/default.json`, and `tests/boundary.rs`'s pinned lists, and the views' store still read-only.
 
-  Make `task app:dev` in `Taskfile.yml` refuse to start unless `ORCNOTES_DATA_DIR` is set, naming the variable and the temporary-folder commands, and stop calling it safe on real data there and in `docs/development/desktop-app.md`'s "Run it". Amend ADR 0007, and add the commands and the argument to `docs/design/desktop-app.md`'s command contract (FR-014, FR-015, FR-017, FR-023, FR-024, AC-011, AC-015).
+  Make `task app:dev` in `Taskfile.yml` refuse to start unless `ORCNOTES_DATA_DIR` is set, naming the variable and the temporary-folder commands, and stop calling it safe on real data there and in `docs/development/desktop-app.md`'s "Run it". Amend ADR 0007, and line 3 of `AGENTS.md` and `CLAUDE.md` ("The app is a read-only view for people"), with the `writing-for-agents` skill, and add the commands and the argument to `docs/design/desktop-app.md`'s command contract (FR-014, FR-015, FR-017, FR-023, FR-024, AC-011, AC-015).
   - Task dependencies: none
   - Commit group: app-commands
 - [ ] T4.2 Test first, in the front end:
@@ -339,6 +343,7 @@ Pending. The orchestrator approves the track under the owner's standing rules. E
 - Plan revision 3, 2026-12-03: review round 2 of PR #97. See `revisions/revision-3.md`.
 - Plan revision 4, 2026-12-03: review round 3 of PR #97. See `revisions/revision-4.md`.
 - Plan revision 5, 2026-12-04: review round 4 of PR #97. See `revisions/revision-5.md`.
+- Plan revision 6, 2026-12-04: `operation.part`, from `sync-service` phase 3's re-review. Plan phases 1 and 3 are complete, with their commits. See `revisions/revision-6.md`.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->

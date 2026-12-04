@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":5,"planRevision":5,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":6,"planRevision":6,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 5
-- Plan revision: 5
+- Spec revision: 6
+- Plan revision: 6
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -76,6 +76,12 @@ Reassessed in revision 5: the three patterns, their hashes, and their applicabil
 - **A friction settlement's global instruction is kept.** `friction settle --add-instruction --layer global` makes a global instruction from a workspace-scoped operation, so it is kept as a scrubbed `instructions.add`.
 - **`shared:` keys hold a time.** Their value is a timestamp, not an identity, so identities are recorded per service in `identity:<machine id>` keys for the earlier-identity check.
 - **A TRUNCATE checkpoint can fail while a reader holds the log.** It is retried, and recorded as owed until it succeeds.
+
+### `operation.part` (revision 6)
+
+Reassessed in revision 6: the patterns, their hashes, and their applicability are unchanged. `sync-service` phase 3's re-review (PR #101) adds `operation.part`, which sends an operation over 256 KiB as parts, each carrying the whole's ID (`of`) and a slice of its text ([ADR 0015](../../../docs/adr/0015-sync-operations-and-ids.md)'s note of 2026-12-04, on its branch). Two things follow:
+- **Receivers.** A receiver keeps unfinished parts in its copy's `sync_state` under `part:<of>:<n>` keys, which name no workspace, so `workspace.delete` lists the `of` of each part it erased, in `parted`.
+- **Machine-level operations.** A machine-level operation's parts name no workspace either, so the deleting machine reassembles them to scrub them, and lists their op IDs in `erased` for the body-blind service.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: Decisions, the local delete, the CLI, and the release check
