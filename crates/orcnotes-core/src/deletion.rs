@@ -437,6 +437,8 @@ const REMOVE: &[&str] = &[
     "DELETE FROM instructions WHERE workspace_id = ?1",
     // The workspace's history, sessions' records, and entries.
     "DELETE FROM workspace_setting_events WHERE workspace_id = ?1",
+    // Its former names, which name its sessions (revision 16).
+    "DELETE FROM workspace_renames WHERE workspace_id = ?1",
     "DELETE FROM workflow_changes WHERE workspace_id = ?1",
     "DELETE FROM session_events WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
     "DELETE FROM session_check_prints WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",

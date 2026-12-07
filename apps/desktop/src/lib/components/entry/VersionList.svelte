@@ -4,7 +4,7 @@
 	compare it with the version before.
 -->
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import Icon from '../Icon.svelte';
 	import { fieldName } from './diff';

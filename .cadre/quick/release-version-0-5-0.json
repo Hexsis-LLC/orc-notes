@@ -1,0 +1,219 @@
+{
+  "schemaVersion": 1,
+  "quickId": "release-version-0-5-0",
+  "title": "Set the workspace version to 0.5.0",
+  "intent": "Set the workspace version to 0.5.0 for the owner-approved 0.5.0 release: the root Cargo.toml, the lock file through cargo update --workspace only, and every place a test or fixture names the release version.",
+  "outcome": "The root Cargo.toml's workspace version is 0.5.0. cargo update --workspace moved only the six workspace crates (orcnotes, orcnotes-core, orcnotes-desktop, orcnotes-sync-client, orcnotes-sync-server, release-tools) from 0.4.0 to 0.5.0 in Cargo.lock; no dependency changed. The desktop app's setup-prompt fixture, which tests/setup_prompt.rs compares with the core's prompts, names 0.5.0 in its twelve places, as the 0.4.0 bump did. The 0.4.0 strings left in tests and comments stand for an older machine or service, not the release version. The minor version follows sync phase 3 (#101), which adds sending, the Other machines page, Sync now, and the SYNC_NOT_CONNECTED and SYNC_OPERATION_REFUSED refusals, with the collapsible renumbered list (#100); the local database stays at schema version 7. The PKGBUILD and .SRCINFO stay at 0.4.0 until Cut a release's step 6, and the README and docs that say nothing is sent yet are left for follow-up.",
+  "acceptance": [
+    "The workspace version is 0.5.0, and Cargo.lock changes only the workspace crates' versions.",
+    "The setup-prompt fixture names 0.5.0 and matches the core's prompts."
+  ],
+  "affectedPaths": [
+    "Cargo.toml",
+    "Cargo.lock",
+    "apps/desktop/src/lib/api/fixtures/setup-prompts.json"
+  ],
+  "verification": [
+    {
+      "check": "task check on macOS",
+      "result": "passed",
+      "evidence": "Exit 0: Prettier, ESLint, svelte-check, Vitest (61 files, 769 tests), the Playwright layout suite (128 passed), the build, the names check, cargo fmt --check, clippy with -D warnings, and every Rust test (4563 passed, 0 failed), the desktop crate's through scripts/test-desktop.sh, including both tests/setup_prompt.rs suites (core 36 passed, desktop 3 passed)."
+    },
+    {
+      "check": "git diff Cargo.lock",
+      "result": "passed",
+      "evidence": "Six hunks, each a workspace crate's version line from 0.4.0 to 0.5.0; no dependency added, removed, or moved."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/quick/release-version-0-4-0.json",
+      "sha256": "eb258317c0cd8edb28897e18e671775f0090dcad9f1fef9e1df9438aacf654e3"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/executions/execution-2026-12-01T13-09-45-451Z.json",
+      "sha256": "2a21374f173601cb4206038062b4ab805207dedb8b42d79ab26a46eb8b5866eb"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/plan.md",
+      "sha256": "913fea04bd9437de002391d06de665f6fb6642179440a072250dea77c2c752fd"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/spec.md",
+      "sha256": "d0088fd485a94b2656759ab46095a5196b9f46795b0db76624b7d17018d7a18b"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "984a4c60556e450f2c5ada61d6a2f9bca3d0e686876bd103c17eb422df1c15b2"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/executions/execution-2026-12-02T06-28-02-904Z.json",
+      "sha256": "75fd6b83a7c5869d477d655e9e2c952f63964522f466d97456d8126f878ef1c0"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/plan.md",
+      "sha256": "0726cb79c55f36ddc283084f2f402f1b0f049a7e4dd7b87cc3414aeaca124cbd"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/spec.md",
+      "sha256": "fffee36a53b9000402ea22a2da89dfe3b2f991cf2ebea2becd2c6625605b3038"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "ae181c3de30b1b7895452374fae12b3227ebd65df2dae18e7c272ad9953aba71"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "eb2cb3c19d2a5472f589612279de76bdb17706d075615fc52734ae77dd59a2e7"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-03T11-50-39-999Z.json",
+      "sha256": "4c288810accde7179be9abbd783555244604b397bb3fd8321f6d909a1b3350a1"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "b840b8e049e42267d8811c9df4669abda7d55b4a7924de8c2c803d3714f060e6"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "fb0d0b75fc25525a9cd161d9e3c16cd54e0814e9fb1848040807c52bcd29f850"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "7ae3735d07a794c5300120a593da480e9fc92de0de5041a9d60463bddba81f19"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/plan.md",
+      "sha256": "7da03a472a7c2fe151240c2bef3e70f7e7421474e8c5472d5e687711ec286c78"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/spec.md",
+      "sha256": "1b64879a41370cc5de3832530bd5408095dd9c7ee61a3a96113aaa722d36b098"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "749018f4044b55e0b774cd5b088f209359b58cefc717939f646aa3ef1f052986"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "release-version-0-4-0"
+  ],
+  "operation": "op:quick-e9eb7b78960d5b3e043137f9228d201f",
+  "product": {
+    "baseCommit": "daa4a426b193a999952aa05cd275a9f0891610e3",
+    "verificationDigest": "ebe0205d40966acae99127be9c502d69268a321d0a198451315b8a0d977f1e48",
+    "changes": [
+      {
+        "path": "Cargo.lock",
+        "before": {
+          "mode": "100644",
+          "sha256": "792eda51b9a73552f73c1c52dd6e17472ebf7c17637437c61437380fa83b7938"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "692d13956722a61fbc60ec044dd476127d6c2e44283446b47a5f9120d586e4e7"
+        }
+      },
+      {
+        "path": "Cargo.toml",
+        "before": {
+          "mode": "100644",
+          "sha256": "ea2560ea08e2ea61d06c395b3546bd3169fc0471bf219f74d2f0b9cea17a3df1"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c4987ff2cebf68bcdd64cbdc64628a895bfbec585438039454b87f013e74059c"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/api/fixtures/setup-prompts.json",
+        "before": {
+          "mode": "100644",
+          "sha256": "1254c3c0c83a79f3d404dae7045b1bd7743844a0a03bea5c41620a1c2c48f57c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d4f05adaf00d368c46054e145f6b9ae181a522005e87750f17eebb671927d349"
+        }
+      }
+    ]
+  }
+}

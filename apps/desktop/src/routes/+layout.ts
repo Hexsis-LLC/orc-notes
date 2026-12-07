@@ -19,6 +19,8 @@ export async function load() {
 		const database = params.get('database');
 		if (database === 'missing' || database === 'older' || database === 'newer')
 			fixtures.setFixtureDatabase(database);
+		// A copy of another machine stopped, for the layout tests of issue #114.
+		if (params.get('sync') === 'stopped') fixtures.setFixtureSyncStopped(true);
 	}
 	// The platform picks the shortcuts and how they read, so it's known
 	// before anything renders; without an answer the app keeps macOS's.

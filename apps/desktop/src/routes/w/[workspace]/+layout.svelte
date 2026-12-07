@@ -7,11 +7,14 @@
 	import { tabFor, tabs } from '$lib/components/workspace/views';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { workspaceCrumb } from '$lib/nav/lineage';
+	import { nameOf } from '$lib/nav/machine';
+	import ReadOnlyBar from '$lib/components/workspace/ReadOnlyBar.svelte';
 	import { rememberView } from '$lib/prefs/preferences.svelte';
 
 	let { children } = $props();
 
-	let name = $derived(page.params.workspace ?? '');
+	let key = $derived(page.params.workspace ?? '');
+	let name = $derived(nameOf(key));
 	const detail = live(() => api.workspace(page.params.workspace ?? ''), {
 		key: () => page.params.workspace
 	});
@@ -30,8 +33,8 @@
 		if (page.route.id?.startsWith('/w/[workspace]/map/')) return null;
 		// A list or Kanban filtered to a parent's children sets its own lineage.
 		if ((tab === 'list' || tab === 'kanban') && page.url.searchParams.has('parent')) return null;
-		if (tab === 'log') return [workspaceCrumb(name), { label: `${page.params.session} log` }];
-		return [workspaceCrumb(name), { label: tabs.find((t) => t.id === tab)?.label ?? tab }];
+		if (tab === 'log') return [workspaceCrumb(key), { label: `${page.params.session} log` }];
+		return [workspaceCrumb(key), { label: tabs.find((t) => t.id === tab)?.label ?? tab }];
 	});
 
 	// The workspace opens in the view last used here (FR-008).
@@ -44,6 +47,9 @@
 	});
 </script>
 
+{#if detail.value?.held_on}
+	<ReadOnlyBar held={detail.value.held_on} />
+{/if}
 {#if tab && detail.value}
 	<WorkspaceHeader
 		workspace={detail.value.workspace}

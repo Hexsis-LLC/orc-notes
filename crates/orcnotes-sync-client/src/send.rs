@@ -227,9 +227,10 @@ fn try_send(
     // connect snapshot must (review B H1 of PR #101).
     let machine = connection.machine.id.clone();
     store.write(|tx| {
-        // Before sending, a machine connected before identities were
-        // recorded records its current one (workspace-delete FR-015).
-        orcnotes_core::sync::identity::record_current(tx, files)?;
+        // Before anything reaches the service, this identity's service is
+        // recorded, as a connection made before the record existed has none
+        // (workspace-rename FR-004, workspace-delete FR-015).
+        orcnotes_core::sync::identity::record(tx, &machine, &connection.service.id)?;
         outbox::split_oversized(tx, &machine).map(|_| ())
     })?;
     let url = ServiceUrl::parse(&connection.service.url)
@@ -355,8 +356,9 @@ pub fn permanent(failure: &Failure) -> bool {
             "OP_MACHINE_MISMATCH",
             "TOO_MANY_OPS",
             "INVALID_REQUEST",
-            // A delete of a workspace another machine first sent
-            // (workspace-delete FR-012): the person settles it.
+            // A delete of a workspace another machine first sent, or that
+            // the service can't erase as sent (workspace-delete FR-012): the
+            // person settles it.
             "WORKSPACE_ON_OTHER_MACHINE",
             "WORKSPACE_UNKNOWN",
             "SCRUBBED_REFUSED",
@@ -439,5 +441,25 @@ pub fn recover_lost(files: &Files, timeouts: Timeouts) -> Result<usize, Failure>
     match hello.machine.machine_seq {
         Some(service_seq) => resend_lost(files, service_seq).map_err(local),
         None => Ok(0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A workspace's rename the service refused as another machine's
+    /// (workspace-rename FR-013) stays refused however long the machine
+    /// waits, so it stays queued and says why, without the wait.
+    #[test]
+    fn given_a_refusal_as_another_machines_workspace_then_it_is_permanent() {
+        let failure = Failure::Refused {
+            status: 403,
+            code: "WORKSPACE_ON_OTHER_MACHINE".to_owned(),
+            message: "only that machine renames it".to_owned(),
+            retried: false,
+            details: None,
+        };
+        assert!(permanent(&failure));
     }
 }

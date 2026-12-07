@@ -11,10 +11,59 @@ export type Workspace = {
 	last_activity_at: string | null;
 };
 
+/** A machine, by its global ID and name (sync-service FR-029). */
+export type MachineRef = { id: string; name: string };
+
+/** Where a read of another machine's work came from (sync-service FR-030). */
+export type HeldOn = {
+	machine: MachineRef;
+	/** When the service received the last operation its copy applied. */
+	as_of: string | null;
+	stopped: { machine: string; seq: number; why: string } | null;
+};
+
+/** Who owns an entry: its session, that session's harness, and its machine. */
+export type Owner = { session: string; harness: string; machine: MachineRef | null };
+
+/** Where a workspace lives on a machine: its repository's root, or the
+ * folder a workspace outside any repository was made in. */
+export type Location = { path: string; kind: 'repository' | 'folder' };
+
+/** One machine a workspace is on (workspace-locations FR-005). */
+export type MachinePlace = {
+	machine: { id: string | null; name: string | null; slot: number | null };
+	/** This machine. */
+	this: boolean;
+	/** The machine whose database holds the card's workspace. */
+	home: boolean;
+	relation: 'home' | 'same_repository';
+	/** Null for this machine. */
+	status: 'live' | 'seen' | 'never_connected' | null;
+	last_seen: string | null;
+	/** That machine's workspace's name. */
+	workspace: string;
+	/** Null while that machine hasn't sent it. */
+	location: Location | null;
+};
+
 export type WorkspaceCard = Workspace & {
 	open_sessions: number;
 	waiting_on_human: number;
 	reference: string;
+	/** Its location on this machine; null while none is recorded. */
+	location: Location | null;
+	/** The machines it's on, the one that holds it first. */
+	machines: MachinePlace[];
+	/** The names it had before a rename, oldest first. */
+	former_names: string[];
+	/** Its open sessions, with their harnesses and machines. */
+	sessions?: { name: string; harness: string; machine: MachineRef | null }[];
+	/** The machine that owns it, or null for this machine when it isn't connected. */
+	machine?: MachineRef | null;
+	/** Whether it's another machine's, read from its read-only copy. */
+	read_only?: boolean;
+	as_of?: string | null;
+	stopped?: HeldOn['stopped'];
 };
 
 export type Session = {
@@ -27,6 +76,8 @@ export type Session = {
 	unfinished_count: number;
 	/** Open fog only. */
 	fog_count: number;
+	/** The machine it runs on (sync-service FR-029). */
+	machine?: MachineRef | null;
 };
 
 export type Status = { name: string; group: Group; needs_human: boolean };
@@ -54,6 +105,8 @@ export type EntrySummary = {
 	has_human_note: boolean;
 	/** What's inside it, or null when nothing is (FR-040). */
 	rollup?: Rollup | null;
+	/** Who owns it (sync-service FR-029). */
+	owner?: Owner;
 };
 
 export type EntryDetail = EntrySummary & {
@@ -338,7 +391,7 @@ export type SyncStatus = {
 	/** How many seconds this machine's clock is ahead of the service's, from its last `hello`; null before one (sync-service FR-018). */
 	skew_seconds: number | null;
 	/** The read-only copies of other machines that stopped at an operation they couldn't apply. */
-	stopped: { machine: string; seq: number; why: string }[];
+	stopped: StoppedCopyInfo[];
 };
 
 /** A machine's own global and harness instructions, by short ID, and global friction policies, as `<kind>: <mode>`. */
@@ -355,8 +408,9 @@ export type OtherMachine = {
 	slot: number | null;
 	status: SyncMachine['status'] | null;
 	/** Set when the copy stopped at an operation it couldn't apply. */
-	stopped: { machine: string; seq: number; why: string } | null;
-	workspaces: { workspace: Workspace; sessions: Session[]; entries: EntrySummary[] }[];
+	stopped: StoppedCopyInfo | null;
+	/** Whether the copy is being rebuilt; nothing is read from it until it's whole. */
+	rebuilding?: boolean;
 	/** Its global and harness instructions, as `machine_instructions` gives them here. */
 	instructions: {
 		global: Instruction[];
@@ -366,6 +420,18 @@ export type OtherMachine = {
 	friction_policies: { kind: string; mode: 'surface' | 'fix' | 'instruct'; set_at: string }[];
 };
 
+/** What kind of stop a copy's is (issue #114). */
+export type StopCause = 'unreadable' | 'holds_differed' | 'other';
+
+/** A read-only copy of another machine that stopped, at the service's `seq`. */
+export type StoppedCopyInfo = {
+	machine: string;
+	seq: number;
+	why: string;
+	/** Absent from a stop recorded before 0.5.1 read as any other. */
+	cause?: StopCause;
+};
+
 /** What Sync now did (sync-service FR-024). */
 export type SyncedNow = {
 	sent: number;
@@ -373,7 +439,7 @@ export type SyncedNow = {
 	applied: number;
 	waiting: number;
 	seq: number;
-	stopped: { machine: string; seq: number; why: string }[];
+	stopped: StoppedCopyInfo[];
 	/** The copies waiting to apply their machine's delete again, as writing this machine's own database failed (workspace-delete FR-011). */
 	retrying: { machine: string; seq: number; tries: number; why: string }[];
 	/** Whether it fetched the other machines' work again, as the service no longer held what this machine had seen. */

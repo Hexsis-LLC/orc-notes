@@ -661,12 +661,19 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
         (connected, omarchy)
     }
 
+    /// The workspaces in the copy of `machine`, read read-only as the app
+    /// reads it; none yet while the copy is missing, being rebuilt, or won't
+    /// open, so a poll never races the worker's rebuild.
     fn copy_names(state: &AppState, machine: &str) -> Vec<String> {
         let dir = orcnotes::copies::copy_dir(state.dir(), machine);
-        if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        if dir.join(orcnotes::copies::REBUILDING).exists() {
             return Vec::new();
         }
-        let mut store = orcnotes_core::Store::open(&dir).unwrap();
+        let Ok(orcnotes_core::read_only::Opened::Ready(mut store)) =
+            orcnotes_core::read_only::open(&dir)
+        else {
+            return Vec::new();
+        };
         store
             .read(|tx| {
                 let mut stmt = tx.prepare("SELECT name FROM workspaces")?;
@@ -675,7 +682,7 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
                     .collect::<rusqlite::Result<_>>()?;
                 Ok(names)
             })
-            .unwrap()
+            .unwrap_or_default()
     }
 
     /// Waits up to ten seconds for `done`.
@@ -735,15 +742,19 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
     }
 
     #[test]
-    fn when_other_machines_are_read_then_its_workspace_is_listed() {
+    fn when_the_workspaces_are_read_then_its_workspace_is_listed_read_only() {
         let (connected, omarchy) = setup();
         eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
 
-        let others = commands::other_machines(&connected.state).unwrap();
+        let cards = commands::workspaces(&connected.state).unwrap();
 
-        assert_eq!(
-            others["machines"][0]["workspaces"][0]["workspace"]["name"], "theirs",
-            "{others}"
+        assert!(
+            cards["workspaces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|card| card["name"] == "theirs" && card["read_only"] == true),
+            "{cards}"
         );
     }
 
@@ -817,6 +828,38 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
                 .any(|copy| copy.machine == omarchy)
         });
         assert!(stopped);
+    }
+
+    /// Issue #114: a copy 0.5.0 stopped over an operation's recorded holds
+    /// starts again when the worker's stream opens, with no Sync now.
+    #[test]
+    fn when_its_copy_was_stopped_over_recorded_holds_then_the_worker_rebuilds_it() {
+        let connected = connected();
+        let (omarchy, _) = connected.service.add_machine("omarchy");
+        connected.service.send_snapshot_as(&omarchy, "theirs");
+        let dir = orcnotes::copies::copy_dir(connected.state.dir(), &omarchy);
+        std::fs::create_dir_all(&dir).unwrap();
+        let stopped = serde_json::json!({
+            "machine": omarchy,
+            "seq": 1,
+            "version": "0.5.0",
+            "why": "replaying an operation raised other holds than it recorded: {} instead of {}",
+        });
+        orcnotes_core::Store::open(&dir)
+            .unwrap()
+            .write_unscoped(|tx| {
+                tx.execute(
+                    "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)",
+                    [stopped.to_string()],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+
+        start_worker(&connected.state);
+
+        let rebuilt = eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
+        assert!(rebuilt, "{:?}", copy_names(&connected.state, &omarchy));
     }
 
     #[test]
@@ -924,10 +967,14 @@ mod given_a_connected_app_whose_worker_isnt_running_and_another_machines_workspa
 
         commands::sync_now(&connected.state).unwrap();
 
-        let others = commands::other_machines(&connected.state).unwrap();
-        assert_eq!(
-            others["machines"][0]["workspaces"][0]["workspace"]["name"], "theirs",
-            "{others}"
+        let cards = commands::workspaces(&connected.state).unwrap();
+        assert!(
+            cards["workspaces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|card| card["name"] == "theirs" && card["read_only"] == true),
+            "{cards}"
         );
     }
 }

@@ -34,6 +34,10 @@ pub struct Synced {
     /// How many of this machine's sent operations it marked to send again,
     /// because the service no longer held them.
     pub resent: usize,
+    /// The machines' names by ID, as the service last listed them, for the
+    /// text.
+    #[serde(skip)]
+    pub names: std::collections::BTreeMap<String, String>,
 }
 
 impl Synced {
@@ -65,17 +69,12 @@ impl Synced {
             ));
         }
         for stopped in &self.stopped {
-            let again = if stopped.version == copies::REBUILD {
-                "It's rebuilt at the next `orcnotes sync now`."
-            } else if stopped.version == copies::OWN_DATABASE {
-                "Each `orcnotes sync now` tries the delete again."
-            } else {
-                "It starts again once this machine runs another version of Orc Notes, such as after an update, at the next `orcnotes sync now`."
-            };
-            text.push_str(&format!(
-                " The copy of the machine {} stopped at operation {}: {}. {again}",
-                stopped.machine, stopped.seq, stopped.why
-            ));
+            let name = self
+                .names
+                .get(&stopped.machine)
+                .map_or(stopped.machine.as_str(), String::as_str);
+            text.push(' ');
+            text.push_str(&stopped.line(name));
         }
         for retrying in &self.retrying {
             text.push_str(&format!(" {}", retrying_line(retrying)));
@@ -158,6 +157,16 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         retrying: copies::retrying(files.dir())?,
         rebuilt: caught.rebuilt,
         resent,
+        names: files
+            .connection()?
+            .map(|connection| {
+                connection
+                    .machines
+                    .into_iter()
+                    .map(|machine| (machine.id, machine.name))
+                    .collect()
+            })
+            .unwrap_or_default(),
     })
 }
 

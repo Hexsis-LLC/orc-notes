@@ -164,55 +164,61 @@ fn reads() -> Vec<(&'static str, Read)> {
         ("database_status", Box::new(commands::database_status)),
         ("workspaces", Box::new(commands::workspaces)),
         ("waiting_on_you", Box::new(commands::waiting_on_you)),
-        ("workspace", Box::new(|s| commands::workspace(s, "bench"))),
+        (
+            "workspace",
+            Box::new(|s| commands::workspace(s, None, "bench")),
+        ),
         (
             "entries (all)",
-            Box::new(move |s| commands::entries(s, "bench", &filter(None, None))),
+            Box::new(move |s| commands::entries(s, None, "bench", &filter(None, None))),
         ),
         (
             "entries (text filter)",
-            Box::new(move |s| commands::entries(s, "bench", &filter(Some("entry 5"), None))),
+            Box::new(move |s| commands::entries(s, None, "bench", &filter(Some("entry 5"), None))),
         ),
         (
             "entries (session s01)",
-            Box::new(move |s| commands::entries(s, "bench", &filter(None, Some("s01")))),
+            Box::new(move |s| commands::entries(s, None, "bench", &filter(None, Some("s01")))),
         ),
         (
             "map (workspace)",
-            Box::new(move |s| commands::map(s, "bench", &scope(None, None))),
+            Box::new(move |s| commands::map(s, None, "bench", &scope(None, None))),
         ),
         (
             "map (session s01)",
-            Box::new(move |s| commands::map(s, "bench", &scope(Some("s01"), None))),
+            Box::new(move |s| commands::map(s, None, "bench", &scope(Some("s01"), None))),
         ),
         (
             "map (entry e201)",
-            Box::new(move |s| commands::map(s, "bench", &scope(None, Some("e201")))),
+            Box::new(move |s| commands::map(s, None, "bench", &scope(None, Some("e201")))),
         ),
-        ("entry", Box::new(|s| commands::entry(s, "bench", "e201"))),
+        (
+            "entry",
+            Box::new(|s| commands::entry(s, None, "bench", "e201")),
+        ),
         (
             "human_note",
-            Box::new(|s| commands::human_note(s, "bench", "e25", None)),
+            Box::new(|s| commands::human_note(s, None, "bench", "e25", None)),
         ),
         (
             "history",
-            Box::new(|s| commands::history(s, "bench", "e500")),
+            Box::new(|s| commands::history(s, None, "bench", "e500")),
         ),
         (
             "version",
-            Box::new(|s| commands::version(s, "bench", "e500", 5)),
+            Box::new(|s| commands::version(s, None, "bench", "e500", 5)),
         ),
         (
             "compare",
-            Box::new(|s| commands::compare(s, "bench", "e500", 1, 10)),
+            Box::new(|s| commands::compare(s, None, "bench", "e500", 1, 10)),
         ),
         (
             "activity",
-            Box::new(|s| commands::activity(s, "bench", None, None)),
+            Box::new(|s| commands::activity(s, None, "bench", None, None)),
         ),
         (
             "session_log",
-            Box::new(|s| commands::session_log(s, "bench", "s01", None)),
+            Box::new(|s| commands::session_log(s, None, "bench", "s01", None)),
         ),
         (
             "machine_instructions",
@@ -220,7 +226,7 @@ fn reads() -> Vec<(&'static str, Read)> {
         ),
         (
             "workspace_instructions",
-            Box::new(|s| commands::workspace_instructions(s, "bench")),
+            Box::new(|s| commands::workspace_instructions(s, None, "bench")),
         ),
         (
             "resolve_reference",

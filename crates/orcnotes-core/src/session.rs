@@ -37,13 +37,18 @@ pub struct Session {
     pub closed_at: Option<String>,
     pub unfinished_count: i64,
     pub fog_count: i64,
+    /// The machine it runs on, or `None` when none is recorded: then it
+    /// runs on the machine whose database holds it (sync-service FR-029).
+    pub machine: Option<crate::machine::MachineRef>,
 }
 
 const SELECT: &str = "SELECT s.id, s.workspace_id, s.name, s.harness, s.write_count, s.created_at,
         s.last_activity_at, s.closed_at, s.deleted_at,
         (SELECT COUNT(*) FROM entries e JOIN statuses st ON st.id = e.status_id
           WHERE e.session_id = s.id AND e.deleted_at IS NULL AND st.status_group != 'done'),
-        (SELECT COUNT(*) FROM fog_items f WHERE f.session_id = s.id AND f.resolution IS NULL)
+        (SELECT COUNT(*) FROM fog_items f WHERE f.session_id = s.id AND f.resolution IS NULL),
+        (SELECT m.gid FROM machines m WHERE m.id = s.machine_id),
+        (SELECT m.name FROM machines m WHERE m.id = s.machine_id)
      FROM sessions s";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Session> {
@@ -68,6 +73,10 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Session> {
         state,
         unfinished_count: row.get(9)?,
         fog_count: row.get(10)?,
+        machine: row
+            .get::<_, Option<String>>(11)?
+            .zip(row.get::<_, Option<String>>(12)?)
+            .map(|(id, name)| crate::machine::MachineRef { id, name }),
     })
 }
 

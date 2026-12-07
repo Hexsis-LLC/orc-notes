@@ -81,6 +81,10 @@ Changed on 2026-12-01: Orc Notes also keeps a marked block in the harnesses' use
 
 Changed on 2026-12-02: the owner removed the block before any release wrote one, so Orc Notes writes into no instruction file at all ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
 
+Changed on 2026-12-04: a workspace's name can now change, through `orcnotes workspace rename`, while its repository can't. On its machine, a name the workspace had before stays reserved for it, and answers with a pointer to the current name ([decision](#let-agents-rename-a-workspace)).
+
+Changed on 2026-12-04: a workspace for work outside any repository now keeps the folder it was made in, in its own machine's database, never in the folder, so the app can show where it lives ([decision](#show-where-each-workspace-lives-on-every-machine)).
+
 ## Let agents define and evolve their own workflows
 
 Accepted on 2026-11-28. Agents define each **Workflow**, its statuses, and the transitions between them, and reshape them as they learn how the user, their subagents, and the project work; the CLI moves existing entries to match. OR Notes enforces the transitions agents define and maps every status to a **Status group**. A new workspace starts from the CLI's baseline, from nothing, or from another workspace's workflows and instructions, and CLI updates never change an existing workspace. The agent's own instructions live in the database beside a reference generated from the live workflows, so an agent always reads how the workspace works today, not what the skill's examples said. OR Notes has no built-in threshold for stale work: the skill tells agents to check often and lets each decide what stale means.
@@ -289,6 +293,8 @@ Accepted on 2026-11-29. A status or a transition can require a reason, and the b
 Changed on 2026-11-29: restoring a deleted entry also requires a reason, kept on the version the restore writes, so history records why an entry came back as well as why it left. The orchestrator decided it under standing rule 5, from review of [PR #27](https://github.com/exaby73/or-notes/pull/27).
 
 Changed on 2026-12-03: deleting a workspace takes no `--reason`, because the person's typed name is its confirmation, and nothing of the workspace is kept to hold one ([decision](#let-only-a-person-delete-a-workspace)).
+
+Changed on 2026-12-04: renaming a workspace also requires a reason, kept with the rename in the workspace's history ([decision](#let-agents-rename-a-workspace)).
 
 ## Make every write explicit
 
@@ -583,6 +589,10 @@ Every kind of data follows five rules: shared configuration syncs and is checked
 
 Changed on 2026-12-03: decision 13, "the service keeps every operation for now", has one exception. When a workspace is deleted, the service erases every operation it stores for it, as the owner chose ("Erase it there too"), keeping in place only erased operations, which hold IDs and sequence numbers, and scrubbed operations, which keep their change to a machine's global rows, along with a tombstone, so every machine learns of the delete. Its nightly backups age out ("Let them age out") ([decision](#let-only-a-person-delete-a-workspace)).
 
+Changed on 2026-12-04: decision 4 no longer holds for instructions. Global and harness instructions apply on all the owner's machines, and an instruction may be scoped to one machine ([Apply global and harness instructions on all the owner's machines](#apply-global-and-harness-instructions-on-all-the-owners-machines)). Global friction policies still stay per machine. Other machines' work also shows in the app's main views, read-only ([Show every machine's work in the main views, read-only](#show-every-machines-work-in-the-main-views-read-only)).
+
+Changed on 2026-12-04: a workspace's location on its machine, its repository's root or its folder, now goes to the other machines in `workspace.locate`, so they can show where it lives; the rest of what belongs to a machine still stays on it ([decision](#show-where-each-workspace-lives-on-every-machine)).
+
 ## Run task check in CI on every pull request
 
 Accepted on 2026-11-30. The owner said, relayed by the orchestrator: "Move all the CI runs on labels to the following label: `egr-ubuntu-24.04` … This is a self-hosted runner. It's a Linux machine with 2 vCPUs and 8 GB of RAM each. Currently, 5 runners run in parallel." Asked whether to add a workflow that runs `task check` on every pull request there, the owner chose "Yes, task check on PRs (Recommended)". So `.github/workflows/check.yml` runs `task check` on every pull request and on each push to `main`, on runners labelled `egr-ubuntu-24.04`, with no secrets and read-only access to the repository. Every CI job runs on that label, not on GitHub's hosted runners ([pull request #70](https://github.com/Hexsis-LLC/orc-notes/pull/70)).
@@ -590,6 +600,8 @@ Accepted on 2026-11-30. The owner said, relayed by the orchestrator: "Move all t
 The check runs on Linux only, and doesn't replace running `task check` on a Mac before pushing, which stays a manual step. Releases still don't use CI: they're built on the owner's machines and uploaded with `gh`. This narrows "Ignore GitHub CI" in [Release Orc Notes unsigned through our own Homebrew tap](#release-orc-notes-unsigned-through-our-own-homebrew-tap) to releases. [setup.md](development/setup.md#continuous-integration) says what the workflow runs.
 
 Changed on 2026-11-30: `Hexsis-LLC/orc-notes` is public, and the self-hosted runners take only private repositories, so the first run waited with no runner. Asked how CI should run for this public repository, the owner chose, relayed by the orchestrator: "GitHub-hosted for this repo (Recommended)". So the workflow runs on GitHub's hosted runners (`ubuntu-24.04`), which are free for public repositories, and a pull request from a fork never reaches the owner's machines. "Every CI job runs on that label" now holds for the owner's private repositories; `egr-ubuntu-24.04` stays private-only.
+
+Changed on 2026-12-04: running `task check` on a Mac before each push is no longer required. Before a push, run the checks the change affects; CI's `task check` is the full run, and a pull request merges only when it's green at its head ([decision](#run-the-affected-checks-before-a-push-and-let-ci-run-task-check)).
 
 ## Make the desktop app responsive down to phone width
 
@@ -611,6 +623,8 @@ The Cadre track `desktop-layout-linux` carries this out ([spec](../.cadre/tracks
 Accepted on 2026-12-01. Asked how a workspace made before a machine connects should join sync, the owner chose "Share all on connect": "Connecting a machine sends a snapshot of every workspace it has." So connecting records a snapshot of each workspace on the machine, once per sync service (across a pause, [decision](#treat-disconnecting-as-a-pause)), with its entries, sessions, log, and history, to send ahead of the operations that follow, which then have a starting point on the owner's other machines. A workspace made while the machine is connected records its own creation instead. Because this sends every workspace's work, `orcnotes sync connect` is refused with `SYNC_SHARE_UNCONFIRMED`, naming the workspaces, until `--share-workspaces` says the user agreed, and Settings › Sync names them before its Connect and share. Global and harness instructions and global friction policies apply only on their own machine; connecting shares them too, once, under the same confirmation, for other machines to show read-only, labelled (decision 4 of [Build sync to the approved plan](#build-sync-to-the-approved-plan)). This narrows [Sync only between the owner's own machines, opt-in](#sync-only-between-the-owners-own-machines-opt-in) ([ADR 0019](adr/0019-typed-sync-operations.md), [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
 
 Changed on 2026-12-03: a shared workspace can be deleted, by a person, and deleting it deletes it everywhere ([decision](#let-only-a-person-delete-a-workspace)).
+
+Changed on 2026-12-04: global and harness instructions no longer apply only on their own machine. They apply on all the owner's machines, and the shared copy is what the other machines apply, from 0.5.1 ([Apply global and harness instructions on all the owner's machines](#apply-global-and-harness-instructions-on-all-the-owners-machines)). Global friction policies still apply only on their own machine.
 
 ## Accept the sync service's deploy check with two parts waived
 
@@ -723,6 +737,60 @@ The orchestrator decided the rest under the owner's standing rules:
 - Before the merge, the owner checks deleting everywhere on this Mac: the app and a second CLI, each with its own temporary folders, against a sync service on loopback.
 
 [ADR 0023](adr/0023-let-only-a-person-delete-a-workspace.md) records the design, and the track's [spec](../.cadre/tracks/workspace-delete/spec.md) the rest.
+
+## Show where each workspace lives, on every machine
+
+Accepted on 2026-12-04. Looking at the app's Workspaces page in 0.5.0, the owner said: "The no repository does not make sense. If it has a repository, then it's a path, so I would expect that you would have a path for the QuantiFire Security Pack thing as well. … I would also want to know where the workspace lives, on which machines, if it's on one machine or multiple machines. Maybe it's collapsible so that you're not listing down a hundred machines, theoretically. Finally, make sure that the actual notes, human-needed notes, the entries are tied to a specific machine, since that's how it should work. I believe that's already in, but just verify it." ([issue #113](https://github.com/Hexsis-LLC/orc-notes/issues/113)).
+
+So every workspace has a location on the machine that holds it: its repository's root, or, for a workspace outside any repository, the folder it was made in, which `orcnotes init --workspace` records, and which an older such workspace gets the next time an agent starts or resumes a session in it from a folder outside any repository. Each workspace card shows its location and, on a connected machine, the machines it's on, collapsed by default: the machine that holds it, and every other machine that holds a workspace for the same Git remote, each with its location.
+
+Showing another machine's location means sending it, so a connected machine sends its workspaces' locations to the owner's own sync service and the owner's other machines, in the operation `workspace.locate`. On #113 the owner asked for exactly that, "where the workspace lives, on which machines", with each machine's path, so the orchestrator took those words as the owner's decision to sync paths rather than asking again. This narrows "what belongs to a machine stays on it" in [Build sync to the approved plan](#build-sync-to-the-approved-plan), for workspace locations alone. The sync service's web UI still shows no work and no path. The Cadre track `workspace-locations` builds it ([spec](../.cadre/tracks/workspace-locations/spec.md), [ADR 0019](adr/0019-typed-sync-operations.md)).
+
+## Run the affected checks before a push and let CI run task check
+
+Accepted on 2026-12-04. The owner said, relayed by the orchestrator: "Stop running task check locally. It doesn't matter. It's going to run in CI anyway, so only run affected tests locally and let the CI run the full task check. You don't need to be running the entire 15-minute test run for every small little change you're doing, and then spend hours and hours doing a small hotfix or a small feature."
+
+So:
+
+- Before you push, run the tests the change affects, plus lint and format for the files you touched.
+- CI runs the full `task check` on every push to a pull request and to `main`.
+- A pull request merges only when CI's `task check` is green at its head.
+
+`task check` still runs every check locally when someone wants a full run. CI checks Linux only, so code that builds only on macOS is checked before merge by the affected tests run on a Mac. This narrows [Run task check in CI on every pull request](#run-task-check-in-ci-on-every-pull-request), which kept a full `task check` on a Mac before every push.
+
+## Let agents rename a workspace
+
+Accepted on 2026-12-04. The owner said, relayed by the orchestrator: "Add rename workspace as a feature for agents". So an agent renames a workspace with `orcnotes workspace rename <new-name> --reason <text> --session <name>`, a session write, unlike `workspace delete`, which only a person runs. Asked whether a person can also rename a workspace in the app, the owner chose "Agents only (Recommended)": the app follows a rename and makes none, and its read-only boundary keeps its two exceptions, connecting and deleting ([decision](#keep-the-desktop-app-read-only-for-work)).
+
+The orchestrator decided the rest under the owner's standing rules:
+
+- **A pointer, not an alias.** The CLI refuses a name the workspace had before, its **Former name**, with `WORKSPACE_RENAMED`, naming the current one and the exact command to use instead, wherever it looks a workspace up by name: `--workspace`, `orcnotes://` references, `workspace link`, and `init --from`. The app opens the same place under the current name, with a toast. Nothing resolves a former name silently. This follows `INSTRUCTION_RENUMBERED` and `REFERENCE_SCHEME_RENAMED` ([ADR 0003](adr/0003-references-and-ids.md)).
+- **Former names stay reserved.** On the machine, no other workspace can take a former name, so an old reference never names another workspace. The workspace itself can take one back.
+- **A reason, kept.** `--reason` is required and kept with the rename, at most 2,000 characters, so a rename is never sent in parts.
+- **Whose workspace it is.** Another machine's workspace is refused with `WORKSPACE_ON_OTHER_MACHINE`, and so is a workspace this machine first shared under an earlier identity on the current service, until the `sync-service` track's phase 4 decides who owns it. The sync service takes a workspace's name only from the machine that first sent its operations.
+- **Schema 8.** A new table keeps every rename. Replay brings a snapshot from an older schema to the current one on arrival, so machines on either side of the bump catch up once both are updated, and the track keeps schema 8 on an integration branch until copies are proven across the bump.
+
+The Cadre track `workspace-rename` carries it out ([spec](../.cadre/tracks/workspace-rename/spec.md), [ADR 0024](adr/0024-rename-a-workspace-with-former-names.md), [issue #106](https://github.com/Hexsis-LLC/orc-notes/issues/106)).
+
+## Show every machine's work in the main views, read-only
+
+Accepted on 2026-12-04. The owner said, relayed by the orchestrator ([#115](https://github.com/Hexsis-LLC/orc-notes/issues/115)): "I also want to see all workspaces from all machines in the Workspaces tab and be able to use that workspace and copy links and everything from any machine. It should tell me which workspace or which agent is working on here, and it should have a sync between them. Other agents should be able to see the synced workspace, know which session from which machine owns an entry, etc. Right now, it's difficult for me to work with you. I'm right now working on the AI Share workspace, but from my Mac while the agent is running on my Linux. I'm using T3 code, so I want to look at Orc Notes on my Mac, copy references, and look at the map from AI Share, which is Glasspage, and send it to the agent that's running on my Linux (but I'm copying it from my Mac app)."
+
+So, from 0.5.1 (the Cadre track `sync-service`, phase 4, [spec](../.cadre/tracks/sync-service/spec.md)):
+
+- The app shows every machine's workspaces in its Workspaces tab and opens another machine's workspace in the same views as one of its own: entries, human notes, maps, sessions, logs, activity, Waiting on you. Each is labelled with its machine and read-only, from this machine's read-only copy of that machine.
+- A reference may name the machine that owns its workspace, `orcnotes://<machine>@<workspace>/…`, so one copied on any machine opens the same thing on every machine, the owning one included ([ADR 0025](adr/0025-read-other-machines-work-and-qualify-references.md)). Every reference from before keeps its meaning.
+- Agents read other machines' work with `--machine`, and every entry names the session, harness, and machine that own it. Agents still write only to their own machine's work, until two-way sync.
+
+## Apply global and harness instructions on all the owner's machines
+
+Accepted on 2026-12-04. On Omarchy, an orchestrator's session didn't see the owner's harness instruction `i50`, made on the MacBook; the owner said "I expected you to see these global instructions and this may be a bug." Asked whether global and harness instructions should apply on every connected machine or stay per machine, the owner chose "Apply on all my machines" ([#116](https://github.com/Hexsis-LLC/orc-notes/issues/116)), and then said: "It should apply on all machines running T3 code because the instruction is harness-specific, and there could be a harness-plus-machine-specific instruction as well. There is a combination there. An instruction should be able to be machine-specific, harness-specific, or a combination of machine- and harness-specific. Most instructions, I believe, would be either a machine-specific one or a [harness]-specific one, with it very rarely being a combination one." (The transcript says "HANA", speech-to-text for "harness".)
+
+So an instruction's scope is global (every session on every connected machine), harness (that harness's sessions on every machine), machine (every session on one machine), or, rarely, machine and harness. Workspace instructions don't change. An instruction changes only on the machine that made it; pending state and acknowledgements stay with each session. Existing global and harness instructions keep their layer, and so apply on every machine. Global friction policies still apply only on their own machine.
+
+Asked how instruction numbers stay unique across machines, the owner chose "Number by machine slot": each machine's global, harness, and machine instructions take numbers ending in its slot followed by 0, the upgrade moves the numbers that don't fit, with pointers from the old ones, and every command keeps taking a plain `i<N>`. Asked when, the owner said "Everything in 0.5.1."
+
+This reverses part of decision 4 of [Build sync to the approved plan](#build-sync-to-the-approved-plan). It's built in phase 5 of the Cadre track `sync-service` ([spec](../.cadre/tracks/sync-service/spec.md)); until it ships, other machines' instructions are only read.
 
 ## Open
 

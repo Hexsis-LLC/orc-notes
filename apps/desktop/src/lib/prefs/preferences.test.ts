@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { lastView, rememberCamera, rememberedCamera, rememberView } from './preferences.svelte';
+import {
+	lastView,
+	moveViews,
+	rememberCamera,
+	rememberedCamera,
+	rememberView
+} from './preferences.svelte';
 
 describe('Given a workspace last viewed as a map', () => {
 	beforeEach(() => {
@@ -65,5 +71,32 @@ describe('Given a stored map view that is not a camera', () => {
 		localStorage.setItem('orcnotes.camera.orc-notes', '{"x":0,"y":0,"zoom":"far"}');
 
 		expect(rememberedCamera('orc-notes')).toBeNull();
+	});
+});
+
+// Views are kept by workspace key, so another machine's rename moves only
+// that machine's (sync-service FR-030).
+describe("Given this machine's ws as a Kanban and Omarchy's ws as a map, then Omarchy's renamed", () => {
+	beforeEach(() => {
+		localStorage.clear();
+		rememberView('ws', 'kanban');
+		rememberView('ws@id-omarchy', 'map');
+		moveViews([
+			{ name: 'ws', former_names: [], read_only: false, machine: null },
+			{
+				name: 'renamed',
+				former_names: ['ws'],
+				read_only: true,
+				machine: { id: 'id-omarchy' }
+			}
+		]);
+	});
+
+	it("When Omarchy's opens, then it opens in the map view", () => {
+		expect(lastView('renamed@id-omarchy')).toBe('map');
+	});
+
+	it("When this machine's ws opens, then it still opens in the Kanban", () => {
+		expect(lastView('ws')).toBe('kanban');
 	});
 });

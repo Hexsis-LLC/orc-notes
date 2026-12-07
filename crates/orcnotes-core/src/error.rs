@@ -90,6 +90,9 @@ pub enum ErrorCode {
     WorkspaceNotLinked,
     MachineUnknown,
     InstructionRenumbered,
+    /// A reference without a machine names a workspace or instruction that
+    /// several other machines hold (sync-service FR-027).
+    ReferenceAmbiguous,
     /// An entry with an open checklist item can't finish.
     ChecklistOpen,
     /// The entry has no checklist item with that number.
@@ -106,6 +109,13 @@ pub enum ErrorCode {
     /// resumed. Also refuses `session check --have-all` before the plain
     /// check printed the instructions.
     ContextCheck,
+    /// The name is a workspace's former name: the workspace was renamed, and
+    /// `details.now` is its name now.
+    WorkspaceRenamed,
+    /// The workspace belongs to another machine, held here only as its
+    /// read-only copy (sync-service FR-028), or this machine first shared it
+    /// under an earlier identity, so only its owner may change or delete it.
+    WorkspaceOnOtherMachine,
     /// A command only a person completes ran off a terminal, or with
     /// `--json` (workspace-delete FR-002).
     HumanOnly,
@@ -114,8 +124,6 @@ pub enum ErrorCode {
     /// The record of deletions names the workspace this repository or name
     /// pointed at: the user deleted it (workspace-delete FR-008).
     WorkspaceDeleted,
-    /// The workspace belongs to another machine, which alone deletes it.
-    WorkspaceOnOtherMachine,
     /// A shared workspace a live workspace was copied from.
     WorkspaceCopySource,
     /// A step would drop a workspace's delete that hasn't reached its sync
@@ -216,16 +224,18 @@ impl ErrorCode {
         ErrorCode::WorkspaceNotLinked,
         ErrorCode::MachineUnknown,
         ErrorCode::InstructionRenumbered,
+        ErrorCode::ReferenceAmbiguous,
         ErrorCode::ChecklistOpen,
         ErrorCode::ChecklistItemNotFound,
         ErrorCode::ChecklistItemNotOpen,
         ErrorCode::ReopenNotAllowed,
         ErrorCode::HumanStepNeedsHumanStatus,
         ErrorCode::ContextCheck,
+        ErrorCode::WorkspaceRenamed,
+        ErrorCode::WorkspaceOnOtherMachine,
         ErrorCode::HumanOnly,
         ErrorCode::DeleteNotConfirmed,
         ErrorCode::WorkspaceDeleted,
-        ErrorCode::WorkspaceOnOtherMachine,
         ErrorCode::WorkspaceCopySource,
         ErrorCode::SyncDeleteUnsent,
         ErrorCode::StaleSessions,
@@ -323,16 +333,18 @@ impl ErrorCode {
             ErrorCode::WorkspaceNotLinked => "WORKSPACE_NOT_LINKED",
             ErrorCode::MachineUnknown => "MACHINE_UNKNOWN",
             ErrorCode::InstructionRenumbered => "INSTRUCTION_RENUMBERED",
+            ErrorCode::ReferenceAmbiguous => "REFERENCE_AMBIGUOUS",
             ErrorCode::ChecklistOpen => "CHECKLIST_OPEN",
             ErrorCode::ChecklistItemNotFound => "CHECKLIST_ITEM_NOT_FOUND",
             ErrorCode::ChecklistItemNotOpen => "CHECKLIST_ITEM_NOT_OPEN",
             ErrorCode::ReopenNotAllowed => "REOPEN_NOT_ALLOWED",
             ErrorCode::HumanStepNeedsHumanStatus => "HUMAN_STEP_NEEDS_HUMAN_STATUS",
             ErrorCode::ContextCheck => "CONTEXT_CHECK",
+            ErrorCode::WorkspaceRenamed => "WORKSPACE_RENAMED",
+            ErrorCode::WorkspaceOnOtherMachine => "WORKSPACE_ON_OTHER_MACHINE",
             ErrorCode::HumanOnly => "HUMAN_ONLY",
             ErrorCode::DeleteNotConfirmed => "DELETE_NOT_CONFIRMED",
             ErrorCode::WorkspaceDeleted => "WORKSPACE_DELETED",
-            ErrorCode::WorkspaceOnOtherMachine => "WORKSPACE_ON_OTHER_MACHINE",
             ErrorCode::WorkspaceCopySource => "WORKSPACE_COPY_SOURCE",
             ErrorCode::SyncDeleteUnsent => "SYNC_DELETE_UNSENT",
             ErrorCode::StaleSessions => "STALE_SESSIONS",

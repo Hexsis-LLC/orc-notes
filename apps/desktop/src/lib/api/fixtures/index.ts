@@ -29,6 +29,8 @@ import {
 	sessions,
 	workflows,
 	workspaces,
+	omarchyMachine,
+	omarchyEntries,
 	type FixtureEntry
 } from './data';
 
@@ -70,6 +72,89 @@ let fixtureDatabase: 'ready' | 'missing' | 'older' | 'newer' = 'ready';
 export function setFixtureDatabase(state: 'ready' | 'missing' | 'older' | 'newer'): void {
 	fixtureDatabase = state;
 }
+
+/**
+ * Whether the fixtures report this machine connected, with its copy of the
+ * MacBook Pro stopped at the long reason 0.5.0 gave (issue #114): only when
+ * a layout test or a dev URL asks, with `?sync=stopped`.
+ */
+let fixtureSyncStopped = false;
+
+export function setFixtureSyncStopped(stopped: boolean): void {
+	fixtureSyncStopped = stopped;
+}
+
+/** The reason 0.5.0 gave for the stop in issue #114, as one long line. */
+const stoppedWhy = `replaying an operation raised other holds than it recorded: ${JSON.stringify({
+	pending: [
+		{
+			session: { gid: '01a23b68-0000-7000-8000-000000000001', was: 'orchestrator' },
+			instruction: { gid: '01a23b68-0000-7000-8000-000000000050', was: 'i50' },
+			moment: 'write',
+			write_count: 1304,
+			due_at: '2026-12-03T10:17:25.331Z'
+		}
+	],
+	checkpoints: [
+		{
+			gid: '01a23f9d-2adf-75c6-9e18-5646b6051f2f',
+			number: 62,
+			opened_by: 'cadence',
+			items: ['overdue', 'human_step_misplaced', 'next_step_stale', 'entry_not_updated'].map(
+				(kind, number) => ({ gid: `01a23f9d-2adf-75c6-9e18-56${number}`, number, kind })
+			)
+		}
+	],
+	friction_pending: []
+})} instead of ${JSON.stringify({ pending: [], checkpoints: [], friction_pending: [] })}`;
+
+const stoppedCopy = {
+	machine: 'mbp',
+	seq: 12,
+	why: stoppedWhy,
+	version: '0.5.0',
+	cause: 'holds_differed' as const
+};
+
+const connectedStopped = {
+	connected: true,
+	connection: {
+		service: { url: 'https://sync.example.com', id: 'svc' },
+		machine: { id: 'omarchy', name: 'Omarchy', slot: 2 },
+		machines: [],
+		connected_at: '2026-12-01T10:00:00.000Z',
+		removed_at: null
+	},
+	last_disconnect: null,
+	stream: { state: 'live', since: '2026-12-04T09:00:00.000Z' },
+	machines: [
+		{
+			id: 'omarchy',
+			name: 'Omarchy',
+			slot: 2,
+			version: '0.5.0',
+			status: 'live',
+			last_seen: null,
+			this: true
+		},
+		{
+			id: 'mbp',
+			name: 'MacBook Pro',
+			slot: 1,
+			version: '0.5.0',
+			status: 'live',
+			last_seen: null,
+			this: false
+		}
+	],
+	service_version: '0.5.0',
+	skew_seconds: 0,
+	stopped: [stoppedCopy],
+	to_share: [],
+	to_share_machine: { instructions: [], friction_policies: [] },
+	to_renumber: [],
+	renumbered: []
+};
 
 const linuxUpdates = {
 	enabled: false,
@@ -113,8 +198,17 @@ function statusOf(workflow: string, status: string): { group: Group; needs_human
 	return { group: found?.group ?? 'todo', needs_human: found?.needs_human ?? false };
 }
 
+/**
+ * The machine whose read-only copy the call in progress reads, or null for
+ * this machine's: the fixtures' copy of Omarchy holds its own orc-notes,
+ * which starts as this machine's entries and keeps them through a rename of
+ * this machine's (sync-service FR-030).
+ */
+let reading: string | null = null;
+const copies: Record<string, Record<string, FixtureEntry[]>> = {};
+
 function list(workspace: string): FixtureEntry[] {
-	const found = entries[workspace];
+	const found = reading ? copies[reading]?.[workspace] : entries[workspace];
 	if (!found)
 		throw new Refusal('WORKSPACE_NOT_FOUND', `No workspace named ${workspace}.`, { workspace });
 	return found;
@@ -414,6 +508,18 @@ function resolveReference(reference: string): { route: string } {
 			`'${reference}' isn't a valid reference: it must start with orcnotes:// and name something Orc Notes holds.`,
 			{ reference }
 		);
+	// A reference naming Omarchy opens its copy, under /m/<id>; its global
+	// or harness instruction is focused on Instructions by machine and ID.
+	const qualified = reference.match(/^orcnotes:\/\/([^@/]+)@(.*)$/);
+	if (qualified && decodeURIComponent(qualified[1]).toLowerCase() === 'omarchy') {
+		const instruction = qualified[2].match(/^\/instruction\/([^/?#]+)$/);
+		if (instruction) {
+			if (instruction[1] !== 'i20') throw invalid();
+			return { route: `/instructions?focus=${omarchyMachine.id}:${instruction[1]}` };
+		}
+		const { route } = resolveReference(`orcnotes://${qualified[2]}`);
+		return { route: route.replace(/^\/w\//, `/m/${omarchyMachine.id}/w/`) };
+	}
 	const match = reference.match(/^orcnotes:\/\/([a-z0-9-]*)(\/[^?#]*)?(\?[^#]*)?$/);
 	if (!match) throw invalid();
 	const [, workspace, path = '', query = ''] = match;
@@ -461,26 +567,49 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	}),
 	workspaces: () => ({ workspaces }),
 	waiting_on_you: () => {
+		const waiting = (workspace: string) =>
+			list(workspace)
+				.filter((e) => !e.deleted && summary(e).needs_human)
+				.map(summary)
+				.sort((x, y) => Date.parse(y.updated_at) - Date.parse(x.updated_at));
 		const groups = Object.keys(entries)
 			.map((workspace) => ({
 				workspace,
-				entries: list(workspace)
-					.filter((e) => !e.deleted && summary(e).needs_human)
-					.map(summary)
-					.sort((x, y) => Date.parse(y.updated_at) - Date.parse(x.updated_at))
+				entries: waiting(workspace),
+				machine: null,
+				read_only: false
 			}))
 			.filter((g) => g.entries.length > 0);
-		return { total: groups.reduce((n, g) => n + g.entries.length, 0), workspaces: groups };
+		// Omarchy's orc-notes, from its own copy, after this machine's
+		// (sync-service FR-030).
+		const omarchyCard = workspaces.find((w) => w.read_only && w.machine?.id === omarchyMachine.id);
+		const theirs = omarchyCard
+			? {
+					workspace: omarchyCard.name,
+					entries: onMachine(omarchyMachine.id, () => waiting(omarchyCard.name)),
+					machine: omarchyMachine,
+					read_only: true
+				}
+			: null;
+		const all = theirs && theirs.entries.length > 0 ? [...groups, theirs] : groups;
+		return { total: all.reduce((n, g) => n + g.entries.length, 0), workspaces: all };
 	},
-	workspace: ({ workspace }) => {
-		const card = workspaces.find((w) => w.name === workspace);
+	workspace: ({ workspace, machine }) => {
+		const card = workspaces.find(
+			(w) => w.name === workspace && (machine ? w.machine?.id === machine : !w.read_only)
+		);
 		if (!card) throw new Refusal('WORKSPACE_NOT_FOUND', `No workspace named ${String(workspace)}.`);
 		const { name, repo_root, created_at, last_activity_at } = card;
 		return {
 			workspace: { name, repo_root, created_at, last_activity_at },
 			sessions,
 			workflows,
-			reference: card.reference
+			reference: card.reference,
+			// Another machine's copy says where the read came from; the
+			// fixtures read the same entries for it.
+			...(machine && card.machine
+				? { held_on: { machine: card.machine, as_of: card.as_of ?? null, stopped: null } }
+				: {})
 		};
 	},
 	entries: ({ workspace, filter }) => {
@@ -575,7 +704,20 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		};
 	},
 	build_reference: ({ target }) => ({ reference: buildReference(target as ReferenceTarget) }),
-	resolve_reference: ({ reference }) => resolveReference(String(reference)),
+	resolve_reference: ({ reference }) => {
+		const text = String(reference);
+		const { route } = resolveReference(text);
+		// This machine's orc-notes opened, and Omarchy has one too
+		// (sync-service FR-027, FR-030).
+		const workspace = text.match(/^orcnotes:\/\/([a-z0-9-]+)(.*)$/);
+		if (workspace?.[1] !== 'orc-notes') return { route, notice: null, elsewhere: [] };
+		const theirs = `orcnotes://${omarchyMachine.name}@orc-notes${workspace[2]}`;
+		return {
+			route,
+			notice: `'orc-notes' opened this machine's own; ${omarchyMachine.name} has one too: ${theirs}`,
+			elsewhere: [{ machine: omarchyMachine, reference: theirs }]
+		};
+	},
 	// The core's own text for the default repository and session, which a
 	// Rust test keeps equal to the core (FR-046).
 	setup_prompt: ({ options }) => {
@@ -643,23 +785,70 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	data_move_record: () => null,
 	platform: () => ({ platform: fixturePlatform }),
 	quit_app: () => null,
-	// A machine that isn't connected to a sync service.
-	sync_status: () => ({
-		connected: false,
-		connection: null,
-		last_disconnect: null,
-		stream: { state: 'off' },
-		machines: [],
-		service_version: null,
-		skew_seconds: null,
-		stopped: [],
-		to_share: [],
-		to_share_machine: { instructions: [], friction_policies: [] },
-		to_renumber: [],
-		renumbered: []
+	// A machine that isn't connected to a sync service, unless asked for one
+	// whose copy of another stopped.
+	sync_status: () =>
+		fixtureSyncStopped
+			? connectedStopped
+			: {
+					connected: false,
+					connection: null,
+					last_disconnect: null,
+					stream: { state: 'off' },
+					machines: [],
+					service_version: null,
+					skew_seconds: null,
+					stopped: [],
+					to_share: [],
+					to_share_machine: { instructions: [], friction_policies: [] },
+					to_renumber: [],
+					renumbered: []
+				},
+	// Omarchy's copy, whose orc-notes the workspaces list holds, and the
+	// MacBook Pro's stopped one when asked (sync-service FR-030).
+	other_machines: () => ({
+		machines: [
+			{
+				id: omarchyMachine.id,
+				name: omarchyMachine.name,
+				slot: 2,
+				status: 'live',
+				stopped: null,
+				instructions: {
+					global: [],
+					harness: [
+						{
+							harness: 't3-code',
+							instructions: [
+								{
+									id: 'i20',
+									layer: 'harness',
+									harness: 't3-code',
+									cadence: 'start',
+									text: 'Read the plan before you start.',
+									reference: 'orcnotes://Omarchy@/instruction/i20'
+								}
+							]
+						}
+					]
+				},
+				friction_policies: []
+			},
+			...(fixtureSyncStopped
+				? [
+						{
+							id: 'mbp',
+							name: 'MacBook Pro',
+							slot: 1,
+							status: 'live',
+							stopped: stoppedCopy,
+							instructions: { global: [], harness: [] },
+							friction_policies: []
+						}
+					]
+				: [])
+		]
 	}),
-	// No other machine's copy: this one isn't connected.
-	other_machines: () => ({ machines: [] }),
 	sync_now: () => ({
 		sent: 0,
 		received: 0,
@@ -679,10 +868,77 @@ const handlers: Record<string, (args: Args) => unknown> = {
  * Answers the app's commands from the sample data. `onCall` hears each
  * command and its arguments first, for tests that check what a view calls.
  */
+/** The fixture workspaces renamed this run: each former name and its name now. */
+const formerNames = new Map<string, string>();
+
+/**
+ * Renames the fixture workspace `from` to `to`, as an agent's rename would
+ * (workspace-rename FR-018): its card, its entries, fog, and log take the
+ * new name, and every command naming `from` is refused with
+ * WORKSPACE_RENAMED. Returns a function that puts it back.
+ */
+export function renameFixtureWorkspace(from: string, to: string): () => void {
+	// This machine's card: another machine's of the same name keeps its own.
+	const card = workspaces.find((w) => w.name === from && !w.read_only);
+	if (!card) throw new Error(`no fixture workspace ${from}`);
+	const before = { ...card };
+	const keyed = [entries, fog, logLines] as Record<string, unknown>[];
+	Object.assign(card, {
+		name: to,
+		reference: `orcnotes://${to}`,
+		former_names: [...card.former_names, from]
+	});
+	for (const map of keyed) {
+		if (from in map) {
+			map[to] = map[from];
+			delete map[from];
+		}
+	}
+	formerNames.set(from, to);
+	return () => {
+		Object.assign(card, before);
+		for (const map of keyed) {
+			if (to in map) {
+				map[from] = map[to];
+				delete map[to];
+			}
+		}
+		formerNames.delete(from);
+	};
+}
+
+/** Runs `read` as a read of `machine`'s copy. */
+function onMachine<T>(machine: string | null, read: () => T): T {
+	const before = reading;
+	reading = machine;
+	try {
+		return read();
+	} finally {
+		reading = before;
+	}
+}
+
 export function installFixtures(onCall?: (command: string, args: Args) => void): void {
+	// Omarchy's copy holds its own orc-notes, from the sample data.
+	copies[omarchyMachine.id] ??= { 'orc-notes': omarchyEntries };
 	mockIPC(
 		(command, payload) => {
 			onCall?.(command, (payload ?? {}) as Args);
+			const named = (payload as Args | undefined)?.workspace;
+			const machine = (payload as Args | undefined)?.machine;
+			// A rename of this machine's workspace leaves another machine's of
+			// the same name as it was.
+			const now =
+				typeof named === 'string' && typeof machine !== 'string'
+					? formerNames.get(named)
+					: undefined;
+			if (now) {
+				throw {
+					code: 'WORKSPACE_RENAMED',
+					message: `The workspace '${String(named)}' is now named '${now}'.`,
+					details: { workspace: named, now, renamed_at: '2026-12-04T10:00:00.000Z' }
+				};
+			}
 			const handler = handlers[command];
 			if (!handler)
 				throw {
@@ -691,7 +947,9 @@ export function installFixtures(onCall?: (command: string, args: Args) => void):
 					details: null
 				};
 			try {
-				return handler((payload ?? {}) as Args);
+				return onMachine(typeof machine === 'string' ? machine : null, () =>
+					handler((payload ?? {}) as Args)
+				);
 			} catch (reason) {
 				if (reason instanceof Refusal)
 					throw { code: reason.code, message: reason.message, details: reason.details };

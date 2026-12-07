@@ -1,15 +1,16 @@
-//! Which sync service each of this machine's identities belongs to
-//! (workspace-delete FR-015): a `sync_state` key per identity,
-//! `identity:<machine id>`, valued with the service's ID. Connecting writes
-//! it, a switch of service keeps it, and a machine connected before they
-//! existed records its current identity in its first write transaction,
-//! and before it sends: never on a read (workspace-delete FR-015, as the
-//! orchestrator decided for this track and `workspace-rename`).
+//! Which service each of this machine's identities belongs to, so a
+//! workspace this machine first shared under an earlier identity can be told
+//! apart (workspace-rename FR-004, workspace-delete FR-015).
 //!
-//! A machine the admin removed and added again connects under a new
-//! identity, while the service still holds the workspaces it shared under
-//! the old one as theirs. [`earlier_identity`] finds such a workspace, so a
-//! delete, which the service would refuse, is refused here first.
+//! The admin can remove a machine and add it again, which gives it a new
+//! identity on the same service, while the service still holds the
+//! workspace's operations under the old one, and takes a workspace's name
+//! and its delete only from the identity that first sent them. A machine
+//! keeps, per identity, a `sync_state` key `identity:<machine id>` whose
+//! value is the service's ID. A write records it, connected or paused, in
+//! its own transaction, as connecting does, and so does a send before it
+//! reaches the network. Reading `sync.json` records nothing. The keys are
+//! kept through a switch of service, unlike the `shared:` keys.
 
 use crate::error::Result;
 use crate::sync::settings::Files;
@@ -20,14 +21,60 @@ pub fn key(machine: &str) -> String {
     format!("identity:{machine}")
 }
 
-/// Records that the identity `machine` belongs to the service `service`.
-pub fn record(tx: &Transaction<'_>, machine: &str, service: &str) -> Result<()> {
-    tx.execute(
-        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+/// Records that the identity `machine` belongs to the service `service`. An
+/// identity belongs to one service, which gave it, so a recorded one is
+/// left as it is.
+pub fn record(conn: &Connection, machine: &str, service: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO NOTHING",
         rusqlite::params![key(machine), service],
     )?;
     Ok(())
+}
+
+/// The service the identity `machine` belongs to, or `None` when it has no
+/// record.
+pub fn service_of(conn: &Connection, machine: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = ?1",
+            [key(machine)],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// The earlier identity of this machine that first shared the workspace
+/// `workspace` (its global ID) with the current service, or `None` when the
+/// current identity did, or the workspace has no outbox row on it.
+///
+/// An identity of the current service is the current identity, one recorded
+/// with the current service's ID, or one with no record, which counts as the
+/// current service's: that can refuse what the service would take, but never
+/// lets through what it would refuse. Of the workspace's outbox rows written
+/// by such identities, the earliest decides; rows written by an identity on
+/// another service are passed over, so a switch of service never counts.
+pub fn earlier_identity(
+    conn: &Connection,
+    workspace: &str,
+    current_machine: &str,
+    current_service: &str,
+) -> Result<Option<String>> {
+    let mut stmt =
+        conn.prepare("SELECT machine FROM sync_outbox WHERE workspace = ?1 ORDER BY id")?;
+    let machines = stmt
+        .query_map([workspace], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    for machine in machines {
+        if machine == current_machine {
+            return Ok(None);
+        }
+        match service_of(conn, &machine)? {
+            Some(service) if service != current_service => continue,
+            _ => return Ok(Some(machine)),
+        }
+    }
+    Ok(None)
 }
 
 /// The service and identity this machine writes as, live or paused, from
@@ -44,42 +91,12 @@ pub fn current(files: &Files) -> Result<Option<(String, String)>> {
 }
 
 /// Records the current identity, live or paused, under its service when it
-/// has no record yet, in the write transaction `tx`: every write's, the
-/// delete's, and the one a send opens before sending. The one function both
-/// tracks share.
+/// has no record yet, in the write transaction `tx`: the CLI's writes', the
+/// delete's, and the one a send opens before sending (workspace-delete
+/// FR-015).
 pub fn record_current(tx: &Transaction<'_>, files: &Files) -> Result<()> {
     let Some((service, machine)) = current(files)? else {
         return Ok(());
     };
-    tx.execute(
-        "INSERT OR IGNORE INTO sync_state (key, value) VALUES (?1, ?2)",
-        rusqlite::params![key(&machine), service],
-    )?;
-    Ok(())
-}
-
-/// The earlier identity of this machine the workspace with global ID
-/// `workspace` was first shared under on the service `service`, if it
-/// wasn't `current`: among the workspace's outbox rows written by an
-/// identity of this machine that belongs to `service`, the earliest names
-/// another identity. An identity with no record counts as `service`'s; one
-/// recorded under another service doesn't count, so a switch of service
-/// never trips it.
-pub fn earlier_identity(
-    conn: &Connection,
-    workspace: &str,
-    service: &str,
-    current: &str,
-) -> Result<Option<String>> {
-    let earliest: Option<String> = conn
-        .query_row(
-            "SELECT o.machine FROM sync_outbox o
-              WHERE o.workspace = ?1
-                AND IFNULL((SELECT value FROM sync_state WHERE key = 'identity:' || o.machine), ?2) = ?2
-              ORDER BY o.id LIMIT 1",
-            rusqlite::params![workspace, service],
-            |row| row.get(0),
-        )
-        .optional()?;
-    Ok(earliest.filter(|machine| machine != current))
+    record(tx, &machine, &service)
 }

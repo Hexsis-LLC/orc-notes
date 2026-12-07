@@ -1,7 +1,9 @@
 <!--
 	Instructions on one column template (ID, Instruction, Cadence, copy link),
 	read-only. The row named by `focus` is brought into view and focused, for
-	an instruction reference (FR-030).
+	an instruction reference (FR-030). Another machine's rows, with `machine`,
+	are named by its ID and theirs, `<machine-id>:<id>`, so they never match
+	this machine's of the same ID (sync-service FR-030).
 -->
 <script lang="ts">
 	import type { Instruction } from '$lib/api';
@@ -11,8 +13,18 @@
 	let {
 		instructions,
 		workspace = null,
+		machine = null,
 		focus = null
-	}: { instructions: Instruction[]; workspace?: string | null; focus?: string | null } = $props();
+	}: {
+		instructions: Instruction[];
+		workspace?: string | null;
+		machine?: string | null;
+		focus?: string | null;
+	} = $props();
+
+	function focused(instruction: Instruction): boolean {
+		return (machine ? `${machine}:${instruction.id}` : instruction.id) === focus;
+	}
 
 	function bringIntoView(row: HTMLElement) {
 		row.scrollIntoView({ block: 'center' });
@@ -22,7 +34,7 @@
 
 <ol class="rows">
 	{#each instructions as instruction (instruction.id)}
-		{#if instruction.id === focus}
+		{#if focused(instruction)}
 			<li class="row focused" tabindex="-1" {@attach bringIntoView}>
 				{@render row(instruction)}
 			</li>

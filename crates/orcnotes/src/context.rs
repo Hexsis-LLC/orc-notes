@@ -47,6 +47,9 @@ pub struct Context {
     committed: bool,
     /// The folder the command runs in, when not the process's.
     cwd: Option<PathBuf>,
+    /// The other machine's read-only copy a read reads, with `--machine`
+    /// (sync-service FR-028).
+    reading: Option<crate::holders::Copy>,
 }
 
 impl Context {
@@ -80,7 +83,19 @@ impl Context {
             replaying: None,
             committed: false,
             cwd: None,
+            reading: None,
         }
+    }
+
+    /// Makes the command's reads read `copy`, another machine's read-only
+    /// copy, instead of this machine's database.
+    pub fn read_from(&mut self, copy: crate::holders::Copy) {
+        self.reading = Some(copy);
+    }
+
+    /// The other machine's copy the command reads, if any.
+    pub fn reading(&self) -> Option<&crate::holders::Copy> {
+        self.reading.as_ref()
     }
 
     /// A context that records `command`'s operation, with the inputs it
@@ -118,12 +133,20 @@ impl Context {
             replaying: Some(replaying),
             committed: false,
             cwd: None,
+            reading: None,
         }
     }
 
     /// The store, given back after a replay.
     pub fn into_store(self) -> Store {
         self.store.expect("a replaying context holds its store")
+    }
+
+    /// Whether the command runs to replay another write's operation, so
+    /// checks that only the writing machine makes are left out
+    /// (workspace-rename FR-004).
+    pub fn is_replaying(&self) -> bool {
+        self.replaying.is_some()
     }
 
     /// Whether a write of the command committed.
@@ -189,6 +212,12 @@ impl Context {
             if let Some(draft) = draft {
                 crate::operations::record(tx, draft)?;
             }
+            // Every location this machine hasn't sent yet follows the
+            // write's own operation (workspace-locations FR-003); a replay
+            // sends nothing.
+            if replaying.is_none() {
+                orcnotes_core::sync::locate::record_unlocated(tx)?;
+            }
             if let (Some(replaying), Some(before)) = (&replaying, &before) {
                 crate::operations::reconcile(tx, replaying, before)?;
             }
@@ -208,6 +237,18 @@ impl Context {
     }
 
     pub fn store(&mut self) -> Result<&mut Store> {
+        // A read of another machine's copy reads only through `read` and
+        // `read_db`, so nothing reads this machine's work in its place
+        // (sync-service FR-028).
+        if let Some(copy) = &self.reading {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "this command can't read {}'s copy; run it without --machine",
+                    copy.machine.name
+                ),
+            ));
+        }
         if self.store.is_none() {
             let mut store = Store::open_default()?;
             self.log(format!("database: {}", store.path().display()));
@@ -224,6 +265,20 @@ impl Context {
         match &self.cwd {
             Some(cwd) => Ok(cwd.clone()),
             None => Ok(std::env::current_dir()?),
+        }
+    }
+
+    /// The canonical folder the command runs in, when it names a workspace
+    /// with `--workspace` outside any repository and doesn't replay an
+    /// operation: the folder a named workspace records as its location
+    /// (workspace-locations FR-002).
+    pub fn named_folder(&self) -> Result<Option<PathBuf>> {
+        if self.replaying.is_some() {
+            return Ok(None);
+        }
+        match self.locator()? {
+            Locator::Named(_) => Ok(Some(self.cwd()?.canonicalize()?)),
+            _ => Ok(None),
         }
     }
 
@@ -325,11 +380,31 @@ impl Context {
         self.checkpoint.take()
     }
 
+    /// Runs a read against the database: this machine's, or, with
+    /// `--machine`, the other machine's read-only copy.
+    pub fn read_db<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+        if let Some(copy) = &self.reading {
+            return copy.open()?.read(f);
+        }
+        self.store()?.read(f)
+    }
+
     /// Runs a read against the current workspace.
     pub fn read<T>(
         &mut self,
         f: impl FnOnce(&Transaction<'_>, &Workspace) -> Result<T>,
     ) -> Result<T> {
+        if let Some(copy) = &self.reading {
+            let name = self.workspace_flag.clone().ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidInput,
+                    "--machine reads another machine's copy, which has no checkout here; name the workspace with --workspace <name>",
+                )
+            })?;
+            return copy
+                .open()?
+                .read(|tx| f(tx, &workspace::find_by_name(tx, &name)?));
+        }
         let locator = self.locator()?;
         self.store()?.read(|tx| {
             let workspace = workspace::find(tx, &locator)?;

@@ -5,7 +5,7 @@ mod support;
 
 use serde_json::{Value, json};
 use std::time::Duration;
-use support::{TestService, machine_add, workspace_create};
+use support::{TestService, machine_add, workspace_create, workspace_locate};
 
 /// A service with one connected machine: the service, the machine's ID,
 /// and its token.
@@ -332,21 +332,74 @@ async fn given_a_workspace_a_machine_created_when_the_overview_is_read_then_it_s
     );
 }
 
+/// workspace-locations FR-010: a machine's paths reach the service, which
+/// keeps them in the operations it relays and shows none of them.
+mod given_a_machine_that_sends_a_workspaces_location {
+    use super::*;
+
+    const GID: &str = "0193a1b2-0000-7000-8000-0000000000aa";
+    const PATH: &str = "/Users/someone/work/notes";
+
+    async fn act() -> (TestService, support::Session, support::Reply) {
+        let (service, uid, token) = one_machine().await;
+        let reply = service
+            .send_ops(
+                &token,
+                &[
+                    workspace_create(&uid, 1, GID, "notes"),
+                    workspace_locate(&uid, 2, GID, PATH),
+                ],
+            )
+            .await;
+        let session = service.sign_in().await;
+        (service, session, reply)
+    }
+
+    #[tokio::test]
+    async fn then_the_service_takes_it() {
+        let (_service, _session, reply) = act().await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+
+    #[tokio::test]
+    async fn then_no_page_of_the_web_ui_shows_the_path() {
+        let (service, session, _) = act().await;
+        let mut pages = String::new();
+        for path in ["/", "/machines"] {
+            pages.push_str(&service.get(path, Some(&session.cookie)).await.body);
+        }
+        assert!(!pages.contains(PATH), "{pages}");
+    }
+}
+
 /// Review B L1 of PR #101: the token is checked before the body is read, so
-/// nobody without one makes the service read a large send.
+/// nobody without one makes the service read a large send. The request
+/// goes over a raw connection that sends only its headers, announcing
+/// 3 MiB, and reads the answer before any body: a client that uploads the
+/// body while the service answers and closes can fail to read the answer
+/// (review of workspace-rename's phases 1 and 2, L6).
 #[tokio::test]
 async fn given_no_machine_token_when_a_large_send_comes_then_it_is_refused_as_unauthorised() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let service = TestService::start().await;
-    let body = format!("{{\"ops\":[\"{}\"]}}", "x".repeat(3 * 1024 * 1024));
-
-    let reply = service
-        .client
-        .post(service.url("/v1/ops"))
-        .header("content-type", "application/json")
-        .body(body)
-        .send()
+    let mut stream = tokio::net::TcpStream::connect(service.running().addr)
         .await
-        .expect("the service answers");
+        .expect("the service listens");
+    stream
+        .write_all(
+            b"POST /v1/ops HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 3145728\r\n\r\n",
+        )
+        .await
+        .expect("the headers are sent");
 
-    assert_eq!(reply.status().as_u16(), 401);
+    let mut status = String::new();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        BufReader::new(stream).read_line(&mut status),
+    )
+    .await
+    .expect("the service answers before the body")
+    .expect("the status line is read");
+
+    assert!(status.starts_with("HTTP/1.1 401"), "{status}");
 }

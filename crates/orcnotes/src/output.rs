@@ -35,6 +35,12 @@ pub struct Output {
     /// on a connected machine, the text's last line, `Sync: sent.` or
     /// `Sync: queued, …`.
     pub sync: Option<orcnotes_sync_client::send::Report>,
+    /// The other machine's read-only copy a read came from (sync-service
+    /// FR-028): the envelope's `held_on` field, null for this machine's own
+    /// work, and the text's first line.
+    pub held_on: Option<(Value, String)>,
+    /// Notices the command itself gives, printed after the run's own.
+    pub notices: Vec<String>,
 }
 
 impl Output {
@@ -47,6 +53,8 @@ impl Output {
             checkpoint: None,
             session: None,
             sync: None,
+            held_on: None,
+            notices: Vec::new(),
         }
     }
 
@@ -114,6 +122,9 @@ fn print_result(
 ) -> io::Result<ExitCode> {
     match result {
         Ok(output) => {
+            let mut all = notices.to_vec();
+            all.extend(output.notices.iter().cloned());
+            let notices = all.as_slice();
             let mut out = String::new();
             if json {
                 let envelope = json!({
@@ -126,10 +137,14 @@ fn print_result(
                     "session": output.session,
                     "data_moved": data_moved,
                     "sync": output.sync,
+                    "held_on": output.held_on.as_ref().map(|(value, _)| value),
                 });
                 push_line(&mut out, &envelope.to_string());
             } else {
                 push_notices(&mut out, notices);
+                if let Some((_, line)) = &output.held_on {
+                    push_line(&mut out, line);
+                }
                 if !output.text.is_empty() {
                     push_line(&mut out, output.text.trim_end());
                 }

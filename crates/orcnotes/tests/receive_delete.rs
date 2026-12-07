@@ -1264,3 +1264,133 @@ mod given_a_copy_whose_delete_kept_failing_in_this_machines_database {
         assert_eq!(copies::stopped(&c.data).unwrap(), vec![]);
     }
 }
+
+fn renames_in(dir: &Path) -> i64 {
+    let store = orcnotes_core::Store::open(dir).unwrap();
+    store
+        .connection()
+        .query_row("SELECT COUNT(*) FROM workspace_renames", [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+}
+
+/// B, with its own workspace, holding A's copy of its workspace after A
+/// renamed it from `repo` to `parsnip-former`, then to `renamed`; and A after
+/// deleting it, with A's ID and its operations since.
+fn seeded_renamed() -> Seeded {
+    let (service, a, uid) = machine_a();
+    for name in ["parsnip-former", "renamed"] {
+        a.write(&["workspace", "rename", name, "--reason", "A clearer name"]);
+    }
+    let b = Env::new();
+    b.ok(&["init"]);
+    let before = relayed(&a, 0);
+    copies::apply(&b.data, B, &before).unwrap();
+    let run = run_at_terminal(
+        &a,
+        &a.repo,
+        &["workspace", "delete", "renamed"],
+        b"renamed\n",
+        Stdout::Terminal,
+    );
+    assert_eq!(run.code, 0, "{run:?}");
+    let since = relayed(&a, before.len());
+    Seeded {
+        _service: service,
+        a,
+        uid,
+        b,
+        since,
+    }
+}
+
+mod given_a_copy_holding_a_workspace_its_machine_renamed_then_deleted {
+    use super::*;
+
+    #[test]
+    fn then_the_copy_holds_its_rename() {
+        let seeded = seeded_renamed();
+        let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
+        assert_eq!(renames_in(&copy), 2);
+    }
+
+    #[test]
+    fn then_the_copys_files_hold_its_former_name() {
+        let seeded = seeded_renamed();
+        let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
+        assert!(files_hold(&copy, "parsnip-former"));
+    }
+
+    #[test]
+    fn when_b_applies_the_delete_then_no_file_of_the_copy_holds_its_former_name() {
+        let seeded = seeded_renamed();
+        copies::apply(&seeded.b.data, B, &seeded.since).unwrap();
+        let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
+        assert!(!files_hold(&copy, "parsnip-former"));
+    }
+
+    #[test]
+    fn when_b_applies_the_delete_then_the_copy_holds_no_rename() {
+        let seeded = seeded_renamed();
+        copies::apply(&seeded.b.data, B, &seeded.since).unwrap();
+        let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
+        assert_eq!(renames_in(&copy), 0);
+    }
+
+    #[test]
+    fn when_b_applies_the_delete_then_no_copy_stops() {
+        let seeded = seeded_renamed();
+        copies::apply(&seeded.b.data, B, &seeded.since).unwrap();
+        assert!(copies::stopped(&seeded.b.data).unwrap().is_empty());
+    }
+}
+
+/// [`linked_without_a_copy`]'s machine, whose linked workspace has a session
+/// and was renamed from `linked-before` in it.
+fn linked_and_renamed_without_a_copy(seeded: &Seeded) -> Env {
+    let c = linked_without_a_copy(seeded);
+    let store = orcnotes_core::Store::open(&c.data).unwrap();
+    store
+        .connection()
+        .execute_batch(
+            "INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at)
+             SELECT id, 's1', 'claude-code', '2026-12-03T10:00:00.000Z', '2026-12-03T10:00:00.000Z'
+               FROM workspaces WHERE name = 'linked-secret';
+             INSERT INTO workspace_renames (workspace_id, from_name, to_name, reason, session_id, renamed_at)
+             SELECT w.id, 'linked-before', 'linked-secret', 'A clearer name', s.id, '2026-12-03T10:00:00.000Z'
+               FROM workspaces w JOIN sessions s ON s.workspace_id = w.id
+              WHERE w.name = 'linked-secret';",
+        )
+        .unwrap();
+    drop(store);
+    c
+}
+
+mod given_a_linked_workspace_renamed_here_whose_machine_deleted_it {
+    use super::*;
+
+    #[test]
+    fn then_its_own_database_holds_its_rename() {
+        let seeded = seeded();
+        let c = linked_and_renamed_without_a_copy(&seeded);
+        assert_eq!(renames_in(&c.data), 1);
+    }
+
+    #[test]
+    fn when_the_delete_comes_then_its_own_database_holds_no_rename() {
+        let seeded = seeded();
+        let c = linked_and_renamed_without_a_copy(&seeded);
+        copies::apply(&c.data, B, &seeded.since).unwrap();
+        assert_eq!(renames_in(&c.data), 0);
+    }
+
+    #[test]
+    fn when_the_delete_comes_then_no_file_of_its_database_holds_its_former_name() {
+        let seeded = seeded();
+        let c = linked_and_renamed_without_a_copy(&seeded);
+        copies::apply(&c.data, B, &seeded.since).unwrap();
+        drop(orcnotes_core::Store::open(&c.data).unwrap());
+        assert!(!files_hold(&c.data, "linked-before"));
+    }
+}

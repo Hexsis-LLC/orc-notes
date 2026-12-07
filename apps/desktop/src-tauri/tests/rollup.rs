@@ -58,7 +58,7 @@ mod given_e4_waiting_two_levels_inside_e2 {
         #[test]
         fn then_e2s_card_rolls_up_e4_as_waiting_with_its_progress_and_fog() {
             let seeded = with_deep_ask();
-            let map = commands::map(&seeded.state, "ws", &ScopeArgs::default()).unwrap();
+            let map = commands::map(&seeded.state, None, "ws", &ScopeArgs::default()).unwrap();
             assert_eq!(
                 node(&map, "e2").unwrap()["rollup"],
                 json!({
@@ -74,7 +74,7 @@ mod given_e4_waiting_two_levels_inside_e2 {
         #[test]
         fn then_an_entry_with_nothing_inside_has_no_roll_up() {
             let seeded = with_deep_ask();
-            let map = commands::map(&seeded.state, "ws", &ScopeArgs::default()).unwrap();
+            let map = commands::map(&seeded.state, None, "ws", &ScopeArgs::default()).unwrap();
             assert_eq!(node(&map, "e1").unwrap()["rollup"], Value::Null);
         }
     }
@@ -85,7 +85,8 @@ mod given_e4_waiting_two_levels_inside_e2 {
         #[test]
         fn then_e2s_row_and_e3s_row_each_name_e4() {
             let seeded = with_deep_ask();
-            let listed = commands::entries(&seeded.state, "ws", &FilterArgs::default()).unwrap();
+            let listed =
+                commands::entries(&seeded.state, None, "ws", &FilterArgs::default()).unwrap();
             let waiting = |id: &str| {
                 listed["entries"]
                     .as_array()

@@ -67,91 +67,164 @@ pub async fn waiting_on_you(state: State<'_, AppState>) -> CommandResult {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn workspace(state: State<'_, AppState>, workspace: String) -> CommandResult {
-    commands::workspace(&state, &workspace)
+pub async fn workspace(
+    state: State<'_, AppState>,
+    machine: Option<String>,
+    workspace: String,
+) -> CommandResult {
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::workspace(&state, machine.as_deref(), &workspace),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn entries(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
     filter: Option<FilterArgs>,
 ) -> CommandResult {
-    commands::entries(&state, &workspace, &filter.unwrap_or_default())
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::entries(
+            &state,
+            machine.as_deref(),
+            &workspace,
+            &filter.unwrap_or_default(),
+        ),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn map(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
     scope: Option<ScopeArgs>,
 ) -> CommandResult {
-    commands::map(&state, &workspace, &scope.unwrap_or_default())
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::map(
+            &state,
+            machine.as_deref(),
+            &workspace,
+            &scope.unwrap_or_default(),
+        ),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn entry(state: State<'_, AppState>, workspace: String, entry: String) -> CommandResult {
-    commands::entry(&state, &workspace, &entry)
+pub async fn entry(
+    state: State<'_, AppState>,
+    machine: Option<String>,
+    workspace: String,
+    entry: String,
+) -> CommandResult {
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::entry(&state, machine.as_deref(), &workspace, &entry),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn human_note(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
     entry: String,
     version: Option<i64>,
 ) -> CommandResult {
-    commands::human_note(&state, &workspace, &entry, version)
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::human_note(&state, machine.as_deref(), &workspace, &entry, version),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn history(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
     entry: String,
 ) -> CommandResult {
-    commands::history(&state, &workspace, &entry)
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::history(&state, machine.as_deref(), &workspace, &entry),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn version(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
     entry: String,
     version: i64,
 ) -> CommandResult {
-    commands::version(&state, &workspace, &entry, version)
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::version(&state, machine.as_deref(), &workspace, &entry, version),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn compare(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
     entry: String,
     from: i64,
     to: i64,
 ) -> CommandResult {
-    commands::compare(&state, &workspace, &entry, from, to)
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::compare(&state, machine.as_deref(), &workspace, &entry, from, to),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn activity(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
     session: Option<String>,
     before: Option<i64>,
 ) -> CommandResult {
-    commands::activity(&state, &workspace, session.as_deref(), before)
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::activity(
+            &state,
+            machine.as_deref(),
+            &workspace,
+            session.as_deref(),
+            before,
+        ),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn session_log(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
     session: String,
     before: Option<i64>,
 ) -> CommandResult {
-    commands::session_log(&state, &workspace, &session, before)
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::session_log(&state, machine.as_deref(), &workspace, &session, before),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -162,14 +235,23 @@ pub async fn machine_instructions(state: State<'_, AppState>) -> CommandResult {
 #[tauri::command(rename_all = "snake_case")]
 pub async fn workspace_instructions(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
 ) -> CommandResult {
-    commands::workspace_instructions(&state, &workspace)
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::workspace_instructions(&state, machine.as_deref(), &workspace),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn build_reference(target: TargetArgs) -> CommandResult {
-    commands::build_reference(&target)
+pub async fn build_reference(
+    state: State<'_, AppState>,
+    machine: Option<String>,
+    target: TargetArgs,
+) -> CommandResult {
+    commands::build_reference(&state, machine.as_deref(), &target)
 }
 
 #[tauri::command(rename_all = "snake_case")]

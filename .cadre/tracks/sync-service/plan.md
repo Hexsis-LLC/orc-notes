@@ -1,18 +1,22 @@
 # Plan: Sync the owner's machines through a self-hosted service
 
 - Track: `sync-service`
-- Spec revision: 4
-- Plan revision: 5
+- Spec revision: 6
+- Plan revision: 7
 - Status: proposed
 
-The phases run in order, each on the last:
+The phases run in order, each on the last, except phase 4, which builds on phase 3's merged code and depends on phase 2 in the graph (below):
 
 1. Phase 1 records the owner's decisions and the ADRs, then builds the sync service, its web UI, per-machine tokens, and its Docker deployment. It adds no client code. One pull request.
 2. Phase 2 connects the CLI and the app to the service, then adds identity, the schema 6 data model, and the operation catalogue. No work moves.
 3. Phase 3 sends operations and shows other machines' work live and read-only. Its manual gate holds the measurements the plan asks for before two-way sync.
-4. Phase 4 is the plan's phase 4a: two-way sync for session work.
-5. Phase 5 is the plan's phase 4b: shared workspace configuration.
-6. Phase 6 is the owner's track-level check.
+4. Phase 4 shows every machine's work in the app's main views and the CLI, read-only, with machine-qualified references (issue #115), and lets the CLI read other machines' instructions (issue #116's reading part). No schema change; it ships in 0.5.1.
+5. Phase 5 applies global, harness, and machine instructions across the owner's machines (issue #116), in 0.5.1. It takes schema 9 on top of `workspace-rename`'s schema 8 and its migration on arrival, so it starts once that is on `main`.
+6. Phase 6 is the plan's phase 4a: two-way sync for session work.
+7. Phase 7 is the plan's phase 4b: shared workspace configuration.
+8. Phase 8 is the owner's track-level check.
+
+Phase 4 depends on phase 2, not phase 3, in the graph. Phase 3's product commits are merged and released in 0.5.0, and only its manual check (T3.10) waits. That check needs a release with issue #114's fix on both machines, which is 0.5.1, the release phase 4 ships in. So the owner checks T3.10 and T4.6 together on 0.5.1.
 
 The plan's optional phase 5, end-to-end encryption, isn't scheduled; it waits for the owner. Before phase 2 starts, the orchestrator runs a Cadre refresh that brings `.cadre/product.md`, `tech-stack.md`, and `guidelines.md` into line with the decisions phase 1 records.
 
@@ -95,92 +99,147 @@ The CLI and the app connect to the service, show every machine's status, and dis
 
 Machines send their operations; the service stores, numbers, and relays them; each machine applies the others' into a read-only copy per machine, and the app shows every machine's sessions and entries live, labelled, with other machines' machine-level instructions and policies read-only. Agents write only to their own machine's workspaces. Sync now, in Settings › Sync and as `orcnotes sync now`, sends and fetches at once and says what happened. Manual verification: the owner uses Sync now in Settings › Sync on each machine, and measures a write showing in the other app within a second, a day offline catching up in seconds, and the CLI's added time when the service is down, and decides with the measurements whether phase 4 starts.
 
-- [ ] T3.1 Test first, from PR #77's fix round ([#82](https://github.com/Hexsis-LLC/orc-notes/issues/82)): a workspace created after connecting, or while paused, gets no instruction floor, so another machine can take an old global number there and on this machine the number points at the global instruction. Either count a global renumber record in a workspace only when the workspace existed when it renumbered (`created_at <= renumbered_at`), or give a new workspace the floor and carry it in `workspace.create`; test the issue's case, and correct ADR 0003's note and `ensure_current`'s comment (FR-014, AC-014).
+- [x] T3.1 Test first, from PR #77's fix round ([#82](https://github.com/Hexsis-LLC/orc-notes/issues/82)): a workspace created after connecting, or while paused, gets no instruction floor, so another machine can take an old global number there and on this machine the number points at the global instruction. Either count a global renumber record in a workspace only when the workspace existed when it renumbered (`created_at <= renumbered_at`), or give a new workspace the floor and carry it in `workspace.create`; test the issue's case, and correct ADR 0003's note and `ensure_current`'s comment (FR-014, AC-014). <!-- commit: 99cdff3a5c4a039d393768a7b2b07345abd3c068 -->
   - Task dependencies: none
   - Commit group: instruction-floor
-- [ ] T3.2 Test first, from PR #77's fix round ([#83](https://github.com/Hexsis-LLC/orc-notes/issues/83)): under decision 12, as the orchestrator ruled, disconnecting a removed connection means leaving, not a pause: `sync disconnect` of a connection with `removed_at` keeps no paused connection, so the machine records nothing and numbers as an unconnected one, and re-adding it is a fresh first connect, with a full snapshot and a new identity, forgetting the old identity's `shared:` and `machine_seq:` keys and unsent operations. `Backlog::Adopt` goes. Amend the "Treat disconnecting as a pause" decision with the ruling, and record the case in the learning (FR-012, FR-015, AC-012).
+- [x] T3.2 Test first, from PR #77's fix round ([#83](https://github.com/Hexsis-LLC/orc-notes/issues/83)): under decision 12, as the orchestrator ruled, disconnecting a removed connection means leaving, not a pause: `sync disconnect` of a connection with `removed_at` keeps no paused connection, so the machine records nothing and numbers as an unconnected one, and re-adding it is a fresh first connect, with a full snapshot and a new identity, forgetting the old identity's `shared:` and `machine_seq:` keys and unsent operations. `Backlog::Adopt` goes. Amend the "Treat disconnecting as a pause" decision with the ruling, and record the case in the learning (FR-012, FR-015, AC-012). <!-- commit: b519b31a9487dfe8c214f704c9afbd1024ffba14 -->
   - Task dependencies: none
   - Commit group: removed-leaves
-- [ ] T3.3 Test first, from PR #77's fix round ([#84](https://github.com/Hexsis-LLC/orc-notes/issues/84)): connecting to another service also forgets the shares with every other service, deleting the `shared:` and `machine_seq:` keys of every identity but the new connection's, so a return to S1 after S2 is a fresh first connect with no sequence gap; handle or refuse S1's other machines' stale copy of a workspace, and record which; test S1, then S2, then S1 (FR-012, FR-015, AC-015).
+- [x] T3.3 Test first, from PR #77's fix round ([#84](https://github.com/Hexsis-LLC/orc-notes/issues/84)): connecting to another service also forgets the shares with every other service, deleting the `shared:` and `machine_seq:` keys of every identity but the new connection's, so a return to S1 after S2 is a fresh first connect with no sequence gap; handle or refuse S1's other machines' stale copy of a workspace, and record which; test S1, then S2, then S1 (FR-012, FR-015, AC-015). <!-- commit: a53d716f2b722d1f5829c76b9df991574707e552 -->
   - Task dependencies: none
   - Commit group: service-return
-- [ ] T3.4 Test first: the service's operations table and migration; `POST /v1/ops` with the core's envelope types, sequence-gap, unknown-kind, and size refusals, and repeats answered with the same `seq`; `GET /v1/ops?after=`; `POST /v1/cursor`; the stream relaying operations with `Last-Event-ID`; the web UI's workspace counts and how far behind each machine is (FR-016, AC-015).
+- [x] T3.4 Test first: the service's operations table and migration; `POST /v1/ops` with the core's envelope types, sequence-gap, unknown-kind, and size refusals, and repeats answered with the same `seq`; `GET /v1/ops?after=`; `POST /v1/cursor`; the stream relaying operations with `Last-Event-ID`; the web UI's workspace counts and how far behind each machine is (FR-016, AC-015). <!-- commit: ba49d7c8c6ed3b883280161657ab3019106815f3 -->
   - Task dependencies: T3.1, T3.2, T3.3
   - Commit group: service-ops
-- [ ] T3.5 Test first: the CLI sends after its commit within 1.5 seconds, skips the network for 30 seconds after a failure, and says `Sync: sent.` or `Sync: queued, …` and the `sync` JSON field; amend ADR 0004 and the skill (FR-017, AC-016, NFR-004).
+- [x] T3.5 Test first: the CLI sends after its commit within 1.5 seconds, skips the network for 30 seconds after a failure, and says `Sync: sent.` or `Sync: queued, …` and the `sync` JSON field; amend ADR 0004 and the skill (FR-017, AC-016, NFR-004). <!-- commit: a7434e5f036e3e77c5fe9aa95ae973203acc4ab3 -->
   - Task dependencies: T3.4
   - Commit group: cli-send
-- [ ] T3.6 Test first: the app's sync worker sends the outbox, receives operations, applies them into a read-only copy per machine with the cursor in the same transaction, and holds `sync-live.lock`; clock skew over 60 seconds warns in `sync status`, the app, and the web UI (FR-017, FR-018).
+- [x] T3.6 Test first: the app's sync worker sends the outbox, receives operations, applies them into a read-only copy per machine with the cursor in the same transaction, and holds `sync-live.lock`; clock skew over 60 seconds warns in `sync status`, the app, and the web UI (FR-017, FR-018). <!-- commit: a50fe4d5ac545c9473388068d5cd1d919e8b2309 -->
   - Task dependencies: T3.4
   - Commit group: app-sync
-- [ ] T3.7 Test first: the app shows other machines' sessions, entries, and machine-level instructions and policies, labelled and read-only; run `svelte-autofixer` on every changed component (FR-018, AC-016).
+- [x] T3.7 Test first: the app shows other machines' sessions, entries, and machine-level instructions and policies, labelled and read-only; run `svelte-autofixer` on every changed component (FR-018, AC-016). <!-- commit: 718a2dfb7a1a4c05726c74ee2d35dc7efb42846d -->
   - Task dependencies: T3.6
   - Commit group: app-views
-- [ ] T3.8 Test first: nothing on the machine-local list enters the outbox; a day of recorded operations catches up in seconds; amend ADR 0008 (FR-022, AC-015, NFR-004).
+- [x] T3.8 Test first: nothing on the machine-local list enters the outbox; a day of recorded operations catches up in seconds; amend ADR 0008 (FR-022, AC-015, NFR-004). <!-- commit: c0a0d6b030c59a9212f3ef539cdfc94aa33393ac -->
   - Task dependencies: T3.5, T3.6
   - Commit group: view-checks
-- [ ] T3.9 Test first, against the service started in process: `orcnotes sync now` sends every queued operation and fetches and applies the other machines' new ones at once, ignoring the 30-second skip after a failed send, which a success ends and a failure starts again; it says how many it sent and received, in text and JSON, or why it couldn't, keeping what's queued; it refuses with `SYNC_NOT_CONNECTED`, `SYNC_SERVICE_UNREACHABLE`, and `SYNC_MACHINE_REMOVED`, each with advice a test follows; run beside the app's sync worker it applies nothing twice. Settings › Sync's Sync now button does the same through the same code with `sync_now`, added to ADR 0007's pinned lists, reconnects a stream that's waiting to, and shows the counts or the reason; run `svelte-autofixer` on every changed component. Update the skill and amend ADRs 0004 and 0007 (FR-024, AC-021).
+- [x] T3.9 Test first, against the service started in process: `orcnotes sync now` sends every queued operation and fetches and applies the other machines' new ones at once, ignoring the 30-second skip after a failed send, which a success ends and a failure starts again; it says how many it sent and received, in text and JSON, or why it couldn't, keeping what's queued; it refuses with `SYNC_NOT_CONNECTED`, `SYNC_SERVICE_UNREACHABLE`, and `SYNC_MACHINE_REMOVED`, each with advice a test follows; run beside the app's sync worker it applies nothing twice. Settings › Sync's Sync now button does the same through the same code with `sync_now`, added to ADR 0007's pinned lists, reconnects a stream that's waiting to, and shows the counts or the reason; run `svelte-autofixer` on every changed component. Update the skill and amend ADRs 0004 and 0007 (FR-024, AC-021). <!-- commit: 4adf9b65a4ec94813ff58bcb17524a7e7660598c -->
   - Task dependencies: T3.5, T3.6
   - Commit group: sync-now
 - [ ] T3.10 User Manual Verification
 
 - Phase completion commit: pending
 
-## Phase 4: Two-way sync for session work
+## Phase 4: Every machine's work in the main views and the CLI, read-only
 
-- Phase dependencies: P3
+- Phase dependencies: P2
 
 ### Outcome
 
-Each machine replays every operation into its main database in service order, with rewind and replay, holds as facts, the checked-again and judged-once split, and history rebuilt by replay. Session-work clashes become sync conflicts that `sync settle --redo|--drop` ends on every machine. Sessions move only with `session resume --reason`. The CLI catches up on its own. Manual verification: two machines do session work on one workspace through the deployed service, including a session move and a settled conflict; read the interleaving tests.
+The app's Workspaces tab, sidebar, and every workspace view show every machine's workspaces: entries, human notes, maps, sessions, logs, activity, Waiting on you, and workspace instructions. Another machine's views read from its read-only copy, labelled with its machine, how current the copy is, and read-only. References may name the owning machine (`orcnotes://<machine>@<workspace>/…`), and one resolver opens them in the CLI and the app on any machine, so a reference copied on the Mac opens on the Linux machine that owns the workspace. Agents read other machines' work with `--machine`, and every entry shows the session, harness, and machine that own it. Writes stay on the owning machine. No schema change. Manual verification: the owner runs AC-028 on 0.5.1 on both machines, together with phase 3's T3.10.
 
-- [ ] T4.1 Test first: replay into the main database in service order, rewinding to the last confirmed state and reapplying unconfirmed operations; `sync_log`, `sync_state`, and the cursor in the replay's transaction; holds as facts; the checked-again and judged-once split per operation kind; already-so no-ops and moot operations; phase 3's copies folded in (FR-019, FR-020).
+Before T4.5 starts, `workspace-locations` (#113) is merged on `main`, and this phase's branch merges `main` in, never rebasing. Issue #114's fix lands on `main` first too. Each commit group is its own pull request to `main`.
+
+- [x] T4.1 Load the `docs-governance` and `domain-modeling` skills. Add the register's two entries dated 2026-12-04, quoting the owner exactly as spec FR-025 does (#115, and #116 with its clarification), and a dated Changed note on decision 4 of "Build sync to the approved plan" and on every other decision or doc that says global and harness instructions apply only on their own machine, found by an agreement search and recorded in the phase learning. Check `docs/adr/` on `main` and the open tracks' branches for the next free number, and write the ADR for reading other machines' copies and machine-qualified references, with the options FR-027 considered. Amend ADRs 0003 and 0009 (the reference forms and the routes). Add **Owning machine** and **Machine-qualified reference** to `GLOSSARY.md` (FR-025, AC-022). <!-- commit: 586a72e9fcfc35ac87942e5101bee786c9cda8c6 -->
   - Task dependencies: none
-  - Commit group: replay
-- [ ] T4.2 Test first: history rebuilt by replay with `written_on` and `applied_at`; version numbers in service order with `final: false`; `changes --since` and `log --since` by time received here (FR-019).
-  - Task dependencies: T4.1
-  - Commit group: history
-- [ ] T4.3 Test first: `sync_conflicts`, `SYNC_CONFLICT_PENDING`, `sync show`, and `sync settle --redo|--drop` with held-together operations; each session-work clash (taken-over entries, links, log lines naming deleted entries, duplicate session names) produces its conflict and settles on both machines (FR-020, AC-017).
-  - Task dependencies: T4.1
-  - Commit group: conflicts
-- [ ] T4.4 Test first: session moves with `session resume --reason`; `SESSION_ON_OTHER_MACHINE`; stale sessions scoped to this machine; `--next-by subagent` requiring `--runs-on`; the CLI's catch-up within 1.5 seconds with no app live; `SYNC_UPDATE_REQUIRED`; sync notices. Update the skill and amend ADRs 0004 and 0005 (FR-021, AC-018).
-  - Task dependencies: T4.3
-  - Commit group: sessions
-- [ ] T4.5 Test first: recorded two-machine streams replayed in every interleaving end in identical databases on both machines, and no write already made is refused on replay because of a hold (NFR-005, AC-017).
-  - Task dependencies: T4.2, T4.4
-  - Commit group: interleavings
+  - Commit group: browse-decisions
+- [x] T4.2 Test first: in the `orcnotes` library, the one function that lists what this machine holds, its own database and each copy with machine ID, name, `as_of`, and stopped reason, opening copies read-only, never migrating, writing, or locking them; the core's reference parser and builder for `orcnotes://<machine>@<workspace>/…` and `orcnotes://<machine>@/instruction/<i>`, with ADR 0003's percent-encoding; one resolver with every case of FR-027, `REFERENCE_AMBIGUOUS`, and the notice for a name held here and by a copy; and the rule for when a reference is built qualified. Every entry and session read in the core carries its owner (FR-029). Every reference test from before passes unchanged (FR-026, FR-027, FR-029, AC-023, AC-025). <!-- commit: bf813751a26414982398e1f2207ac7ccd198cae9 -->
+  - Task dependencies: none
+  - Commit group: holders
+- [x] T4.3 Test first: `--machine <name>` on every read command that names a workspace, with a test pinning the list; `WORKSPACE_ON_OTHER_MACHINE` for `--workspace` naming a name only a copy holds, with advice a test follows, and for every write naming another machine's workspace, writing nothing; the `From <machine>'s read-only copy, as of <time>.` line and the envelope's `held_on`; `orcnotes show` and `orcnotes link … --machine` through T4.2's resolver and builder; `workspace list --all-machines` and `instructions list --all-machines`; the owner in `entry` and `session` output. The end-to-end test: two data folders and the service in process, a reference built from the first's copy of the second opens in the second. Reading a copy leaves its bytes unchanged. Update the skill and amend ADR 0004 (FR-028, FR-029, FR-031, AC-023, AC-024, AC-025, AC-027). <!-- commit: 39c76885a9001894d9125e01cb87626264c8df21 -->
+  - Task dependencies: T4.2
+  - Commit group: cli-reads
+- [ ] T4.4 Test first: every read command of the app takes an optional `machine` and reads that copy through T4.2; `workspaces` returns every machine's workspaces keyed by owning machine and workspace global ID, using `workspace-locations`' machine-list function once it's on `main`; `waiting_on_you` includes other machines' entries; `resolve_reference` and `build_reference` follow FR-027; `other_machines` keeps only machine status, global friction policies, and stopped copies; the data-folder watcher also watches the copies' databases. ADR 0007's pinned names don't change; amend ADRs 0007 and 0008 and `desktop-app.md`'s command contract (FR-030, AC-026).
+  - Task dependencies: T4.2
+  - Commit group: app-reads
+- [ ] T4.5 Merge `main` in, with `workspace-locations` on it. Test first: the `/m/<machine-id>/w/<workspace>/…` routes over the same view components; the Workspaces tab and sidebar listing every machine's workspaces on `workspace-locations`' card, labelled with machine, open sessions with harness, and activity, with its rows for another machine linking here; the read-only bar with machine, how current the copy is, and a stopped copy's reason, and no action on this machine in those views; Copy link, Open reference, deep links, and Markdown links through FR-027, with the toast for a name held here and elsewhere; Waiting on you labelled by machine; the Instructions screen showing other machines' global and harness instructions, labelled. Use the `svelte` MCP server and run `svelte-autofixer` on every changed component until it reports nothing. Take headless screenshots of every changed view over fixtures, in light and dark, at 360 and 1200 pixels, never of the machine's own screen, and put them in the pull request. Update `desktop-app.md`'s routes and screens (FR-030, AC-026).
+  - Task dependencies: T4.4
+  - Commit group: app-views
 - [ ] T4.6 User Manual Verification
 
 - Phase completion commit: pending
 
-## Phase 5: Shared workspace configuration
+## Phase 5: Global, harness, and machine instructions across the owner's machines
 
 - Phase dependencies: P4
 
 ### Outcome
 
-Workflow, status, transition, `move-entries`, threshold, idle-after, workspace instruction, and workspace policy operations replay with `expect`; the three clash walkthroughs and every row of the configuration table pass in both orders. Manual verification: the owner reshapes a workflow on one machine while the other moves entries, and settles the conflict; read the walkthrough tests.
+Global and harness instructions apply on every connected machine, and an instruction can be scoped to one machine, or to one harness on one machine. Each machine's instructions take numbers that end in its slot followed by 0, so no two machines' numbers clash; the upgrade moves the ones it must, with pointers. Another machine's instructions are kept here as rows this machine doesn't own, refreshed by the CLI from that machine's copy; pending state and acknowledgements stay per session. Manual verification: the owner runs AC-031 on both machines.
 
-- [ ] T5.1 Test first: workflow, status, transition, and `move-entries` operations with `expect`; human notes carried by entry ID and rechecked on replay; `--redo` taking each command's own flags; `status set --position` last writer by service order (FR-023, AC-019).
+This phase ships in 0.5.1 and takes schema 9. It starts once `workspace-rename`'s schema 8 and its migration of an older snapshot on arrival (its FR-016, built in its T1.5, PR #123) are on `main`; this phase's branch merges `main` in then, never rebasing. 0.5.1's release notes say to upgrade the service before the machines.
+
+- [ ] T5.1 Test first, on `main` with `workspace-rename`'s migration on arrival: add its step from schema 8 to 9, so a `workspace.snapshot` or `machine.snapshot` from schema 7 or 8 applies on a schema 9 machine, with a fixture snapshot from schema 8 committed beside rename's schema 7 one; a newer schema is still refused. Record in the learning which steps exist (FR-033, AC-030).
   - Task dependencies: none
-  - Commit group: workflow-ops
-- [ ] T5.2 Test first: threshold, idle-after, workspace instruction, and workspace friction policy operations with `expect`; fresh `--user-said` on a threshold or policy redo; identical concurrent changes as no-ops; a threshold change applying from each session's next write after receipt (FR-023, AC-019).
+  - Commit group: snapshot-migration
+- [ ] T5.2 Test first: schema 9, backing up first: `instructions.layer` gains `machine`, and `instructions` gains its scope's machine and its owning machine; T5.1's step for it. The upgrade's renumbering of this machine's own global, harness, and machine instructions to numbers ending in its slot followed by 0, kept in `instruction_renumbers` with `INSTRUCTION_RENUMBERED` pointers, and the fresh `machine.snapshot` the next write records; connecting numbers by the same rule. `instructions.add` and `instructions.edit` at body version 2, with readers of version 1 kept. Amend ADRs 0003, 0015, and 0019 (FR-033, FR-035, AC-030).
   - Task dependencies: T5.1
-  - Commit group: settings-ops
-- [ ] T5.3 Test first: the three walkthroughs and every configuration-table row, in both orders, with the plan's refusal texts. Update the skill and the docs (FR-023, AC-019).
+  - Commit group: instruction-schema
+- [ ] T5.3 Test first, with two data folders as two machines and two harnesses: `instructions add --layer global|harness|machine|workspace [--harness] [--machine]` with every FR-032 refusal; `instructions edit --machine` and `--any-machine`; other machines' instructions kept as rows this machine doesn't own, refreshed by the CLI from their copies only when a copy's cursor moved; each scope applying to exactly its sessions; pending state, acknowledgements, and `every:N` per session; notices for another machine's edit or removal of an instruction pending here; `INSTRUCTION_ON_OTHER_MACHINE`; a clashing number held back, with `sync status` saying to update that machine; the one-time upgrade notice; `orcnotes instructions` showing scope and owner in text and JSON. Update the skill and amend ADR 0005 (FR-032, FR-034, FR-035, FR-036, AC-029, AC-030).
   - Task dependencies: T5.2
-  - Commit group: walkthroughs
-- [ ] T5.4 User Manual Verification
+  - Commit group: instruction-scopes
+- [ ] T5.4 Test first: the app's Instructions screen shows each instruction's scope and owning machine, read-only. Use the `svelte` MCP server and `svelte-autofixer`, with headless screenshots over fixtures in light and dark at 360 and 1200 pixels in the pull request (FR-036, AC-029).
+  - Task dependencies: T5.3
+  - Commit group: instruction-views
+- [ ] T5.5 User Manual Verification
 
 - Phase completion commit: pending
 
-## Phase 6: Track-level User Manual Verification
+## Phase 6: Two-way sync for session work
+
+- Phase dependencies: P3, P5
+
+### Outcome
+
+Each machine replays every operation into its main database in service order, with rewind and replay, holds as facts, the checked-again and judged-once split, and history rebuilt by replay. Session-work clashes become sync conflicts that `sync settle --redo|--drop` ends on every machine. Sessions move only with `session resume --reason`. The CLI catches up on its own. Manual verification: two machines do session work on one workspace through the deployed service, including a session move and a settled conflict; read the interleaving tests.
+
+- [ ] T6.1 Test first: replay into the main database in service order, rewinding to the last confirmed state and reapplying unconfirmed operations; `sync_log`, `sync_state`, and the cursor in the replay's transaction; holds as facts; the checked-again and judged-once split per operation kind; already-so no-ops and moot operations; phase 3's copies folded in, with phase 4's reads across machines then reading one database and keeping the owning machine and machine-qualified references (FR-019, FR-020).
+  - Task dependencies: none
+  - Commit group: replay
+- [ ] T6.2 Test first: history rebuilt by replay with `written_on` and `applied_at`; version numbers in service order with `final: false`; `changes --since` and `log --since` by time received here (FR-019).
+  - Task dependencies: T6.1
+  - Commit group: history
+- [ ] T6.3 Test first: `sync_conflicts`, `SYNC_CONFLICT_PENDING`, `sync show`, and `sync settle --redo|--drop` with held-together operations; each session-work clash (taken-over entries, links, log lines naming deleted entries, duplicate session names) produces its conflict and settles on both machines (FR-020, AC-017).
+  - Task dependencies: T6.1
+  - Commit group: conflicts
+- [ ] T6.4 Test first: session moves with `session resume --reason`; `SESSION_ON_OTHER_MACHINE`; stale sessions scoped to this machine; `--next-by subagent` requiring `--runs-on`; the CLI's catch-up within 1.5 seconds with no app live; `SYNC_UPDATE_REQUIRED`; sync notices. Update the skill and amend ADRs 0004 and 0005 (FR-021, AC-018).
+  - Task dependencies: T6.3
+  - Commit group: sessions
+- [ ] T6.5 Test first: recorded two-machine streams replayed in every interleaving end in identical databases on both machines, and no write already made is refused on replay because of a hold (NFR-005, AC-017).
+  - Task dependencies: T6.2, T6.4
+  - Commit group: interleavings
+- [ ] T6.6 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 7: Shared workspace configuration
+
+- Phase dependencies: P6
+
+### Outcome
+
+Workflow, status, transition, `move-entries`, threshold, idle-after, workspace instruction, and workspace policy operations replay with `expect`; the three clash walkthroughs and every row of the configuration table pass in both orders. Manual verification: the owner reshapes a workflow on one machine while the other moves entries, and settles the conflict; read the walkthrough tests.
+
+- [ ] T7.1 Test first: workflow, status, transition, and `move-entries` operations with `expect`; human notes carried by entry ID and rechecked on replay; `--redo` taking each command's own flags; `status set --position` last writer by service order (FR-023, AC-019).
+  - Task dependencies: none
+  - Commit group: workflow-ops
+- [ ] T7.2 Test first: threshold, idle-after, workspace instruction, and workspace friction policy operations with `expect`; fresh `--user-said` on a threshold or policy redo; identical concurrent changes as no-ops; a threshold change applying from each session's next write after receipt (FR-023, AC-019).
+  - Task dependencies: T7.1
+  - Commit group: settings-ops
+- [ ] T7.3 Test first: the three walkthroughs and every configuration-table row, in both orders, with the plan's refusal texts. Update the skill and the docs (FR-023, AC-019).
+  - Task dependencies: T7.2
+  - Commit group: walkthroughs
+- [ ] T7.4 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 8: Track-level User Manual Verification
 
 ### Outcome
 
 The human verifies the complete track against the approved specification and acceptance criteria, including AC-020: two machines doing real work on one workspace through the deployed service.
 
-- [ ] T6.1 User Manual Verification
+- [ ] T8.1 User Manual Verification
 
 - Phase completion commit: pending
 
@@ -191,6 +250,8 @@ Pending. The owner pre-approved the plan on 2026-11-30; the orchestrator approve
 - Revision 2, 2026-11-30: spec revision 2 makes sign-in never lock, as the owner answered "No lock", with a secret of at least 64 characters, per-day counts of wrong tries, and a sign-in rate limit; the graph is unchanged. Approved by the orchestrator under the owner's standing rule 2.
 - Revision 3, 2026-12-01: spec revision 3 compares the secret before the sign-in rate limit; the graph is unchanged. T1.5's completed text still names the lockouts it first built, which round 2 removed (`07cba87`): Cadre refuses to change a completed task's text, and spec revision 3 governs. Approved by the orchestrator under the owner's standing rule 2.
 - Revision 4, 2026-12-02: plan revision 4 adds T3.1 to T3.3, PR #77's fix-round Mediums (#82, #83, #84), as phase 3's first tasks, and renumbers phase 3's other tasks after them; the specification is unchanged. Phase 1's and phase 2's completed tasks carry their commits from the execution journal. The owner chose "Merge now, fix first in phase 3"; the orchestrator approves the revision.
+- Revision 7, 2026-12-04: spec revision 6 puts phase 5 in 0.5.1, as the owner said ("Everything in 0.5.1."), as schema 9 after `workspace-rename`'s schema 8 and its migration on arrival: phase 5's gate, T5.1 (the step from 8 to 9 on rename's migration), and T5.2 (schema 9) change, and the graph is unchanged. T4.1 to T4.3 carry their commits from the execution journal. Approved by the orchestrator under the owner's standing rules.
+- Revision 6, 2026-12-04: spec revision 5 adds phases 4 and 5, from the owner's requests of 2026-12-04 (#115, #116). Phase 4 (T4.1 to T4.6) shows every machine's work read-only in the main views and the CLI, with machine-qualified references, and no schema change, for 0.5.1. Phase 5 (T5.1 to T5.5) applies global, harness, and machine instructions across machines, with a schema change, after a snapshot migration on arrival. The pending phases 4, 5, and 6 become 6, 7, and 8, with their tasks renumbered (T4.x to T6.x, T5.x to T7.x, T6.1 to T8.1) and their text unchanged except T6.1's note on phase 4's reads; phase 6 now also depends on P5. Phase 4 depends on P2, because phase 3's manual check waits for 0.5.1. No completed task changes; T3.1 to T3.9 carry their commits from the execution journal. Approved by the orchestrator under the owner's standing rules.
 - Revision 5, 2026-12-03: spec revision 4 adds Sync now (FR-024, AC-021), which the owner asked for on 2026-12-03; plan revision 5 adds it as T3.9, after T3.5 and T3.6, in a new commit group (`sync-now`), and phase 3's manual verification moves to T3.10. T2.6 and phase 2's completion carry `b14956e`, as the execution journal records them. Approved by the orchestrator under the owner's standing rules.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->

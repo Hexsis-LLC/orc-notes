@@ -2,6 +2,8 @@ import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { installFixtures } from '$lib/api/fixtures/index';
+import { omarchyMachine } from '$lib/api/fixtures/data';
 import { clearMocks, mockBackend } from '$lib/api/testing';
 import { toasts } from '$lib/nav/toasts.svelte';
 import OpenReference from './OpenReference.svelte';
@@ -80,5 +82,28 @@ describe('Given the field and a focus request', () => {
 		flushSync();
 
 		expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Open reference' }));
+	});
+});
+
+// The reference the Instructions screen's Copy link gives for Omarchy's
+// harness instruction (sync-service FR-030).
+describe("Given Omarchy's harness instruction i20 in the sample data", () => {
+	beforeEach(() => {
+		goto.mockReset();
+		installFixtures();
+		render(OpenReference);
+	});
+
+	afterEach(() => {
+		clearMocks();
+		toasts.clear();
+	});
+
+	describe('When its reference is opened', () => {
+		beforeEach(() => open('orcnotes://Omarchy@/instruction/i20'));
+
+		it('Then Instructions opens focused on it, by machine and ID', () => {
+			expect(goto).toHaveBeenCalledWith(`/instructions?focus=${omarchyMachine.id}:i20`);
+		});
 	});
 });

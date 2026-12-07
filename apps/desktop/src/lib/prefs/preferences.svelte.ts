@@ -5,6 +5,7 @@
  * of any reference.
  */
 import { isCamera, type Camera } from '$lib/components/map/camera';
+import { keyFor, splitKey, workspaceKey } from '$lib/nav/machine';
 
 export type EntriesView = 'list' | 'map' | 'kanban';
 
@@ -31,7 +32,10 @@ function write(key: string, value: string): void {
 	}
 }
 
-/** The view a workspace opens in: the last one used there, or the list. */
+/**
+ * The view a workspace opens in: the last one used there, or the list.
+ * `workspace` is its key, which names another machine's.
+ */
 export function lastView(workspace: string): EntriesView {
 	const stored = read(viewKey(workspace));
 	return (views as readonly string[]).includes(stored ?? '') ? (stored as EntriesView) : 'list';
@@ -39,6 +43,47 @@ export function lastView(workspace: string): EntriesView {
 
 export function rememberView(workspace: string, view: EntriesView): void {
 	write(viewKey(workspace), view);
+}
+
+function remove(key: string): void {
+	try {
+		localStorage.removeItem(key);
+	} catch {
+		// Storage is unavailable: nothing was kept to remove.
+	}
+}
+
+/**
+ * Moves the view remembered for a workspace's former name to its name now,
+ * unless the new name has its own, and forgets the former name's
+ * (workspace-rename FR-019). A storage failure changes nothing.
+ */
+export function moveView(from: string, to: string): void {
+	const stored = read(viewKey(from));
+	if (stored === null) return;
+	if (read(viewKey(to)) === null) write(viewKey(to), stored);
+	remove(viewKey(from));
+}
+
+/**
+ * Moves each workspace's former names' remembered views to its name now.
+ * Views are kept by workspace key, so another machine's rename moves only
+ * that machine's view, never this machine's for a workspace of the same
+ * name (sync-service FR-030).
+ */
+export function moveViews(
+	cards: {
+		name: string;
+		former_names?: string[];
+		read_only?: boolean;
+		machine?: { id: string } | null;
+	}[]
+): void {
+	for (const card of cards) {
+		const key = keyFor(card);
+		const { machine } = splitKey(key);
+		for (const former of card.former_names ?? []) moveView(workspaceKey(former, machine), key);
+	}
 }
 
 class FogPreference {

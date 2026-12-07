@@ -4,41 +4,23 @@
   "title": "Sync the owner's machines through a self-hosted service",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 5,
+  "checkpoint": "ready",
+  "revision": 7,
   "dependencies": [],
   "commits": {
-    "spec": "op:revise-641733a7070f6703644a556078e04225",
-    "plan": "op:revise-641733a7070f6703644a556078e04225",
-    "dependencyContext": "op:revise-641733a7070f6703644a556078e04225"
+    "spec": "op:revise-95c5d9677270444bdf72bdf1f78a7139",
+    "plan": "op:revise-95c5d9677270444bdf72bdf1f78a7139",
+    "dependencyContext": "op:revise-95c5d9677270444bdf72bdf1f78a7139"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "31543b5b86beefc4308ab7763590d1149637aae5",
-    "expectedCommit": "cadre(implement): start sync-service",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-03T11-50-39-999Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-03T11:50:39.999Z",
-    "executionId": "2026-12-03T11-50-39-999Z",
-    "journal": "executions/execution-2026-12-03T11-50-39-999Z.json",
-    "mode": "sequential",
-    "approvalMode": "phase",
-    "approvalPolicyVersion": 2,
-    "graphDigest": "3807c594d37d01dbaaae8e9254607ef23d69e7b819586c2ae0d75a8733600b3b",
-    "planRevision": 5
-  },
+  "operation": null,
   "lastExecution": {
-    "executionId": "2026-12-03T10-25-48-619Z",
-    "journal": "executions/execution-2026-12-03T10-25-48-619Z.json",
+    "executionId": "2026-12-04T13-36-24-866Z",
+    "journal": "executions/execution-2026-12-04T13-36-24-866Z.json",
     "approvalMode": "phase",
     "approvalPolicyVersion": 2,
-    "planRevision": 4,
-    "graphDigest": "05ee5017d3d2ced9376b73e8006f730a40aae1332f162432990c9d163c431472"
+    "planRevision": 6,
+    "graphDigest": "e6a750bf968abd2c3f197ecda4216b335843198a92a8ffb97daae5a571444f01"
   },
   "reviewCycles": [],
   "history": [
@@ -145,6 +127,68 @@
         "approvalPolicyVersion": 2,
         "planRevision": 3,
         "graphDigest": "01788cbe5b831134a6fd199f57413ec39a02fb0a576992e7eb04b57cff9fd911"
+      }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-0baa874eddeb02678f842a96d24b70fa",
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "31543b5b86beefc4308ab7763590d1149637aae5",
+        "expectedCommit": "cadre(implement): start sync-service",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-03T11-50-39-999Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-03T11:50:39.999Z",
+        "executionId": "2026-12-03T11-50-39-999Z",
+        "journal": "executions/execution-2026-12-03T11-50-39-999Z.json",
+        "mode": "sequential",
+        "approvalMode": "phase",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "3807c594d37d01dbaaae8e9254607ef23d69e7b819586c2ae0d75a8733600b3b",
+        "planRevision": 5
+      },
+      "previousLastExecution": {
+        "executionId": "2026-12-03T10-25-48-619Z",
+        "journal": "executions/execution-2026-12-03T10-25-48-619Z.json",
+        "approvalMode": "phase",
+        "approvalPolicyVersion": 2,
+        "planRevision": 4,
+        "graphDigest": "05ee5017d3d2ced9376b73e8006f730a40aae1332f162432990c9d163c431472"
+      }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-95c5d9677270444bdf72bdf1f78a7139",
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "f1ea71471ad2d8e41b5f59d67e82beaa79be1dac",
+        "expectedCommit": "cadre(implement): start sync-service",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-04T13-36-24-866Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-04T13:36:24.866Z",
+        "executionId": "2026-12-04T13-36-24-866Z",
+        "journal": "executions/execution-2026-12-04T13-36-24-866Z.json",
+        "mode": "sequential",
+        "approvalMode": "phase",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "e6a750bf968abd2c3f197ecda4216b335843198a92a8ffb97daae5a571444f01",
+        "planRevision": 6
+      },
+      "previousLastExecution": {
+        "executionId": "2026-12-03T11-50-39-999Z",
+        "journal": "executions/execution-2026-12-03T11-50-39-999Z.json",
+        "approvalMode": "phase",
+        "approvalPolicyVersion": 2,
+        "planRevision": 5,
+        "graphDigest": "3807c594d37d01dbaaae8e9254607ef23d69e7b819586c2ae0d75a8733600b3b"
       }
     }
   ]

@@ -135,6 +135,21 @@ fn find(conn: &Connection, name: &str) -> orcnotes_core::Result<Workspace> {
     workspace::find_by_name(conn, name)
 }
 
+/// Fills in owners' and sessions' machines that their sessions don't
+/// record with the machine whose work was read (sync-service FR-029), and,
+/// for another machine's copy, says where the read came from.
+pub fn owned(state: &AppState, machine: Option<&str>, result: CommandResult) -> CommandResult {
+    let mut data = result?;
+    if let Some(reading) = state.reading(machine) {
+        orcnotes::holders::fill_owners(&mut data, &reading);
+    }
+    if let (Some(machine), Some(object)) = (machine, data.as_object_mut()) {
+        let copy = state.copy(machine)?;
+        object.insert("held_on".to_owned(), copy.held_on());
+    }
+    Ok(data)
+}
+
 fn value(serializable: impl serde::Serialize) -> CommandResult {
     Ok(serde_json::to_value(serializable)?)
 }
@@ -157,22 +172,240 @@ pub fn database_status(state: &AppState) -> CommandResult {
     value(state.status()?)
 }
 
-/// The workspace list's cards (FR-004).
+/// One holder's cards, each with its open sessions and their harnesses,
+/// its machine, whether it's read-only, and a reference that names its
+/// machine when it needs to (sync-service FR-030).
+fn cards_of(
+    tx: &Connection,
+    held: &orcnotes::holders::Holdings,
+    holder: &orcnotes::holders::Holder,
+) -> orcnotes_core::Result<Vec<Value>> {
+    let machine = held.machine_of(holder);
+    let copy = holder.copy();
+    let mut cards = Vec::new();
+    for card in overview::workspace_cards(tx)? {
+        let sessions = session::list(tx, &card.workspace, false)?;
+        let reference = Reference::new(&card.workspace.name, Target::Workspace)
+            .on(held.qualifier(holder, &card.workspace.name)?)
+            .to_string();
+        let mut row = serde_json::to_value(&card)?;
+        row["reference"] = json!(reference);
+        row["sessions"] = json!(sessions
+            .iter()
+            .map(|open| json!({
+                "name": open.name,
+                "harness": open.harness,
+                "machine": open.machine.as_ref().map(|m| json!(m)).unwrap_or_else(|| json!(machine)),
+            }))
+            .collect::<Vec<_>>());
+        row["machine"] = json!(machine);
+        row["read_only"] = json!(copy.is_some());
+        row["as_of"] = json!(copy.and_then(|copy| copy.as_of.clone()));
+        row["stopped"] = json!(copy.and_then(|copy| copy.stopped.clone()));
+        cards.push(row);
+    }
+    Ok(cards)
+}
+
+/// The workspace list's cards (FR-004): this machine's, then every other
+/// machine's from its read-only copy, labelled with the machine, all most
+/// recently active first (sync-service FR-030).
 pub fn workspaces(state: &AppState) -> CommandResult {
-    let cards = state.read(|tx| overview::workspace_cards(tx))?;
+    let held = orcnotes::holders::Holdings::read(state.dir())?;
+    let here = orcnotes::holders::Holder::Here;
+    let (mut cards, here_held) =
+        state.read(|tx| Ok((cards_of(tx, &held, &here)?, crate::places::held(tx)?)))?;
+    // Where each workspace lives on each machine (workspace-locations):
+    // a card's home is its owning machine's database.
+    let this = this_database(state, here_held)?;
+    let others = other_databases(state, &this)?;
+    for card in &mut cards {
+        place(card, &this, &others);
+    }
+    for copy in &held.copies {
+        let holder = orcnotes::holders::Holder::Copy(copy.clone());
+        let Ok(mut store) = copy.open() else {
+            continue;
+        };
+        let mut theirs = store.read(|tx| cards_of(tx, &held, &holder))?;
+        let home = others
+            .iter()
+            .find(|database| database.machine.id.as_deref() == Some(copy.machine.id.as_str()));
+        for card in &mut theirs {
+            match home {
+                Some(home) => {
+                    let rest: Vec<crate::places::Database> = std::iter::once(this.clone())
+                        .chain(others.iter().filter(|other| *other != home).cloned())
+                        .collect();
+                    place(card, home, &rest);
+                }
+                // A paused connection, or a copy the places couldn't open:
+                // the card still has both, empty (review round 1 of #139, H1).
+                None => {
+                    card["location"] = Value::Null;
+                    card["machines"] = json!([]);
+                }
+            }
+        }
+        cards.extend(theirs);
+    }
+    let last = |card: &Value| card["last_activity_at"].as_str().map(str::to_owned);
+    cards.sort_by(|a, b| match (last(a), last(b)) {
+        (Some(x), Some(y)) => y.cmp(&x),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => b["created_at"].as_str().cmp(&a["created_at"].as_str()),
+    });
     Ok(json!({ "workspaces": cards }))
 }
 
-/// Waiting on you across workspaces (FR-015).
+/// Gives a card its `location` and `machines` (workspace-locations) from
+/// its home database, the one that holds it, and the others.
+fn place(card: &mut Value, home: &crate::places::Database, others: &[crate::places::Database]) {
+    let name = card["name"].as_str().unwrap_or_default().to_owned();
+    let found = home.workspaces.iter().find(|held| held.name == name);
+    card["location"] = json!(found.and_then(|held| held.location.clone()));
+    card["machines"] = json!(
+        found
+            .map(|held| crate::places::places(home, held, others))
+            .unwrap_or_default()
+    );
+}
+
+/// This machine's database for [`crate::places`]: its machine as the sync
+/// service named it, or none when it isn't connected.
+fn this_database(
+    state: &AppState,
+    workspaces: Vec<crate::places::Held>,
+) -> Result<crate::places::Database, CommandError> {
+    let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
+    let connection = files.read()?.connection;
+    Ok(crate::places::Database {
+        machine: crate::places::Machine {
+            id: connection.as_ref().map(|c| c.machine.id.clone()),
+            name: connection.as_ref().map(|c| c.machine.name.clone()),
+            slot: connection.as_ref().map(|c| c.machine.slot),
+        },
+        this: true,
+        status: None,
+        last_seen: None,
+        workspaces,
+    })
+}
+
+/// Each other machine's read-only copy, for [`crate::places`], while this
+/// machine is connected (`this` names its machine); a copy that can't be
+/// opened is left out, as in [`other_machines`].
+fn other_databases(
+    state: &AppState,
+    this: &crate::places::Database,
+) -> Result<Vec<crate::places::Database>, CommandError> {
+    if this.machine.id.is_none() {
+        return Ok(Vec::new());
+    }
+    let live = state.sync().live();
+    // Names the service listed when it last answered, for a machine the
+    // worker hasn't heard about yet.
+    let listed = orcnotes_core::sync::settings::Files::in_dir(state.dir())
+        .read()?
+        .connection
+        .map(|connection| connection.machines)
+        .unwrap_or_default();
+    let Ok(entries) = std::fs::read_dir(orcnotes::copies::copies_dir(state.dir())) else {
+        return Ok(Vec::new());
+    };
+    let mut databases = Vec::new();
+    for dir in entries.flatten().map(|entry| entry.path()) {
+        let Some(id) = dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        // A copy being rebuilt is half-written; it's left out until it's
+        // whole (review round 3 of #132, M1).
+        if dir.join(orcnotes::copies::REBUILDING).exists() {
+            continue;
+        }
+        let Ok(orcnotes_core::read_only::Opened::Ready(mut store)) =
+            orcnotes_core::read_only::open(&dir)
+        else {
+            continue;
+        };
+        let Ok(workspaces) = store.read(|tx| crate::places::held(tx)) else {
+            continue;
+        };
+        let known = live.machines.iter().find(|machine| machine.id == id);
+        let named = listed.iter().find(|machine| machine.id == id);
+        databases.push(crate::places::Database {
+            machine: crate::places::Machine {
+                name: known
+                    .map(|machine| machine.name.clone())
+                    .or_else(|| named.map(|machine| machine.name.clone())),
+                slot: known
+                    .map(|machine| machine.slot)
+                    .or_else(|| named.map(|machine| machine.slot)),
+                id: Some(id),
+            },
+            this: false,
+            status: known.map(|machine| machine.status.clone()),
+            last_seen: known.and_then(|machine| machine.last_seen.clone()),
+            workspaces,
+        });
+    }
+    Ok(databases)
+}
+
+/// Waiting on you across workspaces (FR-015), this machine's first, then
+/// every other machine's, each group with its machine (sync-service FR-030).
 pub fn waiting_on_you(state: &AppState) -> CommandResult {
-    value(state.read(|tx| overview::waiting_on_you(tx))?)
+    let held = orcnotes::holders::Holdings::read(state.dir())?;
+    let mut groups = Vec::new();
+    let mut total = 0;
+    let here = state.read(|tx| overview::waiting_on_you(tx))?;
+    let mut add = |waiting: overview::Waiting,
+                   machine: Option<orcnotes::holders::Machine>,
+                   read_only: bool|
+     -> CommandResult<()> {
+        total += waiting.total;
+        for group in waiting.workspaces {
+            let mut row = serde_json::to_value(&group)?;
+            row["machine"] = json!(machine);
+            row["read_only"] = json!(read_only);
+            if let Some(machine) = &machine {
+                orcnotes::holders::fill_owners(&mut row, machine);
+            }
+            groups.push(row);
+        }
+        Ok(())
+    };
+    add(here, held.this.clone(), false)?;
+    for copy in &held.copies {
+        let Ok(mut store) = copy.open() else {
+            continue;
+        };
+        let theirs = store.read(|tx| overview::waiting_on_you(tx))?;
+        add(theirs, Some(copy.machine.clone()), true)?;
+    }
+    Ok(json!({ "total": total, "workspaces": groups }))
 }
 
 /// A workspace with its sessions, open and closed, and its workflows.
-pub fn workspace(state: &AppState, name: &str) -> CommandResult {
-    state.read(|tx| {
+pub fn workspace(state: &AppState, machine: Option<&str>, name: &str) -> CommandResult {
+    // Its reference names the owning machine when FR-027 says it should
+    // (review round 2, N4).
+    let held = orcnotes::holders::Holdings::read(state.dir())?;
+    let holder = match machine {
+        Some(machine) => orcnotes::holders::Holder::Copy(state.copy(machine)?),
+        None => orcnotes::holders::Holder::Here,
+    };
+    let qualifier = held.qualifier(&holder, name)?;
+    state.read_on(machine, |tx| {
         let found = find(tx, name)?;
-        let reference = Reference::new(&found.name, Target::Workspace).to_string();
+        let reference = Reference::new(&found.name, Target::Workspace)
+            .on(qualifier)
+            .to_string();
         Ok(json!({
             "sessions": session::list(tx, &found, true)?,
             "workflows": workflow_reference(tx, &found)?,
@@ -208,8 +441,13 @@ fn with_rollup(entry: &mut Value, rollups: &BTreeMap<String, Rollup>) {
 
 /// The entries the filters match, each with its roll-up, and the
 /// workspace's fog items (of the filtered session, when there is one).
-pub fn entries(state: &AppState, name: &str, filter: &FilterArgs) -> CommandResult {
-    state.read(|tx| {
+pub fn entries(
+    state: &AppState,
+    machine: Option<&str>,
+    name: &str,
+    filter: &FilterArgs,
+) -> CommandResult {
+    state.read_on(machine, |tx| {
         let found = find(tx, name)?;
         let rollups = rollup::rollups(tx, &found)?;
         let mut listed = serde_json::to_value(entry::list(tx, &found, &filter.list())?)
@@ -250,8 +488,13 @@ fn fill_fog(node: &mut Value, fog: &HashMap<String, FogView>, rollups: &BTreeMap
 }
 
 /// The map of the workspace, a session, or an entry (FR-006).
-pub fn map(state: &AppState, name: &str, scope: &ScopeArgs) -> CommandResult {
-    state.read(|tx| {
+pub fn map(
+    state: &AppState,
+    machine: Option<&str>,
+    name: &str,
+    scope: &ScopeArgs,
+) -> CommandResult {
+    state.read_on(machine, |tx| {
         let found = find(tx, name)?;
         let scope = match (&scope.entry, &scope.session) {
             (Some(entry), _) => MapScope::Entry(entry),
@@ -276,8 +519,8 @@ pub fn map(state: &AppState, name: &str, scope: &ScopeArgs) -> CommandResult {
 
 /// An entry with its children, the entries it blocks, its fog, and which of
 /// its links point at deleted entries (FR-012).
-pub fn entry(state: &AppState, name: &str, id: &str) -> CommandResult {
-    state.read(|tx| {
+pub fn entry(state: &AppState, machine: Option<&str>, name: &str, id: &str) -> CommandResult {
+    state.read_on(machine, |tx| {
         let found = find(tx, name)?;
         let shown = entry::get(tx, &found, id)?;
         let children = entry::list(
@@ -318,13 +561,21 @@ pub fn entry(state: &AppState, name: &str, id: &str) -> CommandResult {
 }
 
 /// An entry's human note now, or as of a version (FR-024).
-pub fn human_note(state: &AppState, name: &str, id: &str, version: Option<i64>) -> CommandResult {
-    value(state.read(|tx| entry::human_note(tx, &find(tx, name)?, id, version))?)
+pub fn human_note(
+    state: &AppState,
+    machine: Option<&str>,
+    name: &str,
+    id: &str,
+    version: Option<i64>,
+) -> CommandResult {
+    value(state.read_on(machine, |tx| {
+        entry::human_note(tx, &find(tx, name)?, id, version)
+    })?)
 }
 
 /// An entry's versions (FR-014).
-pub fn history(state: &AppState, name: &str, id: &str) -> CommandResult {
-    state.read(|tx| {
+pub fn history(state: &AppState, machine: Option<&str>, name: &str, id: &str) -> CommandResult {
+    state.read_on(machine, |tx| {
         let found = find(tx, name)?;
         let shown = entry::get(tx, &found, id)?;
         Ok(json!({ "entry": shown.id, "versions": entry::history(tx, &found, id)? }))
@@ -332,16 +583,29 @@ pub fn history(state: &AppState, name: &str, id: &str) -> CommandResult {
 }
 
 /// One version of an entry, as it was (FR-014).
-pub fn version(state: &AppState, name: &str, id: &str, version: i64) -> CommandResult {
-    state.read(|tx| {
+pub fn version(
+    state: &AppState,
+    machine: Option<&str>,
+    name: &str,
+    id: &str,
+    version: i64,
+) -> CommandResult {
+    state.read_on(machine, |tx| {
         let found = find(tx, name)?;
         Ok(json!({ "version": entry::show_version(tx, &found, id, version)? }))
     })
 }
 
 /// A comparison of two versions, with the human note's line diff (FR-014).
-pub fn compare(state: &AppState, name: &str, id: &str, from: i64, to: i64) -> CommandResult {
-    state.read(|tx| {
+pub fn compare(
+    state: &AppState,
+    machine: Option<&str>,
+    name: &str,
+    id: &str,
+    from: i64,
+    to: i64,
+) -> CommandResult {
+    state.read_on(machine, |tx| {
         let found = find(tx, name)?;
         let diff = entry::diff(tx, &found, id, from, Some(to))?;
         let mut json = serde_json::to_value(diff).map_err(orcnotes_core::Error::from)?;
@@ -353,21 +617,27 @@ pub fn compare(state: &AppState, name: &str, id: &str, from: i64, to: i64) -> Co
 /// A page of the workspace's activity feed (FR-011).
 pub fn activity(
     state: &AppState,
+    machine: Option<&str>,
     name: &str,
     session: Option<&str>,
     before: Option<i64>,
 ) -> CommandResult {
-    value(state.read(|tx| overview::activity(tx, &find(tx, name)?, session, before))?)
+    value(state.read_on(machine, |tx| {
+        overview::activity(tx, &find(tx, name)?, session, before)
+    })?)
 }
 
 /// A page of a session's log, newest first (FR-031).
 pub fn session_log(
     state: &AppState,
+    machine: Option<&str>,
     name: &str,
     session: &str,
     before: Option<i64>,
 ) -> CommandResult {
-    value(state.read(|tx| overview::session_log(tx, &find(tx, name)?, session, before))?)
+    value(state.read_on(machine, |tx| {
+        overview::session_log(tx, &find(tx, name)?, session, before)
+    })?)
 }
 
 /// The machine's instructions (FR-028).
@@ -376,8 +646,14 @@ pub fn machine_instructions(state: &AppState) -> CommandResult {
 }
 
 /// A workspace's instructions and workflow reference (FR-029).
-pub fn workspace_instructions(state: &AppState, name: &str) -> CommandResult {
-    value(state.read(|tx| instruction_read::workspace_instructions(tx, &find(tx, name)?))?)
+pub fn workspace_instructions(
+    state: &AppState,
+    machine: Option<&str>,
+    name: &str,
+) -> CommandResult {
+    value(state.read_on(machine, |tx| {
+        instruction_read::workspace_instructions(tx, &find(tx, name)?)
+    })?)
 }
 
 /// The setup prompt a person copies to an agent (FR-046), written by the
@@ -394,7 +670,11 @@ pub fn setup_prompt(options: &SetupArgs) -> CommandResult {
 }
 
 /// The reference for a target (FR-016), built by the core.
-pub fn build_reference(target: &TargetArgs) -> CommandResult {
+pub fn build_reference(
+    state: &AppState,
+    machine: Option<&str>,
+    target: &TargetArgs,
+) -> CommandResult {
     let built = match target {
         TargetArgs::Workspace { workspace } => Reference::new(workspace, Target::Workspace),
         TargetArgs::Session { workspace, session } => {
@@ -441,6 +721,21 @@ pub fn build_reference(target: &TargetArgs) -> CommandResult {
             Target::Instruction(instruction.clone()),
         ),
     };
+    // It names the owning machine when the workspace is another machine's,
+    // or when another machine holds one with the same name (sync-service
+    // FR-027).
+    let held = orcnotes::holders::Holdings::read(state.dir())?;
+    let holder = match machine {
+        Some(machine) => orcnotes::holders::Holder::Copy(state.copy(machine)?),
+        None => orcnotes::holders::Holder::Here,
+    };
+    let qualifier = match &built.target {
+        Target::Instruction(id) if built.workspace.is_empty() => {
+            held.instruction_qualifier(&holder, id)?
+        }
+        _ => held.qualifier(&holder, &built.workspace)?,
+    };
+    let built = built.on(qualifier);
     // A reference always parses back to what it was built from, so one built
     // from bad input fails here: either it doesn't parse, or a part holding
     // `/` or `?` makes it read as another target.
@@ -466,17 +761,38 @@ fn view_search(workspace: &str, filter: ViewFilter) -> String {
 /// exists (FR-017, ADR 0009).
 pub fn resolve_reference(state: &AppState, text: &str) -> CommandResult {
     let parsed = reference::parse(text)?;
-    let route = state.read(|tx| {
+    // The one resolver the CLI shares finds it here or in another machine's
+    // read-only copy (sync-service FR-027, ADR 0009).
+    let held = orcnotes::holders::Holdings::read(state.dir())?;
+    let located = held.resolve(&parsed)?;
+    let notice = located.notice(&parsed);
+    let (machine, prefix) = match &located.holder {
+        orcnotes::holders::Holder::Here => (None, String::new()),
+        orcnotes::holders::Holder::Copy(copy) => (
+            Some(copy.machine.id.clone()),
+            format!("/m/{}", copy.machine.id),
+        ),
+    };
+    let route = state.read_on(machine.as_deref(), |tx| {
         if let Target::Instruction(_) = &parsed.target {
             let found = instruction_read::resolve(tx, &parsed)?;
             return Ok(if parsed.workspace.is_empty() {
-                format!("/instructions?focus={}", found.id)
+                // The Instructions screen lists every machine's, so another
+                // machine's is focused by its machine and ID (review round 1
+                // of #139, M2).
+                match &machine {
+                    Some(id) => format!("/instructions?focus={id}:{}", found.id),
+                    None => format!("/instructions?focus={}", found.id),
+                }
             } else {
-                format!("/w/{}/instructions?focus={}", parsed.workspace, found.id)
+                format!(
+                    "{prefix}/w/{}/instructions?focus={}",
+                    parsed.workspace, found.id
+                )
             });
         }
         let found = find(tx, &parsed.workspace)?;
-        let base = format!("/w/{}", found.name);
+        let base = format!("{prefix}/w/{}", found.name);
         Ok(match &parsed.target {
             Target::Workspace => base,
             Target::Session(name) => {
@@ -525,7 +841,23 @@ pub fn resolve_reference(state: &AppState, text: &str) -> CommandResult {
             Target::Instruction(_) => unreachable!("resolved above"),
         })
     })?;
-    Ok(json!({ "route": route }))
+    // Each other machine that holds the same name, with the reference that
+    // opens its own, for the notice's action (FR-030).
+    let elsewhere: Vec<Value> = if notice.is_some() {
+        located
+            .elsewhere
+            .iter()
+            .map(|copy| {
+                json!({
+                    "machine": copy.machine,
+                    "reference": parsed.clone().on(Some(&copy.machine.name)).to_string(),
+                })
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Ok(json!({ "route": route, "notice": notice, "elsewhere": elsewhere }))
 }
 
 /// The app's, the CLI's, and the skill's versions, and the About details
@@ -774,21 +1106,33 @@ pub fn other_machines(state: &AppState) -> CommandResult {
         else {
             continue;
         };
-        let store = match orcnotes_core::read_only::open(&dir)? {
-            orcnotes_core::read_only::Opened::Ready(store) => store,
-            orcnotes_core::read_only::Opened::Unavailable(_) => continue,
-        };
-        let mut store = store;
+        // A copy being rebuilt, or one that won't open or read mid-rebuild,
+        // is left out of this read rather than failing it (sync-service
+        // FR-026).
         let known = live.machines.iter().find(|machine| machine.id == id);
-        let (workspaces, instructions, friction_policies) = store.read(|tx| {
-            let mut workspaces = Vec::new();
-            for found in workspace::list(tx)? {
-                workspaces.push(json!({
-                    "sessions": session::list(tx, &found, true)?,
-                    "entries": entry::list(tx, &found, &ListFilter::default())?,
-                    "workspace": found,
-                }));
-            }
+        // A copy being rebuilt is named as being rebuilt, with nothing read
+        // from it until it's whole (review round 3 of #132, M1).
+        if dir.join(orcnotes::copies::REBUILDING).exists() {
+            machines.push(json!({
+                "id": id,
+                "name": known.map_or(id.as_str(), |machine| machine.name.as_str()),
+                "slot": known.map(|machine| machine.slot),
+                "status": known.map(|machine| machine.status.as_str()),
+                "stopped": Value::Null,
+                "rebuilding": true,
+                "instructions": {"global": [], "harness": []},
+                "friction_policies": [],
+            }));
+            continue;
+        }
+        let Ok(orcnotes_core::read_only::Opened::Ready(mut store)) =
+            orcnotes_core::read_only::open(&dir)
+        else {
+            continue;
+        };
+        // Its workspaces open in the main views now (sync-service FR-030),
+        // so this gives only what belongs to the machine.
+        let Ok((mut instructions, friction_policies)) = store.read(|tx| {
             // Its global friction policies, which apply only on it (review A
             // M1 of PR #101): `all` for the policy of every kind.
             let policies: Vec<Value> = {
@@ -805,19 +1149,29 @@ pub fn other_machines(state: &AppState) -> CommandResult {
                 })?
                 .collect::<rusqlite::Result<_>>()?
             };
-            Ok((
-                workspaces,
-                instruction_read::machine_instructions(tx)?,
-                policies,
-            ))
-        })?;
+            Ok((instruction_read::machine_instructions(tx)?, policies))
+        }) else {
+            continue;
+        };
+        // Each reference names the machine, so it opens this copy's
+        // instruction on every machine (FR-027).
+        let name = known.map_or(id.as_str(), |machine| machine.name.as_str());
+        for view in instructions.global.iter_mut().chain(
+            instructions
+                .harness
+                .iter_mut()
+                .flat_map(|h| h.instructions.iter_mut()),
+        ) {
+            view.reference = Reference::new("", Target::Instruction(view.instruction.id.clone()))
+                .on(Some(name))
+                .to_string();
+        }
         machines.push(json!({
             "id": id,
             "name": known.map_or(id.as_str(), |machine| machine.name.as_str()),
             "slot": known.map(|machine| machine.slot),
             "status": known.map(|machine| machine.status.as_str()),
             "stopped": stopped.iter().find(|copy| copy.machine == id),
-            "workspaces": workspaces,
             "instructions": instructions,
             "friction_policies": friction_policies,
         }));

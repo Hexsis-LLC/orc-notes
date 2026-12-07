@@ -602,14 +602,31 @@ fn store_ops_in(
                 )
                 .with_details(serde_json::json!({ "expected": last + 1 }))));
             }
-            // Only the machine that first sent a workspace's operations
-            // erases it (FR-012); an operation that arrives for a workspace
-            // already deleted is stored erased.
+            // A workspace belongs to the machine that first sent its
+            // operations: only it renames or deletes the workspace, and only
+            // its operations name it here, from every source of a name
+            // (workspace-rename FR-013, workspace-delete FR-012). An
+            // operation that arrives for a workspace already deleted is
+            // stored erased.
+            let owner: Option<i64> = match &op.workspace {
+                Some(gid) => first_sender(&tx, gid)?,
+                None => None,
+            };
+            let owns = owner.is_none_or(|owner| owner == machine.id);
+            if op.kind == "workspace.rename" && !owns {
+                return Ok(Err(Refusal::forbidden(
+                    "WORKSPACE_ON_OTHER_MACHINE",
+                    format!(
+                        "The operation {} renames a workspace another machine first sent; only that machine renames it. Nothing in this send was stored.",
+                        op.op
+                    ),
+                )));
+            }
             let mut kind = op.kind.clone();
             let mut envelope = op.envelope.clone();
             if let Some(gid) = &op.workspace {
                 if op.kind == "workspace.delete" {
-                    let Some(owner) = first_sender(&tx, gid)? else {
+                    let Some(owner) = owner else {
                         return Ok(Err(Refusal::conflict(
                             "WORKSPACE_UNKNOWN",
                             format!(
@@ -670,7 +687,7 @@ fn store_ops_in(
             if kind == "operation.erased" {
                 continue;
             }
-            if let (Some(gid), Some(name)) = (&op.workspace, &op.workspace_name) {
+            if let (true, Some(gid), Some(name)) = (owns, &op.workspace, &op.workspace_name) {
                 tx.execute(
                     "INSERT INTO workspaces (gid, name) VALUES (?1, ?2)
                      ON CONFLICT(gid) DO UPDATE SET name = excluded.name",

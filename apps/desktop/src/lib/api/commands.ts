@@ -1,5 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { ApiError } from './errors';
+import { splitKey } from '$lib/nav/machine';
+import { moveViews } from '$lib/prefs/preferences.svelte';
 import type {
 	ActivityItem,
 	Comparison,
@@ -29,7 +31,9 @@ import type {
 	Version,
 	Workflow,
 	Workspace,
-	WorkspaceCard
+	WorkspaceCard,
+	MachineRef,
+	HeldOn
 } from './types';
 
 /**
@@ -78,29 +82,73 @@ export const commandNames = [
 
 export type CommandName = (typeof commandNames)[number];
 
+/** Who follows a workspace's rename when a command refuses its former name. */
+let renameFollower: ((error: ApiError, machine: string | null) => void) | null = null;
+
+/**
+ * Sets the one handler every command's `WORKSPACE_RENAMED` goes to
+ * (workspace-rename FR-018), or none with null. The app's root layout sets
+ * it, so the client stays free of navigation.
+ */
+export function setRenameFollower(
+	follower: ((error: ApiError, machine: string | null) => void) | null
+): void {
+	renameFollower = follower;
+}
+
 async function call<T>(command: CommandName, args: Record<string, unknown> = {}): Promise<T> {
+	let value: T;
 	try {
-		return await invoke<T>(command, args);
+		value = await invoke<T>(command, args);
 	} catch (reason) {
-		throw ApiError.from(reason);
+		const error = ApiError.from(reason);
+		// The machine the read named: another machine's workspace was renamed
+		// there, so its key and path name that machine (sync-service FR-030).
+		const machine = typeof args.machine === 'string' ? args.machine : null;
+		if (error.code === 'WORKSPACE_RENAMED') renameFollower?.(error, machine);
+		throw error;
 	}
+	// A rename the app never met as a refusal still moves the view it
+	// remembered for the workspace's former name (FR-019).
+	if (command === 'workspaces') {
+		moveViews((value as { workspaces?: WorkspaceCard[] }).workspaces ?? []);
+	}
+	return value;
+}
+
+/**
+ * A workspace key's name and machine as the commands take them: another
+ * machine's workspace is read from its read-only copy (sync-service FR-030).
+ */
+function on(key: string): { workspace: string; machine?: string } {
+	const { name, machine } = splitKey(key);
+	return machine ? { workspace: name, machine } : { workspace: name };
 }
 
 export const api = {
 	databaseStatus: () => call<DatabaseStatus>('database_status'),
 	workspaces: () => call<{ workspaces: WorkspaceCard[] }>('workspaces'),
 	waitingOnYou: () =>
-		call<{ total: number; workspaces: { workspace: string; entries: EntrySummary[] }[] }>(
-			'waiting_on_you'
-		),
+		call<{
+			total: number;
+			workspaces: {
+				workspace: string;
+				entries: EntrySummary[];
+				machine: MachineRef | null;
+				read_only: boolean;
+			}[];
+		}>('waiting_on_you'),
 	workspace: (workspace: string) =>
-		call<{ workspace: Workspace; sessions: Session[]; workflows: Workflow[]; reference: string }>(
-			'workspace',
-			{ workspace }
-		),
+		call<{
+			workspace: Workspace;
+			sessions: Session[];
+			workflows: Workflow[];
+			reference: string;
+			held_on?: HeldOn;
+		}>('workspace', on(workspace)),
 	entries: (workspace: string, filter: Filter) =>
-		call<{ entries: EntrySummary[]; fog: FogItem[] }>('entries', { workspace, filter }),
-	map: (workspace: string, scope: MapScope) => call<MapResult>('map', { workspace, scope }),
+		call<{ entries: EntrySummary[]; fog: FogItem[] }>('entries', { ...on(workspace), filter }),
+	map: (workspace: string, scope: MapScope) => call<MapResult>('map', { ...on(workspace), scope }),
 	entry: (workspace: string, entry: string) =>
 		call<{
 			entry: EntryDetail;
@@ -108,10 +156,10 @@ export const api = {
 			blocks: EntrySummary[];
 			fog: FogItem[];
 			deleted_links: string[];
-		}>('entry', { workspace, entry }),
+		}>('entry', { ...on(workspace), entry }),
 	humanNote: (workspace: string, entry: string, version?: number) =>
 		call<{ entry: string; version: number; human_note: string | null }>('human_note', {
-			workspace,
+			...on(workspace),
 			entry,
 			version
 		}),
@@ -125,19 +173,19 @@ export const api = {
 				changed: string[];
 				reason: string | null;
 			}[];
-		}>('history', { workspace, entry }),
+		}>('history', { ...on(workspace), entry }),
 	version: (workspace: string, entry: string, version: number) =>
-		call<{ version: Version }>('version', { workspace, entry, version }),
+		call<{ version: Version }>('version', { ...on(workspace), entry, version }),
 	compare: (workspace: string, entry: string, from: number, to: number) =>
-		call<{ diff: Comparison }>('compare', { workspace, entry, from, to }),
+		call<{ diff: Comparison }>('compare', { ...on(workspace), entry, from, to }),
 	activity: (workspace: string, options: { session?: string; before?: number } = {}) =>
 		call<{ items: ActivityItem[]; next_before: number | null }>('activity', {
-			workspace,
+			...on(workspace),
 			...options
 		}),
 	sessionLog: (workspace: string, session: string, before?: number) =>
 		call<{ lines: LogLine[]; next_before: number | null }>('session_log', {
-			workspace,
+			...on(workspace),
 			session,
 			before
 		}),
@@ -146,13 +194,28 @@ export const api = {
 			'machine_instructions'
 		),
 	workspaceInstructions: (workspace: string) =>
-		call<{ instructions: Instruction[]; workflows: Workflow[] }>('workspace_instructions', {
-			workspace
-		}),
-	buildReference: (target: ReferenceTarget) =>
-		call<{ reference: string }>('build_reference', { target }),
+		call<{ instructions: Instruction[]; workflows: Workflow[] }>(
+			'workspace_instructions',
+			on(workspace)
+		),
+	/** Names the owning machine when the target's workspace key names one. */
+	buildReference: (target: ReferenceTarget) => {
+		if (!('workspace' in target) || !target.workspace) {
+			return call<{ reference: string }>('build_reference', { target });
+		}
+		const { workspace, ...machine } = on(target.workspace);
+		return call<{ reference: string }>('build_reference', {
+			target: { ...target, workspace },
+			...machine
+		});
+	},
 	resolveReference: (reference: string) =>
-		call<{ route: string }>('resolve_reference', { reference }),
+		call<{
+			route: string;
+			notice: string | null;
+			/** Each other machine with a workspace of the same name, and the reference that opens it. */
+			elsewhere?: { machine: MachineRef; reference: string }[];
+		}>('resolve_reference', { reference }),
 	setupPrompt: (options: SetupOptions) => call<{ prompt: string }>('setup_prompt', { options }),
 	appVersions: () => call<AppVersions>('app_versions'),
 	skillInstall: (harness: string) => call<SkillStatus>('skill_install', { harness }),

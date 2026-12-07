@@ -58,6 +58,7 @@ apps/desktop/src-tauri/tauri.conf.json :: ^[[:space:]]*"ornotes"$ # the app regi
 crates/orcnotes/tests/support/mod.rs :: starts_with\("ORNOTES_"\) # the harness clears any inherited ORNOTES_ variable
 scripts/install-cli.sh :: was `ornotes` before the rename|\$bin/ornotes|every OR Notes build|'<!-- ornotes-skill-version: '|'"ornotes '|closed_quote\}' ornotes # refuses while the old CLI is in ~/.local/bin, by the CLI's rules
 apps/desktop/src/lib/nav/open.ts :: an old OR Notes link|before the rename, ornotes://|'ornotes://' # the router rewrites old links
+apps/desktop/tests/layout/overlays.spec.ts :: 'ornotes://skills' # a layout test opens an old link to show its toast
 apps/desktop/src/lib/nav/deep-links.ts :: an old ornotes:// one|'ornotes://' # the app opens old links
 apps/desktop/src/lib/markdown/parse.ts :: An old ornotes:// link|'ornotes' # old links in Markdown route in the app
 apps/desktop/src/lib/components/DataMovedNotice.svelte :: from OR Notes|Your OR Notes data # says the data moved from OR Notes
@@ -86,3 +87,6 @@ apps/desktop/src-tauri/tests/data_folder.rs # tests of the app finding data from
 docs/adr/0014-linux-release.md :: x-scheme-handler/ornotes # the desktop file registers the old scheme so old links still open, as tauri.conf.json does
 packaging/linux/com.hexsis.orcnotes.desktop :: x-scheme-handler/ornotes # the desktop file registers the old scheme so old links still open, as tauri.conf.json does
 crates/release-tools/tests/desktop_file.rs :: x-scheme-handler/ornotes # the test pins the old scheme the desktop file registers
+apps/desktop/src/lib/nav/open-renamed.test.ts :: OR Notes link|ornotes://ws/ # the app still explains a link in the scheme from before the rename to Orc Notes, and this test opens one
+apps/desktop/src/lib/nav/open.ts :: old OR Notes link # names the link in the scheme from before the rename to Orc Notes, which the app still explains
+docs/design/desktop-app.md :: An old OR Notes link to a renamed workspace # names the link in the scheme from before the rename to Orc Notes, which the app still explains

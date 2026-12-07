@@ -11,8 +11,13 @@ use orcnotes_core::version::Snapshot;
 
 /// One entry as a list line.
 pub fn entry_line(entry: &EntrySummary) -> String {
+    // Its owner's harness and machine, once a machine is known: on a
+    // connected machine, or reading another's copy (sync-service FR-029).
+    let owner = machine_of(entry.owner.machine.as_ref())
+        .map(|machine| format!(" ({}) on {machine}", entry.owner.harness))
+        .unwrap_or_default();
     let mut line = format!(
-        "{}  [{}/{}]  {}  (session {}, changed {})",
+        "{}  [{}/{}]  {}  (session {}{owner}, changed {})",
         entry.id,
         entry.workflow,
         entry.status,
@@ -216,14 +221,25 @@ pub fn session_line(session: &Session) -> String {
         orcnotes_core::session::SessionState::Closed => "closed",
         orcnotes_core::session::SessionState::Deleted => "deleted",
     };
+    let on = machine_of(session.machine.as_ref())
+        .map(|machine| format!(", on {machine}"))
+        .unwrap_or_default();
     format!(
-        "{}  ({}, {state})  {} unfinished, {} fog  last activity {}",
+        "{}  ({}, {state}{on})  {} unfinished, {} fog  last activity {}",
         session.name,
         session.harness,
         session.unfinished_count,
         session.fog_count,
         clock::age(&session.last_activity_at)
     )
+}
+
+/// The machine a row names, or else the one whose work is read, when one
+/// is known (sync-service FR-029).
+fn machine_of(machine: Option<&orcnotes_core::machine::MachineRef>) -> Option<String> {
+    machine
+        .map(|machine| machine.name.clone())
+        .or_else(|| crate::holders::reader().map(|machine| machine.name))
 }
 
 /// A titled block of lines, or nothing when there are none.

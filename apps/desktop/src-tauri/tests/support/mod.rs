@@ -190,27 +190,36 @@ pub fn every_read(state: &AppState) -> Vec<(&'static str, Result<Value, String>)
     vec![
         ("workspaces", run(commands::workspaces(state))),
         ("waiting_on_you", run(commands::waiting_on_you(state))),
-        ("workspace", run(commands::workspace(state, "ws"))),
+        ("workspace", run(commands::workspace(state, None, "ws"))),
         (
             "entries",
-            run(commands::entries(state, "ws", &FilterArgs::default())),
+            run(commands::entries(state, None, "ws", &FilterArgs::default())),
         ),
         (
             "map",
-            run(commands::map(state, "ws", &ScopeArgs::default())),
+            run(commands::map(state, None, "ws", &ScopeArgs::default())),
         ),
-        ("entry", run(commands::entry(state, "ws", "e2"))),
+        ("entry", run(commands::entry(state, None, "ws", "e2"))),
         (
             "human_note",
-            run(commands::human_note(state, "ws", "e1", Some(1))),
+            run(commands::human_note(state, None, "ws", "e1", Some(1))),
         ),
-        ("history", run(commands::history(state, "ws", "e1"))),
-        ("version", run(commands::version(state, "ws", "e1", 1))),
-        ("compare", run(commands::compare(state, "ws", "e1", 1, 2))),
-        ("activity", run(commands::activity(state, "ws", None, None))),
+        ("history", run(commands::history(state, None, "ws", "e1"))),
+        (
+            "version",
+            run(commands::version(state, None, "ws", "e1", 1)),
+        ),
+        (
+            "compare",
+            run(commands::compare(state, None, "ws", "e1", 1, 2)),
+        ),
+        (
+            "activity",
+            run(commands::activity(state, None, "ws", None, None)),
+        ),
         (
             "session_log",
-            run(commands::session_log(state, "ws", "s1", None)),
+            run(commands::session_log(state, None, "ws", "s1", None)),
         ),
         (
             "machine_instructions",
@@ -218,7 +227,7 @@ pub fn every_read(state: &AppState) -> Vec<(&'static str, Result<Value, String>)
         ),
         (
             "workspace_instructions",
-            run(commands::workspace_instructions(state, "ws")),
+            run(commands::workspace_instructions(state, None, "ws")),
         ),
         (
             "resolve_reference",

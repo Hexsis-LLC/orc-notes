@@ -9,7 +9,7 @@
 <script lang="ts">
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import { arrival } from '$lib/nav/arrival';
 	import { followModality, modality } from '$lib/nav/modality.svelte';
 	import { rememberCamera, rememberedCamera } from '$lib/prefs/preferences.svelte';
