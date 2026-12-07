@@ -497,6 +497,16 @@ fn files_hold(dir: &Path, text: &str) -> bool {
     })
 }
 
+/// Whether `dir`'s write-ahead log holds `text`. The log exists only while a
+/// connection to the database is open.
+fn wal_holds(dir: &Path, text: &str) -> bool {
+    std::fs::read(dir.join("orcnotes.db-wal")).is_ok_and(|bytes| {
+        bytes
+            .windows(text.len())
+            .any(|window| window == text.as_bytes())
+    })
+}
+
 /// A machine whose own database keeps A's workspace as a received one its
 /// checkout `repo` is linked to, under the name `linked-secret`, with a copy
 /// of A that never held it, as one rebuilt after the service erased it; and
@@ -1323,10 +1333,11 @@ mod given_a_copy_holding_a_workspace_its_machine_renamed_then_deleted {
     }
 
     #[test]
-    fn when_b_applies_the_delete_then_no_file_of_the_copy_holds_its_former_name() {
+    fn when_b_applies_the_delete_with_the_copy_open_then_no_file_of_it_holds_its_former_name() {
         let seeded = seeded_renamed();
-        copies::apply(&seeded.b.data, B, &seeded.since).unwrap();
         let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
+        let _held = orcnotes_core::Store::open(&copy).unwrap();
+        copies::apply(&seeded.b.data, B, &seeded.since).unwrap();
         assert!(!files_hold(&copy, "parsnip-former"));
     }
 
@@ -1347,8 +1358,9 @@ mod given_a_copy_holding_a_workspace_its_machine_renamed_then_deleted {
 }
 
 /// [`linked_without_a_copy`]'s machine, whose linked workspace has a session
-/// and was renamed from `linked-before` in it.
-fn linked_and_renamed_without_a_copy(seeded: &Seeded) -> Env {
+/// and was renamed from `linked-before` in it; with the store that wrote
+/// them still open, so the rename is in the write-ahead log alone.
+fn linked_and_renamed_without_a_copy(seeded: &Seeded) -> (Env, orcnotes_core::Store) {
     let c = linked_without_a_copy(seeded);
     let store = orcnotes_core::Store::open(&c.data).unwrap();
     store
@@ -1363,8 +1375,7 @@ fn linked_and_renamed_without_a_copy(seeded: &Seeded) -> Env {
               WHERE w.name = 'linked-secret';",
         )
         .unwrap();
-    drop(store);
-    c
+    (c, store)
 }
 
 mod given_a_linked_workspace_renamed_here_whose_machine_deleted_it {
@@ -1373,24 +1384,112 @@ mod given_a_linked_workspace_renamed_here_whose_machine_deleted_it {
     #[test]
     fn then_its_own_database_holds_its_rename() {
         let seeded = seeded();
-        let c = linked_and_renamed_without_a_copy(&seeded);
+        let (c, _held) = linked_and_renamed_without_a_copy(&seeded);
         assert_eq!(renames_in(&c.data), 1);
+    }
+
+    #[test]
+    fn then_its_write_ahead_log_holds_its_former_name() {
+        let seeded = seeded();
+        let (c, _held) = linked_and_renamed_without_a_copy(&seeded);
+        assert!(wal_holds(&c.data, "linked-before"));
     }
 
     #[test]
     fn when_the_delete_comes_then_its_own_database_holds_no_rename() {
         let seeded = seeded();
-        let c = linked_and_renamed_without_a_copy(&seeded);
+        let (c, _held) = linked_and_renamed_without_a_copy(&seeded);
         copies::apply(&c.data, B, &seeded.since).unwrap();
         assert_eq!(renames_in(&c.data), 0);
     }
 
     #[test]
-    fn when_the_delete_comes_then_no_file_of_its_database_holds_its_former_name() {
+    fn when_the_delete_comes_while_it_is_open_then_no_file_of_it_holds_its_former_name() {
         let seeded = seeded();
-        let c = linked_and_renamed_without_a_copy(&seeded);
+        let (c, _held) = linked_and_renamed_without_a_copy(&seeded);
         copies::apply(&c.data, B, &seeded.since).unwrap();
-        drop(orcnotes_core::Store::open(&c.data).unwrap());
         assert!(!files_hold(&c.data, "linked-before"));
+    }
+}
+
+/// The `folder:`, `located:`, and `location:` keys in `dir`'s `sync_state`,
+/// which say where a workspace lives (workspace-locations).
+fn location_keys_in(dir: &Path) -> Vec<String> {
+    ["folder:%", "located:%", "location:%"]
+        .into_iter()
+        .flat_map(|like| state_keys_in(dir, like))
+        .collect()
+}
+
+mod given_a_copy_holding_where_its_machine_said_the_deleted_workspace_lives {
+    use super::*;
+
+    #[test]
+    fn then_the_copy_holds_its_location() {
+        let seeded = seeded();
+        let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
+        assert_eq!(location_keys_in(&copy).len(), 1);
+    }
+
+    #[test]
+    fn when_b_applies_the_delete_then_the_copy_holds_no_location_key() {
+        let seeded = seeded();
+        copies::apply(&seeded.b.data, B, &seeded.since).unwrap();
+        let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
+        assert_eq!(location_keys_in(&copy), Vec::<String>::new());
+    }
+}
+
+/// [`linked_without_a_copy`]'s machine, which recorded a folder for its
+/// linked workspace, what it last said of it, and where A said it lives;
+/// with the store that wrote them still open, so they are in the write-ahead
+/// log alone.
+fn linked_and_located_without_a_copy(seeded: &Seeded) -> (Env, orcnotes_core::Store) {
+    let c = linked_without_a_copy(seeded);
+    let gid = seeded.since[0].envelope.workspace.clone().unwrap();
+    let store = orcnotes_core::Store::open(&c.data).unwrap();
+    for (key, value) in [
+        ("folder", "/folders/linked-secret".to_owned()),
+        ("located", "repository:/checkouts/linked-secret".to_owned()),
+        (
+            "location",
+            r#"{"path":"/repos/linked-secret","kind":"repository"}"#.to_owned(),
+        ),
+    ] {
+        store
+            .connection()
+            .execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                rusqlite::params![format!("{key}:{gid}"), value],
+            )
+            .unwrap();
+    }
+    (c, store)
+}
+
+mod given_a_linked_workspace_located_here_whose_machine_deleted_it {
+    use super::*;
+
+    #[test]
+    fn then_its_write_ahead_log_holds_its_folder() {
+        let seeded = seeded();
+        let (c, _held) = linked_and_located_without_a_copy(&seeded);
+        assert!(wal_holds(&c.data, "/folders/linked-secret"));
+    }
+
+    #[test]
+    fn when_the_delete_comes_then_its_own_database_holds_no_location_key() {
+        let seeded = seeded();
+        let (c, _held) = linked_and_located_without_a_copy(&seeded);
+        copies::apply(&c.data, B, &seeded.since).unwrap();
+        assert_eq!(location_keys_in(&c.data), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_the_delete_comes_while_it_is_open_then_no_file_of_it_holds_its_folder() {
+        let seeded = seeded();
+        let (c, _held) = linked_and_located_without_a_copy(&seeded);
+        copies::apply(&c.data, B, &seeded.since).unwrap();
+        assert!(!files_hold(&c.data, "/folders/linked-secret"));
     }
 }

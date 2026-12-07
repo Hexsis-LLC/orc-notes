@@ -450,6 +450,12 @@ const REMOVE: &[&str] = &[
     "DELETE FROM sessions WHERE workspace_id = ?1",
     // SQLite may give a later workspace this one's id.
     "DELETE FROM refusals WHERE workspace_id = ?1",
+    // Where it lives here, where this machine last said it lives, and where
+    // its sending machine said it lives, by its global ID (revision 16).
+    "DELETE FROM sync_state WHERE key IN (
+        SELECT prefix || gid FROM workspaces,
+               (SELECT 'folder:' AS prefix UNION ALL SELECT 'located:' UNION ALL SELECT 'location:')
+         WHERE id = ?1 AND gid IS NOT NULL)",
     "DELETE FROM workspaces WHERE id = ?1",
 ];
 
