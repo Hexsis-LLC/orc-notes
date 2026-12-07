@@ -101,125 +101,130 @@ mod given_an_entry_and_a_fog_item {
         assert_eq!(run.json()["data"]["changed"], true);
     }
 
-    #[test]
-    fn when_the_entry_is_edited_with_its_own_title_and_body_then_its_version_is_unchanged() {
-        let env = setup();
+    /// Declares a module for a repeat of `args` run as s1 after
+    /// [`setup`]: it exits 0, and `$then` (a test of the env after it) holds.
+    macro_rules! repeat {
+        ($name:ident, $args:expr, $then:ident, $check:expr) => {
+            mod $name {
+                use super::*;
 
-        let run = s1(
-            &env,
-            &[
-                "entry", "edit", "e1", "--title", "Ship it", "--body", "Notes.",
-            ],
-        );
+                fn act() -> (Env, Run) {
+                    let env = setup();
+                    let run = s1(&env, $args);
+                    (env, run)
+                }
 
-        assert_eq!((run.code, version(&env, "e1")), (0, 1));
+                #[test]
+                fn then_it_exits_0() {
+                    let run = act().1;
+                    assert_eq!(run.code, 0, "{}", run.stdout);
+                }
+
+                #[test]
+                fn $then() {
+                    let (env, _) = act();
+                    let check: fn(&Env) = $check;
+                    check(&env);
+                }
+            }
+        };
     }
 
+    repeat!(
+        when_the_entry_is_edited_with_its_own_title_and_body,
+        &[
+            "entry", "edit", "e1", "--title", "Ship it", "--body", "Notes.",
+        ],
+        then_its_version_is_unchanged,
+        |env| assert_eq!(version(env, "e1"), 1)
+    );
+
+    repeat!(
+        when_the_entry_is_given_its_own_human_note,
+        &[
+            "entry",
+            "human-note",
+            "set",
+            "e1",
+            "--text",
+            &noted("For you."),
+        ],
+        then_its_version_is_unchanged,
+        |env| assert_eq!(version(env, "e1"), 1)
+    );
+
+    repeat!(
+        when_the_entry_moves_to_its_own_status_with_its_own_next_step,
+        &[
+            "entry",
+            "status",
+            "e1",
+            "todo",
+            "--next-step",
+            "Write it.",
+            "--next-by",
+            "agent",
+        ],
+        then_its_version_is_unchanged,
+        |env| assert_eq!(version(env, "e1"), 1)
+    );
+
+    repeat!(
+        when_the_entry_moves_to_its_own_workflow_and_status,
+        &[
+            "entry",
+            "workflow",
+            "e1",
+            "work",
+            "--status",
+            "todo",
+            "--next-step",
+            "Write it.",
+            "--next-by",
+            "agent",
+        ],
+        then_its_version_is_unchanged,
+        |env| assert_eq!(version(env, "e1"), 1)
+    );
+
+    repeat!(
+        when_the_entry_moves_to_its_own_session,
+        &["entry", "move", "e1", "--to-session", "s1", "--reason", "x"],
+        then_its_version_is_unchanged,
+        |env| assert_eq!(version(env, "e1"), 1)
+    );
+
+    repeat!(
+        when_the_fog_item_is_retitled_with_its_own_title,
+        &["fog", "edit", "f1", "--title", "Which API?"],
+        then_it_records_no_event,
+        |env| assert_eq!(fog_events(env, "f1"), 1)
+    );
+
+    repeat!(
+        when_the_fog_item_moves_to_where_it_is,
+        &[
+            "fog",
+            "move",
+            "f1",
+            "--to-session",
+            "s1",
+            "--entry",
+            "e1",
+            "--reason",
+            "x",
+        ],
+        then_it_records_no_event,
+        |env| assert_eq!(fog_events(env, "f1"), 1)
+    );
+
     #[test]
-    fn when_the_entry_is_given_its_own_human_note_then_its_version_is_unchanged() {
+    fn when_the_fog_item_moves_to_its_sessions_top_level_then_it_leaves_the_entry() {
         let env = setup();
 
-        let run = s1(
-            &env,
-            &[
-                "entry",
-                "human-note",
-                "set",
-                "e1",
-                "--text",
-                &noted("For you."),
-            ],
-        );
+        let moved = env.write(&["fog", "move", "f1", "--to-session", "s1", "--reason", "x"]);
 
-        assert_eq!((run.code, version(&env, "e1")), (0, 1));
-    }
-
-    #[test]
-    fn when_the_entry_moves_to_its_own_status_with_its_own_next_step_then_its_version_is_unchanged()
-    {
-        let env = setup();
-
-        let run = s1(
-            &env,
-            &[
-                "entry",
-                "status",
-                "e1",
-                "todo",
-                "--next-step",
-                "Write it.",
-                "--next-by",
-                "agent",
-            ],
-        );
-
-        assert_eq!((run.code, version(&env, "e1")), (0, 1));
-    }
-
-    #[test]
-    fn when_the_entry_moves_to_its_own_workflow_and_status_then_its_version_is_unchanged() {
-        let env = setup();
-
-        let run = s1(
-            &env,
-            &[
-                "entry",
-                "workflow",
-                "e1",
-                "work",
-                "--status",
-                "todo",
-                "--next-step",
-                "Write it.",
-                "--next-by",
-                "agent",
-            ],
-        );
-
-        assert_eq!((run.code, version(&env, "e1")), (0, 1));
-    }
-
-    #[test]
-    fn when_the_entry_moves_to_its_own_session_then_its_version_is_unchanged() {
-        let env = setup();
-
-        let run = s1(
-            &env,
-            &["entry", "move", "e1", "--to-session", "s1", "--reason", "x"],
-        );
-
-        assert_eq!((run.code, version(&env, "e1")), (0, 1));
-    }
-
-    #[test]
-    fn when_the_fog_item_is_retitled_with_its_own_title_then_it_records_no_event() {
-        let env = setup();
-
-        let run = s1(&env, &["fog", "edit", "f1", "--title", "Which API?"]);
-
-        assert_eq!((run.code, fog_events(&env, "f1")), (0, 1));
-    }
-
-    #[test]
-    fn when_the_fog_item_moves_to_where_it_is_then_it_records_no_event() {
-        let env = setup();
-
-        let run = s1(
-            &env,
-            &[
-                "fog",
-                "move",
-                "f1",
-                "--to-session",
-                "s1",
-                "--entry",
-                "e1",
-                "--reason",
-                "x",
-            ],
-        );
-
-        assert_eq!((run.code, fog_events(&env, "f1")), (0, 1));
+        assert_eq!(moved["data"]["fog_item"]["entry"], Value::Null);
     }
 
     // A repeat counts only when every value matches: the status alone
@@ -247,68 +252,221 @@ mod given_an_entry_and_a_fog_item {
     }
 }
 
-mod given_an_entry_touched_with_a_note {
+// A touch is how an agent says it checked an entry, so even the same note
+// restarts the clock, and a touch is never a repeat.
+#[test]
+fn given_an_entry_touched_with_a_note_when_it_is_touched_again_with_the_same_note_then_it_writes_a_version()
+ {
+    let env = setup();
+    env.write(&["entry", "touch", "e1", "--note", "Waiting on CI."]);
+    let before = version(&env, "e1");
+
+    env.write(&["entry", "touch", "e1", "--note", "Waiting on CI."]);
+
+    assert_eq!(version(&env, "e1"), before + 1);
+}
+
+mod given_an_overdue_entry {
     use super::*;
 
-    /// [`setup`] with e1 in `doing`, whose check-within rule is 1 hour,
-    /// touched with the note "Waiting on CI.".
-    fn setup_touched() -> Env {
+    /// [`setup`] with `todo`'s check-within rule at 1 hour and e1 last
+    /// checked 2 hours ago, so e1 is overdue.
+    fn setup_overdue() -> Env {
         let env = setup();
         env.write(&[
             "workflow",
             "status",
             "set",
             "work",
-            "doing",
+            "todo",
             "--check-within",
             "1h",
         ]);
-        env.write(&["entry", "status", "e1", "doing"]);
-        env.write(&["entry", "touch", "e1", "--note", "Waiting on CI."]);
-        env
-    }
-
-    #[test]
-    fn when_it_is_touched_again_with_the_same_note_then_its_version_is_unchanged() {
-        let env = setup_touched();
-        let before = version(&env, "e1");
-
-        let run = s1(&env, &["entry", "touch", "e1", "--note", "Waiting on CI."]);
-
-        assert_eq!((run.code, version(&env, "e1")), (0, before));
-    }
-
-    #[test]
-    fn when_it_is_touched_with_a_new_note_then_it_writes_a_version() {
-        let env = setup_touched();
-        let before = version(&env, "e1");
-
-        env.write(&["entry", "touch", "e1", "--note", "Still waiting on CI."]);
-
-        assert_eq!(version(&env, "e1"), before + 1);
-    }
-
-    // A touch is what resolves an overdue entry, so the same note on one
-    // that went overdue since still writes.
-    #[test]
-    fn when_it_goes_overdue_and_is_touched_with_the_same_note_then_it_writes_a_version() {
-        let env = setup_touched();
-        let before = version(&env, "e1");
         env.sql(&format!(
             "UPDATE entries SET checked_at = '{}' WHERE number = 1",
             orcnotes_core::clock::seconds_ago(2 * 3600)
         ));
-
-        env.write(&["entry", "touch", "e1", "--note", "Waiting on CI."]);
-
-        assert_eq!(version(&env, "e1"), before + 1);
+        assert_eq!(overdue(&env), ["e1"]);
+        env
     }
+
+    // A repeat of a write that resolves an overdue entry counts as a check
+    // of it, as a touch does, so it never exits 0 and leaves it overdue.
+    mod when_entry_next_gives_it_the_next_step_it_has {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup_overdue();
+            let run = s1(&env, &NEXT_E1);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_exits_0() {
+            let run = act().1;
+            assert_eq!(run.code, 0, "{}", run.stdout);
+        }
+
+        #[test]
+        fn then_it_is_no_longer_overdue() {
+            let (env, _) = act();
+            assert!(overdue(&env).is_empty());
+        }
+
+        #[test]
+        fn then_its_new_version_changes_only_touched() {
+            let (env, _) = act();
+            assert_eq!(latest_changed(&env, "e1"), ["touched"]);
+        }
+
+        #[test]
+        fn then_its_data_says_it_changed() {
+            assert_eq!(act().1.json()["data"]["changed"], true);
+        }
+    }
+
+    #[test]
+    fn when_it_moves_to_its_own_status_with_its_own_next_step_then_it_is_no_longer_overdue() {
+        let env = setup_overdue();
+
+        s1(
+            &env,
+            &[
+                "entry",
+                "status",
+                "e1",
+                "todo",
+                "--next-step",
+                "Write it.",
+                "--next-by",
+                "agent",
+            ],
+        );
+
+        assert!(overdue(&env).is_empty());
+    }
+}
+
+mod given_an_entry_parked_by_a_touch_after_its_status_changed {
+    use super::*;
+
+    /// `entry status` moving e1 to `doing` with the next step "Write it.".
+    const DOING_E1: [&str; 8] = [
+        "entry",
+        "status",
+        "e1",
+        "doing",
+        "--next-step",
+        "Write it.",
+        "--next-by",
+        "agent",
+    ];
+
+    /// [`setup`] after a batch that moved e1 to `doing`, then parked it with
+    /// a separate `entry touch --revisit`.
+    fn setup_parked() -> Env {
+        let env = setup();
+        env.ok(&[&["--session", "s1"][..], &DOING_E1].concat());
+        env.write(&[
+            "entry",
+            "touch",
+            "e1",
+            "--note",
+            "Parked.",
+            "--revisit",
+            PARKED,
+        ]);
+        env
+    }
+
+    // The status change would clear the revisit time, so it isn't a repeat.
+    mod when_the_status_change_runs_again {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup_parked();
+            let run = s1(&env, &DOING_E1);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_no_change() {
+            assert_eq!(code(&act().1), "NO_CHANGE");
+        }
+
+        #[test]
+        fn then_the_refusal_says_how_to_keep_the_revisit_time() {
+            let (env, run) = act();
+            let keep = format!("give `--revisit {}`", revisit_at(&env, "e1"));
+            let message = run.json()["error"]["message"].as_str().unwrap().to_owned();
+            assert!(message.contains(&keep), "{message}");
+        }
+    }
+}
+
+mod given_an_entry_parked_by_a_touch_after_its_next_step_changed {
+    use super::*;
+
+    /// [`setup`] after a batch that gave e1 the next step it has, then
+    /// parked it with a separate `entry touch --revisit`.
+    fn setup_parked() -> Env {
+        let env = setup();
+        env.write(&[
+            "entry",
+            "touch",
+            "e1",
+            "--note",
+            "Parked.",
+            "--revisit",
+            PARKED,
+        ]);
+        env
+    }
+
+    // Without `--revisit`, `entry next` clears the revisit time, so it isn't
+    // a repeat: it writes again, which is why a batch parks an entry in the
+    // same command.
+    mod when_the_next_step_change_runs_again {
+        use super::*;
+
+        fn act() -> (Env, i64, Run) {
+            let env = setup_parked();
+            let before = version(&env, "e1");
+            let run = s1(&env, &NEXT_E1);
+            (env, before, run)
+        }
+
+        #[test]
+        fn then_it_writes_a_version() {
+            let (env, before, _) = act();
+            assert_eq!(version(&env, "e1"), before + 1);
+        }
+
+        #[test]
+        fn then_it_clears_the_revisit_time() {
+            let (env, _, _) = act();
+            assert_eq!(revisit_at(&env, "e1"), "");
+        }
+    }
+}
+
+#[test]
+fn given_an_entry_parked_by_entry_next_when_it_runs_again_then_its_version_is_unchanged() {
+    let env = setup();
+    let park = [&NEXT_E1[..], &["--revisit", PARKED]].concat();
+    s1(&env, &park);
+    let before = version(&env, "e1");
+
+    s1(&env, &park);
+
+    assert_eq!(version(&env, "e1"), before);
 }
 
 mod given_a_batch_the_context_check_refused_partway {
     use super::*;
 
-    /// The batch: give e1 a new next step, touch e2, and move e3 to `doing`.
+    /// The batch: give e1 a new next step, give e2 one and park it, and move
+    /// e3 to `doing`.
     const BATCH: [&[&str]; 3] = [
         &[
             "entry",
@@ -319,7 +477,17 @@ mod given_a_batch_the_context_check_refused_partway {
             "--next-by",
             "agent",
         ],
-        &["entry", "touch", "e2", "--note", "Parked until the review."],
+        &[
+            "entry",
+            "next",
+            "e2",
+            "--next-step",
+            "Wait for the review.",
+            "--next-by",
+            "agent",
+            "--revisit",
+            PARKED,
+        ],
         &[
             "entry",
             "status",
@@ -517,6 +685,9 @@ const NEXT_E1: [&str; 7] = [
     "agent",
 ];
 
+/// An absolute revisit time, so a re-run gives the same one.
+const PARKED: &str = "2099-01-01";
+
 /// Runs a command as s1 with `--json`, whatever its outcome.
 fn s1(env: &Env, args: &[&str]) -> Run {
     let mut all = vec!["--json", "--session", "s1"];
@@ -570,5 +741,37 @@ fn item_state(env: &Env, id: &str) -> String {
         .unwrap()["state"]
         .as_str()
         .unwrap()
+        .to_owned()
+}
+
+/// The ids of the overdue entries.
+fn overdue(env: &Env) -> Vec<String> {
+    env.json(&["entry", "list", "--overdue"])["data"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The fields the entry's latest version changed.
+fn latest_changed(env: &Env, entry: &str) -> Vec<String> {
+    let history = env.json(&["entry", "history", entry]);
+    serde_json::from_value(
+        history["data"]["versions"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()["changed"]
+            .clone(),
+    )
+    .unwrap()
+}
+
+/// The entry's revisit time, or "" when it has none.
+fn revisit_at(env: &Env, entry: &str) -> String {
+    env.json(&["entry", "show", entry])["data"]["entry"]["revisit_at"]
+        .as_str()
+        .unwrap_or("")
         .to_owned()
 }

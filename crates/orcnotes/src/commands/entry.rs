@@ -237,10 +237,10 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             revisit,
         } => {
             let note = Reason::new(note, "note")?;
-            let options = WriteOptions::resolving(id);
-            entry_write(ctx, options, id, "Touched", |tx, workspace, session| {
+            let (touched, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
                 entry::touch_with(tx, workspace, session, id, &note, revisit.as_deref())
-            })
+            })?;
+            Ok(changed("Touched", &touched).with_instructions(due))
         }
         EntryCommand::History { entry: id } => {
             let history = ctx.read(|tx, workspace| entry::history(tx, workspace, id))?;
@@ -691,7 +691,10 @@ fn list_overdue(args: &ListArgs, ctx: &mut Context) -> CommandResult {
 /// Runs an entry write whose repeat is harmless (issue #141) and reports
 /// it: `verb` and the entry it changed, or, when it asked for exactly the
 /// state the entry is already in and so wrote nothing, the entry as it
-/// stands and why nothing changed. `data.changed` says which.
+/// stands and why nothing changed. `data.changed` says which. A repeat on an
+/// overdue entry counts as a check of it instead, which writes a version
+/// whose only changed field is `touched`, so it reports that it checked the
+/// entry.
 fn entry_write(
     ctx: &mut Context,
     options: WriteOptions<'_>,
@@ -699,9 +702,20 @@ fn entry_write(
     verb: &str,
     f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<Entry, Error>,
 ) -> CommandResult {
-    match ctx.session_write_or_repeat(options, f)? {
-        Outcome::Changed(entry, due) => {
+    let write = |tx: &Transaction<'_>, workspace: &Workspace, session: &Session| {
+        let entry = f(tx, workspace, session)?;
+        let checked = entry::only_touched(tx, &entry)?;
+        Ok((entry, checked))
+    };
+    match ctx.session_write_or_repeat(options, write)? {
+        Outcome::Changed((entry, checked), due) => {
             let mut output = changed(verb, &entry);
+            if checked {
+                output.text = format!(
+                    "Checked {}  [{}/{}]  {} (version {}): it already had what this change gives, but was overdue, so this counts as a check of it and restarts its clock.",
+                    entry.id, entry.workflow, entry.status, entry.title, entry.version
+                );
+            }
             output.data["changed"] = json!(true);
             Ok(output.with_instructions(due))
         }

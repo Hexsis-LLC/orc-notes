@@ -631,6 +631,9 @@ pub fn edit(
     if version::write_entry_version(conn, entry.row, acting.id, next_step_note(changed_next))?
         .is_none()
     {
+        if let Some(checked) = check_if_overdue(conn, workspace, acting, &entry, None)? {
+            return Ok(checked);
+        }
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
@@ -722,6 +725,9 @@ pub fn set_next_step_with(
         // The same next step settles no drift: only a new one does (spec
         // FR-015), so a drifting entry still refuses (issue #141).
         next_step::ensure_current(conn, &[entry.row])?;
+        if let Some(checked) = check_if_overdue(conn, workspace, acting, &entry, None)? {
+            return Ok(checked);
+        }
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
@@ -771,45 +777,50 @@ fn notes_leave_as_is(
     Ok(true)
 }
 
-/// Whether touching `entry` with `note` and the revisit time `revisit`, as
-/// resolved, repeats its latest version: a touch with the same note, the
-/// entry still parked until the same time, and the entry not overdue since,
-/// so the touch would restart a clock that hasn't run out. A touch of an
-/// overdue entry always writes, since it is what resolves it (issue #141).
-fn repeats_last_touch(
+/// When `entry` is overdue, counts a repeat of a write that resolves an
+/// overdue entry as a check of it, as `entry touch` does: writes a version
+/// whose changed field is `touched`, with `reason`, which restarts its
+/// clock and changes no field value. Returns the entry then, or `None` when
+/// it isn't overdue, so the repeat writes nothing (issue #141, review of
+/// PR #146).
+fn check_if_overdue(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
     entry: &Entry,
-    note: &Reason,
-    revisit: Option<&str>,
-) -> Result<bool> {
-    if revisit != entry.revisit_at.as_deref() {
-        return Ok(false);
+    reason: Option<&str>,
+) -> Result<Option<Entry>> {
+    if !crate::staleness::resolves_overdue(conn, workspace, acting, Some(&entry.id))? {
+        return Ok(None);
     }
-    let latest: Option<(String, Option<String>)> = conn
+    version::write_entry_version(
+        conn,
+        entry.row,
+        acting.id,
+        version::VersionNote {
+            reason,
+            also_changed: &[TOUCHED_FIELD],
+        },
+    )?;
+    load(conn, entry.row).map(Some)
+}
+
+/// Whether `entry`'s latest version changed nothing but `touched`: a touch,
+/// or a repeat that counted as a check of the overdue entry (issue #141).
+pub fn only_touched(conn: &Connection, entry: &Entry) -> Result<bool> {
+    let changed: Option<String> = conn
         .query_row(
-            "SELECT changed, reason FROM entry_versions
+            "SELECT changed FROM entry_versions
               WHERE entry_id = ?1 ORDER BY version DESC LIMIT 1",
             [entry.row],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| r.get(0),
         )
         .optional()?;
-    let Some((changed, reason)) = latest else {
+    let Some(changed) = changed else {
         return Ok(false);
     };
     let changed: Vec<String> = serde_json::from_str(&changed)?;
-    if !changed.iter().any(|field| field == TOUCHED_FIELD)
-        || reason.as_deref() != Some(note.as_str())
-    {
-        return Ok(false);
-    }
-    Ok(!crate::staleness::resolves_overdue(
-        conn,
-        workspace,
-        acting,
-        Some(&entry.id),
-    )?)
+    Ok(changed == [TOUCHED_FIELD])
 }
 
 /// Writes `note`, when given, as the entry's human note, so the version the
@@ -1799,6 +1810,10 @@ pub fn set_status_with(
         let revisit = notes.revisit.map(crate::revisit::resolve).transpose()?;
         if notes_leave_as_is(conn, &entry, notes, revisit.as_deref())? {
             next_step::ensure_current(conn, &[entry.row])?;
+            let reason = notes.reason.map(Reason::as_str);
+            if let Some(checked) = check_if_overdue(conn, workspace, acting, &entry, reason)? {
+                return Ok(checked);
+            }
             return Err(Error::new(
                 ErrorCode::NoChange,
                 format!(
@@ -1808,6 +1823,23 @@ pub fn set_status_with(
             )
             .with_details(json!({"entry": entry.id, "status": entry.status}))
             .as_repeat());
+        }
+        if let Some(parked) = entry.revisit_at.as_deref()
+            && revisit.is_none()
+            && notes_leave_as_is(conn, &entry, notes, Some(parked))?
+        {
+            return Err(Error::new(
+                ErrorCode::NoChange,
+                format!(
+                    "{} is already in '{}', and this change would only clear its revisit time, {parked}; nothing changed. To keep the revisit time, so the change repeats exactly, give `--revisit {parked}`; park an entry with `--revisit` on the `entry status` or `entry next` that gives its step, never a separate `entry touch` after it, so a re-run batch repeats each step",
+                    entry.id, entry.status
+                ),
+            )
+            .with_details(json!({
+                "entry": entry.id,
+                "status": entry.status,
+                "revisit_at": parked,
+            })));
         }
         let advice = if notes.human_note.is_some() {
             format!(
@@ -2055,6 +2087,10 @@ pub fn set_workflow_with(
         let repeat = entry.revisit_at.is_none() && notes_leave_as_is(conn, &entry, notes, None)?;
         if repeat {
             next_step::ensure_current(conn, &[entry.row])?;
+            let reason = notes.reason.map(Reason::as_str);
+            if let Some(checked) = check_if_overdue(conn, workspace, acting, &entry, reason)? {
+                return Ok(checked);
+            }
         }
         let error = Error::new(
             ErrorCode::NoChange,
@@ -3038,6 +3074,10 @@ pub fn move_to_session(
     )?;
     if owner == target.id {
         next_step::ensure_current(conn, &[entry.row])?;
+        let checked = check_if_overdue(conn, workspace, acting, &entry, Some(reason.as_str()))?;
+        if let Some(checked) = checked {
+            return Ok(checked);
+        }
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
@@ -3107,17 +3147,6 @@ pub fn touch_with(
     }
     next_step::ensure_current(conn, &[entry.row])?;
     let revisit = revisit.map(crate::revisit::resolve).transpose()?;
-    if repeats_last_touch(conn, workspace, acting, &entry, note, revisit.as_deref())? {
-        return Err(Error::new(
-            ErrorCode::NoChange,
-            format!(
-                "{} was last touched with this note and revisit time, and isn't overdue since; nothing changed",
-                entry.id
-            ),
-        )
-        .with_details(json!({"entry": entry.id}))
-        .as_repeat());
-    }
     crate::revisit::write(conn, entry.row, revisit.as_deref())?;
     version::write_entry_version(
         conn,

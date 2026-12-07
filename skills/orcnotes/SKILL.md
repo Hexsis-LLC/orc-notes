@@ -17,7 +17,15 @@ The CLI is built for agents, so it refuses, requires, or records instead of gues
 
 ### Re-running a batch
 
-When a refusal stops a batch of writes partway, such as a checkpoint or a context check, settle it, then run the whole batch again. A write that asks for exactly what its entry or fog item already is exits 0, says nothing changed, and gives `"changed": false`; it writes nothing, so it counts no write, restarts no clock, and settles no checkpoint item. This covers `entry edit`, `entry next`, `entry status`, `entry workflow`, `entry move`, `entry touch` (the same note and revisit time, while the entry isn't overdue), `entry human-note set`, `fog edit`, and `fog move`. Two things still write again: a relative `--revisit` such as `3d` reads from now, so give an absolute time in a batch you may re-run; and `entry edit --append` appends again. A repeat named with `--for` is still refused with `NO_CHANGE`, since it carries out nothing: acknowledge the instruction instead.
+When a refusal stops a batch of writes partway, such as a checkpoint or a context check, settle it, then run the whole batch again. A write that asks for exactly what its entry or fog item already is exits 0, says nothing changed, and gives `"changed": false`; it writes nothing, so it counts no write, restarts no clock, and settles no checkpoint item. This covers `entry edit`, `entry next`, `entry status`, `entry workflow`, `entry move`, `entry human-note set`, `fog edit`, and `fog move`. A repeat is judged on the entry's or fog item's state, so a reason isn't compared: a repeat with a different `--reason` keeps the old one. On an overdue entry, a repeat that would resolve it (`entry next`, `entry status`, `entry workflow`, `entry move`, or `entry edit` with a next step) counts as a check instead, as `entry touch` does: it writes a version whose only changed field is `touched`, restarting the clock, and gives `"changed": true`. `entry touch` is never a repeat: every touch says you checked the entry, so it writes and restarts the clock.
+
+Write a batch so that running it again repeats each step exactly:
+
+- Park an entry in the command that gives its step, with `--revisit` on its `entry next` or `entry status`, never a separate `entry touch --revisit` after it. `entry next` and `entry status` without `--revisit` clear the revisit time, so on a re-run the earlier step isn't a repeat: `entry next` writes again and unparks the entry, and `entry status` is refused with `NO_CHANGE`, whose message gives the `--revisit` that keeps it.
+- Give an absolute `--revisit`: a relative one such as `3d` reads from now, so it writes again.
+- `entry edit --append` appends again, and `entry touch` writes again.
+
+A repeat named with `--for` is still refused with `NO_CHANGE`, since it carries out nothing: acknowledge the instruction instead.
 
 ## Start of every agent conversation
 
