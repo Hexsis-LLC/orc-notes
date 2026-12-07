@@ -47,14 +47,16 @@ From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`.
 `task check` runs the front end's checks before the Rust checks, because the `orcnotes-desktop` crate embeds the built front end:
 
 1. `pnpm install --frozen-lockfile`;
-2. Prettier's check and ESLint, which bans `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, and `{@html}`;
+2. Prettier's check and ESLint, which bans `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, and `{@html}`, then Prettier's check of the Markdown in `docs/` (`pnpm lint:docs`);
 3. `svelte-check`;
 4. Vitest;
 5. the layout tests, in headless Chromium ([Check every layout](#check-every-layout));
 6. the front-end build;
 7. `cargo fmt --check`, then clippy with warnings denied and every Rust test, both with `--locked` so a stale `Cargo.lock` fails rather than being rewritten. `orcnotes-desktop`'s tests run through `scripts/test-desktop.sh`, with `HOME`, `CLAUDE_CONFIG_DIR`, `ORCNOTES_DATA_DIR`, and `SHELL` pointing inside a file, so a test that still reaches the real machine fails.
 
-`task fmt` formats the Rust code and the front end. From `apps/desktop`, `pnpm test`, `pnpm lint`, and `pnpm check` run one step on its own.
+`task fmt` formats the Rust code, the front end, and the Markdown in `docs/`. From `apps/desktop`, `pnpm test`, `pnpm lint`, `pnpm lint:docs`, and `pnpm check` run one step on its own.
+
+The docs use Prettier's defaults, with the app's pinned Prettier, except that `docs/.prettierrc.json` turns off formatting of the code inside code blocks, so an example stays exactly as written. The root `README.md` and `skills/` aren't checked.
 
 ### What the tests check across every view
 

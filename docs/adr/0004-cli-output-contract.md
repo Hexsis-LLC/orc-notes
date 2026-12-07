@@ -68,11 +68,11 @@ A usage error that clap reports, such as an unknown flag, prints clap's message 
 
 ## Exit codes
 
-| Code | Meaning |
-| --- | --- |
-| 0 | Success. |
-| 1 | A rule refused the command, what it names doesn't exist, or the database couldn't be read or written. `error.code` says which. |
-| 2 | A usage error: an unknown command or flag, or an invalid value such as a malformed cadence. |
+| Code | Meaning                                                                                                                        |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 0    | Success.                                                                                                                       |
+| 1    | A rule refused the command, what it names doesn't exist, or the database couldn't be read or written. `error.code` says which. |
+| 2    | A usage error: an unknown command or flag, or an invalid value such as a malformed cadence.                                    |
 
 ## Error codes
 

@@ -204,6 +204,7 @@ Changed on 2026-11-30: the owner made the repository public on 2026-11-30, befor
 Accepted on 2026-11-29. Issues live in GitHub Issues at [exaby73/or-notes](https://github.com/exaby73/or-notes/issues), not in local markdown under `.scratch/`. Agents file, triage, and close them with the `gh` CLI, using the triage labels in [triage-labels.md](agents/triage-labels.md). [issue-tracker.md](agents/issue-tracker.md) says how.
 
 Changed on 2026-11-29: the issues move with the repository to `Hexsis-LLC/orc-notes` when the rename lands ([decision](#rename-or-notes-to-orc-notes)).
+
 ## Give each session harness-aware instructions
 
 Accepted on 2026-11-29. Each **Session** records the **Harness** its agent runs in, such as T3 Code, Claude Code, or Codex. Besides each workspace's instructions, the user's machine holds **global instructions**, for every session, and **harness instructions**, for every session in one harness, in the same local SQLite database. Each instruction has a cadence: on session start or resume, every N writes, or on session close. The CLI adds the instructions that are due to its normal output, so the agent can't miss them. They hold chores that don't belong in a repository rule; the owner's example is unlinking merged pull requests from the thread in T3 Code. This extends the workspace instructions in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows) and keeps OR Notes out of repositories ([decision](#scope-workspaces-to-repositories-and-keep-data-out-of-them)). [overview.md](product/overview.md#instructions) describes them.
@@ -372,7 +373,6 @@ Accepted on 2026-11-29. After trying the app, the owner said: "There's an item c
 
 So the sidebar item is Settings. Settings shows updates, with the update-check switch the CLI shares; the app's, the CLI's, and the skill's versions with their update actions; and About. The update code is built in the core and the app, behind one release switch that's off: while it's off, nothing reaches the network, and every action that needs a release is disabled with the reason. The release track turns it on, and the CLI's `ornotes update` follows on the same core module ([design](design/desktop-app.md#settings), [ADR 0011](adr/0011-desktop-app-updater.md), [track](https://github.com/exaby73/or-notes/issues/17)).
 
-
 Changed on 2026-11-30: the CLI this decision names is now `orcnotes`, and the repository the updates read follows the rename to `Hexsis-LLC/orc-notes` ([decision](#rename-or-notes-to-orc-notes)).
 
 Changed on 2026-11-30: the updates are switched on, with the updater key the owner made: the app checks at most once a day while update checks are on, Update app installs the newest release and asks the person to restart, the CLI inside the app updates with it, and `orcnotes update` hands the update to the app. Settings gives a reason only while update checks are turned off ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap), [ADR 0011](adr/0011-desktop-app-updater.md)).
@@ -453,14 +453,14 @@ Changed on 2026-11-29: the owner picked concept C, Lookout ([decision](#use-conc
 
 Accepted on 2026-11-29. The project moves to the Hexsis-LLC GitHub organisation, at `github.com/Hexsis-LLC/or-notes`, and its copyright holder becomes Hexsis Limited, the UK entity. The owner said: "Let's do the copyright to Hexsis Limited." `LICENSE` reads "Copyright (c) 2026 Hexsis Limited" and the app bundle's copyright "© 2026 Hexsis Limited. MIT License."; the licence stays MIT ([decision](#license-or-notes-under-mit)). The old repository address redirects; the references that still name `exaby73/or-notes` change with the rename track.
 
-
 Changed on 2026-11-30: the rename track changes the references that still name `exaby73/or-notes` or `Hexsis-LLC/or-notes` once the owner renames the repository to `Hexsis-LLC/orc-notes` ([decision](#rename-or-notes-to-orc-notes)).
+
 ## Use concept C, Lookout, as the Orc Notes mascot and app icon
 
 Accepted on 2026-11-29. Of three branding concepts for Orc Notes, the owner picked concept C, Lookout: "Oh, definitely this one." Its mark, an orc peering over the note it holds with one vermilion dot on it, is the mascot and the macOS app icon, with the "Orc Notes" wordmark in Hanken Grotesk ([brand](design/brand/README.md)). It replaces the blank placeholder icon. The app keeps the name "OR Notes" until the rename track.
 
-
 Changed on 2026-11-30: the app now carries the name Orc Notes, with the bundle identifier `com.hexsis.orcnotes` ([decision](#rename-or-notes-to-orc-notes)).
+
 ## Add a project by copying a setup prompt to an agent
 
 Accepted on 2026-11-29. The owner said: "I want the app to have a section where I can add a new project. Essentially, what that is is literally just a prompt I can copy-paste to any agent. That prompt will have all the information that the agent needs in order to set up Orc Notes in that repository for that machine." So an Add a project page, from a `+` beside the sidebar's Workspaces heading, a button on the Workspaces page, and the empty state, shows that prompt with Copy prompt. Its choices (the harness, the repository, the session, and whether the agent adds a short rule to the repository's `AGENTS.md` or `CLAUDE.md`) only tailor the text, which the core writes so the CLI can print the same one later. The app stays read-only for work: it writes nothing and runs nothing ([ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [design](design/desktop-app.md#routes)).
@@ -484,6 +484,7 @@ Accepted on 2026-11-29. The product becomes **Orc Notes**, as in the orc from Th
 The existing data folder moves once, automatically, from the old identifier's folder (`com.exaby73.ornotes`) to the new one's, keeping a backup and saying clearly that it moved; the tests of that move never touch real data. An old `ornotes://` link, an old `ornotes` binary, or an old `ornotes` skill left on a machine is handled in strict style: the CLI refuses with advice that works. The Cadre track `rename-orc-notes` carries this out after pull requests #22 (the desktop app) and #38 (tracking health) merge, and holds the compatibility details for the owner's approval. Until it lands, the code, the CLI, and the docs still say OR Notes and `ornotes`, and the decisions above keep their titles; each gets a dated Changed note, not a rewrite. The first release, 0.3.0, ships as Orc Notes ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
 
 Changed on 2026-11-29: the owner approved the rename's compatibility details as the track `rename-orc-notes` designed them. The CLI refuses, with advice that works: any old `ORNOTES_*` environment variable, on every command, before it finds the data folder (`ENV_VAR_RENAMED`); an `ornotes://` reference, giving the same command with `orcnotes://` (`REFERENCE_SCHEME_RENAMED`); and, for writes, an `ornotes` executable on the PATH or an `ornotes` skill copy that OR Notes wrote, naming the exact command that removes each (`LEGACY_INSTALL_FOUND`). The desktop app, being for people, still opens an `ornotes://` link and says quietly that links now start `orcnotes://`. The data folder's move keeps the old folder, renamed, as the backup, and leaves a plain file at the old path so an old `ornotes` binary stops instead of starting a second, empty database. Text agents stored, such as entry bodies and log lines, keeps whatever names it was written with.
+
 ## Release Orc Notes unsigned through our own Homebrew tap
 
 Accepted on 2026-11-29. Orc Notes installs only through Homebrew, from the Hexsis tap `Hexsis-LLC/homebrew-tap`: `brew install --cask hexsis-llc/tap/orc-notes`. The cask installs the app into `/Applications` and links the `orcnotes` CLI from inside the app bundle (its `binary` stanza), and is marked `auto_updates true`, because the app updates itself, and the CLI inside it, with Tauri's updater, which this release switches on. `orcnotes update` hands off to the app's updater, which delivers the CLI inside the bundle; this replaces the separate CLI-side updater the desktop-app track left for later.
@@ -754,4 +755,3 @@ This reverses part of decision 4 of [Build sync to the approved plan](#build-syn
 ## Open
 
 Nothing is open.
-

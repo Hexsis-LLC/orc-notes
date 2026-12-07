@@ -1,0 +1,579 @@
+{
+  "schemaVersion": 1,
+  "quickId": "prettier-docs",
+  "title": "Check and format docs/ Markdown with Prettier (issue #144)",
+  "intent": "Issue #144: add docs/ Markdown to the Prettier check in task check and to task fmt, using the desktop app's pinned Prettier, and format the existing docs once with a formatting-only diff, ignoring any file that must stay as written.",
+  "outcome": "`task check` now runs `pnpm lint:docs` after `pnpm lint`, and `task fmt` runs `pnpm format:docs`: both run the desktop app's pinned Prettier 3.10.1 over `docs/**/*.md` from `apps/desktop`, with no global install. The docs use Prettier's defaults, since no config above `docs/` applies, except that the new `docs/.prettierrc.json` turns off embedded-language formatting so code blocks stay exactly as written. The existing docs were formatted once: 25 files, whose changes are table padding, blank lines between list items and around headings, and one lazy continuation line re-indented. A comparison of each file's GFM syntax tree before and after (mdast-util-from-markdown with the GFM extension, ignoring source positions and taking list looseness as mdast-util-to-hast renders it) found all 25 identical, so no text, table, code block, or quote changed meaning, and no file needed a `.prettierignore` entry. `docs/development/desktop-app.md` and `AGENTS.md` say what `task fmt` and `task check` now cover. The root `README.md` and `skills/` stay out of scope. `.cadre/guidelines.md` and `.cadre/tech-stack.md` still say `task fmt` formats the Rust code and the front end; a later refresh should add docs/.",
+  "acceptance": [
+    "`task check` fails when Markdown in docs/ isn't formatted, through `pnpm lint:docs`.",
+    "`task fmt` formats docs/ Markdown through `pnpm format:docs`.",
+    "The one-time format changes no rendered meaning: every file's syntax tree is unchanged.",
+    "Code blocks in docs/ are not reformatted.",
+    "README.md and skills/ are untouched."
+  ],
+  "affectedPaths": [
+    "AGENTS.md",
+    "Taskfile.yml",
+    "apps/desktop/package.json",
+    "docs/.prettierrc.json",
+    "docs/adr/0002-storage-location-and-schema-shape.md",
+    "docs/adr/0003-references-and-ids.md",
+    "docs/adr/0004-cli-output-contract.md",
+    "docs/adr/0005-schema-version-3-reasons-events-and-rules.md",
+    "docs/adr/0009-desktop-app-deep-links-and-routes.md",
+    "docs/adr/0010-tracking-health-schema-version-5.md",
+    "docs/adr/0012-rename-to-orc-notes.md",
+    "docs/adr/0014-linux-release.md",
+    "docs/adr/0020-deb-and-rpm-packages.md",
+    "docs/adr/0021-schema-version-7-checklists-retros-and-refusal-log.md",
+    "docs/adr/0024-rename-a-workspace-with-former-names.md",
+    "docs/adr/0025-read-other-machines-work-and-qualify-references.md",
+    "docs/adr/README.md",
+    "docs/agents/review.md",
+    "docs/design/brand/README.md",
+    "docs/design/desktop-app.md",
+    "docs/development/cli.md",
+    "docs/development/desktop-app.md",
+    "docs/development/setup.md",
+    "docs/development/writing-tests.md",
+    "docs/operations/release.md",
+    "docs/operations/rename-from-or-notes.md",
+    "docs/operations/sync-service.md",
+    "docs/product-decisions.md",
+    "docs/qualification/linux-packages-2026-12-02.md",
+    "docs/research/agent-instruction-files-and-compaction-2026-12-01.md"
+  ],
+  "verification": [
+    {
+      "check": "pnpm lint:docs (apps/desktop)",
+      "result": "passed",
+      "evidence": "Exit 0: all matched files in docs/ use Prettier code style, after the one-time format."
+    },
+    {
+      "check": "pnpm lint (apps/desktop)",
+      "result": "passed",
+      "evidence": "Exit 0; package.json passes Prettier, and ESLint reports only warnings in app code this change doesn't touch."
+    },
+    {
+      "check": "GFM syntax-tree comparison of the 25 formatted files before and after",
+      "result": "passed",
+      "evidence": "All 25 identical, ignoring source positions, with list looseness computed as mdast-util-to-hast renders it."
+    },
+    {
+      "check": "task --list; scripts/check-names.sh after git add",
+      "result": "passed",
+      "evidence": "The Taskfile parses, and the names check exits 0."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/executions/execution-2026-12-01T13-09-45-451Z.json",
+      "sha256": "2a21374f173601cb4206038062b4ab805207dedb8b42d79ab26a46eb8b5866eb"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/plan.md",
+      "sha256": "913fea04bd9437de002391d06de665f6fb6642179440a072250dea77c2c752fd"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/spec.md",
+      "sha256": "d0088fd485a94b2656759ab46095a5196b9f46795b0db76624b7d17018d7a18b"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "984a4c60556e450f2c5ada61d6a2f9bca3d0e686876bd103c17eb422df1c15b2"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/executions/execution-2026-12-02T06-28-02-904Z.json",
+      "sha256": "75fd6b83a7c5869d477d655e9e2c952f63964522f466d97456d8126f878ef1c0"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/plan.md",
+      "sha256": "0726cb79c55f36ddc283084f2f402f1b0f049a7e4dd7b87cc3414aeaca124cbd"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/spec.md",
+      "sha256": "fffee36a53b9000402ea22a2da89dfe3b2f991cf2ebea2becd2c6625605b3038"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "ae181c3de30b1b7895452374fae12b3227ebd65df2dae18e7c272ad9953aba71"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "eb2cb3c19d2a5472f589612279de76bdb17706d075615fc52734ae77dd59a2e7"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-04T13-36-24-866Z.json",
+      "sha256": "44c6af3225c39224e3e6065fce088e064395f6d7213f9ab594b5ff03a63ccf6c"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "fe09120e8befc0fba0c9310e83382b6405518d05224579cce48196ef1c39c680"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "4f7161c9b1fd823d104e62c67ca249f7239d4842a86410d296cdb9d52a266e23"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "fcbf42a512f3184d624027c37dc81cedafbe361b34bcb9ccb9b25bcae48a284d"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/plan.md",
+      "sha256": "7da03a472a7c2fe151240c2bef3e70f7e7421474e8c5472d5e687711ec286c78"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/spec.md",
+      "sha256": "1b64879a41370cc5de3832530bd5408095dd9c7ee61a3a96113aaa722d36b098"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "749018f4044b55e0b774cd5b088f209359b58cefc717939f646aa3ef1f052986"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/executions/execution-2026-12-04T13-49-51-750Z.json",
+      "sha256": "b97908f9cec7b860c573668a0e38d0c751d162065042be7cce72f6ae0f50012f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/plan.md",
+      "sha256": "3423d413a8dbef03bf26009dec0a676bd42a6c4c41642e783f6f28ce6dee346f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/spec.md",
+      "sha256": "47f2e57a80c09fa1215cfee5c6ba03810f629ce6cf1362c084ad43fcaa0adf8c"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/state.json",
+      "sha256": "14ea422e5a400dbbe631686e51feb7457a78ab05974b6e35a5aec531e24baf1e"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/executions/execution-2026-12-04T05-03-58-759Z.json",
+      "sha256": "a79ec5ea8bfc3e9b02f79d4fe2dc4f58ef6e072f6559d2e9a0a6c66bde52d17d"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/plan.md",
+      "sha256": "dbf8c84d233329477b54afbd335772a8751dfd0247eec79349cc41e1cf78f0c0"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/spec.md",
+      "sha256": "568cf6e886ec8ca537f54218603640b3bea52a72a39555f267a08dc78414f612"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": "f214ffe8740311649855c7ad926c180f809d445ea4f34f3d2922d02e87cbc7fe"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [],
+  "operation": "op:quick-b0acb9b585edf3bf907f1a1d81f76391",
+  "product": {
+    "baseCommit": "52b6a9a52405d27f50384d68c73452dc7a52478d",
+    "verificationDigest": "cb84e126ef608f5ad5552ed887bd2901e26efe2d139de50c22cdd603a3e577fb",
+    "changes": [
+      {
+        "path": "AGENTS.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "c4cec29341259dfd1e5083bf07213af676d07d5adca4866defcab995d3b45deb"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "e974dfc1a821dc5fe6c4ec442c1abbb8b7d873903c03bef5ce9873e0881cb82b"
+        }
+      },
+      {
+        "path": "Taskfile.yml",
+        "before": {
+          "mode": "100644",
+          "sha256": "bfcbb3cf692ce986222520f258c00bf59d43956e53d34f160b3dc246d5484f94"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "01e39c95cc4d18b013014b42b617b7275b626f886cbb661e1c8cbe74f7dd4fce"
+        }
+      },
+      {
+        "path": "apps/desktop/package.json",
+        "before": {
+          "mode": "100644",
+          "sha256": "3836a173cdc635538d679f3ec386f3d7c5446ae79bec8bd94242030c665100cd"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "b967c07d978258cec9932bfe4340b2e12dee3be00a21f248d0bfc02e60441239"
+        }
+      },
+      {
+        "path": "docs/.prettierrc.json",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "955085f4c9ada8b7b77ebb5998a17b0ff91d2ae946faa9beb1e57999c466fe16"
+        }
+      },
+      {
+        "path": "docs/adr/0002-storage-location-and-schema-shape.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "9594006ac766ee67657939825f446ecf24b107590d911958d053a256b4e3b6fb"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "4ddd2172272cfaa2d302539ccb2a2bc49f189ebdf1c1927de8c5cd3ca19ffb2b"
+        }
+      },
+      {
+        "path": "docs/adr/0003-references-and-ids.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "5a40fc59158af843920759d00f1826946e40c04db7532b481f1af8e2ab078f49"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "85bca33e96f62374954438cabc5796377edaaf50ec42113903ba66742d9ddd93"
+        }
+      },
+      {
+        "path": "docs/adr/0004-cli-output-contract.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "e02973dec2ca4c4e0828a551f31929a608b319e789666d019a8c4e2fdac799c4"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d25ebb8f2d0db9563946e02594f2d0ab9df41aa3b5efa932b9a9095ec4ef1b5b"
+        }
+      },
+      {
+        "path": "docs/adr/0005-schema-version-3-reasons-events-and-rules.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "2ded70052a7d7c434818bc15f51721d9403dc3af84f8e3e9ff9fc5326bc973fd"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "0ba1b0bcc43bb39e710788ed0ab0c38dcc4ddaed1fd6e4af253aefa3595b8d1f"
+        }
+      },
+      {
+        "path": "docs/adr/0009-desktop-app-deep-links-and-routes.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "f4535506a03a9dbb582578761bf83cf669ef993b003c7110aaefab150d572253"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "bb70369a642cbae3f5eaf583554e7b8293f67772cdf040770c3da8f7635fa72a"
+        }
+      },
+      {
+        "path": "docs/adr/0010-tracking-health-schema-version-5.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "a56100a82214f6e938036be0e141c9dcd890aa90fb070888f5326c10e114a2a2"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "515410a82d39c8dda2f26f5b4af6b6d9081b1307a418e3f8888ebdb343b02a2c"
+        }
+      },
+      {
+        "path": "docs/adr/0012-rename-to-orc-notes.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "67326841d353428fc1c4b1434af4716acfd5054ede2714203b8955631d627b1b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "404c18d5543599a7abc2583027f391aa7c938f6dab03d4af3c8713a6f91ccedf"
+        }
+      },
+      {
+        "path": "docs/adr/0014-linux-release.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "809dec74750017e501f703a047f07f65ca4dd2cd6ba01a7382b2b407e9f0e747"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d6e95ac7eeb590331123982bf12b3a51ad32c0baa673f12db5dcf2f378405682"
+        }
+      },
+      {
+        "path": "docs/adr/0020-deb-and-rpm-packages.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "82b20057a103e8b5139382096d652d6343c1594cb10400c34338bdcbda856202"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "a260f355b97760af056abef2d48df0bc4a64cd05d4a3b25d9a0c81da8a2fc3c6"
+        }
+      },
+      {
+        "path": "docs/adr/0021-schema-version-7-checklists-retros-and-refusal-log.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "ca52f84a75bd83e91811c0b848898d5e30b7ad64665fa56a46aa53fa27fd49c1"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "285890170f2814f825972024a0f7b0de1aa2fc7dec6bb396200596711220dde9"
+        }
+      },
+      {
+        "path": "docs/adr/0024-rename-a-workspace-with-former-names.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "a06f1c6350e8f71115c1c9d0a23d065c99a9690067e2f52ea5df5d489c9dc240"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "81cf217346395eb0502bfb9d7e947f8d91f45c21c1173516a20e6f28b50e5991"
+        }
+      },
+      {
+        "path": "docs/adr/0025-read-other-machines-work-and-qualify-references.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "f0570c24d27e06837a78337bb0049b526e5c57db3e2b9157596ab389c910ebff"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d14e1e010d3e76b8221b4a891dbf1803e1fed6e1bb36031f09915ebe18b59d7b"
+        }
+      },
+      {
+        "path": "docs/adr/README.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "fe28f193de66705b783bedf1d6a5d611f0ccff2aa2ddabea289d593b1dccc510"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8a5553ebf72cf8bc6e0fffeed4f354c066138afbf1bd6d0a01af5b66bc64f96a"
+        }
+      },
+      {
+        "path": "docs/agents/review.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "c9254eb38ff72e22f0e2d28011ce2de0d68202c945d115d46f488eb3a76f6dac"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "dff8fe687f4fd9c81224854c88a4b30001b3861351846c444d3b1de54eb21d77"
+        }
+      },
+      {
+        "path": "docs/design/brand/README.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "3975f04dc5ba9a59bea1c9c32186aa8946f8c0b4fce20be0d9726a4ed2070e38"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "acf557c41dcbb77aba375424f88226cda8d2e86690eb9eb49984952a2a5bb103"
+        }
+      },
+      {
+        "path": "docs/design/desktop-app.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "df0de4136c6ff4505311e589e1ff1e48ba0a6bd4e999545f56295771a02ca7c0"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "f79cfe71c7f0630116aa5f05f0fabfbf85ab2ebd4dc65d07f6231e66d9b1a51a"
+        }
+      },
+      {
+        "path": "docs/development/cli.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "05b2f64a77405ea01cbcc0e3db0092ff33d92eba64618ceb7b80a9715760d930"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c2a0fe54dd6e5d4c60acef29f6909877e42f9bb7dd24c1a7f29f03ddc5310b62"
+        }
+      },
+      {
+        "path": "docs/development/desktop-app.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "e7a72c5daf34b6d34fd11280d2e2152c0ff6014e4ac2c5f476c131037ba968f7"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8c06c7532fcf9145262a5b006c36865e2b9c0135d52608d356e11f2acaeac317"
+        }
+      },
+      {
+        "path": "docs/development/setup.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "384f83694efe9465216ee2ab1ae7fe564d5c62811296cc691131f8b2e9d5e686"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "11dccf5583fc2cb1c39300725ed22f661a6ed495c2caa591f87d3756e7e8a62b"
+        }
+      },
+      {
+        "path": "docs/development/writing-tests.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "a87676cea61abff918abea34aa5b6fceb69bbfda78ca35bdf27eda7b951b7026"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "462e4744da7042b772cfae59f4a9753fdf3e7bbd416d3ad59aa7e0855465fa18"
+        }
+      },
+      {
+        "path": "docs/operations/release.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "46c49e66cb0b298a5c315e629f95d9c59de160af444401e69f7c7a9a438b04ac"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "f646ea2a37c36e6f15bbdca17358cb9daa34145556d4997e27cab64f7ef774e8"
+        }
+      },
+      {
+        "path": "docs/operations/rename-from-or-notes.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "d5a9956435a95b828072daf3fe86dbd7be430303512ca8fa891400fc052e5c8b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "00a9db8386793f9ef3ab5837586c6a4daca60d60bfa8dc47b57e00979e9fc979"
+        }
+      },
+      {
+        "path": "docs/operations/sync-service.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "0e63d0db4f44fccfbdaaa48f2d72ee4ad5b29be4bbe674b8ee80a413ebf3da85"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8355ac961845c85e1f21af9a9496a917acb6e2bd534e5c36bd2464f5b9a2fadb"
+        }
+      },
+      {
+        "path": "docs/product-decisions.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "3144efcc61dbded24480525ead24f5117d06f9c32a2af2f956e9fbe32d0b456e"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "547cf4514e908a406d07363b0d41586df6b79e5fe54ae711acb8e5641778cf34"
+        }
+      },
+      {
+        "path": "docs/qualification/linux-packages-2026-12-02.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "829d507b2011a47b598decd80228c7d4c79a36e0682fd1e0e6910dd7ea50c168"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "a5b3ad577caa48f0b52fdea8bb7e367e7fcb6b10a95a0107489f5812f9a657ba"
+        }
+      },
+      {
+        "path": "docs/research/agent-instruction-files-and-compaction-2026-12-01.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "cbedc99f8501513d4d7f814c94788ff889139bba543744cce72733e405e990e3"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d90d77af1f199343357117f8996814b2a0f67edbc82cd30dfed680637731c222"
+        }
+      }
+    ]
+  }
+}
