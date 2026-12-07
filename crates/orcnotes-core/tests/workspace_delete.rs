@@ -1541,6 +1541,13 @@ mod given_a_deleted_workspace {
     }
 
     #[test]
+    fn when_the_other_workspaces_former_name_is_located_then_it_names_the_other_as_now() {
+        let mut seeded = setup();
+        let error = locate(&mut seeded, Locator::Named("kept-before".into()));
+        assert_eq!(error.details.unwrap()["now"], "kept");
+    }
+
+    #[test]
     fn when_a_new_workspace_is_made_for_its_repository_then_the_repository_finds_it() {
         let mut seeded = setup();
         let locator = Locator::Repository("/repos/doomed".into());
