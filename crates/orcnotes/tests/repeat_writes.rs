@@ -345,6 +345,45 @@ mod given_an_overdue_entry {
 
         assert!(overdue(&env).is_empty());
     }
+
+    // A check changes nothing the command asked for, so, like a repeat, it
+    // carries out no instruction, and `--for` refuses it.
+    mod when_a_repeat_names_a_pending_instruction_with_for {
+        use super::*;
+
+        fn act() -> (Env, String, Run) {
+            let env = setup();
+            env.write(&[
+                "workflow",
+                "status",
+                "set",
+                "work",
+                "todo",
+                "--check-within",
+                "1h",
+            ]);
+            let id = due_instruction(&env);
+            env.sql(&format!(
+                "UPDATE entries SET checked_at = '{}' WHERE number = 1",
+                orcnotes_core::clock::seconds_ago(2 * 3600)
+            ));
+            assert_eq!(overdue(&env), ["e1"]);
+            let run = s1(&env, &[&["--for", &id][..], &NEXT_E1].concat());
+            (env, id, run)
+        }
+
+        #[test]
+        fn then_the_instruction_stays_pending() {
+            let (env, id, _) = act();
+            assert_eq!(pending_ids(&env), [id]);
+        }
+
+        #[test]
+        fn then_no_version_is_written() {
+            let (env, _, _) = act();
+            assert_eq!(version(&env, "e1"), 1);
+        }
+    }
 }
 
 mod given_an_entry_parked_by_a_touch_after_its_status_changed {
@@ -401,6 +440,26 @@ mod given_an_entry_parked_by_a_touch_after_its_status_changed {
             let message = run.json()["error"]["message"].as_str().unwrap().to_owned();
             assert!(message.contains(&keep), "{message}");
         }
+    }
+
+    // A revisit time that has passed is refused as `--revisit`, so the
+    // refusal points to `entry next` instead.
+    #[test]
+    fn when_its_revisit_time_has_passed_and_the_status_change_runs_again_then_the_refusal_points_to_entry_next()
+     {
+        let env = setup_parked();
+        env.sql(&format!(
+            "UPDATE entries SET revisit_at = '{}' WHERE number = 1",
+            orcnotes_core::clock::seconds_ago(60)
+        ));
+
+        let run = s1(&env, &DOING_E1);
+
+        let message = run.json()["error"]["message"].as_str().unwrap().to_owned();
+        assert!(
+            message.contains("That time has passed: run `orcnotes entry next e1"),
+            "{message}"
+        );
     }
 }
 
@@ -654,20 +713,7 @@ fn given_a_drifting_entry_when_entry_next_gives_it_the_next_step_it_has_then_it_
 #[test]
 fn given_a_pending_instruction_when_a_repeat_names_it_with_for_then_it_is_refused_with_no_change() {
     let env = setup();
-    let added = env.write(&[
-        "instructions",
-        "add",
-        "Check the map.",
-        "--layer",
-        "workspace",
-        "--cadence",
-        "every:1",
-    ]);
-    let id = added["data"]["instruction"]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    env.write(&["log", "add", "Brings it due."]);
+    let id = due_instruction(&env);
 
     let run = s1(&env, &[&["--for", &id][..], &NEXT_E1].concat());
 
@@ -774,4 +820,34 @@ fn revisit_at(env: &Env, entry: &str) -> String {
         .as_str()
         .unwrap_or("")
         .to_owned()
+}
+
+/// Adds the workspace instruction "Check the map." at every:1 and writes a
+/// log line, which brings it due, so it is pending for s1; returns its id.
+fn due_instruction(env: &Env) -> String {
+    let added = env.write(&[
+        "instructions",
+        "add",
+        "Check the map.",
+        "--layer",
+        "workspace",
+        "--cadence",
+        "every:1",
+    ]);
+    env.write(&["log", "add", "Brings it due."]);
+    added["data"]["instruction"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// The ids of the instructions pending for s1.
+fn pending_ids(env: &Env) -> Vec<String> {
+    let listed = env.json(&["--session", "s1", "instructions", "pending"]);
+    listed["data"]["pending_instructions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|pending| pending["id"].as_str().unwrap().to_owned())
+        .collect()
 }

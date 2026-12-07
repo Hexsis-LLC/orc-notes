@@ -1828,10 +1828,22 @@ pub fn set_status_with(
             && revisit.is_none()
             && notes_leave_as_is(conn, &entry, notes, Some(parked))?
         {
+            // The advice to keep the revisit time holds only while it is
+            // ahead: a passed one is refused as `--revisit`.
+            let advice = if crate::revisit::is_parked(Some(parked)) {
+                format!(
+                    "To keep the revisit time, so the change repeats exactly, give `--revisit {parked}`; park an entry with `--revisit` on the `entry status` or `entry next` that gives its step, never a separate `entry touch` after it, so a re-run batch repeats each step"
+                )
+            } else {
+                format!(
+                    "That time has passed: run `orcnotes entry next {} --next-step <text> --next-by <owner>`, which clears it, or add a later `--revisit <when>` to that command to park it again",
+                    entry.id
+                )
+            };
             return Err(Error::new(
                 ErrorCode::NoChange,
                 format!(
-                    "{} is already in '{}', and this change would only clear its revisit time, {parked}; nothing changed. To keep the revisit time, so the change repeats exactly, give `--revisit {parked}`; park an entry with `--revisit` on the `entry status` or `entry next` that gives its step, never a separate `entry touch` after it, so a re-run batch repeats each step",
+                    "{} is already in '{}', and this change would only clear its revisit time, {parked}; nothing changed. {advice}",
                     entry.id, entry.status
                 ),
             )

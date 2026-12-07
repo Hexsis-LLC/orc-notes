@@ -694,7 +694,7 @@ fn list_overdue(args: &ListArgs, ctx: &mut Context) -> CommandResult {
 /// stands and why nothing changed. `data.changed` says which. A repeat on an
 /// overdue entry counts as a check of it instead, which writes a version
 /// whose only changed field is `touched`, so it reports that it checked the
-/// entry.
+/// entry; with `--for`, it is refused with `NO_CHANGE`, as a repeat is.
 fn entry_write(
     ctx: &mut Context,
     options: WriteOptions<'_>,
@@ -702,9 +702,24 @@ fn entry_write(
     verb: &str,
     f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<Entry, Error>,
 ) -> CommandResult {
+    // A check changes nothing the command asked for, so, like a repeat, it
+    // carries out no instruction: with `--for` it is refused as a repeat,
+    // which rolls it back (review round 2 of PR #146).
+    let carrying_out = !ctx.carry_out.is_empty();
     let write = |tx: &Transaction<'_>, workspace: &Workspace, session: &Session| {
         let entry = f(tx, workspace, session)?;
         let checked = entry::only_touched(tx, &entry)?;
+        if checked && carrying_out {
+            return Err(Error::new(
+                ErrorCode::NoChange,
+                format!(
+                    "{} already has what this change gives, so on the overdue entry it would only count as a check; nothing changed",
+                    entry.id
+                ),
+            )
+            .with_details(json!({"entry": entry.id}))
+            .as_repeat());
+        }
         Ok((entry, checked))
     };
     match ctx.session_write_or_repeat(options, write)? {
