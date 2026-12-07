@@ -278,7 +278,8 @@ fn unlisted_instructions(
     store.read(|tx| {
         let mut stmt = tx.prepare(
             "SELECT i.owner_machine,
-                    COALESCE((SELECT name FROM machines m WHERE m.gid = i.owner_machine
+                    COALESCE((SELECT value FROM sync_state WHERE key = 'machine_name:' || i.owner_machine),
+                             (SELECT name FROM machines m WHERE m.gid = i.owner_machine
                                ORDER BY m.id DESC LIMIT 1), i.owner_machine),
                     'i' || i.number
                FROM instructions i

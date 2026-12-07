@@ -455,6 +455,26 @@ mod given_two_machines_one_holding_a_stream {
             assert!(event.is_some());
         }
 
+        // Review of PR #142, M1: each list of machines carries the last
+        // operation's seq, in an event a 0.5.0 client doesn't read.
+        #[tokio::test]
+        async fn then_a_machines_at_event_follows_with_the_last_seq_and_the_list() {
+            let (_service, _mac_token, mut mac_stream) = act().await;
+            let listed = mac_stream
+                .next_event("machines", std::time::Duration::from_secs(5))
+                .await
+                .expect("a machines event");
+
+            let at = mac_stream
+                .next_event("machines_at", std::time::Duration::from_secs(5))
+                .await
+                .expect("a machines_at event");
+
+            let at: serde_json::Value = serde_json::from_str(&at).unwrap();
+            let listed: serde_json::Value = serde_json::from_str(&listed).unwrap();
+            assert_eq!((at["last_seq"].is_i64(), &at["machines"]), (true, &listed));
+        }
+
         #[tokio::test]
         async fn then_the_first_machine_is_still_live() {
             let (service, mac_token, _mac_stream) = act().await;

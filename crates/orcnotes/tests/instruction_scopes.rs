@@ -1115,7 +1115,7 @@ mod given_the_mac_removed_after_the_pc_kept_its_instruction {
         let text = pc.ok(&["instructions", "--session", "s3"]).stdout;
 
         assert!(
-            text.contains("from mac, removed; not applied, start] Read the plan."),
+            line_of(&text, "Read the plan.").contains("removed; not applied"),
             "{text}"
         );
     }
@@ -1373,7 +1373,37 @@ mod given_a_machine_removed_before_omarchy_connected {
         let text = omarchy.ok(&["instructions", "--session", "s1"]).stdout;
 
         assert!(
-            text.contains("from mac, removed; not applied, start] The Mac's own."),
+            line_of(&text, "The Mac's own.").contains("removed; not applied"),
+            "{text}"
+        );
+    }
+
+    // Review of PR #142, L1: the removed machine is kept under its global
+    // ID, so its name stays free and is only shown.
+    #[test]
+    fn when_omarchy_names_a_machine_mac_then_it_isnt_refused() {
+        let (_service, _mac, omarchy) = setup_removed();
+        omarchy.ok(&["instructions", "list"]);
+
+        let added = omarchy.json(&[
+            "machine",
+            "add",
+            "mac",
+            "--reason",
+            "A laptop that never syncs.",
+        ]);
+
+        assert_eq!(added["ok"], true, "{added}");
+    }
+
+    #[test]
+    fn when_omarchy_reads_its_instructions_then_the_macs_still_shows_its_name() {
+        let (_service, _mac, omarchy) = setup_removed();
+
+        let text = omarchy.ok(&["instructions", "--session", "s1"]).stdout;
+
+        assert!(
+            line_of(&text, "The Mac's own.").contains("from mac,"),
             "{text}"
         );
     }
@@ -1439,7 +1469,36 @@ mod given_a_machine_removed_before_omarchy_connected {
         ]);
         mac.ok(&["sync", "now"]);
         let later = connected(&service, "later");
+        later.ok(&["instructions", "list"]);
+        // The old identity's copy is kept again, after the new one's
+        // (review of PR #142, L2): never taking over what the listed one
+        // owns.
+        let settings: Value =
+            serde_json::from_str(&std::fs::read_to_string(later.data.join("sync.json")).unwrap())
+                .unwrap();
+        let listed: Vec<String> = settings["connection"]["machines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|machine| machine["id"].as_str().unwrap().to_owned())
+            .collect();
+        let old = std::fs::read_dir(later.data.join("sync").join("machines"))
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .find(|id| !listed.contains(id))
+            .unwrap();
+        later.sql(&format!(
+            "DELETE FROM sync_state WHERE key = 'instructions_from:{old}'"
+        ));
 
         assert!(applying(&later, "s1").contains(&"The Mac's own.".to_owned()));
     }
+}
+
+/// The line of `text` that holds `needle`, or nothing.
+fn line_of<'a>(text: &'a str, needle: &str) -> &'a str {
+    text.lines()
+        .find(|line| line.contains(needle))
+        .unwrap_or_default()
 }

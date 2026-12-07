@@ -470,6 +470,10 @@ impl SyncWorker {
                 since: clock::now(),
             };
         });
+        // The highest operation seq this stream has seen, from hello and the
+        // operations after it: a list of machines from a service that gives
+        // no seq of its own was read no earlier (review of PR #142, M1).
+        let mut stream_seq: Option<i64> = None;
         loop {
             if self.generation() != seen {
                 return Ended::SettingsChanged;
@@ -492,6 +496,7 @@ impl SyncWorker {
                     "hello" => {
                         proven = true;
                         if let Ok(hello) = serde_json::from_str::<Hello>(&event.data) {
+                            stream_seq = stream_seq.max(Some(hello.service.last_seq));
                             // What the service lost, as after a restore from
                             // a backup, is sent again (review round 2).
                             let lost = match hello.machine.machine_seq {
@@ -544,12 +549,7 @@ impl SyncWorker {
                     // operation this build can't read stops its machine's
                     // copy and is never skipped (review round 3 of PR #101).
                     "op" => match serde_json::from_str::<serde_json::Value>(&event.data) {
-                        Ok(raw) => match copies::apply_relayed(
-                            dir,
-                            &connection.machine.id,
-                            &[raw],
-                            i64::MAX,
-                        ) {
+                        Ok(raw) => match apply_one(dir, connection, raw, &mut stream_seq) {
                             Ok(applied) => {
                                 for stopped in &applied.stopped {
                                     crate::applog::line(format!(
@@ -573,22 +573,27 @@ impl SyncWorker {
                             "sync: an operation couldn't be read: {error}"
                         )),
                     },
+                    // The list, kept with the highest seq this stream has
+                    // seen; `machines_at`, from a service that sends it,
+                    // follows with the seq it was read at (review of PR
+                    // #142, M1).
                     "machines" => {
                         if let Ok(machines) = serde_json::from_str::<Vec<MachineView>>(&event.data)
                         {
-                            if let Err(error) = orcnotes_sync_client::connection::save_machines(
-                                &files,
-                                &connection.service.id,
-                                &connection.machine.id,
-                                &machines,
-                                None,
-                            ) {
-                                crate::applog::line(format!(
-                                    "sync: couldn't save the machines the service listed: {}",
-                                    error.message
-                                ));
-                            }
+                            save_listed(&files, connection, &machines, stream_seq);
                             self.set(on_change, |live| live.machines = machines);
+                        }
+                    }
+                    "machines_at" => {
+                        if let Ok(listed) = serde_json::from_str::<MachinesAt>(&event.data) {
+                            stream_seq = stream_seq.max(Some(listed.last_seq));
+                            save_listed(
+                                &files,
+                                connection,
+                                &listed.machines,
+                                Some(listed.last_seq),
+                            );
+                            self.set(on_change, |live| live.machines = listed.machines);
                         }
                     }
                     _ => {}
@@ -655,4 +660,40 @@ fn live_lock(dir: &Path) -> Option<std::fs::File> {
         .ok()?;
     file.try_lock().ok()?;
     Some(file)
+}
+
+/// The stream's `machines_at` event: the machines the service listed, with
+/// its last operation's seq when it read them (review of PR #142, M1).
+#[derive(serde::Deserialize)]
+struct MachinesAt {
+    last_seq: i64,
+    machines: Vec<MachineView>,
+}
+
+/// Saves the service's list of machines, read at `seq`, to `sync.json`, for
+/// the CLI to judge which machines were removed; a failure is logged.
+fn save_listed(files: &Files, connection: &Connection, machines: &[MachineView], seq: Option<i64>) {
+    if let Err(error) = orcnotes_sync_client::connection::save_machines(
+        files,
+        &connection.service.id,
+        &connection.machine.id,
+        machines,
+        seq,
+    ) {
+        crate::applog::line(format!(
+            "sync: couldn't save the machines the service listed: {}",
+            error.message
+        ));
+    }
+}
+
+/// Applies one relayed operation, `raw`, raising `stream_seq` to its seq.
+fn apply_one(
+    dir: &std::path::Path,
+    connection: &Connection,
+    raw: serde_json::Value,
+    stream_seq: &mut Option<i64>,
+) -> orcnotes_core::Result<copies::Page> {
+    *stream_seq = (*stream_seq).max(raw["seq"].as_i64());
+    copies::apply_relayed(dir, &connection.machine.id, &[raw], i64::MAX)
 }

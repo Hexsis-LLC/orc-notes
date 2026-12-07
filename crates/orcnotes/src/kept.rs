@@ -57,15 +57,18 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
             continue;
         }
         let copied = opened.read(|tx| instruction::own_for_others(tx))?;
-        // A machine the service no longer lists is named as its own copy
-        // names it, not by its global ID.
+        // A machine the service no longer lists shows as its own copy names
+        // it, not by its global ID; the name is for display only.
+        let shown = if copy.listed {
+            None
+        } else {
+            opened.read(|tx| state(tx, crate::copies::COPY_MACHINE_NAME))?
+        };
         let mut machine = copy.machine.clone();
-        if !copy.listed
-            && let Some(name) = opened.read(|tx| state(tx, crate::copies::COPY_MACHINE_NAME))?
-        {
-            machine.name = name;
+        if let Some(name) = &shown {
+            machine.name = name.clone();
         }
-        fresh.push((machine, cursor, copied));
+        fresh.push((machine, cursor, copied, shown));
     }
     let this = (writer.this.gid.clone(), writer.this.name.clone());
     let owning = store.read(|tx| owner_gids(tx))?;
@@ -84,11 +87,24 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
         |gid: &str| writer.this.gid == gid || writer.known.iter().any(|machine| machine.gid == gid);
     // A listed machine's copy is kept last, so what it shares wins over an
     // unlisted one's.
-    fresh.sort_by_key(|(machine, _, _)| is_listed(&machine.id));
+    fresh.sort_by_key(|(machine, _, _, _)| is_listed(&machine.id));
     store.write(|tx| {
         let mut notices = Vec::new();
         instruction::record_this_machine(tx, &writer.this.gid, &writer.this.name)?;
-        for (machine, cursor, copied) in &fresh {
+        for (machine, cursor, copied, shown) in &fresh {
+            let key = instruction::display_key(&machine.id);
+            match shown {
+                Some(name) => {
+                    tx.execute(
+                        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        rusqlite::params![key, name],
+                    )?;
+                }
+                None => {
+                    tx.execute("DELETE FROM sync_state WHERE key = ?1", [&key])?;
+                }
+            }
             // The machines the kept instructions are scoped to, by name.
             for scoped in copied.iter().filter_map(|copy| copy.scope_machine.as_ref()) {
                 if let Some(known) = writer.known.iter().find(|known| &known.gid == scoped) {
@@ -254,7 +270,8 @@ fn mark_unlisted(tx: &rusqlite::Transaction<'_>, removed: &[String]) -> Result<V
         )?;
         let name: String = tx
             .query_row(
-                "SELECT name FROM machines WHERE gid = ?1 ORDER BY id DESC LIMIT 1",
+                "SELECT COALESCE((SELECT value FROM sync_state WHERE key = 'machine_name:' || ?1),
+                        (SELECT name FROM machines WHERE gid = ?1 ORDER BY id DESC LIMIT 1))",
                 [&owner],
                 |row| row.get(0),
             )

@@ -690,11 +690,9 @@ macro_rules! columns {
          instructions.removed_reason,
          (SELECT name FROM sessions WHERE sessions.id = instructions.removed_session_id),
          instructions.number, instructions.scope_machine,
-         (SELECT name FROM machines WHERE machines.gid = instructions.scope_machine
-           ORDER BY machines.id DESC LIMIT 1),
+         COALESCE((SELECT value FROM sync_state WHERE key = 'machine_name:' || instructions.scope_machine), (SELECT name FROM machines WHERE machines.gid = instructions.scope_machine ORDER BY machines.id DESC LIMIT 1)),
          instructions.owner_machine,
-         (SELECT name FROM machines WHERE machines.gid = instructions.owner_machine
-           ORDER BY machines.id DESC LIMIT 1),
+         COALESCE((SELECT value FROM sync_state WHERE key = 'machine_name:' || instructions.owner_machine), (SELECT name FROM machines WHERE machines.gid = instructions.owner_machine ORDER BY machines.id DESC LIMIT 1)),
          (SELECT value FROM sync_state WHERE key = 'this_machine'),
          (SELECT value FROM sync_state WHERE key = 'this_machine_name'),
          (CASE WHEN instructions.owner_machine IS NULL THEN NULL
@@ -2408,7 +2406,27 @@ pub fn keep_from(
     machine: &crate::sync::scope::Machine,
     copied: &[Copied],
 ) -> Result<Kept> {
-    crate::machine::remember(conn, machine)?;
+    // A machine the sync service no longer lists is kept under its global
+    // ID, so its name stays free for `machine add` and `--runs-on` never
+    // names it; its name shows from `machine_name:<id>` (review of PR #142,
+    // L1).
+    let unlisted: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sync_state WHERE key = ?1)",
+        [display_key(&machine.gid)],
+        |row| row.get(0),
+    )?;
+    if unlisted {
+        crate::machine::remember(
+            conn,
+            &crate::sync::scope::Machine {
+                gid: machine.gid.clone(),
+                name: machine.gid.clone(),
+                slot: machine.slot,
+            },
+        )?;
+    } else {
+        crate::machine::remember(conn, machine)?;
+    }
     let here = this_machine(conn)?;
     let mut kept = Kept::default();
     for copy in copied {
@@ -2626,4 +2644,11 @@ fn shell_quote(text: &str) -> String {
     } else {
         format!("'{}'", text.replace('\'', "'\\''"))
     }
+}
+
+/// The `sync_state` key holding the name of a machine the sync service no
+/// longer lists, `gid`, for display only: the machine itself is kept under
+/// its global ID (review of PR #142, L1).
+pub fn display_key(gid: &str) -> String {
+    format!("machine_name:{gid}")
 }
