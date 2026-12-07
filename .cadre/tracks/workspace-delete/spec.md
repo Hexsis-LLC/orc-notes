@@ -2,7 +2,7 @@
 
 - Track: `workspace-delete`
 - Type: `feature`
-- Revision: 15
+- Revision: 16
 - Status: proposed
 
 ## Goal and scope
@@ -117,7 +117,7 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
 
   Orc Notes makes no backup first, and there is no undo.
 - FR-006: **Every table covered.** A test reads every table at the current schema from `sqlite_master`, leaving out SQLite's own `sqlite_%` tables, and requires each one to be in an explicit map. Each table, or each group of its rows where a table mixes them, takes one of four kinds:
-  - **owned**, with the path by which a row belongs to a workspace (directly, or through a session, entry, fog item, instruction, workflow, checkpoint, friction key, log line, or retro), including `refusals` by its `workspace_id`, which has no foreign key;
+  - **owned**, with the path by which a row belongs to a workspace (directly, or through a session, entry, fog item, instruction, workflow, checkpoint, friction key, log line, or retro), including `refusals` by its `workspace_id`, which has no foreign key, and `workspace_renames`, the workspace's former names, by its `workspace_id`;
   - **global with a nulled reference**, naming the columns FR-005 clears;
   - **machine-local**, untouched (such as `machines`, `skill_acks`, and `received_machine_shares`);
   - **sync bookkeeping keyed by global ID**: `sync_outbox` by its `workspace` column, and `sync_state` by its `shared:<service>:<gid>` keys.
@@ -129,7 +129,7 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
   - `instruction_renumbers`: rows with the workspace's `workspace_id` owned; rows with none, the global renumbers, machine-local.
   - `refusals`: rows with the workspace's `workspace_id` owned; rows with a NULL or another `workspace_id` machine-local, or another workspace's;
   - `sync_outbox`: rows with the workspace's global ID in `workspace` are sync bookkeeping, turned into erased operations; rows with a NULL `workspace` are machine-level operations, kept and scrubbed where they name the workspace's sessions (FR-010);
-  - `sync_state`: `shared:<service>:<gid>` keys for the workspace are sync bookkeeping, deleted; every other key is machine-local.
+  - `sync_state`: `shared:<service>:<gid>` keys for the workspace are sync bookkeeping, deleted; its `folder:<gid>`, `located:<gid>`, and `location:<gid>` keys, which hold its folder here, the location this machine last sent for it, and the location its sending machine gave it, are owned, deleted; every other key is machine-local.
 
   `sync_outbox` and `sync_state` are placed in the map from plan phase 1, before plan phase 2 handles their rows. A table, or a row group, missing from the map fails the test, so a table added later, `sync-service` phase 3's included, must be placed in it. The test seeds two workspaces with rows in every table. After deleting one, it checks four things:
   - no owned row of the deleted workspace is left;
@@ -233,12 +233,12 @@ In this spec, "plan phase N" means a phase of this track's plan, and "`sync-serv
 
   Until plan phase 2 builds this requirement, `delete` refuses a shared workspace with the temporary code `WORKSPACE_SHARED`: "The workspace '<name>' is shared with a sync service, and deleting it everywhere isn't built yet on this branch; it can't be deleted here until it is." Plan phase 2 removes the refusal and the code. Neither reaches `main` or a release, because plan phase 1 never ships alone (FR-025). The code sits after `STALE_SESSIONS` in `ErrorCode::ALL`, outside the range the skill test reads, and the skill gets no row for it.
 - FR-011: **Other machines.** A machine that receives `workspace.delete` from the workspace's own machine applies it in one transaction:
-  - it removes that workspace's every row from the **read-only copy** where `sync-service` phase 3 keeps the sending machine's work, as FR-005 does locally;
+  - it removes that workspace's every row from the **read-only copy** where `sync-service` phase 3 keeps the sending machine's work, as FR-005 does locally, its former names in `workspace_renames` and its `folder:`, `located:`, and `location:` keys in the copy's `sync_state` included;
   - it turns every received operation of that workspace, in whatever store of received operations `sync-service` phase 3 adds, into an erased operation, as FR-010 does with the outbox;
   - it turns its own outbox rows for that workspace, if it has any, into erased operations the same way;
   - it removes every part it holds unfinished of an operation the `workspace.delete` names in `parted`: the `part:<of>:<n>` keys in the sender's copy's `sync_state`, which name no workspace, so only the `of` finds them; and it turns any `operation.part` it stored whose op ID is in `erased` into an erased operation;
   - it replaces each operation the `workspace.delete` carries in scrubbed form, among its received operations and in its read-only share, by op ID, taking only envelopes whose `machine` is the sender's. For a machine-level operation sent in parts, it replaces each stored part with the rewritten part of the same op ID, and wherever it keeps the reassembled whole under its `of`, it replaces that with the whole reassembled from the rewritten parts;
-  - on the last part, whether or not the copy held the workspace, as a copy rebuilt after the service erased it doesn't: a received workspace with its global ID in this machine's own database goes too, under `secure_delete`, and is recorded under that name with its checkout's path, so a linked checkout gets `WORKSPACE_DELETED`. The service stores a delete only from the workspace's first sender, so a delete relayed here is the owner's;
+  - on the last part, whether or not the copy held the workspace, as a copy rebuilt after the service erased it doesn't: a received workspace with its global ID in this machine's own database goes too, under `secure_delete`, with its former names in `workspace_renames` and its `folder:`, `located:`, and `location:` keys, and is recorded under that name with its checkout's path, so a linked checkout gets `WORKSPACE_DELETED`. The service stores a delete only from the workspace's first sender, so a delete relayed here is the owner's;
   - it blanks the `was` name of every copy source in this machine's own outbox that names the workspace. Copies already sent keep the name on the service, which reads no body: a known limit, settled with copy sources in `sync-service` phase 4;
   - it checkpoints each database it removed from, and the record of deletions names the copy whose checkpoint is owed, so a later read-write open retries each;
   - a delete a machine sent of a workspace that neither its copy nor a workspace linked here holds is ignored and logged;
@@ -592,3 +592,4 @@ Pending. The orchestrator approves the track under the owner's standing rules, s
 - Revision 13, 2026-12-04: round 2 of the review of PRs #135 and #136: no renumbering after scrubbing, only the current identity's rows carried, pruning by time taken, and a failed own-database write retried. See `revisions/revision-13.md`.
 - Revision 14, 2026-12-04: round 3 of the review of PRs #135 and #136: a retried delete says why and stops after five tries, the copy keeps the removed name for the retry, and the service checks the marker's workspace at the next `machine_seq`. See `revisions/revision-14.md`.
 - Revision 15, 2026-12-05: the re-check of PR #136: a copy whose own database can't be written stops after one rebuild, and each Sync now tries the delete once more. See `revisions/revision-15.md`.
+- Revision 16, 2026-12-07: merging `main` brought schema 8's `workspace_renames` and the location keys in `sync_state`: a delete removes the workspace's former names and its `folder:`, `located:`, and `location:` keys, locally and on every other machine (FR-006, FR-011). See `revisions/revision-16.md`.
