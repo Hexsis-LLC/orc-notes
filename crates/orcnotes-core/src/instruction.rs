@@ -2405,17 +2405,13 @@ pub fn keep_from(
     conn: &Connection,
     machine: &crate::sync::scope::Machine,
     copied: &[Copied],
+    listed: bool,
 ) -> Result<Kept> {
-    // A machine the sync service no longer lists is kept under its global
-    // ID, so its name stays free for `machine add` and `--runs-on` never
-    // names it; its name shows from `machine_name:<id>` (review of PR #142,
-    // L1).
-    let unlisted: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM sync_state WHERE key = ?1)",
-        [display_key(&machine.gid)],
-        |row| row.get(0),
-    )?;
-    if unlisted {
+    // A machine the sync service no longer lists, `listed` false, is kept
+    // under its global ID, so its name stays free for `machine add` and
+    // `--runs-on` never names it; its name shows from `machine_name:<id>`
+    // only (review of PR #142, L1).
+    if !listed {
         crate::machine::remember(
             conn,
             &crate::sync::scope::Machine {

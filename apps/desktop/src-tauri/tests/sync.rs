@@ -1053,3 +1053,43 @@ mod given_the_app_live_when_another_machine_sends_work_and_is_removed {
         assert_eq!(removed, vec![omarchy]);
     }
 }
+
+/// Review of PR #142, M1: a list of machines in `machines_at` is saved with
+/// the seq the service read it at, even ahead of anything the stream has
+/// relayed: here, Omarchy's operation is stored without waking the stream,
+/// then a machine joins, which lists the machines again.
+mod given_the_app_live_when_the_services_seq_runs_ahead_of_the_stream {
+    use super::*;
+
+    #[test]
+    fn then_sync_json_keeps_the_services_last_seq() {
+        let connected = connected();
+        start_worker(&connected.state);
+        wait_for(&connected.state, is_live);
+        let (omarchy, _) = connected.service.add_machine("omarchy");
+        wait_for(&connected.state, |live| {
+            live.machines
+                .iter()
+                .any(|machine| machine.name == "omarchy")
+        });
+        connected
+            .service
+            .store_snapshot_quietly(&omarchy, "notes", 1);
+        let last = connected.service.last_seq();
+
+        connected.service.add_machine("later");
+        let saved = || {
+            cli_files(&connected.state)
+                .connection()
+                .ok()
+                .flatten()
+                .and_then(|connection| connection.machines_seq)
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while saved() != Some(last) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        assert_eq!(saved(), Some(last));
+    }
+}

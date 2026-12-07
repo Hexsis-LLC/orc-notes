@@ -143,7 +143,7 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
                 }
                 kept_rows
             };
-            let kept = instruction::keep_from(tx, &named, &copied)?;
+            let kept = instruction::keep_from(tx, &named, &copied, is_listed(&machine.id))?;
             notices.extend(kept.notices);
             for (key, value) in [
                 (kept_at(&machine.id), cursor.clone().unwrap_or_default()),

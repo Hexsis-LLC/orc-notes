@@ -1381,6 +1381,23 @@ mod given_a_machine_removed_before_omarchy_connected {
     // Review of PR #142, L1: the removed machine is kept under its global
     // ID, so its name stays free and is only shown.
     #[test]
+    fn when_omarchy_keeps_the_macs_instruction_then_no_machine_here_is_named_mac() {
+        let (_service, _mac, omarchy) = setup_removed();
+        omarchy.ok(&["instructions", "list"]);
+
+        let conn = rusqlite::Connection::open(omarchy.data.join("orcnotes.db")).unwrap();
+        let named: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM machines WHERE name = 'mac' COLLATE NOCASE",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        assert_eq!(named, 0);
+    }
+
+    #[test]
     fn when_omarchy_names_a_machine_mac_then_it_isnt_refused() {
         let (_service, _mac, omarchy) = setup_removed();
         omarchy.ok(&["instructions", "list"]);
