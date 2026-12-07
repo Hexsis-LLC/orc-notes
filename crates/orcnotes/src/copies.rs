@@ -869,24 +869,35 @@ fn write_stopped(dir: &Path, stopped: &Stopped) -> Result<()> {
     })
 }
 
-/// Every global ID `value` names under a `gid` key.
-fn named_gids(value: &serde_json::Value, into: &mut Vec<String>) {
-    match value {
-        serde_json::Value::Object(object) => {
-            for (key, inner) in object {
-                match (key.as_str(), inner) {
-                    ("gid", serde_json::Value::String(gid)) => into.push(gid.clone()),
-                    _ => named_gids(inner, into),
-                }
-            }
+/// The global IDs of the instructions `envelope` names: those its write
+/// carried out with `--for`, those its holds made pending, and those its
+/// arguments name (`instruction`, `instructions`, `missing`) (review round 2
+/// of PR #142, L1).
+fn instruction_gids(envelope: &Envelope) -> Result<Vec<String>> {
+    let value = serde_json::to_value(envelope)?;
+    let body = &value["body"];
+    let mut gids = Vec::new();
+    let mut take = |reference: &serde_json::Value| {
+        if let Some(gid) = reference["gid"].as_str() {
+            gids.push(gid.to_owned());
         }
-        serde_json::Value::Array(items) => {
-            for item in items {
-                named_gids(item, into);
-            }
-        }
-        _ => {}
+    };
+    let each = |list: &serde_json::Value| list.as_array().cloned().unwrap_or_default();
+    for reference in each(&body["carry_out"]) {
+        take(&reference);
     }
+    for pending in each(&body["effects"]["pending"]) {
+        take(&pending["instruction"]);
+    }
+    take(&body["instruction"]);
+    for key in ["instructions", "missing"] {
+        for reference in each(&body[key]) {
+            take(&reference);
+        }
+    }
+    gids.sort();
+    gids.dedup();
+    Ok(gids)
 }
 
 /// One instruction row as another database holds it, with its owner.
@@ -946,10 +957,10 @@ fn held_instruction(
 /// the copy of the machine that owns it, and written with its owner, so the
 /// copy never takes it for its machine's own (review round 1 of #142, H2).
 fn import_instructions(store: &mut Store, dir: &Path, envelope: &Envelope) -> Result<()> {
-    let mut gids = Vec::new();
-    named_gids(&serde_json::to_value(envelope)?, &mut gids);
-    gids.sort();
-    gids.dedup();
+    let gids = instruction_gids(envelope)?;
+    if gids.is_empty() {
+        return Ok(());
+    }
     let missing: Vec<String> = {
         let conn = store.connection();
         gids.into_iter()

@@ -921,6 +921,47 @@ mod given_a_pc_session_that_acted_under_the_macs_instruction {
         );
     }
 
+    /// Omarchy, a third machine, with copies of the Mac and of the PC, whose
+    /// copy holds the Mac's instruction too, as the PC acted under it
+    /// (review round 2 of PR #142, M2).
+    fn on_omarchy() -> (SyncService, Env, Env, Env, String) {
+        let (service, mac, pc) = setup();
+        let omarchy = connected(&service, "omarchy");
+        act_under_the_macs(&mac, &pc);
+        omarchy.ok(&["sync", "now"]);
+        let id = mac.json(&["instructions", "list"])["data"]["instructions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|found| found["text"] == "Commit often.")
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        (service, mac, pc, omarchy, id)
+    }
+
+    #[test]
+    fn when_omarchy_opens_the_instruction_with_no_machine_then_it_opens_the_macs() {
+        let (_service, _mac, _pc, omarchy, id) = on_omarchy();
+
+        let shown = omarchy.json(&["show", &format!("orcnotes:///instruction/{id}")]);
+
+        assert_eq!(
+            shown["data"]["instruction"]["text"], "Commit often.",
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn when_omarchy_opens_it_naming_the_pc_then_it_isnt_found_as_the_pcs() {
+        let (_service, _mac, _pc, omarchy, id) = on_omarchy();
+
+        let shown = omarchy.json(&["show", &format!("orcnotes://pc@/instruction/{id}")]);
+
+        assert_eq!(shown["error"]["code"], "INSTRUCTION_NOT_FOUND", "{shown}");
+    }
+
     #[test]
     fn when_a_third_machine_fetches_the_pcs_work_then_its_copy_of_the_pc_doesnt_stop() {
         let (service, mac, pc) = setup();
@@ -1188,4 +1229,114 @@ mod given_an_update_to_a_kept_instruction_held_back {
             "{status}"
         );
     }
+}
+
+/// Review round 2 of PR #142, M1: Omarchy joins after the Mac, and shares
+/// a global instruction; the Mac runs only `sync now`, never `sync status`.
+mod given_a_machine_that_joined_since_the_mac_last_read_its_status {
+    use super::*;
+
+    fn setup_joined() -> (SyncService, Env, Env) {
+        let service = SyncService::start();
+        let mac = connected(&service, "mac");
+        let omarchy = connected(&service, "omarchy");
+        add(&omarchy, "Omarchy's own.", &["--layer", "global"]);
+        omarchy.ok(&["sync", "now"]);
+        mac.ok(&["sync", "now"]);
+        (service, mac, omarchy)
+    }
+
+    #[test]
+    fn when_the_mac_runs_its_next_command_then_no_notice_calls_omarchy_removed() {
+        let (_service, mac, _omarchy) = setup_joined();
+
+        let next = mac.json(&["instructions", "list"]);
+
+        assert!(
+            !next["notices"].to_string().contains("no longer lists"),
+            "{next}"
+        );
+    }
+
+    #[test]
+    fn when_the_macs_session_reads_its_instructions_then_omarchys_applies() {
+        let (_service, mac, _omarchy) = setup_joined();
+
+        assert!(applying(&mac, "s1").contains(&"Omarchy's own.".to_owned()));
+    }
+
+    /// The same, had the Mac's list of machines not caught up: Omarchy's
+    /// copy is there, but the Mac has never seen the service list Omarchy.
+    fn forget_omarchy_listed(mac: &Env) {
+        let path = mac.data.join("sync.json");
+        let mut settings: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        settings["connection"]["machines"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|machine| machine["name"] != "omarchy");
+        std::fs::write(&path, settings.to_string()).unwrap();
+        mac.sql(
+            "DELETE FROM sync_state WHERE key LIKE 'listed_machine:%' OR key LIKE 'unlisted_owner:%'",
+        );
+    }
+
+    #[test]
+    fn when_omarchy_was_never_seen_listed_then_no_notice_calls_it_removed() {
+        let (_service, mac, _omarchy) = setup_joined();
+        forget_omarchy_listed(&mac);
+
+        let next = mac.json(&["instructions", "list"]);
+
+        assert!(
+            !next["notices"].to_string().contains("no longer lists"),
+            "{next}"
+        );
+    }
+
+    #[test]
+    fn when_omarchy_was_never_seen_listed_then_its_instruction_applies() {
+        let (_service, mac, _omarchy) = setup_joined();
+        forget_omarchy_listed(&mac);
+
+        assert!(applying(&mac, "s1").contains(&"Omarchy's own.".to_owned()));
+    }
+
+    #[test]
+    fn when_the_mac_reads_its_sync_settings_then_they_list_omarchy() {
+        let (_service, mac, _omarchy) = setup_joined();
+
+        let settings = std::fs::read_to_string(mac.data.join("sync.json")).unwrap();
+
+        assert!(settings.contains("\"omarchy\""), "{settings}");
+    }
+}
+
+// Review round 2 of PR #142, L1: a retro on the PC links the Mac's
+// instruction, with no hold naming it, and the Mac's copy of the PC still
+// replays it.
+#[test]
+fn given_a_pc_retro_linking_the_macs_instruction_when_the_mac_fetches_it_then_its_copy_of_the_pc_doesnt_stop()
+ {
+    let (_service, mac, pc) = setup();
+    // A start instruction applies to s1, which had started, without coming
+    // due there.
+    let id = add(&mac, "Lint first.", &["--layer", "global"]);
+    sync(&mac, &pc);
+    pc.write(&[
+        "retro",
+        "record",
+        "--summary",
+        "Linting slipped.",
+        "--instruction",
+        &id,
+    ]);
+    pc.ok(&["sync", "now"]);
+
+    mac.ok(&["sync", "now"]);
+
+    assert_eq!(
+        mac.json(&["sync", "status"])["data"]["stopped"],
+        serde_json::json!([])
+    );
 }

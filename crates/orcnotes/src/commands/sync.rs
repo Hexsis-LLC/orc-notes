@@ -263,7 +263,8 @@ fn status(files: &Files) -> CommandResult {
     }
 }
 
-/// Each machine the sync service no longer lists, by global ID and name,
+/// Each machine the sync service listed once and no longer lists, by global
+/// ID and name,
 /// with the live instructions kept here from it (review round 1 of #142,
 /// L4).
 fn unlisted_instructions(
@@ -282,6 +283,10 @@ fn unlisted_instructions(
                     'i' || i.number
                FROM instructions i
               WHERE i.owner_machine IS NOT NULL AND i.removed_at IS NULL
+                -- Only a machine this one has seen listed can have been
+                -- removed (review round 2 of PR #142, M1).
+                AND EXISTS (SELECT 1 FROM sync_state
+                             WHERE key = 'listed_machine:' || i.owner_machine)
               ORDER BY i.owner_machine, i.number",
         )?;
         let rows = stmt.query_map([], |row| {

@@ -327,6 +327,26 @@ fn unreachable(url: &ServiceUrl, why: &str) -> Error {
     )
 }
 
+/// Saves `views`, the machines the service just listed, to this machine's
+/// connection in `sync.json`, when they changed: any sync call that gets the
+/// list keeps it current, so what reads it never waits for `sync status`
+/// (review round 2 of PR #142, M1).
+pub fn save_machines(files: &Files, views: &[crate::MachineView]) -> Result<()> {
+    let current = files.read()?;
+    let Some(mut connection) = current.connection.clone() else {
+        return Ok(());
+    };
+    let listed = machines(views);
+    if connection.machines == listed {
+        return Ok(());
+    }
+    connection.machines = listed;
+    files.write(&settings::Settings {
+        connection: Some(connection),
+        last_disconnect: current.last_disconnect,
+    })
+}
+
 fn machines(views: &[crate::MachineView]) -> Vec<Machine> {
     views
         .iter()

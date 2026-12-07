@@ -210,6 +210,18 @@ pub fn resolve(conn: &Connection, reference: &Reference) -> Result<Instruction> 
         ensure_this_machines(conn, reference, id)?;
     }
     let (found, workspace) = find(conn, id, within, true)?;
+    // A copy of another machine also holds instructions that machine kept
+    // from others, which aren't its own: a reference read from a copy names
+    // only the copy's own, `owner_machine IS NULL` (review round 2 of PR
+    // #142, M2).
+    if !found.owned_here && is_copy(conn)? {
+        return Err(Error::new(
+            ErrorCode::InstructionNotFound,
+            format!(
+                "no instruction is {id} here; that machine's copy holds {id} only as another machine's"
+            ),
+        ));
+    }
     let expected = workspace.map(|w| w.name).unwrap_or_default();
     if expected != reference.workspace {
         return Err(Error::new(
@@ -283,4 +295,14 @@ fn ensure_this_machines(conn: &Connection, reference: &Reference, id: &str) -> R
         }
         _ => Ok(()),
     }
+}
+
+/// Whether `conn` is another machine's read-only copy, which records the
+/// last operation it applied under `copy_cursor`.
+fn is_copy(conn: &Connection) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sync_state WHERE key = 'copy_cursor')",
+        [],
+        |row| row.get(0),
+    )?)
 }

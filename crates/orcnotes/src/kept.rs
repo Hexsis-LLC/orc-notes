@@ -127,49 +127,100 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
     })
 }
 
-/// Each machine that owns instructions kept here, with whether the sync
-/// service lists it and whether this machine has marked it unlisted.
-fn owners(tx: &rusqlite::Transaction<'_>, listed: &[&str]) -> Result<Vec<(String, bool, bool)>> {
+/// The `sync_state` key saying this machine has seen the sync service list
+/// `machine`: only a machine once listed can be dropped from the list
+/// (review round 2 of PR #142, M1).
+fn seen_key(machine: &str) -> String {
+    format!("listed_machine:{machine}")
+}
+
+/// One machine that owns instructions kept here.
+struct Owner {
+    gid: String,
+    /// Whether the sync service lists it now.
+    listed: bool,
+    /// Whether this machine has seen the service list it.
+    seen: bool,
+    /// Whether its kept instructions are marked as not applying.
+    marked: bool,
+}
+
+impl Owner {
+    /// Whether it was listed once and has since dropped out of the list.
+    fn removed(&self) -> bool {
+        self.seen && !self.listed
+    }
+}
+
+/// Each machine that owns instructions kept here.
+fn owners(tx: &rusqlite::Transaction<'_>, listed: &[&str]) -> Result<Vec<Owner>> {
     let mut stmt = tx.prepare(
         "SELECT DISTINCT owner_machine,
+                EXISTS (SELECT 1 FROM sync_state WHERE key = 'listed_machine:' || owner_machine),
                 EXISTS (SELECT 1 FROM sync_state WHERE key = 'unlisted_owner:' || owner_machine)
            FROM instructions WHERE owner_machine IS NOT NULL",
     )?;
     let rows = stmt.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?))
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, bool>(1)?,
+            row.get::<_, bool>(2)?,
+        ))
     })?;
     let mut all = Vec::new();
     for row in rows {
-        let (owner, marked) = row?;
-        let is_listed = listed.contains(&owner.as_str());
-        all.push((owner, is_listed, marked));
+        let (gid, seen, marked) = row?;
+        all.push(Owner {
+            listed: listed.contains(&gid.as_str()),
+            gid,
+            seen,
+            marked,
+        });
     }
     Ok(all)
 }
 
-/// Whether a machine that owns kept instructions was listed or unlisted
-/// since this machine last looked.
+/// Whether a machine was listed for the first time, or dropped out of the
+/// list or came back to it, since this machine last looked.
 fn listing_changed(tx: &rusqlite::Transaction<'_>, listed: &[&str]) -> Result<bool> {
-    Ok(owners(tx, listed)?
-        .iter()
-        .any(|(_, is_listed, marked)| is_listed == marked))
+    let unseen: bool = listed.iter().any(|gid| {
+        !tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sync_state WHERE key = ?1)",
+            [seen_key(gid)],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap_or(false)
+    });
+    Ok(unseen
+        || owners(tx, listed)?
+            .iter()
+            .any(|owner| owner.removed() != owner.marked))
 }
 
-/// Once the sync service no longer lists a machine, the instructions kept
-/// from it stop applying here and stop being pending, with a notice, since
+/// Once the sync service no longer lists a machine it listed before, the
+/// instructions kept from it stop applying here and stop being pending, with a notice, since
 /// they can't be changed from here; listed again, they apply again (review
 /// round 1 of #142, L4). Returns the notices.
 fn mark_unlisted(tx: &rusqlite::Transaction<'_>, listed: &[&str]) -> Result<Vec<String>> {
+    for gid in listed {
+        tx.execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO NOTHING",
+            rusqlite::params![seen_key(gid), orcnotes_core::clock::now()],
+        )?;
+    }
     let mut notices = Vec::new();
-    for (owner, is_listed, marked) in owners(tx, listed)? {
+    for found in owners(tx, listed)? {
+        let owner = found.gid.clone();
         let key = instruction::unlisted_key(&owner);
-        if is_listed {
-            if marked {
+        // A machine never seen listed, as one that joined since the list was
+        // last read, is new, not removed (review round 2 of PR #142, M1).
+        if !found.removed() {
+            if found.marked {
                 tx.execute("DELETE FROM sync_state WHERE key = ?1", [&key])?;
             }
             continue;
         }
-        if marked {
+        if found.marked {
             continue;
         }
         tx.execute(

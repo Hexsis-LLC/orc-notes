@@ -516,6 +516,17 @@ impl SyncWorker {
                             // thread of its own so the stream and sends go on
                             // (issue #114, review of PR #129).
                             self.restart_stopped_copies(dir);
+                            // The service's list of machines, kept for the
+                            // CLI too (review round 2 of PR #142, M1).
+                            if let Err(error) = orcnotes_sync_client::connection::save_machines(
+                                &files,
+                                &hello.machines,
+                            ) {
+                                crate::applog::line(format!(
+                                    "sync: couldn't save the machines the service listed: {}",
+                                    error.message
+                                ));
+                            }
                             let skew = orcnotes_sync_client::skew_seconds(&hello.service.time);
                             self.set(on_change, |live| {
                                 live.machines = hello.machines;
@@ -562,6 +573,14 @@ impl SyncWorker {
                     "machines" => {
                         if let Ok(machines) = serde_json::from_str::<Vec<MachineView>>(&event.data)
                         {
+                            if let Err(error) =
+                                orcnotes_sync_client::connection::save_machines(&files, &machines)
+                            {
+                                crate::applog::line(format!(
+                                    "sync: couldn't save the machines the service listed: {}",
+                                    error.message
+                                ));
+                            }
                             self.set(on_change, |live| live.machines = machines);
                         }
                     }
