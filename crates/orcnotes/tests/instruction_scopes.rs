@@ -1266,7 +1266,8 @@ mod given_a_machine_that_joined_since_the_mac_last_read_its_status {
     }
 
     /// The same, had the Mac's list of machines not caught up: Omarchy's
-    /// copy is there, but the Mac has never seen the service list Omarchy.
+    /// copy is there, but the list the Mac holds was read before any of
+    /// Omarchy's operations (review round 3 of PR #142, N1).
     fn forget_omarchy_listed(mac: &Env) {
         let path = mac.data.join("sync.json");
         let mut settings: Value =
@@ -1275,14 +1276,13 @@ mod given_a_machine_that_joined_since_the_mac_last_read_its_status {
             .as_array_mut()
             .unwrap()
             .retain(|machine| machine["name"] != "omarchy");
+        settings["connection"]["machines_seq"] = 0.into();
         std::fs::write(&path, settings.to_string()).unwrap();
-        mac.sql(
-            "DELETE FROM sync_state WHERE key LIKE 'listed_machine:%' OR key LIKE 'unlisted_owner:%'",
-        );
+        mac.sql("DELETE FROM sync_state WHERE key LIKE 'unlisted_owner:%'");
     }
 
     #[test]
-    fn when_omarchy_was_never_seen_listed_then_no_notice_calls_it_removed() {
+    fn when_the_macs_list_predates_omarchy_then_no_notice_calls_it_removed() {
         let (_service, mac, _omarchy) = setup_joined();
         forget_omarchy_listed(&mac);
 
@@ -1295,7 +1295,7 @@ mod given_a_machine_that_joined_since_the_mac_last_read_its_status {
     }
 
     #[test]
-    fn when_omarchy_was_never_seen_listed_then_its_instruction_applies() {
+    fn when_the_macs_list_predates_omarchy_then_its_instruction_applies() {
         let (_service, mac, _omarchy) = setup_joined();
         forget_omarchy_listed(&mac);
 
@@ -1339,4 +1339,107 @@ fn given_a_pc_retro_linking_the_macs_instruction_when_the_mac_fetches_it_then_it
         mac.json(&["sync", "status"])["data"]["stopped"],
         serde_json::json!([])
     );
+}
+
+/// Review round 3 of PR #142, N1: the Mac adds a global instruction, syncs,
+/// and is removed; only then does Omarchy connect, so Omarchy never sees
+/// the service list the Mac, yet holds its copy from the relayed work.
+mod given_a_machine_removed_before_omarchy_connected {
+    use super::*;
+
+    fn setup_removed() -> (SyncService, Env, Env) {
+        let service = SyncService::start();
+        let (uid, token) = service.add_machine("mac");
+        let mac = Env::with_session();
+        mac.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        add(&mac, "The Mac's own.", &["--layer", "global"]);
+        mac.ok(&["sync", "now"]);
+        service.remove(&uid);
+        let omarchy = connected(&service, "omarchy");
+        (service, mac, omarchy)
+    }
+
+    #[test]
+    fn when_omarchy_reads_its_instructions_then_the_macs_is_removed_and_not_applied() {
+        let (_service, _mac, omarchy) = setup_removed();
+
+        let text = omarchy.ok(&["instructions", "--session", "s1"]).stdout;
+
+        assert!(
+            text.contains("from mac, removed; not applied, start] The Mac's own."),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn when_omarchy_reads_its_sync_status_then_it_names_the_mac() {
+        let (_service, _mac, omarchy) = setup_removed();
+        omarchy.ok(&["instructions", "list"]);
+
+        let status = omarchy.json(&["sync", "status"]);
+
+        assert_eq!(
+            status["data"]["unlisted_instructions"][0]["name"], "mac",
+            "{status}"
+        );
+    }
+
+    /// Omarchy's settings as 0.5.0 wrote them, with no `machines_seq`.
+    fn as_from_0_5_0(env: &Env) {
+        let path = env.data.join("sync.json");
+        let mut settings: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        settings["connection"]
+            .as_object_mut()
+            .unwrap()
+            .remove("machines_seq");
+        std::fs::write(&path, settings.to_string()).unwrap();
+        env.sql("DELETE FROM sync_state WHERE key LIKE 'unlisted_owner:%'");
+    }
+
+    #[test]
+    fn when_omarchys_list_is_from_0_5_0_then_nothing_is_judged_removed() {
+        let (_service, _mac, omarchy) = setup_removed();
+        omarchy.ok(&["instructions", "list"]);
+        as_from_0_5_0(&omarchy);
+
+        assert!(applying(&omarchy, "s1").contains(&"The Mac's own.".to_owned()));
+    }
+
+    #[test]
+    fn when_omarchys_list_is_from_0_5_0_then_the_next_hello_judges_it() {
+        let (_service, _mac, omarchy) = setup_removed();
+        omarchy.ok(&["instructions", "list"]);
+        as_from_0_5_0(&omarchy);
+
+        omarchy.ok(&["sync", "now"]);
+
+        assert!(!applying(&omarchy, "s1").contains(&"The Mac's own.".to_owned()));
+    }
+
+    #[test]
+    fn when_the_mac_is_added_back_under_a_new_id_then_its_instruction_applies_on_omarchy() {
+        let (service, mac, _omarchy) = setup_removed();
+        mac.ok(&["sync", "disconnect", "--reason", "Removed."]);
+        let (_, token) = service.add_machine("mac");
+        mac.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        mac.ok(&["sync", "now"]);
+        let later = connected(&service, "later");
+
+        assert!(applying(&later, "s1").contains(&"The Mac's own.".to_owned()));
+    }
 }

@@ -57,25 +57,34 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
             continue;
         }
         let copied = opened.read(|tx| instruction::own_for_others(tx))?;
-        fresh.push((copy.machine.clone(), cursor, copied));
+        // A machine the service no longer lists is named as its own copy
+        // names it, not by its global ID.
+        let mut machine = copy.machine.clone();
+        if !copy.listed
+            && let Some(name) = opened.read(|tx| state(tx, crate::copies::COPY_MACHINE_NAME))?
+        {
+            machine.name = name;
+        }
+        fresh.push((machine, cursor, copied));
     }
     let this = (writer.this.gid.clone(), writer.this.name.clone());
-    let listed: Vec<&str> = writer
-        .known
-        .iter()
-        .chain(std::iter::once(&writer.this))
-        .map(|machine| machine.gid.as_str())
-        .collect();
+    let owning = store.read(|tx| owner_gids(tx))?;
+    let removed = removed_owners(&data, &owning)?;
     let (this_known, said, relisted) = store.read(|tx| {
         Ok((
             instruction::this_machine_named(tx)?.as_ref() == Some(&this),
             instruction::everywhere_said(tx)?,
-            listing_changed(tx, &listed)?,
+            listing_changed(tx, &removed)?,
         ))
     })?;
     if fresh.is_empty() && this_known && said && !relisted {
         return Ok(Vec::new());
     }
+    let is_listed =
+        |gid: &str| writer.this.gid == gid || writer.known.iter().any(|machine| machine.gid == gid);
+    // A listed machine's copy is kept last, so what it shares wins over an
+    // unlisted one's.
+    fresh.sort_by_key(|(machine, _, _)| is_listed(&machine.id));
     store.write(|tx| {
         let mut notices = Vec::new();
         instruction::record_this_machine(tx, &writer.this.gid, &writer.this.name)?;
@@ -96,7 +105,29 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
                     name: machine.name.clone(),
                     slot: 0,
                 });
-            let kept = instruction::keep_from(tx, &named, copied)?;
+            // An instruction a listed machine owns here is never taken over
+            // by an unlisted one's copy, as the old identity of a machine
+            // added back (review round 3 of PR #142, N1).
+            let copied: Vec<instruction::Copied> = if is_listed(&machine.id) {
+                copied.clone()
+            } else {
+                let mut kept_rows = Vec::new();
+                for row in copied {
+                    let owner: Option<String> = tx
+                        .query_row(
+                            "SELECT owner_machine FROM instructions WHERE gid = ?1",
+                            [&row.gid],
+                            |found| found.get(0),
+                        )
+                        .optional()?
+                        .flatten();
+                    if !owner.as_deref().is_some_and(is_listed) {
+                        kept_rows.push(row.clone());
+                    }
+                }
+                kept_rows
+            };
+            let kept = instruction::keep_from(tx, &named, &copied)?;
             notices.extend(kept.notices);
             for (key, value) in [
                 (kept_at(&machine.id), cursor.clone().unwrap_or_default()),
@@ -109,7 +140,9 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
                 )?;
             }
         }
-        notices.extend(mark_unlisted(tx, &listed)?);
+        // Judged after keeping, so an owner first kept now is judged too.
+        let removed = removed_owners(&data, &owner_gids(tx)?)?;
+        notices.extend(mark_unlisted(tx, &removed)?);
         if let Some(everywhere) = instruction::now_everywhere(tx)?
             && !everywhere.is_empty()
         {
@@ -127,100 +160,87 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
     })
 }
 
-/// The `sync_state` key saying this machine has seen the sync service list
-/// `machine`: only a machine once listed can be dropped from the list
-/// (review round 2 of PR #142, M1).
-fn seen_key(machine: &str) -> String {
-    format!("listed_machine:{machine}")
-}
-
-/// One machine that owns instructions kept here.
-struct Owner {
-    gid: String,
-    /// Whether the sync service lists it now.
-    listed: bool,
-    /// Whether this machine has seen the service list it.
-    seen: bool,
-    /// Whether its kept instructions are marked as not applying.
-    marked: bool,
-}
-
-impl Owner {
-    /// Whether it was listed once and has since dropped out of the list.
-    fn removed(&self) -> bool {
-        self.seen && !self.listed
-    }
-}
-
-/// Each machine that owns instructions kept here.
-fn owners(tx: &rusqlite::Transaction<'_>, listed: &[&str]) -> Result<Vec<Owner>> {
-    let mut stmt = tx.prepare(
-        "SELECT DISTINCT owner_machine,
-                EXISTS (SELECT 1 FROM sync_state WHERE key = 'listed_machine:' || owner_machine),
-                EXISTS (SELECT 1 FROM sync_state WHERE key = 'unlisted_owner:' || owner_machine)
-           FROM instructions WHERE owner_machine IS NOT NULL",
+/// Every machine that owns instructions kept here.
+pub fn owner_gids(conn: &rusqlite::Connection) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT owner_machine FROM instructions WHERE owner_machine IS NOT NULL",
     )?;
-    let rows = stmt.query_map([], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, bool>(1)?,
-            row.get::<_, bool>(2)?,
-        ))
-    })?;
-    let mut all = Vec::new();
-    for row in rows {
-        let (gid, seen, marked) = row?;
-        all.push(Owner {
-            listed: listed.contains(&gid.as_str()),
-            gid,
-            seen,
-            marked,
-        });
+    let rows = stmt.query_map([], |row| row.get(0))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Which of `owners` the sync service removed, as the data folder `data`
+/// last heard: its list of machines doesn't name the owner, and was read at
+/// or after the newest operation the owner's copy here applied. A machine
+/// that joined since the list was read has newer operations, so it's never
+/// taken for removed; a list from before 0.5.1, with no `machines_seq`,
+/// judges nothing until the next hello (review round 3 of PR #142, N1).
+pub fn removed_owners(data: &std::path::Path, owners: &[String]) -> Result<Vec<String>> {
+    let Some(connection) = orcnotes_core::sync::settings::Files::in_dir(data)
+        .read()
+        .ok()
+        .and_then(|settings| settings.connection)
+    else {
+        return Ok(Vec::new());
+    };
+    let Some(read_at) = connection.machines_seq else {
+        return Ok(Vec::new());
+    };
+    let mut removed = Vec::new();
+    for owner in owners {
+        let listed = connection.machine.id == *owner
+            || connection
+                .machines
+                .iter()
+                .any(|machine| &machine.id == owner);
+        if listed {
+            continue;
+        }
+        let dir = crate::copies::copy_dir(data, owner);
+        if dir.join(crate::copies::REBUILDING).exists() {
+            continue;
+        }
+        let Ok(orcnotes_core::read_only::Opened::Ready(mut copy)) =
+            orcnotes_core::read_only::open(&dir)
+        else {
+            continue;
+        };
+        let newest: Option<i64> =
+            copy.read(|tx| Ok(state(tx, COPY_CURSOR)?.and_then(|value| value.parse().ok())))?;
+        if newest.is_some_and(|newest| newest <= read_at) {
+            removed.push(owner.clone());
+        }
     }
-    Ok(all)
+    Ok(removed)
 }
 
-/// Whether a machine was listed for the first time, or dropped out of the
-/// list or came back to it, since this machine last looked.
-fn listing_changed(tx: &rusqlite::Transaction<'_>, listed: &[&str]) -> Result<bool> {
-    let unseen: bool = listed.iter().any(|gid| {
-        !tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM sync_state WHERE key = ?1)",
-            [seen_key(gid)],
-            |row| row.get::<_, bool>(0),
-        )
-        .unwrap_or(false)
-    });
-    Ok(unseen
-        || owners(tx, listed)?
-            .iter()
-            .any(|owner| owner.removed() != owner.marked))
+/// Whether an owner's judgement changed since this machine last marked it.
+fn listing_changed(tx: &rusqlite::Transaction<'_>, removed: &[String]) -> Result<bool> {
+    for owner in owner_gids(tx)? {
+        let marked = state(tx, &instruction::unlisted_key(&owner))?.is_some();
+        if marked != removed.contains(&owner) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
-/// Once the sync service no longer lists a machine it listed before, the
+/// Once the sync service removed a machine ([`removed_owners`]), the
 /// instructions kept from it stop applying here and stop being pending, with a notice, since
 /// they can't be changed from here; listed again, they apply again (review
 /// round 1 of #142, L4). Returns the notices.
-fn mark_unlisted(tx: &rusqlite::Transaction<'_>, listed: &[&str]) -> Result<Vec<String>> {
-    for gid in listed {
-        tx.execute(
-            "INSERT INTO sync_state (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO NOTHING",
-            rusqlite::params![seen_key(gid), orcnotes_core::clock::now()],
-        )?;
-    }
+fn mark_unlisted(tx: &rusqlite::Transaction<'_>, removed: &[String]) -> Result<Vec<String>> {
     let mut notices = Vec::new();
-    for found in owners(tx, listed)? {
-        let owner = found.gid.clone();
+    for owner in owner_gids(tx)? {
         let key = instruction::unlisted_key(&owner);
-        // A machine never seen listed, as one that joined since the list was
-        // last read, is new, not removed (review round 2 of PR #142, M1).
-        if !found.removed() {
-            if found.marked {
+        let marked = state(tx, &key)?.is_some();
+        if !removed.contains(&owner) {
+            if marked {
                 tx.execute("DELETE FROM sync_state WHERE key = ?1", [&key])?;
             }
             continue;
         }
-        if found.marked {
+        if marked {
             continue;
         }
         tx.execute(

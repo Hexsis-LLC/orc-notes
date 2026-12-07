@@ -144,6 +144,7 @@ pub fn connect_with(
         machines: machines(&connected.machines),
         connected_at: clock::now(),
         removed_at: None,
+        machines_seq: Some(connected.service.last_seq),
     };
     // The share and the renumbering commit first, and the settings are
     // written only after, so a failure or a crash in between leaves this
@@ -327,20 +328,35 @@ fn unreachable(url: &ServiceUrl, why: &str) -> Error {
     )
 }
 
-/// Saves `views`, the machines the service just listed, to this machine's
-/// connection in `sync.json`, when they changed: any sync call that gets the
-/// list keeps it current, so what reads it never waits for `sync status`
-/// (review round 2 of PR #142, M1).
-pub fn save_machines(files: &Files, views: &[crate::MachineView]) -> Result<()> {
+/// Saves `views`, the machines the service just listed, with `seq`, the
+/// service's last operation when it listed them, if known, to this
+/// machine's connection in `sync.json`, when they changed: any sync call
+/// that gets the list keeps it current, so what reads it never waits for
+/// `sync status` (review round 2 of PR #142, M1). Only a connection to
+/// `service` as `machine`, the one the list came on, is changed, so a list
+/// from a connection since replaced never lands on the new one (review
+/// round 3, N2).
+pub fn save_machines(
+    files: &Files,
+    service: &str,
+    machine: &str,
+    views: &[crate::MachineView],
+    seq: Option<i64>,
+) -> Result<()> {
     let current = files.read()?;
     let Some(mut connection) = current.connection.clone() else {
         return Ok(());
     };
+    if connection.service.id != service || connection.machine.id != machine {
+        return Ok(());
+    }
     let listed = machines(views);
-    if connection.machines == listed {
+    let seq = seq.or(connection.machines_seq);
+    if connection.machines == listed && connection.machines_seq == seq {
         return Ok(());
     }
     connection.machines = listed;
+    connection.machines_seq = seq;
     files.write(&settings::Settings {
         connection: Some(connection),
         last_disconnect: current.last_disconnect,
@@ -413,6 +429,7 @@ pub fn status_with(files: &Files, timeouts: Timeouts) -> Result<Status> {
         Ok(url) => match Client::new(&url, timeouts).hello(&token) {
             Ok(hello) => {
                 connection.machines = machines(&hello.machines);
+                connection.machines_seq = Some(hello.service.last_seq);
                 Reach::Answered(hello)
             }
             Err(Failure::Unreachable(why)) => Reach::Unreachable(why),
@@ -480,4 +497,126 @@ pub fn disconnect(files: &Files, reason: &str) -> Result<Disconnect> {
         last_disconnect: Some(disconnect.clone()),
     })?;
     Ok(disconnect)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A data folder of its own under the system's temporary folder,
+    /// removed when it goes.
+    struct Folder(std::path::PathBuf);
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn folder(name: &str) -> Folder {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "orcnotes-save-machines-{name}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        Folder(dir)
+    }
+
+    fn machine(id: &str, name: &str, slot: u8) -> Machine {
+        Machine {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            slot,
+        }
+    }
+
+    fn view(id: &str, name: &str) -> crate::MachineView {
+        crate::MachineView {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            slot: 2,
+            version: None,
+            status: "live".to_owned(),
+            last_seen: None,
+            this: false,
+        }
+    }
+
+    /// This machine, `pc`, connected to the service `service-a`, knowing
+    /// only itself.
+    fn connected(dir: &std::path::Path) -> Files {
+        let files = Files::in_dir(dir);
+        files
+            .write(&settings::Settings {
+                connection: Some(Connection {
+                    service: settings::Service {
+                        url: "https://sync.example".to_owned(),
+                        id: "service-a".to_owned(),
+                    },
+                    machine: machine("pc", "pc", 1),
+                    machines: vec![machine("pc", "pc", 1)],
+                    connected_at: "2026-12-07T10:00:00.000Z".to_owned(),
+                    removed_at: None,
+                    machines_seq: Some(4),
+                }),
+                last_disconnect: None,
+            })
+            .unwrap();
+        files
+    }
+
+    // Review round 3 of PR #142, N2: a list that came on another connection
+    // never lands on this one.
+    #[test]
+    fn given_a_list_from_another_service_when_it_is_saved_then_the_connection_is_unchanged() {
+        let dir = folder("other-service");
+        let files = connected(&dir.0);
+
+        save_machines(&files, "service-b", "pc", &[view("mac", "mac")], Some(9)).unwrap();
+
+        let connection = files.connection().unwrap().unwrap();
+        assert_eq!(
+            (connection.machines.len(), connection.machines_seq),
+            (1, Some(4))
+        );
+    }
+
+    #[test]
+    fn given_a_list_for_another_machine_when_it_is_saved_then_the_connection_is_unchanged() {
+        let dir = folder("other-machine");
+        let files = connected(&dir.0);
+
+        save_machines(
+            &files,
+            "service-a",
+            "laptop",
+            &[view("mac", "mac")],
+            Some(9),
+        )
+        .unwrap();
+
+        let connection = files.connection().unwrap().unwrap();
+        assert_eq!(
+            (connection.machines.len(), connection.machines_seq),
+            (1, Some(4))
+        );
+    }
+
+    #[test]
+    fn given_a_list_on_this_connection_when_it_is_saved_then_it_and_its_seq_are_kept() {
+        let dir = folder("this-connection");
+        let files = connected(&dir.0);
+
+        save_machines(&files, "service-a", "pc", &[view("mac", "mac")], Some(9)).unwrap();
+
+        let connection = files.connection().unwrap().unwrap();
+        assert_eq!(
+            (connection.machines, connection.machines_seq),
+            (vec![machine("mac", "mac", 2)], Some(9))
+        );
+    }
 }

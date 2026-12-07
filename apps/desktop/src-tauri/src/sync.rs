@@ -520,7 +520,10 @@ impl SyncWorker {
                             // CLI too (review round 2 of PR #142, M1).
                             if let Err(error) = orcnotes_sync_client::connection::save_machines(
                                 &files,
+                                &connection.service.id,
+                                &connection.machine.id,
                                 &hello.machines,
+                                Some(hello.service.last_seq),
                             ) {
                                 crate::applog::line(format!(
                                     "sync: couldn't save the machines the service listed: {}",
@@ -573,9 +576,13 @@ impl SyncWorker {
                     "machines" => {
                         if let Ok(machines) = serde_json::from_str::<Vec<MachineView>>(&event.data)
                         {
-                            if let Err(error) =
-                                orcnotes_sync_client::connection::save_machines(&files, &machines)
-                            {
+                            if let Err(error) = orcnotes_sync_client::connection::save_machines(
+                                &files,
+                                &connection.service.id,
+                                &connection.machine.id,
+                                &machines,
+                                None,
+                            ) {
                                 crate::applog::line(format!(
                                     "sync: couldn't save the machines the service listed: {}",
                                     error.message

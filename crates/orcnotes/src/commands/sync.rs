@@ -283,10 +283,6 @@ fn unlisted_instructions(
                     'i' || i.number
                FROM instructions i
               WHERE i.owner_machine IS NOT NULL AND i.removed_at IS NULL
-                -- Only a machine this one has seen listed can have been
-                -- removed (review round 2 of PR #142, M1).
-                AND EXISTS (SELECT 1 FROM sync_state
-                             WHERE key = 'listed_machine:' || i.owner_machine)
               ORDER BY i.owner_machine, i.number",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -297,9 +293,12 @@ fn unlisted_instructions(
             ))
         })?;
         let mut all: Vec<(String, String, Vec<String>)> = Vec::new();
+        let owners = crate::kept::owner_gids(tx)?;
+        let removed = crate::kept::removed_owners(&dir, &owners)?;
         for row in rows {
             let (id, name, instruction) = row?;
-            if listed.contains(&id.as_str()) {
+            // Judged as `kept` judges it (review round 3 of PR #142, N1).
+            if listed.contains(&id.as_str()) || !removed.contains(&id) {
                 continue;
             }
             match all.last_mut() {

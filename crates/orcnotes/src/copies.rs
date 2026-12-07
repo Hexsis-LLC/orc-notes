@@ -25,6 +25,10 @@ pub const STOPPED: &str = "copy_stopped";
 /// operation the copy applied, in the copy: how current it is
 /// (sync-service FR-026).
 pub const COPY_AS_OF: &str = "copy_as_of";
+
+/// The `sync_state` key, in a copy, of its machine's name as its last
+/// operation's writer gave it.
+pub const COPY_MACHINE_NAME: &str = "copy_machine_name";
 /// The `sync_state` key of this machine's own cursor, in its database: the
 /// last `seq` it has seen, which its operations carry as `base_seq` and
 /// it reports to the service.
@@ -447,6 +451,18 @@ fn apply_locked(dir: &Path, op: &Relayed) -> Result<Outcome> {
                      ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                     rusqlite::params![COPY_AS_OF, op.received_at],
                 )?;
+                // The machine's name as it wrote it, so the copy names it once
+                // the service no longer lists it (review round 3 of PR #142).
+                if let Some(name) = serde_json::to_value(applying)
+                    .ok()
+                    .and_then(|value| value["body"]["writer"]["name"].as_str().map(str::to_owned))
+                {
+                    tx.execute(
+                        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        rusqlite::params![COPY_MACHINE_NAME, name],
+                    )?;
+                }
                 if let Operation::OperationPart(body) = &envelope.operation {
                     tx.execute(
                         "DELETE FROM sync_state WHERE key LIKE ?1",
