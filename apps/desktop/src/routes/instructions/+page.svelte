@@ -7,8 +7,26 @@
 	import '$lib/components/instructions/instructions.css';
 	import { harnessName } from '$lib/format/harness';
 	import { setCrumbs } from '$lib/nav/current.svelte';
+	import { workspaceKey } from '$lib/nav/machine';
 
 	const result = live(() => api.machineInstructions());
+	// Other machines' global and harness instructions, read-only: they apply
+	// only on their own machine (sync-service FR-030, FR-031).
+	const others = live(() => api.otherMachines());
+	let otherGroups = $derived(
+		(others.value?.machines ?? []).flatMap((machine) =>
+			[
+				{ label: 'Global', icon: 'globe' as const, instructions: machine.instructions.global },
+				...machine.instructions.harness.map((group) => ({
+					label: harnessName(group.harness),
+					icon: 'session' as const,
+					instructions: group.instructions
+				}))
+			]
+				.filter((group) => group.instructions.length > 0)
+				.map((group) => ({ ...group, machine }))
+		)
+	);
 	let focus = $derived(page.url.searchParams.get('focus'));
 
 	setCrumbs(() => [{ label: 'Instructions' }]);
@@ -46,6 +64,21 @@
 					<span class="sub">Every session in {harnessName(group.harness)}</span>
 				</h2>
 				<InstructionRows instructions={group.instructions} {focus} />
+			</section>
+		{/each}
+		{#each otherGroups as group (`${group.machine.id}/${group.label}`)}
+			<section aria-labelledby={`other-${group.machine.id}-${group.label}`}>
+				<h2 class="group" id={`other-${group.machine.id}-${group.label}`}>
+					<Icon name={group.icon} /><span>{group.label} on {group.machine.name}</span>
+					<span class="n">{group.instructions.length}</span>
+					<span class="sub">Read-only; they apply on {group.machine.name}</span>
+				</h2>
+				<InstructionRows
+					instructions={group.instructions}
+					workspace={workspaceKey('', group.machine.id)}
+					machine={group.machine.id}
+					{focus}
+				/>
 			</section>
 		{/each}
 	{/if}

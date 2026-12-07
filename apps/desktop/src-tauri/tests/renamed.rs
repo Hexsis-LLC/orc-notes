@@ -51,7 +51,7 @@ mod given_ws_renamed_to_renamed {
     #[test]
     fn when_the_workspace_is_read_as_ws_then_the_refusal_names_its_new_name() {
         let seeded = renamed();
-        let error = commands::workspace(&seeded.state, "ws").unwrap_err();
+        let error = commands::workspace(&seeded.state, None, "ws").unwrap_err();
         assert_eq!(
             (
                 error.code.as_str(),
@@ -78,7 +78,7 @@ mod given_ws_renamed_to_renamed {
     #[test]
     fn when_the_workspace_is_read_as_renamed_then_it_answers() {
         let seeded = renamed();
-        let workspace = commands::workspace(&seeded.state, "renamed").unwrap();
+        let workspace = commands::workspace(&seeded.state, None, "renamed").unwrap();
         assert_eq!(workspace["workspace"]["name"], "renamed");
     }
 
@@ -99,7 +99,7 @@ mod given_a_copy_of_another_machine_whose_workspace_was_renamed {
     const MACHINE: &str = "0193a1b2-0000-7000-8000-0000000000c1";
 
     #[test]
-    fn when_the_other_machines_are_read_then_it_shows_the_new_name() {
+    fn when_the_workspaces_are_read_then_its_card_shows_the_new_name() {
         let seeded = seeded();
         let copy = orcnotes::copies::copy_dir(seeded.dir.path(), MACHINE);
         std::fs::create_dir_all(&copy).unwrap();
@@ -124,11 +124,17 @@ mod given_a_copy_of_another_machine_whose_workspace_was_renamed {
             .unwrap();
         drop(store);
 
-        let machines = commands::other_machines(&seeded.state).unwrap();
+        // Other machines' workspaces show in the workspace list
+        // (sync-service FR-030).
+        let cards = commands::workspaces(&seeded.state).unwrap();
 
-        assert_eq!(
-            machines["machines"][0]["workspaces"][0]["workspace"]["name"],
-            "theirs-renamed"
-        );
+        let names: Vec<&str> = cards["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|card| card["read_only"] == true)
+            .map(|card| card["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["theirs-renamed"]);
     }
 }

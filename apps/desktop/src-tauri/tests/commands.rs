@@ -106,7 +106,7 @@ mod given_a_seeded_workspace {
     #[test]
     fn when_the_workspace_is_read_then_it_has_its_sessions_workflows_and_reference() {
         let seeded = seeded();
-        let found = commands::workspace(&seeded.state, "ws").unwrap();
+        let found = commands::workspace(&seeded.state, None, "ws").unwrap();
         let workflows: Vec<&str> = found["workflows"]
             .as_array()
             .unwrap()
@@ -127,7 +127,9 @@ mod given_a_seeded_workspace {
     fn when_an_unknown_workspace_is_read_then_it_is_refused_as_not_found() {
         let seeded = seeded();
         assert_eq!(
-            commands::workspace(&seeded.state, "nope").unwrap_err().code,
+            commands::workspace(&seeded.state, None, "nope")
+                .unwrap_err()
+                .code,
             "WORKSPACE_NOT_FOUND"
         );
     }
@@ -135,7 +137,7 @@ mod given_a_seeded_workspace {
     #[test]
     fn when_its_entries_are_listed_then_each_comes_with_the_workspaces_fog() {
         let seeded = seeded();
-        let listed = commands::entries(&seeded.state, "ws", &FilterArgs::default()).unwrap();
+        let listed = commands::entries(&seeded.state, None, "ws", &FilterArgs::default()).unwrap();
         let mut entries = ids(&listed["entries"]);
         entries.sort();
         assert_eq!(
@@ -151,7 +153,7 @@ mod given_a_seeded_workspace {
             needs_human: Some(true),
             ..Default::default()
         };
-        let listed = commands::entries(&seeded.state, "ws", &filter).unwrap();
+        let listed = commands::entries(&seeded.state, None, "ws", &filter).unwrap();
         assert_eq!(ids(&listed["entries"]), ["e1"]);
     }
 
@@ -162,7 +164,7 @@ mod given_a_seeded_workspace {
             session: Some("s1".to_owned()),
             entry: None,
         };
-        let map = commands::map(&seeded.state, "ws", &scope).unwrap();
+        let map = commands::map(&seeded.state, None, "ws", &scope).unwrap();
         let lane = &map["sessions"][0];
         let e2 = lane["entries"]
             .as_array()
@@ -193,14 +195,14 @@ mod given_a_seeded_workspace {
             session: None,
             entry: Some("e2".to_owned()),
         };
-        let map = commands::map(&seeded.state, "ws", &scope).unwrap();
+        let map = commands::map(&seeded.state, None, "ws", &scope).unwrap();
         assert_eq!(ids(&map["entry"]["children"]), ["e3"]);
     }
 
     #[test]
     fn when_e2_is_read_then_it_has_its_links_children_fog_and_no_note_text() {
         let seeded = seeded();
-        let shown = commands::entry(&seeded.state, "ws", "e2").unwrap();
+        let shown = commands::entry(&seeded.state, None, "ws", "e2").unwrap();
         assert_eq!(
             (
                 &shown["entry"]["blocked_by"],
@@ -215,14 +217,14 @@ mod given_a_seeded_workspace {
     #[test]
     fn when_e1_is_read_then_it_lists_e2_as_one_it_blocks() {
         let seeded = seeded();
-        let shown = commands::entry(&seeded.state, "ws", "e1").unwrap();
+        let shown = commands::entry(&seeded.state, None, "ws", "e1").unwrap();
         assert_eq!(ids(&shown["blocks"]), ["e2"]);
     }
 
     #[test]
     fn when_e1s_note_is_read_then_it_is_the_note_now() {
         let seeded = seeded();
-        let note = commands::human_note(&seeded.state, "ws", "e1", None).unwrap();
+        let note = commands::human_note(&seeded.state, None, "ws", "e1", None).unwrap();
         assert_eq!(
             (&note["version"], &note["human_note"]),
             (&json!(2), &json!(SECOND_NOTE))
@@ -232,14 +234,14 @@ mod given_a_seeded_workspace {
     #[test]
     fn when_e1s_history_is_read_then_both_versions_come() {
         let seeded = seeded();
-        let history = commands::history(&seeded.state, "ws", "e1").unwrap();
+        let history = commands::history(&seeded.state, None, "ws", "e1").unwrap();
         assert_eq!(history["versions"].as_array().unwrap().len(), 2);
     }
 
     #[test]
     fn when_e1s_first_version_is_read_then_it_is_version_1() {
         let seeded = seeded();
-        let shown = commands::version(&seeded.state, "ws", "e1", 1).unwrap();
+        let shown = commands::version(&seeded.state, None, "ws", "e1", 1).unwrap();
         assert_eq!(
             (
                 &shown["version"]["version"],
@@ -252,7 +254,7 @@ mod given_a_seeded_workspace {
     #[test]
     fn when_e1s_versions_are_compared_then_the_note_diff_comes() {
         let seeded = seeded();
-        let diff = commands::compare(&seeded.state, "ws", "e1", 1, 2).unwrap();
+        let diff = commands::compare(&seeded.state, None, "ws", "e1", 1, 2).unwrap();
         assert!(
             diff["diff"]["human_note_diff"]
                 .as_str()
@@ -264,7 +266,7 @@ mod given_a_seeded_workspace {
     #[test]
     fn when_its_activity_is_read_then_every_version_comes_newest_first() {
         let seeded = seeded();
-        let page = commands::activity(&seeded.state, "ws", None, None).unwrap();
+        let page = commands::activity(&seeded.state, None, "ws", None, None).unwrap();
         assert_eq!(
             (
                 &page["items"][0]["entry"],
@@ -278,7 +280,7 @@ mod given_a_seeded_workspace {
     #[test]
     fn when_s1s_log_is_read_then_its_line_names_e1() {
         let seeded = seeded();
-        let page = commands::session_log(&seeded.state, "ws", "s1", None).unwrap();
+        let page = commands::session_log(&seeded.state, None, "ws", "s1", None).unwrap();
         assert_eq!(page["lines"][0]["entries"], json!(["e1"]));
     }
 
@@ -295,7 +297,7 @@ mod given_a_seeded_workspace {
     #[test]
     fn when_the_workspaces_instructions_are_read_then_they_come_with_its_workflows() {
         let seeded = seeded();
-        let read = commands::workspace_instructions(&seeded.state, "ws").unwrap();
+        let read = commands::workspace_instructions(&seeded.state, None, "ws").unwrap();
         assert_eq!(
             (
                 read["instructions"].as_array().unwrap().is_empty(),
@@ -319,8 +321,9 @@ mod given_targets_of_every_kind {
     use super::*;
 
     fn built(target: Value) -> String {
+        let seeded = seeded();
         let target: TargetArgs = serde_json::from_value(target).unwrap();
-        commands::build_reference(&target).unwrap()["reference"]
+        commands::build_reference(&seeded.state, None, &target).unwrap()["reference"]
             .as_str()
             .unwrap()
             .to_owned()
@@ -363,7 +366,9 @@ mod given_targets_of_every_kind {
             serde_json::from_value(json!({"kind": "entry", "workspace": "ws", "entry": "x"}))
                 .unwrap();
         assert_eq!(
-            commands::build_reference(&target).unwrap_err().code,
+            commands::build_reference(&seeded().state, None, &target)
+                .unwrap_err()
+                .code,
             "INVALID_REFERENCE"
         );
     }
@@ -375,7 +380,9 @@ mod given_targets_of_every_kind {
         )
         .unwrap();
         assert_eq!(
-            commands::build_reference(&target).unwrap_err().code,
+            commands::build_reference(&seeded().state, None, &target)
+                .unwrap_err()
+                .code,
             "INVALID_REFERENCE"
         );
     }

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import { page } from '$app/state';
 	import { api } from '$lib/api';
 	import { fieldName } from '$lib/components/entry/diff';
