@@ -2175,8 +2175,14 @@ const MAP: &[Group] = &[
     },
     Group {
         table: "sync_state",
+        kind: Kind::Owned,
+        rows: "key IN ('folder:' || ?2, 'located:' || ?2, 'location:' || ?2)",
+    },
+    Group {
+        table: "sync_state",
         kind: Kind::MachineLocal,
-        rows: "key NOT LIKE 'shared:%'",
+        rows: "key NOT LIKE 'shared:%' AND key NOT LIKE 'folder:%'
+           AND key NOT LIKE 'located:%' AND key NOT LIKE 'location:%'",
     },
     Group {
         table: "machines",
@@ -2567,6 +2573,21 @@ fn seed_workspace(tx: &Transaction<'_>, name: &str) -> orcnotes_core::Result<i64
         "INSERT INTO workspace_renames (workspace_id, from_name, to_name, reason, session_id, renamed_at) VALUES (?1, ?2, ?3, 'a clearer name', ?4, ?5)",
         &[&w, &format!("{name}-before"), &name, &s1, &AT],
     )?;
+    // Where it lives here, where this machine last said it lives, and where
+    // its sending machine said it lives (workspace-locations).
+    for (key, value) in [
+        ("folder", format!("/folders/{name}")),
+        ("located", format!("repository:/repos/{name}")),
+        (
+            "location",
+            format!(r#"{{"path":"/elsewhere/{name}","kind":"repository"}}"#),
+        ),
+    ] {
+        id(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+            &[&format!("{key}:gid-ws-{name}"), &value],
+        )?;
+    }
     let r = id(
         "INSERT INTO retros (gid, session_id, number, summary, since, recorded_at) VALUES (?1, ?2, 1, 'went fine', ?3, ?3)",
         &[&g("retro"), &s1, &AT],

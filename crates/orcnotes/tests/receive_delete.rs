@@ -1383,3 +1383,78 @@ mod given_a_linked_workspace_renamed_here_whose_machine_deleted_it {
         assert!(!files_hold(&c.data, "linked-before"));
     }
 }
+
+/// The `folder:`, `located:`, and `location:` keys in `dir`'s `sync_state`,
+/// which say where a workspace lives (workspace-locations).
+fn location_keys_in(dir: &Path) -> Vec<String> {
+    ["folder:%", "located:%", "location:%"]
+        .into_iter()
+        .flat_map(|like| state_keys_in(dir, like))
+        .collect()
+}
+
+mod given_a_copy_holding_where_its_machine_said_the_deleted_workspace_lives {
+    use super::*;
+
+    #[test]
+    fn then_the_copy_holds_its_location() {
+        let seeded = seeded();
+        let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
+        assert_eq!(location_keys_in(&copy).len(), 1);
+    }
+
+    #[test]
+    fn when_b_applies_the_delete_then_the_copy_holds_no_location_key() {
+        let seeded = seeded();
+        copies::apply(&seeded.b.data, B, &seeded.since).unwrap();
+        let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
+        assert_eq!(location_keys_in(&copy), Vec::<String>::new());
+    }
+}
+
+/// [`linked_without_a_copy`]'s machine, which recorded a folder for its
+/// linked workspace, what it last said of it, and where A said it lives.
+fn linked_and_located_without_a_copy(seeded: &Seeded) -> Env {
+    let c = linked_without_a_copy(seeded);
+    let gid = seeded.since[0].envelope.workspace.clone().unwrap();
+    let store = orcnotes_core::Store::open(&c.data).unwrap();
+    for (key, value) in [
+        ("folder", "/folders/linked-secret".to_owned()),
+        ("located", "repository:/checkouts/linked-secret".to_owned()),
+        (
+            "location",
+            r#"{"path":"/repos/linked-secret","kind":"repository"}"#.to_owned(),
+        ),
+    ] {
+        store
+            .connection()
+            .execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                rusqlite::params![format!("{key}:{gid}"), value],
+            )
+            .unwrap();
+    }
+    drop(store);
+    c
+}
+
+mod given_a_linked_workspace_located_here_whose_machine_deleted_it {
+    use super::*;
+
+    #[test]
+    fn when_the_delete_comes_then_its_own_database_holds_no_location_key() {
+        let seeded = seeded();
+        let c = linked_and_located_without_a_copy(&seeded);
+        copies::apply(&c.data, B, &seeded.since).unwrap();
+        assert_eq!(location_keys_in(&c.data), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_the_delete_comes_then_no_file_of_its_database_holds_its_folder() {
+        let seeded = seeded();
+        let c = linked_and_located_without_a_copy(&seeded);
+        copies::apply(&c.data, B, &seeded.since).unwrap();
+        drop(orcnotes_core::Store::open(&c.data).unwrap());
+        assert!(!files_hold(&c.data, "/folders/linked-secret"));
+    }
+}
