@@ -56,7 +56,7 @@ From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`.
 
 `task fmt` formats the Rust code, the front end, and the Markdown in `docs/`. From `apps/desktop`, `pnpm test`, `pnpm lint`, `pnpm lint:docs`, and `pnpm check` run one step on its own.
 
-The docs use Prettier's defaults, with the app's pinned Prettier, except that `docs/.prettierrc.json` turns off formatting of the code inside code blocks, so an example stays exactly as written. The root `README.md` and `skills/` aren't checked.
+The docs use Prettier's defaults, with the app's pinned Prettier, except that `docs/.prettierrc.json` turns off formatting of the code inside code blocks, so an example stays exactly as written. Markdown outside `docs/`, such as the root `README.md`, `AGENTS.md`, `GLOSSARY.md`, and `skills/`, isn't checked.
 
 ### What the tests check across every view
 
