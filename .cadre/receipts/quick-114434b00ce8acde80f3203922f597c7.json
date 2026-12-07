@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-114434b00ce8acde80f3203922f597c7",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "29e66cad48b8e97d3d835ffd84c2fe71016e57d4e40c0441d0a4527e0ee9fd56",
+  "baseCommit": "5b76cceaebc3734b802cca4613d2ee91a67d7284",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/idempotent-repeat-writes.json",
+      "sha256": "d1dada7c23cf0339a43efc4c10fe9ea96a25bf11bdc6b39dcd88bef0d2daf66d"
+    }
+  ]
+}
