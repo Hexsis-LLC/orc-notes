@@ -1,8 +1,8 @@
 # Plan: Let a person delete a workspace
 
 - Track: `workspace-delete`
-- Spec revision: 15
-- Plan revision: 15
+- Spec revision: 16
+- Plan revision: 16
 - Status: proposed
 
 The track declares no Cadre dependency. The plan gates on `sync-service` instead. Here "phase N" means a phase of this plan, and "`sync-service` phase N" a phase of that track.
@@ -205,7 +205,17 @@ Manual verification:
   Add `sync-service` phase 3's tables to FR-006's map (FR-011, FR-013, FR-016, AC-005, AC-007, AC-008).
   - Task dependencies: T2.1
   - Commit group: receive-delete
-- [ ] T2.4 Test first, in the core and the CLI, with two or three machines and the service in process:
+- [ ] T2.4 Merge `main` into `track/workspace-delete` by merge commits (through `52b6a9a5`), which brings schema 8's `workspace_renames` (`workspace-rename`) and the location keys (`workspace-locations`). Then, test first, in `orcnotes-core`:
+  - FR-006's test seeds a rename of each workspace and maps `workspace_renames` as owned;
+  - the local delete removes the workspace's renames in its `secure_delete` transaction, before its sessions, and keeps the other workspace's;
+  - `apply_workspace_delete` removes them from the read-only copy and, on the last part, from this machine's own database, and keeps the other workspace's;
+  - afterwards the deleted workspace's former name finds no workspace and no rename (FR-006, FR-011, NFR-006, AC-003).
+  - Task dependencies: T2.3
+  - Commit group: delete-renames
+- [ ] T2.5 Test first, in `orcnotes-core`: deleting a workspace removes its `folder:<gid>`, `located:<gid>`, and `location:<gid>` keys from `sync_state`, in the local delete and in `apply_workspace_delete` from the read-only copy and this machine's own database, and keeps the other workspace's keys and every other key. FR-006's test seeds each key for both workspaces and maps them as owned (FR-006, FR-011, NFR-006). This is the orchestrator's M7.
+  - Task dependencies: T2.4
+  - Commit group: delete-locations
+- [ ] T2.6 Test first, in the core and the CLI, with two or three machines and the service in process:
   - AC-005's whole round trip, with some of the workspace's operations sent and some not;
   - a delete while the service doesn't answer, and while paused, sent on the next reach or on connecting again to the same service (FR-014, AC-006);
   - a machine offline during the delete catching up, and a machine first connected after it never receiving the workspace's work (FR-016, AC-007);
@@ -223,12 +233,12 @@ Manual verification:
   - the service refusing a `workspace.delete` from a machine other than the workspace's first sender (AC-008), a re-added machine refusing a workspace it shared under its earlier identity, including one first made on another service, and a switch of service not tripping that check (AC-010).
 
   Amend ADR 0004 for the flag, and the skill and `docs/development/cli.md`, saying a service this machine left, by a switch or `--abandon-deletes`, keeps the workspace for good (FR-010 to FR-016, FR-024, AC-005 to AC-010, NFR-006).
-  - Task dependencies: T2.2, T2.3
+  - Task dependencies: T2.2, T2.3, T2.4, T2.5
   - Commit group: sync-round-trip
-- [ ] T2.5 File a follow-up issue in `Hexsis-LLC/orc-notes`, labelled `needs-triage`, asking for an admin erase of a workspace from the sync service's web UI. That would cover a workspace a machine abandoned with `--abandon-deletes`, which nothing in Orc Notes can erase from the old service. Link the issue from `docs/development/cli.md`'s note on `--abandon-deletes` (FR-014).
-  - Task dependencies: T2.4
+- [ ] T2.7 File a follow-up issue in `Hexsis-LLC/orc-notes`, labelled `needs-triage`, asking for an admin erase of a workspace from the sync service's web UI. That would cover a workspace a machine abandoned with `--abandon-deletes`, which nothing in Orc Notes can erase from the old service. Link the issue from `docs/development/cli.md`'s note on `--abandon-deletes` (FR-014).
+  - Task dependencies: T2.6
   - Commit group: abandon-follow-up
-- [ ] T2.6 User Manual Verification
+- [ ] T2.8 User Manual Verification
 
 - Phase completion commit: pending
 
@@ -366,6 +376,7 @@ Pending. The orchestrator approves the track under the owner's standing rules. E
 - Plan revision 13, 2026-12-04: round 2 of the review of PRs #135 and #136: T2.2 never renumbers a scrubbed row, carries only the current identity's rows, and prunes backups by time taken; T2.3 retries a failed own-database write and judges an ignored delete on the copy and the link together. See `revisions/revision-13.md`.
 - Plan revision 14, 2026-12-04: round 3 of the review of PRs #135 and #136: T2.2 checks a new marked operation's workspace; T2.3 reports and bounds a delete's retries and keeps the removed name for them. See `revisions/revision-14.md`.
 - Plan revision 15, 2026-12-05: the re-check of PR #136: T2.3 rebuilds a copy only once for a delete its own database refuses. See `revisions/revision-15.md`.
+- Plan revision 16, 2026-12-07: merging `main`: new T2.4 removes a deleted workspace's renames and new T2.5 its location keys, locally and on every other machine; the round trip, the follow-up issue, and the manual verification move to T2.6, T2.7, and T2.8. See `revisions/revision-16.md`.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->

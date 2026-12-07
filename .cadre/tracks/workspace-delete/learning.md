@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":15,"planRevision":15,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":16,"planRevision":16,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 15
-- Plan revision: 15
+- Spec revision: 16
+- Plan revision: 16
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -118,6 +118,10 @@ Reassessed in revision 14: the patterns, their hashes, and their applicability a
 ### The re-check of #136 (revision 15)
 
 Reassessed in revision 15: the patterns, their hashes, and their applicability are unchanged. A copy is rebuilt once for a delete its own database refuses, then stops for good; phase 2's learning has the detail.
+
+### Merging main (revision 16)
+
+Reassessed in revision 16: the patterns, their hashes, and their applicability are unchanged. Main's schema 8 table and location keys join FR-006's map; phase 2's learning has the detail.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: Decisions, the local delete, the CLI, and the release check
@@ -275,7 +279,7 @@ On 2026-12-04 the orchestrator showed the owner the list, the matched dialog, th
 - **Copies of a workspace.** Phase 3 keeps other machines' workspaces in their read-only copies, which `--copy-from` can't name, and stores no received envelopes. So every copy of this machine's workspace has its `workspace.create` in this machine's outbox, which is all `WORKSPACE_COPY_SOURCE` reads.
 - **A machine that writes to no service** (never connected, or one that left) still erases a shared workspace's outbox rows and keeps its machine-level writes scrubbed, but records no `workspace.delete`: there's no identity to write it as, and a service it left keeps the workspace, as FR-014 says of a service left by a switch.
 - **Two refusals that can't happen while phase 3's sizes hold**, each rolling the delete back with `STORAGE` rather than losing an operation's place: a rewrite that would need more parts than the original, and a `workspace.delete` part over the service's limit (one scrubbed envelope within about 16 KiB of 256 KiB).
-- **Not yet covered by a test:** a part left over by a rewrite. Scrubbing a 300 KiB operation removes far less than one 192 KiB part, so no real write leaves one; the path is the same erase every other row takes. T2.4's AC-005 seeds the checkpoint with a `blocker_finished` item that T2.1's test doesn't.
+- **Not yet covered by a test:** a part left over by a rewrite. Scrubbing a 300 KiB operation removes far less than one 192 KiB part, so no real write leaves one; the path is the same erase every other row takes. T2.6's (T2.4's before revision 16) AC-005 seeds the checkpoint with a `blocker_finished` item that T2.1's test doesn't.
 - T2.2 (`service-erase`):
   - `orcnotes-sync-server`'s `store_ops` checks the owner before storing a `workspace.delete`, stores a later operation of a deleted workspace erased, and calls `erase_workspace` on the delete's last part, all in the send's transaction under `secure_delete`. The erased envelope comes from the core's `sync::delete::erased`, shared with the deleting machine.
   - Schema version 3 adds `checkpoint_owed`, the flag FR-012 asks for while the TRUNCATE checkpoint is owed; it's retried after each send that stores a delete and when the service opens its database. The migration backs the database up first, as every one does.
@@ -359,3 +363,10 @@ The orchestrator relayed two Mediums on #136 and two Lows on #135; the owner cho
 - **A rebuild wiped the try count.** A copy stopped under the rebuild version is deleted and fetched again at the next Sync now, so a database that can never be written stopped, rebuilt, and stopped again at every few syncs, refetching all of history each time. The rebuild now marks the fresh copy with the delete's `seq` (`copy_rebuilt_for`). Tries that run out again at that `seq` stop the copy under `own-database`, saying a rebuild didn't help. Sync now never rebuilds such a copy: it sets it to pull the delete again with one try left, so a fixed database applies it at the next Sync now and a broken one stops it again at once. A success clears the mark.
 - **Counting rebuilds in a test:** a rebuild starts the copy's database afresh, so a key written into the copy after the stop shows by its going whether a later sync rebuilt it.
 - **Contract:** a `retrying` item's shape is pinned in `sync status`, from a copy holding the state a refused delete leaves, written from the real `Retrying` type.
+
+### Merging main (`5b76cce` and `52b6a9a`)
+
+- **FR-006's map test caught main's new table.** After the merge, `then_every_table_is_in_the_map` failed on `workspace_renames` alone, as designed: a table added later must be placed. Its rows hold former names, so a delete has to remove them; the `folder:`, `located:`, and `location:` keys in `sync_state` hold paths, which no map test reads, so they are named in FR-006 by hand.
+- **Main's rebuilding marker and our stops.** Main's resolver skips a copy carrying the `rebuilding` marker; our `rebuild` stop writes `copy_rebuilt_for` before the rebuild, and Sync now retries an `own-database` copy rather than rebuilding it.
+- **Read copies read-only.** Listing `retrying` through a read-write open failed main's test of a copy that won't open; it reads through `orcnotes_core::read_only::open` now.
+- **Desktop isolation tests** pass only through `scripts/test-desktop.sh`, which points every real-data path nowhere; `cargo test -p orcnotes-desktop` alone fails three of them.
