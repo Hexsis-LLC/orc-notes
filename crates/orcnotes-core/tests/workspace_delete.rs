@@ -1513,6 +1513,34 @@ mod given_a_deleted_workspace {
     }
 
     #[test]
+    fn when_its_former_name_is_located_then_no_workspace_is_found() {
+        let mut seeded = setup();
+        let error = locate(&mut seeded, Locator::Named("doomed-before".into()));
+        assert_eq!(error.code, ErrorCode::WorkspaceNotFound);
+    }
+
+    #[test]
+    fn when_a_new_workspace_takes_its_former_name_then_it_is_made() {
+        let mut seeded = setup();
+        let made = seeded.store.write(|tx| {
+            workspace::init(
+                tx,
+                &Locator::Repository("/repos/fresh".into()),
+                Some("doomed-before"),
+                &InitSource::Empty,
+            )
+        });
+        assert_eq!(made.unwrap().name, "doomed-before");
+    }
+
+    #[test]
+    fn when_the_other_workspaces_former_name_is_located_then_it_points_to_the_other() {
+        let mut seeded = setup();
+        let error = locate(&mut seeded, Locator::Named("kept-before".into()));
+        assert_eq!(error.code, ErrorCode::WorkspaceRenamed);
+    }
+
+    #[test]
     fn when_a_new_workspace_is_made_for_its_repository_then_the_repository_finds_it() {
         let mut seeded = setup();
         let locator = Locator::Repository("/repos/doomed".into());
@@ -2102,6 +2130,11 @@ const MAP: &[Group] = &[
         rows: "workspace_id = ?1",
     },
     Group {
+        table: "workspace_renames",
+        kind: Kind::Owned,
+        rows: "workspace_id = ?1",
+    },
+    Group {
         table: "retros",
         kind: Kind::Owned,
         rows: concat!("session_id IN ", sessions!()),
@@ -2529,6 +2562,10 @@ fn seed_workspace(tx: &Transaction<'_>, name: &str) -> orcnotes_core::Result<i64
     id(
         "INSERT INTO workspace_setting_events (workspace_id, setting, new_value, session_id, at) VALUES (?1, 'drift_after', 3, ?2, ?3)",
         &[&w, &s1, &AT],
+    )?;
+    id(
+        "INSERT INTO workspace_renames (workspace_id, from_name, to_name, reason, session_id, renamed_at) VALUES (?1, ?2, ?3, 'a clearer name', ?4, ?5)",
+        &[&w, &format!("{name}-before"), &name, &s1, &AT],
     )?;
     let r = id(
         "INSERT INTO retros (gid, session_id, number, summary, since, recorded_at) VALUES (?1, ?2, 1, 'went fine', ?3, ?3)",
