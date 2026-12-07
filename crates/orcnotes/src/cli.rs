@@ -1868,6 +1868,11 @@ pub enum SyncCommand {
         /// connecting does; required when this machine has any.
         #[arg(long)]
         share_workspaces: bool,
+        /// Connect even though a workspace deleted here hasn't reached the
+        /// service this machine was on, which then keeps it for good. Only a
+        /// person can, at a terminal, by typing each workspace's name.
+        #[arg(long)]
+        abandon_deletes: bool,
     },
     /// Show the sync service, this machine, and every other machine's
     /// status.
@@ -1879,6 +1884,12 @@ pub enum SyncCommand {
         /// sync status`.
         #[arg(long, value_name = "TEXT")]
         reason: String,
+        /// Disconnect a connection the service removed even though a
+        /// workspace deleted here hasn't reached it, which then keeps it for
+        /// good. Only a person can, at a terminal, by typing each
+        /// workspace's name.
+        #[arg(long)]
+        abandon_deletes: bool,
     },
     /// Send everything this machine queued and fetch the other machines'
     /// work now, without waiting after a failed send.
