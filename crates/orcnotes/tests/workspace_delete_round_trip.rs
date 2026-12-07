@@ -28,6 +28,11 @@ struct MachineA {
 /// A connected to the service, sharing [`WORKSPACE`] with a session `s1`
 /// and a log line, all sent.
 fn machine_a(service: &SyncService) -> MachineA {
+    machine_a_at(service, &service.url())
+}
+
+/// [`machine_a`], connected to the service at `url`.
+fn machine_a_at(service: &SyncService, url: &str) -> MachineA {
     let (uid, token) = service.add_machine("mac");
     let env = Env::new();
     env.ok(&["init", "--name", WORKSPACE]);
@@ -37,7 +42,7 @@ fn machine_a(service: &SyncService) -> MachineA {
     env.ok(&[
         "sync",
         "connect",
-        &service.url(),
+        url,
         "--token",
         &token,
         "--share-workspaces",
@@ -198,15 +203,21 @@ fn rows_holding(path: &Path, text: &str) -> Vec<String> {
     found
 }
 
-/// A, B, and the service after the whole round trip (AC-005): A shares the
-/// workspace, with a global instruction added in its session and two
-/// operations over 256 KiB sent in parts, the workspace's own instruction
-/// and a global instruction added in the session, then edited. B syncs once
-/// the workspace instruction's first part is sent, so it holds that part
-/// unfinished. A sends the rest of that instruction and the global add's
-/// first part, then deletes the workspace while the service doesn't answer,
-/// leaving the global add's second part, its edit, and the delete unsent;
-/// then A reaches the service and B syncs.
+/// A, B, and the service after the whole round trip (AC-005). In the
+/// workspace's sessions A makes, with every operation sent:
+/// - an entry blocked by another that finishes;
+/// - in a second session, as its first write, a global instruction added
+///   with `--for`, carrying out its start instruction and opening a
+///   checkpoint with a `blocker_finished` item;
+/// - a friction settlement adding a global instruction.
+///
+/// Then two operations over 256 KiB, sent in parts: the workspace's own
+/// instruction, and a global instruction added in the session, then edited.
+/// B syncs once the workspace instruction's first part is sent, so it holds
+/// that part unfinished. A sends the rest of that instruction and the global
+/// add's first part, then deletes the workspace while the service doesn't
+/// answer, leaving the global add's second part, its edit, and the delete
+/// unsent; then A reaches the service and B syncs.
 struct RoundTrip {
     service: SyncService,
     a: MachineA,
@@ -218,6 +229,79 @@ struct RoundTrip {
     global_parts_sent: Vec<bool>,
     /// B's part keys while it held the workspace instruction unfinished.
     b_parts_before: Vec<String>,
+    /// The kinds of the items of the checkpoint the global add in s1 opened,
+    /// before the delete.
+    checkpoint_kinds: Vec<String>,
+    /// The op IDs of the global add with `--for`, of the global add that
+    /// opened the checkpoint, and of the friction settlement.
+    for_add: String,
+    session_add: String,
+    settlement: String,
+}
+
+/// The friction key the settlement settles, and the user's words for the
+/// policy that makes it pending.
+const KEY: &str = "shell:quote-in-log-text";
+const WORDS: &str = "fix shell friction, don't just tell me";
+
+fn last_op(env: &Env) -> String {
+    let store = Store::open(&env.data).unwrap();
+    store
+        .connection()
+        .query_row(
+            "SELECT op FROM sync_outbox ORDER BY id DESC LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// The kinds of the items of s1's latest checkpoint on `env`.
+fn latest_checkpoint_kinds(env: &Env) -> Vec<String> {
+    let store = Store::open(&env.data).unwrap();
+    let mut stmt = store
+        .connection()
+        .prepare(
+            "SELECT i.kind FROM checkpoint_items i
+              WHERE i.checkpoint_id = (SELECT c.id FROM checkpoints c
+                 JOIN sessions s ON s.id = c.session_id
+                WHERE s.name = 's1' ORDER BY c.number DESC LIMIT 1)
+              ORDER BY i.id",
+        )
+        .unwrap();
+    stmt.query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+/// Settles every item of s1's open checkpoint, if it has one, with an
+/// outcome its kind takes.
+fn settle_open_checkpoint(env: &Env) {
+    let shown = env.json(&["--session", "s1", "checkpoint", "show"]);
+    let items = shown["data"]["checkpoint"]["items"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    for item in &items {
+        if item["state"] != "pending" {
+            continue;
+        }
+        let outcome = match item["kind"].as_str().unwrap() {
+            "log_line" => "no-promise",
+            "friction" => "none",
+            "entry_not_updated" => "no-update-needed",
+            "open_fog" | "checklist_open" => "still-open",
+            _ => "still-current",
+        };
+        env.write(&[
+            "checkpoint",
+            "settle",
+            item["id"].as_str().unwrap(),
+            "--outcome",
+            outcome,
+        ]);
+    }
 }
 
 /// Whether each of A's parts naming `workspace`, or naming none, was sent,
@@ -241,7 +325,19 @@ fn round_trip() -> RoundTrip {
     let service = SyncService::start();
     let a = machine_a(&service);
     let b = other_machine(&service, "pc");
-    a.env.write(&[
+    // A second session's first write, carrying out its start instruction.
+    let started = a
+        .env
+        .json(&["session", "start", "s2", "--harness", "claude-code"]);
+    let start = started["data"]["instructions"][0]["id"]
+        .as_str()
+        .or_else(|| started["instructions"][0]["id"].as_str())
+        .unwrap()
+        .to_owned();
+    a.env.ok(&[
+        "--json",
+        "--session",
+        "s2",
         "instructions",
         "add",
         "Keep the build green.",
@@ -249,7 +345,99 @@ fn round_trip() -> RoundTrip {
         "global",
         "--cadence",
         "start",
+        "--for",
+        &start,
     ]);
+    let for_add = last_op(&a.env);
+    // In s1, an entry blocked by another whose blocker then finishes, and,
+    // once s1's open checkpoint is settled, a global instruction added in
+    // the session that opens the next, with a `blocker_finished` item.
+    a.env.write(&[
+        "workspace",
+        "set",
+        "--checkpoint-every",
+        "1",
+        "--checkpoint-min-interval",
+        "1s",
+        "--user-said",
+        "Check after every write.",
+    ]);
+    let entry = |title: &str, workflow: &str| -> String {
+        a.env.write(&[
+            "entry",
+            "add",
+            title,
+            "--workflow",
+            workflow,
+            "--status",
+            "doing",
+            "--next-step",
+            "Carry on.",
+            "--next-by",
+            "agent",
+        ])["data"]["entry"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let blocked = entry("Dig the turnip trench", "work");
+    let blocker = entry("Approve the turnip plan", "check");
+    a.env
+        .write(&["entry", "link", &blocked, "--blocked-by", &blocker]);
+    a.env.write(&["entry", "status", &blocker, "done"]);
+    settle_open_checkpoint(&a.env);
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    a.env.write(&[
+        "instructions",
+        "add",
+        "Keep the tests fast.",
+        "--layer",
+        "global",
+        "--cadence",
+        "start",
+    ]);
+    let session_add = last_op(&a.env);
+    let checkpoint_kinds = latest_checkpoint_kinds(&a.env);
+    // Settled, and no more checkpoints, so the rest of s1's writes go on.
+    settle_open_checkpoint(&a.env);
+    a.env.write(&[
+        "workspace",
+        "set",
+        "--checkpoint-every",
+        "1000",
+        "--checkpoint-min-interval",
+        "1h",
+        "--user-said",
+        "Check rarely now.",
+    ]);
+    a.env.write(&[
+        "friction",
+        "policy",
+        "set",
+        "all",
+        "instruct",
+        "--scope",
+        "global",
+        "--user-said",
+        WORDS,
+    ]);
+    for _ in 0..3 {
+        a.env.write(&["friction", "add", "shell", "--key", KEY]);
+    }
+    a.env.write(&[
+        "friction",
+        "settle",
+        KEY,
+        "--outcome",
+        "instruction",
+        "--add-instruction",
+        "Quote log text with single quotes",
+        "--layer",
+        "global",
+        "--cadence",
+        "start",
+    ]);
+    let settlement = last_op(&a.env);
     // Recorded in process, since Linux refuses an argument over 128 KiB;
     // the next write through the CLI sends what they recorded, an after-
     // write send carrying about one part.
@@ -277,7 +465,21 @@ fn round_trip() -> RoundTrip {
         "--cadence",
         "start",
     ]);
-    a.env.write(&["log", "add", "Weeded the turnip rows."]);
+    let id = a.env.json(&["instructions", "list", "--layer", "global"])["data"]["instructions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|instruction| {
+            instruction["text"]
+                .as_str()
+                .is_some_and(|text| text.starts_with("Keep it. Keep it."))
+        })
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    a.env
+        .write(&["instructions", "edit", &id, "--text", "Keep it short."]);
     sync_now(&b);
     let b_parts_before = part_keys_in(&copies::copy_dir(&b.data, &a.uid));
     a.env.write(&["log", "add", "Watered the turnip rows."]);
@@ -297,7 +499,63 @@ fn round_trip() -> RoundTrip {
         workspace_parts_sent,
         global_parts_sent,
         b_parts_before,
+        checkpoint_kinds,
+        for_add,
+        session_add,
+        settlement,
     }
+}
+
+/// Each operation the service relays to `env`'s machine, as `(op, seq,
+/// envelope)`.
+fn relayed(service: &SyncService, env: &Env) -> Vec<(String, i64, serde_json::Value)> {
+    let token = std::fs::read_to_string(env.data.join("sync-token")).unwrap();
+    let url = orcnotes_sync_client::ServiceUrl::parse(&service.url()).unwrap();
+    let client = orcnotes_sync_client::Client::new(&url, orcnotes_sync_client::INTERACTIVE);
+    client
+        .catch_up(token.trim(), 0)
+        .unwrap()
+        .ops
+        .into_iter()
+        .map(|raw| {
+            (
+                raw["envelope"]["op"].as_str().unwrap().to_owned(),
+                raw["seq"].as_i64().unwrap(),
+                raw["envelope"].clone(),
+            )
+        })
+        .collect()
+}
+
+/// A's outbox rows, as `(op, seq, envelope)`, those of `kind` naming no
+/// workspace when `kind` is given.
+fn outbox_of(env: &Env, kind: Option<&str>) -> Vec<(String, i64, serde_json::Value)> {
+    let store = Store::open(&env.data).unwrap();
+    let mut stmt = store
+        .connection()
+        .prepare(
+            "SELECT op, seq, envelope FROM sync_outbox
+              WHERE ?1 IS NULL OR (kind = ?1 AND workspace IS NULL) ORDER BY id",
+        )
+        .unwrap();
+    stmt.query_map([kind], |row| {
+        Ok((
+            row.get(0)?,
+            row.get::<_, Option<i64>>(1)?.unwrap_or(-1),
+            serde_json::from_str(&row.get::<_, String>(2)?).unwrap(),
+        ))
+    })
+    .unwrap()
+    .collect::<rusqlite::Result<_>>()
+    .unwrap()
+}
+
+/// The envelope of `op` in `rows`.
+fn envelope_of(rows: &[(String, i64, serde_json::Value)], op: &str) -> serde_json::Value {
+    rows.iter()
+        .find(|(id, _, _)| id == op)
+        .map(|(_, _, envelope)| envelope.clone())
+        .unwrap_or_else(|| panic!("no operation {op}"))
 }
 
 mod given_two_machines_and_a_workspace_deleted_with_some_of_its_operations_unsent {
@@ -313,6 +571,91 @@ mod given_two_machines_and_a_workspace_deleted_with_some_of_its_operations_unsen
             .copied()
             .collect();
         assert!(parts.contains(&true) && parts.contains(&false), "{parts:?}");
+    }
+
+    #[test]
+    fn then_the_global_add_in_the_session_opened_a_checkpoint_with_a_blocker_finished_item() {
+        let trip = round_trip();
+        assert!(
+            trip.checkpoint_kinds
+                .contains(&"blocker_finished".to_owned()),
+            "{:?}",
+            trip.checkpoint_kinds
+        );
+    }
+
+    #[test]
+    fn then_the_service_relays_to_b_the_scrubbed_global_add_made_with_for_as_a_holds_it() {
+        let trip = round_trip();
+        assert_eq!(
+            envelope_of(&relayed(&trip.service, &trip.b), &trip.for_add),
+            envelope_of(&outbox_of(&trip.a.env, None), &trip.for_add)
+        );
+    }
+
+    #[test]
+    fn then_the_global_add_that_opened_the_checkpoint_is_scrubbed() {
+        let trip = round_trip();
+        let envelope = envelope_of(&outbox_of(&trip.a.env, None), &trip.session_add);
+        assert!(envelope["body"].get("scrubbed").is_some(), "{envelope}");
+    }
+
+    #[test]
+    fn then_the_global_add_that_opened_the_checkpoint_keeps_no_checkpoint_in_its_effects() {
+        let trip = round_trip();
+        let envelope = envelope_of(&outbox_of(&trip.a.env, None), &trip.session_add);
+        assert_eq!(
+            envelope["body"]["effects"]["checkpoints"],
+            serde_json::json!([]),
+            "{envelope}"
+        );
+    }
+
+    #[test]
+    fn then_the_service_relays_to_b_the_scrubbed_global_add_that_opened_the_checkpoint_as_a_holds_it()
+     {
+        let trip = round_trip();
+        assert_eq!(
+            envelope_of(&relayed(&trip.service, &trip.b), &trip.session_add),
+            envelope_of(&outbox_of(&trip.a.env, None), &trip.session_add)
+        );
+    }
+
+    #[test]
+    fn then_the_service_relays_to_b_the_scrubbed_friction_settlement_as_a_holds_it() {
+        let trip = round_trip();
+        assert_eq!(
+            envelope_of(&relayed(&trip.service, &trip.b), &trip.settlement),
+            envelope_of(&outbox_of(&trip.a.env, None), &trip.settlement)
+        );
+    }
+
+    #[test]
+    fn then_the_global_instructions_parts_keep_their_op_ids_and_sequence_numbers_on_the_service() {
+        let trip = round_trip();
+        let parts: Vec<(String, i64)> = outbox_of(&trip.a.env, Some("operation.part"))
+            .into_iter()
+            .map(|(op, seq, _)| (op, seq))
+            .collect();
+        let relayed: Vec<(String, i64)> = relayed(&trip.service, &trip.b)
+            .into_iter()
+            .filter(|(op, _, _)| parts.iter().any(|(part, _)| part == op))
+            .map(|(op, seq, _)| (op, seq))
+            .collect();
+        assert_eq!(relayed, parts);
+    }
+
+    #[test]
+    fn then_the_service_relays_to_b_the_global_instructions_rewritten_parts_as_a_holds_them() {
+        let trip = round_trip();
+        let parts = outbox_of(&trip.a.env, Some("operation.part"));
+        let relayed = relayed(&trip.service, &trip.b);
+        let differing: Vec<&String> = parts
+            .iter()
+            .filter(|(op, _, envelope)| envelope_of(&relayed, op) != *envelope)
+            .map(|(op, _, _)| op)
+            .collect();
+        assert_eq!(differing, Vec::<&String>::new());
     }
 
     #[test]
@@ -586,26 +929,20 @@ mod given_a_paused_machine_with_a_delete_unsent {
     mod when_it_connects_to_another_service {
         use super::*;
 
-        fn act() -> (
-            SyncService,
-            SyncService,
-            MachineA,
-            String,
-            serde_json::Value,
-        ) {
+        fn act() -> (SyncService, serde_json::Value) {
             let (first, second, a, token) = paused_with_a_delete_unsent();
             let refusal = refused(&a.env, &args(&connect(&second, &token)));
-            (first, second, a, token, refusal)
+            (first, refusal)
         }
 
         #[test]
         fn then_it_is_refused_as_a_delete_unsent() {
-            assert_eq!(act().4["error"]["code"], "SYNC_DELETE_UNSENT");
+            assert_eq!(act().1["error"]["code"], "SYNC_DELETE_UNSENT");
         }
 
         #[test]
         fn then_the_refusal_names_the_workspace_and_the_old_service() {
-            let (first, _, _, _, refusal) = act();
+            let (first, refusal) = act();
             let details = &refusal["error"]["details"];
             assert_eq!(
                 (details["workspaces"].clone(), details["service"].clone()),
@@ -617,14 +954,10 @@ mod given_a_paused_machine_with_a_delete_unsent {
         }
 
         #[test]
-        fn then_its_connect_token_still_connects() {
-            let (_first, second, a, token, _) = act();
-            let run = at_terminal(
-                &a.env,
-                &[args(&connect(&second, &token)), vec!["--abandon-deletes"]].concat(),
-                WORKSPACE,
-            );
-            assert_eq!(run.code, 0, "{run:?}");
+        fn then_the_refusal_says_the_connect_token_is_used_up() {
+            let (_, refusal) = act();
+            let message = refusal["error"]["message"].as_str().unwrap();
+            assert!(message.contains("that token is used up"), "{message}");
         }
     }
 
@@ -636,6 +969,37 @@ mod given_a_paused_machine_with_a_delete_unsent {
             &[args(&connect(&second, &token)), vec!["--abandon-deletes"]].concat(),
         );
         assert_eq!(refusal["error"]["code"], "HUMAN_ONLY");
+    }
+
+    #[test]
+    fn when_it_abandons_the_deletes_with_json_then_the_refusal_names_the_workspaces() {
+        let (_first, second, a, token) = paused_with_a_delete_unsent();
+        let refusal = refused(
+            &a.env,
+            &[args(&connect(&second, &token)), vec!["--abandon-deletes"]].concat(),
+        );
+        assert_eq!(
+            refusal["error"]["details"]["workspaces"],
+            serde_json::json!([WORKSPACE])
+        );
+    }
+
+    #[test]
+    fn when_it_abandons_the_deletes_at_a_terminal_with_standard_output_piped_then_it_is_refused_as_human_only()
+     {
+        let (_first, second, a, token) = paused_with_a_delete_unsent();
+        let run = run_at_terminal(
+            &a.env,
+            &a.env.repo,
+            &[args(&connect(&second, &token)), vec!["--abandon-deletes"]].concat(),
+            format!("{WORKSPACE}\n").as_bytes(),
+            Stdout::Pipe,
+        );
+        assert!(
+            run.stderr.starts_with("error: Only the user can abandon"),
+            "{}",
+            run.stderr
+        );
     }
 
     #[test]
@@ -731,17 +1095,75 @@ mod given_a_removed_machine_with_a_delete_unsent {
     fn when_it_disconnects_abandoning_the_deletes_off_a_terminal_then_it_is_refused_as_human_only()
     {
         let (_service, a) = removed_with_a_delete_unsent();
+        let run = a.env.run(&[
+            "sync",
+            "disconnect",
+            "--reason",
+            "Removed.",
+            "--abandon-deletes",
+        ]);
+        assert!(
+            run.stderr.starts_with("error: Only the user can abandon"),
+            "{}",
+            run.stderr
+        );
+    }
+
+    #[test]
+    fn when_it_disconnects_abandoning_only_other_deletes_then_it_is_refused_as_a_delete_unsent() {
+        let (_service, a) = removed_with_a_delete_unsent();
+        let error = orcnotes_sync_client::connection::disconnect(
+            &orcnotes_core::sync::settings::Files::in_dir(&a.env.data),
+            "Removed.",
+            orcnotes_sync_client::connection::UnsentDeletes::Abandon(vec!["gid-other".to_owned()]),
+        )
+        .unwrap_err();
+        assert_eq!(error.code, orcnotes_core::ErrorCode::SyncDeleteUnsent);
+    }
+
+    #[test]
+    fn when_it_connects_to_another_service_then_the_refusal_names_the_switch() {
+        let (_service, a) = removed_with_a_delete_unsent();
+        let second = SyncService::start();
+        let (_, token) = second.add_machine("mac");
         let refusal = refused(
             &a.env,
-            &[
-                "sync",
-                "disconnect",
-                "--reason",
-                "Removed.",
-                "--abandon-deletes",
-            ],
+            &["sync", "connect", &second.url(), "--token", &token],
         );
-        assert_eq!(refusal["error"]["code"], "HUMAN_ONLY");
+        let message = refusal["error"]["message"].as_str().unwrap();
+        assert!(
+            message.contains(&format!("connecting to {}, another service,", second.url())),
+            "{message}"
+        );
+    }
+
+    mod when_it_is_refused_connecting_again_and_abandons_the_deletes_with_the_same_token {
+        use super::*;
+
+        fn act() -> support::terminal::TerminalRun {
+            let (service, a) = removed_with_a_delete_unsent();
+            let (_, token) = service.add_machine("mac");
+            let connect = [
+                "sync",
+                "connect",
+                &service.url(),
+                "--token",
+                &token,
+                "--share-workspaces",
+            ];
+            refused(&a.env, &connect);
+            at_terminal(
+                &a.env,
+                &[connect.as_slice(), &["--abandon-deletes"]].concat(),
+                WORKSPACE,
+            )
+        }
+
+        #[test]
+        fn then_it_connects() {
+            let run = act();
+            assert!(run.terminal.contains("Connected this machine"), "{run:?}");
+        }
     }
 
     #[test]
@@ -871,5 +1293,52 @@ mod given_a_machine_added_again_after_sharing_a_workspace_as_its_earlier_identit
             "{}",
             run.stderr
         );
+    }
+}
+
+/// A connected at `connected` to the service, then paused with its delete
+/// of [`WORKSPACE`] unsent, and a new connect token for it.
+fn paused_at(connected: impl Fn(&SyncService) -> String) -> (SyncService, MachineA, String) {
+    let service = SyncService::start();
+    let a = machine_a_at(&service, &connected(&service));
+    a.env
+        .ok(&["sync", "disconnect", "--reason", "Pausing for the night."]);
+    delete(&a.env);
+    let token = service.new_token(&a.uid);
+    (service, a, token)
+}
+
+/// The service's address with its host `host`.
+fn at_host(service: &SyncService, host: &str) -> String {
+    service.url().replace("127.0.0.1", host)
+}
+
+mod given_a_paused_machine_with_a_delete_unsent_for_its_service {
+    use super::*;
+
+    #[test]
+    fn when_it_connects_again_with_the_host_cased_otherwise_then_it_connects() {
+        let (service, a, token) = paused_at(|service| at_host(service, "localhost"));
+        let run = a.env.run(&[
+            "sync",
+            "connect",
+            &at_host(&service, "LOCALHOST"),
+            "--token",
+            &token,
+        ]);
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+
+    #[test]
+    fn when_it_connects_again_at_another_address_of_the_same_service_then_it_connects() {
+        let (service, a, token) = paused_at(SyncService::url);
+        let run = a.env.run(&[
+            "sync",
+            "connect",
+            &at_host(&service, "localhost"),
+            "--token",
+            &token,
+        ]);
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     }
 }

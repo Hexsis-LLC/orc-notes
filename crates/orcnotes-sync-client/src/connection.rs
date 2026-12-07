@@ -45,13 +45,15 @@ pub enum Share {
 
 /// Whether a step that would leave a `workspace.delete` unsent to the
 /// service this machine leaves goes ahead (workspace-delete FR-014, FR-015).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnsentDeletes {
     /// Refuse it with `SYNC_DELETE_UNSENT`, naming the workspaces.
     Refuse,
-    /// Go ahead: a person at a terminal typed each workspace's name, and the
-    /// service keeps them for good (`--abandon-deletes`).
-    Abandon,
+    /// Go ahead for the workspaces with these global IDs: a person at a
+    /// terminal typed each one's name, and the service keeps them for good
+    /// (`--abandon-deletes`). A delete not among them, as one recorded while
+    /// the person was typing, is still refused.
+    Abandon(Vec<String>),
 }
 
 /// The deletes this machine recorded and hasn't sent: the service they wait
@@ -59,7 +61,31 @@ pub enum UnsentDeletes {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unsent {
     pub service_url: String,
+    /// The workspaces, by name.
     pub workspaces: Vec<String>,
+    /// Their global IDs, in the same order.
+    pub gids: Vec<String>,
+}
+
+impl Unsent {
+    /// The deletes `unsent` hasn't abandoned, or none.
+    fn unconfirmed(self, unsent: &UnsentDeletes) -> Option<Unsent> {
+        let confirmed: &[String] = match unsent {
+            UnsentDeletes::Refuse => &[],
+            UnsentDeletes::Abandon(gids) => gids,
+        };
+        let (gids, workspaces): (Vec<String>, Vec<String>) = self
+            .gids
+            .into_iter()
+            .zip(self.workspaces)
+            .filter(|(gid, _)| !confirmed.contains(gid))
+            .unzip();
+        (!gids.is_empty()).then_some(Unsent {
+            service_url: self.service_url,
+            workspaces,
+            gids,
+        })
+    }
 }
 
 /// The deletes waiting unsent in this machine's outbox, for the service it
@@ -90,7 +116,8 @@ pub fn unsent_deletes(files: &Files) -> Result<Option<Unsent>> {
     }
     let record = orcnotes_core::deletion::record(files.dir()).unwrap_or_default();
     let workspaces = gids
-        .into_iter()
+        .iter()
+        .cloned()
         .map(|gid| {
             record
                 .iter()
@@ -102,6 +129,7 @@ pub fn unsent_deletes(files: &Files) -> Result<Option<Unsent>> {
     Ok(Some(Unsent {
         service_url: service,
         workspaces,
+        gids,
     }))
 }
 
@@ -188,8 +216,9 @@ fn deletes_unsent(unsent: &Unsent, leaving: Leaving<'_>) -> Error {
 /// `SYNC_DELETE_UNSENT`, unless `unsent` abandons them (workspace-delete
 /// FR-014, FR-015). Where that can be known before the connect token is
 /// taken, it's refused first; a service at the same address that turns out
-/// to be another, or to take this machine back as a new one, is refused
-/// after, and the token is used up.
+/// after, and the token is used up: a removed connection is refused before
+/// the token is taken, and a paused one only after, by the service's ID, so
+/// the same service at another address is never refused.
 pub fn connect(
     files: &Files,
     url: &str,
@@ -253,22 +282,18 @@ pub fn connect_with(
             ),
         ));
     }
-    let waiting = match unsent {
-        UnsentDeletes::Refuse => unsent_deletes(files)?,
-        UnsentDeletes::Abandon => None,
-    };
-    if let Some(waiting) = &waiting {
-        let paused = current
-            .last_disconnect
-            .as_ref()
-            .and_then(|disconnect| disconnect.paused.as_ref());
-        if current.connection.is_some() {
-            // Only a removed connection gets this far.
-            return Err(deletes_unsent(waiting, Leaving::NewIdentity));
-        }
-        if paused.is_some_and(|paused| paused.service.url != url.as_str()) {
-            return Err(deletes_unsent(waiting, Leaving::Switch(url.as_str())));
-        }
+    let waiting = unsent_deletes(files)?.and_then(|waiting| waiting.unconfirmed(&unsent));
+    // Only a removed connection gets this far: connecting again, the service
+    // takes this machine back as a new one, or it's another service.
+    if let Some(waiting) = &waiting
+        && let Some(removed) = &current.connection
+    {
+        let leaving = if removed.service.url == url.as_str() {
+            Leaving::NewIdentity
+        } else {
+            Leaving::Switch(url.as_str())
+        };
+        return Err(deletes_unsent(waiting, leaving));
     }
     let planned = preview(files)?;
     let nothing = planned.workspaces.is_empty()
@@ -310,10 +335,13 @@ pub fn connect_with(
         && backlog == Backlog::Fresh
     {
         let leaving = if current
-            .last_disconnect
+            .connection
             .as_ref()
-            .and_then(|disconnect| disconnect.paused.as_ref())
-            .is_some_and(|paused| paused.service.id != connection.service.id)
+            .or(current
+                .last_disconnect
+                .as_ref()
+                .and_then(|disconnect| disconnect.paused.as_ref()))
+            .is_some_and(|before| before.service.id != connection.service.id)
         {
             Leaving::Switch(url.as_str())
         } else {
@@ -629,8 +657,8 @@ pub fn disconnect(files: &Files, reason: &str, unsent: UnsentDeletes) -> Result<
         ));
     };
     if connection.removed_at.is_some()
-        && unsent == UnsentDeletes::Refuse
-        && let Some(waiting) = unsent_deletes(files)?
+        && let Some(waiting) =
+            unsent_deletes(files)?.and_then(|waiting| waiting.unconfirmed(&unsent))
     {
         return Err(deletes_unsent(&waiting, Leaving::Leave));
     }

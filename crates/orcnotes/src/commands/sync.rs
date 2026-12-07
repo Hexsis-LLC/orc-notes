@@ -151,16 +151,21 @@ fn unsent_deletes(
         return Ok(connection::UnsentDeletes::Refuse);
     }
     if json || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        let workspaces = connection::unsent_deletes(files)
+            .ok()
+            .flatten()
+            .map(|unsent| unsent.workspaces)
+            .unwrap_or_default();
         return Err(orcnotes_core::Error::new(
             orcnotes_core::ErrorCode::HumanOnly,
             format!(
                 "Only the user can abandon a workspace's delete, which leaves it on the sync service for good. Don't look for another way to do it: ask the user to run `{again}` in their own terminal."
             ),
         )
-        .with_details(json!({"needs": "terminal"})));
+        .with_details(json!({"workspaces": workspaces, "needs": "terminal"})));
     }
     let Some(unsent) = connection::unsent_deletes(files)? else {
-        return Ok(connection::UnsentDeletes::Abandon);
+        return Ok(connection::UnsentDeletes::Abandon(Vec::new()));
     };
     let io = |error: std::io::Error| {
         orcnotes_core::Error::new(
@@ -197,7 +202,7 @@ fn unsent_deletes(
             .with_details(json!({"workspace": workspace, "typed": typed})));
         }
     }
-    Ok(connection::UnsentDeletes::Abandon)
+    Ok(connection::UnsentDeletes::Abandon(unsent.gids))
 }
 
 fn status(files: &Files) -> CommandResult {
