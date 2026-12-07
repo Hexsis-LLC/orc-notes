@@ -1276,17 +1276,13 @@ fn renames_in(dir: &Path) -> i64 {
 }
 
 /// B, with its own workspace, holding A's copy of its workspace after A
-/// renamed it from `repo` to `renamed`; and A after deleting it, with A's ID
-/// and its operations since.
+/// renamed it from `repo` to `parsnip-former`, then to `renamed`; and A after
+/// deleting it, with A's ID and its operations since.
 fn seeded_renamed() -> Seeded {
     let (service, a, uid) = machine_a();
-    a.write(&[
-        "workspace",
-        "rename",
-        "renamed",
-        "--reason",
-        "A clearer name",
-    ]);
+    for name in ["parsnip-former", "renamed"] {
+        a.write(&["workspace", "rename", name, "--reason", "A clearer name"]);
+    }
     let b = Env::new();
     b.ok(&["init"]);
     let before = relayed(&a, 0);
@@ -1316,7 +1312,22 @@ mod given_a_copy_holding_a_workspace_its_machine_renamed_then_deleted {
     fn then_the_copy_holds_its_rename() {
         let seeded = seeded_renamed();
         let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
-        assert_eq!(renames_in(&copy), 1);
+        assert_eq!(renames_in(&copy), 2);
+    }
+
+    #[test]
+    fn then_the_copys_files_hold_its_former_name() {
+        let seeded = seeded_renamed();
+        let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
+        assert!(files_hold(&copy, "parsnip-former"));
+    }
+
+    #[test]
+    fn when_b_applies_the_delete_then_no_file_of_the_copy_holds_its_former_name() {
+        let seeded = seeded_renamed();
+        copies::apply(&seeded.b.data, B, &seeded.since).unwrap();
+        let copy = copies::copy_dir(&seeded.b.data, &seeded.uid);
+        assert!(!files_hold(&copy, "parsnip-former"));
     }
 
     #[test]

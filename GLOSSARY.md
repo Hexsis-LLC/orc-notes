@@ -25,7 +25,7 @@ Everything Orc Notes holds for one Git repository, shared by all of its worktree
 _Avoid_: Board, project
 
 **Former name**:
-A name a **Workspace** had before a rename. The CLI refuses it, naming the current name; the desktop app follows it to the workspace; and no other workspace on the **Machine** can take it.
+A name a **Workspace** had before a rename. The CLI refuses it, naming the current name; the desktop app follows it to the workspace; and no other workspace on the **Machine** can take it while its workspace lives. Deleting the workspace removes its former names, so a new workspace can take them.
 _Avoid_: Alias, old name
 
 **Record of deletions**:
