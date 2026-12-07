@@ -352,6 +352,12 @@ pub struct Error {
     /// repeat of it, and the one line a repeat prints (retro-findings
     /// FR-041, FR-042). Never part of the output itself.
     pub hold: Option<Box<Hold>>,
+    /// For a `NO_CHANGE` refusal, whether the command asked for exactly the
+    /// state its subject is already in, so running it again is harmless: the
+    /// CLI reports it as a success that changed nothing, after the refusal
+    /// rolled its transaction back, so it writes, counts, settles, and
+    /// acknowledges nothing (issue #141). Never part of the output itself.
+    pub repeat: bool,
 }
 
 /// The hold a refusal is about: its fingerprint, the same for every
@@ -370,6 +376,7 @@ impl Error {
             message: message.into(),
             details: None,
             hold: None,
+            repeat: false,
         }
     }
 
@@ -385,6 +392,13 @@ impl Error {
             fingerprint: fingerprint.into(),
             line: line.into(),
         }));
+        self
+    }
+
+    /// Marks a `NO_CHANGE` refusal as a repeat: the command asked for
+    /// exactly the state its subject is already in (issue #141).
+    pub fn as_repeat(mut self) -> Self {
+        self.repeat = true;
         self
     }
 }
