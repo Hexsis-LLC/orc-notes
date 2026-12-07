@@ -177,7 +177,7 @@ The **Operation** connecting records for each workspace a **Machine** already ha
 _Avoid_: Snapshot (alone), dump, export
 
 **Machine share**:
-The **Operation** connecting records, once per **Sync service** and again after a fresh connect, carrying a **Machine**'s own global and harness instructions and global friction policies, for other machines to show read-only, labelled. They apply only on the machine that shared them.
+The **Operation** connecting records, once per **Sync service** and again after a fresh connect, carrying a **Machine**'s own global, harness, and machine instructions and global friction policies. The other machines keep its instructions and apply them as each one's scope says; its friction policies apply only on the machine that shared them.
 _Avoid_: Machine snapshot (outside code), global sync
 
 **Outbox**:
@@ -189,7 +189,7 @@ A **Machine**'s copy of another machine's work, in its data folder, which it app
 _Avoid_: Mirror, replica, cache
 
 **Owning machine**:
-The **Machine** a **Workspace**'s work belongs to and changes on: the machine that first shared it, whose **Read-only copy** the other machines hold. An **Entry**'s owner is its **Session**, that session's harness, and the session's machine.
+The **Machine** a **Workspace**'s work belongs to and changes on: the machine that first shared it, whose **Read-only copy** the other machines hold. An **Entry**'s owner is its **Session**, that session's harness, and the session's machine. A global, harness, or machine instruction's owner is the machine that made it, the only one where it changes.
 _Avoid_: Home machine, source machine, origin
 
 **Cursor**:

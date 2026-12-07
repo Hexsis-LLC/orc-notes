@@ -41,13 +41,14 @@ mod given_a_schema_7_database_holding_a_workspace {
         }
 
         #[test]
-        fn then_it_reaches_schema_8() {
+        // Through schema 8 to this build's, 9 (sync-service phase 5).
+        fn then_it_reaches_this_builds_schema() {
             let (_dir, store) = act();
             let version: i64 = store
                 .connection()
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
-            assert_eq!((version, SCHEMA_VERSION), (8, 8));
+            assert_eq!(version, SCHEMA_VERSION);
         }
 
         #[test]

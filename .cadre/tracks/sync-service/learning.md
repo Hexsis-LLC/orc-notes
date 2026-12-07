@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":6,"planRevision":7,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":7,"planRevision":9,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 6
-- Plan revision: 7
+- Spec revision: 7
+- Plan revision: 9
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -27,6 +27,8 @@ Reassessed in revision 4: phase 3 gains three tasks from PR #77's fix round; the
 Reassessed in revision 5: Sync now (T3.9) adds `orcnotes sync now` and its refusals, `SYNC_NOT_CONNECTED` new among them, which follow `actionable-refusals`; the patterns, their hashes, and their applicability are otherwise unchanged.
 Reassessed in revision 6: phases 4 and 5 add `REFERENCE_AMBIGUOUS`, `INSTRUCTION_ON_OTHER_MACHINE`, and the CLI's use of `WORKSPACE_ON_OTHER_MACHINE` (shared with `workspace-rename` and `workspace-delete`), which follow `actionable-refusals`: the advice names the exact `--machine <name>` or qualified reference to use, or the machine to run a write on, and a test follows it. `scope-guards-to-the-change` applies to phase 5: an edit or removal on the owning machine checks only its own sessions' pending instructions, and a received change never refuses a write here, only gives a notice. `core-invariant-guards` applies to phase 5's scope checks, made in the core on every path that adds, edits, or refreshes an instruction. The patterns and their hashes are unchanged.
 Reassessed in revision 7: phase 5 moves into 0.5.1 on schema 9; the patterns, their hashes, and their applicability are unchanged.
+Reassessed in revision 8: phase 5's dependency moves to P2; the patterns, their hashes, and their applicability are unchanged.
+Reassessed in revision 9: FR-030, FR-033, and FR-034 are reworded and FR-034 gains the rule for a machine the sync service no longer lists; `scope-guards-to-the-change` applies to it (only that machine's kept instructions stop applying, and only their pending state goes). The patterns, their hashes, and their applicability are unchanged.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: The decisions and the sync service
@@ -317,3 +319,23 @@ One High, five Mediums, nine Lows:
 - **N4, N5, N6:** the workspace command's reference names the machine; the glossary followed the app's views; `not_readable_here` went once nothing used it.
 - **Rebuilding copies:** `restart_stopped` writes a `rebuilding` marker while it rebuilds a copy, and the holdings leave such a copy out (FR-026).
 - **The pinned `--machine` reads** gained `entry diff`, `fog history`, `friction show`, `friction policy history`, `checkpoint show`, and `retro`.
+
+## Phase 5: Global, harness, and machine instructions across machines
+
+### Inputs read
+
+- The spec (revisions 6 and 7) and plan (revisions 8 and 9), phase 4's learning above, issue #116, ADRs 0002, 0003, 0005, 0007, 0015, 0019, and 0024, and `workspace-rename`'s schema 8 migration on arrival.
+
+### Task observations
+
+- T5.1 (`5b00919`): snapshots migrate on arrival from schema 7 to 8 (`workspace-rename`'s step) and now from 8 to 9; a newer schema is still refused. Fixture snapshots from schema 8 sit beside rename's schema 7 one.
+- T5.2 (`79cde3f`): schema 9 adds `instructions.scope_machine` and `owner_machine`. The orchestrator approved storing a machine instruction as `layer = 'global'` with a `scope_machine`, and one harness on one machine as `harness` with it, so the layer's `CHECK` and the triggers stay; only storage sees this, and the model, CLI, app, and operation bodies say `machine` (ADR 0002's note). Numbers move to the machine's slot once, after a backup, with `INSTRUCTION_RENUMBERED` pointers and a fresh machine share.
+- T5.3 (`afed316`): the CLI keeps other machines' instructions from their copies, by global ID, when a copy's cursor moved; this machine's global ID and name live in `sync_state`, so machine instructions apply while paused. Replay of a machine-level write with no workspace and no session acts in no workspace, which fixed copies that stopped on a global instruction's add.
+- T5.4 (`0f1b274`): the Instructions screen lists the kept instructions in its own groups, each with where it applies and whose it is; the groups read from copies went.
+
+### Review round 1 (PR #142)
+
+- **H1:** a live instruction holding a number, own or kept, wins over a renumbering pointer; acknowledging looks among the session's pending ones first; a reference naming no machine to a number both could mean is refused with `REFERENCE_AMBIGUOUS`; one naming this machine answers with where its own moved.
+- **H2:** a copy imports each instruction an operation names that its machine kept from another, from this machine's database or the owner's copy, with its owner, rather than the share carrying kept rows: a share is recorded once, so kept rows in it go stale, and acknowledgements and `--for` need the row as much as holds do. Copies list only their own.
+- **L4, L5:** a machine the service no longer lists, and a kept instruction whose update is held back, are kept in `sync_state` (`unlisted_owner:<machine>`, `held_instruction:<gid>`), with no schema change; both stop applying and drop pending state.
+

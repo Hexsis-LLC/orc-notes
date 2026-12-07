@@ -773,6 +773,18 @@ export const logLines: Record<string, LogLine[]> = {
 	})
 };
 
+/** This machine, connected as the MacBook Pro (sync-service FR-036). */
+export const thisMachine = { id: mac.id, name: mac.name };
+
+const scope = (
+	layer: Instruction['layer'],
+	harness: string | null,
+	machine: { id: string; name: string } | null = null
+): Instruction['scope'] => ({ layer, harness, machine });
+
+// This machine's own, which apply on every machine unless kept to one, one
+// kept to this machine, Omarchy's harness instruction kept here from its copy,
+// and the workspace's own (sync-service FR-032 to FR-036).
 export const instructions: Instruction[] = [
 	{
 		id: 'i1',
@@ -780,7 +792,9 @@ export const instructions: Instruction[] = [
 		harness: null,
 		cadence: 'start',
 		text: 'Say which session you are in when you resume one.',
-		reference: 'orcnotes:///instruction/i1'
+		reference: 'orcnotes:///instruction/i1',
+		scope: scope('global', null),
+		owner: thisMachine
 	},
 	{
 		id: 'i2',
@@ -788,7 +802,19 @@ export const instructions: Instruction[] = [
 		harness: null,
 		cadence: 'close',
 		text: 'Before you close a session, write one log line that says where it ended.',
-		reference: 'orcnotes:///instruction/i2'
+		reference: 'orcnotes:///instruction/i2',
+		scope: scope('global', null),
+		owner: thisMachine
+	},
+	{
+		id: 'i5',
+		layer: 'machine',
+		harness: null,
+		cadence: 'start',
+		text: 'Keep the Mac awake while a build runs.',
+		reference: 'orcnotes:///instruction/i5',
+		scope: scope('machine', null, thisMachine),
+		owner: thisMachine
 	},
 	{
 		id: 'i3',
@@ -796,7 +822,19 @@ export const instructions: Instruction[] = [
 		harness: 't3-code',
 		cadence: 'every:10',
 		text: 'Unlink merged pull requests from the thread.',
-		reference: 'orcnotes:///instruction/i3'
+		reference: 'orcnotes:///instruction/i3',
+		scope: scope('harness', 't3-code'),
+		owner: thisMachine
+	},
+	{
+		id: 'i20',
+		layer: 'harness',
+		harness: 't3-code',
+		cadence: 'start',
+		text: 'Read the plan before you start.',
+		reference: 'orcnotes:///instruction/i20',
+		scope: scope('harness', 't3-code'),
+		owner: { id: omarchy.id, name: omarchy.name }
 	},
 	{
 		id: 'i4',
@@ -804,7 +842,9 @@ export const instructions: Instruction[] = [
 		harness: 'claude-code',
 		cadence: 'start',
 		text: 'Run task setup before you start work in a checkout.',
-		reference: 'orcnotes:///instruction/i4'
+		reference: 'orcnotes:///instruction/i4',
+		scope: scope('harness', 'claude-code'),
+		owner: thisMachine
 	},
 	{
 		id: 'i6',
@@ -812,7 +852,9 @@ export const instructions: Instruction[] = [
 		harness: null,
 		cadence: 'start',
 		text: 'Deliver every change through Cadre, and read .cadre/workflow.md first.',
-		reference: 'orcnotes://orc-notes/instruction/i6'
+		reference: 'orcnotes://orc-notes/instruction/i6',
+		scope: scope('workspace', null),
+		owner: null
 	},
 	{
 		id: 'i7',
@@ -820,6 +862,8 @@ export const instructions: Instruction[] = [
 		harness: null,
 		cadence: 'every:20',
 		text: 'Run task check before you push.',
-		reference: 'orcnotes://orc-notes/instruction/i7'
+		reference: 'orcnotes://orc-notes/instruction/i7',
+		scope: scope('workspace', null),
+		owner: null
 	}
 ];

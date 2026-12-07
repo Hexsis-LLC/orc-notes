@@ -1,29 +1,33 @@
 <!--
 	Instructions on one column template (ID, Instruction, Cadence, copy link),
-	read-only. The row named by `focus` is brought into view and focused, for
-	an instruction reference (FR-030). Another machine's rows, with `machine`,
-	are named by its ID and theirs, `<machine-id>:<id>`, so they never match
-	this machine's of the same ID (sync-service FR-030).
+	read-only. Under each instruction's text, a line says which machines it
+	applies on and whose it is (sync-service FR-036). The row named by `focus`
+	is brought into view and focused, for an instruction reference (FR-030):
+	by its ID, or by its owning machine's ID and its own,
+	`<machine-id>:<id>`, as another machine's reference names it.
 -->
 <script lang="ts">
-	import type { Instruction } from '$lib/api';
+	import type { Instruction, MachineRef } from '$lib/api';
 	import { cadenceLabel } from '$lib/format/cadence';
+	import { scopeLine } from '$lib/format/scope';
 	import CopyLink from '../CopyLink.svelte';
 
 	let {
 		instructions,
 		workspace = null,
-		machine = null,
+		here = null,
 		focus = null
 	}: {
 		instructions: Instruction[];
 		workspace?: string | null;
-		machine?: string | null;
+		/** This machine, once it has connected. */
+		here?: MachineRef | null;
 		focus?: string | null;
 	} = $props();
 
 	function focused(instruction: Instruction): boolean {
-		return (machine ? `${machine}:${instruction.id}` : instruction.id) === focus;
+		const owner = instruction.owner?.id;
+		return focus === instruction.id || (!!owner && focus === `${owner}:${instruction.id}`);
 	}
 
 	function bringIntoView(row: HTMLElement) {
@@ -45,8 +49,12 @@
 </ol>
 
 {#snippet row(instruction: Instruction)}
+	{@const scope = scopeLine(instruction, here)}
 	<span class="id">{instruction.id}</span>
-	<p class="text">{instruction.text}</p>
+	<div class="what">
+		<p class="text">{instruction.text}</p>
+		{#if scope}<p class="scope">{scope}</p>{/if}
+	</div>
 	<span class="cadence">
 		<code>{instruction.cadence}</code><span>{cadenceLabel(instruction.cadence)}</span>
 	</span>
@@ -83,10 +91,18 @@
 		line-height: 20px;
 		color: var(--text-3);
 	}
+	.what {
+		min-width: 0;
+	}
 	.text {
 		margin: 0;
 		max-width: 96ch;
 		text-wrap: pretty;
+	}
+	.scope {
+		margin: 2px 0 0;
+		font: var(--type-meta);
+		color: var(--text-3);
 	}
 	.cadence {
 		display: flex;
@@ -114,7 +130,7 @@
 		.id {
 			grid-area: id;
 		}
-		.text {
+		.what {
 			grid-area: text;
 		}
 		.cadence {

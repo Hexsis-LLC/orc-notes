@@ -117,22 +117,25 @@ mod given_a_machine_connected_in_slot_3 {
         assert_eq!(added.id, "i3");
     }
 
+    // From schema 9 a global or harness instruction ends in the slot and
+    // 0, so no other machine's shares its number (sync-service phase 5,
+    // FR-035).
     #[test]
-    fn when_a_global_instruction_is_added_then_its_number_ends_in_0() {
+    fn when_a_global_instruction_is_added_then_its_number_ends_in_30() {
         let mut test = setup();
 
         let added = test.write(|tx| add(tx, Layer::Global, None));
 
-        assert_eq!(added.id, "i10");
+        assert_eq!(added.id, "i30");
     }
 
     #[test]
-    fn when_a_harness_instruction_is_added_then_its_number_ends_in_0() {
+    fn when_a_harness_instruction_is_added_then_its_number_ends_in_30() {
         let mut test = setup();
 
         let added = test.write(|tx| add(tx, Layer::Harness, None));
 
-        assert_eq!(added.id, "i10");
+        assert_eq!(added.id, "i30");
     }
 }
 

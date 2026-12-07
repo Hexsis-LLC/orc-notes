@@ -44,7 +44,7 @@ Every route is a SvelteKit path. Filtered views carry [ADR 0003](../adr/0003-ref
 | --- | --- |
 | `/` | The workspace list, or the screen for a missing, older, or newer database. |
 | `/waiting` | Waiting on you, across every workspace. |
-| `/instructions` | The machine's instructions, then each other machine's, read-only; `?focus=<instruction>` brings one of this machine's into view, and `?focus=<machine-id>:<instruction>` another machine's. |
+| `/instructions` | The instructions this machine holds, read-only: its own and, on a connected machine, every other machine's it keeps, each row saying which machines it applies on (Every machine, or Only on <machine>) and, for another machine's, from which (sync-service FR-036); `?focus=<instruction>` brings one into view, and so does `?focus=<machine-id>:<instruction>`, naming its owning machine. |
 | `/machines` | Other machines (sync-service FR-018, FR-030): each other machine as this machine's read-only copy of it holds it, with no action on it: whether its copy stopped, links to its workspaces, which open in the main views, and its own global and harness instructions and global friction policies, which apply only on it. The sidebar offers it only while this machine holds another machine's work. |
 | `/m/<machine-id>/w/<workspace>/…` | Another machine's workspace, read from its read-only copy (sync-service FR-030): each `/w/<workspace>/…` route below, through the `reroute` hook, which serves it as `/w/<workspace>@<machine-id>/…`, the workspace's key. Its views show a bar naming the machine, Read-only, how current the copy is, and why it stopped, and offer nothing that acts on this machine. |
 | `/about` | Settings: updates, versions with their update actions, and About. The sidebar names it Settings. |
@@ -211,10 +211,12 @@ type FogItem = {
 };
 
 type Instruction = {
-	id: string; layer: 'global' | 'harness' | 'workspace'; harness: string | null;
+	id: string; layer: 'global' | 'harness' | 'machine' | 'workspace'; harness: string | null;
 	cadence: string; // as the core prints it: "start", "close", or "every:<N>"
 	text: string;
 	reference: string; // the ADR 0009 instruction reference
+	scope: { layer; harness: string | null; machine: { id, name } | null }; // sync-service FR-036
+	owner: { id, name } | null; // null for a workspace instruction, or before this machine connects
 };
 ```
 
@@ -235,7 +237,7 @@ type Instruction = {
 | `compare` | `{ workspace, entry, from, to }` | `{ diff: { entry, from, to, fields: { field: string; before: unknown; after: unknown }[], body_diff: string \| null, human_note_diff: string \| null } }`, both line diffs computed by the core |
 | `activity` | `{ workspace, session?: string, before?: number }` | `{ items: { version_id: number; entry: string; title: string; version: number; session: string; written_at: string; changed: string[] }[], next_before: number \| null }`, newest first, 100 per page, `before` a version ID |
 | `session_log` | `{ workspace, session, before?: number }` | `{ lines: { row: number; text: string; written_at: string; entries: string[] }[], next_before: number \| null }`, the session's log, newest first, 100 per page, `before` a line's `row` |
-| `machine_instructions` | none | `{ global: Instruction[], harness: { harness: string; instructions: Instruction[] }[] }`, removed instructions left out |
+| `machine_instructions` | none | `{ global: Instruction[], harness: { harness: string; instructions: Instruction[] }[], this_machine: { id, name } \| null }`, removed instructions left out: this machine's own and the other machines' it keeps, machine instructions with the global ones; `this_machine` is this machine once it has connected |
 | `workspace_instructions` | `{ workspace }` | `{ instructions: Instruction[], workflows: Workflow[] }`, the workflows as the generated reference shows them |
 | `build_reference` | `{ target, machine? }` | `{ reference: string }`, naming the owning machine when the workspace is another machine's (with `machine`) or another machine holds one with the same name; `target` names a workspace, session, entry, human note, version, comparison, filtered view, or instruction |
 | `resolve_reference` | `{ reference }` | `{ route: string, notice: string \| null, elsewhere: { machine: { id, name }, reference: string }[] }`, the app path from the table above, after checking that what it names exists, through the resolver the CLI shares: another machine's under `/m/<machine-id>`, and its global or harness instruction at `/instructions?focus=<machine-id>:<instruction>`; `notice` names the other machines' references when this machine's name is also theirs, and `elsewhere` gives each, so the notice offers to open it |
