@@ -96,6 +96,10 @@ pub enum Operation {
     /// machines to show read-only, labelled; they apply only on it.
     #[serde(rename = "machine.snapshot")]
     MachineSnapshot(Body<MachineSnapshot>),
+    /// Where one of the sending machine's workspaces lives on it: its
+    /// repository's root or its folder (workspace-locations FR-003).
+    #[serde(rename = "workspace.locate")]
+    WorkspaceLocate(Body<WorkspaceLocate>),
     /// One part of an operation too large to send whole, such as a big
     /// workspace's snapshot: the sending machine splits it at send time
     /// ([`crate::sync::outbox::split_oversized`]), and a receiver applies
@@ -115,6 +119,9 @@ pub enum Operation {
     OperationErased(Body<Nothing>),
     #[serde(rename = "workspace.set")]
     WorkspaceSet(Body<WorkspaceSet>),
+    /// A workspace's rename (workspace-rename FR-011), at body version 1.
+    #[serde(rename = "workspace.rename")]
+    WorkspaceRename(Body<WorkspaceRename>),
     #[serde(rename = "machine.add")]
     MachineAdd(Body<MachineAdd>),
     #[serde(rename = "session.start")]
@@ -284,6 +291,10 @@ pub enum Expect {
     },
     /// A workflow's rename: the workflow, by its name before.
     WorkflowRename { workflow: Ref },
+    /// A workspace's rename: the workspace, by its name before
+    /// (workspace-rename FR-011). Replay doesn't check it yet; that is the
+    /// `sync-service` track's T5.1 and T5.2.
+    WorkspaceRename { workspace: Ref },
     /// A status's rename: the status, by its name before.
     StatusRename { status: StatusRef },
     /// A workspace's settings before `workspace set`.
@@ -602,6 +613,15 @@ impl Operation {
                 expect: &body.expect,
                 effects: &body.effects,
             }),
+            Operation::WorkspaceLocate(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
             Operation::OperationErased(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
@@ -621,6 +641,15 @@ impl Operation {
                 effects: &body.effects,
             }),
             Operation::WorkspaceSet(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::WorkspaceRename(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
                 carry_out: &body.carry_out,
@@ -1147,6 +1176,12 @@ impl Operation {
                 body.expect = expect;
                 body.effects = effects;
             }
+            Operation::WorkspaceLocate(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
             Operation::OperationErased(body) => {
                 body.new = new;
                 body.writer = writer;
@@ -1160,6 +1195,12 @@ impl Operation {
                 body.effects = effects;
             }
             Operation::WorkspaceSet(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::WorkspaceRename(body) => {
                 body.new = new;
                 body.writer = writer;
                 body.expect = expect;
@@ -1519,6 +1560,14 @@ pub struct MachineSnapshot {
     pub tables: Vec<SnapshotTable>,
 }
 
+/// A workspace's location on the machine that sends it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceLocate {
+    pub workspace: Ref,
+    pub path: String,
+    pub kind: crate::workspace::LocationKind,
+}
+
 /// One part of an operation split for sending: the whole operation's ID,
 /// this part's number from 1 and how many there are, the workspace's name
 /// when the whole is a workspace's snapshot (so the service can show it),
@@ -1707,6 +1756,15 @@ pub struct InstructionAck {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkflowCreate {
     pub name: String,
+}
+
+/// A workspace's rename: the name it had, the name it takes, and why
+/// (workspace-rename FR-011).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceRename {
+    pub from: String,
+    pub to: String,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

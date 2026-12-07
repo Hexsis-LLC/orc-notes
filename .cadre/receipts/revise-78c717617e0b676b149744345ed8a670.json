@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "operationId": "revise-78c717617e0b676b149744345ed8a670",
+  "kind": "revise",
+  "status": "completed",
+  "approvalDigest": "15aa3229e4e3b46e7286a1275d4c355391e50eb393082db7864d0f0fa8db1046",
+  "baseCommit": "17d7438e3cb35c9130f6c67cf3ada3e8f8f620e4",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "0a8c9b39994898b5cae9da94b85c3d82f1754e483fe12657c87113cae16b19b2"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/dependency-context.json",
+      "sha256": "cea9b5469a9047af83965c6703599654b2051ca65ba843336a15b2b4207fa286"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/learning.md",
+      "sha256": "6287c558784f4747ee7f728fc64187d67606d566511de246cb13d0a8172dcf8e"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/plan.md",
+      "sha256": "fe7f4d67454020c56efa7b2cdecbb1bd399f1b10a45d409fdd4e8053f7b9a817"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/revisions/revision-3.md",
+      "sha256": "2ff1c48cbd3bfc9ba8d6db35a0ec5b1d42964967ca59f2ced89e5816ab518b1b"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/spec.md",
+      "sha256": "e272df194197b40bd124c2a7d0ece0ad985c2d099228d05729f50da5ebedff2b"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": "1af77862d4d8d095d4ec72318a0fceb331ceee23c0ad39b20df2a7ac615567aa"
+    }
+  ]
+}

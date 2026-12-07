@@ -2,11 +2,11 @@
 
 How to deploy `orcnotes-sync`, the service you host so your own machines sync through it, on Coolify, on Dokploy, or with plain Docker Compose, and how to back it up, restore it, upgrade it, and change its secret. Read this before you deploy the service or change `deploy/sync/`. The decisions behind it are in [product-decisions.md](../product-decisions.md#self-host-the-sync-service-with-docker-and-docker-compose), and the design in [ADR 0017](../adr/0017-sync-service-stores-and-relays.md) and [ADR 0018](../adr/0018-sync-machine-tokens-and-admin-secret.md).
 
-The service has its web UI, machines and their tokens, and the live stream. From 0.4.0, Orc Notes on your machines connects to it with `orcnotes sync connect` or Settings › Sync. From the release with sync's phase 3, each machine sends it the work it records, and shows the others' read-only. Anyone can host it: it serves one person's machines, and there's no hosted Orc Notes service or account.
+The service has its web UI, machines and their tokens, and the live stream. From 0.4.0, Orc Notes on your machines connects to it with `orcnotes sync connect` or Settings › Sync. From 0.5.0, each machine sends it the work it records, and shows the others' work read-only on the app's Other machines page. Anyone can host it: it serves one person's machines, and there's no hosted Orc Notes service or account.
 
 ## Which version to deploy
 
-Deploy from a release tag, `v0.4.0` or later: 0.4.0 is the first release whose machines connect to the service. `v0.3.2` was the first release with `deploy/sync/`, and `v0.3.1` and earlier have no service to deploy. Build from a tag, never from a branch, so you know which service you run ([decision](../product-decisions.md#build-sync-to-the-approved-plan), decision 11).
+Deploy from a release tag, `v0.5.0` or later: 0.5.0 is the first release whose machines send their work to the service. Upgrade the service before your machines ([Upgrade](#upgrade)). A `v0.4.0` service still serves machines on 0.4.0, the first release whose machines connect, but they send nothing. `v0.3.2` was the first release with `deploy/sync/`, and `v0.3.1` and earlier have no service to deploy. Build from a tag, never from a branch, so you know which service you run ([decision](../product-decisions.md#build-sync-to-the-approved-plan), decision 11).
 
 ## What you deploy
 
@@ -104,7 +104,7 @@ Cloudflare's proxy can also hold back the live stream; see [Check it](#check-it)
 
 ## Operations
 
-Once your machines run a release with sync's phase 3, they send the service every change they make, as operations, and fetch each other's. The service numbers and keeps every one, and never applies them. The overview lists each workspace the operations name, with how many there are, and each machine's Operations column says how many it hasn't applied yet ("Up to date" or "N behind"). The service's database, and so each nightly backup, grows with the work your machines do; it keeps every operation, except a deleted workspace's.
+Once your machines run a release with sync's phase 3, they send the service every change they make, as operations, and fetch each other's. The service numbers and keeps every one, and never applies them. The overview lists each workspace the operations name, by the name the machine that made it last gave it (its current name once a rename arrives), with how many there are, and each machine's Operations column says how many it hasn't applied yet ("Up to date" or "N behind"). The service's database, and so each nightly backup, grows with the work your machines do; it keeps every operation, except a deleted workspace's.
 
 When a person deletes a shared workspace on the machine it belongs to, the service erases it once the delete arrives: every operation it stored of the workspace becomes an erased operation, which keeps only its IDs, its numbers, and when it arrived, and the delete stays as a tombstone, so a machine that was offline still learns of it. The overview stops listing the workspace, and the event log records only its global ID and how many operations were erased. The nightly backups made before the delete still hold the workspace until they age out, as the owner chose ("Let them age out"); to remove it sooner, delete those files from `/data/backups/` by hand. The backup it takes before an upgrade sits among them and ages out the same way. Any copy of the volume you keep elsewhere keeps the workspace until you remove it. Upgrading to this release migrates the database to schema version 3, after the usual backup, which it now writes among the nightly ones in `/data/backups/`.
 
@@ -172,7 +172,7 @@ The backup holds the operations your machines had sent when it was taken, and no
 
 ## Upgrade
 
-Point Coolify or Dokploy at the new release tag ([which version](#which-version-to-deploy)), and redeploy. The service is down for a few seconds. It upgrades its own database at start, after the backup above, and refuses a database newer than itself, so to go back to an older release, restore the backup it took. Upgrade the service before your machines. Upgrading to the first release with operations adds them to its database (schema 2), after that backup; machines still on 0.4.0 keep connecting and showing Live as before, and send nothing until they're upgraded.
+Point Coolify or Dokploy at the new release tag ([which version](#which-version-to-deploy)), and redeploy. The service is down for a few seconds. It upgrades its own database at start, after the backup above, and refuses a database newer than itself, so to go back to an older release, restore the backup it took. Upgrade the service before your machines. Upgrading to 0.5.0, the first release with operations, adds them to its database (schema 2), after that backup; machines still on 0.4.0 keep connecting and showing Live as before, and send nothing until they're upgraded.
 
 ## When it won't start
 

@@ -50,7 +50,7 @@ pub(crate) fn ensure_deletable(
     }
     if let Some((service, machine)) = crate::sync::identity::current(files)?
         && let Some(earlier) =
-            crate::sync::identity::earlier_identity(conn, gid, &service, &machine)?
+            crate::sync::identity::earlier_identity(conn, gid, &machine, &service)?
     {
         return Err(Error::new(
             ErrorCode::WorkspaceOnOtherMachine,

@@ -71,6 +71,7 @@ export class LiveQuery<T> {
 	/** Fetches again; a response to an older request is dropped. */
 	async refetch(): Promise<void> {
 		const request = ++this.#request;
+		let following = false;
 		this.fetching = true;
 		try {
 			const value = await this.#fetcher();
@@ -81,10 +82,19 @@ export class LiveQuery<T> {
 			freshness.updatedAt = Date.now();
 		} catch (reason) {
 			if (request !== this.#request) return;
-			this.error = ApiError.from(reason);
+			const error = ApiError.from(reason);
+			// The follower replaces a route that names a workspace's former
+			// name, so the read is still loading: no error line, and no failure
+			// counted (workspace-rename FR-018).
+			if (error.code === 'WORKSPACE_RENAMED') {
+				following = true;
+				this.fetching = false;
+				return;
+			}
+			this.error = error;
 			this.#setFailing(true, this.error.message);
 		} finally {
-			if (request === this.#request) {
+			if (request === this.#request && !following) {
 				this.loading = false;
 				this.fetching = false;
 			}

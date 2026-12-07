@@ -364,3 +364,501 @@ mod given_parts_whose_whole_names_another_machine {
         );
     }
 }
+
+/// Issue #114: Mac's session had a write-cadence instruction and work that
+/// went stale while nothing was sent, then a write opened a cadence
+/// checkpoint with an item per entry and made the instruction pending. The
+/// rows aged here, as days passing do, are in no operation, so a copy
+/// re-deriving those holds gets others; it applies the recorded ones.
+mod given_a_write_that_opened_a_cadence_checkpoint_after_work_went_stale {
+    use super::*;
+
+    /// A's operations, with the last write's recorded effects, and B's
+    /// copy of A after applying them.
+    fn act() -> (Env, String, Vec<Relayed>, copies::Applied) {
+        let service = SyncService::start();
+        let (uid, token) = service.add_machine("mac");
+        let a = Env::with_session();
+        a.relax_context_check();
+        a.write(&[
+            "workspace",
+            "set",
+            "--checkpoint-every",
+            "2",
+            "--checkpoint-min-interval",
+            "1m",
+            "--user-said",
+            "Check every two writes.",
+        ]);
+        a.write(&[
+            "instructions",
+            "add",
+            "Re-read the plan.",
+            "--layer",
+            "global",
+            "--cadence",
+            "every:3/1h",
+        ]);
+        a.ack_pending("s1");
+        a.write(&[
+            "entry",
+            "add",
+            "Ship the parser",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        a.ack_pending("s1");
+        a.write(&[
+            "entry",
+            "add",
+            "Write the docs",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        a.ack_pending("s1");
+        a.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        // Days pass with nothing sent: the entries and the last checkpoint
+        // age where only this machine sees it.
+        a.sql(
+            "UPDATE entries SET updated_at = '2026-11-01T00:00:00.000Z',
+                    checked_at = '2026-11-01T00:00:00.000Z',
+                    next_step_changed_at = '2026-11-01T00:00:00.000Z';
+             UPDATE checkpoints SET settled_at = '2026-11-01T00:00:00.000Z',
+                    opened_at = '2026-11-01T00:00:00.000Z'
+              WHERE settled_at IS NOT NULL;
+             UPDATE entries SET next_by = 'human' WHERE title = 'Write the docs';
+             UPDATE instruction_acks SET acked_at = '2026-11-01T00:00:00.000Z';
+             UPDATE instruction_events SET at = '2026-11-01T00:00:00.000Z';
+             UPDATE session_events SET at = '2026-10-31T00:00:00.000Z';
+             UPDATE sessions SET write_count = write_count + 40;",
+        );
+        a.ok(&["--session", "s1", "log", "add", "Back at it."]);
+        let ops = relayed(&a, 0);
+        let b = machine_b();
+        let applied = copies::apply(&b.data, B, &ops).unwrap();
+        (b, uid, ops, applied)
+    }
+
+    /// The checkpoints the operations recorded opening, with their items'
+    /// global IDs.
+    fn recorded_checkpoints(ops: &[Relayed]) -> Vec<(String, Vec<String>)> {
+        ops.iter()
+            .flat_map(|op| {
+                op.envelope
+                    .operation
+                    .common(|common| common.effects.clone())
+                    .checkpoints
+            })
+            .map(|checkpoint| {
+                (
+                    checkpoint.gid,
+                    checkpoint.items.into_iter().map(|item| item.gid).collect(),
+                )
+            })
+            .collect()
+    }
+
+    fn copied_checkpoints(b: &Env, uid: &str) -> Vec<(String, Vec<String>)> {
+        let mut store = orcnotes_core::Store::open(&copies::copy_dir(&b.data, uid)).unwrap();
+        store
+            .read(|tx| {
+                let mut stmt = tx.prepare(
+                    "SELECT c.gid, (SELECT json_group_array(gid) FROM
+                         (SELECT gid FROM checkpoint_items WHERE checkpoint_id = c.id ORDER BY number))
+                       FROM checkpoints c WHERE c.gid IS NOT NULL ORDER BY c.id",
+                )?;
+                let rows = stmt
+                    .query_map([], |row| {
+                        let items: String = row.get(1)?;
+                        Ok((row.get(0)?, serde_json::from_str(&items).unwrap()))
+                    })?
+                    .collect::<rusqlite::Result<_>>()?;
+                Ok(rows)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn when_b_applies_them_then_no_copy_stops() {
+        let (_, _, _, applied) = act();
+        assert_eq!(applied.stopped, Vec::new());
+    }
+
+    #[test]
+    fn when_b_applies_them_then_the_copy_holds_the_recorded_checkpoints_with_their_global_ids() {
+        let (b, uid, ops, _) = act();
+        let recorded = recorded_checkpoints(&ops);
+        let copied = copied_checkpoints(&b, &uid);
+        assert!(
+            !recorded.is_empty() && copied.ends_with(&recorded),
+            "recorded {recorded:?}, copied {copied:?}"
+        );
+    }
+
+    #[test]
+    fn when_b_applies_them_then_the_copy_holds_the_recorded_pending_instruction() {
+        let (b, uid, ops, _) = act();
+        let recorded: Vec<(String, i64)> = ops
+            .iter()
+            .flat_map(|op| {
+                op.envelope
+                    .operation
+                    .common(|common| common.effects.clone())
+                    .pending
+            })
+            .map(|pending| (pending.instruction.gid, pending.write_count))
+            .collect();
+        let mut store = orcnotes_core::Store::open(&copies::copy_dir(&b.data, &uid)).unwrap();
+        let copied: Vec<(String, i64)> = store
+            .read(|tx| {
+                let mut stmt = tx.prepare(
+                    "SELECT i.gid, p.write_count FROM pending_instructions p
+                       JOIN instructions i ON i.id = p.instruction_id ORDER BY i.gid",
+                )?;
+                let rows = stmt
+                    .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect::<rusqlite::Result<_>>()?;
+                Ok(rows)
+            })
+            .unwrap();
+        assert!(
+            recorded.iter().any(|pending| copied.contains(pending)),
+            "recorded {recorded:?}, copied {copied:?}"
+        );
+    }
+}
+
+/// Review of PR #129: one of two overdue entries resolved, so the write
+/// records a cadence checkpoint with an `overdue` item for the other, a
+/// friction item, and a pending `every:3/1h` instruction; then the writer
+/// clears the instruction, settles the checkpoint, and writes twice more.
+mod given_a_write_that_left_an_entry_overdue {
+    use super::*;
+
+    /// A's operations, and what B's copy did applying them.
+    fn act() -> (Vec<Relayed>, copies::Applied) {
+        let service = SyncService::start();
+        let (_, token) = service.add_machine("mac");
+        let a = Env::with_session();
+        a.relax_context_check();
+        a.write(&[
+            "workspace",
+            "set",
+            "--checkpoint-every",
+            "2",
+            "--checkpoint-min-interval",
+            "1m",
+            "--user-said",
+            "Check every two writes.",
+        ]);
+        a.write(&[
+            "instructions",
+            "add",
+            "Re-read the plan.",
+            "--layer",
+            "global",
+            "--cadence",
+            "every:3/1h",
+        ]);
+        for title in ["Ship the parser", "Write the docs"] {
+            a.ack_pending("s1");
+            a.write(&[
+                "entry",
+                "add",
+                title,
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ]);
+        }
+        a.ack_pending("s1");
+        a.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        // Days pass with nothing sent: both entries go overdue, and the
+        // instruction and the last checkpoint come due.
+        a.sql(
+            "UPDATE entries SET updated_at = '2026-11-01T00:00:00.000Z',
+                    checked_at = '2026-11-01T00:00:00.000Z',
+                    next_step_changed_at = '2026-11-01T00:00:00.000Z';
+             UPDATE checkpoints SET settled_at = '2026-11-01T00:00:00.000Z',
+                    opened_at = '2026-11-01T00:00:00.000Z'
+              WHERE settled_at IS NOT NULL;
+             UPDATE statuses SET check_within_secs = 86400 WHERE name = 'todo';
+             UPDATE instruction_acks SET acked_at = '2026-11-01T00:00:00.000Z';
+             UPDATE instruction_events SET at = '2026-11-01T00:00:00.000Z';
+             UPDATE session_events SET at = '2026-10-31T00:00:00.000Z';
+             UPDATE sessions SET write_count = write_count + 40;",
+        );
+        a.write(&[
+            "entry",
+            "next",
+            "e1",
+            "--next-step",
+            "Pick it up again",
+            "--next-by",
+            "agent",
+        ]);
+        a.ack_pending("s1");
+        a.write(&["entry", "touch", "e2", "--note", "Still on it."]);
+        a.write(&["checkpoint", "settle", "c2.2", "--outcome", "none"]);
+        a.write(&["log", "add", "Back at it."]);
+        a.write(&["log", "add", "Still going."]);
+        let ops = relayed(&a, 0);
+        let b = machine_b();
+        let applied = copies::apply(&b.data, B, &ops).unwrap();
+        (ops, applied)
+    }
+
+    #[test]
+    fn when_a_records_it_then_one_operation_holds_an_overdue_item_and_a_pending_instruction() {
+        let (ops, _) = act();
+        let shaped = ops.iter().any(|op| {
+            let effects = op
+                .envelope
+                .operation
+                .common(|common| common.effects.clone());
+            !effects.pending.is_empty()
+                && effects
+                    .checkpoints
+                    .iter()
+                    .any(|checkpoint| checkpoint.items.iter().any(|item| item.kind == "overdue"))
+        });
+        assert!(shaped);
+    }
+
+    #[test]
+    fn when_b_applies_them_then_no_copy_stops() {
+        let (_, applied) = act();
+        assert_eq!(applied.stopped, Vec::new());
+    }
+}
+
+/// Review of PR #129: a recorded hold naming a friction key the copy
+/// doesn't hold stops the copy, as one naming any missing row does.
+#[test]
+fn given_an_operation_recording_pending_friction_for_a_key_the_copy_lacks_when_b_applies_it_then_the_copy_stops_naming_the_key()
+ {
+    let (_service, _a, _uid, mut ops) = machine_a();
+    let last = ops.len() - 1;
+    let mut changed = serde_json::to_value(&ops[last].envelope).unwrap();
+    let session = changed["body"]["session"].clone();
+    changed["body"]["effects"]["friction_pending"] =
+        serde_json::json!([{ "key": "no-such-key", "session": session }]);
+    ops[last].envelope = serde_json::from_value(changed).unwrap();
+    let b = machine_b();
+
+    let applied = copies::apply(&b.data, B, &ops).unwrap();
+
+    assert!(
+        applied
+            .stopped
+            .first()
+            .is_some_and(|stopped| stopped.why.contains("the friction key no-such-key")),
+        "{:?}",
+        applied.stopped
+    );
+}
+
+/// Review of PR #129: a stop's plain line is chosen by its kind.
+mod given_a_stops_reason {
+    use orcnotes::copies::Cause;
+
+    #[test]
+    fn when_this_build_cant_read_the_operation_then_it_is_unreadable() {
+        assert_eq!(
+            Cause::of("an operation's body is version 9, which this build doesn't read"),
+            Cause::Unreadable
+        );
+    }
+
+    #[test]
+    fn when_replay_re_judged_the_recorded_holds_then_the_holds_differed() {
+        assert_eq!(
+            Cause::of(
+                "replaying an operation raised other holds than it recorded: {} instead of {}"
+            ),
+            Cause::HoldsDiffered
+        );
+    }
+
+    #[test]
+    fn when_the_operation_names_a_row_the_copy_lacks_then_it_is_another_kind() {
+        assert_eq!(
+            Cause::of("an operation's recorded holds name the session x this copy doesn't hold"),
+            Cause::Other
+        );
+    }
+}
+
+/// Review of the phase-4 PR, on #129's code: listing the stopped copies
+/// reads each copy without changing it, so a copy one schema behind, as
+/// after an update that moves the schema on, isn't migrated outside its
+/// `apply.lock`.
+mod given_a_stopped_copy_one_schema_behind {
+    use super::*;
+
+    const BEHIND: i64 = orcnotes_core::schema::SCHEMA_VERSION - 1;
+
+    /// B's data folder and the copy's folder, after listing the stops.
+    fn act() -> (Env, std::path::PathBuf) {
+        let (_service, _a, uid, ops) = machine_a();
+        let b = machine_b();
+        copies::apply(&b.data, B, &ops).unwrap();
+        let dir = copies::copy_dir(&b.data, &uid);
+        let conn =
+            rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+        let stopped = serde_json::json!({
+            "machine": uid,
+            "seq": 1,
+            "why": "the operation's kind is one this version doesn't know",
+            "version": "0.5.0",
+        });
+        conn.execute(
+            "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [stopped.to_string()],
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", BEHIND).unwrap();
+        drop(conn);
+
+        copies::stopped(&b.data).unwrap();
+
+        (b, dir)
+    }
+
+    #[test]
+    fn when_the_stops_are_listed_then_no_backup_appears_in_the_copys_folder() {
+        let (_b, dir) = act();
+        let backups: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("orcnotes.db.backup-"))
+            .collect();
+        assert_eq!(backups, Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_the_stops_are_listed_then_the_copys_schema_is_unchanged() {
+        let (_b, dir) = act();
+        let conn =
+            rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+        let version: i64 = conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, BEHIND);
+    }
+
+    #[test]
+    fn when_the_stops_are_listed_then_its_stop_is_among_them() {
+        let (_service, _a, uid, ops) = machine_a();
+        let b = machine_b();
+        copies::apply(&b.data, B, &ops).unwrap();
+        let dir = copies::copy_dir(&b.data, &uid);
+        let conn =
+            rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+        conn.execute(
+            "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)",
+            [
+                serde_json::json!({ "machine": uid, "seq": 1, "why": "x", "version": "0.5.0" })
+                    .to_string(),
+            ],
+        )
+        .unwrap();
+        conn.pragma_update(None, "user_version", BEHIND).unwrap();
+        drop(conn);
+
+        let stopped = copies::stopped(&b.data).unwrap();
+
+        assert_eq!(stopped.first().map(|copy| copy.machine.clone()), Some(uid));
+    }
+}
+
+/// A machine's share from a schema newer than this build's isn't mirrored:
+/// the copy stops at it (workspace-rename FR-016, review of phases 1 and 2).
+mod given_a_machine_share_from_a_newer_schema {
+    use super::*;
+
+    /// Machine A with a global instruction, so connecting shares the
+    /// machine: its ID and operations.
+    fn machine_a_sharing_itself() -> (SyncService, Env, String, Vec<Relayed>) {
+        let service = SyncService::start();
+        let (uid, token) = service.add_machine("mac");
+        let env = Env::with_session();
+        env.write(&[
+            "instructions",
+            "add",
+            "Read the plan.",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+        env.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        let ops = relayed(&env, 0);
+        (service, env, uid, ops)
+    }
+
+    fn act() -> (Env, String, copies::Applied) {
+        let (_service, _a, uid, mut ops) = machine_a_sharing_itself();
+        let share = ops
+            .iter()
+            .position(|op| op.envelope.operation.kind() == "machine.snapshot")
+            .expect("connecting shares the machine");
+        ops[share].envelope.schema = orcnotes_core::schema::SCHEMA_VERSION + 1;
+        let b = machine_b();
+        let applied = copies::apply(&b.data, B, &ops[..=share]).unwrap();
+        (b, uid, applied)
+    }
+
+    #[test]
+    fn when_b_applies_it_then_the_copy_stops_at_it() {
+        let (_, uid, applied) = act();
+        assert_eq!(
+            applied
+                .stopped
+                .iter()
+                .map(|stopped| &stopped.machine)
+                .collect::<Vec<_>>(),
+            [&uid]
+        );
+    }
+
+    #[test]
+    fn when_b_applies_it_then_the_copy_says_the_schema_is_newer() {
+        let (_, _, applied) = act();
+        assert!(
+            applied.stopped[0]
+                .why
+                .contains("can't be applied at schema"),
+            "{}",
+            applied.stopped[0].why
+        );
+    }
+}

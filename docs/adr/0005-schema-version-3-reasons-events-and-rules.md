@@ -18,6 +18,8 @@ status: accepted
 
 > Amended on 2026-12-03: deleting a workspace is the one consequential change that keeps no reason and no history: a person confirms it by typing the workspace's name, and it removes the workspace's events and history with it ([decision](../product-decisions.md#let-only-a-person-delete-a-workspace), [ADR 0023](0023-let-only-a-person-delete-a-workspace.md)).
 
+> Amended on 2026-12-04: a workspace's rename requires a reason too, kept in schema version 8's `workspace_renames` with the rename ([decision](../product-decisions.md#let-agents-rename-a-workspace), [ADR 0024](0024-rename-a-workspace-with-former-names.md)).
+
 The strict CLI records why every consequential change happened, keeps fog and instructions in history instead of deleting them, enforces the staleness rules agents declare, holds writes until instructions and the skill are acknowledged, and keeps a human note on entries ([decisions](../product-decisions.md#make-the-cli-as-strict-as-possible-for-agents)). Schema version 3 adds what that needs to the database ADR 0002 describes, in one forward-only migration after version 2's session log. As with every migration, the core backs up an existing database first (`ornotes.db.backup-v2-<time>`) and keeps every row.
 
 ## Columns

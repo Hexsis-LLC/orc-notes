@@ -21,8 +21,12 @@ _Avoid_: Client, host, agent app
 ### Where work lives
 
 **Workspace**:
-Everything Orc Notes holds for one Git repository, shared by all of its worktrees, or for work outside any repository under a name the agent gives it: its **Workflows**, its workspace **Instructions**, and its **Sessions**. Agents create one; only a person deletes one, from the CLI at a terminal by typing its name, or from the desktop app. Deleting a shared one deletes it on the **Sync service** and every other **Machine** too, and the **Record of deletions** remembers it.
+Everything Orc Notes holds for one Git repository, shared by all of its worktrees, or for work outside any repository under a name the agent gives it: its **Workflows**, its workspace **Instructions**, and its **Sessions**. An agent can rename one, giving a reason, and its **Former names** then answer with a pointer to the new name. Its location on the **Machine** that holds it is the repository's root, or the folder a workspace outside any repository was made in. Agents create one; only a person deletes one, from the CLI at a terminal by typing its name, or from the desktop app. Deleting a shared one deletes it on the **Sync service** and every other **Machine** too, and the **Record of deletions** remembers it.
 _Avoid_: Board, project
+
+**Former name**:
+A name a **Workspace** had before a rename. The CLI refuses it, naming the current name; the desktop app follows it to the workspace; and no other workspace on the **Machine** can take it.
+_Avoid_: Alias, old name
 
 **Record of deletions**:
 `deleted-workspaces.json` in the data folder: each **Workspace** deleted on this **Machine**, or by another machine's delete, with its name, repository path, and **Global ID**, so a checkout of it is told the user deleted it. It belongs to the machine and never syncs.
@@ -185,8 +189,12 @@ The **Operations** a **Machine** has recorded, kept in its database: those not y
 _Avoid_: Queue (alone), pending changes
 
 **Read-only copy**:
-A **Machine**'s copy of another machine's work, in its data folder, which it applies that machine's **Operations** into and never changes otherwise; the app shows it on Other machines, labelled. Phase 4 folds the copies into the machine's own database. Only the machine a **Workspace** belongs to deletes it.
+A **Machine**'s copy of another machine's work, in its data folder, which it applies that machine's **Operations** into and never changes otherwise; the app shows it on Other machines and the CLI reads it with `--machine`, labelled with its machine. Two-way sync folds the copies into the machine's own database. Only the machine a **Workspace** belongs to deletes it.
 _Avoid_: Mirror, replica, cache
+
+**Owning machine**:
+The **Machine** a **Workspace**'s work belongs to and changes on: the machine that first shared it, whose **Read-only copy** the other machines hold. An **Entry**'s owner is its **Session**, that session's harness, and the session's machine.
+_Avoid_: Home machine, source machine, origin
 
 **Cursor**:
 The last **Operation**'s number in the **Sync service**'s order that a **Machine** has seen, which it catches up from and reports to the service; each **Read-only copy** keeps its own too.
@@ -213,3 +221,7 @@ _Avoid_: Merge conflict, clash (in code), collision
 **Reference**:
 An `orcnotes://` link to a **Workspace**, **Session**, **Entry**, **Version**, comparison, or filtered view.
 _Avoid_: Permalink, URL, ID
+
+**Machine-qualified reference**:
+A **Reference** that names its **Owning machine** before the workspace, `orcnotes://<machine>@<workspace>/…`, so it opens the same thing on every **Machine**.
+_Avoid_: Remote reference, global link

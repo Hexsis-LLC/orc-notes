@@ -395,8 +395,9 @@ fn given_operations_the_service_holds_but_the_machine_didnt_mark_sent_when_it_wr
 mod given_a_service_restored_from_an_earlier_backup {
     use super::*;
 
-    /// Mac sent its share and two writes; the service lost all but the
-    /// share. The service, and mac.
+    /// Mac sent its share, its snapshot and the location that follows it
+    /// (workspace-locations FR-003), and two writes; the service lost all
+    /// but the share. The service, and mac.
     fn setup() -> (SyncService, Env) {
         let service = SyncService::start();
         let env = Env::new();
@@ -404,7 +405,7 @@ mod given_a_service_restored_from_an_earlier_backup {
         connect(&service, &env, "mac");
         env.ok(&["machine", "add", "first", "--reason", "The first box."]);
         env.ok(&["machine", "add", "second", "--reason", "The second box."]);
-        service.lose_operations_after(1);
+        service.lose_operations_after(2);
         (service, env)
     }
 
@@ -416,7 +417,7 @@ mod given_a_service_restored_from_an_earlier_backup {
 
         assert_eq!(
             (&written["sync"]["state"], service.last_seq()),
-            (&Value::from("sent"), 4),
+            (&Value::from("sent"), 5),
             "{written}"
         );
     }
@@ -459,7 +460,7 @@ mod given_a_service_restored_from_an_earlier_backup {
 
         env.ok(&["sync", "now"]);
 
-        assert_eq!(service.last_seq(), 3);
+        assert_eq!(service.last_seq(), 4);
     }
 
     /// Review round 3 of PR #101: what it sent again counts once.

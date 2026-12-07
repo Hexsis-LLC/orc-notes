@@ -18,6 +18,7 @@ fn writer() -> Writer {
     };
     Writer {
         known: vec![this.clone()],
+        service: None,
         this,
     }
 }
@@ -77,8 +78,16 @@ mod given_a_machine_whose_first_operation_s1_received_and_second_it_didnt {
         #[test]
         fn then_its_operations_there_follow_the_last_one_it_sent() {
             let mut test = act();
+            let last_sent: i64 = test.read(|tx| {
+                Ok(tx.query_row(
+                    "SELECT MAX(machine_seq) FROM sync_outbox WHERE sent_at IS NOT NULL",
+                    [],
+                    |row| row.get(0),
+                )?)
+            });
             let seqs = unsent(&mut test);
-            assert_eq!(seqs, (2..2 + seqs.len() as i64).collect::<Vec<_>>());
+            let first = last_sent + 1;
+            assert_eq!(seqs, (first..first + seqs.len() as i64).collect::<Vec<_>>());
         }
 
         #[test]

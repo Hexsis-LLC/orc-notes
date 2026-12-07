@@ -164,10 +164,21 @@ pub fn resolve(conn: &Connection, reference: &Reference) -> Result<Instruction> 
     let within = if reference.workspace.is_empty() {
         None
     } else {
-        workspace::list(conn)?
+        let live = workspace::list(conn)?
             .into_iter()
             .find(|workspace| workspace.name == reference.workspace)
-            .map(|workspace| workspace.id)
+            .map(|workspace| workspace.id);
+        // A workspace's former name answers with a pointer, as every other
+        // lookup by name does (workspace-rename FR-008).
+        if live.is_none()
+            && let Some(rename) = workspace::former_rename(conn, &reference.workspace)?
+        {
+            return Err(workspace::renamed(
+                &rename,
+                &format!("use '{}' from now on", rename.workspace.name),
+            ));
+        }
+        live
     };
     let (found, workspace) = find(conn, id, within, true)?;
     let expected = workspace.map(|w| w.name).unwrap_or_default();

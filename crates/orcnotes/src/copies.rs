@@ -20,7 +20,11 @@ use std::path::{Path, PathBuf};
 /// The `sync_state` key of a copy's cursor, in the copy.
 const COPY_CURSOR: &str = "copy_cursor";
 /// The `sync_state` key holding why a copy stopped, in the copy.
-const STOPPED: &str = "copy_stopped";
+pub const STOPPED: &str = "copy_stopped";
+/// The `sync_state` key holding when the service received the last
+/// operation the copy applied, in the copy: how current it is
+/// (sync-service FR-026).
+pub const COPY_AS_OF: &str = "copy_as_of";
 /// The `sync_state` key holding the `seq` a copy pulls its machine's
 /// operations again after, in the copy: set when a rewritten part meets
 /// earlier parts of the same operation (workspace-delete FR-011). Until the
@@ -60,24 +64,95 @@ pub struct Relayed {
     pub envelope: Envelope,
 }
 
-/// A copy that stopped: its machine, the `seq` it stopped at, and why.
+/// A copy that stopped: its machine, the service's `seq` of the operation
+/// it stopped at, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stopped {
     pub machine: String,
+    /// The service's sequence number of the operation, not the machine's
+    /// own count.
     pub seq: i64,
     pub why: String,
     /// The Orc Notes version that stopped it: a copy starts again only on
     /// another version, which may read or apply what this one couldn't.
     #[serde(default)]
     pub version: String,
+    /// What kind of stop it is, read from `why`, for the plain line people
+    /// read (review of PR #129).
+    #[serde(default)]
+    pub cause: Cause,
+}
+
+/// What kind of stop a copy's is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Cause {
+    /// This build can't read the operation: its envelope, body, kind,
+    /// fields, or schema are newer. Another version usually can.
+    Unreadable,
+    /// Replay re-judged the holds the operation recorded, as copies did
+    /// before 0.5.1; the copy starts again by itself (issue #114).
+    HoldsDiffered,
+    /// Anything else, such as a row the operation names that the copy
+    /// doesn't hold.
+    #[default]
+    Other,
+}
+
+impl Cause {
+    /// The kind of a stop for the reason `why`.
+    pub fn of(why: &str) -> Cause {
+        if why.starts_with(crate::operations::HOLDS_DIFFER) {
+            return Cause::HoldsDiffered;
+        }
+        let unreadable = [
+            "this build doesn't",
+            "this version doesn't",
+            "can't be applied at schema",
+            "unknown variant",
+            "unknown field",
+        ];
+        if unreadable.iter().any(|sign| why.contains(sign)) {
+            Cause::Unreadable
+        } else {
+            Cause::Other
+        }
+    }
 }
 
 impl Stopped {
+    /// The stop as one plain line for the CLI's text, naming the machine as
+    /// `name`, chosen by its [`Cause`] (issue #114); the reason itself, which
+    /// may be a long technical message, stays in the JSON as `why`.
+    pub fn line(&self, name: &str) -> String {
+        let what = match self.cause {
+            Cause::Unreadable => {
+                "this version of Orc Notes can't read it. Updating Orc Notes usually fixes it: the copy starts again at the next `orcnotes sync now` under another version"
+            }
+            Cause::HoldsDiffered => {
+                "an earlier version of Orc Notes couldn't apply it. It starts again at the next `orcnotes sync now`"
+            }
+            Cause::Other if self.version == OWN_DATABASE => {
+                "writing this machine's own database failed while applying a workspace's delete, even after the copy was rebuilt. Fix the database; each `orcnotes sync now` tries the delete again"
+            }
+            Cause::Other if self.version == REBUILD => {
+                "this copy couldn't apply it. It's rebuilt at the next `orcnotes sync now`"
+            }
+            Cause::Other => "this copy couldn't apply it",
+        };
+        format!(
+            "The copy of {name} stopped at the service's operation {}: {what}. `--json` gives the full reason.",
+            self.seq
+        )
+    }
+
     fn new(machine: &str, seq: i64, why: impl Into<String>) -> Stopped {
+        let why = why.into();
         Stopped {
             machine: machine.to_owned(),
             seq,
-            why: why.into(),
+            cause: Cause::of(&why),
+            why,
             version: orcnotes_core::VERSION.to_owned(),
         }
     }
@@ -115,6 +190,10 @@ pub fn copy_dir(data: &Path, machine: &str) -> PathBuf {
     data.join("sync").join("machines").join(machine)
 }
 
+/// The file in a copy's folder that says the copy is being rebuilt, so
+/// readers leave it out until it's whole (sync-service FR-026).
+pub const REBUILDING: &str = "rebuilding";
+
 /// The folder that holds every copy.
 pub fn copies_dir(data: &Path) -> PathBuf {
     data.join("sync").join("machines")
@@ -148,7 +227,6 @@ fn read_key(conn: &rusqlite::Connection, key: &str) -> Result<Option<i64>> {
 
 /// Every copy that has stopped, and why.
 pub fn stopped(data: &Path) -> Result<Vec<Stopped>> {
-    use rusqlite::OptionalExtension;
     let mut all = Vec::new();
     let Ok(entries) = std::fs::read_dir(copies_dir(data)) else {
         return Ok(all);
@@ -158,20 +236,37 @@ pub fn stopped(data: &Path) -> Result<Vec<Stopped>> {
         if !path.join(orcnotes_core::store::DATABASE_FILE).exists() {
             continue;
         }
-        let store = Store::open(&path)?;
-        let why: Option<String> = store
-            .connection()
-            .query_row(
-                "SELECT value FROM sync_state WHERE key = ?1",
-                [STOPPED],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(stopped) = why.and_then(|text| serde_json::from_str(&text).ok()) {
+        // A copy that won't open, as one mid-rebuild or at a newer schema,
+        // is left out rather than failing every read (review of PR #129).
+        if let Some(stopped) = read_stop(&path) {
             all.push(stopped);
         }
     }
     Ok(all)
+}
+
+/// The stop recorded in the copy in `dir`, with its [`Cause`] read from its
+/// reason; none when it isn't stopped or won't open. It reads the copy
+/// read-only, so it never creates, backs up, or migrates a copy, which only
+/// its applier does under `apply.lock` (review of the phase-4 PR).
+fn read_stop(dir: &Path) -> Option<Stopped> {
+    use orcnotes_core::read_only::{self, Opened};
+    use rusqlite::OptionalExtension;
+    let Ok(Opened::Ready(store)) = read_only::open(dir) else {
+        return None;
+    };
+    let text: String = store
+        .connection()
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = ?1",
+            [STOPPED],
+            |row| row.get(0),
+        )
+        .optional()
+        .ok()??;
+    let mut stopped: Stopped = serde_json::from_str(&text).ok()?;
+    stopped.cause = Cause::of(&stopped.why);
+    Some(stopped)
 }
 
 /// The `sync_state` key holding the ID of the operation at this machine's
@@ -267,6 +362,38 @@ fn lock_copy(dir: &Path) -> Result<std::fs::File> {
         .open(dir.join("apply.lock"))?;
     lock.lock()?;
     Ok(lock)
+}
+
+/// Takes the copy in `dir`'s `apply.lock` if no one holds it, or `None`
+/// while another process or thread does, such as a rebuild that's running.
+fn try_lock_copy(dir: &Path) -> Result<Option<std::fs::File>> {
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("apply.lock"))?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(lock)),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
+    }
+}
+
+/// The machines whose copy carries the rebuilding marker: being rebuilt
+/// now, or left mid-rebuild by a process that ended (review round 3 of
+/// #132, M1).
+pub fn rebuilding(data: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(copies_dir(data)) else {
+        return Vec::new();
+    };
+    let mut machines: Vec<String> = entries
+        .flatten()
+        .filter(|entry| entry.path().join(REBUILDING).exists())
+        .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
+        .filter(|machine| is_machine_id(machine))
+        .collect();
+    machines.sort();
+    machines
 }
 
 /// Applies `op` into the copy in `dir`, whose `apply.lock` the caller holds.
@@ -484,15 +611,24 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
         match &applying.operation {
             // A machine's own instructions and policies, mirrored as rows, so
             // its later changes to them replay in its copy.
+            // A share from an older schema is brought to this one first, and
+            // one from a newer schema stops the copy (workspace-rename FR-016).
             Operation::MachineSnapshot(body) => {
-                let result = store.write_unscoped(|tx| {
-                    orcnotes_core::sync::snapshot::mirror_machine(tx, &body.args)
-                });
+                let mut share = body.args.clone();
+                let result =
+                    orcnotes_core::sync::snapshot::migrate_machine(&mut share, applying.schema)
+                        .and_then(|()| {
+                            store.write_unscoped(|tx| {
+                                orcnotes_core::sync::snapshot::mirror_machine(tx, &share)
+                            })
+                        });
                 (store, result)
             }
             // Replay replaces a workspace the copy received with a newer
             // snapshot of it in one transaction (issue #84, review B M1).
-            _ => operations::replay(store, applying, &op.received_at),
+            // A copy keeps the holds each operation recorded as facts
+            // (issue #114).
+            _ => operations::replay_into_copy(store, applying, &op.received_at),
         }
     });
     match result {
@@ -502,6 +638,11 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
             // parts go.
             store.write_unscoped(|tx| {
                 advance(tx, COPY_CURSOR, op.seq)?;
+                tx.execute(
+                    "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    rusqlite::params![COPY_AS_OF, op.received_at],
+                )?;
                 if let Operation::OperationPart(body) = &envelope.operation {
                     tx.execute(
                         "DELETE FROM sync_state WHERE key LIKE ?1",
@@ -692,14 +833,25 @@ pub fn retrying(data: &Path) -> Result<Vec<Retrying>> {
         if !path.join(orcnotes_core::store::DATABASE_FILE).exists() {
             continue;
         }
-        let store = Store::open(&path)?;
-        if let Some(retrying) = read_text(store.connection(), RETRYING)?
-            .and_then(|text| serde_json::from_str(&text).ok())
-        {
+        // Read read-only, as stops are: a copy that won't open, as one
+        // mid-rebuild or at a newer schema, is left out rather than failing
+        // every read, and nothing here creates or migrates a copy.
+        if let Some(retrying) = read_retrying(&path) {
             all.push(retrying);
         }
     }
     Ok(all)
+}
+
+/// The delete the copy in `dir` waits to apply again; none when it waits
+/// for none or won't open.
+fn read_retrying(dir: &Path) -> Option<Retrying> {
+    use orcnotes_core::read_only::{self, Opened};
+    let Ok(Opened::Ready(store)) = read_only::open(dir) else {
+        return None;
+    };
+    let text = read_text(store.connection(), RETRYING).ok()??;
+    serde_json::from_str(&text).ok()
 }
 
 /// Stops the copy in `store` at `seq`, for `why`.
@@ -753,51 +905,62 @@ pub fn reset(data: &Path) -> Result<()> {
 /// `apply.lock` throughout, so the app's worker waits rather than applying a
 /// later operation into an empty copy. This machine's cursor stays where it
 /// is, so nothing the app moved past is missed (review round 2 of PR #101).
-/// A copy this version stopped stays stopped. Returns the machines it
-/// restarted.
+/// A copy this version stopped stays stopped, unless replay re-judging an
+/// operation's recorded holds stopped it, which copies no longer do (issue
+/// #114). Sync now and the app's worker, when its stream opens, call it.
+/// Returns the machines it restarted.
 pub fn restart_stopped(
     files: &orcnotes_core::sync::settings::Files,
     timeouts: orcnotes_sync_client::Timeouts,
 ) -> Result<Vec<String>> {
     let data = files.dir();
     let mut restarted = Vec::new();
+    // A rebuild a process left part-way, ended before its guard removed the
+    // marker: no one holds the copy's lock, so it's rebuilt again from the
+    // stop the marker kept (review round 3 of #132, M1). One whose lock is
+    // held is still being rebuilt, and is left alone.
+    for machine in rebuilding(data) {
+        let dir = copy_dir(data, &machine);
+        let Some(_lock) = try_lock_copy(&dir)? else {
+            continue;
+        };
+        let Ok(marker) = std::fs::read_to_string(dir.join(REBUILDING)) else {
+            continue;
+        };
+        // A marker that won't parse keeps no stop, so the rebuild stands in
+        // one no version wrote: if this rebuild fails too, the copy is left
+        // stopped with it, and the next Sync now tries again rather than
+        // waiting for another version (review of #132, L-a).
+        let stop = serde_json::from_str(&marker).unwrap_or_else(|_| Stopped {
+            version: String::new(),
+            ..Stopped::new(&machine, 0, "a rebuild of this copy was interrupted")
+        });
+        rebuild_locked(files, timeouts, &machine, &dir, &stop)?;
+        restarted.push(machine);
+    }
     for copy in stopped(data)? {
-        if copy.version == orcnotes_core::VERSION || !is_machine_id(&copy.machine) {
+        // A copy stopped because replay re-judged an operation's recorded
+        // holds can apply now that copies keep them as facts, whatever
+        // version stopped it (issue #114).
+        let holds_differed = copy.why.starts_with(crate::operations::HOLDS_DIFFER);
+        if (copy.version == orcnotes_core::VERSION && !holds_differed)
+            || !is_machine_id(&copy.machine)
+        {
             continue;
         }
         let dir = copy_dir(data, &copy.machine);
         let _lock = lock_copy(&dir)?;
+        // Another Sync now or the app may have rebuilt it while this one
+        // waited for the lock (review of PR #129).
+        if read_stop(&dir).as_ref() != Some(&copy) {
+            continue;
+        }
         if copy.version == OWN_DATABASE {
             try_delete_again(&dir, &copy)?;
             restarted.push(copy.machine);
             continue;
         }
-        for suffix in ["", "-wal", "-shm"] {
-            let path = dir.join(format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE));
-            match std::fs::remove_file(&path) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
-        if copy.version == REBUILD {
-            // Kept in the fresh copy, so a delete that runs out of tries
-            // at the same `seq` after the rebuild stops for good.
-            let mut store = Store::open(&dir)?;
-            store.write_unscoped(|tx| {
-                tx.execute(
-                    "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
-                    rusqlite::params![REBUILT_FOR, copy.seq.to_string()],
-                )?;
-                Ok(())
-            })?;
-        }
-        if let Err(error) = rebuild_copy(files, timeouts, &copy.machine, &dir) {
-            // Stopped again as it was, so the next Sync now tries again
-            // rather than applying later operations into a part-built copy.
-            write_stopped(&dir, &copy)?;
-            return Err(error);
-        }
+        rebuild_locked(files, timeouts, &copy.machine, &dir, &copy)?;
         restarted.push(copy.machine);
     }
     Ok(restarted)
@@ -829,6 +992,65 @@ fn try_delete_again(dir: &Path, copy: &Stopped) -> Result<()> {
         }
         Ok(())
     })
+}
+
+/// Clears the copy in `dir` and rebuilds it from the service's first
+/// operation of `machine`, the caller holding its `apply.lock`. The
+/// rebuilding marker holds `stop` throughout, so a process that ends
+/// part-way leaves a marker the next [`restart_stopped`] resumes from; the
+/// marker goes once the copy is whole or stopped again.
+fn rebuild_locked(
+    files: &orcnotes_core::sync::settings::Files,
+    timeouts: orcnotes_sync_client::Timeouts,
+    machine: &str,
+    dir: &Path,
+    stop: &Stopped,
+) -> Result<()> {
+    // Readers leave the copy out while it's rebuilt (sync-service FR-026).
+    // The marker is written whole or not at all: a process that ends while
+    // writing it leaves no half-written one (review of #132, L-a).
+    let partial = dir.join(format!("{REBUILDING}.partial"));
+    std::fs::write(&partial, serde_json::to_string(stop)?)?;
+    std::fs::rename(&partial, dir.join(REBUILDING))?;
+    let _rebuilt = Rebuilt(dir.join(REBUILDING));
+    for suffix in ["", "-wal", "-shm"] {
+        let path = dir.join(format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE));
+        match std::fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    if stop.version == REBUILD {
+        // Kept in the fresh copy, so a delete that runs out of tries at the
+        // same `seq` after the rebuild stops for good (workspace-delete
+        // FR-011).
+        let mut store = Store::open(dir)?;
+        store.write_unscoped(|tx| {
+            tx.execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                rusqlite::params![REBUILT_FOR, stop.seq.to_string()],
+            )?;
+            Ok(())
+        })?;
+    }
+    if let Err(error) = rebuild_copy(files, timeouts, machine, dir) {
+        // Stopped again as it was, so the next Sync now tries again rather
+        // than applying later operations into a part-built copy.
+        write_stopped(dir, stop)?;
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// Removes a copy's rebuilding marker when the rebuild ends, however it
+/// ends.
+struct Rebuilt(PathBuf);
+
+impl Drop for Rebuilt {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 /// Applies every operation of `machine` the service holds into its copy in

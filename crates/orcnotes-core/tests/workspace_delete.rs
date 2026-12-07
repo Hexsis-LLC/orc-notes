@@ -617,6 +617,7 @@ fn connected(mut seeded: Seeded) -> Seeded {
             slot: 1,
         },
         known: Vec::new(),
+        service: None,
     }));
     seeded
 }

@@ -13,6 +13,8 @@ Generated from track-local `state.json` files by the Cadre MCP server.
 | `rename-orc-notes` Rename OR Notes to Orc Notes | feature | archived | 5 |
 | `retro-findings` Retro findings of 2026-12-01 | feature | ready_for_review | 6 |
 | `strict-cli` Strict CLI for agents | feature | archived | 4 |
-| `sync-service` Sync the owner's machines through a self-hosted service | feature | in_progress | 5 |
+| `sync-service` Sync the owner's machines through a self-hosted service | feature | in_progress | 7 |
 | `tracking-health` Tracking health | feature | completed | 3 |
 | `workspace-delete` Let a person delete a workspace | feature | in_progress | 15 |
+| `workspace-locations` Show where each workspace lives, on every machine | feature | in_progress | 3 |
+| `workspace-rename` Let agents rename a workspace | feature | in_progress | 5 |

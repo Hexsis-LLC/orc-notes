@@ -119,6 +119,11 @@ struct Shared {
     /// What the settings held when the worker last read them, as
     /// [`settings_held`] sums them up.
     acted_on: Mutex<Option<u64>>,
+    /// What the worker calls when what it knows changes, for its other
+    /// threads.
+    notify: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
+    /// Whether a thread is rebuilding stopped copies, so only one does.
+    restarting: std::sync::atomic::AtomicBool,
 }
 
 /// A handle on the worker, shared by its thread and the commands.
@@ -235,6 +240,50 @@ impl SyncWorker {
         *generation != seen
     }
 
+    /// Rebuilds the copies of other machines that an earlier version
+    /// stopped ([`copies::restart_stopped`]) on a thread of its own, unless
+    /// one is at it already, then tells the app what's still stopped.
+    fn restart_stopped_copies(&self, dir: &Path) {
+        use std::sync::atomic::Ordering;
+        if self.shared.restarting.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let worker = self.clone();
+        let dir = dir.to_path_buf();
+        let started = std::thread::Builder::new()
+            .name("orcnotes-sync-rebuild".to_owned())
+            .spawn(move || {
+                let files = Files::in_dir(&dir);
+                match copies::restart_stopped(&files, orcnotes_sync_client::INTERACTIVE) {
+                    Ok(restarted) if !restarted.is_empty() => {
+                        crate::applog::line(format!(
+                            "sync: rebuilt the stopped copies of {}",
+                            restarted.join(", ")
+                        ));
+                        let stopped = copies::stopped(&dir).unwrap_or_default();
+                        let notify = worker
+                            .shared
+                            .notify
+                            .lock()
+                            .expect("sync notify lock")
+                            .clone();
+                        let notify = notify.unwrap_or_else(|| Arc::new(|| {}));
+                        worker.set(&*notify, |live| live.stopped = stopped);
+                        notify();
+                    }
+                    Ok(_) => {}
+                    Err(error) => crate::applog::line(format!(
+                        "sync: couldn't rebuild a stopped copy: {}",
+                        error.message
+                    )),
+                }
+                worker.shared.restarting.store(false, Ordering::SeqCst);
+            });
+        if started.is_err() {
+            self.shared.restarting.store(false, Ordering::SeqCst);
+        }
+    }
+
     fn set(&self, on_change: &dyn Fn(), change: impl FnOnce(&mut Live)) {
         {
             let mut live = self.shared.live.lock().expect("sync state lock");
@@ -250,18 +299,25 @@ impl SyncWorker {
     /// Starts the worker's thread for the data folder `dir`. `on_change`
     /// runs whenever what it knows changes, so the app can tell the
     /// webview.
-    pub fn spawn(&self, dir: &Path, on_change: impl Fn() + Send + 'static) {
+    pub fn spawn(&self, dir: &Path, on_change: impl Fn() + Send + Sync + 'static) {
         self.spawn_with(dir, stream::SILENCE, on_change);
     }
 
     /// [`SyncWorker::spawn`], counting a stream silent for `silence` as
     /// dropped instead of [`stream::SILENCE`], for tests.
-    pub fn spawn_with(&self, dir: &Path, silence: Duration, on_change: impl Fn() + Send + 'static) {
+    pub fn spawn_with(
+        &self,
+        dir: &Path,
+        silence: Duration,
+        on_change: impl Fn() + Send + Sync + 'static,
+    ) {
+        let on_change: Arc<dyn Fn() + Send + Sync> = Arc::new(on_change);
+        *self.shared.notify.lock().expect("sync notify lock") = Some(on_change.clone());
         let worker = self.clone();
         let dir = dir.to_path_buf();
         std::thread::Builder::new()
             .name("orcnotes-sync".to_owned())
-            .spawn(move || worker.run(&dir, silence, &on_change))
+            .spawn(move || worker.run(&dir, silence, &*on_change))
             .expect("the sync worker's thread starts");
     }
 
@@ -455,6 +511,11 @@ impl SyncWorker {
                                     error.message
                                 )),
                             }
+                            // A copy an earlier version stopped starts again,
+                            // as after an update, without a Sync now, on a
+                            // thread of its own so the stream and sends go on
+                            // (issue #114, review of PR #129).
+                            self.restart_stopped_copies(dir);
                             let skew = orcnotes_sync_client::skew_seconds(&hello.service.time);
                             self.set(on_change, |live| {
                                 live.machines = hello.machines;

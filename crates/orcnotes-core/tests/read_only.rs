@@ -137,16 +137,18 @@ mod given_a_database_one_schema_behind {
     }
 }
 
-// The app reads schemas 3 to 6 through a copy migrated in memory, and 7
+// The app reads schemas 3 to 7 through a copy migrated in memory, and 8
 // directly: schema 7's rebuilt tables keep every row, so the in-memory
-// migration reads a schema 6 database as it is (ADR 0021). A later schema
-// must revisit which versions the app reads before this pin changes.
+// migration reads a schema 6 database as it is (ADR 0021), and schema 8
+// only adds `workspace_renames`, which a schema 7 database reads as empty
+// (ADR 0024). A later schema must revisit which versions the app reads
+// before this pin changes.
 mod given_the_schemas_the_app_reads {
     use super::*;
 
     #[test]
-    fn then_they_are_3_to_7() {
-        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 7));
+    fn then_they_are_3_to_8() {
+        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 8));
     }
 }
 

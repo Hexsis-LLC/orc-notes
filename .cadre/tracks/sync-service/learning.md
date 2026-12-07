@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":4,"planRevision":5,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":6,"planRevision":7,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 4
-- Plan revision: 5
+- Spec revision: 6
+- Plan revision: 7
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -25,6 +25,8 @@ Reassessed in revision 2 against refresh `20261130d`'s pattern text: `actionable
 Reassessed in refresh `20261201`: `actionable-refusals` gained the install-advice rule (quick records from PR #69) and the sync service's start-up refusals (this track's phase 1), so its hash moves from `feb5822d…` to `4800e090…`. `orcnotes-sync unlock`, which review round 2 removed, leaves the constraints. `core-invariant-guards` and `scope-guards-to-the-change` are unchanged and still apply from phase 4. The same refresh brings `.cadre/product.md`, `tech-stack.md`, and `guidelines.md` up to date with the sync decisions, the service crate and its dependency boundary, the network uses, and CI, as Phase 1's "What the Cadre refresh must change before phase 2" lists; the spec and plan are unchanged.
 Reassessed in revision 4: phase 3 gains three tasks from PR #77's fix round; the patterns, their hashes, and their applicability are unchanged.
 Reassessed in revision 5: Sync now (T3.9) adds `orcnotes sync now` and its refusals, `SYNC_NOT_CONNECTED` new among them, which follow `actionable-refusals`; the patterns, their hashes, and their applicability are otherwise unchanged.
+Reassessed in revision 6: phases 4 and 5 add `REFERENCE_AMBIGUOUS`, `INSTRUCTION_ON_OTHER_MACHINE`, and the CLI's use of `WORKSPACE_ON_OTHER_MACHINE` (shared with `workspace-rename` and `workspace-delete`), which follow `actionable-refusals`: the advice names the exact `--machine <name>` or qualified reference to use, or the machine to run a write on, and a test follows it. `scope-guards-to-the-change` applies to phase 5: an edit or removal on the owning machine checks only its own sessions' pending instructions, and a received change never refuses a write here, only gives a notice. `core-invariant-guards` applies to phase 5's scope checks, made in the core on every path that adds, edits, or refreshes an instruction. The patterns and their hashes are unchanged.
+Reassessed in revision 7: phase 5 moves into 0.5.1 on schema 9; the patterns, their hashes, and their applicability are unchanged.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: The decisions and the sync service
@@ -276,3 +278,33 @@ Two reviews of `558e85a1`. Review B (service, protocol, data): 2 High, 2 Medium,
 
 - Product commits `99cdff3a`, `b519b31a`, `a53d716f`, `ba49d7c8`, `a7434e5f`, `a50fe4d5`, `718a2dfb`, `c0a0d6b0`, and `4adf9b65`; `task check` passed before each.
 - Human verification: pending. T3.10 needs a release on both of the owner's machines; the owner measures a write showing in the other app within a second, a day offline catching up in seconds, the CLI's added time with the service down, and uses Sync now, and decides with the measurements whether phase 4 starts. T2.6's carry-over goes with it: the owner checks Settings › Sync's Connect and Disconnect and the web UI's Machines page, and the orchestrator reads the schema 6 migration's backup and the replay test.
+
+## Phase 4: Every machine's work in the main views and the CLI, read-only
+
+### Inputs read
+
+- The spec (revision 6) and plan (revision 7), phase 3's learning above, issues #113 to #116, ADRs 0003, 0004, 0007, 0008, 0009, 0015, 0019, the `workspace-rename` and `workspace-delete` specs (`WORKSPACE_ON_OTHER_MACHINE`, the owning machine), `workspace-locations`' card (#122), and the code each task changes.
+
+### The agreement search (T4.1)
+
+Searched every doc, ADR, dated record, the skill, `README.md`, and `.cadre/` for text on other machines' work, references, and instructions applying per machine:
+
+- **Amended:** `docs/product/overview.md` (the sync bullets); `GLOSSARY.md` (**Read-only copy**; new **Owning machine** and **Machine-qualified reference**); the register's "Build sync to the approved plan" (decision 4) and "Share every workspace when a machine connects" get Changed notes.
+- **Notes added:** ADRs 0003 and 0009 (T4.1), 0004 (T4.3), 0007 and 0008 (T4.4).
+- **Agree until phase 5 ships, then amended there:** the skill's sync section and its numbering bullet, GLOSSARY's **Machine share**, ADR 0019's machine share, and ADR 0003's and ADR 0015's 2026-12-01 notes on global numbers ending in 0. They describe today's behaviour: instructions still apply per machine until phase 5.
+- **Agree until T4.5 lands, then amended there:** `desktop-app.md`'s `/machines` route and the skill's and overview's "the app on its Other machines page" (review round 1, L9).
+
+### Task observations
+
+- T4.1 (`586a72e`): the register entries, ADR 0025 (0023 and 0024 are taken on the delete and rename branches), the glossary.
+- T4.2 (`bf81375`): `orcnotes::holders` is the one resolver. The machine part of a reference is percent-encoded before `@`; `Owner` and `Session.machine` are `None` when the session records no machine, and the reader fills in the machine whose work it reads.
+- T4.3 (`39c7688`): `--machine` is a global flag; `Context::read` reads the copy through `ReadOnlyStore`; `WORKSPACE_NOT_FOUND` from a name carries `details.workspace`, which main maps to `WORKSPACE_ON_OTHER_MACHINE` when only a copy holds the name.
+- T4.4 (`3b592dc`): `AppState::read_on` reads a copy by global ID; `commands::owned` adds `held_on` and fills owners; the watcher polls each copy.
+
+### Review round 1 (PRs #132, #133, #134)
+
+One High, five Mediums, nine Lows:
+
+- **H1:** `Holdings::read` read each copy's stopped reason through `copies::stopped`, which opened copies with `Store::open`, migrating and backing up an older-schema copy. The holdings now read it through `read_only::open`; `copies::stopped` itself is fixed in #129. Tested with a schema 6 copy.
+- **M1 to M5:** `--machine` on every workspace read, with the context refusing a read that would read this machine's work in its place; `link instruction --machine`; `show` and the app refusing a copy-held reference until they read copies; a left-over copy named by its global ID, listed machines winning a name; session and entry text naming the machine.
+- **Lows:** here checked first and a copy's `WORKSPACE_RENAMED` counting as holding the name; plain words for a copy that can't be read; `workspace list --all-machines` keeping this machine's own while reading another's; a quoted machine name in the advice; `init --from` advice; the register's Changed notes and the marked edit in the #116 quote; this learning; the docs not claiming the app's main views before T4.5.

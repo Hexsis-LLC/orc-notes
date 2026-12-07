@@ -159,8 +159,108 @@ pub fn database_status(state: &AppState) -> CommandResult {
 
 /// The workspace list's cards (FR-004).
 pub fn workspaces(state: &AppState) -> CommandResult {
-    let cards = state.read(|tx| overview::workspace_cards(tx))?;
+    let (cards, held) =
+        state.read(|tx| Ok((overview::workspace_cards(tx)?, crate::places::held(tx)?)))?;
+    let this = this_database(state, held)?;
+    let others = other_databases(state, &this)?;
+    let cards: Vec<Value> = cards
+        .into_iter()
+        .map(|card| {
+            let found = this
+                .workspaces
+                .iter()
+                .find(|held| held.name == card.workspace.name);
+            let mut value = json!(card);
+            value["location"] = json!(found.and_then(|held| held.location.clone()));
+            value["machines"] = json!(
+                found
+                    .map(|held| crate::places::places(&this, held, &others))
+                    .unwrap_or_default()
+            );
+            value
+        })
+        .collect();
     Ok(json!({ "workspaces": cards }))
+}
+
+/// This machine's database for [`crate::places`]: its machine as the sync
+/// service named it, or none when it isn't connected.
+fn this_database(
+    state: &AppState,
+    workspaces: Vec<crate::places::Held>,
+) -> Result<crate::places::Database, CommandError> {
+    let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
+    let connection = files.read()?.connection;
+    Ok(crate::places::Database {
+        machine: crate::places::Machine {
+            id: connection.as_ref().map(|c| c.machine.id.clone()),
+            name: connection.as_ref().map(|c| c.machine.name.clone()),
+            slot: connection.as_ref().map(|c| c.machine.slot),
+        },
+        this: true,
+        status: None,
+        last_seen: None,
+        workspaces,
+    })
+}
+
+/// Each other machine's read-only copy, for [`crate::places`], while this
+/// machine is connected (`this` names its machine); a copy that can't be
+/// opened is left out, as in [`other_machines`].
+fn other_databases(
+    state: &AppState,
+    this: &crate::places::Database,
+) -> Result<Vec<crate::places::Database>, CommandError> {
+    if this.machine.id.is_none() {
+        return Ok(Vec::new());
+    }
+    let live = state.sync().live();
+    // Names the service listed when it last answered, for a machine the
+    // worker hasn't heard about yet.
+    let listed = orcnotes_core::sync::settings::Files::in_dir(state.dir())
+        .read()?
+        .connection
+        .map(|connection| connection.machines)
+        .unwrap_or_default();
+    let Ok(entries) = std::fs::read_dir(orcnotes::copies::copies_dir(state.dir())) else {
+        return Ok(Vec::new());
+    };
+    let mut databases = Vec::new();
+    for dir in entries.flatten().map(|entry| entry.path()) {
+        let Some(id) = dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        let Ok(orcnotes_core::read_only::Opened::Ready(mut store)) =
+            orcnotes_core::read_only::open(&dir)
+        else {
+            continue;
+        };
+        let Ok(workspaces) = store.read(|tx| crate::places::held(tx)) else {
+            continue;
+        };
+        let known = live.machines.iter().find(|machine| machine.id == id);
+        let named = listed.iter().find(|machine| machine.id == id);
+        databases.push(crate::places::Database {
+            machine: crate::places::Machine {
+                name: known
+                    .map(|machine| machine.name.clone())
+                    .or_else(|| named.map(|machine| machine.name.clone())),
+                slot: known
+                    .map(|machine| machine.slot)
+                    .or_else(|| named.map(|machine| machine.slot)),
+                id: Some(id),
+            },
+            this: false,
+            status: known.map(|machine| machine.status.clone()),
+            last_seen: known.and_then(|machine| machine.last_seen.clone()),
+            workspaces,
+        });
+    }
+    Ok(databases)
 }
 
 /// Waiting on you across workspaces (FR-015).
@@ -466,6 +566,13 @@ fn view_search(workspace: &str, filter: ViewFilter) -> String {
 /// exists (FR-017, ADR 0009).
 pub fn resolve_reference(state: &AppState, text: &str) -> CommandResult {
     let parsed = reference::parse(text)?;
+    // The resolver the CLI shares decides where it points; another
+    // machine's copy is never stood in for by this machine's item of the
+    // same name (sync-service FR-027).
+    let held = orcnotes::holders::Holdings::read(state.dir())?;
+    if let orcnotes::holders::Holder::Copy(copy) = held.resolve(&parsed)?.holder {
+        return Err(orcnotes::holders::not_readable_here(&parsed, &copy).into());
+    }
     let route = state.read(|tx| {
         if let Target::Instruction(_) = &parsed.target {
             let found = instruction_read::resolve(tx, &parsed)?;
@@ -774,13 +881,32 @@ pub fn other_machines(state: &AppState) -> CommandResult {
         else {
             continue;
         };
-        let store = match orcnotes_core::read_only::open(&dir)? {
-            orcnotes_core::read_only::Opened::Ready(store) => store,
-            orcnotes_core::read_only::Opened::Unavailable(_) => continue,
-        };
-        let mut store = store;
+        // A copy being rebuilt, or one that won't open or read mid-rebuild,
+        // is left out of this read rather than failing it (sync-service
+        // FR-026).
         let known = live.machines.iter().find(|machine| machine.id == id);
-        let (workspaces, instructions, friction_policies) = store.read(|tx| {
+        // A copy being rebuilt is named as being rebuilt, with nothing read
+        // from it until it's whole (review round 3 of #132, M1).
+        if dir.join(orcnotes::copies::REBUILDING).exists() {
+            machines.push(json!({
+                "id": id,
+                "name": known.map_or(id.as_str(), |machine| machine.name.as_str()),
+                "slot": known.map(|machine| machine.slot),
+                "status": known.map(|machine| machine.status.as_str()),
+                "stopped": Value::Null,
+                "rebuilding": true,
+                "workspaces": [],
+                "instructions": {"global": [], "harness": []},
+                "friction_policies": [],
+            }));
+            continue;
+        }
+        let Ok(orcnotes_core::read_only::Opened::Ready(mut store)) =
+            orcnotes_core::read_only::open(&dir)
+        else {
+            continue;
+        };
+        let Ok((workspaces, instructions, friction_policies)) = store.read(|tx| {
             let mut workspaces = Vec::new();
             for found in workspace::list(tx)? {
                 workspaces.push(json!({
@@ -810,7 +936,9 @@ pub fn other_machines(state: &AppState) -> CommandResult {
                 instruction_read::machine_instructions(tx)?,
                 policies,
             ))
-        })?;
+        }) else {
+            continue;
+        };
         machines.push(json!({
             "id": id,
             "name": known.map_or(id.as_str(), |machine| machine.name.as_str()),

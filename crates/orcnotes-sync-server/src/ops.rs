@@ -29,8 +29,9 @@ pub struct Incoming {
     pub kind: String,
     /// The envelope as the machine sent it.
     pub envelope: String,
-    /// The workspace's name, from a `workspace.create` or a
-    /// `workspace.snapshot`.
+    /// The workspace's name, from a `workspace.create`, a
+    /// `workspace.snapshot`, or a `workspace.rename`'s new name, the one
+    /// place the service reads a body (workspace-rename FR-013).
     pub workspace_name: Option<String>,
 }
 
@@ -56,6 +57,11 @@ impl Refusal {
     /// A refusal over what the service already holds.
     pub fn conflict(code: &'static str, message: impl Into<String>) -> Refusal {
         Refusal::new(StatusCode::CONFLICT, code, message)
+    }
+
+    /// A refusal of what only another machine may do.
+    pub fn forbidden(code: &'static str, message: impl Into<String>) -> Refusal {
+        Refusal::new(StatusCode::FORBIDDEN, code, message)
     }
 
     pub fn with_details(mut self, details: Value) -> Refusal {
@@ -154,6 +160,7 @@ pub fn read(value: &Value, machine: &str) -> Result<Incoming, Refusal> {
     let workspace_name = match &envelope.operation {
         Operation::WorkspaceCreate(body) => Some(body.args.name.clone()),
         Operation::WorkspaceSnapshot(body) => Some(body.args.name.clone()),
+        Operation::WorkspaceRename(body) => Some(body.args.to.clone()),
         Operation::OperationPart(body) => body.args.workspace_name.clone(),
         _ => None,
     };
