@@ -225,21 +225,21 @@ fn run_every_read(state: &AppState) {
     let _ = commands::database_status(state);
     let _ = commands::workspaces(state);
     let _ = commands::waiting_on_you(state);
-    let _ = commands::workspace(state, "ws");
-    let _ = commands::entries(state, "ws", &FilterArgs::default());
-    let _ = commands::map(state, "ws", &ScopeArgs::default());
-    let _ = commands::entry(state, "ws", "e2");
-    let _ = commands::human_note(state, "ws", "e1", Some(1));
-    let _ = commands::history(state, "ws", "e1");
-    let _ = commands::version(state, "ws", "e1", 1);
-    let _ = commands::compare(state, "ws", "e1", 1, 2);
-    let _ = commands::activity(state, "ws", None, None);
-    let _ = commands::session_log(state, "ws", "s1", None);
+    let _ = commands::workspace(state, None, "ws");
+    let _ = commands::entries(state, None, "ws", &FilterArgs::default());
+    let _ = commands::map(state, None, "ws", &ScopeArgs::default());
+    let _ = commands::entry(state, None, "ws", "e2");
+    let _ = commands::human_note(state, None, "ws", "e1", Some(1));
+    let _ = commands::history(state, None, "ws", "e1");
+    let _ = commands::version(state, None, "ws", "e1", 1);
+    let _ = commands::compare(state, None, "ws", "e1", 1, 2);
+    let _ = commands::activity(state, None, "ws", None, None);
+    let _ = commands::session_log(state, None, "ws", "s1", None);
     let _ = commands::machine_instructions(state);
-    let _ = commands::workspace_instructions(state, "ws");
+    let _ = commands::workspace_instructions(state, None, "ws");
     let target: TargetArgs =
         serde_json::from_value(json!({"kind": "workspace", "workspace": "ws"})).unwrap();
-    let _ = commands::build_reference(&target);
+    let _ = commands::build_reference(state, None, &target);
     let _ = commands::resolve_reference(state, "orcnotes://ws/entry/e1");
     let _ = commands::setup_prompt(&SetupArgs {
         harness: "claude-code".to_owned(),

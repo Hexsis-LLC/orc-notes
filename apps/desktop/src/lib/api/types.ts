@@ -11,6 +11,20 @@ export type Workspace = {
 	last_activity_at: string | null;
 };
 
+/** A machine, by its global ID and name (sync-service FR-029). */
+export type MachineRef = { id: string; name: string };
+
+/** Where a read of another machine's work came from (sync-service FR-030). */
+export type HeldOn = {
+	machine: MachineRef;
+	/** When the service received the last operation its copy applied. */
+	as_of: string | null;
+	stopped: { machine: string; seq: number; why: string } | null;
+};
+
+/** Who owns an entry: its session, that session's harness, and its machine. */
+export type Owner = { session: string; harness: string; machine: MachineRef | null };
+
 /** Where a workspace lives on a machine: its repository's root, or the
  * folder a workspace outside any repository was made in. */
 export type Location = { path: string; kind: 'repository' | 'folder' };
@@ -42,6 +56,14 @@ export type WorkspaceCard = Workspace & {
 	machines: MachinePlace[];
 	/** The names it had before a rename, oldest first. */
 	former_names: string[];
+	/** Its open sessions, with their harnesses and machines. */
+	sessions?: { name: string; harness: string; machine: MachineRef | null }[];
+	/** The machine that owns it, or null for this machine when it isn't connected. */
+	machine?: MachineRef | null;
+	/** Whether it's another machine's, read from its read-only copy. */
+	read_only?: boolean;
+	as_of?: string | null;
+	stopped?: HeldOn['stopped'];
 };
 
 export type Session = {
@@ -54,6 +76,8 @@ export type Session = {
 	unfinished_count: number;
 	/** Open fog only. */
 	fog_count: number;
+	/** The machine it runs on (sync-service FR-029). */
+	machine?: MachineRef | null;
 };
 
 export type Status = { name: string; group: Group; needs_human: boolean };
@@ -81,6 +105,8 @@ export type EntrySummary = {
 	has_human_note: boolean;
 	/** What's inside it, or null when nothing is (FR-040). */
 	rollup?: Rollup | null;
+	/** Who owns it (sync-service FR-029). */
+	owner?: Owner;
 };
 
 export type EntryDetail = EntrySummary & {
@@ -385,7 +411,6 @@ export type OtherMachine = {
 	stopped: StoppedCopyInfo | null;
 	/** Whether the copy is being rebuilt; nothing is read from it until it's whole. */
 	rebuilding?: boolean;
-	workspaces: { workspace: Workspace; sessions: Session[]; entries: EntrySummary[] }[];
 	/** Its global and harness instructions, as `machine_instructions` gives them here. */
 	instructions: {
 		global: Instruction[];

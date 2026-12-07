@@ -7,6 +7,7 @@
 import { goto } from '$app/navigation';
 import type { ApiError } from '$lib/api/errors';
 import { moveView } from '$lib/prefs/preferences.svelte';
+import { workspaceKey } from './machine';
 import { toasts } from './toasts.svelte';
 
 /** The renames this run has said in a toast, each by its names and time. */
@@ -47,25 +48,34 @@ export function renameOf(error: ApiError): { from: string; to: string; at: strin
 
 /**
  * The app path `path` (with its query and fragment) under the workspace's
- * name now, or null when it doesn't open the workspace `from`.
+ * name now, or null when it doesn't open the workspace `from`. With
+ * `machine`, the workspace is that machine's, under `/m/<machine>/w/`
+ * (sync-service FR-030); without, this machine's.
  */
-export function renamedPath(path: string, from: string, to: string): string | null {
+export function renamedPath(
+	path: string,
+	from: string,
+	to: string,
+	machine: string | null = null
+): string | null {
 	const url = new URL(path, 'http://app');
-	const prefix = `/w/${encodeURIComponent(from)}`;
+	const base = machine ? `/m/${encodeURIComponent(machine)}/w/` : '/w/';
+	const prefix = `${base}${encodeURIComponent(from)}`;
 	if (url.pathname !== prefix && !url.pathname.startsWith(`${prefix}/`)) return null;
-	return `/w/${encodeURIComponent(to)}${url.pathname.slice(prefix.length)}${url.search}${url.hash}`;
+	return `${base}${encodeURIComponent(to)}${url.pathname.slice(prefix.length)}${url.search}${url.hash}`;
 }
 
 /**
  * Follows the rename a refusal names: returns false for any other refusal,
- * and does nothing then.
+ * and does nothing then. `machine` is the machine the refused read named,
+ * whose workspace was renamed, or null for this machine's.
  */
-export function followRename(error: ApiError): boolean {
+export function followRename(error: ApiError, machine: string | null = null): boolean {
 	const rename = renameOf(error);
 	if (!rename) return false;
-	moveView(rename.from, rename.to);
+	moveView(workspaceKey(rename.from, machine), workspaceKey(rename.to, machine));
 	const here = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-	const there = openingReferences > 0 ? null : renamedPath(here, rename.from, rename.to);
+	const there = openingReferences > 0 ? null : renamedPath(here, rename.from, rename.to, machine);
 	// The path is an app route with the workspace's name swapped in; the
 	// person stays where they were on the page.
 	// eslint-disable-next-line svelte/no-navigation-without-resolve

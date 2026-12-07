@@ -56,9 +56,12 @@ describe('Given the window on Waiting on you (workspace-rename FR-017, FR-018)',
 			expect(sidebar.textContent).toContain('renamed-notes');
 		});
 
-		it('Then the sidebar no longer names orc-notes', () => {
+		// Omarchy's own orc-notes, read from its copy, keeps its name
+		// (sync-service FR-030): only this machine's workspace was renamed.
+		it("Then the sidebar no longer links to this machine's orc-notes", () => {
 			const sidebar = screen.getByRole('navigation', { name: /workspaces/i });
-			expect(sidebar.textContent).not.toMatch(/\borc-notes\b/);
+			const hrefs = [...sidebar.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+			expect(hrefs).not.toContain('/w/orc-notes');
 		});
 
 		it('Then Waiting on you names renamed-notes', () => {

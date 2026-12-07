@@ -1,4 +1,4 @@
-import { resolve } from '$app/paths';
+import { resolve } from '$lib/nav/route';
 import { lastView } from '$lib/prefs/preferences.svelte';
 
 /**

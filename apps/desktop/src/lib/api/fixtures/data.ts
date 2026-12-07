@@ -63,7 +63,7 @@ export const workspaces: WorkspaceCard[] = [
 				relation: 'same_repository',
 				status: 'live',
 				last_seen: minutesAgo(0),
-				workspace: 'orc-notes-arch',
+				workspace: 'orc-notes',
 				location: repository('~/code/orc-notes')
 			}
 		],
@@ -116,8 +116,43 @@ export const workspaces: WorkspaceCard[] = [
 		location: null,
 		machines: [here('security-pack', null)],
 		former_names: []
+	},
+	// Omarchy's orc-notes, read from its copy here (sync-service FR-030): the
+	// same name as this machine's, so its key and reference name Omarchy.
+	{
+		name: 'orc-notes',
+		repo_root: null,
+		created_at: minutesAgo(3500),
+		last_activity_at: minutesAgo(4),
+		open_sessions: 1,
+		waiting_on_human: 1,
+		reference: 'orcnotes://Omarchy@orc-notes',
+		former_names: [],
+		location: repository('~/code/orc-notes'),
+		machines: [
+			{
+				machine: omarchy,
+				this: false,
+				home: true,
+				relation: 'home',
+				status: 'live',
+				last_seen: minutesAgo(0),
+				workspace: 'orc-notes',
+				location: repository('~/code/orc-notes')
+			}
+		],
+		sessions: [
+			{ name: 'lead', harness: 't3-code', machine: { id: omarchy.id, name: omarchy.name } }
+		],
+		machine: { id: omarchy.id, name: omarchy.name },
+		read_only: true,
+		as_of: minutesAgo(1),
+		stopped: null
 	}
 ];
+
+/** Omarchy, whose read-only copy the fixtures hold (sync-service FR-030). */
+export const omarchyMachine = { id: omarchy.id, name: omarchy.name };
 
 export const sessions: Session[] = [
 	{
@@ -649,8 +684,21 @@ export const entries: Record<string, FixtureEntry[]> = {
 		})
 	],
 	'reading-list': [],
-	'hexsis-site': []
+	'hexsis-site': [],
+	'security-pack': []
 };
+
+/**
+ * Omarchy's own orc-notes, which its copy here holds (sync-service FR-030):
+ * the same work as this machine's, but its question about session logs is
+ * still open, so exactly one entry, e30, waits on you there, as its card
+ * counts.
+ */
+export const omarchyEntries: FixtureEntry[] = entries['orc-notes'].map((e) =>
+	e.id === 'e23'
+		? { ...structuredClone(e), status: 'open', versions: structuredClone(e.versions.slice(0, 1)) }
+		: structuredClone(e)
+);
 
 export const fog: Record<string, FogItem[]> = {
 	'orc-notes': [

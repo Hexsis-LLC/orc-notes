@@ -39,7 +39,7 @@ mod given_an_entry_with_a_checklist_and_a_revisit_time {
 
     fn act() -> Value {
         let seeded = with_checklist_and_revisit();
-        commands::entry(&seeded.state, "ws", "e2").unwrap()
+        commands::entry(&seeded.state, None, "ws", "e2").unwrap()
     }
 
     #[test]

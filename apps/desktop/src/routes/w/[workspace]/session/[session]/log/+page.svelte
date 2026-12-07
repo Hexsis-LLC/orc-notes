@@ -4,7 +4,7 @@
 	older lines load in pages of 100. Copy link copies the session's reference.
 -->
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import { page } from '$app/state';
 	import { api, type ReferenceTarget } from '$lib/api';
 	import LoadMore from '$lib/components/feed/LoadMore.svelte';

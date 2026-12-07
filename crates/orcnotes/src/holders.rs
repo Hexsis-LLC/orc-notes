@@ -512,20 +512,6 @@ impl Holdings {
     }
 }
 
-/// The refusal for a reference only another machine's read-only copy
-/// holds, where the reader can't open a copy yet: it never opens this
-/// machine's item of the same name instead (review round 1, M3).
-pub fn not_readable_here(reference: &Reference, copy: &Copy) -> Error {
-    Error::new(
-        ErrorCode::WorkspaceOnOtherMachine,
-        format!(
-            "{reference} names {}'s work, which this machine holds only as a read-only copy, and this command can't open a copy yet",
-            copy.machine.name
-        ),
-    )
-    .with_details(json!({"workspace": reference.workspace, "machine": copy.machine.name}))
-}
-
 /// The refusal for a copy being rebuilt: never a missing workspace, which
 /// an agent might make anew (review round 3 of #132, L1).
 pub fn being_rebuilt(machine: &str, resumable: bool) -> Error {
