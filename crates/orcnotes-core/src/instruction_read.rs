@@ -17,6 +17,12 @@ pub struct InstructionView {
     #[serde(flatten)]
     pub instruction: Instruction,
     pub reference: String,
+    /// Why another machine's instruction kept here doesn't apply here, as
+    /// `orcnotes instructions` says it: `removed` or `held back`. Left out
+    /// when it applies, or when nothing has judged it yet (no machine list),
+    /// so the app shows nothing extra (review of the phase 5 screenshots).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_applied: Option<String>,
 }
 
 /// One harness's instructions.
@@ -66,6 +72,7 @@ fn view(instruction: Instruction, workspace: &str) -> InstructionView {
     let reference = Reference::new(workspace, Target::Instruction(instruction.id.clone()));
     InstructionView {
         reference: reference.to_string(),
+        not_applied: instruction.not_applied.clone(),
         instruction,
     }
 }

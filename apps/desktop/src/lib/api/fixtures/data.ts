@@ -782,47 +782,65 @@ const scope = (
 	machine: { id: string; name: string } | null = null
 ): Instruction['scope'] => ({ layer, harness, machine });
 
+const omarchyRef = { id: omarchy.id, name: omarchy.name };
+
+/** A machine the sync service no longer lists, once in slot 4. */
+const macMini = { id: '0193a1b2-0000-7000-8000-00000000000d', name: 'Mac mini' };
+
 // This machine's own, which apply on every machine unless kept to one, one
-// kept to this machine, Omarchy's harness instruction kept here from its copy,
-// and the workspace's own (sync-service FR-032 to FR-036).
+// kept to this machine and one to Omarchy, Omarchy's kept here from its copy,
+// one of them kept to this machine, and the workspace's own (sync-service
+// FR-032 to FR-036). A connected machine's global, harness, and machine
+// instructions end in its slot followed by 0, as phase 5 numbers them: this
+// machine's in 10, Omarchy's in 20.
 export const instructions: Instruction[] = [
 	{
-		id: 'i1',
+		id: 'i10',
 		layer: 'global',
 		harness: null,
 		cadence: 'start',
 		text: 'Say which session you are in when you resume one.',
-		reference: 'orcnotes:///instruction/i1',
+		reference: 'orcnotes:///instruction/i10',
 		scope: scope('global', null),
 		owner: thisMachine
 	},
 	{
-		id: 'i2',
+		id: 'i110',
 		layer: 'global',
 		harness: null,
 		cadence: 'close',
 		text: 'Before you close a session, write one log line that says where it ended.',
-		reference: 'orcnotes:///instruction/i2',
+		reference: 'orcnotes:///instruction/i110',
 		scope: scope('global', null),
 		owner: thisMachine
 	},
 	{
-		id: 'i5',
+		id: 'i210',
 		layer: 'machine',
 		harness: null,
 		cadence: 'start',
 		text: 'Keep the Mac awake while a build runs.',
-		reference: 'orcnotes:///instruction/i5',
+		reference: 'orcnotes:///instruction/i210',
 		scope: scope('machine', null, thisMachine),
 		owner: thisMachine
 	},
 	{
-		id: 'i3',
+		id: 'i120',
+		layer: 'global',
+		harness: null,
+		cadence: 'start',
+		text: 'Pull before you start work in a checkout.',
+		reference: 'orcnotes:///instruction/i120',
+		scope: scope('global', null),
+		owner: omarchyRef
+	},
+	{
+		id: 'i310',
 		layer: 'harness',
 		harness: 't3-code',
 		cadence: 'every:10',
 		text: 'Unlink merged pull requests from the thread.',
-		reference: 'orcnotes:///instruction/i3',
+		reference: 'orcnotes:///instruction/i310',
 		scope: scope('harness', 't3-code'),
 		owner: thisMachine
 	},
@@ -834,17 +852,37 @@ export const instructions: Instruction[] = [
 		text: 'Read the plan before you start.',
 		reference: 'orcnotes:///instruction/i20',
 		scope: scope('harness', 't3-code'),
-		owner: { id: omarchy.id, name: omarchy.name }
+		owner: omarchyRef
 	},
 	{
-		id: 'i4',
+		id: 'i410',
 		layer: 'harness',
 		harness: 'claude-code',
 		cadence: 'start',
 		text: 'Run task setup before you start work in a checkout.',
-		reference: 'orcnotes:///instruction/i4',
+		reference: 'orcnotes:///instruction/i410',
 		scope: scope('harness', 'claude-code'),
 		owner: thisMachine
+	},
+	{
+		id: 'i510',
+		layer: 'harness',
+		harness: 'claude-code',
+		cadence: 'start',
+		text: 'Use the Arch package names when you install a tool.',
+		reference: 'orcnotes:///instruction/i510',
+		scope: scope('harness', 'claude-code', omarchyRef),
+		owner: thisMachine
+	},
+	{
+		id: 'i220',
+		layer: 'harness',
+		harness: 'codex',
+		cadence: 'every:5',
+		text: 'Run the Codex review before you push from this Mac.',
+		reference: 'orcnotes:///instruction/i220',
+		scope: scope('harness', 'codex', thisMachine),
+		owner: omarchyRef
 	},
 	{
 		id: 'i6',
@@ -865,5 +903,35 @@ export const instructions: Instruction[] = [
 		reference: 'orcnotes://orc-notes/instruction/i7',
 		scope: scope('workspace', null),
 		owner: null
+	}
+];
+
+/**
+ * The Mac mini's instructions, kept here before the sync service stopped
+ * listing it, so they don't apply here: only when a layout test or a dev URL
+ * asks, with `?instructions=removed`.
+ */
+export const removedMachineInstructions: Instruction[] = [
+	{
+		id: 'i40',
+		layer: 'global',
+		harness: null,
+		cadence: 'start',
+		text: 'Close the lid only after the build ends.',
+		reference: 'orcnotes:///instruction/i40',
+		scope: scope('global', null),
+		owner: macMini,
+		not_applied: 'removed'
+	},
+	{
+		id: 'i140',
+		layer: 'harness',
+		harness: 't3-code',
+		cadence: 'start',
+		text: 'Post the build log in the thread.',
+		reference: 'orcnotes:///instruction/i140',
+		scope: scope('harness', 't3-code'),
+		owner: macMini,
+		not_applied: 'removed'
 	}
 ];

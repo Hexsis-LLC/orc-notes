@@ -787,6 +787,26 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
         );
     }
 
+    /// Review of the phase 5 screenshots: the Other machines page says an
+    /// instruction is kept to this machine, so it learns which one that is.
+    #[test]
+    fn when_this_machine_has_recorded_itself_then_other_machines_names_it() {
+        let (connected, omarchy) = setup();
+        eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
+        orcnotes_core::Store::open(connected.state.dir())
+            .unwrap()
+            .write(|tx| orcnotes_core::instruction::record_this_machine(tx, "mac-gid", "mac"))
+            .unwrap();
+
+        let others = commands::other_machines(&connected.state).unwrap();
+
+        assert_eq!(
+            others["this_machine"],
+            serde_json::json!({ "id": "mac-gid", "name": "mac" }),
+            "{others}"
+        );
+    }
+
     /// Review round 3 of PR #101: the worker reads a relayed operation as a
     /// catch-up does, so one this build can't read stops its machine's copy
     /// rather than being skipped or applied in part.

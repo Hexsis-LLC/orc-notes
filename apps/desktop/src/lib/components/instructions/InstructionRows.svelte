@@ -1,7 +1,8 @@
 <!--
 	Instructions on one column template (ID, Instruction, Cadence, copy link),
 	read-only. Under each instruction's text, a line says which machines it
-	applies on and whose it is (sync-service FR-036). The row named by `focus`
+	applies on and whose it is (sync-service FR-036), led by its harness when
+	`withHarness` is set, for a list that mixes harnesses. The row named by `focus`
 	is brought into view and focused, for an instruction reference (FR-030):
 	by its ID, or by its owning machine's ID and its own,
 	`<machine-id>:<id>`, as another machine's reference names it.
@@ -9,6 +10,7 @@
 <script lang="ts">
 	import type { Instruction, MachineRef } from '$lib/api';
 	import { cadenceLabel } from '$lib/format/cadence';
+	import { harnessName } from '$lib/format/harness';
 	import { scopeLine } from '$lib/format/scope';
 	import CopyLink from '../CopyLink.svelte';
 
@@ -16,14 +18,23 @@
 		instructions,
 		workspace = null,
 		here = null,
-		focus = null
+		focus = null,
+		withHarness = false
 	}: {
 		instructions: Instruction[];
 		workspace?: string | null;
 		/** This machine, once it has connected. */
 		here?: MachineRef | null;
 		focus?: string | null;
+		/** Whether each row's scope line names its harness. */
+		withHarness?: boolean;
 	} = $props();
+
+	function scopeOf(instruction: Instruction): string | null {
+		const line = scopeLine(instruction, here);
+		if (!withHarness || !instruction.harness) return line;
+		return [harnessName(instruction.harness), line].filter(Boolean).join(' · ');
+	}
 
 	function focused(instruction: Instruction): boolean {
 		const owner = instruction.owner?.id;
@@ -49,7 +60,7 @@
 </ol>
 
 {#snippet row(instruction: Instruction)}
-	{@const scope = scopeLine(instruction, here)}
+	{@const scope = scopeOf(instruction)}
 	<span class="id">{instruction.id}</span>
 	<div class="what">
 		<p class="text">{instruction.text}</p>
