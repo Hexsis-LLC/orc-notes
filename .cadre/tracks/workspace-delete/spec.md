@@ -2,7 +2,7 @@
 
 - Track: `workspace-delete`
 - Type: `feature`
-- Revision: 16
+- Revision: 17
 - Status: proposed
 
 ## Goal and scope
@@ -593,3 +593,4 @@ Pending. The orchestrator approves the track under the owner's standing rules, s
 - Revision 14, 2026-12-04: round 3 of the review of PRs #135 and #136: a retried delete says why and stops after five tries, the copy keeps the removed name for the retry, and the service checks the marker's workspace at the next `machine_seq`. See `revisions/revision-14.md`.
 - Revision 15, 2026-12-05: the re-check of PR #136: a copy whose own database can't be written stops after one rebuild, and each Sync now tries the delete once more. See `revisions/revision-15.md`.
 - Revision 16, 2026-12-07: merging `main` brought schema 8's `workspace_renames` and the location keys in `sync_state`: a delete removes the workspace's former names and its `folder:`, `located:`, and `location:` keys, locally and on every other machine (FR-006, FR-011). See `revisions/revision-16.md`.
+- Revision 17, 2026-12-08: no change to the specification; the plan records phase 2 complete. See `revisions/revision-17.md`.
