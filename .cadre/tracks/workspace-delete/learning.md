@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":16,"planRevision":16,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":17,"planRevision":17,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 16
-- Plan revision: 16
+- Spec revision: 17
+- Plan revision: 17
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -122,6 +122,10 @@ Reassessed in revision 15: the patterns, their hashes, and their applicability a
 ### Merging main (revision 16)
 
 Reassessed in revision 16: the patterns, their hashes, and their applicability are unchanged. Main's schema 8 table and location keys join FR-006's map; phase 2's learning has the detail.
+
+### Phase 2 complete (revision 17)
+
+Reassessed in revision 17: the patterns, their hashes, and their applicability are unchanged. Phase 2's learning records its manual verification.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: Decisions, the local delete, the CLI, and the release check
@@ -370,3 +374,19 @@ The orchestrator relayed two Mediums on #136 and two Lows on #135; the owner cho
 - **Main's rebuilding marker and our stops.** Main's resolver skips a copy carrying the `rebuilding` marker; our `rebuild` stop writes `copy_rebuilt_for` before the rebuild, and Sync now retries an `own-database` copy rather than rebuilding it.
 - **Read copies read-only.** Listing `retrying` through a read-write open failed main's test of a copy that won't open; it reads through `orcnotes_core::read_only::open` now.
 - **Desktop isolation tests** pass only through `scripts/test-desktop.sh`, which points every real-data path nowhere; `cargo test -p orcnotes-desktop` alone fails three of them.
+
+### Phase 2's manual verification (T2.8)
+
+Run on 2026-12-08 on the owner's Mac, at `0f08bd4` (`track/workspace-delete` after #162), with a temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`. Nothing on the owner's machines, real data, or a real service was touched.
+
+- **The two-machine tests pass,** with the service in process: `tests/workspace_delete_round_trip.rs` (58), `receive_delete.rs`, and `workspace_delete_shared.rs`, all within `task check`.
+- **Their end state, every table read,** after AC-005's round trip (machine A deletes `turnip-secret` with some of its operations unsent, B syncs afterwards), scanning every value of every table for the word the workspace's name and work all hold:
+  - the service: 10 tables, 7 with rows (`connect_tokens` 2, `events` 5, `machines` 2, `operations` 33, `service` 1, `sqlite_sequence` 1, `workspaces` 1, B's own). Of the workspace's operations, 19 are `operation.erased` and 4 are the `workspace.delete`'s parts, its tombstone. No row holds the workspace's name or work;
+  - A: 40 tables, 9 with rows (`friction_policies` 1, `friction_policy_events` 1, `instruction_events` 5, `instructions` 4, `machines` 1, `skill_acks` 1, `sqlite_sequence` 16, `sync_outbox` 31, `sync_state` 4): its machine-level instructions and policies, and an outbox of erased and scrubbed operations. None holds it;
+  - B's own database: 40 tables, 10 with rows, its own workspace (`workspaces` 1, its workflows, statuses, and transitions, `instructions` 2, `sync_outbox` 2, `sync_state` 6). None holds it;
+  - B's copy of A: 40 tables, 7 with rows (`friction_policies` 1, `friction_policy_events` 1, `instruction_events` 5, `instructions` 4, `machines` 1, `sqlite_sequence` 14, `sync_state` 2, the copy's cursor and as-of time): A's machine-level work only, scrubbed. None holds it;
+  - B's record of deletions names `turnip-secret`, with its copy's checkpoint done.
+- **The release check passes on this tree:** `cargo run -p release-tools -- release-gate` printed "the workspace-delete release gate passes". The full dry run, `scripts/release/dry-run.sh`, wasn't run, as the orchestrator decided: it builds and installs the app through the owner's Homebrew and touches the release setup, and the plan's check names only the release gate.
+- **`task check` passes on this Mac.**
+
+Phase 2's tasks after revision 16 merged as #148 (T2.4, at `574331a`), #149 (T2.5, at `7cd2439`), #158 (T2.6, at `83a2071`), and #162 (T2.7, at `0f08bd4`), each after review and with CI green at its head. The execution started at plan revision 16 (`2026-12-08T03-50-23-929Z`) records each.
