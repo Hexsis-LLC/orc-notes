@@ -105,7 +105,7 @@ mod given_a_workspace {
 
         fn act() -> Value {
             let seeded = support::seeded();
-            commands::workspace_delete_preview(&seeded.state, "ws").unwrap()
+            commands::workspace_delete_preview(&seeded.state, None, "ws").unwrap()
         }
 
         #[test]
@@ -121,6 +121,11 @@ mod given_a_workspace {
         #[test]
         fn then_it_counts_its_unfinished_entries() {
             assert_eq!(act()["unfinished_entries"], 3);
+        }
+
+        #[test]
+        fn then_it_says_a_workspace_never_shared_isnt_shared() {
+            assert_eq!(act()["shared"], Value::Null);
         }
     }
 
@@ -181,7 +186,7 @@ mod given_another_machines_workspace {
     fn when_its_delete_is_previewed_then_it_is_refused_as_on_another_machine() {
         let seeded = support::seeded();
         received(&seeded);
-        let refused = commands::workspace_delete_preview(&seeded.state, "ws");
+        let refused = commands::workspace_delete_preview(&seeded.state, None, "ws");
         assert_eq!(code(refused), "WORKSPACE_ON_OTHER_MACHINE");
     }
 
@@ -263,6 +268,14 @@ mod given_a_shared_workspace_on_a_connected_machine {
     use super::*;
 
     #[test]
+    fn when_its_delete_is_previewed_then_it_names_the_service_it_is_shared_with() {
+        let connected = connected();
+        let preview =
+            commands::workspace_delete_preview(&connected.seeded.state, None, "ws").unwrap();
+        assert_eq!(preview["shared"]["service"], connected.service.url());
+    }
+
+    #[test]
     fn when_it_is_deleted_then_it_says_the_delete_waits_to_be_erased() {
         let connected = connected();
         let deleted = commands::workspace_delete(&connected.seeded.state, "ws", "ws").unwrap();
@@ -290,7 +303,7 @@ mod given_a_shared_workspace_on_a_connected_machine {
     fn when_the_service_removed_the_machine_then_its_preview_is_refused_as_removed() {
         let connected = connected();
         connection::mark_removed(&Files::in_dir(connected.seeded.state.dir())).unwrap();
-        let refused = commands::workspace_delete_preview(&connected.seeded.state, "ws");
+        let refused = commands::workspace_delete_preview(&connected.seeded.state, None, "ws");
         assert_eq!(code(refused), "SYNC_MACHINE_REMOVED");
     }
 

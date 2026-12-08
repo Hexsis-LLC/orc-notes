@@ -251,7 +251,7 @@ fn run_every_read(state: &AppState) {
     });
     let _ = commands::app_versions(state);
     let _ = commands::update_status(state);
-    let _ = commands::workspace_delete_preview(state, "ws");
+    let _ = commands::workspace_delete_preview(state, None, "ws");
 }
 
 /// Every file the reads may leave in the data folder: the database, and the

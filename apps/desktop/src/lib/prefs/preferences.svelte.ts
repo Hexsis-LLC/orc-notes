@@ -54,6 +54,15 @@ function remove(key: string): void {
 }
 
 /**
+ * Forgets the view remembered for a deleted workspace, so a new workspace of
+ * the same name opens in the list (workspace-delete FR-019, FR-020). A
+ * storage failure changes nothing and never stops the delete.
+ */
+export function forgetView(workspace: string): void {
+	remove(viewKey(workspace));
+}
+
+/**
  * Moves the view remembered for a workspace's former name to its name now,
  * unless the new name has its own, and forgets the former name's
  * (workspace-rename FR-019). A storage failure changes nothing.

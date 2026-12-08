@@ -21,6 +21,9 @@ export async function load() {
 			fixtures.setFixtureDatabase(database);
 		// A copy of another machine stopped, for the layout tests of issue #114.
 		if (params.get('sync') === 'stopped') fixtures.setFixtureSyncStopped(true);
+		// A delete waiting unsent, and a delete refused, for the workspace-delete screenshots.
+		if (params.get('sync') === 'unsent') fixtures.setFixtureDeletesUnsent(true);
+		if (params.get('delete') === 'refused') fixtures.setFixtureDeleteRefused(true);
 	}
 	// The platform picks the shortcuts and how they read, so it's known
 	// before anything renders; without an answer the app keeps macOS's.

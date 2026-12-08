@@ -24,6 +24,8 @@ import type {
 	Platform,
 	SkillStatus,
 	MachineShare,
+	DeletePreview,
+	WorkspaceDeleted,
 	Renumbered,
 	SyncStatus,
 	UpdateCheck,
@@ -233,17 +235,39 @@ export const api = {
 	platform: () => call<{ platform: Platform }>('platform'),
 	quitApp: () => call<null>('quit_app'),
 	syncStatus: () => call<SyncStatus>('sync_status'),
-	/** Connects, sharing and renumbering exactly what Settings showed. */
+	/**
+	 * Connects, sharing and renumbering exactly what Settings showed.
+	 * `abandonDeletes` names the workspaces whose unsent deletes the person
+	 * typed to abandon (workspace-delete FR-014).
+	 */
 	syncConnect: (
 		url: string,
 		token: string,
 		workspaces: string[],
 		machine: MachineShare,
-		renumber: Renumbered[]
-	) => call<SyncStatus>('sync_connect', { url, token, workspaces, machine, renumber }),
-	syncDisconnect: (reason: string) => call<SyncStatus>('sync_disconnect', { reason }),
+		renumber: Renumbered[],
+		abandonDeletes: string[] = []
+	) =>
+		call<SyncStatus>('sync_connect', {
+			url,
+			token,
+			workspaces,
+			machine,
+			renumber,
+			abandon_deletes: abandonDeletes
+		}),
+	syncDisconnect: (reason: string, abandonDeletes: string[] = []) =>
+		call<SyncStatus>('sync_disconnect', { reason, abandon_deletes: abandonDeletes }),
 	/** The other machines' work, from this machine's read-only copies. */
 	otherMachines: () => call<{ machines: OtherMachine[] }>('other_machines'),
 	/** Sends what's queued and fetches the other machines' work at once. */
-	syncNow: () => call<SyncedNow>('sync_now')
+	syncNow: () => call<SyncedNow>('sync_now'),
+	/**
+	 * What deleting a workspace would remove, or why it can't be deleted here;
+	 * another machine's, by its key, counted from that machine's copy.
+	 */
+	workspaceDeletePreview: (key: string) => call<DeletePreview>('workspace_delete_preview', on(key)),
+	/** Deletes a workspace once `confirm`, the name the person typed, is its name. */
+	workspaceDelete: (workspace: string, confirm: string) =>
+		call<WorkspaceDeleted>('workspace_delete', { workspace, confirm })
 };

@@ -1090,7 +1090,14 @@ fn refuse_unsent_deletes(
             names.iter().map(|name| format!("'{name}'")).collect::<Vec<_>>().join(", ")
         ),
     )
-    .with_details(serde_json::json!({ "workspaces": names })))
+    .with_details(serde_json::json!({
+        "workspaces": names,
+        "service": null,
+        "step": "connect",
+        "to": null,
+        "can_send": false,
+        "token_used": false,
+    })))
 }
 
 /// Records a snapshot of every workspace this machine has that it hasn't

@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Whether the workspace with global ID `gid` was ever shared with a sync
 /// service: it has a `shared:` key, or any row in the outbox.
-pub(crate) fn shared(conn: &Connection, gid: &str) -> Result<bool> {
+pub fn shared(conn: &Connection, gid: &str) -> Result<bool> {
     Ok(conn.query_row(
         "SELECT EXISTS (SELECT 1 FROM sync_outbox WHERE workspace = ?1)
              OR EXISTS (SELECT 1 FROM sync_state WHERE key LIKE 'shared:%:' || ?1)",

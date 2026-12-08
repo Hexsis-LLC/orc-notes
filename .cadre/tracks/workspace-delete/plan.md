@@ -1,8 +1,8 @@
 # Plan: Let a person delete a workspace
 
 - Track: `workspace-delete`
-- Spec revision: 17
-- Plan revision: 17
+- Spec revision: 18
+- Plan revision: 18
 - Status: proposed
 
 The track declares no Cadre dependency. The plan gates on `sync-service` instead. Here "phase N" means a phase of this plan, and "`sync-service` phase N" a phase of that track.
@@ -316,6 +316,7 @@ Manual verification (AC-018), the owner's last check before the merge, on this M
   - the layout tests covering the group and the dialog at every width, with axe-core reporting nothing.
 
   Follow the approved prototype and the owner's comments, and run `svelte-autofixer` on every changed component. Add the group and the dialog to `docs/design/desktop-app.md`'s Settings (FR-014, FR-015, FR-018, FR-019, AC-009, AC-010, AC-012, NFR-007).
+  Revision 18, the owner's wording after the screenshots: Settings › Sync says `SYNC_DELETE_UNSENT` in the app's own words, built from the refusal's details, with `step`, `to`, and `can_send` added to them, covering a switch, a new identity, a removed connection's disconnect, and deletes that can't be sent; and each Settings › Workspaces row, and the dialog's summary, shows the workspace's location as the Workspaces page does, never "No repository". The screenshots of the list and the Sync refusal and abandon are taken again.
   - Task dependencies: T4.1
   - Commit group: app-settings
 - [ ] T4.3 Test first: when the workspace a view shows disappears, the app goes to the workspace list within the watcher's interval with "The workspace <name> was deleted". This holds whether the app's delete, the CLI in another process, or another machine's delete removed it. A route or `orcnotes://` reference to a deleted workspace does the same, never showing an error screen. Either way the app removes the workspace's `orcnotes.view.<workspace>` key (FR-020, AC-013).
@@ -378,6 +379,7 @@ Pending. The orchestrator approves the track under the owner's standing rules. E
 - Plan revision 15, 2026-12-05: the re-check of PR #136: T2.3 rebuilds a copy only once for a delete its own database refuses. See `revisions/revision-15.md`.
 - Plan revision 16, 2026-12-07: merging `main`: new T2.4 removes a deleted workspace's renames and new T2.5 its location keys, locally and on every other machine; the round trip, the follow-up issue, and the manual verification move to T2.6, T2.7, and T2.8. See `revisions/revision-16.md`.
 - Plan revision 17, 2026-12-08: phase 2 is complete: T2.4 to T2.7 with the commits their pull requests merged at, and T2.8's manual verification. See `revisions/revision-17.md`.
+- Plan revision 18, 2026-12-08: the owner's wording after T4.2's screenshots: T4.2 says the Sync refusal in the app's own words and shows each workspace's location as the Workspaces page does. See `revisions/revision-18.md`.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->
