@@ -9,6 +9,7 @@
 
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
+use crate::updater::{CheckEvent, Checking};
 use crate::versions;
 use orcnotes_core::entry::{self, ListFilter};
 use orcnotes_core::map::{self, MapScope};
@@ -878,6 +879,7 @@ pub fn update_status(state: &AppState) -> CommandResult {
         orcnotes_core::VERSION,
     )?)?;
     status["install"] = value(state.install().current())?;
+    status["checking"] = json!(state.checks().running());
     Ok(status)
 }
 
@@ -899,15 +901,35 @@ pub fn set_update_check(state: &AppState, enabled: bool) -> CommandResult {
 /// the CLI reads. It writes only that file, Orc Notes' own management
 /// (ADR 0007).
 pub fn check_for_updates_with(state: &AppState, source: &dyn ReleaseSource) -> CommandResult {
+    check_for_updates_telling(state, source, &|_| {})
+}
+
+/// [`check_for_updates_with`], telling `tell` when the check starts and
+/// ends. While another check is asking, it asks nothing and answers
+/// `{outcome: "checking"}`: that check's end comes as its event.
+pub fn check_for_updates_telling(
+    state: &AppState,
+    source: &dyn ReleaseSource,
+    tell: &dyn Fn(CheckEvent),
+) -> CommandResult {
     // Where the system package manager updates the app, there's nothing to
     // check (release-arch-linux FR-006).
     if updates::DELIVERY == updates::Delivery::PackageManager {
         return Err(crate::updater::from_package_manager());
     }
-    let check = updates::check_now(&settings_path(state), source, orcnotes_core::VERSION, true)?;
+    let path = settings_path(state);
+    let check = match state.checks().begin() {
+        Some(checking) => {
+            let check = asking(checking, tell, || {
+                updates::check_now(&path, source, orcnotes_core::VERSION, true)
+            })?;
+            value(check)?
+        }
+        None => json!({ "outcome": "checking" }),
+    };
     Ok(json!({
         "check": check,
-        "status": updates::status(&settings_path(state), orcnotes_core::VERSION)?,
+        "status": updates::status(&path, orcnotes_core::VERSION)?,
     }))
 }
 
@@ -919,14 +941,47 @@ pub fn automatic_check_with(
     source: &dyn ReleaseSource,
     now: time::OffsetDateTime,
 ) -> CommandResult {
-    let check = updates::check(
-        &settings_path(state),
-        source,
-        orcnotes_core::VERSION,
-        false,
-        now,
-    )?;
-    value(check)
+    automatic_check_telling(state, source, now, &|_| {})
+}
+
+/// [`automatic_check_with`], telling `tell` when a check that asks starts
+/// and ends. An hourly wake that finds nothing due tells nothing, and one
+/// that finds a check by hand asking leaves the asking to it.
+pub fn automatic_check_telling(
+    state: &AppState,
+    source: &dyn ReleaseSource,
+    now: time::OffsetDateTime,
+    tell: &dyn Fn(CheckEvent),
+) -> CommandResult {
+    let path = settings_path(state);
+    let check = || updates::check(&path, source, orcnotes_core::VERSION, false, now);
+    let asks = updates::DELIVERY == updates::Delivery::AppUpdater && {
+        let settings = updates::read(&path)?;
+        settings.check_for_updates && updates::is_due(&settings, now)
+    };
+    if !asks {
+        return value(check()?);
+    }
+    match state.checks().begin() {
+        Some(checking) => value(asking(checking, tell, check)?),
+        None => value(updates::Check::NotDue),
+    }
+}
+
+/// Runs `check` while holding `checking`, telling `tell` it started, then,
+/// once the check is free again, that it ended and how.
+fn asking(
+    checking: Checking<'_>,
+    tell: &dyn Fn(CheckEvent),
+    check: impl FnOnce() -> orcnotes_core::Result<updates::Check>,
+) -> CommandResult<updates::Check> {
+    tell(CheckEvent::Started);
+    let checked = check().map_err(CommandError::from);
+    drop(checking);
+    tell(CheckEvent::Finished {
+        error: checked.as_ref().err().map(|error| error.message.clone()),
+    });
+    checked
 }
 
 /// What the move from OR Notes did, from the record it left in the data

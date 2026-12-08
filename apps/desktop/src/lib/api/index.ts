@@ -5,10 +5,13 @@ export {
 	onMenu,
 	onOpenReference,
 	onSyncChanged,
+	onUpdateCheckFinished,
+	onUpdateCheckStarted,
 	onUpdateFinished,
 	onUpdateProgress,
 	onUpdateStarted,
 	type MenuItem,
+	type UpdateCheckFinished,
 	type UpdateFinished,
 	type UpdateProgress
 } from './events';

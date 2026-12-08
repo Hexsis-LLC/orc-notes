@@ -6,8 +6,10 @@
 	release, then asks the person to restart (release-homebrew FR-010); the
 	CLI inside the app updates with it. `orcnotes update` opens Settings with
 	`orcnotes://app/update`, which starts the install (FR-011). While update checks
-	are off, every update action is disabled and says why. Changing anything
-	here touches only Orc Notes itself (ADR 0007).
+	are off, every update action is disabled and says why. While a check runs,
+	by hand from any window or automatically, Check now shows it working and
+	waits for it rather than starting another. Changing anything here touches
+	only Orc Notes itself (ADR 0007).
 -->
 <script lang="ts">
 	import { writeText } from '@tauri-apps/plugin-clipboard-manager';
@@ -19,6 +21,8 @@
 		api,
 		ApiError,
 		live,
+		onUpdateCheckFinished,
+		onUpdateCheckStarted,
 		onUpdateFinished,
 		onUpdateProgress,
 		onUpdateStarted,
@@ -76,6 +80,12 @@
 
 	let skillMessage = $state<{ kind: 'ack' | 'error'; text: string } | null>(null);
 	let updateError = $state<string | null>(null);
+	/** Whether this page's Check now is waiting for its answer. */
+	let asking = $state(false);
+	/** Whether this page's Check now found another check asking, and waits for its end to say how it went. */
+	let joined = $state(false);
+	/** Whether a check runs: this page's, another window's, or the automatic one. */
+	let checking = $derived(asking || updates.value?.checking === true);
 	/** Whether this page asked for the install that's running. */
 	let asked = $state(false);
 	/** The download's progress, as the app reports it while it runs. */
@@ -126,6 +136,21 @@
 				void updates.refetch();
 			}),
 			onUpdateProgress((reported) => (progress = reported)),
+			// Any window's check, or the automatic one, shows here as it runs.
+			onUpdateCheckStarted(() => void updates.refetch()),
+			onUpdateCheckFinished((finished) => {
+				// The check that Check now waited for says how it went here.
+				if (joined) {
+					joined = false;
+					if (finished.error) {
+						updateError = finished.error;
+						toasts.error(`Couldn't check for updates: ${finished.error}`);
+					} else {
+						toasts.show('Checked for updates');
+					}
+				}
+				void updates.refetch();
+			}),
 			// Any window's install ending reloads the status here too, so a
 			// reopened Settings leaves Installing… for Restart or Update.
 			onUpdateFinished((finished) => {
@@ -173,13 +198,21 @@
 
 	async function checkNow() {
 		updateError = null;
+		asking = true;
 		try {
 			const { check } = await api.checkForUpdates();
-			toasts.show(check.outcome === 'disabled' ? check.reason : 'Checked for updates');
-			void updates.refetch();
+			// Another check is asking already: its end says how it went.
+			if (check.outcome === 'checking') joined = true;
+			else toasts.show(check.outcome === 'disabled' ? check.reason : 'Checked for updates');
 		} catch (reason) {
 			updateError = ApiError.from(reason).message;
 			toasts.error(`Couldn't check for updates: ${updateError}`);
+		} finally {
+			// The button comes back only once the status shows what was found.
+			await updates.refetch();
+			asking = false;
+			// The check waited for may have ended before its answer came back.
+			if (joined && updates.value?.checking !== true) joined = false;
 		}
 	}
 
@@ -312,10 +345,11 @@
 						{#snippet control()}
 							<ActionButton
 								disabled={!updates.value || releaseReason !== null}
+								busy={checking}
 								describedby={releaseReason ? 'update-reason' : undefined}
 								onclick={() => void checkNow()}
 							>
-								Check now
+								{checking ? 'Checking…' : 'Check now'}
 							</ActionButton>
 						{/snippet}
 						{#snippet note()}

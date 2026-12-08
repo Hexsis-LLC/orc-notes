@@ -174,18 +174,24 @@ pub fn run() {
                 let _ = handle.emit("sync-changed", ());
             });
             // The automatic update check: it asks only while update checks
-            // are on, at most once a day, and only records what it found.
-            // Only macOS checks.
+            // are on, at most once a day, never beside a check by hand, and
+            // only records what it found. Only macOS checks.
             #[cfg(target_os = "macos")]
             if orcnotes_core::updates::ENABLED {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
                     loop {
                         let source = updater::AppReleaseSource::new(handle.clone());
-                        let checked = commands::automatic_check_with(
+                        // The sidebar and every open Settings show the check
+                        // running, then reload what it found.
+                        let tell = |event: updater::CheckEvent| {
+                            let _ = handle.emit(event.name(), event.payload());
+                        };
+                        let checked = commands::automatic_check_telling(
                             &handle.state::<AppState>(),
                             &source,
                             time::OffsetDateTime::now_utc(),
+                            &tell,
                         );
                         if let Err(error) = checked {
                             applog::line(format!(

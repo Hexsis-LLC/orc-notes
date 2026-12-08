@@ -177,6 +177,7 @@ pub struct AppState {
     blocked: Mutex<Option<Blocked>>,
     resolver: Option<Resolver>,
     install: crate::updater::Installs,
+    checks: crate::updater::Checks,
     sync: crate::sync::SyncWorker,
 }
 
@@ -190,6 +191,7 @@ impl AppState {
             blocked: Mutex::new(None),
             resolver: None,
             install: crate::updater::Installs::default(),
+            checks: crate::updater::Checks::default(),
             sync: crate::sync::SyncWorker::default(),
         }
     }
@@ -203,6 +205,12 @@ impl AppState {
     /// restart.
     pub fn install(&self) -> &crate::updater::Installs {
         &self.install
+    }
+
+    /// The app's update check: whether one is asking for the newest release
+    /// now, by hand or automatically.
+    pub fn checks(&self) -> &crate::updater::Checks {
+        &self.checks
     }
 
     /// The state for the default data folder under the OS app-data folder
@@ -228,6 +236,7 @@ impl AppState {
             blocked: Mutex::new(blocked),
             resolver: Some(resolver),
             install: crate::updater::Installs::default(),
+            checks: crate::updater::Checks::default(),
             sync: crate::sync::SyncWorker::default(),
         }
     }

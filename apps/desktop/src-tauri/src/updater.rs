@@ -122,6 +122,75 @@ impl Installs {
     }
 }
 
+/// The app's one update check: whether a check, by hand or automatic, is
+/// asking for the newest release now, so a second never starts beside it.
+#[derive(Debug, Default)]
+pub struct Checks(std::sync::atomic::AtomicBool);
+
+impl Checks {
+    /// Takes the check, or gives nothing while another check holds it. The
+    /// check is free again when the returned [`Checking`] drops.
+    pub fn begin(&self) -> Option<Checking<'_>> {
+        use std::sync::atomic::Ordering;
+        self.0
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .ok()
+            .map(|_| Checking(self))
+    }
+
+    /// Whether a check is asking now.
+    pub fn running(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+/// A check that's running; dropping it ends the check.
+#[derive(Debug)]
+pub struct Checking<'a>(&'a Checks);
+
+impl Drop for Checking<'_> {
+    fn drop(&mut self) {
+        (self.0)
+            .0
+            .store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// What a check that asks for the newest release tells every window, so the
+/// sidebar and every open Settings show it as it happens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CheckEvent {
+    /// A check started asking.
+    Started,
+    /// The check ended: it recorded what it found, or failed with `error`.
+    Finished { error: Option<String> },
+}
+
+impl CheckEvent {
+    /// The event's name.
+    pub fn name(&self) -> &'static str {
+        match self {
+            CheckEvent::Started => CHECK_STARTED_EVENT,
+            CheckEvent::Finished { .. } => CHECK_FINISHED_EVENT,
+        }
+    }
+
+    /// The event's payload: none for a start, `{error}` for an end.
+    pub fn payload(&self) -> serde_json::Value {
+        match self {
+            CheckEvent::Started => serde_json::Value::Null,
+            CheckEvent::Finished { error } => serde_json::json!({ "error": error }),
+        }
+    }
+}
+
+/// The event that says a check started asking for the newest release.
+pub const CHECK_STARTED_EVENT: &str = "update-check-started";
+
+/// The event that says a check ended, so every window reloads the update
+/// status: `{error}`, null when the check recorded what it found.
+pub const CHECK_FINISHED_EVENT: &str = "update-check-finished";
+
 /// The event that says an install started, so every open Settings clears a
 /// failure it shows from an earlier install and reloads the status.
 pub const STARTED_EVENT: &str = "update-started";
