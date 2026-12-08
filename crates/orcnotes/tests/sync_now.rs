@@ -627,28 +627,42 @@ mod given_a_copy_an_older_version_stopped_at_a_machines_second_share {
              UPDATE instructions SET number = 7 WHERE workspace_id IS NULL;",
         );
         mac.ok(&["instructions", "list", "--layer", "global"]);
+        mac.ok(&["sync", "now"]);
+        let share = service.last_seq();
         mac.write(&["log", "add", "After the share."]);
         mac.ok(&["sync", "now"]);
         let omarchy = Env::new();
         omarchy.ok(&["init"]);
         connect(&service, &omarchy, "omarchy");
         omarchy.ok(&["sync", "now"]);
+        // The copy as the old version left it: applied up to the share,
+        // stopped at it, and holding nothing after it, so only a rebuild
+        // brings the work after the share.
         let dir = orcnotes::copies::copy_dir(&omarchy.data, &mac_id);
         let stopped = serde_json::json!({
             "machine": mac_id,
-            "seq": service.last_seq(),
+            "seq": share,
             "version": "0.5.0",
             "cause": "other",
             "why": "database error: FOREIGN KEY constraint failed",
         });
-        let conn =
-            rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
-        conn.execute(
-            "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [stopped.to_string()],
-        )
-        .unwrap();
+        let copy = orcnotes_core::Store::open(&dir).unwrap();
+        copy.connection()
+            .execute("DELETE FROM log_lines WHERE text = 'After the share.'", [])
+            .unwrap();
+        copy.connection()
+            .execute(
+                "UPDATE sync_state SET value = ?1 WHERE key = 'copy_cursor'",
+                [share - 1],
+            )
+            .unwrap();
+        copy.connection()
+            .execute(
+                "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [stopped.to_string()],
+            )
+            .unwrap();
         (service, mac_id, omarchy)
     }
 
