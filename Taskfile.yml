@@ -22,8 +22,11 @@ tasks:
       - ./scripts/install-cli.sh
 
   app:dev:
-    desc: Run the desktop app from this checkout, read-only on your real Orc Notes database (see docs/development/desktop-app.md)
+    desc: Run the desktop app from this checkout on the data folder ORCNOTES_DATA_DIR names, which it requires, since the app can delete a workspace (see docs/development/desktop-app.md)
     dir: apps/desktop
+    preconditions:
+      - sh: test -n "$ORCNOTES_DATA_DIR"
+        msg: 'task app:dev needs ORCNOTES_DATA_DIR, so a development build never reaches your real data: the app can delete a workspace. Run `export ORCNOTES_DATA_DIR="$(mktemp -d)" CLAUDE_CONFIG_DIR="$(mktemp -d)"`, seed it with `orcnotes init`, then run `task app:dev` again (docs/development/desktop-app.md, "Run it").'
     cmds:
       - pnpm install --frozen-lockfile
       - pnpm tauri dev

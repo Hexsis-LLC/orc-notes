@@ -44,9 +44,11 @@ mod given_the_registered_commands {
     // three sync commands manage the sync connection, Orc Notes' own
     // management (ADR 0007's 2026-12-01 note); `other_machines` only reads
     // the other machines' read-only copies, and `sync_now` sends and fetches
-    // at once, as the worker does (its 2026-12-03 note).
+    // at once, as the worker does (its 2026-12-03 note). The two workspace
+    // delete commands are the one place the app changes work, a person's
+    // delete in Settings › Workspaces (workspace-delete FR-017).
     #[test]
-    fn then_they_are_exactly_the_contracts_36() {
+    fn then_they_are_exactly_the_contracts_38() {
         assert_eq!(
             COMMANDS,
             [
@@ -86,6 +88,8 @@ mod given_the_registered_commands {
                 "sync_disconnect",
                 "other_machines",
                 "sync_now",
+                "workspace_delete_preview",
+                "workspace_delete",
             ]
         );
     }

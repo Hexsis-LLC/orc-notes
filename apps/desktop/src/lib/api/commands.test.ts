@@ -44,7 +44,9 @@ describe('Given the command list', () => {
 			'sync_connect',
 			'sync_disconnect',
 			'other_machines',
-			'sync_now'
+			'sync_now',
+			'workspace_delete_preview',
+			'workspace_delete'
 		]);
 	});
 });
