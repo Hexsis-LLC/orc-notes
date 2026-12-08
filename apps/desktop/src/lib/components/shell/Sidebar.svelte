@@ -1,11 +1,14 @@
 <!--
 	The app's sidebar: the Open reference field, the main navigation, the
-	workspaces, and Settings. 240 px wide on the side surface.
+	workspaces, and Settings, on the side surface. 240 px wide unless its
+	handle (SidebarResizer) resized it beside the main column.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { resolve } from '$lib/nav/route';
 	import { page } from '$app/state';
+	import { drawer } from '$lib/nav/drawer.svelte';
+	import SidebarResizer from './SidebarResizer.svelte';
 	import Icon from '../Icon.svelte';
 	import type { IconName } from '../icons';
 
@@ -130,6 +133,8 @@
 			{#if version}<span class="count">v{version}</span>{/if}
 		</a>
 	</div>
+	<!-- Only beside the main column: the drawer keeps its 240 px. -->
+	{#if !drawer.narrow}<SidebarResizer />{/if}
 </aside>
 
 <style>
