@@ -631,6 +631,9 @@ pub fn edit(
     if version::write_entry_version(conn, entry.row, acting.id, next_step_note(changed_next))?
         .is_none()
     {
+        if let Some(checked) = check_if_overdue(conn, workspace, acting, &entry, None)? {
+            return Ok(checked);
+        }
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
@@ -638,7 +641,8 @@ pub fn edit(
                 entry.id
             ),
         )
-        .with_details(json!({"entry": entry.id})));
+        .with_details(json!({"entry": entry.id}))
+        .as_repeat());
     }
     load(conn, entry.row)
 }
@@ -718,6 +722,12 @@ pub fn set_next_step_with(
     let revisit_changed = revisit != entry.revisit_at;
     crate::revisit::write(conn, entry.row, revisit.as_deref())?;
     if !write_next_step_if_new(conn, entry.row, next)? && !revisit_changed {
+        // The same next step settles no drift: only a new one does (spec
+        // FR-015), so a drifting entry still refuses (issue #141).
+        next_step::ensure_current(conn, &[entry.row])?;
+        if let Some(checked) = check_if_overdue(conn, workspace, acting, &entry, None)? {
+            return Ok(checked);
+        }
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
@@ -726,11 +736,91 @@ pub fn set_next_step_with(
                 next.by()
             ),
         )
-        .with_details(json!({"entry": entry.id})));
+        .with_details(json!({"entry": entry.id}))
+        .as_repeat());
     }
     crate::human_step::ensure_placed(conn, entry.row, Some(next), Some(&entry.status))?;
     version::write_entry_version(conn, entry.row, acting.id, next_step_note(true))?;
     load(conn, entry.row)
+}
+
+/// Whether a change that leaves `entry` in its status, giving it `notes`
+/// and the revisit time `revisit`, as resolved, would leave it exactly as it
+/// is: every next step and human note it gives is the one the entry has, and
+/// the revisit time is the entry's own (a change clears a revisit time it
+/// isn't given). The reason isn't the entry's state, so it doesn't count
+/// (issue #141).
+fn notes_leave_as_is(
+    conn: &Connection,
+    entry: &Entry,
+    notes: ChangeNotes<'_>,
+    revisit: Option<&str>,
+) -> Result<bool> {
+    if revisit != entry.revisit_at.as_deref() {
+        return Ok(false);
+    }
+    if let Some(next) = notes.next_step
+        && !next_step::is_current(conn, entry.row, next)?
+    {
+        return Ok(false);
+    }
+    if let Some(note) = notes.human_note {
+        let current: Option<String> = conn.query_row(
+            "SELECT human_note FROM entries WHERE id = ?1",
+            [entry.row],
+            |r| r.get(0),
+        )?;
+        if current.as_deref() != Some(note.as_str()) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// When `entry` is overdue, counts a repeat of a write that resolves an
+/// overdue entry as a check of it, as `entry touch` does: writes a version
+/// whose changed field is `touched`, with `reason`, which restarts its
+/// clock and changes no field value. Returns the entry then, or `None` when
+/// it isn't overdue, so the repeat writes nothing (issue #141, review of
+/// PR #146).
+fn check_if_overdue(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    entry: &Entry,
+    reason: Option<&str>,
+) -> Result<Option<Entry>> {
+    if !crate::staleness::resolves_overdue(conn, workspace, acting, Some(&entry.id))? {
+        return Ok(None);
+    }
+    version::write_entry_version(
+        conn,
+        entry.row,
+        acting.id,
+        version::VersionNote {
+            reason,
+            also_changed: &[TOUCHED_FIELD],
+        },
+    )?;
+    load(conn, entry.row).map(Some)
+}
+
+/// Whether `entry`'s latest version changed nothing but `touched`: a touch,
+/// or a repeat that counted as a check of the overdue entry (issue #141).
+pub fn only_touched(conn: &Connection, entry: &Entry) -> Result<bool> {
+    let changed: Option<String> = conn
+        .query_row(
+            "SELECT changed FROM entry_versions
+              WHERE entry_id = ?1 ORDER BY version DESC LIMIT 1",
+            [entry.row],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(changed) = changed else {
+        return Ok(false);
+    };
+    let changed: Vec<String> = serde_json::from_str(&changed)?;
+    Ok(changed == [TOUCHED_FIELD])
 }
 
 /// Writes `note`, when given, as the entry's human note, so the version the
@@ -796,7 +886,8 @@ pub fn set_human_note(
         return Err(Error::new(
             ErrorCode::NoChange,
             format!("{} already has this human note; nothing changed", entry.id),
-        ));
+        )
+        .as_repeat());
     }
     write_human_note(conn, entry.row, Some(note))?;
     version::write_entry_version(conn, entry.row, acting.id, Default::default())?;
@@ -1716,6 +1807,52 @@ pub fn set_status_with(
     let workflow = workflow::get(conn, workspace, &entry.workflow)?;
     let target = workflow.status(status)?.clone();
     if target.name == entry.status {
+        let revisit = notes.revisit.map(crate::revisit::resolve).transpose()?;
+        if notes_leave_as_is(conn, &entry, notes, revisit.as_deref())? {
+            next_step::ensure_current(conn, &[entry.row])?;
+            let reason = notes.reason.map(Reason::as_str);
+            if let Some(checked) = check_if_overdue(conn, workspace, acting, &entry, reason)? {
+                return Ok(checked);
+            }
+            return Err(Error::new(
+                ErrorCode::NoChange,
+                format!(
+                    "{} is already in '{}' with what this change gives; nothing changed",
+                    entry.id, entry.status
+                ),
+            )
+            .with_details(json!({"entry": entry.id, "status": entry.status}))
+            .as_repeat());
+        }
+        if let Some(parked) = entry.revisit_at.as_deref()
+            && revisit.is_none()
+            && notes_leave_as_is(conn, &entry, notes, Some(parked))?
+        {
+            // The advice to keep the revisit time holds only while it is
+            // ahead: a passed one is refused as `--revisit`.
+            let advice = if crate::revisit::is_parked(Some(parked)) {
+                format!(
+                    "To keep the revisit time, so the change repeats exactly, give `--revisit {parked}`; park an entry with `--revisit` on the `entry status` or `entry next` that gives its step, never a separate `entry touch` after it, so a re-run batch repeats each step"
+                )
+            } else {
+                format!(
+                    "That time has passed: run `orcnotes entry next {} --next-step <text> --next-by <owner>`, which clears it, or add a later `--revisit <when>` to that command to park it again",
+                    entry.id
+                )
+            };
+            return Err(Error::new(
+                ErrorCode::NoChange,
+                format!(
+                    "{} is already in '{}', and this change would only clear its revisit time, {parked}; nothing changed. {advice}",
+                    entry.id, entry.status
+                ),
+            )
+            .with_details(json!({
+                "entry": entry.id,
+                "status": entry.status,
+                "revisit_at": parked,
+            })));
+        }
         let advice = if notes.human_note.is_some() {
             format!(
                 "; to rewrite its human note, run `orcnotes entry human-note set {} --text <text>`",
@@ -1957,7 +2094,17 @@ pub fn set_workflow_with(
     let target = workflow::get(conn, workspace, workflow)?;
     let target_status = target.status(status)?;
     if target.name == entry.workflow && target_status.name == entry.status {
-        return Err(Error::new(
+        // A move between workflows clears the revisit time, so only an
+        // entry with none is left exactly as it is.
+        let repeat = entry.revisit_at.is_none() && notes_leave_as_is(conn, &entry, notes, None)?;
+        if repeat {
+            next_step::ensure_current(conn, &[entry.row])?;
+            let reason = notes.reason.map(Reason::as_str);
+            if let Some(checked) = check_if_overdue(conn, workspace, acting, &entry, reason)? {
+                return Ok(checked);
+            }
+        }
+        let error = Error::new(
             ErrorCode::NoChange,
             format!(
                 "{} is already in '{}' of '{}'; nothing changed",
@@ -1968,7 +2115,8 @@ pub fn set_workflow_with(
             "entry": entry.id,
             "workflow": entry.workflow,
             "status": entry.status,
-        })));
+        }));
+        return Err(if repeat { error.as_repeat() } else { error });
     }
     if target.name == entry.workflow {
         return Err(Error::new(
@@ -2937,6 +3085,11 @@ pub fn move_to_session(
         |r| r.get(0),
     )?;
     if owner == target.id {
+        next_step::ensure_current(conn, &[entry.row])?;
+        let checked = check_if_overdue(conn, workspace, acting, &entry, Some(reason.as_str()))?;
+        if let Some(checked) = checked {
+            return Ok(checked);
+        }
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
@@ -2944,7 +3097,8 @@ pub fn move_to_session(
                 entry.id, entry.session
             ),
         )
-        .with_details(json!({"entry": entry.id, "session": entry.session})));
+        .with_details(json!({"entry": entry.id, "session": entry.session}))
+        .as_repeat());
     }
     next_step::ensure_current(conn, &[entry.row])?;
     conn.execute(

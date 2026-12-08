@@ -103,3 +103,59 @@ mod given_a_machine_share {
         assert!(error.message.contains("can't be applied at schema"));
     }
 }
+
+/// Schema 9 adds `instructions.scope_machine` and `owner_machine`
+/// (sync-service phase 5, FR-033).
+mod given_a_schema_8_snapshot {
+    use super::*;
+
+    fn with_instruction_columns(columns: &[&str]) -> WorkspaceSnapshot {
+        let mut migrated = snapshot(&["workspaces", "instructions"]);
+        migrated.tables[1].columns = columns.iter().map(|c| (*c).to_owned()).collect();
+        migrated
+    }
+
+    #[test]
+    fn when_it_is_migrated_then_its_tables_are_unchanged() {
+        let mut migrated = with_instruction_columns(&["id", "layer", "text"]);
+        migrate(&mut migrated, 8).unwrap();
+        assert_eq!(migrated, with_instruction_columns(&["id", "layer", "text"]));
+    }
+
+    #[test]
+    fn when_it_carries_a_scope_machine_then_it_is_refused() {
+        let mut migrated = with_instruction_columns(&["id", "scope_machine"]);
+        let error = migrate(&mut migrated, 8).unwrap_err();
+        assert!(error.message.contains("doesn't have"));
+    }
+}
+
+mod given_a_schema_8_machine_share {
+    use super::*;
+    use orcnotes_core::sync::operation::MachineSnapshot;
+    use orcnotes_core::sync::snapshot::migrate_machine;
+
+    fn share(columns: &[&str]) -> MachineSnapshot {
+        MachineSnapshot {
+            tables: vec![SnapshotTable {
+                table: "instructions".to_owned(),
+                columns: columns.iter().map(|c| (*c).to_owned()).collect(),
+                rows: Vec::new(),
+            }],
+        }
+    }
+
+    #[test]
+    fn when_it_is_migrated_then_its_tables_are_unchanged() {
+        let mut migrated = share(&["id", "layer", "text"]);
+        migrate_machine(&mut migrated, 8).unwrap();
+        assert_eq!(migrated, share(&["id", "layer", "text"]));
+    }
+
+    #[test]
+    fn when_it_carries_an_owner_machine_then_it_is_refused() {
+        let mut migrated = share(&["id", "owner_machine"]);
+        let error = migrate_machine(&mut migrated, 8).unwrap_err();
+        assert!(error.message.contains("doesn't have"));
+    }
+}

@@ -295,6 +295,32 @@ fn out_of_numbers() -> Error {
 /// after `highest` when there's no slot: how a connected machine numbers a
 /// new entry, fog item, or instruction so no other machine takes it
 /// (ADR 0015). A number above [`NUMBER_CEILING`] is refused, never wrapped.
+/// The next number above `highest` for a global, harness, or machine
+/// instruction of the machine in `slot`: one whose last two digits are the
+/// slot and 0, such as 20, 120, 220 for slot 2, so no two machines'
+/// instructions share a number, nor do they share one with a workspace's,
+/// which end in 1 to 9 (sync-service phase 5, FR-035; the owner's "Number by
+/// machine slot").
+pub fn machine_number_after(highest: i64, slot: u8) -> Result<i64> {
+    let ending = i64::from(slot) * 10;
+    let base = (highest - highest.rem_euclid(100)).checked_add(ending);
+    base.and_then(|base| {
+        if base > highest {
+            Some(base)
+        } else {
+            base.checked_add(100)
+        }
+    })
+    .filter(|next| *next <= NUMBER_CEILING)
+    .ok_or_else(out_of_numbers)
+}
+
+/// Whether `number` is one the machine in `slot` numbers its global,
+/// harness, and machine instructions with ([`machine_number_after`]).
+pub fn in_machine_numbers(number: i64, slot: u8) -> bool {
+    number.rem_euclid(100) == i64::from(slot) * 10
+}
+
 pub fn number_after(highest: i64, slot: Option<u8>) -> Result<i64> {
     let next = match slot {
         None => highest.checked_add(1),
@@ -328,7 +354,7 @@ pub fn instruction_number(
 ) -> Result<i64> {
     match (slot, machine_level) {
         (None, _) => number_after(everywhere, None),
-        (Some(_), true) => number_after(everywhere, Some(0)),
+        (Some(slot), true) => machine_number_after(everywhere, slot),
         (Some(slot), false) => number_after(around, Some(slot)),
     }
 }
@@ -371,6 +397,33 @@ pub fn register(conn: &Connection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod given_a_machine_level_instruction_in_slot_2 {
+        use super::*;
+
+        #[test]
+        fn when_the_highest_number_ends_below_20_then_the_next_ends_in_20_in_the_same_hundred() {
+            assert_eq!(machine_number_after(14, 2).unwrap(), 20);
+        }
+
+        #[test]
+        fn when_the_highest_number_ends_above_20_then_the_next_is_in_the_next_hundred() {
+            assert_eq!(machine_number_after(57, 2).unwrap(), 120);
+        }
+
+        #[test]
+        fn when_the_highest_number_ends_in_20_then_the_next_is_a_hundred_more() {
+            assert_eq!(machine_number_after(120, 2).unwrap(), 220);
+        }
+
+        #[test]
+        fn then_220_is_one_of_its_numbers_and_210_isnt() {
+            assert_eq!(
+                (in_machine_numbers(220, 2), in_machine_numbers(210, 2)),
+                (true, false)
+            );
+        }
+    }
 
     mod given_a_slot {
         use super::*;

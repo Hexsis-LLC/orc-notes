@@ -1,8 +1,10 @@
 <!--
 	Other machines (sync-service FR-018, FR-030): every other machine as this
 	machine's read-only copy of it holds it: whether its copy stopped, its
-	workspaces, which open in the main views, and its own global and harness
-	instructions and friction policies. Nothing here can be changed: agents change a machine's work
+	workspaces, which open in the main views, its own global, harness, and
+	machine instructions, each saying which machines it applies on
+	(sync-service FR-032), and its friction policies, which apply only on it.
+	Nothing here can be changed: agents change a machine's work
 	only on that machine (ADR 0007). It follows the sync worker, so work
 	another machine sends shows as it arrives.
 -->
@@ -14,9 +16,11 @@
 	import StoppedCopy from '$lib/components/sync/StoppedCopy.svelte';
 	import { cadenceLabel } from '$lib/format/cadence';
 	import { harnessName } from '$lib/format/harness';
+	import { appliesOn } from '$lib/format/scope';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 
 	const result = live(() => api.otherMachines());
+	let here = $derived(result.value?.this_machine ?? null);
 	// Each machine's workspaces open in the main views, from its copy
 	// (sync-service FR-030); this page links to them.
 	const cards = live(() => api.workspaces());
@@ -118,15 +122,17 @@
 				{/if}
 				{#each instructionsOf(machine.instructions) as group (group.label)}
 					<section class="workspace" aria-label={`${group.label} instructions on ${machine.name}`}>
-						<h3>
-							{group.label} instructions <span class="meta">apply only on {machine.name}</span>
-						</h3>
+						<h3>{group.label} instructions</h3>
 						<ul class="entries">
 							{#each group.instructions as instruction (instruction.id)}
 								<li>
 									<span class="id">{instruction.id}</span>
 									<span class="title">{instruction.text}</span>
-									<span class="meta">{cadenceLabel(instruction.cadence)}</span>
+									<span class="meta">
+										{[appliesOn(instruction, here), cadenceLabel(instruction.cadence)]
+											.filter(Boolean)
+											.join(' · ')}
+									</span>
 								</li>
 							{/each}
 						</ul>

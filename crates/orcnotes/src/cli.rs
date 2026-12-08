@@ -412,6 +412,35 @@ impl Command {
     /// Whether the command takes `--machine`: the reads that name a
     /// workspace, which read another machine's read-only copy with it
     /// (sync-service FR-028). The list is pinned by a test.
+    /// Whether `--machine` scopes the command's instruction to a machine,
+    /// rather than reading a copy: `instructions add` and `instructions
+    /// edit` (sync-service FR-032).
+    pub fn scopes_machine(&self) -> bool {
+        matches!(
+            self,
+            Command::Instructions(InstructionsArgs {
+                command: Some(InstructionsCommand::Add { .. } | InstructionsCommand::Edit { .. }),
+                ..
+            })
+        )
+    }
+
+    /// Moves `machine`, the global `--machine`, into the instruction change
+    /// it scopes; see [`Command::scopes_machine`].
+    pub fn take_scope_machine(&mut self, machine: Option<String>) {
+        if let Command::Instructions(InstructionsArgs {
+            command:
+                Some(
+                    InstructionsCommand::Add { machine: scope, .. }
+                    | InstructionsCommand::Edit { machine: scope, .. },
+                ),
+            ..
+        }) = self
+        {
+            *scope = machine;
+        }
+    }
+
     pub fn takes_machine(&self) -> bool {
         match self {
             // A reference names its own machine; a context check and the
@@ -836,10 +865,14 @@ pub struct InstructionsArgs {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum InstructionsCommand {
-    /// Add an instruction.
+    /// Add an instruction. On a connected machine, global and harness
+    /// instructions apply on every machine; `--machine <name>` scopes one to
+    /// one machine: `--layer machine --machine <name>` for every session
+    /// there, or `--layer harness --harness <harness> --machine <name>` for
+    /// one harness there.
     Add {
         text: String,
-        /// global, harness, or workspace.
+        /// global, harness, machine, or workspace.
         #[arg(long, value_parser = parse_layer)]
         layer: Layer,
         /// The harness, for the harness layer.
@@ -848,14 +881,27 @@ pub enum InstructionsCommand {
         /// start, close, every:<N>, or every:<N>/<duration> (such as every:10/30m).
         #[arg(long, value_parser = parse_cadence)]
         cadence: Cadence,
+        /// The one machine it applies on, from the global `--machine`
+        /// (sync-service FR-032).
+        #[arg(skip)]
+        machine: Option<String>,
     },
-    /// Change an instruction's text or cadence.
+    /// Change an instruction's text or cadence, or with `--machine <name>`
+    /// keep a global or harness one to one machine, and with
+    /// `--any-machine` let it apply on every machine again.
     Edit {
         id: String,
         #[arg(long)]
         text: Option<String>,
         #[arg(long, value_parser = parse_cadence)]
         cadence: Option<Cadence>,
+        /// The one machine it applies on from now, from the global
+        /// `--machine` (sync-service FR-032).
+        #[arg(skip)]
+        machine: Option<String>,
+        /// Apply it on every machine again.
+        #[arg(long)]
+        any_machine: bool,
     },
     /// Remove an instruction, keeping it in history: it is never due again.
     Remove {
@@ -874,8 +920,7 @@ pub enum InstructionsCommand {
         #[arg(long)]
         removed: bool,
         /// Also list every other machine's global and harness instructions,
-        /// from their read-only copies here, each with its machine. They
-        /// apply only on their own machine.
+        /// from their read-only copies here, each with its machine.
         #[arg(long)]
         all_machines: bool,
     },

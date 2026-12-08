@@ -289,14 +289,16 @@ fn take_tables(
 /// global and harness instructions, with their history, and its global
 /// friction policies, with theirs.
 const MACHINE_TABLES: &[(&str, &str)] = &[
+    // Only this machine's own: another machine's, kept here from its copy
+    // (sync-service phase 5), it shares itself.
     (
         "instructions",
-        "SELECT * FROM instructions WHERE workspace_id IS NULL",
+        "SELECT * FROM instructions WHERE workspace_id IS NULL AND owner_machine IS NULL",
     ),
     (
         "instruction_events",
         "SELECT * FROM instruction_events WHERE instruction_id IN (
-             SELECT id FROM instructions WHERE workspace_id IS NULL)",
+             SELECT id FROM instructions WHERE workspace_id IS NULL AND owner_machine IS NULL)",
     ),
     (
         "friction_policies",
@@ -308,10 +310,11 @@ const MACHINE_TABLES: &[(&str, &str)] = &[
     ),
 ];
 
-/// This machine's global and harness instructions and global friction
-/// policies, with their history: what its share carries, for other
-/// machines to show read-only, labelled (decision 4 of "Build sync to the
-/// approved plan"). They apply only on this machine.
+/// This machine's own global, harness, and machine instructions and global
+/// friction policies, with their history: what its share carries. The other
+/// machines keep its instructions and apply them as each one's scope says
+/// (sync-service phase 5, FR-033); its friction policies apply only on this
+/// machine (decision 4 of "Build sync to the approved plan").
 pub fn take_machine(conn: &Connection) -> Result<MachineSnapshot> {
     Ok(MachineSnapshot {
         tables: take_tables(conn, MACHINE_TABLES, None)?,
@@ -830,7 +833,8 @@ pub fn remove_received(conn: &Connection, gid: &str) -> Result<()> {
 /// harness instructions and global friction policies, with their history,
 /// as that machine holds them. Only a read-only copy of that machine does
 /// this, so the machine's later changes to them replay there (phase 3); any
-/// rows an earlier share mirrored are replaced. Every table must be one a
+/// rows an earlier share mirrored are replaced, each instruction keeping its
+/// row so the copy's rows that name it still do. Every table must be one a
 /// share carries, every column one the table has, and every instruction
 /// global or harness, every policy global.
 pub fn mirror_machine(conn: &Connection, share: &MachineSnapshot) -> Result<()> {
@@ -885,12 +889,39 @@ pub fn mirror_machine(conn: &Connection, share: &MachineSnapshot) -> Result<()> 
         }
     }
     conn.pragma_update(None, "defer_foreign_keys", true)?;
+    // An instruction an earlier share mirrored keeps its row, found by its
+    // global ID: the copy's acknowledgements, pending instructions, and
+    // other rows replayed since name it by that row, so a new row in its
+    // place would leave them naming none (issue #169).
+    let mirrored: BTreeMap<String, i64> = {
+        let mut stmt = conn.prepare(
+            "SELECT gid, id FROM instructions
+              WHERE workspace_id IS NULL AND owner_machine IS NULL AND gid IS NOT NULL",
+        )?;
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    // Each other row moves past every row this database has, the replaced
+    // ones too, so it never takes a number a kept row keeps.
+    let mut offsets: BTreeMap<&str, i64> = BTreeMap::new();
+    for (name, _) in MACHINE_TABLES {
+        if has_id(conn, name)? {
+            offsets.insert(
+                name,
+                conn.query_row(
+                    &format!("SELECT IFNULL(MAX(id), 0) FROM {name}"),
+                    [],
+                    |row| row.get(0),
+                )?,
+            );
+        }
+    }
     for (name, select) in MACHINE_TABLES.iter().rev() {
         let rows = select.replacen("SELECT *", "SELECT rowid", 1);
         conn.execute(&format!("DELETE FROM {name} WHERE rowid IN ({rows})"), [])?;
     }
-    // Each row moves past this database's own; a reference to a row the
-    // share holds follows it, and one to a row it doesn't is dropped.
+    // A reference to a row the share holds follows it, and one to a row it
+    // doesn't is dropped.
     let mut moved: BTreeMap<String, BTreeMap<i64, i64>> = BTreeMap::new();
     for (name, _) in MACHINE_TABLES {
         let Some(table) = share.tables.iter().find(|table| table.table == *name) else {
@@ -898,15 +929,8 @@ pub fn mirror_machine(conn: &Connection, share: &MachineSnapshot) -> Result<()> 
         };
         let refs = references(conn, name)?;
         let id_index = table.columns.iter().position(|c| c == "id");
-        let offset: i64 = if has_id(conn, name)? {
-            conn.query_row(
-                &format!("SELECT IFNULL(MAX(id), 0) FROM {name}"),
-                [],
-                |row| row.get(0),
-            )?
-        } else {
-            0
-        };
+        let gid_index = table.columns.iter().position(|c| c == "gid");
+        let offset = offsets.get(name).copied().unwrap_or(0);
         let columns = table
             .columns
             .iter()
@@ -919,7 +943,14 @@ pub fn mirror_machine(conn: &Connection, share: &MachineSnapshot) -> Result<()> 
             if let Some(index) = id_index
                 && let Some(old) = row[index].as_i64()
             {
-                let new = shift(old, offset)?;
+                let kept = (*name == "instructions")
+                    .then(|| gid_index.and_then(|index| row[index].as_str()))
+                    .flatten()
+                    .and_then(|gid| mirrored.get(gid).copied());
+                let new = match kept {
+                    Some(id) => id,
+                    None => shift(old, offset)?,
+                };
                 values[index] = rusqlite::types::Value::Integer(new);
                 moved
                     .entry((*name).to_owned())
@@ -1346,6 +1377,7 @@ pub fn migrate(snapshot: &mut WorkspaceSnapshot, schema: i64) -> Result<()> {
     for from in schema..current {
         match from {
             7 => step_7_to_8(snapshot)?,
+            8 => step_8_to_9(snapshot)?,
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -1374,6 +1406,10 @@ pub fn migrate_machine(share: &mut MachineSnapshot, schema: i64) -> Result<()> {
         match from {
             // Schema 8 changes none of a machine's own tables.
             7 => {}
+            // Schema 9 adds two columns to instructions: a share from
+            // before carries neither, and its instructions apply on every
+            // machine, owned by the machine that shares them.
+            8 => refuse_new_columns(&share.tables, 8)?,
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -1384,8 +1420,6 @@ pub fn migrate_machine(share: &mut MachineSnapshot, schema: i64) -> Result<()> {
             }
         }
     }
-    // No step changes a share yet; the next schema's step rewrites it here.
-    let _ = share;
     Ok(())
 }
 
@@ -1404,6 +1438,116 @@ fn step_7_to_8(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+/// Schema 9 only adds `instructions.scope_machine` and `owner_machine`. A
+/// schema 8 snapshot's workspace instructions carry neither, which is
+/// right: a workspace instruction has no machine scope, and the workspace's
+/// own machine owns it.
+fn step_8_to_9(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
+    refuse_new_columns(&snapshot.tables, 8)
+}
+
+/// Refuses a snapshot from `schema` whose instructions carry a column only
+/// schema 9 has.
+fn refuse_new_columns(tables: &[crate::sync::operation::SnapshotTable], schema: i64) -> Result<()> {
+    let carries = tables.iter().any(|table| {
+        table.table == "instructions"
+            && table
+                .columns
+                .iter()
+                .any(|column| column == "scope_machine" || column == "owner_machine")
+    });
+    if carries {
+        return Err(Error::new(
+            ErrorCode::Storage,
+            format!(
+                "a snapshot at schema {schema} carries instructions.scope_machine or owner_machine, which schema {schema} doesn't have"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// The `sync_state` key holding the slot this machine's own instructions
+/// are numbered for (sync-service phase 5, FR-035).
+const SLOT_NUMBERS: &str = "instruction_slot";
+
+/// Once per slot on a connected machine, moves its own global, harness, and
+/// machine instructions to the numbers the slot takes, after a backup, and
+/// records a fresh machine share, so the other machines learn the new
+/// numbers (sync-service phase 5, FR-035). Returns the moves, none when the
+/// numbers already fit. The caller runs it outside a write, with `store`'s
+/// writer set to `writer`.
+pub fn move_to_slot_numbers(
+    store: &mut crate::Store,
+    writer: &crate::sync::scope::Writer,
+) -> Result<Vec<crate::instruction::Renumbered>> {
+    use crate::sync::operation;
+    let slot = writer.this.slot;
+    let done: Option<String> = store
+        .connection()
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = ?1",
+            [SLOT_NUMBERS],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if done.as_deref() == Some(slot.to_string().as_str()) {
+        return Ok(Vec::new());
+    }
+    let off_slot: i64 = store.connection().query_row(
+        "SELECT COUNT(*) FROM instructions
+          WHERE workspace_id IS NULL AND owner_machine IS NULL
+            AND number % 100 != ?1",
+        [i64::from(slot) * 10],
+        |row| row.get(0),
+    )?;
+    if off_slot > 0 {
+        store.back_up("slot-numbers")?;
+    }
+    let known: Vec<operation::MachineInfo> = writer
+        .known
+        .iter()
+        .map(|machine| operation::MachineInfo {
+            id: machine.gid.clone(),
+            name: machine.name.clone(),
+            slot: machine.slot,
+        })
+        .collect();
+    // A scoped write, so the share is recorded as this machine's.
+    store.write(|tx| {
+        let moved = crate::instruction::renumber_to_slot(tx, slot)?;
+        if !moved.is_empty() {
+            let body = operation::Body {
+                v: operation::BODY_VERSION,
+                session: None,
+                carry_out: Vec::new(),
+                args: take_machine(tx)?,
+                new: operation::New::default(),
+                writer: operation::Writer {
+                    name: writer.this.name.clone(),
+                    slot,
+                    known: known.clone(),
+                },
+                expect: Default::default(),
+                effects: Default::default(),
+                scrubbed: None,
+            };
+            crate::sync::outbox::record_with_op(
+                tx,
+                None,
+                operation::Operation::MachineSnapshot(body),
+                crate::sync::scope::new_gid(),
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params![SLOT_NUMBERS, slot.to_string()],
+        )?;
+        Ok(moved)
+    })
 }
 
 #[cfg(test)]

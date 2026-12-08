@@ -4,7 +4,7 @@ use crate::cli::{
     BodyArgs, ChecklistCommand, EntryCommand, EntryListArgs, HumanNoteArgs, HumanNoteCommand,
     HumanNoteFlags, LinkArgs, LinkTarget, ListArgs, NextStepFlags, RequiredNextStep, UnlinkArgs,
 };
-use crate::context::Context;
+use crate::context::{Context, Outcome};
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::{
     EntryState, describe_changes, drift_marker, entry_line, entry_with_next_step, fog_line,
@@ -17,10 +17,13 @@ use orcnotes_core::entry::{
 use orcnotes_core::fog::{self, FogItem};
 use orcnotes_core::link::{self, LinkKind};
 use orcnotes_core::next_step::NextStep;
+use orcnotes_core::session::Session;
 use orcnotes_core::session_work::WriteOptions;
 use orcnotes_core::staleness;
 use orcnotes_core::types::{HumanNote, Reason};
+use orcnotes_core::workspace::Workspace;
 use orcnotes_core::{Error, ErrorCode};
+use rusqlite::Transaction;
 use serde_json::{Value, json};
 use std::io::Read;
 
@@ -106,10 +109,9 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 Some(_) => WriteOptions::resolving(id),
                 None => WriteOptions::on_entry(id),
             };
-            let (edited, due) = ctx.session_write_with(options, |tx, workspace, session| {
+            entry_write(ctx, options, id, "Changed", |tx, workspace, session| {
                 entry::edit(tx, workspace, session, id, &edit)
-            })?;
-            Ok(changed("Changed", &edited).with_instructions(due))
+            })
         }
         EntryCommand::Status {
             entry: id,
@@ -129,10 +131,9 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 revisit: revisit.as_deref(),
             };
             let options = WriteOptions::resolving(id);
-            let (moved, due) = ctx.session_write_with(options, |tx, workspace, session| {
+            entry_write(ctx, options, id, "Moved", |tx, workspace, session| {
                 entry::set_status_with(tx, workspace, session, id, status, notes)
-            })?;
-            Ok(changed("Moved", &moved).with_instructions(due))
+            })
         }
         EntryCommand::Transitions { entry: id } => {
             let (found, moves) = ctx.read(|tx, workspace| {
@@ -196,10 +197,9 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 revisit: None,
             };
             let options = WriteOptions::resolving(id);
-            let (moved, due) = ctx.session_write_with(options, |tx, workspace, session| {
+            entry_write(ctx, options, id, "Moved", |tx, workspace, session| {
                 entry::set_workflow_with(tx, workspace, session, id, workflow, status, notes)
-            })?;
-            Ok(changed("Moved", &moved).with_instructions(due))
+            })
         }
         EntryCommand::Move {
             entry: id,
@@ -207,10 +207,10 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             reason,
         } => {
             let reason = Reason::new(reason, "reason")?;
-            let (moved, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
+            let options = WriteOptions::resolving(id);
+            entry_write(ctx, options, id, "Moved", |tx, workspace, session| {
                 entry::move_to_session(tx, workspace, session, id, to_session, &reason)
-            })?;
-            Ok(changed("Moved", &moved).with_instructions(due))
+            })
         }
         EntryCommand::Next {
             entry: id,
@@ -219,18 +219,17 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
         } => {
             let next_step = required_next_step(next_step)?;
             let options = WriteOptions::resolving(id).giving_next_step(Some(&next_step));
-            let (changed_entry, due) =
-                ctx.session_write_with(options, |tx, workspace, session| {
-                    entry::set_next_step_with(
-                        tx,
-                        workspace,
-                        session,
-                        id,
-                        &next_step,
-                        revisit.as_deref(),
-                    )
-                })?;
-            Ok(changed("Changed the next step of", &changed_entry).with_instructions(due))
+            let verb = "Changed the next step of";
+            entry_write(ctx, options, id, verb, |tx, workspace, session| {
+                entry::set_next_step_with(
+                    tx,
+                    workspace,
+                    session,
+                    id,
+                    &next_step,
+                    revisit.as_deref(),
+                )
+            })
         }
         EntryCommand::Touch {
             entry: id,
@@ -505,16 +504,22 @@ fn human_note(args: &HumanNoteArgs, ctx: &mut Context) -> CommandResult {
                 }
             };
             let note = HumanNote::new(&text)?;
-            let (set, due) = ctx
-                .session_write_with(WriteOptions::on_entry(id), |tx, workspace, session| {
-                    entry::set_human_note(tx, workspace, session, id, &note)
-                })?;
-            let mut output = changed("Set the human note of", &set);
-            output.text = format!(
-                "Set the human note of {} (version {}).",
-                set.id, set.version
-            );
-            Ok(output.with_instructions(due))
+            let options = WriteOptions::on_entry(id);
+            let mut output = entry_write(
+                ctx,
+                options,
+                id,
+                "Set the human note of",
+                |tx, workspace, session| entry::set_human_note(tx, workspace, session, id, &note),
+            )?;
+            if output.data["changed"] == true {
+                output.text = format!(
+                    "Set the human note of {} (version {}).",
+                    output.data["entry"]["id"].as_str().unwrap_or_default(),
+                    output.data["entry"]["version"]
+                );
+            }
+            Ok(output)
         }
         None => {
             let id = args.entry.as_deref().unwrap_or_default();
@@ -681,6 +686,66 @@ fn list_overdue(args: &ListArgs, ctx: &mut Context) -> CommandResult {
             .join("\n")
     };
     Ok(Output::new(json!({"entries": to_value(&overdue)}), text))
+}
+
+/// Runs an entry write whose repeat is harmless (issue #141) and reports
+/// it: `verb` and the entry it changed, or, when it asked for exactly the
+/// state the entry is already in and so wrote nothing, the entry as it
+/// stands and why nothing changed. `data.changed` says which. A repeat on an
+/// overdue entry counts as a check of it instead, which writes a version
+/// whose only changed field is `touched`, so it reports that it checked the
+/// entry; with `--for`, it is refused with `NO_CHANGE`, as a repeat is.
+fn entry_write(
+    ctx: &mut Context,
+    options: WriteOptions<'_>,
+    id: &str,
+    verb: &str,
+    f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<Entry, Error>,
+) -> CommandResult {
+    // A check changes nothing the command asked for, so, like a repeat, it
+    // carries out no instruction: with `--for` it is refused as a repeat,
+    // which rolls it back (review round 2 of PR #146).
+    let carrying_out = !ctx.carry_out.is_empty();
+    let write = |tx: &Transaction<'_>, workspace: &Workspace, session: &Session| {
+        let entry = f(tx, workspace, session)?;
+        let checked = entry::only_touched(tx, &entry)?;
+        if checked && carrying_out {
+            return Err(Error::new(
+                ErrorCode::NoChange,
+                format!(
+                    "{} already has what this change gives, so on the overdue entry it would only count as a check; nothing changed",
+                    entry.id
+                ),
+            )
+            .with_details(json!({"entry": entry.id}))
+            .as_repeat());
+        }
+        Ok((entry, checked))
+    };
+    match ctx.session_write_or_repeat(options, write)? {
+        Outcome::Changed((entry, checked), due) => {
+            let mut output = changed(verb, &entry);
+            if checked {
+                output.text = format!(
+                    "Checked {}  [{}/{}]  {} (version {}): it already had what this change gives, but was overdue, so this counts as a check of it and restarts its clock.",
+                    entry.id, entry.workflow, entry.status, entry.title, entry.version
+                );
+            }
+            output.data["changed"] = json!(true);
+            Ok(output.with_instructions(due))
+        }
+        Outcome::Unchanged(repeat) => {
+            let entry = ctx.read(|tx, workspace| entry::get(tx, workspace, id))?;
+            let text = format!(
+                "Unchanged {}  [{}/{}]  {} (version {}): {}.",
+                entry.id, entry.workflow, entry.status, entry.title, entry.version, repeat.message
+            );
+            Ok(Output::new(
+                json!({"entry": to_value(&entry), "changed": false}),
+                text,
+            ))
+        }
+    }
 }
 
 fn changed(verb: &str, entry: &Entry) -> Output {

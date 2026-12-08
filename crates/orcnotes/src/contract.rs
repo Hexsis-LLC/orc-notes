@@ -86,7 +86,7 @@ mod tests {
         "orcnotes session check --have-all --missing --reload",
         "orcnotes instructions --harness",
         "orcnotes instructions add <text> --layer --harness --cadence",
-        "orcnotes instructions edit <id> --text --cadence",
+        "orcnotes instructions edit <id> --text --cadence --any-machine",
         "orcnotes instructions remove <id> --reason",
         "orcnotes instructions list --layer --harness --removed --all-machines",
         "orcnotes instructions ack <id>... --note",

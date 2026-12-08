@@ -24,6 +24,8 @@ export async function load() {
 		// A delete waiting unsent, and a delete refused, for the workspace-delete screenshots.
 		if (params.get('sync') === 'unsent') fixtures.setFixtureDeletesUnsent(true);
 		if (params.get('delete') === 'refused') fixtures.setFixtureDeleteRefused(true);
+		// Instructions kept from a machine the sync service no longer lists.
+		if (params.get('instructions') === 'removed') fixtures.setFixtureRemovedMachine(true);
 	}
 	// The platform picks the shortcuts and how they read, so it's known
 	// before anything renders; without an answer the app keeps macOS's.

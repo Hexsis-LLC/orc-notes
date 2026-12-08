@@ -4,13 +4,13 @@ The Orc Notes mascot, app icon, and wordmark: concept C, Lookout, an orc peering
 
 ## Files
 
-| File | What it is | Use it for |
-| --- | --- | --- |
-| `icon-light.svg`, `icon-dark.svg` | The macOS app icon on Apple's 1024 grid: an 824-unit rounded square 100 units in, its shadow, and the mark as a layer with its own shadow | The master for the app's icons, and any picture of the app icon |
-| `icon-32.svg`, `icon-16.svg` | The light icon redrawn on a 32 and a 16 px grid: no brows, fewer fingers, one line or none, heavier shapes on whole pixels | The `.icns`'s 16 and 32 px images only; never scale them up |
-| `mark-light.svg`, `mark-dark.svg` | The mark alone, on a transparent square: dark ink for light backgrounds, light ink for dark ones | Anywhere the mascot appears without the icon's square: docs, the site, avatars |
-| `wordmark-light.svg`, `wordmark-dark.svg` | The mark beside "Orc Notes" in Hanken Grotesk at weight 650, tracked −2%, the text outlined | Headers and anywhere the name is shown with the mark |
-| `fonts/hanken-grotesk-OFL.txt` | Hanken Grotesk's SIL Open Font License | Keep it beside any artwork set in Hanken Grotesk, including the wordmarks |
+| File                                      | What it is                                                                                                                                | Use it for                                                                     |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `icon-light.svg`, `icon-dark.svg`         | The macOS app icon on Apple's 1024 grid: an 824-unit rounded square 100 units in, its shadow, and the mark as a layer with its own shadow | The master for the app's icons, and any picture of the app icon                |
+| `icon-32.svg`, `icon-16.svg`              | The light icon redrawn on a 32 and a 16 px grid: no brows, fewer fingers, one line or none, heavier shapes on whole pixels                | The `.icns`'s 16 and 32 px images only; never scale them up                    |
+| `mark-light.svg`, `mark-dark.svg`         | The mark alone, on a transparent square: dark ink for light backgrounds, light ink for dark ones                                          | Anywhere the mascot appears without the icon's square: docs, the site, avatars |
+| `wordmark-light.svg`, `wordmark-dark.svg` | The mark beside "Orc Notes" in Hanken Grotesk at weight 650, tracked −2%, the text outlined                                               | Headers and anywhere the name is shown with the mark                           |
+| `fonts/hanken-grotesk-OFL.txt`            | Hanken Grotesk's SIL Open Font License                                                                                                    | Keep it beside any artwork set in Hanken Grotesk, including the wordmarks      |
 
 ## Colour
 

@@ -170,6 +170,23 @@ impl Naming<'_> {
         .ok_or_else(|| missing("machine", name))
     }
 
+    /// The machine an instruction is scoped to, by its name or global ID,
+    /// among the machines the writer knows (sync-service FR-032).
+    fn scope_machine(&self, name: &str) -> Result<Ref> {
+        scope::writer()
+            .and_then(|writer| {
+                writer
+                    .known
+                    .into_iter()
+                    .find(|machine| machine.gid == name || machine.name.eq_ignore_ascii_case(name))
+            })
+            .map(|machine| Ref {
+                gid: machine.gid,
+                was: machine.name,
+            })
+            .ok_or_else(|| missing("machine", name))
+    }
+
     /// The name the acting workspace has now, before the write changes it.
     fn workspace_name(&self) -> Result<String> {
         Ok(self.conn.query_row(
@@ -476,19 +493,35 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                 layer,
                 harness,
                 cadence,
-            } => Operation::InstructionAdd(n.body(op::InstructionAdd {
-                text: text.clone(),
-                layer: layer.to_string(),
-                harness: harness.clone(),
-                cadence: cadence.to_string(),
-            })?),
-            InstructionsCommand::Edit { id, text, cadence } => {
-                Operation::InstructionEdit(n.body(op::InstructionEdit {
-                    instruction: n.instruction(id)?,
+                machine,
+            } => Operation::InstructionAdd(
+                n.body(op::InstructionAdd {
                     text: text.clone(),
-                    cadence: cadence.as_ref().map(ToString::to_string),
-                })?)
-            }
+                    layer: layer.to_string(),
+                    harness: harness.clone(),
+                    cadence: cadence.to_string(),
+                    machine: machine
+                        .as_deref()
+                        .map(|name| n.scope_machine(name))
+                        .transpose()?,
+                })?,
+            ),
+            InstructionsCommand::Edit {
+                id,
+                text,
+                cadence,
+                machine,
+                any_machine,
+            } => Operation::InstructionEdit(n.body(op::InstructionEdit {
+                instruction: n.instruction(id)?,
+                text: text.clone(),
+                cadence: cadence.as_ref().map(ToString::to_string),
+                scope: match (machine, any_machine) {
+                    (Some(name), _) => Some(op::ScopeChange::Machine(n.scope_machine(name)?)),
+                    (None, true) => Some(op::ScopeChange::AnyMachine),
+                    (None, false) => None,
+                },
+            })?),
             InstructionsCommand::Remove { id, reason } => {
                 Operation::InstructionRemove(n.body(op::InstructionRemove {
                     instruction: n.instruction(id)?,
@@ -1437,16 +1470,24 @@ pub fn command_of(
                 .collect::<Result<_>>()?,
             reload: b.args.answer == op::CheckAnswer::Reload,
         }),
+        // A machine scope replays by its global ID, which the command
+        // takes as readily as a name (sync-service FR-032).
         Operation::InstructionAdd(b) => instructions(InstructionsCommand::Add {
             text: b.args.text.clone(),
             layer: parse(&b.args.layer)?,
             harness: b.args.harness.clone(),
             cadence: parse(&b.args.cadence)?,
+            machine: b.args.machine.as_ref().map(|r| r.gid.clone()),
         }),
         Operation::InstructionEdit(b) => instructions(InstructionsCommand::Edit {
             id: n.instruction(&b.args.instruction)?,
             text: b.args.text.clone(),
             cadence: b.args.cadence.as_deref().map(parse).transpose()?,
+            machine: match &b.args.scope {
+                Some(op::ScopeChange::Machine(r)) => Some(r.gid.clone()),
+                _ => None,
+            },
+            any_machine: b.args.scope == Some(op::ScopeChange::AnyMachine),
         }),
         Operation::InstructionRemove(b) => instructions(InstructionsCommand::Remove {
             id: n.instruction(&b.args.instruction)?,

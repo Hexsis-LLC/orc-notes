@@ -107,6 +107,21 @@ impl SyncService {
         gid
     }
 
+    /// [`SyncService::send_snapshot_as_next`], without waking any stream,
+    /// so the service's last seq runs ahead of what streams have relayed.
+    pub fn store_snapshot_quietly(&self, uid: &str, name: &str, machine_seq: i64) {
+        let (envelope, _) = snapshot_envelope(uid, name, machine_seq);
+        let state = &self.running().state;
+        let machine = state.store.live_machine(uid).unwrap().unwrap();
+        let op =
+            orcnotes_sync_server::ops::read(&serde_json::to_value(envelope).unwrap(), uid).unwrap();
+        state
+            .store
+            .store_ops(&machine, &[op], time::OffsetDateTime::now_utc())
+            .unwrap()
+            .unwrap();
+    }
+
     /// Stores, as if the machine `uid` sent it, a snapshot of a workspace
     /// named `name` that `change` alters, as a newer Orc Notes might write
     /// it: stored as is, past the service's checks, and every stream woken.

@@ -412,9 +412,15 @@ impl Holdings {
             }
         }
         let here = match read_only::open(&self.data)? {
-            Opened::Ready(mut store) => store
-                .read(|tx| instruction_read::resolve(tx, reference))
-                .is_ok(),
+            Opened::Ready(mut store) => {
+                match store.read(|tx| instruction_read::resolve(tx, reference)) {
+                    Ok(_) => true,
+                    // Two of this machine's instructions could be meant: never
+                    // pick a copy's in their place (review round 1 of #142, H1).
+                    Err(error) if error.code == ErrorCode::ReferenceAmbiguous => return Err(error),
+                    Err(_) => false,
+                }
+            }
             Opened::Unavailable(_) => false,
         };
         if here || holding.is_empty() {
@@ -461,6 +467,16 @@ impl Holdings {
         match holder {
             Holder::Copy(copy) => Ok(Some(copy.machine.name.clone())),
             Holder::Here => {
+                // Another machine's instruction kept here names its machine
+                // (sync-service phase 5, review round 1 of #142, H1).
+                if let Opened::Ready(mut store) = read_only::open(&self.data)?
+                    && let Ok(found) =
+                        store.read(|tx| orcnotes_core::instruction::get(tx, id, None))
+                    && !found.owned_here
+                    && let Some(owner) = found.owner
+                {
+                    return Ok(Some(owner.name));
+                }
                 let Some(this) = &self.this else {
                     return Ok(None);
                 };
@@ -499,7 +515,9 @@ impl Holdings {
             let Ok(mut store) = copy.open() else {
                 continue;
             };
-            let mut found = store.read(|tx| instruction_read::machine_instructions(tx))?;
+            let mut found = store
+                .read(|tx| instruction_read::machine_instructions(tx))?
+                .own_only();
             let views = found.global.iter_mut().chain(
                 found
                     .harness

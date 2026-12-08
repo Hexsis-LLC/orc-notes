@@ -335,7 +335,8 @@ pub fn edit(
             ErrorCode::NoChange,
             format!("{} is already titled '{title}'; nothing changed", fog.id),
         )
-        .with_details(json!({"fog": fog.id})));
+        .with_details(json!({"fog": fog.id}))
+        .as_repeat());
     }
     conn.execute(
         "UPDATE fog_items SET title = ?2, updated_at = ?3 WHERE id = ?1",
@@ -467,7 +468,8 @@ pub fn move_to(
             ErrorCode::NoChange,
             format!("{} is already {place}; nothing changed", fog.id),
         )
-        .with_details(json!({"fog": fog.id, "session": fog.session, "entry": fog.entry})));
+        .with_details(json!({"fog": fog.id, "session": fog.session, "entry": fog.entry}))
+        .as_repeat());
     }
     conn.execute(
         "UPDATE fog_items SET session_id = ?2, entry_id = ?3, updated_at = ?4 WHERE id = ?1",

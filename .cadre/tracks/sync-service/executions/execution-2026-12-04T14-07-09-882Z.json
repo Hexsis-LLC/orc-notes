@@ -1,0 +1,1903 @@
+{
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-04T14-07-09-882Z",
+  "trackId": "sync-service",
+  "status": "superseded",
+  "checkpoint": "superseded-by-revision",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "phase",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 7,
+  "planCommit": "a025575362de5cfbb6531ea7a9b85f5c89b63453",
+  "planSource": ".cadre/tracks/sync-service/plan.md",
+  "graphDigest": "86b4e79f863523d8939cb38cd244748146e42866b9e596dd66e7e25fb665107e",
+  "baseCommit": "92230ea828b9517e0e8af1a8c23f9342d35eb76f",
+  "startedAt": "2026-12-04T14:07:09.882Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "de70ef7",
+      "mergeCommit": "de70ef7",
+      "verification": "Every P1 task completed: T1.1-T1.7 product commits merged to main through PR #68 (de70ef7) after task check passed and review rounds 1-3; T1.8 manual verification (AC-011) recorded passed on Dokploy at https://orc.ex3.dev on 2026-12-01.",
+      "approval": "Phase approval mode: the phase barrier T1.8 was approved by the orchestrator relaying the owner's deployment and checks of 2026-12-01.",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "decisions",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1c2e481",
+      "mergeCommit": null,
+      "verification": "The register has six entries dated 2026-11-30 quoting the owner as given, and dated Changed notes on eleven decisions (the eight the plan names plus three the agreement search found); docs/product/overview.md, docs/development/writing-tests.md, and GLOSSARY.md amended; every relative link and anchor in the touched docs resolves (scripted check, 0 bad); scripts/check-names.sh passes. The agreement search's outcomes and the Cadre refresh list are in the phase learning.",
+      "approval": "Phase approval mode under the orchestrator's approval of track sync-service (operation track-d9ff539655729eeb6f35f50b4184c940), given under the owner's pre-approval of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Extra Changed notes, found by the agreement search: Organise work into resumable orchestration sessions, Version every change to an entry, Enforce the staleness rules agents declare.",
+          "README.md, SKILL.md, docs/development/cli.md, and docs/design/desktop-app.md agree until phase 2 connects the CLI and app; phase 2 amends them."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "The orchestrator runs the Cadre refresh for product.md, tech-stack.md, and guidelines.md after phase 1 merges; the list is in learning.md."
+        ],
+        "nextAction": "Phase 1 manual verification by the owner.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "c5eef85aca8a2d9b3f60d481bb0930779ccabac988b5026e10638d907c44d234"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "decisions",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1c2e481",
+      "mergeCommit": null,
+      "verification": "ADRs 0015 to 0018 exist with considered options and are listed in docs/adr/README.md; ADRs 0007 and 0011 carry dated notes; 0015 was the next free number on origin/main (6c7306b) and on every origin branch.",
+      "approval": "Phase approval mode under the orchestrator's approval of track sync-service (operation track-d9ff539655729eeb6f35f50b4184c940), given under the owner's pre-approval of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADR 0015 operation format and IDs; 0016 SSE and HTTPS POST; 0017 the service stores and relays; 0018 per-machine tokens and the admin secret."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Recheck origin/main's ADR numbers before the PR merges."
+        ],
+        "nextAction": "Phase 1 manual verification by the owner.",
+        "sources": [
+          {
+            "path": "docs/adr/0015-sync-operations-and-ids.md",
+            "sha256": "f516ffec5f276606c8fddaa70d5abff9fcaea45dcdec1471a6bc4d9474be636a"
+          },
+          {
+            "path": "docs/adr/0016-sync-transport.md",
+            "sha256": "e642f2ee87ebc52c5bb5fcc546770efd232d9d9feb3e60634775f77bb2d38b01"
+          },
+          {
+            "path": "docs/adr/0017-sync-service-stores-and-relays.md",
+            "sha256": "3c8eb52c643189bfccc3057d58399a1acc1fc81834df625a347c91253462c9d2"
+          },
+          {
+            "path": "docs/adr/0018-sync-machine-tokens-and-admin-secret.md",
+            "sha256": "bf090eb7820d5e2a315a7f6e57dff62aaa02b0307b71017cade8685bff1c558f"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "service-core",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b742024",
+      "mergeCommit": null,
+      "verification": "task check passed on the full phase tree (EXIT 0): front end, check-names, fmt, clippy -D warnings, every Rust test incl. orcnotes-sync-server's config (16), storage (8), and dependency_graph (3) tests. cargo clippy -p orcnotes-sync-server --all-targets -D warnings clean.",
+      "approval": "Phase approval mode under the orchestrator's approval of track sync-service (operation track-d9ff539655729eeb6f35f50b4184c940), given under the owner's pre-approval of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The crate is crates/orcnotes-sync-server, binary orcnotes-sync, with serve and healthcheck; it doesn't depend on orcnotes-core until phase 3.",
+          "This commit carries the crate's whole source, because its modules share one router; the machine-api, web-ui, and limits groups' commits add the tests that prove their parts.",
+          "Rate limits, cookies, logging, timeouts, and security headers are the crate's own code, so Cargo.lock gains only 13 packages; scripts/check-names.allow gains .cadre/tracks/sync-service/**, without which task check fails on the plan commit."
+        ],
+        "failedApproaches": [
+          "Option<ConnectInfo<SocketAddr>> isn't an axum 0.8 extractor; handlers take ConnectInfo<SocketAddr>."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.4: machines, tokens, and the machine API's tests.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-server/src/lib.rs",
+            "sha256": "649808e6fdbe133dcdc6ee0a4d3adc902e81bfb6d766194c6fdd4f42f4d0cd09"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/src/config.rs",
+            "sha256": "f8b8a605fa3a96d05c2dab436ede5426b0fecccd8643a7c2a40df54593a50460"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/src/store.rs",
+            "sha256": "779a939fdaeba4be874c77e6ed970c8cab7f231ec7d48dd200a9f142d58c7425"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/dependency_graph.rs",
+            "sha256": "d7c5755be10e59edefd4491946eb63aa6d9d07b8d5a4caf26a26c1b43036d7b1"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "machine-api",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "775fb2e",
+      "mergeCommit": null,
+      "verification": "task check passed on the full phase tree; tests/machines.rs (20) and tests/status.rs (12) pass: a connect token shows once with the public URL, works once, expires after an hour, is replaced by a new one; the machine token is hashed, replaced by a reconnect, and refused with MACHINE_REMOVED after removal, which also ends the stream and frees the slot; a tenth machine is refused; Never connected, Live, and Seen statuses; Orcnotes-Version; hello and machines events and keep-alives.",
+      "approval": "Phase approval mode under the orchestrator's approval of track sync-service (operation track-d9ff539655729eeb6f35f50b4184c940), given under the owner's pre-approval of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Machine status is computed: live from the in-memory stream registry, seen once connected_at is set, otherwise never_connected.",
+          "A new connect token can be issued for any live machine; using it replaces the machine token (ADR 0018).",
+          "Error codes: TOKEN_INVALID, CONNECT_TOKEN_INVALID, MACHINE_REMOVED, RATE_LIMITED, STREAM_LIMIT, INVALID_VERSION, SERVICE_ERROR."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.5: the web UI's tests.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-server/src/api.rs",
+            "sha256": "8ac8f0417bc8bf79f4bee29a8d8965309e48ddd19098dca119bee568369dbd47"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/src/live.rs",
+            "sha256": "b3f7f038df8d3ebb9badce88c9d3d97529e85c659163ff854ad2d4b16a9a287b"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/machines.rs",
+            "sha256": "781090be63891bcb4d88f1899404466664b90f8a5d65b43a792e1d31603c93ff"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/status.rs",
+            "sha256": "db40f6cc5f12e3a6536fa90dcf564653b0b91e6cbfa5d61209a41419e60340e4"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "web-ui",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7659230",
+      "mergeCommit": null,
+      "verification": "task check passed on the full phase tree; tests/web.rs (22) pass: pages redirect to sign-in without a session; the __Host- cookie has Path=/, Secure, HttpOnly, SameSite=Strict, Max-Age=43200 and only its hash is stored; forms without the CSRF token are refused and change nothing; sign-out, 12-hour expiry, and a changed secret end the session; 5 wrong tries lock one address (even for the right secret) while another signs in, 20 lock everyone, and the overview reports lockouts; every response carries the CSP, nosniff, and no-referrer; no page holds a script; names are escaped.",
+      "approval": "Phase approval mode under the orchestrator's approval of track sync-service (operation track-d9ff539655729eeb6f35f50b4184c940), given under the owner's pre-approval of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The CSRF token is the SHA-256 of a fixed prefix and the session cookie, so it needs no storage.",
+          "Sessions store the secret's fingerprint; a changed secret signs every browser out.",
+          "Every page but the stylesheet is Cache-Control: no-store, which covers the one-time token page."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Browsers accept the Secure __Host- cookie on http://localhost; trying the service on another plain-HTTP host won't keep a session, which the deploy doc says."
+        ],
+        "nextAction": "T1.6: limits, logs, and backups tests.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-server/src/web.rs",
+            "sha256": "26bed1cd7ab9a455b9d41dc9fc1165d40d27d65b8e150ab31433d111d01ddd00"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/web.rs",
+            "sha256": "5cedb6e0d20bd9d215cf073a8ce0723e0dccf643a6f08386b34ebdb5cb01a1a4"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "commitGroup": "limits",
+      "id": "T1.6",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "2f1b319",
+      "mergeCommit": null,
+      "verification": "task check passed on the full phase tree; tests/limits.rs (6) pass: an 11th connect in a minute and requests past the burst of 100 answer 429 RATE_LIMITED with Retry-After; a fifth stream answers 429 STREAM_LIMIT; a body over 64 KiB answers 413; the log names route, status, and machine and holds no token or secret. tests/storage.rs covers nightly VACUUM INTO backups keeping the newest N and the 03:00 UTC schedule; tests/config.rs covers /healthz and the healthcheck command's exit codes.",
+      "approval": "Phase approval mode under the orchestrator's approval of track sync-service (operation track-d9ff539655729eeb6f35f50b4184c940), given under the owner's pre-approval of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Token buckets keyed by address (connects, 10 a minute) and by machine (20 a second, burst 100), read against the injectable clock.",
+          "Requests other than /v1/stream time out after 30 s; graceful shutdown on SIGTERM closes streams.",
+          "X-Forwarded-For's last entry is trusted only with ORCNOTES_SYNC_TRUST_PROXY=true."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.7: Dockerfile, compose file, and the deploy doc.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-server/src/limits.rs",
+            "sha256": "a6be408835fb2b71536cd5fb6e366d93e1412e97321f01a7392ab50cfa677be5"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/src/backup.rs",
+            "sha256": "ebdf6e2f2ac5b2b1ee511cd2a6154c1f6689e8300185142c1127d17eb0f16171"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/limits.rs",
+            "sha256": "55d923924028544a95d73008791e880cae7e8d618adc1ac717feb0708762bd59"
+          }
+        ]
+      }
+    },
+    "T1.7": {
+      "commitGroup": "deploy",
+      "id": "T1.7",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7ee5456",
+      "mergeCommit": null,
+      "verification": "docker compose config exits 1 naming ORCNOTES_SYNC_ADMIN_SECRET and ORCNOTES_SYNC_PUBLIC_URL when unset, 0 when set. Docker 29.7.2 built deploy/sync/Dockerfile once as orcnotes-sync-check:phase1: 13.5 MB, user 65532:65532; with no settings it exits 1 naming the secret; with a runtime secret it started on a fresh volume, answered /healthz ok, healthcheck exited 0 inside it, and Docker reported it healthy. Container stopped with --rm, image removed, nothing pushed. Relative links in the deploy doc and docs/README.md resolve. task check passed on the full phase tree.",
+      "approval": "Phase approval mode under the orchestrator's approval of track sync-service (operation track-d9ff539655729eeb6f35f50b4184c940), given under the owner's pre-approval of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The build stage is rust:1.100-alpine3.24 (Docker Hub has no 1.100.1 tag); Dockerfile.dockerignore leaves out rust-toolchain.toml so rustup doesn't download 1.100.1 on every build.",
+          "BuildKit cache mounts for the registry and target speed rebuilds; the binary is copied out in the same RUN.",
+          "The compose file uses expose, not ports, and sets ORCNOTES_SYNC_TRUST_PROXY=true."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Coolify's relative build context from /deploy/sync, Dokploy's plain Compose build, Traefik's flushing of the stream, and named-volume ownership there are the manual gate's (AC-011)."
+        ],
+        "nextAction": "T1.1 and T1.2: the decisions commit, then the phase's manual verification.",
+        "sources": [
+          {
+            "path": "deploy/sync/Dockerfile",
+            "sha256": "79c650f6e34e02d51f3656d309c3f2afa690a6cbc7ef3dc70997e5a64680c3ee"
+          },
+          {
+            "path": "deploy/sync/docker-compose.yml",
+            "sha256": "48d3f1a3971beee6a0fb468abc2ce3a27ca27e115de5da3ccd94c855a7681c8a"
+          },
+          {
+            "path": "docs/operations/sync-service.md",
+            "sha256": "5dfea847ef90faf4ebae1c48b9ac2e798782bd2f16333852e464eebe49a7e3c4"
+          }
+        ]
+      }
+    },
+    "T1.8": {
+      "id": "T1.8",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5",
+        "T1.6",
+        "T1.7"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "de70ef7",
+      "mergeCommit": null,
+      "verification": "AC-011 on Dokploy, 2026-12-01: the owner deployed the service from main (build 0.3.1; crates/ and deploy/ unchanged from de70ef7 through d8b0765) at https://orc.ex3.dev behind Dokploy's Traefik with a Let's Encrypt certificate, and the orchestrator checked it. /healthz 200 ok (about 0.4s total from the orchestrator's Mac, 0.13s after TLS); plain HTTP 301 to HTTPS. / 303 to /sign-in with the CSP, no-referrer, nosniff and DENY headers; /v1/connect and /v1/stream 401 without a token. The owner signed in with the admin secret and added machine `check`; its connect token answered 200 on POST /v1/connect in 0.41s with keys machine, machines, service, token, slot 1. GET /v1/stream with the machine token: HTTP/2 200, text/event-stream, no-cache, x-accel-buffering: no, no content-encoding; hello and machines at 0.45s, keep-alives at 15.45s, 30.45s and 45.45s, so Traefik doesn't buffer. Round trip recorded: about 0.4s. Cloudflare's proxied record gave an invalid-certificate error; switched to DNS only, and every check above went straight to the server. Not in the relayed report: a five-minute stream hold (45s observed) and a request refused after removing `check`; AC-006's automated tests cover removal.",
+      "approval": "Recorded as passed on the orchestrator's instruction (T3 thread 1eba98bb), relaying the owner's deployment and the orchestrator's checks of 2026-12-01, under phase approval mode.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b14956e05bf6c0abfd1756e67447ae3c7006acab",
+      "mergeCommit": "b14956e05bf6c0abfd1756e67447ae3c7006acab",
+      "verification": "Every P2 task completed: T2.1-T2.5 product commits merged to main through PR #77 (997933d) after task check passed and review rounds 1-3, the final round and the fix round; released in 0.4.0 (b14956e). T2.6 recorded passed with two parts not checked, deferred on the owner's instruction.",
+      "approval": "Phase approval mode: the phase barrier T2.6 approved by the orchestrator on 2026-12-03 under the owner's standing rules.",
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "cli-connect",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "43a3bdb",
+      "mergeCommit": null,
+      "verification": "task check passed on the staged tree (front end, names, fmt, clippy -D warnings, every Rust test, desktop tests). crates/orcnotes/tests/sync_connect.rs: 32 Given/When/Then tests against the phase 1 service started in process (connect, sync.json, 0600 token, status answered/unreachable/removed, disconnect, SYNC_URL_NOT_HTTPS, SYNC_TOKEN_INVALID, SYNC_SERVICE_UNREACHABLE, SYNC_ALREADY_CONNECTED, SYNC_MACHINE_REMOVED with advice run and retried). Contract, skill-text, and dependency-graph tests updated and passing.",
+      "approval": "Phase approval mode: regular phase work runs autonomously under the approved plan (revision 3); the implement invocation came from the orchestrator's brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "New crate crates/orcnotes-sync-client (ureq 3.5.2, rustls-no-provider + platform-verifier + json, rustls 0.23.46 with ring as an explicit dependency so ureq bundles no webpki-roots). Connect/status/disconnect live there so the CLI and the app share them; the core holds sync.json and sync-token (core::sync::settings) and stays network-free.",
+          "sync commands are Kind::Skills (manage Orc Notes itself), so neither the skill gate nor SYNC_MACHINE_REMOVED holds them; ADR 0006 exemption list gains them.",
+          "SYNC_MACHINE_REMOVED is set when sync status (or, from T2.2, the app's stream) hears MACHINE_REMOVED; writes check sync.json before running.",
+          "Disconnect keeps last_disconnect {at, reason, service_url, machine_name} in sync.json rather than a table, so T2.1 needs no migration; it reaches no network.",
+          "Client retries a 502 once at once; a connect whose retry gets CONNECT_TOKEN_INVALID says the first try may have used the token.",
+          "dependency_graph.rs now walks each workspace member's normal dependencies from its Cargo.toml, so the CLI can dev-depend on the service for in-process tests; a guard test checks the CLI still reaches orcnotes-sync-client.",
+          "New codes SYNC_URL_NOT_HTTPS, SYNC_TOKEN_INVALID, SYNC_SERVICE_UNREACHABLE, SYNC_ALREADY_CONNECTED, SYNC_MACHINE_REMOVED sit before STALE_SESSIONS; disconnect when not connected is NO_CHANGE."
+        ],
+        "failedApproaches": [
+          "ureq's rustls feature pulls webpki-roots; replaced with rustls-no-provider and an explicit ring provider."
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.2: the app's sync worker and Settings › Sync.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-client/src/connection.rs",
+            "sha256": "fdd26ae910d7c863d991a8310018c28b97ba2cbfbc9b30694167485a618af2ea"
+          },
+          {
+            "path": "crates/orcnotes-sync-client/src/lib.rs",
+            "sha256": "0748a9cb4b23d680b4ec08cd104128e2a26493bded19e5ee5b8841885461959b"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/sync.rs",
+            "sha256": "1742cda1413d67be8e76febf856c6ebbe8231384e23fba6fd0e91f842e691f3c"
+          },
+          {
+            "path": "crates/orcnotes/tests/sync_connect.rs",
+            "sha256": "b728cba4431dcc94e49f72ccddcda010ff38c352e7b3d12d22b818ceb2d0072f"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/dependency_graph.rs",
+            "sha256": "89c35d31b5da8ad7898508754411e5673281ffe8a12787f98b9bbc62690a3c37"
+          }
+        ]
+      }
+    },
+    "T2.2": {
+      "commitGroup": "app-connect",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f41577a",
+      "mergeCommit": null,
+      "verification": "task check passed. apps/desktop/src-tauri/tests/sync.rs: 16 Given/When/Then tests against the phase 1 service in process (backoff 1,2,4,8,16,30; off when not connected; live and listed live; sees an added machine; retries when the service stops; removed marks sync.json; disconnect drops the stream and the service stops holding it; already connected refused). SyncSettings.svelte.test.ts: 8 Vitest tests (connect form, refusal shown, live and others listed, disconnect, retrying, sync-changed re-read). Boundary, ipc, front-end pinned lists, and the views' no-work-changing test updated; svelte-autofixer clean.",
+      "approval": "Phase approval mode: regular phase work under the approved plan (revision 3), invoked by the orchestrator's brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Worker in apps/desktop/src-tauri/src/sync.rs on a std thread, blocking reads through orcnotes-sync-client::stream with a 40 s per-read limit; reconnect waits 1,2,4,8,16,30 s; a stream that was live reconnects after 1 s.",
+          "stream::next_item surfaces keep-alives so the worker checks for a connect or disconnect at least every 15 s; sync_connect/sync_disconnect set Connecting/Off at once and bump a generation the worker watches.",
+          "MACHINE_REMOVED on the stream calls connection::mark_removed, so the CLI's writes refuse too; TOKEN_INVALID shows token_replaced and waits.",
+          "sync_status makes no request: it reads sync.json and the worker's state; machines come from the stream's hello and machines events.",
+          "The app's Disconnect records the reason 'Disconnected in the app’s Settings.' rather than asking, the app being friendly where the CLI is strict.",
+          "Phase 2's worker applies nothing; ADR 0007 note dated 2026-12-01 records 34 commands and the unchanged CSP."
+        ],
+        "failedApproaches": [
+          "A test waiting for the worker to drop its stream on disconnect timed out against the service's 15 s keep-alive; the test service now sends keep-alives every 200 ms, and the command sets Off at once."
+        ],
+        "openQuestions": [
+          "Manual: both machines Live in the web UI and both apps (AC-013) is the owner's check at T2.6."
+        ],
+        "nextAction": "T2.3: schema 6.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/sync.rs",
+            "sha256": "7c1b11f94d37f2346b0a0b1f551da8d7829ef08c631bdd55ce1a581553c3b4c8"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/sync.rs",
+            "sha256": "d756d8aab2bedc0c4f4a5c0b33a978f44552d223bbc9a020c467807f7fa8fa17"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/settings/SyncSettings.svelte",
+            "sha256": "e45e355adca611bd87c9df0a54733ad6327025bb836b18821b8019c2e51917c3"
+          }
+        ]
+      }
+    },
+    "T2.3": {
+      "commitGroup": "schema-6",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9453fca",
+      "mergeCommit": null,
+      "verification": "task check passed (one earlier run lost three CLI processes to a signal under load; the suite passed three times alone and task check passed on the rerun). crates/orcnotes-core/tests/schema_6.rs (16): schema 5 database with work migrates with a v5 backup first, gids on every synced row, instruction number = row ID, no machine, history op/written_on/applied_at null, threshold event kept, no machine invented; unconnected entries number as before with a gid and applied_at but no op; connected slot 3 numbers e3, e13, an instruction ending in 3, session records the machine, versions name machine and op. crates/orcnotes/tests/identity.rs (14): slot 2 numbers e2/e12/f2, --runs-on a connected machine, session records this machine, MACHINE_UNKNOWN and its advice run, machine add twice NO_CHANGE, idle-after setting event, WORKSPACE_NOT_LINKED and its advice run, link refused for a checkout with its own workspace. Read-only range pinned at 3 to 6; desktop schema tests read 6 directly and 3 to 5 through the copy.",
+      "approval": "Phase approval mode: regular phase work under the approved plan (revision 3).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Global IDs come from AFTER INSERT triggers calling orcnotes_gid(), registered on every core connection (sync::scope::register); the write scope (Store::write) gives one time per write (clock::now and the relative times) and either records fresh gids/numbers or hands back recorded ones on replay. No core INSERT changed.",
+          "checkpoints and checkpoint_items use orcnotes_fact_gid() (always fresh): facts travel in effects.",
+          "Entry/fog numbers via numbering::next (slot-based when connected, counter otherwise, counter kept above); instruction numbers via a trigger calling orcnotes_number(MAX(number)). i<N> now names instructions.number (= row ID for old rows).",
+          "machines table holds connected machines met (by service gid) and name-only ones; no unique name index, names checked in code. --runs-on lives on NextStep and entries.runs_on; Entry JSON gains runs_on only when set (skip_serializing_if) so existing pinned shapes hold.",
+          "workspaces.remote_url from .git/config origin, normalized (github.com/owner/name, lower case); WORKSPACE_NOT_LINKED when an unlinked workspace with that remote exists; workspace link refuses a checkout with its own workspace (WORKSPACE_EXISTS, the owner's choice) and a remote mismatch.",
+          "workspace_setting_events rebuilt so idle-after changes are kept (user_said nullable); set_settings writes them.",
+          "Raw rusqlite connections can't insert into synced tables (no such function); the CLI test helper env.sql now goes through Store::open."
+        ],
+        "failedApproaches": [
+          "Giving a gid in a raw-connection INSERT still fails: SQLite resolves the trigger's function when it prepares the statement."
+        ],
+        "openQuestions": [
+          "Which existing local workspaces sync once a machine connects is phase 3's: ops are recorded only on a connected machine, and a workspace made before connecting has no workspace.create op."
+        ],
+        "nextAction": "T2.4 and T2.5: the operation catalogue and replay.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/scope.rs",
+            "sha256": "42b28e2b5aa11b4790970d15e3100b79dad33319d66aa6a999d997440dc87e10"
+          },
+          {
+            "path": "crates/orcnotes-core/src/schema.rs",
+            "sha256": "864e0a77182f7d4ea3fd0398f41a0487151693f9646d0ce283ead7a4035f03e3"
+          },
+          {
+            "path": "crates/orcnotes-core/src/machine.rs",
+            "sha256": "3cfd1aa155818e398c9309cfa88095d54c6d754ea2c48f44828bf1352ebbfa2f"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/schema_6.rs",
+            "sha256": "65d2dee55d64bbd6f2c420a1bb8cc828a151f9a4d6fd75b90e57dd989a5cba0f"
+          },
+          {
+            "path": "crates/orcnotes/tests/identity.rs",
+            "sha256": "c85bc7cd401ddc56e19985ded9ba120ee0f85f90bb7a28d6ea83f1b036026e4e"
+          }
+        ]
+      }
+    },
+    "T2.4": {
+      "commitGroup": "operations",
+      "id": "T2.4",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "65cb15d",
+      "mergeCommit": null,
+      "verification": "task check passed. crates/orcnotes/tests/operations.rs (68): on a connected machine every write kind records one operation with its kind and words (init, session start/resume/close/reopen/delete/restore/keep, workspace set, instructions add/edit/remove/ack, workflow create/rename/delete/move-entries, status add/rename/set/merge/remove, transition add/set/remove, entry add/edit/status/workflow/move/next/touch/link/unlink/delete/restore/human-note set, fog add/edit/move/dismiss/promote, log add, friction add/settle/policy set/clear, checkpoint run/settle, machine add); the envelope's fields are pinned; new rows' gids and numbers, refs, expect (finishes, old text, old value), effects (pending start instruction, opened checkpoint), and file inputs are carried; machine_seq has no gaps; a refused write, reads, skills, sync status and disconnect record nothing; an unconnected machine records nothing. Core writes take their time from the write scope (T2.3).",
+      "approval": "Phase approval mode: regular phase work under the approved plan (revision 3).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "An operation's body is the command as given (words without --json/--verbose/--workspace) plus inputs read through read_text, new (tape), refs (gids of named rows), writer {name, slot, known}, expect, effects; kind = command name dotted (entry.add).",
+          "Recording happens in Context::store_write, which every write wrapper and the direct handler writes (init, instructions, friction policy, machine add) now use; only on a connected machine (scope::writer), once per command, in the first write that commits.",
+          "expect follows the plan's list: entry status/workflow (status before, finishes), workflow and status renames (exists), workspace set (old values), instructions edit/remove (old text, cadence), friction policy set/clear (old mode); others {}.",
+          "LOCAL_KINDS = workspace.link; Kind::Skills commands never record.",
+          "The CLI crate is now lib + bin so replay and tests run in process; the CARGO_BIN_NAME test moved to main.rs."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Phase 3: the app applies other machines' operations; replay lives in the orcnotes library (command code), so the app needs it as a library dependency or must run the bundled CLI to apply."
+        ],
+        "nextAction": "T2.5 recorded with the same commit; then phase 2's learning and the PR.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/operations.rs",
+            "sha256": "5edc601e4056361c1d05e64e57bb29093731a3e0c35bd4361df3e3618bf8fb1b"
+          },
+          {
+            "path": "crates/orcnotes/src/expect.rs",
+            "sha256": "3ee821ba560bd5fc3d7b6369acfc009cf8e30bd297e4adcace8f62130844b219"
+          },
+          {
+            "path": "crates/orcnotes/src/context.rs",
+            "sha256": "99d5059606d71a873347307b76b82b1e5aa3f278f78245a0bb6bd8de06611318"
+          },
+          {
+            "path": "crates/orcnotes/tests/operations.rs",
+            "sha256": "b9d5331134a507f8bb43692ccb95f34e0cd6466eb56f20f46a089b7d92fad622"
+          }
+        ]
+      }
+    },
+    "T2.5": {
+      "commitGroup": "operations",
+      "id": "T2.5",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "65cb15d",
+      "mergeCommit": null,
+      "verification": "task check passed. crates/orcnotes/tests/replay.rs: a connected machine's scripted day of work touching every write kind (over 40 kinds) is recorded, then replayed in order into an empty database through orcnotes::operations::replay; every operation applies, and every table but the machine's own (sync_outbox, sync_state, skill_acks) matches the writer's row for row, leaving out only repo_root and applied_at. Dropping the last operation from the replay makes three tables differ, so the comparison bites. Without sync, the existing suites pass; the only existing tests changed are the schema-version pins (5 to 6), the readable range (3 to 6), and the CLI test helper env.sql, which now opens the database through the core so the triggers' functions exist.",
+      "approval": "Phase approval mode: regular phase work under the approved plan (revision 3).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Replay parses the words with clap and runs commands::run in a replaying Context (workspace by gid, or the one the operation creates) inside scope::replay; Store::write defers to an active scope.",
+          "Holds are re-judged on replay in phase 2 and checked against effects (reconcile): any difference fails the replay; checkpoint gids are set from effects; a created workspace gets the writer's remote_url.",
+          "A command that commits and then reports a refusal (session close over close instructions) replays as applied."
+        ],
+        "failedApproaches": [
+          "The first script assumed sequential short IDs; on a connected machine IDs follow the slot, so the script uses the IDs each command returns."
+        ],
+        "openQuestions": [
+          "Phase 4 replaces re-judging holds with applying effects and checks expect; until then a replay on a machine with other state could re-judge differently and fail reconcile."
+        ],
+        "nextAction": "Record phase 2 learning, open the PR, and stop at T2.6 for the owner's manual check.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/replay.rs",
+            "sha256": "941cec572b54b8dca1c8e30c5fbf551f87b691be946f7baea57fea6a0e7ee46f"
+          }
+        ]
+      }
+    },
+    "T2.6": {
+      "id": "T2.6",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3",
+        "T2.4",
+        "T2.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b14956e05bf6c0abfd1756e67447ae3c7006acab",
+      "mergeCommit": null,
+      "verification": "AC-013 on 0.4.0, 2026-12-03, against b14956e (0.4.0's release merge, holding PR #77's merge 997933d). Checked: the orchestrator ran `orcnotes sync status` on both of the owner's machines on 2026-12-03; each showed MacBook Pro (slot 1) and Omarchy (slot 2) Live on 0.4.0, with the service at https://orc.ex3.dev on 0.4.0. The owner's screenshot of the Mac app's Settings › Sync showed both machines Live. Both machines were connected from the CLI, after the owner approved each one's share lists. NOT CHECKED, deferred on the owner's instruction to start phase 3 (\"Well, start that. What are we waiting for?\"), not passed: connecting and disconnecting from Settings › Sync, and the web UI's Machines page. Not in the relayed evidence: reading the migration's backup and the replay test. In-process tests cover the unchecked parts meanwhile (apps/desktop/src-tauri/tests/sync.rs, crates/orcnotes-sync-server/tests/web.rs). Recorded in the track's learning and the register (Start sync's phase 3 with two parts of phase 2's check not checked).",
+      "approval": "Phase approval mode: the phase barrier T2.6 approved by the orchestrator on 2026-12-03 under the owner's standing rules, relaying the owner's check and their instruction to start phase 3 with two parts deferred.",
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "instruction-floor",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "99cdff3a5c4a039d393768a7b2b07345abd3c068",
+      "mergeCommit": null,
+      "verification": "Test first: crates/orcnotes-core/tests/instruction_slots.rs gains issue #82's case (machine A connects in slot 1 renumbering globals i3-i13 to i100+, then creates W2; machine B's i12 arrives in W2); it failed with INSTRUCTION_RENUMBERED 'i12 is now i100' before the fix and passes after; all 27 tests in the file pass. task check passed on the staged tree (second full run; the first failed only the settle.spec.ts flake that PR #99 fixes).",
+      "approval": "Phase approval mode: regular phase work under the approved plan revision 5, implement digest 3807c594 approved by the orchestrator.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Took the issue's smaller option: ensure_current counts a global renumber record in a workspace only when w.created_at <= r.renumbered_at; no floor for workspaces made after connecting, and workspace.create's operation is unchanged.",
+          "ADR 0003 gets a dated note rather than an edit; ensure_current's doc comment says a later workspace's old number names whatever instruction holds it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.2 (#83): disconnecting a removed connection leaves; re-add is a fresh first connect.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/instruction.rs",
+            "sha256": "30b89cbd128acd5ad2917fa3a9dd3ff330585a5478575d9eefb8fa5bfbf97b38"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/instruction_slots.rs",
+            "sha256": "36c74d2e313403684e845503016d835d83c34c0a092d572c904cf5cf94b6aa62"
+          },
+          {
+            "path": "docs/adr/0003-references-and-ids.md",
+            "sha256": "8af99ec8e44522051aa9b0bed306013788d11bf235667e5a8a515d966852f6e6"
+          }
+        ]
+      }
+    },
+    "T3.2": {
+      "commitGroup": "removed-leaves",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b519b31a9487dfe8c214f704c9afbd1024ffba14",
+      "mergeCommit": null,
+      "verification": "Test first. crates/orcnotes/tests/sync_connect.rs: a new scenario (a machine the admin removed that disconnects: records nothing, isn't paused; added again, shares every workspace again, leaves nothing as the old machine, counts from 1) and the re-add-after-pause scenario now expects a fresh share and the paused write dropped; 5 of the new tests failed with the source changes reverted, all 67 pass with them; the removed feature's test (paused write sent as the new machine) was deleted. apps/desktop/src-tauri/tests/sync.rs: a paused machine removed and re-added connecting with exactly what Settings › Sync showed failed with SYNC_SHARE_UNCONFIRMED (token used up) before the share_all fix and passes after. Two Vitest cases for the 'leaves sync' wording pass; svelte-autofixer reports no issues. task check passed on the staged tree.",
+      "approval": "Phase approval mode: regular phase work under the approved plan revision 5, implement digest 3807c594 approved by the orchestrator; the ruling is the orchestrator's under decision 12, recorded in issue #83.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Backlog is Keep, Drop, or Fresh; Adopt goes. Fresh deletes unsent outbox rows and every shared:% and machine_seq:% key in sync_state.",
+          "backlog(): no connection or paused one but a last_disconnect (left) -> Fresh; same service, different machine id -> Fresh; another service -> Drop (T3.3 revisits); same machine -> Keep; true first connect -> Keep, so a retry after a crash still shares nothing twice.",
+          "disconnect() keeps paused only when removed_at is None.",
+          "share_all: workspaces and the machine share that the same service already had are left out of the shown check, so a fresh reconnect needs no new consent for them."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.3 (#84): S1, then S2, then S1.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/outbox.rs",
+            "sha256": "b0a0351bb4ee98d1b63c731d747225ba2dd55df386d280c03bc650932bbe0b0c"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "2d8fde526b07cc34da0deacaab042f15e9382482227251f61e7ac869f291357d"
+          },
+          {
+            "path": "crates/orcnotes-sync-client/src/connection.rs",
+            "sha256": "8bf0ca05bdc88fe81e95056a6ea039daca619470ec8a28e3a8b988bbac662528"
+          },
+          {
+            "path": "crates/orcnotes/tests/sync_connect.rs",
+            "sha256": "e617363477d82eda8b20d4c1b62a4aa3a31de6c2dcfa79e2d1f8ca7d33a91f78"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/sync.rs",
+            "sha256": "b67b87baf074198ab58e8b18c7a2c1d4c4dc7e73dbc9e059b379591fb07ec848"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "31fc0c571e208eeaac0ba7fc76f4d6948b8cc30b267f44b1c055103825fa0c30"
+          }
+        ]
+      }
+    },
+    "T3.3": {
+      "commitGroup": "service-return",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a53d716f2b722d1f5829c76b9df991574707e552",
+      "mergeCommit": null,
+      "verification": "Test first: crates/orcnotes-core/tests/outbox.rs (new, 3 tests: a fresh connect to S2 after S1 received the first operation numbers the next after the last sent, shares every workspace there, and no longer counts S1 as shared with) failed before the fix (UNIQUE constraint on sync_outbox.machine, machine_seq, since T3.2's Fresh reset the count to 1); sync_connect.rs gains S1, then S2, then S1 (shares every workspace again, machine_seq contiguous from 1), red before and green after; all 69 sync_connect tests, instruction_slots (27) and machine_share (9) pass. task check passed on the staged tree.",
+      "approval": "Phase approval mode: regular phase work under the approved plan revision 5, implement digest 3807c594 approved by the orchestrator.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Backlog is Keep or Fresh; Drop merged into Fresh. Fresh: delete unsent outbox rows, delete every shared:% key, set each machine_seq:<m> to MAX(machine_seq) of m's remaining (sent) outbox rows, or delete it if none.",
+          "The issue's 'forget machine_seq' would repeat numbers a service already holds once phase 3 sends; the count follows the last sent instead, which also fixes T3.2's Fresh (unreleased).",
+          "Stale copy on S1's other machines: handle, not refuse. A newer workspace snapshot replaces the receiving machine's copy; built in T3.6 with the read-only copies, recorded in the register and ADR 0015."
+        ],
+        "failedApproaches": [
+          "Resetting every machine_seq key (issue #84's suggestion, T3.2's first Fresh): collides with sent operations on the outbox's (machine, machine_seq) unique index."
+        ],
+        "openQuestions": [
+          "T3.4 changes what the service stores; its design was reported to the orchestrator for approval before building."
+        ],
+        "nextAction": "Wait for the orchestrator's approval of T3.4's storage design, then build T3.4 test first.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/outbox.rs",
+            "sha256": "6964c684270a4291047614aeb62b35ceda3202d4bc06a86a3d0433982e4e0602"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/outbox.rs",
+            "sha256": "995d28ee0b1cb97aa38a3f17820c6b04bc65b57037f9f96800ca389228f80ff9"
+          },
+          {
+            "path": "crates/orcnotes-sync-client/src/connection.rs",
+            "sha256": "11a19fc8ce70d0c6e331685e06e3eb543bdd0da4c6acf76dc8b75b9ba3700c14"
+          },
+          {
+            "path": "crates/orcnotes/tests/sync_connect.rs",
+            "sha256": "d0dd4d41fb6af84c38c1f3380bfa26cc34ba08c4959a7217c145b290a5444cc4"
+          },
+          {
+            "path": "docs/adr/0015-sync-operations-and-ids.md",
+            "sha256": "7a19f8e4d2e316e0f4b695aa09936051985b19dd1d58896999613b293cc74747"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "40293dd6116160824c07cecc90756c10afc954c1a309e8174af1de23ec20b8b5"
+          }
+        ]
+      }
+    },
+    "T3.4": {
+      "commitGroup": "service-ops",
+      "id": "T3.4",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ba49d7c8c6ed3b883280161657ab3019106815f3",
+      "mergeCommit": null,
+      "verification": "Test first against the service in process: crates/orcnotes-sync-server/tests/ops.rs (22 tests: seqs in order, repeat gets the same seq, SEQ_GAP, a refused send stores nothing, UNKNOWN_KIND, unknown envelope version and newer schema refused, OP_MACHINE_MISMATCH, OP_TOO_LARGE over 256 KiB, 413 over 2 MiB, TOO_MANY_OPS over 100, the service's time in the answer, catch-up after N and with a limit, envelopes back as sent with received_at, stream relays after Last-Event-ID with the seq as ID, no ops on a stream that doesn't ask, a new op relayed live, cursor and CURSOR_AHEAD, overview's 'N behind' and workspace name and count) and storage.rs (a schema 1 database holding a machine migrates and keeps it); the web UI tests failed before the template change and every test passes after; all service tests pass, including dependency_graph.rs. task check passed on the staged tree.",
+      "approval": "Phase approval mode: regular phase work; T3.4's storage design approved by the orchestrator before building, as it changes what the service stores.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Schema 2: operations (seq AUTOINCREMENT, op UNIQUE, machine_id+machine_seq UNIQUE, workspace, kind, envelope as sent, size, received_at), workspaces (gid, name), machines.cursor and cursor_at; no constraint ties envelope text to the other columns, so erasure can replace it in place.",
+          "A send is one transaction; repeats by op ID answer the stored seq; a different op at a used machine_seq is SEQ_CONFLICT; a gap is SEQ_GAP with details.expected.",
+          "Operations go on the stream only with Last-Event-ID or ?after=, as event 'op', id = seq, data {seq, received_at, envelope}; every answer's service gains last_seq.",
+          "The /v1/ops route raises the body limit to 2 MiB; others keep 64 KiB."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "The Docker image wasn't rebuilt for the new core dependency; the core embeds only skills/ and packaging/ files, which the build context keeps."
+        ],
+        "nextAction": "T3.5: the CLI sends after each write's commit, with the sync line and JSON field.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-server/src/ops.rs",
+            "sha256": "2c12e5e503a083e6dac0ac654df40986fa209e2dca70f03420d5425477111a44"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/src/store.rs",
+            "sha256": "ec94a3582cf0f2f2400f45f687a7e6025c9bf0b48a046563d1a145e33ae2886d"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/src/api.rs",
+            "sha256": "4d455ea2942574166ef5438886b1d6e7dde2831b3df0f78936db7c393e509717"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/ops.rs",
+            "sha256": "34dafae2504b810ccd95d06d819c79f6bab12f45c40a0dc429c55cff4e9cfdab"
+          },
+          {
+            "path": "docs/adr/0017-sync-service-stores-and-relays.md",
+            "sha256": "c7a205e6016421cae635b2529843286556e947c70ebcf826d3362ae0f8802c2c"
+          }
+        ]
+      }
+    },
+    "T3.5": {
+      "commitGroup": "cli-send",
+      "id": "T3.5",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a7434e5f036e3e77c5fe9aa95ae973203acc4ab3",
+      "mergeCommit": null,
+      "verification": "crates/orcnotes/tests/sync_send.rs (16 tests, against the service in process and a loopback listener that never answers): sent JSON and last line, the service holds the share and the write, seq reported, reads carry no sync; with no answer the write commits, queues, adds under 2 s over an unconnected write (1.5 s limit plus slack for the loaded Mac), a second write within 30 s skips the network (one connection taken) and says so, an aged failure tries again; removed: queued with the reason, the next write refused SYNC_MACHINE_REMOVED; unconnected: sync off, no text line. With the send switched off 12 of 16 failed; all pass with it. The code was written before these tests, then they were checked red against it switched off. contract.rs pins the envelope's keys with sync and sync's own fields. task check passed (second run; the first failed on a clippy redundant closure).",
+      "approval": "Phase approval mode: regular phase work under the approved plan revision 5.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Envelope gains `sync`: null for non-writes, {state: sent|queued|off, seq, waiting, reason} for writes; text line only when connected or paused.",
+          "Failure time kept in sync_state key send_failed_at (machine-local); a success clears it. orcnotes_sync_client::send::send(files, timeouts, ignore_skip) is the shared entry for T3.9's sync now.",
+          "Unsent ops of this machine only, oldest first by machine_seq, up to 100; mark_sent stores sent_at and the service's seq."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "README's 'Nothing is sent to the service yet' changes on main at release, per the owner's README rule."
+        ],
+        "nextAction": "T3.6: the app's sync worker sends, receives, and applies into per-machine read-only copies, with sync-live.lock and clock skew.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-client/src/send.rs",
+            "sha256": "6f3d0e28495e91a33334d62dc1c9c8cc78e0920dee292e283197a09141ff670b"
+          },
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "13adbbedce935286180d17ea86e166866200715cac90ccd3251f3e1ffe692afa"
+          },
+          {
+            "path": "crates/orcnotes/src/output.rs",
+            "sha256": "7542285303b6fbbf78129b3350078f5b185f5ef3f77583746111ac9c2c61754d"
+          },
+          {
+            "path": "crates/orcnotes/tests/sync_send.rs",
+            "sha256": "8c801e1c02c6966aa365c90e5fe8f36776dd29d2be7a50415ccd0617876c1189"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/outbox.rs",
+            "sha256": "c1d6d3abdd1da127e366381d4f20ca149a225916a6abebafa8052b66d2e20dc2"
+          }
+        ]
+      }
+    },
+    "T3.6": {
+      "commitGroup": "app-sync",
+      "id": "T3.6",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a50fe4d5ac545c9473388068d5cd1d919e8b2309",
+      "mergeCommit": null,
+      "verification": "Test first. crates/orcnotes/tests/copies.rs (11: A's workspace and log line in B's copy, B's own database untouched, cursor at the last seq, re-applied ops held once, own ops make no copy, a newer snapshot replaces, an op a copy can't apply stops it and later ops of that machine are skipped while the cursor moves, a non-hex machine makes no folder); core snapshot_apply (remove_received: 4) and machine_share (mirror_machine: 2); server clock.rs (2: web UI warns past 60 s, not at 10 s); sync_connect.rs status skew (2, against a service clock 120 s behind); app tests/sync.rs (6 new: the copy of another machine holds its workspace, the service learns the cursor, a later op arrives live, sync-live.lock held while live, own database untouched, the app sends its queued share on going live) — 5 failed against the old worker; Vitest SyncSettings (2: clock warning, stopped copy named); svelte-autofixer no issues. contract.rs's sync status pin gains skew_seconds. task check passed.",
+      "approval": "Phase approval mode: regular phase work under the approved plan revision 5; the per-machine read-only copies and replacing stale copies approved by the orchestrator.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Copies in data/sync/machines/<machine-gid>/orcnotes.db; machine IDs must be hex and dashes.",
+          "Copy cursor key copy_cursor and stop record copy_stopped in each copy's sync_state; this machine's cursor key cursor in its own database, moved after each batch.",
+          "scope::with_cursor stores a sync_state key in every write transaction inside it (Store::write and write_unscoped), so an op and its copy cursor commit together.",
+          "machine.snapshot in a copy is mirrored as rows (snapshot::mirror_machine), replacing earlier mirrored rows; workspace.snapshot of a held workspace calls snapshot::remove_received first.",
+          "The app links the orcnotes library; the worker uses stream::open_after(cursor), Client::report_cursor, send::send(INTERACTIVE, ignore_skip=true) at hello and keep-alives, and holds sync-live.lock via File::try_lock.",
+          "Clients send orcnotes-time; the service keeps skews in memory (AppState::skews) for the web UI only."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "An op that writes in more than one transaction could leave a copy partly applied if the process dies between them; the copy would then stop on the re-applied op. Phase 4 folds copies into the main database."
+        ],
+        "nextAction": "T3.7: show other machines' sessions, entries, and machine-level instructions read-only and labelled.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "ab3c74838e491bac62e61c781dc9bb185d45ea935854ba451ac6d5d2787a13e3"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/sync.rs",
+            "sha256": "854e60bca99e2c8fc69eaf73931539ea5bbb90931146d5ef6102c58468b5009b"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "d6c2456f8131f15419c2e77b61a58b2bddb50a94f867e1c24d1b8d9be7190237"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/scope.rs",
+            "sha256": "16497f5e9580d858efa2d6aa1d9019db244863b869f0fcf9d5fba73e33a43e9d"
+          },
+          {
+            "path": "crates/orcnotes/tests/copies.rs",
+            "sha256": "4da6c49ca133b6d8fa3377e29ba05cfde0bf9d5b2faa54df59f9ed25e7522796"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/sync.rs",
+            "sha256": "8bc293d7172be072cc517246113a796bf4ed070dce7882d22dc59e138c76a4c3"
+          }
+        ]
+      }
+    },
+    "T3.7": {
+      "commitGroup": "app-views",
+      "id": "T3.7",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "718a2dfb7a1a4c05726c74ee2d35dc7efb42846d",
+      "mergeCommit": null,
+      "verification": "Test first: app tests/sync.rs (3: other_machines names the other machine and lists its workspace once its copy holds it; none on an unconnected machine), routes/machines/machines.svelte.test.ts (8: names the machine, lists the workspace, entry, and machine-level instruction, says read-only, offers no button, names a stopped copy, says when there's none), Sidebar.svelte.test.ts (2: link only with other machines' work; red first). Pinned lists updated to 35 (boundary.rs, ipc.rs, build.rs, capability, commands.ts and its test, views test). svelte-autofixer: no issues on +page.svelte, Sidebar.svelte, +layout.svelte. task check passed (second run; the first failed svelte-check on the missing command name).",
+      "approval": "Phase approval mode: regular phase work under the approved plan revision 5 (FR-018, AC-016).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "One read command, other_machines, reads every copy through read_only::open; names and statuses come from the sync worker's last machines list.",
+          "A single Other machines page (/machines) rather than machine-scoped versions of every workspace view; the sidebar shows it only while other machines' work is held.",
+          "The worker's on_change after applying operations emits sync-changed, which the page and Settings reload on."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Opening another machine's entry in the full entry views is left for phase 4, when the copies fold into the main database."
+        ],
+        "nextAction": "T3.8: machine-local list never in the outbox; a day of operations catches up in seconds; ADR 0008.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/commands.rs",
+            "sha256": "2743aa55ff35c536ef4c337a24c42cd1cf8153e56ac239b2effda849d4ea2951"
+          },
+          {
+            "path": "apps/desktop/src/routes/machines/+page.svelte",
+            "sha256": "45a10339945d3b5f68ad1c6fdd878b2ed4924962d52f25e4b67bfd14971619cd"
+          },
+          {
+            "path": "apps/desktop/src/routes/machines/machines.svelte.test.ts",
+            "sha256": "2468d3bda6fc3cb84cd75589b22b2bcf422d1e64b8b5318fcc55e0f911b1a52b"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/shell/Sidebar.svelte",
+            "sha256": "f7c797bdfefd6d2a1ac3b701a139b6f44a33286d78559cafb6f2c177b428a56b"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/boundary.rs",
+            "sha256": "7a8e8afc7edbc5c740a71a963bcdbcb7b924895d3504f9fc2debb45255b8fd0c"
+          }
+        ]
+      }
+    },
+    "T3.8": {
+      "commitGroup": "view-checks",
+      "id": "T3.8",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.5",
+        "T3.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c0a0d6b030c59a9212f3ef539cdfc94aa33393ac",
+      "mergeCommit": null,
+      "verification": "Test first. crates/orcnotes/tests/replay.rs gains given_a_day_of_work_a_machine_sent (3): a second machine connected to the service the recorded day (over 40 kinds of write) was sent to catches up with copies::catch_up in under 10 s, no copy stops, and its copy of the writer matches the writer's database table for table, local columns aside (the three ran in 3.9 s with setup); they couldn't compile before catch_up existed. crates/orcnotes/tests/sync_local.rs (5): update checks off and on and sync status on a connected machine record no operation, and no recorded operation holds the checkout's or data folder's path, the machine token, or a machine-local table or column name (these guard behaviour that already held). task check passed.",
+      "approval": "Phase approval mode: regular phase work under the approved plan revision 5 (FR-022, AC-015, NFR-004).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "copies::catch_up(files, timeouts) is the shared fetch-and-apply loop: pages of 500 (send::CATCH_UP_PAGE), Envelope::from_json for strictness, an unreadable op stops its machine's copy and still moves the cursor, report_cursor at the end; MACHINE_REMOVED maps to SYNC_MACHINE_REMOVED, other failures to SYNC_SERVICE_UNREACHABLE.",
+          "ADR 0008 amended: copies sit outside the main database's data_version; sync-changed reloads Other machines."
+        ],
+        "failedApproaches": [
+          "`skills ack` can't stand in a machine-local test: a current skill's ack is refused NO_CHANGE."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.9: orcnotes sync now and Settings › Sync's Sync now, with SYNC_NOT_CONNECTED.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "cd3424fd3e219645c789da6ff2a5b698f18f2983af9e31113f5619780d771e20"
+          },
+          {
+            "path": "crates/orcnotes/tests/replay.rs",
+            "sha256": "536760fb7570ec1cc6b158433eef01480e2c494bd7ed92fbc7f5b84197f74ccd"
+          },
+          {
+            "path": "crates/orcnotes/tests/sync_local.rs",
+            "sha256": "f2392a0ddc625555418b686dfa3794a28c19726a8625ca677ee52de377e2d2bb"
+          },
+          {
+            "path": "docs/adr/0008-desktop-app-live-updates.md",
+            "sha256": "6b81780e15f7a2e9ae31212471564aa4b604f5069b3fe79d3d42f843bde95834"
+          }
+        ]
+      }
+    },
+    "T3.9": {
+      "commitGroup": "sync-now",
+      "id": "T3.9",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.5",
+        "T3.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4adf9b65a4ec94813ff58bcb17524a7e7660598c",
+      "mergeCommit": null,
+      "verification": "Test first. crates/orcnotes/tests/sync_now.rs (11, against the service in process and a never-answering listener): sends the write queued within 30 s of a failed send, receives the other machine's operations into its copy, text 'Sent 1 and received ...', the next write sends at once; SYNC_NOT_CONNECTED and its advice followed; SYNC_SERVICE_UNREACHABLE keeps both queued and its advice `orcnotes sync now`, once the service answers, sends them; SYNC_MACHINE_REMOVED. copies.rs gains a four-applier test (2, guards: they passed without the lock too). App tests/sync.rs (3: sync_now receives and its copy holds the workspace; SYNC_NOT_CONNECTED). Vitest SyncSettings (2: summary, reason). Pins: CLI command tree and error codes, app commands 36 (boundary, ipc, build.rs, capability, commands.ts and its test, views test). svelte-autofixer: no issues. task check passed twice (before and after the per-copy lock).",
+      "approval": "Phase approval mode: T3.9 is plan revision 5's task for the owner's Sync now (spec FR-024, AC-021), approved through the revise digest 7879b611.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "orcnotes::sync_now::sync_now(files, timeouts) is the one function; it loops send::send(ignore_skip) until nothing waits or a send fails, then copies::catch_up; Report gains a serde-skipped failure for precise refusals.",
+          "SYNC_NOT_CONNECTED is a new ErrorCode inside the skill test's range; its advice is `orcnotes sync connect <url> --token <connect-token>`.",
+          "The app's sync_now runs on a blocking thread, emits sync-changed, and calls SyncWorker::reconnect_now, which bumps the generation only for a Retrying stream.",
+          "copies::apply_one locks <copy>/apply.lock with File::lock across processes before reading the copy's cursor."
+        ],
+        "failedApproaches": [
+          "A four-thread race test couldn't make concurrent appliers double-apply without the lock; it stays as a guard."
+        ],
+        "openQuestions": [],
+        "nextAction": "Write phase 3's learning, push with task check, update PR #101; T3.10 waits for the owner and a release.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/sync_now.rs",
+            "sha256": "9f2756756bd8916dd870c42e5a45ea260a080b2a32c899066b7533e3ef68698f"
+          },
+          {
+            "path": "crates/orcnotes/tests/sync_now.rs",
+            "sha256": "7ef50b6d35a43e947262c3d051a25b0b60f9a3abf0e1e9cf87606fc315834fcd"
+          },
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "9231e3439a16a8994999e86dddc70614bb882c4e807c2ac8810d0abffd7e9526"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/settings/SyncSettings.svelte",
+            "sha256": "36cfcfaf4f25be6946190d794e165ce3060835aeb25bea04b381373062997a98"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/commands.rs",
+            "sha256": "49204d74c75eb892b7c6fe468e611f8a5b3562a1a64f3021e2bb8a372e83f8ad"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "7c9ea9f38edeae994eeb0f06f647112d8fe35d87de2039c50d588aeb24ee0d41"
+          }
+        ]
+      }
+    },
+    "T3.10": {
+      "id": "T3.10",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3",
+        "T3.4",
+        "T3.5",
+        "T3.6",
+        "T3.7",
+        "T3.8",
+        "T3.9"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "running",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "browse-decisions",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "586a72e9fcfc35ac87942e5101bee786c9cda8c6",
+      "mergeCommit": null,
+      "verification": "Register entries quote the owner as spec FR-025 does (#115; #116 with its clarification, plus 'Number by machine slot' and 'Everything in 0.5.1.'); decision 4 of 'Build sync to the approved plan' has a Changed note; ADR 0025 exists with options and is listed (0023 and 0024 taken on the workspace-delete and workspace-rename branches); ADRs 0003 and 0009 have notes; GLOSSARY gains Owning machine and Machine-qualified reference and Read-only copy is updated; overview amended. A script checked every relative link and anchor in the touched docs (0 bad); scripts/check-names.sh passed. Agreement search: the skill's sync section, GLOSSARY Machine share, ADR 0019's machine share, and ADR 0003's and 0015's 2026-12-01 notes still describe per-machine instructions, which is today's behaviour until phase 5 builds the change; they change there.",
+      "approval": "Phase approval mode under the orchestrator's approval of revise digest 040c13ac (revision 6).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADR 0025 is the next free number across main and the open branches.",
+          "Docs saying instructions apply per machine stay until phase 5 ships the change, and are amended there."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.4, the app's reads; record the agreement search in the phase learning at the barrier.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "3abf3051de59cf4f8e0debf17fe5222ab0a687152e6a5a39df5d27e396129dee"
+          },
+          {
+            "path": "docs/adr/0025-read-other-machines-work-and-qualify-references.md",
+            "sha256": "f0570c24d27e06837a78337bb0049b526e5c57db3e2b9157596ab389c910ebff"
+          },
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "915ef8bbf67fbdef01ae8c6abf45d0cd9af39acbc0f4ee337c2bb741d626cb70"
+          }
+        ]
+      }
+    },
+    "T4.2": {
+      "commitGroup": "holders",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "bf813751a26414982398e1f2207ac7ccd198cae9",
+      "mergeCommit": null,
+      "verification": "Test first for the resolver: crates/orcnotes/tests/holders.rs (19, three or four machines through the in-process service: a name held here and by a copy resolves here with a notice giving orcnotes://mac@repo/entry/e1; --machine-style lookups by name, in another case, and this machine's own name; MACHINE_UNKNOWN; one copy; REFERENCE_AMBIGUOUS with both qualified references; the qualifier rule; reading a copy leaves its files unchanged; as_of known; owner filled with the copy's machine). crates/orcnotes-core/tests/reference.rs gains 7 for the machine part (round trip of every form including the instruction form, percent-encoded names, empty and unencoded machines refused); every reference test from before passes unchanged. cargo test -p orcnotes-core -p orcnotes passed, with contract.rs's pinned shapes gaining owner and machine; scripts/test-desktop.sh passed; cargo fmt and clippy -D warnings clean on both crates.",
+      "approval": "Phase approval mode under the orchestrator's approval of revise digest 040c13ac (revision 6) and its instruction to start phase 4 now.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "orcnotes::holders::Holdings is the one resolver: read(data) lists this machine (from sync.json, live or paused) and each copy (name from sync.json's machines, then the copy's machines row, then its ID; as_of from the copy's new sync_state key copy_as_of).",
+          "Owner.machine is None when the session records no machine; Holdings::fill_owner fills it with the holder's machine.",
+          "WORKSPACE_ON_OTHER_MACHINE and REFERENCE_AMBIGUOUS are new ErrorCodes after INSTRUCTION_RENUMBERED, pinned in contract.rs and documented in the skill's table."
+        ],
+        "failedApproaches": [
+          "A copy fixture without each machine running sync now first: connect only queues the snapshot."
+        ],
+        "openQuestions": [],
+        "nextAction": "T4.3: --machine on read commands, WORKSPACE_ON_OTHER_MACHINE mapping, held_on, show/link through the resolver.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/holders.rs",
+            "sha256": "4bdf134a8157a32d3c12901ce309e53fcc7f99cbdf816c2a1a44363b6d975e11"
+          },
+          {
+            "path": "crates/orcnotes/tests/holders.rs",
+            "sha256": "4ea8f978d19335686d8ce6d907dea40fba8dda98e269ef22bc757904f4e3f4f8"
+          },
+          {
+            "path": "crates/orcnotes-core/src/reference.rs",
+            "sha256": "65c84837f6e683c58cbaae73f68a4a9434154f45a525d56de50dc514a9795efc"
+          },
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "76615ff35d06f686938ab0d79d4d37d993827f01301eb5680fecd3a76bf5c101"
+          }
+        ]
+      }
+    },
+    "T4.3": {
+      "commitGroup": "cli-reads",
+      "id": "T4.3",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "T4.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "39c76885a9001894d9125e01cb87626264c8df21",
+      "mergeCommit": null,
+      "verification": "Test first: crates/orcnotes/tests/machine_reads.rs (23, the Mac and the PC through the in-process service): entry show/session list/map/entry list with --machine read the copy, held_on and the text's first line name the Mac, the owner names s1, claude-code and mac in JSON and text; reading leaves the copy's bytes unchanged; --workspace alone is refused WORKSPACE_ON_OTHER_MACHINE and its advice, run verbatim, reads the entry; a write naming the Mac's workspace is refused and leaves the copy unchanged; --machine on a write is INVALID_INPUT; an unknown machine is MACHINE_UNKNOWN, also on an unconnected machine; link builds orcnotes://mac@repo/entry/e1, which show opens on the PC from the copy and on the Mac from its own database; an unqualified reference only the copy holds reads it; workspace list --all-machines and instructions list --all-machines list the Mac's, and its instruction reference shows. cargo test -p orcnotes -p orcnotes-core passed with the contract pins updated (--machine, --all-machines, held_on); scripts/test-desktop.sh passed; cargo fmt and workspace clippy -D warnings clean.",
+      "approval": "Phase approval mode under the orchestrator's approval of revise digest 040c13ac (revision 6).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "--machine is a global flag accepted only where Command::takes_machine says; main resolves it with Holdings::machine and Context::read reads the copy through ReadOnlyStore.",
+          "WORKSPACE_NOT_FOUND from find_by_name gains details.workspace; main maps it to WORKSPACE_ON_OTHER_MACHINE when only a copy holds the name.",
+          "holders::set_reader names the machine whose work is read, for owner text; fill_owners fills null owner and session machines in the JSON.",
+          "Output gains held_on and notices; show adds the resolver's notice."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.4: the app's read commands take machine and read copies through holders.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "04301f5554eba525f6b4dc85aec4581799cf551c00346fe4808bd24e2c9cd28a"
+          },
+          {
+            "path": "crates/orcnotes/tests/machine_reads.rs",
+            "sha256": "59879be11995be045830362c2689e324fea1f80aad68be22e5fa87e98ee28fef"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/reference.rs",
+            "sha256": "9905f5448b1bb563341af9e5fccb9b108575040d7d1a8347b83260615b17d2e7"
+          },
+          {
+            "path": "crates/orcnotes/src/context.rs",
+            "sha256": "f6518953becda8fae40387278b645e5689fb08a456f679aa79ea174cea7be80d"
+          }
+        ]
+      }
+    },
+    "T4.4": {
+      "commitGroup": "app-reads",
+      "id": "T4.4",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "T4.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "3b592dcd24f37b7a35d175e8275b7bed33468f77",
+      "mergeCommit": null,
+      "verification": "Test first: apps/desktop/src-tauri/tests/other_machines_views.rs (13, over a copy of the Mac made from the seeded database and a sync.json naming pc and mac): workspaces lists the PC's and the Mac's ws, labelled, read-only, with references orcnotes://pc@ws and orcnotes://mac@ws and the Mac's open session with its harness; entry with machine returns held_on and the owner on the Mac, without machine no held_on; reading leaves the copy's bytes unchanged; waiting_on_you's groups name pc then mac; build_reference with machine gives orcnotes://mac@ws/entry/e1; resolve_reference routes orcnotes://mac@ws/entry/e1 to /m/<id>/w/ws/entry/e1 and an unqualified one here with a notice; the watcher notices a commit to the copy; an unknown machine is MACHINE_UNKNOWN. scripts/test-desktop.sh passed in full (existing tests pass None), workspace clippy -D warnings and fmt clean.",
+      "approval": "Phase approval mode under the orchestrator's approvals of revisions 6 and 7.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "AppState::read_on(machine, f) reads a copy by global ID through holders; commands::owned fills owners and adds held_on, applied in the ipc wrappers.",
+          "workspaces and waiting_on_you read every copy; cards carry machine, read_only, as_of, stopped, sessions with harness, and a qualified reference.",
+          "watcher::Copies polls each copy's data_version beside the main database.",
+          "other_machines is unchanged here; T4.5 trims it with the page."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "T4.5 needs #122 (workspace-locations) merged to build cards on its machine-list function."
+        ],
+        "nextAction": "T4.5: front-end routes /m/<machine>/w/…, cards, read-only bar, Copy link, screenshots.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/commands.rs",
+            "sha256": "a2b67d86b89187757c76c7f2ff71c73ce9c9d37e691a77c175df6a76f411e78b"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/state.rs",
+            "sha256": "6b8a18405f363086049e37c1647799d35aea5a997569d034bebc5e579b88db4d"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/other_machines_views.rs",
+            "sha256": "aad2bb4b2304d230ff7ad80175805cefdf25a08bb8d7c94150ccd9785e738cab"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/watcher.rs",
+            "sha256": "87a987f95f2a19c3e87c573014c7a59a301a24867d35ee6596d58cdade942609"
+          }
+        ]
+      }
+    },
+    "T4.5": {
+      "commitGroup": "app-views",
+      "id": "T4.5",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "T4.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "569a27e2ff07b8696e962fce37b5b6513e8e4ef3",
+      "mergeCommit": null,
+      "verification": "Built on #122's branch (merged in; #122 not yet on main) and #137. Vitest 821 passing, new: machine.test.ts (keys, visible and internal routes), commands.test.ts (machine split for entry and build_reference), workspaces.svelte.test.ts (the PC's and the Mac's ai-share as two cards, the Mac's opening /m/id-mac/w/ai-share, labelled read-only with its session and harness), ReadOnlyBar.test.ts (machine, read-only, not updated yet, stopped reason), machines.svelte.test.ts (links to the copy's workspace). pnpm check 0 errors, pnpm lint clean, svelte-autofixer clean on every changed component. pnpm test:layout 160 passing, including Omarchy's list and entry routes under /m/<id>/w/… at every width on macOS and Linux. scripts/test-desktop.sh passed (sync tests moved to the workspaces command; workspace_places tests pick this machine's card). Headless screenshots over fixtures, light and dark, 360 and 1200, on screens/sync-phase-4 (b979d4b) and linked from PR #139.",
+      "approval": "Phase approval mode under the orchestrator's approvals of revisions 6 and 7 and its N1 decision that #137 and T4.5 merge together.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Another machine's workspace is routed /m/<id>/w/<name>/… and served by a reroute hook as /w/<name>@<id>/…, so every view and key takes the machine without route duplication; $lib/nav/route wraps resolve to give the visible path.",
+          "deep-links.ts keeps $app/paths' resolve because the lint rule recognises only it, and it only opens /about.",
+          "other_machines drops workspaces (N3) and qualifies its instruction references; the Other machines page links to workspaces from the workspaces command."
+        ],
+        "failedApproaches": [
+          "Reading the machine from the page at call time: live() keys by workspace name and wouldn't reload between two machines' workspaces of one name."
+        ],
+        "openQuestions": [
+          "#122 must merge before #137 and #139."
+        ],
+        "nextAction": "T4.6 manual verification by the owner on 0.5.1 with T3.10; phase 5 once workspace-rename's migration is on main.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/nav/machine.ts",
+            "sha256": "e9030487fc175114d1849856d9967b94c943712ec3241d6ffb729fb0c72e770d"
+          },
+          {
+            "path": "apps/desktop/src/hooks.ts",
+            "sha256": "2ab618e3ee20e8b37b54b5f10b8d8c02de26e5df27c328e7469a239cc4531312"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/WorkspaceCard.svelte",
+            "sha256": "5dc9356072d52d4d2036733d75b6cd0ce49d5f31e25f076c296b02a73be31766"
+          },
+          {
+            "path": "apps/desktop/src/routes/machines/+page.svelte",
+            "sha256": "46779983d94fdb0332965b38d5b5255231d4cb9028a3c960b10691d10c6075b3"
+          }
+        ]
+      }
+    },
+    "T4.6": {
+      "id": "T4.6",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "T4.1",
+        "T4.2",
+        "T4.3",
+        "T4.4",
+        "T4.5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "snapshot-migration",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.2": {
+      "commitGroup": "instruction-schema",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.3": {
+      "commitGroup": "instruction-scopes",
+      "id": "T5.3",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.4": {
+      "commitGroup": "instruction-views",
+      "id": "T5.4",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.5": {
+      "id": "T5.5",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1",
+        "T5.2",
+        "T5.3",
+        "T5.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P3",
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.1": {
+      "commitGroup": "replay",
+      "id": "T6.1",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P3",
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.2": {
+      "commitGroup": "history",
+      "id": "T6.2",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P3",
+        "P5",
+        "T6.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.3": {
+      "commitGroup": "conflicts",
+      "id": "T6.3",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P3",
+        "P5",
+        "T6.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.4": {
+      "commitGroup": "sessions",
+      "id": "T6.4",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P3",
+        "P5",
+        "T6.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.5": {
+      "commitGroup": "interleavings",
+      "id": "T6.5",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P3",
+        "P5",
+        "T6.2",
+        "T6.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.6": {
+      "id": "T6.6",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P3",
+        "P5",
+        "T6.1",
+        "T6.2",
+        "T6.3",
+        "T6.4",
+        "T6.5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P7": {
+      "id": "P7",
+      "kind": "phase",
+      "phaseId": "P7",
+      "dependencies": [
+        "P6"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.1": {
+      "commitGroup": "workflow-ops",
+      "id": "T7.1",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P6"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.2": {
+      "commitGroup": "settings-ops",
+      "id": "T7.2",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P6",
+        "T7.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.3": {
+      "commitGroup": "walkthroughs",
+      "id": "T7.3",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P6",
+        "T7.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.4": {
+      "id": "T7.4",
+      "kind": "manual-verification",
+      "phaseId": "P7",
+      "dependencies": [
+        "P6",
+        "T7.1",
+        "T7.2",
+        "T7.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P8": {
+      "id": "P8",
+      "kind": "phase",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T8.1": {
+      "id": "T8.1",
+      "kind": "manual-verification",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}

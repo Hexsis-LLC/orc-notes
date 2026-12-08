@@ -48,4 +48,5 @@ When another agent delegates a review to you, its brief adds only what's particu
    ```
 
    Then a blank line, then your text. The `leaving-pr-comments` skill, if you have it, writes the same note.
+
 3. **End your report** with `Review <url> of <SHA>: <n> high, <n> medium, <n> low`, then one line per finding: grade, `file:line`, the failure scenario, the fix.

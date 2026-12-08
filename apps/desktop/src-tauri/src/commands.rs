@@ -1129,7 +1129,7 @@ pub fn other_machines(state: &AppState) -> CommandResult {
     let stopped = orcnotes::copies::stopped(state.dir()).unwrap_or_default();
     let mut machines = Vec::new();
     let Ok(entries) = std::fs::read_dir(orcnotes::copies::copies_dir(state.dir())) else {
-        return Ok(json!({ "machines": machines }));
+        return Ok(json!({ "machines": machines, "this_machine": this_machine(state) }));
     };
     let mut dirs: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
     dirs.sort();
@@ -1184,7 +1184,10 @@ pub fn other_machines(state: &AppState) -> CommandResult {
                 })?
                 .collect::<rusqlite::Result<_>>()?
             };
-            Ok((instruction_read::machine_instructions(tx)?, policies))
+            Ok((
+                instruction_read::machine_instructions(tx)?.own_only(),
+                policies,
+            ))
         }) else {
             continue;
         };
@@ -1211,7 +1214,18 @@ pub fn other_machines(state: &AppState) -> CommandResult {
             "friction_policies": friction_policies,
         }));
     }
-    Ok(json!({ "machines": machines }))
+    Ok(json!({ "machines": machines, "this_machine": this_machine(state) }))
+}
+
+/// This machine, once it has connected, so the Other machines page can say
+/// an instruction is kept to it: as `{id, name}`, or null before it connects
+/// or when the database can't be read.
+fn this_machine(state: &AppState) -> Value {
+    state
+        .read(|tx| orcnotes_core::instruction::this_machine_named(tx))
+        .ok()
+        .flatten()
+        .map_or(Value::Null, |(id, name)| json!({ "id": id, "name": name }))
 }
 
 /// Connects this machine to the sync service at `url` with a connect token

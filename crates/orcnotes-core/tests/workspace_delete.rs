@@ -704,6 +704,7 @@ fn global_add(
                 text: text.to_owned(),
                 layer: "global".to_owned(),
                 harness: None,
+                machine: None,
                 cadence: "start".to_owned(),
             },
             new: New {
