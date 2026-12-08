@@ -19,7 +19,8 @@ function cards(...names: string[]): Cards {
 			location: null,
 			machines: [],
 			former_names: []
-		}))
+		})),
+		deleted: []
 	};
 }
 

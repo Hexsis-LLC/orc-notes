@@ -2,6 +2,8 @@ import { goto } from '$app/navigation';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { toasts } from './toasts.svelte';
 import { api, ApiError } from '$lib/api';
+import { resolve } from '$app/paths';
+import { sayDeleted } from './deleted';
 import { openingReference, renameOf } from './renamed';
 
 /**
@@ -85,6 +87,15 @@ async function open(
 			// An old link stays explained, its new link naming the new name.
 			if (now) return open(now, rewritten ? now : null);
 		}
+		// A deleted workspace's reference opens the workspace list, with the
+		// toast that says it was deleted every time it's opened, since the
+		// list may already show (workspace-delete FR-020). The toast is
+		// recorded under the machine the reference names.
+		if (error.code === 'WORKSPACE_DELETED') {
+			sayDeleted(error, referenceMachine(resolving), true);
+			await goto(resolve('/'));
+			return { ok: true };
+		}
 		// The field shows it inline too; a link from macOS or a note has only this.
 		toasts.error(`Couldn't open ${reference}: ${error.message}`);
 		return { ok: false, error };
@@ -120,6 +131,16 @@ export function rewriteOldReference(reference: string): string | null {
 	return reference.startsWith('ornotes://')
 		? `orcnotes://${reference.slice('ornotes://'.length)}`
 		: null;
+}
+
+/**
+ * The machine a reference names, as in `orcnotes://<machine>@<name>/…`, or
+ * null for this machine's.
+ */
+export function referenceMachine(reference: string): string | null {
+	const holder = reference.replace(/^orcnotes:\/\//, '').split(/[/?#]/, 1)[0];
+	const at = holder.indexOf('@');
+	return at > 0 ? holder.slice(0, at) : null;
 }
 
 /**

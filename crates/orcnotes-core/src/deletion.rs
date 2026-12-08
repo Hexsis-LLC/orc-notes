@@ -273,12 +273,22 @@ pub(crate) fn explain(conn: &Connection, error: Error, by: Lookup<'_>) -> Error 
     let Some(dir) = data_dir_of(conn) else {
         return error;
     };
+    // Another machine's read-only copy, in `sync/machines/<machine>/` of the
+    // data folder, holds no record: the data folder's does, naming the copy
+    // a delete was applied to (FR-011, FR-020).
+    let (dir, copy) = match copy_of(&dir) {
+        Some((data, machine)) => (data, Some(machine)),
+        None => (dir, None),
+    };
     let Ok(record) = record(&dir) else {
         return error;
     };
-    let found = record.iter().rev().find(|deleted| match by {
-        Lookup::Repository(root) => deleted.repo_root.as_deref() == Some(root),
-        Lookup::Name(name) => deleted.workspace == name,
+    let found = record.iter().rev().find(|deleted| {
+        let named = match by {
+            Lookup::Repository(root) => deleted.repo_root.as_deref() == Some(root),
+            Lookup::Name(name) => deleted.workspace == name,
+        };
+        named && (copy.is_none() || deleted.copy == copy)
     });
     let Some(deleted) = found else {
         return error;
@@ -576,6 +586,20 @@ fn write(dir: &Path, entries: &[Recorded]) -> Result<()> {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     }
     Ok(())
+}
+
+/// The data folder and machine of a read-only copy's folder,
+/// `<data>/sync/machines/<machine>`, or none for any other folder: a copy
+/// keeps no record of its own, so its deletes are read from the record in
+/// that data folder, under its machine.
+fn copy_of(dir: &Path) -> Option<(PathBuf, String)> {
+    let machine = dir.file_name()?.to_str()?.to_owned();
+    let machines = dir.parent()?;
+    let sync = machines.parent()?;
+    if machines.file_name()? != "machines" || sync.file_name()? != "sync" {
+        return None;
+    }
+    Some((sync.parent()?.to_path_buf(), machine))
 }
 
 /// The data folder holding `conn`'s database, if it is a file.

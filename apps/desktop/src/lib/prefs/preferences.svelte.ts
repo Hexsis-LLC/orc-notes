@@ -15,6 +15,8 @@ const fogKey = 'orcnotes.showDismissedFog';
 const mapKeyKey = 'orcnotes.showMapKey';
 const cameraKey = (map: string) => `orcnotes.camera.${map}`;
 const movedNoticeKey = 'orcnotes.dataMoveNoticeDismissed';
+/** The delete whose state a workspace made since under its name has had forgotten. */
+const forgotKey = (workspace: string) => `orcnotes.forgot.${workspace}`;
 
 function read(key: string): string | null {
 	try {
@@ -54,12 +56,54 @@ function remove(key: string): void {
 }
 
 /**
- * Forgets the view remembered for a deleted workspace, so a new workspace of
- * the same name opens in the list (workspace-delete FR-019, FR-020). A
- * storage failure changes nothing and never stops the delete.
+ * Forgets everything the webview's storage keeps for a deleted workspace,
+ * by its key: the view it opens in (`orcnotes.view.<key>`) and every map's
+ * pan and zoom in it (`orcnotes.camera.<key>`, and `/entry/<id>` and
+ * `/session/<name>` under it). A new workspace of the same name starts
+ * fresh, and the deleted one's entry IDs and session names leave the
+ * storage (workspace-delete FR-020, FR-024). A storage failure changes
+ * nothing and never stops the delete.
  */
-export function forgetView(workspace: string): void {
+export function forgetWorkspace(workspace: string): void {
 	remove(viewKey(workspace));
+	remove(forgotKey(workspace));
+	const camera = cameraKey(workspace);
+	let keys: string[] = [];
+	try {
+		keys = Object.keys(localStorage);
+	} catch {
+		// Storage is unavailable: nothing was kept to remove.
+	}
+	for (const key of keys) {
+		if (key === camera || key.startsWith(`${camera}/`)) remove(key);
+	}
+}
+
+/**
+ * Forgets what the storage keeps for each workspace the record of
+ * deletions names, by its key (workspace-delete FR-020). Names are unique
+ * within a machine's database and within a copy, so a workspace the list
+ * holds under a deleted key arrived after that delete, made anew or renamed
+ * into the name, maybe while the app didn't run: it has what was stored
+ * forgotten once, the first time the app lists it, and
+ * `orcnotes.forgot.<key>` marks that delete, by its time, as done, so the
+ * new workspace's own choices stick and a later delete forgets again.
+ * No clocks are compared: another machine's delete is recorded at the time
+ * this machine applied it.
+ */
+export function forgetDeleted(
+	deleted: { workspace: string; machine: string | null; deleted_at: string }[],
+	cards: Parameters<typeof keyFor>[0][]
+): void {
+	for (const { workspace, machine, deleted_at } of deleted) {
+		const key = workspaceKey(workspace, machine);
+		if (!cards.some((listed) => keyFor(listed) === key)) {
+			forgetWorkspace(key);
+		} else if (read(forgotKey(key)) !== deleted_at) {
+			forgetWorkspace(key);
+			write(forgotKey(key), deleted_at);
+		}
+	}
 }
 
 /**

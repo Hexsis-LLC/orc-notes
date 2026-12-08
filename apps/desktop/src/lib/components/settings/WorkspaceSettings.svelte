@@ -13,7 +13,7 @@
 	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
 	import WorkspaceRow from '$lib/components/settings/WorkspaceRow.svelte';
 	import { toasts } from '$lib/nav/toasts.svelte';
-	import { forgetView } from '$lib/prefs/preferences.svelte';
+	import { forgetWorkspace } from '$lib/prefs/preferences.svelte';
 
 	const cards = live(() => api.workspaces());
 	let target = $state<{ preview: DeletePreview; location: Location | null } | null>(null);
@@ -40,7 +40,7 @@
 
 	function deleted({ deleted, erasing }: WorkspaceDeleted) {
 		gone = true;
-		forgetView(deleted.workspace);
+		forgetWorkspace(deleted.workspace);
 		toasts.show(
 			erasing
 				? `Deleted ${deleted.workspace}. Erasing it from the other machines…`

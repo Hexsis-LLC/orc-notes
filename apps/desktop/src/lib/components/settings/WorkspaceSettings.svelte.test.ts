@@ -234,6 +234,7 @@ describe("Given a workspace's Delete… is pressed", () => {
 	describe('When its name is typed and Delete workspace is pressed', () => {
 		beforeEach(async () => {
 			localStorage.setItem('orcnotes.view.scratch', 'map');
+			localStorage.setItem('orcnotes.camera.scratch/entry/e1', '{"x":0,"y":0,"zoom":1}');
 			vi.spyOn(toasts, 'show');
 			await user.type(screen.getByRole('textbox', { name: /Type scratch/ }), 'scratch');
 			await user.click(screen.getByRole('button', { name: 'Delete workspace' }));
@@ -267,6 +268,10 @@ describe("Given a workspace's Delete… is pressed", () => {
 
 		it("Then the workspace's remembered view is forgotten", () => {
 			expect(localStorage.getItem('orcnotes.view.scratch')).toBeNull();
+		});
+
+		it("Then its maps' pan and zoom are forgotten", () => {
+			expect(localStorage.getItem('orcnotes.camera.scratch/entry/e1')).toBeNull();
 		});
 	});
 });

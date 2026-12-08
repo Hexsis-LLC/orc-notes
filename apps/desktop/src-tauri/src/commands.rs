@@ -133,8 +133,14 @@ pub enum TargetArgs {
     },
 }
 
+/// The workspace named `name`, refusing one the record of deletions names
+/// with `WORKSPACE_DELETED`, this machine's or a copy's, so a view of it
+/// goes back to the workspace list (workspace-delete FR-020).
 fn find(conn: &Connection, name: &str) -> orcnotes_core::Result<Workspace> {
-    workspace::find_by_name(conn, name)
+    workspace::find(
+        conn,
+        &orcnotes_core::detect::Locator::Named(name.to_owned()),
+    )
 }
 
 /// Fills in owners' and sessions' machines that their sessions don't
@@ -258,7 +264,34 @@ pub fn workspaces(state: &AppState) -> CommandResult {
         (None, Some(_)) => std::cmp::Ordering::Greater,
         (None, None) => b["created_at"].as_str().cmp(&a["created_at"].as_str()),
     });
-    Ok(json!({ "workspaces": cards }))
+    Ok(json!({ "workspaces": cards, "deleted": deleted_names(state.dir()) }))
+}
+
+/// Each workspace the record of deletions names, with the machine whose
+/// read-only copy held it, or null for this machine's, and when it was last
+/// deleted, so the app forgets what it remembered for one it never read
+/// again, and once for a workspace made since under the same name
+/// (workspace-delete FR-020). A record that can't be read gives none: the
+/// list still shows.
+fn deleted_names(dir: &Path) -> Vec<Value> {
+    let mut names: Vec<Value> = Vec::new();
+    // The record is oldest first, so a name's last delete replaces its
+    // earlier ones.
+    for deleted in orcnotes_core::deletion::record(dir).unwrap_or_default() {
+        let named = json!({
+            "workspace": deleted.workspace,
+            "machine": deleted.copy,
+            "deleted_at": deleted.deleted_at,
+        });
+        let same = |other: &Value| {
+            other["workspace"] == named["workspace"] && other["machine"] == named["machine"]
+        };
+        match names.iter_mut().find(|other| same(other)) {
+            Some(other) => *other = named,
+            None => names.push(named),
+        }
+    }
+    names
 }
 
 /// Gives a card its `location` and `machines` (workspace-locations) from

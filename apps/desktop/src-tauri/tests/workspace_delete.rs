@@ -179,6 +179,60 @@ mod given_a_workspace {
     }
 }
 
+mod given_a_workspace_deleted_in_the_app {
+    use super::*;
+
+    #[test]
+    fn when_a_view_reads_it_then_it_is_refused_as_deleted() {
+        let seeded = support::seeded();
+        commands::workspace_delete(&seeded.state, "ws", "ws").unwrap();
+        let refused = commands::workspace(&seeded.state, None, "ws");
+        assert_eq!(code(refused), "WORKSPACE_DELETED");
+    }
+
+    #[test]
+    fn when_its_reference_is_resolved_then_it_is_refused_as_deleted() {
+        let seeded = support::seeded();
+        commands::workspace_delete(&seeded.state, "ws", "ws").unwrap();
+        let refused = commands::resolve_reference(&seeded.state, "orcnotes://ws");
+        assert_eq!(code(refused), "WORKSPACE_DELETED");
+    }
+
+    #[test]
+    fn when_the_workspaces_are_read_then_the_deleted_names_it_on_this_machine() {
+        let seeded = support::seeded();
+        commands::workspace_delete(&seeded.state, "ws", "ws").unwrap();
+        let listed = commands::workspaces(&seeded.state).unwrap();
+        assert_eq!(
+            (
+                &listed["deleted"][0]["workspace"],
+                &listed["deleted"][0]["machine"]
+            ),
+            (&serde_json::json!("ws"), &serde_json::Value::Null)
+        );
+    }
+
+    #[test]
+    fn when_the_workspaces_are_read_then_the_deleted_says_when() {
+        let seeded = support::seeded();
+        commands::workspace_delete(&seeded.state, "ws", "ws").unwrap();
+        let listed = commands::workspaces(&seeded.state).unwrap();
+        let record = orcnotes_core::deletion::record(seeded.dir.path()).unwrap();
+        assert_eq!(
+            listed["deleted"][0]["deleted_at"],
+            serde_json::json!(record[0].deleted_at)
+        );
+    }
+
+    #[test]
+    fn when_a_view_reads_a_workspace_never_made_then_it_is_refused_as_not_found() {
+        let seeded = support::seeded();
+        commands::workspace_delete(&seeded.state, "ws", "ws").unwrap();
+        let refused = commands::workspace(&seeded.state, None, "never-made");
+        assert_eq!(code(refused), "WORKSPACE_NOT_FOUND");
+    }
+}
+
 mod given_another_machines_workspace {
     use super::*;
 
