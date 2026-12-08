@@ -15,13 +15,13 @@ Orc Notes' harness set is `claude-code`, `codex`, and `t3-code`. T3 Code runs Cl
 
 ## Summary
 
-| Harness | User-level file | Re-read after compaction | Hook that can re-inject after compaction |
-| --- | --- | --- | --- |
-| Claude Code | `~/.claude/CLAUDE.md` | Promised for the project-root `CLAUDE.md` only | `SessionStart`, matcher `compact` |
-| Codex | First non-empty of `~/.codex/AGENTS.override.md` and `~/.codex/AGENTS.md` | Yes, from disk, in its source | `SessionStart`, source `compact`, once the user trusts it |
-| Grok Build (Cursor) | TUI: `~/.grok/`; desktop: in the app's settings | Not documented | Not documented |
-| Gemini CLI | `~/.gemini/GEMINI.md` | Kept from the copy read at startup | None |
-| Antigravity | `~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md`, and others | Docs say rules "remain active" | None |
+| Harness             | User-level file                                                           | Re-read after compaction                       | Hook that can re-inject after compaction                  |
+| ------------------- | ------------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------- |
+| Claude Code         | `~/.claude/CLAUDE.md`                                                     | Promised for the project-root `CLAUDE.md` only | `SessionStart`, matcher `compact`                         |
+| Codex               | First non-empty of `~/.codex/AGENTS.override.md` and `~/.codex/AGENTS.md` | Yes, from disk, in its source                  | `SessionStart`, source `compact`, once the user trusts it |
+| Grok Build (Cursor) | TUI: `~/.grok/`; desktop: in the app's settings                           | Not documented                                 | Not documented                                            |
+| Gemini CLI          | `~/.gemini/GEMINI.md`                                                     | Kept from the copy read at startup             | None                                                      |
+| Antigravity         | `~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md`, and others                  | Docs say rules "remain active"                 | None                                                      |
 
 ## Claude Code
 

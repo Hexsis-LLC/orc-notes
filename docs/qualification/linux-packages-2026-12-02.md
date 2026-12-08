@@ -12,14 +12,14 @@ A dated record of the `.deb` and the `.rpm` installed and checked in clean conta
 
 Every check passed in every container, in both runs. The installed version was `orcnotes 0.3.2`, release `0.3.2-1`, then `0.3.2-2` after the upgrade check.
 
-| Image | Digest | Family | Result |
-| --- | --- | --- | --- |
-| `debian:12` | `sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75` | `.deb` | all 7 passed |
-| `debian:13` | `sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2` | `.deb` | all 7 passed |
-| `ubuntu:22.04` | `sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb` | `.deb` | all 7 passed |
-| `ubuntu:24.04` | `sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b` | `.deb` | all 7 passed |
-| `fedora:41` | `sha256:f1a3fab47bcb3c3ddf3135d5ee7ba8b7b25f2e809a47440936212a3a50957f3d` | `.rpm` | all 7 passed |
-| `fedora:latest` (45) | `sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c` | `.rpm` | all 7 passed |
+| Image                             | Digest                                                                    | Family | Result       |
+| --------------------------------- | ------------------------------------------------------------------------- | ------ | ------------ |
+| `debian:12`                       | `sha256:1d04200c2ece1d4d75a2a6f8e11ebce7d86a2ae28b34bb2c9cbb3ee9f4953e75` | `.deb` | all 7 passed |
+| `debian:13`                       | `sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2` | `.deb` | all 7 passed |
+| `ubuntu:22.04`                    | `sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb` | `.deb` | all 7 passed |
+| `ubuntu:24.04`                    | `sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b` | `.deb` | all 7 passed |
+| `fedora:41`                       | `sha256:f1a3fab47bcb3c3ddf3135d5ee7ba8b7b25f2e809a47440936212a3a50957f3d` | `.rpm` | all 7 passed |
+| `fedora:latest` (45)              | `sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c` | `.rpm` | all 7 passed |
 | `almalinux:10`, with EPEL and CRB | `sha256:ccf217024b3d5e268cc208d1edb384a1edee6359370cf6ea1ecbc42254e57375` | `.rpm` | all 7 passed |
 
 - **The weak glibc note:** on Debian 12 (glibc 2.36) and Ubuntu 22.04 (glibc 2.35), `ldd -r` notes that the app's weak reference to `GLIBC_2.39` isn't found. The reference is weak (`pidfd_spawnp`, `pidfd_getpid`), so the binary loads; the build's glibc floor counts only strong references, whose newest is `GLIBC_2.34`.
@@ -30,11 +30,11 @@ Every check passed in every container, in both runs. The installed version was `
 
 The two runs at `a3c5d87` gave the same bytes:
 
-| File | SHA-256, both runs |
-| --- | --- |
+| File                                  | SHA-256, both runs                                                 |
+| ------------------------------------- | ------------------------------------------------------------------ |
 | `Orc.Notes_0.3.2_linux_x86_64.tar.gz` | `4fc7941fb695db5d1670a38fd6df25af82ee6576723aebb9dbce11aff3827489` |
-| `orc-notes_amd64.deb` | `0a34b2997e845e86925d58976682577e6b96516a3b7b4e51d1bdf8044820fb00` |
-| `orc-notes.x86_64.rpm` | `aa8b6d03ea5d365f9631e3e4a70e3f53aec6a3f661a4e82bb9465698badbae39` |
+| `orc-notes_amd64.deb`                 | `0a34b2997e845e86925d58976682577e6b96516a3b7b4e51d1bdf8044820fb00` |
+| `orc-notes.x86_64.rpm`                | `aa8b6d03ea5d365f9631e3e4a70e3f53aec6a3f661a4e82bb9465698badbae39` |
 
 ## Correction
 
@@ -48,8 +48,8 @@ Review round 1 of PR #88 changed the `.rpm` (it now owns `/usr/share/licenses/or
 - **Result:** every check passed in all seven containers, with the same image digests as above. On Debian 12 and Ubuntu 22.04 `ldd -r` again noted only the app's weak `GLIBC_2.39` reference. `pacman -Q` was the same before and after.
 - **The `.rpm`'s licence folder:** `rpm -qlp` lists `/usr/share/licenses/orc-notes` beside its `LICENSE`, and on Fedora 41 `dnf remove orc-notes` removes the folder too.
 
-| File | SHA-256 |
-| --- | --- |
+| File                                  | SHA-256                                                            |
+| ------------------------------------- | ------------------------------------------------------------------ |
 | `Orc.Notes_0.3.2_linux_x86_64.tar.gz` | `d83095f7a2630773674be30ff001aa1d220ef96ac0e6ff7fc017594bf2d6db7d` |
-| `orc-notes_amd64.deb` | `e6d21d643d812b36139d71facd38539c0125bac3289706d6ef96d166dc01644e` |
-| `orc-notes.x86_64.rpm` | `56578efca972107b196f4a9462bd89014b347159d05d5a6a5d48abaf34e7b873` |
+| `orc-notes_amd64.deb`                 | `e6d21d643d812b36139d71facd38539c0125bac3289706d6ef96d166dc01644e` |
+| `orc-notes.x86_64.rpm`                | `56578efca972107b196f4a9462bd89014b347159d05d5a6a5d48abaf34e7b873` |

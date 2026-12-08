@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-1ef39ca0e98b1d2181fb5c1390758421",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "8f188d756a87b95c8cb7b3286a6c4fd6a4f45303fbef8686cefbb02cf446c8a9",
+  "baseCommit": "39d901ba3e2d2834ab2b6bc674d3e6520d39ccdf",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/copy-mirror-keeps-instruction-rows.json",
+      "sha256": "378c4a30e62d96ae19119e49d6a577fb96925b4f0cc4f6b9ab3a1f64b8dca677"
+    }
+  ]
+}

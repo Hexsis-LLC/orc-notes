@@ -12,17 +12,17 @@ Like every migration, version 7 runs forward only, backs the database up first i
 
 ## Tables and columns
 
-| Table | Holds |
-| --- | --- |
-| `entry_checklist_items` | One row per **Checklist** item: `entry_id`, `number` (1, 2, … within the entry, never reused), `text`, `state` (`open`, `ticked`, or `waived`), `evidence` (a tick's), `reason` (a waiver's), `added_at`, `added_session_id`, `settled_at`, `settled_session_id`, and a global ID. |
-| `entries.revisit_at` | The entry's **Revisit time**, or null. |
-| `retros` | One row per recorded **Retro**: `session_id`, `number` (shown as `r<N>`, counting up within the session), `summary`, `since` (the start of the window it covered), `recorded_at`, and a global ID. |
-| `retro_links` | What a retro produced: `retro_id`, `kind` (`instruction`, `issue`, or `entry`), and the instruction or entry row, or the issue's URL. |
-| `refusals` | The **Refusal log**: `code`, `command` (the subcommand path, such as `entry status`, with no arguments), `workspace_id` (null when none was resolved), `session` (the name given with `--session`, or null), `hold` (a hold's fingerprint, or null), and `refused_at`. No global ID. |
-| `workspaces.context_check_every`, `context_check_after_secs` | The **Context check**'s thresholds, null for the defaults ([ADR 0022](0022-compaction-recovery.md)); their changes are rows in `workspace_setting_events`. |
-| `sessions.context_active_secs`, `context_last_write_at` | The session's **Active time** since its latest start, resume, reopen, or context check, and its last counted write's time ([ADR 0022](0022-compaction-recovery.md)). |
-| `session_check_prints` | When a plain `session check` last printed each session's instructions, which `--have-all` needs first ([ADR 0022](0022-compaction-recovery.md)). One row per session, no global ID. |
-| `session_events` kind `context_checked` | A context check the agent answered with `session check`, with the session's write count and the answer in its details. |
+| Table                                                        | Holds                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `entry_checklist_items`                                      | One row per **Checklist** item: `entry_id`, `number` (1, 2, … within the entry, never reused), `text`, `state` (`open`, `ticked`, or `waived`), `evidence` (a tick's), `reason` (a waiver's), `added_at`, `added_session_id`, `settled_at`, `settled_session_id`, and a global ID.   |
+| `entries.revisit_at`                                         | The entry's **Revisit time**, or null.                                                                                                                                                                                                                                               |
+| `retros`                                                     | One row per recorded **Retro**: `session_id`, `number` (shown as `r<N>`, counting up within the session), `summary`, `since` (the start of the window it covered), `recorded_at`, and a global ID.                                                                                   |
+| `retro_links`                                                | What a retro produced: `retro_id`, `kind` (`instruction`, `issue`, or `entry`), and the instruction or entry row, or the issue's URL.                                                                                                                                                |
+| `refusals`                                                   | The **Refusal log**: `code`, `command` (the subcommand path, such as `entry status`, with no arguments), `workspace_id` (null when none was resolved), `session` (the name given with `--session`, or null), `hold` (a hold's fingerprint, or null), and `refused_at`. No global ID. |
+| `workspaces.context_check_every`, `context_check_after_secs` | The **Context check**'s thresholds, null for the defaults ([ADR 0022](0022-compaction-recovery.md)); their changes are rows in `workspace_setting_events`.                                                                                                                           |
+| `sessions.context_active_secs`, `context_last_write_at`      | The session's **Active time** since its latest start, resume, reopen, or context check, and its last counted write's time ([ADR 0022](0022-compaction-recovery.md)).                                                                                                                 |
+| `session_check_prints`                                       | When a plain `session check` last printed each session's instructions, which `--have-all` needs first ([ADR 0022](0022-compaction-recovery.md)). One row per session, no global ID.                                                                                                  |
+| `session_events` kind `context_checked`                      | A context check the agent answered with `session check`, with the session's write count and the answer in its details.                                                                                                                                                               |
 
 `checkpoint_items` is rebuilt, because SQLite can't change a `CHECK` constraint: every row, global ID, and trigger is kept, and the kind check gains `checklist_open`, `human_step_misplaced`, `blocker_finished`, and `revisit_due`, each about an entry. It gains an index on `(entry_id, kind)`, since opening a checkpoint looks up each entry's earlier `blocker_finished` and `revisit_due` items; without it, a database with about 100,000 settled items took 700 ms to open one.
 
@@ -52,13 +52,13 @@ Each new write kind has its own typed operation ([ADR 0019](0019-typed-sync-oper
 
 Each hold refusal has a fingerprint, stored in `refusals.hold`:
 
-| Code | Fingerprint |
-| --- | --- |
-| `CHECKPOINT_PENDING` | The checkpoint (`c<N>`) and its pending items. |
+| Code                   | Fingerprint                                      |
+| ---------------------- | ------------------------------------------------ |
+| `CHECKPOINT_PENDING`   | The checkpoint (`c<N>`) and its pending items.   |
 | `INSTRUCTIONS_PENDING` | The pending instructions and when each came due. |
-| `FRICTION_PENDING` | The pending keys and their latest occurrences. |
-| `ENTRIES_OVERDUE` | The overdue entries. |
-| `CONTEXT_CHECK` | The session's latest resume. |
+| `FRICTION_PENDING`     | The pending keys and their latest occurrences.   |
+| `ENTRIES_OVERDUE`      | The overdue entries.                             |
+| `CONTEXT_CHECK`        | The session's latest resume.                     |
 
 When the refusal log already holds a refusal in the same session with the same code and fingerprint, the text is one line naming the hold and the read that lists it. JSON keeps the code and the full details, with `details.repeated` true, and a shortened message. A log that can't be read prints the full form.
 

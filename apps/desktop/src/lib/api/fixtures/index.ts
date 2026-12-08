@@ -25,11 +25,13 @@ import {
 	entries,
 	fog,
 	instructions,
+	removedMachineInstructions,
 	logLines,
 	sessions,
 	workflows,
 	workspaces,
 	omarchyMachine,
+	thisMachine,
 	omarchyEntries,
 	type FixtureEntry
 } from './data';
@@ -116,6 +118,29 @@ function deletesUnsent(step: string): Refusal {
 			token_used: step.startsWith('connecting')
 		}
 	);
+}
+
+/**
+ * Whether this machine keeps instructions from a machine the sync service no
+ * longer lists, which don't apply here: only when a layout test or a dev URL
+ * asks, with `?instructions=removed`.
+ */
+let fixtureRemovedMachine = false;
+
+export function setFixtureRemovedMachine(removed: boolean): void {
+	fixtureRemovedMachine = removed;
+}
+
+/** Global and machine instructions, then harness ones by harness, as the core groups them. */
+function grouped(list: Instruction[]) {
+	const byHarness = new Map<string, Instruction[]>();
+	for (const i of list.filter((i) => i.layer === 'harness')) {
+		byHarness.set(i.harness!, [...(byHarness.get(i.harness!) ?? []), i]);
+	}
+	return {
+		global: list.filter((i) => i.layer === 'global' || i.layer === 'machine'),
+		harness: [...byHarness].map(([harness, instructions]) => ({ harness, instructions }))
+	};
 }
 
 /** The reason 0.5.0 gave for the stop in issue #114, as one long line. */
@@ -815,16 +840,10 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		activity(String(workspace), session as string | undefined, before as number | undefined),
 	session_log: ({ workspace, session, before }) =>
 		sessionLog(String(workspace), String(session), before as number | undefined),
-	machine_instructions: () => {
-		const byHarness = new Map<string, Instruction[]>();
-		for (const i of instructions.filter((i) => i.layer === 'harness')) {
-			byHarness.set(i.harness!, [...(byHarness.get(i.harness!) ?? []), i]);
-		}
-		return {
-			global: instructions.filter((i) => i.layer === 'global'),
-			harness: [...byHarness].map(([harness, list]) => ({ harness, instructions: list }))
-		};
-	},
+	machine_instructions: () => ({
+		...grouped([...instructions, ...(fixtureRemovedMachine ? removedMachineInstructions : [])]),
+		this_machine: thisMachine
+	}),
 	workspace_instructions: ({ workspace }) => {
 		list(String(workspace));
 		return {
@@ -944,24 +963,16 @@ const handlers: Record<string, (args: Args) => unknown> = {
 				slot: 2,
 				status: 'live',
 				stopped: null,
-				instructions: {
-					global: [],
-					harness: [
-						{
-							harness: 't3-code',
-							instructions: [
-								{
-									id: 'i20',
-									layer: 'harness',
-									harness: 't3-code',
-									cadence: 'start',
-									text: 'Read the plan before you start.',
-									reference: 'orcnotes://Omarchy@/instruction/i20'
-								}
-							]
-						}
-					]
-				},
+				// Its own, as the core reads them from its copy: global, machine,
+				// and harness, each naming the machine in its reference.
+				instructions: grouped(
+					instructions
+						.filter((i) => i.owner?.id === omarchyMachine.id)
+						.map((i) => ({
+							...i,
+							reference: i.reference.replace('orcnotes:///', 'orcnotes://Omarchy@/')
+						}))
+				),
 				friction_policies: []
 			},
 			...(fixtureSyncStopped
@@ -977,7 +988,8 @@ const handlers: Record<string, (args: Args) => unknown> = {
 						}
 					]
 				: [])
-		]
+		],
+		this_machine: thisMachine
 	}),
 	sync_connect: ({ url, token, abandon_deletes }) => {
 		if (usedTokens.has(String(token)))

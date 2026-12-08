@@ -12,8 +12,8 @@ The owner asked on 2026-12-04 for agents to be able to rename a workspace ([deci
 
 Version 8 adds one table. Like every migration, it runs forward only, backs the database up first inside the migration's write lock ([ADR 0002](0002-storage-location-and-schema-shape.md)), and changes no row.
 
-| Table | Holds |
-| --- | --- |
+| Table               | Holds                                                                                                                                                                                                                                                                             |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `workspace_renames` | One row per rename: `workspace_id`, `from_name`, `to_name`, `reason`, the acting `session_id`, and `renamed_at`, with `op`, `written_on`, and `applied_at`. It is a history table, like `workspace_setting_events`, with no global ID, and an index on `from_name` ignoring case. |
 
 A workspace's **Former names** are its rows' `from_name`s, other than its current name. Replay rebuilds the rows, and a workspace's snapshot carries them.

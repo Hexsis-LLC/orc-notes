@@ -10,15 +10,15 @@ A dated record, from 2026-12-04, of the prototype of Settings › Workspaces and
 
 ## The states
 
-| State | Shows | Screens |
-| --- | --- | --- |
-| `list` | Settings › Workspaces: a shared workspace, a shared leftover, one with no repository, and another machine's workspace, labelled "On arch-laptop", whose Delete… is disabled with its reason (FR-013). A footer says only the user can delete one, and agents can't. | `list-*` |
-| `dialog-empty` | Delete… opened: what goes (repository, sessions with the open ones named, entries with the unfinished, fog, log lines, workspace instructions, and where it's shared), that it can't be undone and makes no backup, and the field "Type <name> to confirm", focused. Delete workspace is disabled. | `dialog-empty-*` |
-| `dialog-matched` | The name typed: Delete workspace is enabled. | `dialog-matched-*` |
-| `dialog-refused` | A refusal in the dialog in the CLI's words, here `WORKSPACE_COPY_SOURCE`. | `dialog-refused-*` |
-| `toasts` | After a delete: the row has gone, and "Deleted <name>. Erasing it from the other machines…"; and, from a view whose workspace another machine deleted, "The workspace <name> was deleted" (FR-019, FR-020). | `toasts-*` |
-| `sync-refused` | Settings › Sync refusing to connect to another service while a delete waits for the old one (`SYNC_DELETE_UNSENT`, the owner's "Refuse the switch"), with Cancel and Abandon the delete… (FR-014). | `sync-refused-*` |
-| `sync-abandon` | Abandoning: a dialog that says the old service and its machines keep the workspace for good, and needs its name typed (FR-014, FR-015). | `sync-abandon-*` |
+| State            | Shows                                                                                                                                                                                                                                                                                              | Screens            |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| `list`           | Settings › Workspaces: a shared workspace, a shared leftover, one with no repository, and another machine's workspace, labelled "On arch-laptop", whose Delete… is disabled with its reason (FR-013). A footer says only the user can delete one, and agents can't.                                | `list-*`           |
+| `dialog-empty`   | Delete… opened: what goes (repository, sessions with the open ones named, entries with the unfinished, fog, log lines, workspace instructions, and where it's shared), that it can't be undone and makes no backup, and the field "Type <name> to confirm", focused. Delete workspace is disabled. | `dialog-empty-*`   |
+| `dialog-matched` | The name typed: Delete workspace is enabled.                                                                                                                                                                                                                                                       | `dialog-matched-*` |
+| `dialog-refused` | A refusal in the dialog in the CLI's words, here `WORKSPACE_COPY_SOURCE`.                                                                                                                                                                                                                          | `dialog-refused-*` |
+| `toasts`         | After a delete: the row has gone, and "Deleted <name>. Erasing it from the other machines…"; and, from a view whose workspace another machine deleted, "The workspace <name> was deleted" (FR-019, FR-020).                                                                                        | `toasts-*`         |
+| `sync-refused`   | Settings › Sync refusing to connect to another service while a delete waits for the old one (`SYNC_DELETE_UNSENT`, the owner's "Refuse the switch"), with Cancel and Abandon the delete… (FR-014).                                                                                                 | `sync-refused-*`   |
+| `sync-abandon`   | Abandoning: a dialog that says the old service and its machines keep the workspace for good, and needs its name typed (FR-014, FR-015).                                                                                                                                                            | `sync-abandon-*`   |
 
 ## Choices to review
 

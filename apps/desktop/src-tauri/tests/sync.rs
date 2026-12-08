@@ -812,6 +812,26 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
         );
     }
 
+    /// Review of the phase 5 screenshots: the Other machines page says an
+    /// instruction is kept to this machine, so it learns which one that is.
+    #[test]
+    fn when_this_machine_has_recorded_itself_then_other_machines_names_it() {
+        let (connected, omarchy) = setup();
+        eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
+        orcnotes_core::Store::open(connected.state.dir())
+            .unwrap()
+            .write(|tx| orcnotes_core::instruction::record_this_machine(tx, "mac-gid", "mac"))
+            .unwrap();
+
+        let others = commands::other_machines(&connected.state).unwrap();
+
+        assert_eq!(
+            others["this_machine"],
+            serde_json::json!({ "id": "mac-gid", "name": "mac" }),
+            "{others}"
+        );
+    }
+
     /// Review round 3 of PR #101: the worker reads a relayed operation as a
     /// catch-up does, so one this build can't read stops its machine's copy
     /// rather than being skipped or applied in part.
@@ -1013,4 +1033,109 @@ fn given_a_machine_that_isnt_connected_when_it_syncs_now_then_it_is_refused_as_n
     let refused = commands::sync_now(&state).unwrap_err();
 
     assert_eq!(refused.code, "SYNC_NOT_CONNECTED");
+}
+
+/// Review of PR #142, M1: the app goes live, so its hello's seq comes
+/// first; Omarchy then sends three operations the stream applies, and the
+/// admin removes Omarchy. The stream's list of machines alone, with no
+/// hello after, judges Omarchy removed.
+mod given_the_app_live_when_another_machine_sends_work_and_is_removed {
+    use super::*;
+
+    fn act() -> (Connected, String, Vec<String>) {
+        let connected = connected();
+        start_worker(&connected.state);
+        wait_for(&connected.state, is_live);
+        let (omarchy, _) = connected.service.add_machine("omarchy");
+        for (machine_seq, name) in [(1, "notes"), (2, "drafts"), (3, "ideas")] {
+            connected
+                .service
+                .send_snapshot_as_next(&omarchy, name, machine_seq);
+        }
+        let last = connected.service.last_seq();
+        let dir = connected.state.dir().to_path_buf();
+        let applied = || {
+            let copy = orcnotes::copies::copy_dir(&dir, &omarchy);
+            let Ok(orcnotes_core::read_only::Opened::Ready(mut store)) =
+                orcnotes_core::read_only::open(&copy)
+            else {
+                return false;
+            };
+            let cursor = store
+                .read(|tx| {
+                    Ok(tx
+                        .query_row(
+                            "SELECT CAST(value AS INTEGER) FROM sync_state WHERE key = 'copy_cursor'",
+                            [],
+                            |row| row.get::<_, i64>(0),
+                        )
+                        .unwrap_or(0))
+                })
+                .unwrap_or(0);
+            cursor >= last
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !applied() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // As the web UI removes it, which wakes every stream.
+        connected.service.remove_and_close(&omarchy);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut removed = Vec::new();
+        while Instant::now() < deadline {
+            removed = orcnotes::kept::removed_owners(&dir, std::slice::from_ref(&omarchy)).unwrap();
+            if !removed.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        (connected, omarchy, removed)
+    }
+
+    #[test]
+    fn then_omarchy_is_judged_removed() {
+        let (_connected, omarchy, removed) = act();
+
+        assert_eq!(removed, vec![omarchy]);
+    }
+}
+
+/// Review of PR #142, M1: a list of machines in `machines_at` is saved with
+/// the seq the service read it at, even ahead of anything the stream has
+/// relayed: here, Omarchy's operation is stored without waking the stream,
+/// then a machine joins, which lists the machines again.
+mod given_the_app_live_when_the_services_seq_runs_ahead_of_the_stream {
+    use super::*;
+
+    #[test]
+    fn then_sync_json_keeps_the_services_last_seq() {
+        let connected = connected();
+        start_worker(&connected.state);
+        wait_for(&connected.state, is_live);
+        let (omarchy, _) = connected.service.add_machine("omarchy");
+        wait_for(&connected.state, |live| {
+            live.machines
+                .iter()
+                .any(|machine| machine.name == "omarchy")
+        });
+        connected
+            .service
+            .store_snapshot_quietly(&omarchy, "notes", 1);
+        let last = connected.service.last_seq();
+
+        connected.service.add_machine("later");
+        let saved = || {
+            cli_files(&connected.state)
+                .connection()
+                .ok()
+                .flatten()
+                .and_then(|connection| connection.machines_seq)
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while saved() != Some(last) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        assert_eq!(saved(), Some(last));
+    }
 }

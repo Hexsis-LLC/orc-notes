@@ -186,3 +186,65 @@ describe('Given another machine whose copy holds nothing yet', () => {
 		expect(screen.getByText('Nothing from omarchy yet.')).toBeTruthy();
 	});
 });
+
+/** This machine, connected as the MacBook Pro. */
+const mbp = { id: 'm1', name: 'MacBook Pro' };
+
+/** Omarchy with a global instruction and a codex one kept to this machine. */
+const omarchyScoped: OtherMachine = {
+	...omarchy,
+	instructions: {
+		global: [
+			{
+				id: 'i120',
+				layer: 'global',
+				harness: null,
+				cadence: 'start',
+				text: 'Pull before you start.',
+				reference: 'orcnotes://omarchy@/instruction/i120',
+				scope: { layer: 'global', harness: null, machine: null },
+				owner: { id: 'm2', name: 'omarchy' }
+			}
+		],
+		harness: [
+			{
+				harness: 'codex',
+				instructions: [
+					{
+						id: 'i220',
+						layer: 'harness',
+						harness: 'codex',
+						cadence: 'start',
+						text: 'Review before you push.',
+						reference: 'orcnotes://omarchy@/instruction/i220',
+						scope: { layer: 'harness', harness: 'codex', machine: mbp },
+						owner: { id: 'm2', name: 'omarchy' }
+					}
+				]
+			}
+		]
+	},
+	friction_policies: []
+};
+
+describe('Given another machine with a global instruction and a codex one kept to this machine', () => {
+	beforeEach(async () => {
+		mockBackend({
+			other_machines: () => ({ machines: [omarchyScoped], this_machine: mbp }),
+			workspaces: () => ({ workspaces: [] })
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the global one says it applies on every machine', () => {
+		const row = screen.getByText('Pull before you start.').closest('li')!;
+		expect(row.textContent).toContain('Every machine');
+	});
+
+	it('Then the one kept to this machine says so', () => {
+		const row = screen.getByText('Review before you push.').closest('li')!;
+		expect(row.textContent).toContain('Only on this machine');
+	});
+});
