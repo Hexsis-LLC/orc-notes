@@ -5,22 +5,30 @@
   "type": "feature",
   "status": "in_progress",
   "checkpoint": "ready",
-  "revision": 16,
+  "revision": 17,
   "dependencies": [],
   "commits": {
-    "spec": "op:revise-404e01106c29f608f10f9bf61a462618",
-    "plan": "op:revise-404e01106c29f608f10f9bf61a462618",
-    "dependencyContext": "op:revise-404e01106c29f608f10f9bf61a462618"
+    "spec": "op:revise-cc5c8b3aafe3bff07604ed72111e0c5d",
+    "plan": "op:revise-cc5c8b3aafe3bff07604ed72111e0c5d",
+    "dependencyContext": "op:revise-cc5c8b3aafe3bff07604ed72111e0c5d"
   },
   "artifactProgress": [],
   "operation": null,
   "lastExecution": {
-    "executionId": "2026-12-04T14-11-45-675Z",
-    "journal": "executions/execution-2026-12-04T14-11-45-675Z.json",
+    "executionId": "2026-12-08T03-50-23-929Z",
+    "journal": "executions/execution-2026-12-08T03-50-23-929Z.json",
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-08T03-50-23-929Z",
+      "authorizedAt": "2026-12-08T03:50:23.929Z",
+      "authorization": "Default ask policy",
+      "baseline": "3ec71a05ba6798989c9e727d04137b9f300488ab41f5b052cba99d765fc1bbfd"
+    },
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
-    "planRevision": 10,
-    "graphDigest": "5e985ae2628a9a1c0b68045f05f5bbf70bc202de7fd6978ed9b1b9d05a1ad45a"
+    "planRevision": 16,
+    "graphDigest": "797a84d132de488dd594dfa7d92f7a45c4c902e036fdb898fd591c9d5c52d0a1"
   },
   "reviewCycles": [],
   "history": [
@@ -160,6 +168,45 @@
     {
       "action": "revise",
       "commit": "op:revise-404e01106c29f608f10f9bf61a462618"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-cc5c8b3aafe3bff07604ed72111e0c5d",
+      "previousExecution": {
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-08T03-50-23-929Z",
+          "authorizedAt": "2026-12-08T03:50:23.929Z",
+          "authorization": "Default ask policy",
+          "baseline": "3ec71a05ba6798989c9e727d04137b9f300488ab41f5b052cba99d765fc1bbfd"
+        },
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "0f08bd4f66fca3a019ba6af31bdd8d3778b384aa",
+        "expectedCommit": "cadre(implement): start workspace-delete",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-08T03-50-23-929Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-08T03:50:23.929Z",
+        "executionId": "2026-12-08T03-50-23-929Z",
+        "journal": "executions/execution-2026-12-08T03-50-23-929Z.json",
+        "mode": "sequential",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "797a84d132de488dd594dfa7d92f7a45c4c902e036fdb898fd591c9d5c52d0a1",
+        "planRevision": 16
+      },
+      "previousLastExecution": {
+        "executionId": "2026-12-04T14-11-45-675Z",
+        "journal": "executions/execution-2026-12-04T14-11-45-675Z.json",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "planRevision": 10,
+        "graphDigest": "5e985ae2628a9a1c0b68045f05f5bbf70bc202de7fd6978ed9b1b9d05a1ad45a"
+      }
     }
   ]
 }
