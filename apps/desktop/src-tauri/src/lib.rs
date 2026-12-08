@@ -148,9 +148,11 @@ pub fn run() {
             }
             // Every commit, from the CLI or anywhere, reaches the views (ADR
             // 0008), and the sync worker follows a connect or a disconnect
-            // made with the CLI (sync-service FR-013).
+            // made with the CLI (sync-service FR-013), and the sidebar and
+            // Settings follow `orcnotes update checks`.
             let handle = app.handle().clone();
             let settings_handle = app.handle().clone();
+            let updates_handle = app.handle().clone();
             let dir = app.state::<AppState>().dir().to_path_buf();
             let settings_dir = dir.clone();
             let sync = app.state::<AppState>().sync().clone();
@@ -164,6 +166,9 @@ pub fn run() {
                         let _ = settings_handle.emit("sync-changed", ());
                     }
                 },
+                move || {
+                    let _ = updates_handle.emit(updater::SETTINGS_CHANGED_EVENT, ());
+                },
             );
             // The sync worker holds the live stream on a connected machine,
             // and tells Settings › Sync when what it knows changes
@@ -174,18 +179,24 @@ pub fn run() {
                 let _ = handle.emit("sync-changed", ());
             });
             // The automatic update check: it asks only while update checks
-            // are on, at most once a day, and only records what it found.
-            // Only macOS checks.
+            // are on, at most once a day, never beside a check by hand, and
+            // only records what it found. Only macOS checks.
             #[cfg(target_os = "macos")]
             if orcnotes_core::updates::ENABLED {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
                     loop {
                         let source = updater::AppReleaseSource::new(handle.clone());
-                        let checked = commands::automatic_check_with(
+                        // The sidebar and every open Settings show the check
+                        // running, then reload what it found.
+                        let tell = |event: updater::CheckEvent| {
+                            let _ = handle.emit(event.name(), event.payload());
+                        };
+                        let checked = commands::automatic_check_telling(
                             &handle.state::<AppState>(),
                             &source,
                             time::OffsetDateTime::now_utc(),
+                            &tell,
                         );
                         if let Err(error) = checked {
                             applog::line(format!(

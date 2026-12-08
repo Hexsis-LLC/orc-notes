@@ -43,7 +43,8 @@ type Install =
 const updateStatus = (
 	checkForUpdates = true,
 	availability: Availability = { state: 'newer', version: '0.3.1' },
-	install: Install = { state: 'idle' }
+	install: Install = { state: 'idle' },
+	checking = false
 ) => ({
 	enabled: true,
 	delivery: 'app_updater' as const,
@@ -59,7 +60,8 @@ const updateStatus = (
 	settings_path: '/data/settings.json',
 	availability,
 	repository: 'Hexsis-LLC/orc-notes',
-	install
+	install,
+	checking
 });
 
 const skill = (installed: boolean, version: string | null): SkillStatus => ({
@@ -362,6 +364,98 @@ describe('Given update checks on and Orc Notes 0.3.1 out', () => {
 		it('Then the app shows the data folder', () => {
 			expect(calls.calls.map((c) => c.command)).toContain('reveal_data_folder');
 		});
+	});
+});
+
+describe('Given update checks on and a check by hand that takes a while', () => {
+	let answer: { resolve: (value: unknown) => void; reject: (reason: unknown) => void };
+
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			check_for_updates: () =>
+				new Promise((resolve, reject) => {
+					answer = { resolve, reject };
+				})
+		});
+		await show();
+		await userEvent.click(checkNow());
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When Check now is pressed and the check is still asking', () => {
+		it('Then Check now is disabled', () => {
+			expect(checkNow().disabled).toBe(true);
+		});
+
+		it('Then the live region says it is checking for updates', () => {
+			const region = checkNow().closest('[class*="row"]')?.querySelector('[role="status"]');
+
+			expect(region?.textContent?.trim()).toBe('Checking for updates…');
+		});
+
+		it('Then it shows the check working', () => {
+			const button = checkNow();
+
+			expect([button.getAttribute('aria-busy'), button.textContent?.trim()]).toEqual([
+				'true',
+				'Checking…'
+			]);
+		});
+	});
+
+	it('When the check finds a release, then Check now can be pressed again', async () => {
+		answer.resolve({
+			check: { outcome: 'checked', availability: { state: 'newer', version: '0.3.1' } },
+			status: updateStatus()
+		});
+		await settle();
+		flushSync();
+
+		expect(checkNow().disabled).toBe(false);
+	});
+
+	it('When the check fails, then Check now can be pressed again', async () => {
+		answer.reject({ code: 'IO', message: 'GitHub could not be reached' });
+		await settle();
+		flushSync();
+
+		expect(checkNow().disabled).toBe(false);
+	});
+});
+
+describe('Given the automatic check asking when Settings opens', () => {
+	let calls: Backend;
+
+	beforeEach(async () => {
+		calls = backend(found, skill(true, '0.2.0'), {
+			update_status: () => updateStatus(true, undefined, undefined, true)
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then Check now shows the check working', () => {
+		expect(checkNow().getAttribute('aria-busy')).toBe('true');
+	});
+
+	it('When Check now is pressed, then no second check starts', async () => {
+		await userEvent.click(checkNow());
+		await settle();
+
+		expect(calls.calls.map((c) => c.command)).not.toContain('check_for_updates');
+	});
+
+	it('When the automatic check ends, then Check now can be pressed again', async () => {
+		calls.set({ update_status: () => updateStatus() });
+		await emit('update-check-finished', { error: null });
+		await settle();
+		flushSync();
+
+		expect(checkNow().disabled).toBe(false);
 	});
 });
 
@@ -909,3 +1003,8 @@ describe('Given Settings on Linux', () => {
 		expect(screen.getByRole('button', { name: 'Show in Files' })).toBeTruthy();
 	});
 });
+
+/** Settings' Check now, whatever it says while it works. */
+function checkNow(): HTMLButtonElement {
+	return screen.getByRole('button', { name: /^(Check now|Checking…)$/ }) as HTMLButtonElement;
+}

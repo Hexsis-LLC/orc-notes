@@ -302,9 +302,11 @@ pub async fn update_status(state: State<'_, AppState>) -> CommandResult {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn set_update_check(state: State<'_, AppState>, enabled: bool) -> CommandResult {
-    let result = commands::set_update_check(&state, enabled);
+pub async fn set_update_check<R: Runtime>(app: AppHandle<R>, enabled: bool) -> CommandResult {
+    let result = commands::set_update_check(&app.state::<AppState>(), enabled);
     if result.is_ok() {
+        // The sidebar's offer, and every other Settings, follow the switch.
+        let _ = app.emit(updater::SETTINGS_CHANGED_EVENT, ());
         crate::applog::line(format!(
             "turned update checks {}",
             if enabled { "on" } else { "off" }
@@ -314,7 +316,8 @@ pub async fn set_update_check(state: State<'_, AppState>, enabled: bool) -> Comm
 }
 
 /// Checks for a newer release through the updater plugin, on a blocking
-/// thread, since the check waits on the network.
+/// thread, since the check waits on the network. While another check is
+/// asking, it asks nothing and answers `{outcome: "checking"}`.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn check_for_updates<R: Runtime>(app: AppHandle<R>) -> CommandResult {
     tauri::async_runtime::spawn_blocking(move || {
@@ -322,7 +325,12 @@ pub async fn check_for_updates<R: Runtime>(app: AppHandle<R>) -> CommandResult {
         let source = updater::AppReleaseSource::new(app.clone());
         #[cfg(not(target_os = "macos"))]
         let source = updater::NoReleaseSource;
-        commands::check_for_updates_with(&app.state::<AppState>(), &source)
+        // Every window, not only the one that asked, shows the check running,
+        // then reloads what it found.
+        let tell = |event: updater::CheckEvent| {
+            let _ = app.emit(event.name(), event.payload());
+        };
+        commands::check_for_updates_telling(&app.state::<AppState>(), &source, &tell)
     })
     .await
     .map_err(|error| CommandError::new("IO", error.to_string()))?

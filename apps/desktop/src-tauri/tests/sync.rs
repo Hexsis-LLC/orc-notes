@@ -36,6 +36,7 @@ fn start_following(state: &AppState) {
         move |held| {
             sync.settings_files_changed(&dir, held);
         },
+        || {},
     );
 }
 
