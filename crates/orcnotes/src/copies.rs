@@ -368,7 +368,9 @@ pub fn know_this_machine(data: &Path, machine: &str, name: &str) -> Result<()> {
         if !is_copy || !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
             continue;
         }
-        let Some(_lock) = try_lock_copy(&dir)? else {
+        // A copy whose lock is held, or can't be taken at all, is left for
+        // the next time, never failing the sync (review of PR #175).
+        let Ok(Some(_lock)) = try_lock_copy(&dir) else {
             continue;
         };
         // A copy this build can't open, as one at a newer schema, keeps

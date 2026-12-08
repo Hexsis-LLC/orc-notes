@@ -597,6 +597,33 @@ mod given_a_copy_0_5_0_stopped_over_its_recorded_holds {
     }
 }
 
+/// Review of PR #175: a copy whose lock file can't be opened, here because
+/// a folder stands in its place, is left alone when sync now gives this
+/// machine's instructions their owner, and never stops the sync.
+#[test]
+fn given_a_copy_whose_lock_file_cant_be_opened_when_the_machine_syncs_now_then_it_syncs() {
+    let service = SyncService::start();
+    let mac = Env::with_session();
+    mac.write(&[
+        "instructions",
+        "add",
+        "Read the plan.",
+        "--layer",
+        "global",
+        "--cadence",
+        "start",
+    ]);
+    connect(&service, &mac, "mac");
+    let dir = orcnotes::copies::copy_dir(&mac.data, "0193a1b2-0000-7000-8000-0000000000ee");
+    std::fs::create_dir_all(&dir).unwrap();
+    orcnotes_core::Store::open(&dir).unwrap();
+    std::fs::create_dir_all(dir.join("apply.lock")).unwrap();
+
+    let synced = mac.json(&["sync", "now"]);
+
+    assert_eq!(synced["ok"], true, "{synced}");
+}
+
 /// Issue #169: the Mac connected before instructions took slot numbers, as
 /// on 0.5.0, its session acknowledged its global instruction, and then 0.5.1
 /// moved the instruction to its slot and shared the Mac again. Omarchy's
