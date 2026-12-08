@@ -25,6 +25,7 @@
 		onUpdateCheckStarted,
 		onUpdateFinished,
 		onUpdateProgress,
+		onUpdateSettingsChanged,
 		onUpdateStarted,
 		type Availability
 	} from '$lib/api';
@@ -138,6 +139,8 @@
 			onUpdateProgress((reported) => (progress = reported)),
 			// Any window's check, or the automatic one, shows here as it runs.
 			onUpdateCheckStarted(() => void updates.refetch()),
+			// The switch changed in another Settings, or with `orcnotes update checks`.
+			onUpdateSettingsChanged(() => void updates.refetch()),
 			onUpdateCheckFinished((finished) => {
 				// The check that Check now waited for says how it went here.
 				if (joined) {
@@ -336,6 +339,10 @@
 					</SettingsRow>
 					<SettingsRow label="Last checked">
 						{#snippet value()}
+							<!-- Check now shows the check working; this says it to assistive technology. -->
+							<span class="visually-hidden" role="status">
+								{checking ? 'Checking for updates…' : ''}
+							</span>
 							{#if updates.value?.settings.last_checked_at}
 								<RelativeTime iso={updates.value.settings.last_checked_at} />
 							{:else}

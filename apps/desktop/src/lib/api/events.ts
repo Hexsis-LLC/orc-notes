@@ -20,6 +20,8 @@ export const eventNames = {
 	updateCheckStarted: 'update-check-started',
 	/** That check ended: it recorded what it found, or failed with an error. */
 	updateCheckFinished: 'update-check-finished',
+	/** The update settings changed: the switch in Settings, or the CLI's. */
+	updateSettingsChanged: 'update-settings-changed',
 	/** The sync worker's stream or the machines it reports changed. */
 	syncChanged: 'sync-changed'
 } as const;
@@ -76,6 +78,10 @@ export function onUpdateCheckFinished(
 	return listen<UpdateCheckFinished>(eventNames.updateCheckFinished, (event) =>
 		handler(event.payload)
 	);
+}
+
+export function onUpdateSettingsChanged(handler: () => void): Promise<UnlistenFn> {
+	return listen(eventNames.updateSettingsChanged, () => handler());
 }
 
 export function onSyncChanged(handler: () => void): Promise<UnlistenFn> {

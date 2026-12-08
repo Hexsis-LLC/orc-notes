@@ -131,6 +131,18 @@ mod given_update_checks_off {
     }
 
     #[test]
+    fn when_the_automatic_check_runs_then_it_answers_that_checks_are_off() {
+        let seeded = setup();
+        let source = Counting {
+            asked: Cell::new(0),
+        };
+        let answer =
+            commands::automatic_check_with(&seeded.state, &source, time::OffsetDateTime::now_utc())
+                .unwrap();
+        assert_eq!(answer, json!({ "outcome": "off" }));
+    }
+
+    #[test]
     fn when_the_update_status_is_read_then_it_says_checks_are_off() {
         let seeded = setup();
         assert_eq!(
@@ -287,6 +299,32 @@ mod given_windows_listening_for_checks {
                 error: Some("offline".to_owned())
             })
         );
+    }
+
+    /// A release source that panics, as a bug in the updater would.
+    struct Panicking;
+
+    impl ReleaseSource for Panicking {
+        fn latest(&self) -> orcnotes_core::Result<Release> {
+            panic!("the updater broke");
+        }
+    }
+
+    // A check that never returns still says it ended, so no window keeps
+    // showing it running (PR #170 review, Low).
+    #[test]
+    fn when_check_now_panics_then_they_hear_it_end_with_a_reason() {
+        let seeded = support::seeded();
+        let heard = RefCell::new(Vec::new());
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            commands::check_for_updates_telling(&seeded.state, &Panicking, &|event| {
+                heard.borrow_mut().push(event)
+            })
+        }));
+        assert!(matches!(
+            heard.into_inner().last(),
+            Some(CheckEvent::Finished { error: Some(_) })
+        ));
     }
 
     #[test]

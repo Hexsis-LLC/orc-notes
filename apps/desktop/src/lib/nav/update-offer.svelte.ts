@@ -2,7 +2,14 @@
 // check recorded, read from `update_status` and kept current as checks and
 // installs start and end in any window. It reads only what a check already
 // recorded, and never asks for a release itself.
-import { api, live, onUpdateCheckFinished, onUpdateFinished, type UpdateStatus } from '$lib/api';
+import {
+	api,
+	live,
+	onUpdateCheckFinished,
+	onUpdateFinished,
+	onUpdateSettingsChanged,
+	type UpdateStatus
+} from '$lib/api';
 
 /**
  * The newer release to offer, or null: none while nothing is recorded, this
@@ -21,10 +28,13 @@ export function updateOffer(): { readonly version: string | null } {
 
 	$effect(() => {
 		const reload = () => void status.refetch();
-		// A check that recorded a release, and an install that ended.
-		const stops = [onUpdateCheckFinished(reload), onUpdateFinished(reload)].map((pending) =>
-			pending.catch(() => null)
-		);
+		// A check that recorded a release, an install that ended, and update
+		// checks switched in Settings or with `orcnotes update checks`.
+		const stops = [
+			onUpdateCheckFinished(reload),
+			onUpdateFinished(reload),
+			onUpdateSettingsChanged(reload)
+		].map((pending) => pending.catch(() => null));
 		// Stopping fails only when the IPC behind it is already gone.
 		return () => {
 			for (const stop of stops) void stop.then((unlisten) => unlisten?.()).catch(() => {});

@@ -390,6 +390,12 @@ describe('Given update checks on and a check by hand that takes a while', () => 
 			expect(checkNow().disabled).toBe(true);
 		});
 
+		it('Then the live region says it is checking for updates', () => {
+			const region = checkNow().closest('[class*="row"]')?.querySelector('[role="status"]');
+
+			expect(region?.textContent?.trim()).toBe('Checking for updates…');
+		});
+
 		it('Then it shows the check working', () => {
 			const button = checkNow();
 

@@ -191,6 +191,11 @@ pub const CHECK_STARTED_EVENT: &str = "update-check-started";
 /// status: `{error}`, null when the check recorded what it found.
 pub const CHECK_FINISHED_EVENT: &str = "update-check-finished";
 
+/// The event that says the update settings changed: the switch in Settings,
+/// or `settings.json` written from outside, as `orcnotes update checks`
+/// does, so the sidebar and every open Settings reload the update status.
+pub const SETTINGS_CHANGED_EVENT: &str = "update-settings-changed";
+
 /// The event that says an install started, so every open Settings clears a
 /// failure it shows from an earlier install and reloads the status.
 pub const STARTED_EVENT: &str = "update-started";

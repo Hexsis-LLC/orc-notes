@@ -127,6 +127,50 @@ describe('Given 0.5.2 offered', () => {
 	});
 });
 
+describe('Given 0.5.2 offered while update checks are on', () => {
+	let backend: Backend;
+
+	beforeEach(async () => {
+		backend = mockBackend({ update_status: () => status({ state: 'newer', version: '0.5.2' }) });
+		await start();
+	});
+
+	it('When update checks are turned off, then the sidebar offers no update', async () => {
+		backend.set({
+			update_status: () => ({
+				...status({ state: 'newer', version: '0.5.2' }),
+				reason: 'Update checks are off.'
+			})
+		});
+		await emit('update-settings-changed');
+		await settle();
+
+		expect(offer.version).toBeNull();
+	});
+});
+
+describe('Given update checks off with 0.5.2 recorded', () => {
+	let backend: Backend;
+
+	beforeEach(async () => {
+		backend = mockBackend({
+			update_status: () => ({
+				...status({ state: 'newer', version: '0.5.2' }),
+				reason: 'Update checks are off.'
+			})
+		});
+		await start();
+	});
+
+	it('When update checks are turned on, then the sidebar offers 0.5.2', async () => {
+		backend.set({ update_status: () => status({ state: 'newer', version: '0.5.2' }) });
+		await emit('update-settings-changed');
+		await settle();
+
+		expect(offer.version).toBe('0.5.2');
+	});
+});
+
 /** The update status of a macOS build with update checks on. */
 function status(availability: Availability, install: Install = { state: 'idle' }): UpdateStatus {
 	return {

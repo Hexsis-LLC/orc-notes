@@ -9,6 +9,7 @@ export {
 	onUpdateCheckStarted,
 	onUpdateFinished,
 	onUpdateProgress,
+	onUpdateSettingsChanged,
 	onUpdateStarted,
 	type MenuItem,
 	type UpdateCheckFinished,

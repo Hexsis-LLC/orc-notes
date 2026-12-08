@@ -955,12 +955,19 @@ pub fn automatic_check_telling(
 ) -> CommandResult {
     let path = settings_path(state);
     let check = || updates::check(&path, source, orcnotes_core::VERSION, false, now);
-    let asks = updates::DELIVERY == updates::Delivery::AppUpdater && {
-        let settings = updates::read(&path)?;
-        settings.check_for_updates && updates::is_due(&settings, now)
-    };
-    if !asks {
+    // Where the core refuses every check before it reads anything, it
+    // answers alone.
+    if updates::DELIVERY == updates::Delivery::PackageManager || !updates::ENABLED {
         return value(check()?);
+    }
+    // Off and not due are answered from this one read, so they always agree
+    // with the settings that decided not to ask.
+    let settings = updates::read(&path)?;
+    if !settings.check_for_updates {
+        return value(updates::Check::Off);
+    }
+    if !updates::is_due(&settings, now) {
+        return value(updates::Check::NotDue);
     }
     match state.checks().begin() {
         Some(checking) => value(asking(checking, tell, check)?),
@@ -968,19 +975,45 @@ pub fn automatic_check_telling(
     }
 }
 
+/// Why a check ended without an answer: it stopped, as a panic does.
+const CHECK_STOPPED: &str = "the check stopped before it finished";
+
+/// A check that's asking: it frees the check, then tells that it ended,
+/// however it ends, a panic included.
+struct Asking<'a> {
+    checking: Option<Checking<'a>>,
+    tell: &'a dyn Fn(CheckEvent),
+    /// Why it failed, once it has an answer: none when it found a release.
+    ended: Option<Option<String>>,
+}
+
+impl Drop for Asking<'_> {
+    fn drop(&mut self) {
+        drop(self.checking.take());
+        let error = self
+            .ended
+            .take()
+            .unwrap_or_else(|| Some(CHECK_STOPPED.to_owned()));
+        (self.tell)(CheckEvent::Finished { error });
+    }
+}
+
 /// Runs `check` while holding `checking`, telling `tell` it started, then,
 /// once the check is free again, that it ended and how.
-fn asking(
-    checking: Checking<'_>,
-    tell: &dyn Fn(CheckEvent),
+fn asking<'a>(
+    checking: Checking<'a>,
+    tell: &'a dyn Fn(CheckEvent),
     check: impl FnOnce() -> orcnotes_core::Result<updates::Check>,
 ) -> CommandResult<updates::Check> {
     tell(CheckEvent::Started);
+    let mut asking = Asking {
+        checking: Some(checking),
+        tell,
+        ended: None,
+    };
     let checked = check().map_err(CommandError::from);
-    drop(checking);
-    tell(CheckEvent::Finished {
-        error: checked.as_ref().err().map(|error| error.message.clone()),
-    });
+    asking.ended = Some(checked.as_ref().err().map(|error| error.message.clone()));
+    drop(asking);
     checked
 }
 

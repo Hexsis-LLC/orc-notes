@@ -182,6 +182,28 @@ fn given_an_install_when_it_is_asked_for_then_it_says_it_started() {
     assert_eq!(*heard.lock().unwrap(), 1);
 }
 
+// The sidebar's update offer follows the switch, so turning update checks
+// off hides it and turning them on shows a recorded release (PR #170 review,
+// Medium).
+#[cfg(target_os = "macos")]
+#[test]
+fn given_update_checks_on_when_they_are_switched_off_then_it_says_the_settings_changed() {
+    use std::sync::{Arc, Mutex};
+    use tauri::Listener;
+    let seeded = support::seeded();
+    let (app, webview) = webview(seeded.state);
+    let heard = Arc::new(Mutex::new(0));
+    let count = heard.clone();
+    app.listen(
+        orcnotes_desktop::updater::SETTINGS_CHANGED_EVENT,
+        move |_| {
+            *count.lock().unwrap() += 1;
+        },
+    );
+    invoke(&webview, "set_update_check", json!({ "enabled": false })).unwrap();
+    assert_eq!(*heard.lock().unwrap(), 1);
+}
+
 // On Linux the system package manager installs each release, so Update app
 // is refused with the commands that update the package (release-arch-linux
 // FR-006).

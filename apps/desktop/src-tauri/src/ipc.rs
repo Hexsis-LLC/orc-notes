@@ -302,9 +302,11 @@ pub async fn update_status(state: State<'_, AppState>) -> CommandResult {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn set_update_check(state: State<'_, AppState>, enabled: bool) -> CommandResult {
-    let result = commands::set_update_check(&state, enabled);
+pub async fn set_update_check<R: Runtime>(app: AppHandle<R>, enabled: bool) -> CommandResult {
+    let result = commands::set_update_check(&app.state::<AppState>(), enabled);
     if result.is_ok() {
+        // The sidebar's offer, and every other Settings, follow the switch.
+        let _ = app.emit(updater::SETTINGS_CHANGED_EVENT, ());
         crate::applog::line(format!(
             "turned update checks {}",
             if enabled { "on" } else { "off" }
