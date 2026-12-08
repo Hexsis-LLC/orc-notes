@@ -1,8 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { ApiError } from './errors';
 import { splitKey } from '$lib/nav/machine';
-import { moveViews } from '$lib/prefs/preferences.svelte';
+import { forgetDeleted, moveViews } from '$lib/prefs/preferences.svelte';
 import type {
+	DeletedName,
 	ActivityItem,
 	Comparison,
 	DatabaseStatus,
@@ -99,7 +100,7 @@ export function setRenameFollower(
 }
 
 /** Who leaves a deleted workspace when a command refuses it as deleted. */
-let deleteFollower: ((error: ApiError, machine: string | null) => void) | null = null;
+let deleteFollower: ((error: ApiError, machine: string | null) => boolean) | null = null;
 
 /**
  * Sets the one handler every command's `WORKSPACE_DELETED` goes to
@@ -107,7 +108,7 @@ let deleteFollower: ((error: ApiError, machine: string | null) => void) | null =
  * it, as it does the rename follower.
  */
 export function setDeleteFollower(
-	follower: ((error: ApiError, machine: string | null) => void) | null
+	follower: ((error: ApiError, machine: string | null) => boolean) | null
 ): void {
 	deleteFollower = follower;
 }
@@ -122,13 +123,30 @@ async function call<T>(command: CommandName, args: Record<string, unknown> = {})
 		// there, so its key and path name that machine (sync-service FR-030).
 		const machine = typeof args.machine === 'string' ? args.machine : null;
 		if (error.code === 'WORKSPACE_RENAMED') renameFollower?.(error, machine);
-		if (error.code === 'WORKSPACE_DELETED') deleteFollower?.(error, machine);
+		// A reference names its machine in its own text, which the refusal
+		// doesn't carry, so the router follows its delete (open.ts). The
+		// follower says whether it left the route, which marks the refusal.
+		if (
+			error.code === 'WORKSPACE_DELETED' &&
+			command !== 'resolve_reference' &&
+			deleteFollower?.(error, machine)
+		) {
+			error.followed = true;
+		}
 		throw error;
 	}
 	// A rename the app never met as a refusal still moves the view it
 	// remembered for the workspace's former name (FR-019).
 	if (command === 'workspaces') {
-		moveViews((value as { workspaces?: WorkspaceCard[] }).workspaces ?? []);
+		const { workspaces = [], deleted = [] } = value as {
+			workspaces?: WorkspaceCard[];
+			deleted?: DeletedName[];
+		};
+		moveViews(workspaces);
+		// A delete the app never met as a refusal, from the CLI or while the
+		// app was closed, still forgets what it remembered (workspace-delete
+		// FR-020).
+		forgetDeleted(deleted, workspaces);
 	}
 	return value;
 }
@@ -144,7 +162,7 @@ function on(key: string): { workspace: string; machine?: string } {
 
 export const api = {
 	databaseStatus: () => call<DatabaseStatus>('database_status'),
-	workspaces: () => call<{ workspaces: WorkspaceCard[] }>('workspaces'),
+	workspaces: () => call<{ workspaces: WorkspaceCard[]; deleted: DeletedName[] }>('workspaces'),
 	waitingOnYou: () =>
 		call<{
 			total: number;

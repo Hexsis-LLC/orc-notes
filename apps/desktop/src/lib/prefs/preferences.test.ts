@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+	forgetDeleted,
+	forgetWorkspace,
 	lastView,
 	moveViews,
 	rememberCamera,
@@ -98,5 +100,53 @@ describe("Given this machine's ws as a Kanban and Omarchy's ws as a map, then Om
 
 	it("When this machine's ws opens, then it still opens in the Kanban", () => {
 		expect(lastView('ws')).toBe('kanban');
+	});
+});
+
+/** Everything the storage keeps for ws, and for its neighbours. */
+function rememberAround(): void {
+	localStorage.clear();
+	localStorage.setItem('orcnotes.view.ws', 'map');
+	localStorage.setItem('orcnotes.camera.ws', '{"x":0,"y":0,"zoom":1}');
+	localStorage.setItem('orcnotes.camera.ws/entry/e1', '{"x":0,"y":0,"zoom":1}');
+	localStorage.setItem('orcnotes.camera.ws/session/s1', '{"x":0,"y":0,"zoom":1}');
+	localStorage.setItem('orcnotes.camera.ws-two', '{"x":0,"y":0,"zoom":1}');
+	localStorage.setItem('orcnotes.camera.ws@id-mac', '{"x":0,"y":0,"zoom":1}');
+	localStorage.setItem('orcnotes.view.ws@id-mac', 'kanban');
+}
+
+describe("Given ws remembered as a map, with its maps, ws-two and the Mac's ws", () => {
+	beforeEach(() => {
+		rememberAround();
+		forgetWorkspace('ws');
+	});
+
+	afterEach(() => localStorage.clear());
+
+	it("When ws is forgotten, then only ws-two and the Mac's ws are kept", () => {
+		expect(Object.keys(localStorage).sort()).toEqual([
+			'orcnotes.camera.ws-two',
+			'orcnotes.camera.ws@id-mac',
+			'orcnotes.view.ws@id-mac'
+		]);
+	});
+});
+
+describe("Given ws remembered, and the record of deletions naming ws and the Mac's ws", () => {
+	afterEach(() => localStorage.clear());
+
+	it('When the list holds a new ws, then what it remembers is kept', () => {
+		rememberAround();
+		forgetDeleted(
+			[{ workspace: 'ws', machine: null }],
+			[{ name: 'ws', read_only: false, machine: null }]
+		);
+		expect(localStorage.getItem('orcnotes.view.ws')).toBe('map');
+	});
+
+	it("When the list holds neither, then the Mac's ws is forgotten by its machine", () => {
+		rememberAround();
+		forgetDeleted([{ workspace: 'ws', machine: 'id-mac' }], []);
+		expect(localStorage.getItem('orcnotes.view.ws@id-mac')).toBeNull();
 	});
 });

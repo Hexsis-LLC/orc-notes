@@ -12,6 +12,9 @@ const deletedRefusal = (workspace: string, at = '2026-12-08T10:00:00.000Z') =>
 		deleted_at: at
 	});
 
+/** Whether the last follow left the route. */
+let left: boolean;
+
 /** Puts the window at `path`, as a view's route does. */
 const at = (path: string) => window.history.replaceState(null, '', path);
 
@@ -27,7 +30,8 @@ describe("Given a view of orc-notes's list", () => {
 	beforeEach(() => {
 		at('/w/orc-notes/list');
 		localStorage.setItem('orcnotes.view.orc-notes', 'map');
-		followDelete(deletedRefusal('orc-notes'));
+		localStorage.setItem('orcnotes.camera.orc-notes/session/s1', '{"x":0,"y":0,"zoom":1}');
+		left = followDelete(deletedRefusal('orc-notes'));
 	});
 
 	it('When orc-notes is refused as deleted, then the app goes to the workspace list', () => {
@@ -42,6 +46,14 @@ describe("Given a view of orc-notes's list", () => {
 
 	it('When orc-notes is refused as deleted, then its remembered view is forgotten', () => {
 		expect(localStorage.getItem('orcnotes.view.orc-notes')).toBeNull();
+	});
+
+	it("When orc-notes is refused as deleted, then its maps' pan and zoom are forgotten", () => {
+		expect(localStorage.getItem('orcnotes.camera.orc-notes/session/s1')).toBeNull();
+	});
+
+	it('When orc-notes is refused as deleted, then the follower says it left the route', () => {
+		expect(left).toBe(true);
 	});
 });
 
@@ -59,11 +71,15 @@ describe("Given a view of the Mac's orc-notes", () => {
 describe('Given a view of skills', () => {
 	beforeEach(() => {
 		at('/w/skills/list');
-		followDelete(deletedRefusal('orc-notes'));
+		left = followDelete(deletedRefusal('orc-notes'));
 	});
 
 	it('When orc-notes is refused as deleted, then the app stays where it is', () => {
 		expect(vi.mocked(goto)).not.toHaveBeenCalled();
+	});
+
+	it('When orc-notes is refused as deleted, then the follower says it stayed', () => {
+		expect(left).toBe(false);
 	});
 });
 

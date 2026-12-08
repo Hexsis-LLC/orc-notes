@@ -48,6 +48,8 @@ What can still hold a deleted workspace's data, each removed by hand:
 - the record of deletions, `deleted-workspaces.json` in the data folder, which keeps each deleted workspace's name and repository path so a checkout can be told what happened;
 - the sync service's nightly backups, which age out ([sync-service.md](../operations/sync-service.md)).
 
+The desktop app's webview storage also keeps, by the workspace's name, the view it last opened in and each of its maps' pan and zoom, by entry ID and session name. The app clears them itself the next time it reads the workspace list or the workspace, so they last only while the app hasn't run since the delete ([desktop-app.md](../design/desktop-app.md#leaving-a-deleted-workspace)).
+
 While another program, such as the app, is reading the database, the deleted data stays in the database's files until the next checkpoint; the command says so, and the next command that opens the database finishes it.
 
 A record of deletions Orc Notes can't read stops no command: a checkout of a deleted workspace is then refused as `WORKSPACE_NOT_INITIALISED`, an owed checkpoint stays owed, and a delete leaves the record as it is and says so, naming the file's full path and that the deletions it holds are no longer reported either. When a checkpoint fails for a reason other than a reader, the delete names the error and says the deleted data stays in the database's files until a later checkpoint finishes. Changes to the record hold `deleted-workspaces.json.lock`, so two deletes at once keep both entries.

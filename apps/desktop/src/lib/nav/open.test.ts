@@ -1,6 +1,7 @@
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
+import { forgetFollowedDeletes } from './deleted';
 import { forgetOldLinkExplained, openReference } from './open';
 import { toasts } from './toasts.svelte';
 
@@ -187,3 +188,42 @@ describe('Given an old link to a workspace of the same name on Omarchy and the B
 		});
 	});
 });
+
+/** The core's refusal of a reference to a deleted workspace. */
+function mockDeleted() {
+	mockIPC((command) => {
+		if (command === 'resolve_reference') {
+			throw {
+				code: 'WORKSPACE_DELETED',
+				message: "The user deleted the workspace 'scratch' on 2026-12-08. Don't recreate it.",
+				details: { workspace: 'scratch', deleted_at: '2026-12-08T10:00:00.000Z' }
+			};
+		}
+		return null;
+	});
+}
+
+for (const reference of ['orcnotes://scratch', 'orcnotes://scratch@mac']) {
+	describe(`Given ${reference} names a deleted workspace`, () => {
+		let opened: Awaited<ReturnType<typeof openReference>>;
+
+		beforeEach(async () => {
+			mockDeleted();
+			opened = await openReference(reference);
+		});
+
+		afterEach(() => forgetFollowedDeletes());
+
+		it('When it opens, then the app goes to the workspace list', () => {
+			expect(vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe('/');
+		});
+
+		it('When it opens, then the one toast says the workspace was deleted', () => {
+			expect(toastTexts()).toEqual(['The workspace scratch was deleted']);
+		});
+
+		it('When it opens, then the field shows no error', () => {
+			expect(opened.ok).toBe(true);
+		});
+	});
+}

@@ -565,7 +565,10 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		schema_version: { ready: 3, missing: null, older: 2, newer: 9 }[fixtureDatabase],
 		app_schema_version: 3
 	}),
-	workspaces: () => ({ workspaces }),
+	workspaces: () => ({
+		workspaces,
+		deleted: [...deletedNames].map((workspace) => ({ workspace, machine: null }))
+	}),
 	waiting_on_you: () => {
 		const waiting = (workspace: string) =>
 			list(workspace)

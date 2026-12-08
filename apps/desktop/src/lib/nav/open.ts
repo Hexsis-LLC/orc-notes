@@ -2,6 +2,8 @@ import { goto } from '$app/navigation';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { toasts } from './toasts.svelte';
 import { api, ApiError } from '$lib/api';
+import { resolve } from '$app/paths';
+import { sayDeleted } from './deleted';
 import { openingReference, renameOf } from './renamed';
 
 /**
@@ -84,6 +86,13 @@ async function open(
 			const now = renamedReference(resolving, rename.from, rename.to);
 			// An old link stays explained, its new link naming the new name.
 			if (now) return open(now, rewritten ? now : null);
+		}
+		// A deleted workspace's reference opens the workspace list, with the
+		// one toast that says it was deleted (workspace-delete FR-020).
+		if (error.code === 'WORKSPACE_DELETED') {
+			sayDeleted(error);
+			await goto(resolve('/'));
+			return { ok: true };
 		}
 		// The field shows it inline too; a link from macOS or a note has only this.
 		toasts.error(`Couldn't open ${reference}: ${error.message}`);

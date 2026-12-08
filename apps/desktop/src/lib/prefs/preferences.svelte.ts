@@ -63,6 +63,46 @@ export function forgetView(workspace: string): void {
 }
 
 /**
+ * Forgets everything the webview's storage keeps for a deleted workspace,
+ * by its key: the view it opens in (`orcnotes.view.<key>`) and every map's
+ * pan and zoom in it (`orcnotes.camera.<key>`, and `/entry/<id>` and
+ * `/session/<name>` under it). A new workspace of the same name starts
+ * fresh, and the deleted one's entry IDs and session names leave the
+ * storage (workspace-delete FR-020, FR-024). A storage failure changes
+ * nothing and never stops the delete.
+ */
+export function forgetWorkspace(workspace: string): void {
+	remove(viewKey(workspace));
+	const camera = cameraKey(workspace);
+	let keys: string[] = [];
+	try {
+		keys = Object.keys(localStorage);
+	} catch {
+		// Storage is unavailable: nothing was kept to remove.
+	}
+	for (const key of keys) {
+		if (key === camera || key.startsWith(`${camera}/`)) remove(key);
+	}
+}
+
+/**
+ * Forgets what the storage keeps for each workspace the record of
+ * deletions names, by its key, unless a workspace of that key is in the
+ * list now: a new one of the same name keeps what it has since stored
+ * (workspace-delete FR-020).
+ */
+export function forgetDeleted(
+	deleted: { workspace: string; machine: string | null }[],
+	cards: Parameters<typeof keyFor>[0][]
+): void {
+	const live = cards.map(keyFor);
+	for (const { workspace, machine } of deleted) {
+		const key = workspaceKey(workspace, machine);
+		if (!live.includes(key)) forgetWorkspace(key);
+	}
+}
+
+/**
  * Moves the view remembered for a workspace's former name to its name now,
  * unless the new name has its own, and forgets the former name's
  * (workspace-rename FR-019). A storage failure changes nothing.
