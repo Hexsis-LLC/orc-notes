@@ -186,6 +186,25 @@ mod given_a_workspace_deleted_in_the_app {
     }
 
     #[test]
+    fn when_its_reference_is_resolved_then_it_is_refused_as_deleted() {
+        let seeded = support::seeded();
+        commands::workspace_delete(&seeded.state, "ws", "ws").unwrap();
+        let refused = commands::resolve_reference(&seeded.state, "orcnotes://ws");
+        assert_eq!(code(refused), "WORKSPACE_DELETED");
+    }
+
+    #[test]
+    fn when_the_workspaces_are_read_then_the_deleted_names_it_on_this_machine() {
+        let seeded = support::seeded();
+        commands::workspace_delete(&seeded.state, "ws", "ws").unwrap();
+        let listed = commands::workspaces(&seeded.state).unwrap();
+        assert_eq!(
+            listed["deleted"],
+            serde_json::json!([{ "workspace": "ws", "machine": null }])
+        );
+    }
+
+    #[test]
     fn when_a_view_reads_a_workspace_never_made_then_it_is_refused_as_not_found() {
         let seeded = support::seeded();
         commands::workspace_delete(&seeded.state, "ws", "ws").unwrap();

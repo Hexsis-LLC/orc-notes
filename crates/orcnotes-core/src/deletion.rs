@@ -588,9 +588,10 @@ fn write(dir: &Path, entries: &[Recorded]) -> Result<()> {
     Ok(())
 }
 
-/// The data folder holding `conn`'s database, if it is a file.
 /// The data folder and machine of a read-only copy's folder,
-/// `<data>/sync/machines/<machine>`, or none for any other folder.
+/// `<data>/sync/machines/<machine>`, or none for any other folder: a copy
+/// keeps no record of its own, so its deletes are read from the record in
+/// that data folder, under its machine.
 fn copy_of(dir: &Path) -> Option<(PathBuf, String)> {
     let machine = dir.file_name()?.to_str()?.to_owned();
     let machines = dir.parent()?;
@@ -601,6 +602,7 @@ fn copy_of(dir: &Path) -> Option<(PathBuf, String)> {
     Some((sync.parent()?.to_path_buf(), machine))
 }
 
+/// The data folder holding `conn`'s database, if it is a file.
 fn data_dir_of(conn: &Connection) -> Option<PathBuf> {
     let path = conn.path().filter(|path| !path.is_empty())?;
     Path::new(path).parent().map(Path::to_path_buf)

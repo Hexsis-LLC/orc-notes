@@ -322,3 +322,60 @@ fn given_a_copy_and_no_connection_when_the_workspaces_are_read_then_the_macs_car
         (&Value::Null, &json!([]))
     );
 }
+
+/// A copy of the Mac whose `ws` the Mac deleted: the copy no longer holds
+/// it, and the record of deletions names it under the Mac's copy
+/// (workspace-delete FR-020).
+fn with_the_macs_ws_deleted() -> Seeded {
+    let seeded = with_a_copy_of_the_mac();
+    let dir = seeded.dir.path();
+    let copy = orcnotes::copies::copy_dir(dir, MAC);
+    rusqlite::Connection::open(copy.join("orcnotes.db"))
+        .unwrap()
+        .execute("UPDATE workspaces SET name = 'kept' WHERE name = 'ws'", [])
+        .unwrap();
+    std::fs::write(
+        dir.join("deleted-workspaces.json"),
+        json!([{
+            "workspace": "ws",
+            "gid": "gid-ws",
+            "repo_root": null,
+            "deleted_at": "2026-12-08T10:00:00.000Z",
+            "deleted_on": MAC,
+            "checkpointed": true,
+            "copy": MAC,
+        }])
+        .to_string(),
+    )
+    .unwrap();
+    seeded
+}
+
+mod given_a_copy_of_the_mac_whose_ws_the_mac_deleted {
+    use super::*;
+
+    #[test]
+    fn when_its_reference_is_resolved_then_it_is_refused_as_deleted() {
+        let seeded = with_the_macs_ws_deleted();
+        let refused = commands::resolve_reference(&seeded.state, "orcnotes://mac@ws").unwrap_err();
+        assert_eq!(refused.code, "WORKSPACE_DELETED");
+    }
+
+    #[test]
+    fn when_a_reference_names_a_workspace_the_mac_never_had_then_it_is_refused_as_not_found() {
+        let seeded = with_the_macs_ws_deleted();
+        let refused =
+            commands::resolve_reference(&seeded.state, "orcnotes://mac@never-made").unwrap_err();
+        assert_eq!(refused.code, "WORKSPACE_NOT_FOUND");
+    }
+
+    #[test]
+    fn when_the_workspaces_are_read_then_the_deleted_names_it_under_the_macs_id() {
+        let seeded = with_the_macs_ws_deleted();
+        let listed = commands::workspaces(&seeded.state).unwrap();
+        assert_eq!(
+            listed["deleted"],
+            json!([{ "workspace": "ws", "machine": MAC }])
+        );
+    }
+}
