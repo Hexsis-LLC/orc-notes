@@ -52,6 +52,12 @@ pub struct Connection {
     /// machine disconnects or connects again.
     #[serde(default)]
     pub removed_at: Option<String>,
+    /// The service's last operation `seq` when it gave `machines`: a
+    /// machine the list doesn't name, whose copy here applied nothing newer,
+    /// was removed. None for a list from before 0.5.1, which judges nothing
+    /// until the next hello (review round 3 of PR #142, N1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machines_seq: Option<i64>,
 }
 
 /// The last disconnect, kept so `sync status` can say why the machine

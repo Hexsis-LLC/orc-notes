@@ -45,6 +45,9 @@ pub struct Context {
     /// The other machine's read-only copy a read reads, with `--machine`
     /// (sync-service FR-028).
     reading: Option<crate::holders::Copy>,
+    /// Notices opening the store gave, such as instructions it moved to this
+    /// machine's slot's numbers (sync-service phase 5, FR-035).
+    notices: Vec<String>,
 }
 
 impl Context {
@@ -62,6 +65,7 @@ impl Context {
             replaying: None,
             committed: false,
             reading: None,
+            notices: Vec::new(),
         }
     }
 
@@ -69,6 +73,11 @@ impl Context {
     /// copy, instead of this machine's database.
     pub fn read_from(&mut self, copy: crate::holders::Copy) {
         self.reading = Some(copy);
+    }
+
+    /// The notices opening the store gave, once.
+    pub fn take_notices(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notices)
     }
 
     /// The other machine's copy the command reads, if any.
@@ -110,6 +119,7 @@ impl Context {
             replaying: Some(replaying),
             committed: false,
             reading: None,
+            notices: Vec::new(),
         }
     }
 
@@ -227,7 +237,30 @@ impl Context {
             // On a connected machine, its writes are by it (sync-service
             // FR-014): they take short IDs in its slot and record it.
             let files = orcnotes_core::sync::settings::Files::default_location()?;
-            store.set_writer(orcnotes_core::sync::settings::writer(&files)?);
+            let writer = orcnotes_core::sync::settings::writer(&files)?;
+            // A connected machine's own global, harness, and machine
+            // instructions take its slot's numbers, once, after a backup
+            // (sync-service phase 5, FR-035).
+            store.set_writer(writer.clone());
+            if let Some(writer) = &writer {
+                let moved =
+                    orcnotes_core::sync::snapshot::move_to_slot_numbers(&mut store, writer)?;
+                if !moved.is_empty() {
+                    let moves: Vec<String> = moved
+                        .iter()
+                        .map(|moved| format!("{} is now {}", moved.from, moved.to))
+                        .collect();
+                    self.notices.push(format!(
+                        "this machine's global, harness, and machine instructions now take numbers ending in its slot, {}, followed by 0, so no other machine's share them: {}; an old number answers INSTRUCTION_RENUMBERED with its new one",
+                        writer.this.slot,
+                        moves.join(", ")
+                    ));
+                }
+                // Other machines' instructions, kept here from their copies,
+                // before the command works out what's due (FR-033).
+                let kept = crate::kept::keep(&mut store, writer)?;
+                self.notices.extend(kept);
+            }
             self.store = Some(store);
         }
         Ok(self.store.as_mut().expect("opened above"))
@@ -264,6 +297,18 @@ impl Context {
     /// found by its name here, or the one the operation creates; for a
     /// machine-level write, which names none, its acting session's.
     fn replay_locator(&self, replaying: &crate::operations::Replaying) -> Result<Locator> {
+        // A machine-level write with no acting session, such as a global
+        // instruction's change, acts in no workspace, as it did where it
+        // was written outside any (sync-service phase 5).
+        if replaying.workspace_gid.is_none()
+            && replaying.session_gid.is_none()
+            && replaying.created.is_none()
+        {
+            return Err(Error::new(
+                ErrorCode::NotInWorkspace,
+                "the operation acts in no workspace",
+            ));
+        }
         let found = match (
             &replaying.workspace_gid,
             &replaying.session_gid,

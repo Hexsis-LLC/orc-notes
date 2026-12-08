@@ -190,9 +190,12 @@ export const api = {
 			before
 		}),
 	machineInstructions: () =>
-		call<{ global: Instruction[]; harness: { harness: string; instructions: Instruction[] }[] }>(
-			'machine_instructions'
-		),
+		call<{
+			global: Instruction[];
+			harness: { harness: string; instructions: Instruction[] }[];
+			/** This machine once it has connected (sync-service FR-036). */
+			this_machine?: MachineRef | null;
+		}>('machine_instructions'),
 	workspaceInstructions: (workspace: string) =>
 		call<{ instructions: Instruction[]; workflows: Workflow[] }>(
 			'workspace_instructions',
@@ -241,7 +244,8 @@ export const api = {
 	) => call<SyncStatus>('sync_connect', { url, token, workspaces, machine, renumber }),
 	syncDisconnect: (reason: string) => call<SyncStatus>('sync_disconnect', { reason }),
 	/** The other machines' work, from this machine's read-only copies. */
-	otherMachines: () => call<{ machines: OtherMachine[] }>('other_machines'),
+	otherMachines: () =>
+		call<{ machines: OtherMachine[]; this_machine: MachineRef | null }>('other_machines'),
 	/** Sends what's queued and fetches the other machines' work at once. */
 	syncNow: () => call<SyncedNow>('sync_now')
 };
