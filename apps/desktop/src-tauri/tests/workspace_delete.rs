@@ -212,6 +212,53 @@ mod given_a_database_at_an_older_schema {
     }
 }
 
+/// The seeded data folder, as a newer Orc Notes left it: at the schema
+/// after the app's.
+fn at_a_newer_schema() -> support::Seeded {
+    let seeded = support::seeded();
+    let conn = rusqlite::Connection::open(seeded.dir.path().join("orcnotes.db")).unwrap();
+    conn.pragma_update(
+        None,
+        "user_version",
+        orcnotes_core::schema::SCHEMA_VERSION + 1,
+    )
+    .unwrap();
+    conn.pragma_update(None, "wal_checkpoint", "TRUNCATE")
+        .unwrap();
+    drop(conn);
+    seeded
+}
+
+mod given_a_database_at_a_newer_schema {
+    use super::*;
+
+    #[test]
+    fn when_a_workspace_is_deleted_then_it_is_refused_as_too_new() {
+        let seeded = at_a_newer_schema();
+        let refused = commands::workspace_delete(&seeded.state, "ws", "ws");
+        assert_eq!(code(refused), "DATABASE_TOO_NEW");
+    }
+
+    #[test]
+    fn when_a_workspace_is_deleted_then_the_refusal_gives_the_apps_schema() {
+        let seeded = at_a_newer_schema();
+        let refused = commands::workspace_delete(&seeded.state, "ws", "ws").unwrap_err();
+        assert_eq!(
+            refused.details.unwrap()["app_schema_version"],
+            orcnotes_core::schema::SCHEMA_VERSION
+        );
+    }
+
+    #[test]
+    fn when_a_workspace_is_deleted_then_the_database_is_unchanged() {
+        let seeded = at_a_newer_schema();
+        let path = seeded.dir.path().join("orcnotes.db");
+        let before = std::fs::read(&path).unwrap();
+        let _ = commands::workspace_delete(&seeded.state, "ws", "ws");
+        assert!(std::fs::read(&path).unwrap() == before);
+    }
+}
+
 mod given_a_shared_workspace_on_a_connected_machine {
     use super::*;
 

@@ -498,6 +498,15 @@ mod given_a_workspace_made_on_another_service_then_first_sent_to_this_one_by_an_
             assert!(workspace_exists(seeded.store.connection(), "doomed"));
         }
     }
+
+    #[test]
+    fn when_it_is_previewed_then_it_is_refused_as_on_another_machine() {
+        let seeded = setup();
+        let files = orcnotes_core::sync::settings::Files::in_dir(seeded.dir.path());
+        let error =
+            deletion::preview_checked(seeded.store.connection(), &files, "doomed").unwrap_err();
+        assert_eq!(error.code, ErrorCode::WorkspaceOnOtherMachine);
+    }
 }
 
 mod given_a_workspace_this_identity_sent_first_to_this_service_after_a_switch {
@@ -575,9 +584,9 @@ mod given_a_machine_the_admin_removed {
 mod given_a_workspace_a_live_workspace_was_copied_from {
     use super::*;
 
-    #[test]
-    fn when_it_is_deleted_then_its_details_name_each_copy_and_its_machine() {
-        let mut seeded = Seeded::new();
+    /// `doomed`, shared as I4, which `kept` was copied from on `mac`.
+    fn setup() -> Seeded {
+        let seeded = Seeded::new();
         connect_as_i4(&seeded, false);
         outbox_row_by(&seeded, "I4");
         let envelope = serde_json::json!({
@@ -593,6 +602,21 @@ mod given_a_workspace_a_live_workspace_was_copied_from {
                 params![envelope.to_string(), AT],
             )
             .unwrap();
+        seeded
+    }
+
+    #[test]
+    fn when_it_is_previewed_then_it_is_refused_as_a_copy_source() {
+        let seeded = setup();
+        let files = orcnotes_core::sync::settings::Files::in_dir(seeded.dir.path());
+        let error =
+            deletion::preview_checked(seeded.store.connection(), &files, "doomed").unwrap_err();
+        assert_eq!(error.code, ErrorCode::WorkspaceCopySource);
+    }
+
+    #[test]
+    fn when_it_is_deleted_then_its_details_name_each_copy_and_its_machine() {
+        let mut seeded = setup();
         let error = workspace::delete(&mut seeded.store, "doomed").unwrap_err();
         assert_eq!(
             (error.code, error.details),
