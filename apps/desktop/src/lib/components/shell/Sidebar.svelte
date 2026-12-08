@@ -139,9 +139,15 @@
 
 <style>
 	/* A workspace names its machine, quieter than its name (sync-service
-	   FR-030). */
+	   FR-030). In a narrow sidebar the machine's name gives way first: its
+	   shrink factor dwarfs the label's, so it truncates to nothing before the
+	   workspace's own name loses a letter. */
 	.machine {
-		flex: none;
+		flex: 0 100000 auto;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		font: var(--type-meta);
 		color: var(--text-3);
 	}
@@ -244,7 +250,7 @@
 		font-weight: 500;
 	}
 	.label {
-		flex: 1;
+		flex: 1 1 auto;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;

@@ -146,9 +146,9 @@ class MovedNoticePreference {
 export const movedNotice = new MovedNoticePreference();
 
 /**
- * The sidebar's width beside the main column, in px. At 200 px its labels
- * and the workspace counts still fit, though a long workspace name beside
- * its machine's name truncates, and Open reference keeps its placeholder;
+ * The sidebar's width beside the main column, in px. At 200 px its labels,
+ * the workspace names, and their counts still fit, with a workspace's
+ * machine name truncating first, and Open reference keeps its placeholder;
  * past 420 px the sidebar only takes room from the work it shows.
  */
 export const SIDEBAR_WIDTH = { min: 200, default: 240, max: 420 } as const;

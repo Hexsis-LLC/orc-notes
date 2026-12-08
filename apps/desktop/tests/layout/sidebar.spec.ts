@@ -36,11 +36,7 @@ for (const platform of platforms) {
 			expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('');
 		});
 
-		test('When the pointer rests on the handle, then it shows the resize cursor', async ({
-			page
-		}) => {
-			await handle(page).hover();
-
+		test('Then the handle carries the resize cursor', async ({ page }) => {
 			expect(await handle(page).evaluate((h) => getComputedStyle(h).cursor)).toBe('col-resize');
 		});
 	});
@@ -54,6 +50,36 @@ test.describe('Given the sidebar made 420 px wide, in a 760 px window', () => {
 
 	test('Then the main column keeps 480 px', async ({ page }) => {
 		expect((await box(page.getByRole('main'))).width).toBe(480);
+	});
+
+	test("Then the handle's widest is the window's 280 px", async ({ page }) => {
+		await expect(handle(page)).toHaveAttribute('aria-valuemax', '280');
+	});
+
+	test.describe('When the window widens to 1200 px', () => {
+		test.beforeEach(async ({ page }) => {
+			await page.setViewportSize({ width: 1200, height: 800 });
+			await settle(page);
+		});
+
+		test('Then the sidebar is back to the chosen 420 px', async ({ page }) => {
+			expect((await box(sidebar(page))).width).toBe(420);
+		});
+
+		test("Then the handle's widest follows the window to 420 px", async ({ page }) => {
+			await expect(handle(page)).toHaveAttribute('aria-valuemax', '420');
+		});
+	});
+
+	test('When End is pressed on the handle and the window widens to 1200 px, then the sidebar is still 420 px', async ({
+		page
+	}) => {
+		await handle(page).focus();
+		await page.keyboard.press('End');
+		await page.setViewportSize({ width: 1200, height: 800 });
+		await settle(page);
+
+		expect((await box(sidebar(page))).width).toBe(420);
 	});
 });
 

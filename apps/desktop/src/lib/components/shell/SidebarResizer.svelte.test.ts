@@ -2,7 +2,7 @@
 // window is 1024 px wide, so the main column's 480 px leaves the sidebar its
 // full 420 px.
 import { fireEvent, render, screen } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { sidebarWidth, storedSidebarWidth } from '$lib/prefs/preferences.svelte';
 import SidebarResizer from './SidebarResizer.svelte';
 
@@ -77,6 +77,22 @@ describe('Given the sidebar at its default 240 px', () => {
 		expect(storedSidebarWidth()).toBe(248);
 	});
 
+	it('When the handle is pressed, then it has focus, so the arrow keys can follow a drag', async () => {
+		await fireEvent.pointerDown(handle(), { button: 0, pointerId: 1, clientX: 240 });
+
+		expect(document.activeElement).toBe(handle());
+	});
+
+	it('Then the handle reads its width in pixels', () => {
+		expect(handle().getAttribute('aria-valuetext')).toBe('240 pixels');
+	});
+
+	it('Then the handle is described as resetting with Enter', () => {
+		const description = document.getElementById(handle().getAttribute('aria-describedby')!);
+
+		expect(description?.textContent).toContain('Enter resets to 240 pixels');
+	});
+
 	it('Then the handle names its bounds', () => {
 		expect([
 			handle().getAttribute('aria-valuemin'),
@@ -103,3 +119,62 @@ describe('Given the sidebar dragged to 360 px', () => {
 		expect(shownWidth()).toBe(240);
 	});
 });
+
+describe('Given the sidebar mid-drag at 300 px', () => {
+	it('When the handle goes away before the drag ends, then 300 px is remembered', async () => {
+		sidebarWidth.set(240);
+		const { unmount } = render(SidebarResizer);
+		await drag(60, { release: false });
+
+		unmount();
+
+		expect(storedSidebarWidth()).toBe(300);
+	});
+});
+
+// A 760 px window leaves the sidebar 280 px beside the main column's 480.
+describe('Given the sidebar chosen 420 px wide, in a 760 px window', () => {
+	beforeEach(() => {
+		windowWidth(760);
+		sidebarWidth.set(420);
+		render(SidebarResizer);
+	});
+
+	afterEach(() => windowWidth(1024));
+
+	it('Then the handle names 280 px as its widest', () => {
+		expect(handle().getAttribute('aria-valuemax')).toBe('280');
+	});
+
+	it('When Right Arrow is pressed, then 420 px is still remembered', async () => {
+		await fireEvent.keyDown(handle(), { key: 'ArrowRight' });
+
+		expect(storedSidebarWidth()).toBe(420);
+	});
+
+	it('When End is pressed, then 420 px is still remembered', async () => {
+		await fireEvent.keyDown(handle(), { key: 'End' });
+
+		expect(storedSidebarWidth()).toBe(420);
+	});
+
+	it('When the handle is dragged 1 px right, then 420 px is still remembered', async () => {
+		await fireEvent.pointerDown(handle(), { button: 0, pointerId: 1, clientX: 280 });
+		await fireEvent.pointerMove(handle(), { pointerId: 1, clientX: 281 });
+		await fireEvent.pointerUp(handle(), { pointerId: 1, clientX: 281 });
+
+		expect(storedSidebarWidth()).toBe(420);
+	});
+
+	it('When Left Arrow is pressed, then the narrower 272 px is remembered', async () => {
+		await fireEvent.keyDown(handle(), { key: 'ArrowLeft' });
+
+		expect(storedSidebarWidth()).toBe(272);
+	});
+});
+
+/** Resizes jsdom's window, as the person resizing the app's would. */
+function windowWidth(width: number) {
+	Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+	window.dispatchEvent(new Event('resize'));
+}
