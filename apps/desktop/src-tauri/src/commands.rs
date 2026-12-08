@@ -1226,6 +1226,7 @@ pub fn sync_connect(
         url,
         token,
         orcnotes_sync_client::connection::Share::Shown(shown),
+        orcnotes_sync_client::connection::UnsentDeletes::Refuse,
     )?;
     state.sync().settings_changed(true);
     sync_status(state)
@@ -1235,7 +1236,11 @@ pub fn sync_connect(
 /// the sync worker to drop its stream.
 pub fn sync_disconnect(state: &AppState, reason: &str) -> CommandResult {
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
-    orcnotes_sync_client::connection::disconnect(&files, reason)?;
+    orcnotes_sync_client::connection::disconnect(
+        &files,
+        reason,
+        orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+    )?;
     state.sync().settings_changed(false);
     sync_status(state)
 }

@@ -298,6 +298,7 @@ mod given_the_app_following_a_machine_that_isnt_connected {
             &service.url(),
             &token,
             orcnotes_sync_client::connection::Share::Everything,
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
         )
         .unwrap();
 
@@ -320,8 +321,12 @@ mod given_the_app_following_a_connected_machine {
     fn when_the_cli_disconnects_it_then_the_apps_stream_shows_off() {
         let connected = setup();
 
-        orcnotes_sync_client::connection::disconnect(&cli_files(&connected.state), "From the CLI.")
-            .unwrap();
+        orcnotes_sync_client::connection::disconnect(
+            &cli_files(&connected.state),
+            "From the CLI.",
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+        )
+        .unwrap();
 
         let live = wait_for(&connected.state, |live| live.stream == Stream::Off);
         assert_eq!(live.stream, Stream::Off);
@@ -331,8 +336,12 @@ mod given_the_app_following_a_connected_machine {
     fn when_the_cli_disconnects_it_then_the_service_no_longer_holds_its_stream() {
         let connected = setup();
 
-        orcnotes_sync_client::connection::disconnect(&cli_files(&connected.state), "From the CLI.")
-            .unwrap();
+        orcnotes_sync_client::connection::disconnect(
+            &cli_files(&connected.state),
+            "From the CLI.",
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+        )
+        .unwrap();
 
         let deadline = Instant::now() + Duration::from_secs(10);
         while connected.service.is_live(&connected.uid) && Instant::now() < deadline {
@@ -347,7 +356,12 @@ mod given_the_app_following_a_connected_machine {
         connected.service.remove_and_close(&connected.uid);
         wait_for(&connected.state, |live| live.stream == Stream::Removed);
         let files = cli_files(&connected.state);
-        orcnotes_sync_client::connection::disconnect(&files, "Removed on the service.").unwrap();
+        orcnotes_sync_client::connection::disconnect(
+            &files,
+            "Removed on the service.",
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+        )
+        .unwrap();
         let (_uid, token) = connected.service.add_machine("mac-again");
 
         orcnotes_sync_client::connection::connect(
@@ -355,6 +369,7 @@ mod given_the_app_following_a_connected_machine {
             &connected.service.url(),
             &token,
             orcnotes_sync_client::connection::Share::Everything,
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
         )
         .unwrap();
 
@@ -621,8 +636,12 @@ mod given_a_live_worker_whose_machine_the_cli_disconnects {
         let connected = connected();
         start_worker(&connected.state);
         wait_for(&connected.state, is_live);
-        orcnotes_sync_client::connection::disconnect(&cli_files(&connected.state), "From the CLI.")
-            .unwrap();
+        orcnotes_sync_client::connection::disconnect(
+            &cli_files(&connected.state),
+            "From the CLI.",
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+        )
+        .unwrap();
         let dir = connected.state.dir().to_path_buf();
         let changed = connected
             .state

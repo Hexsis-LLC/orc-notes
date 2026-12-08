@@ -783,6 +783,20 @@ fn record_delete(tx: &Transaction<'_>, gid: &str, erasing: Erasing) -> Result<bo
     Ok(true)
 }
 
+/// The global IDs of the workspaces whose `workspace.delete` waits unsent in
+/// the outbox, oldest first (workspace-delete FR-014, FR-015).
+pub fn unsent(conn: &Connection) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT workspace FROM sync_outbox
+          WHERE kind = 'workspace.delete' AND sent_at IS NULL AND workspace IS NOT NULL
+          GROUP BY workspace ORDER BY MIN(id)",
+    )?;
+    let gids = stmt
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(gids)
+}
+
 fn share() -> WorkspaceDelete {
     WorkspaceDelete {
         part: 1,
