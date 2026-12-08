@@ -112,7 +112,8 @@ function deletesUnsent(step: string): Refusal {
 			service: 'https://old.example.org',
 			step: step.startsWith('connecting') ? 'switch' : 'leave',
 			to: step.startsWith('connecting') ? 'https://new.example.org' : null,
-			can_send: step.startsWith('connecting')
+			can_send: step.startsWith('connecting'),
+			token_used: step.startsWith('connecting')
 		}
 	);
 }
@@ -596,6 +597,26 @@ type Args = Record<string, unknown>;
  * entries, fog, and log, the fixture sessions, and, when another machine
  * holds it too, where it's shared (workspace-delete FR-017).
  */
+/** Another machine's fixture workspace, counted from its copy for its row. */
+function copyPreview(workspace: string, machine: string) {
+	const all = onMachine(machine, () => list(workspace));
+	return {
+		workspace,
+		repo_root: null,
+		sessions: sessions.length,
+		open_sessions: sessions.filter((session) => session.state === 'open').map((s) => s.name),
+		entries: all.length,
+		unfinished_entries: all.filter((e) => statusOf(e.workflow, e.status).group !== 'done').length,
+		fog_items: 0,
+		log_lines: 0,
+		workspace_instructions: 0,
+		shared: null
+	};
+}
+
+/** The connect tokens a fixture connect has used, which the service won't take again. */
+const usedTokens = new Set<string>();
+
 function deletePreview(workspace: string) {
 	const card = workspaces.find((w) => w.name === workspace && !w.read_only);
 	if (!card)
@@ -630,7 +651,10 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		app_schema_version: 3
 	}),
 	workspaces: () => ({ workspaces }),
-	workspace_delete_preview: ({ workspace }) => deletePreview(String(workspace)),
+	workspace_delete_preview: ({ workspace, machine }) =>
+		typeof machine === 'string'
+			? copyPreview(String(workspace), machine)
+			: deletePreview(String(workspace)),
 	workspace_delete: ({ workspace, confirm }) => {
 		const name = String(workspace);
 		if (fixtureDeleteRefused)
@@ -947,7 +971,10 @@ const handlers: Record<string, (args: Args) => unknown> = {
 				: [])
 		]
 	}),
-	sync_connect: ({ url, abandon_deletes }) => {
+	sync_connect: ({ url, token, abandon_deletes }) => {
+		if (usedTokens.has(String(token)))
+			throw new Refusal('SYNC_TOKEN_INVALID', 'That connect token was used already.', null);
+		usedTokens.add(String(token));
 		if (fixtureDeletesUnsent && (abandon_deletes as string[] | undefined)?.length !== 1)
 			throw deletesUnsent(`connecting to ${url}, another service,`);
 		return handlers.sync_status({});

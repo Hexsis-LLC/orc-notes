@@ -1,10 +1,10 @@
 <!--
 	One workspace in Settings › Workspaces (workspace-delete FR-018): its
-	name, its repository path in the mono face or "No repository", its
-	sessions and entries, "Shared" when it's shared, and Delete…. Another
-	machine's workspace names its machine, and its Delete… is disabled with
-	FR-013's reason; one the delete would refuse here says why, in the CLI's
-	words, before anyone types its name.
+	name, its location as the Workspaces page shows it, its sessions and
+	entries, "Shared" when it's shared, and Delete…. Another machine's
+	workspace names its machine, counted from its copy, and its Delete… is
+	disabled with FR-013's reason; one the delete would refuse here says why,
+	in the CLI's words, before anyone types its name.
 -->
 <script lang="ts">
 	import {
@@ -16,6 +16,7 @@
 		type WorkspaceCard
 	} from '$lib/api';
 	import ActionButton from '$lib/components/settings/ActionButton.svelte';
+	import { keyFor } from '$lib/nav/machine';
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
 	import { locationKind, NO_LOCATION, NO_LOCATION_WHY } from '$lib/format/location';
 
@@ -24,17 +25,19 @@
 		ondelete
 	}: {
 		card: WorkspaceCard;
-		/** Opens the confirmation for this workspace's preview, with where it lives here. */
-		ondelete: (preview: DeletePreview, location: Location | null) => void;
+		/**
+		 * Opens the confirmation for this workspace's preview, with where it
+		 * lives here and the Delete… that opened it, which gets focus back.
+		 */
+		ondelete: (preview: DeletePreview, location: Location | null, opener: HTMLElement) => void;
 	} = $props();
 
-	// Another machine's workspace is read from its copy; this machine's
-	// database doesn't hold it, so nothing is previewed.
-	const preview = live(() =>
-		card.read_only ? Promise.resolve(null) : api.workspaceDeletePreview(card.name)
-	);
+	// Another machine's workspace is counted from its read-only copy, by its key.
+	const preview = live(() => api.workspaceDeletePreview(keyFor(card)));
 	let elsewhere = $derived(card.read_only ? (card.machine?.name ?? 'another machine') : null);
-	let refusal = $derived(preview.error ? ApiError.from(preview.error).message : null);
+	let refusal = $derived(
+		elsewhere === null && preview.error ? ApiError.from(preview.error).message : null
+	);
 	let noteId = $derived(`workspace-${card.machine?.id ?? 'here'}-${card.name}-why`);
 	const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 </script>
@@ -75,7 +78,9 @@
 		<ActionButton
 			disabled={elsewhere !== null || refusal !== null || !preview.value}
 			describedby={elsewhere !== null || refusal !== null ? noteId : undefined}
-			onclick={() => preview.value && ondelete(preview.value, card.location)}
+			label={`Delete ${card.name}…`}
+			onclick={(event) =>
+				preview.value && ondelete(preview.value, card.location, event.currentTarget)}
 		>
 			Delete…
 		</ActionButton>

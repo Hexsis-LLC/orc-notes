@@ -143,7 +143,7 @@ describe.each(views)('Given $name with the sample data', (view) => {
 				names.filter(
 					(name) =>
 						CHANGES_WORK.test(name) &&
-						!(view.name === 'Settings' && (SKILL_ACTIONS.test(name) || name === DELETE_WORKSPACE))
+						!(view.name === 'Settings' && (SKILL_ACTIONS.test(name) || DELETE_WORKSPACE.test(name)))
 				)
 			).toEqual([]);
 		});
@@ -247,11 +247,12 @@ const CHANGES_WORK =
 	/^(add|create|new|edit|rename|delete|move|set|mark|dismiss|resolve|restore|archive|close|reopen|assign|save|change|write|answer|approve|reject)\b/i;
 
 /**
- * The one control that changes work: Settings › Workspaces' Delete…, a
- * person's delete, which opens a dialog that needs the name typed
- * (workspace-delete FR-018). Only Settings may have it.
+ * The one control that changes work: Settings › Workspaces' Delete…, named
+ * "Delete <workspace>…" for each row, a person's delete, which opens a
+ * dialog that needs the name typed (workspace-delete FR-018). Only Settings
+ * may have it.
  */
-const DELETE_WORKSPACE = 'Delete…';
+const DELETE_WORKSPACE = /^Delete .+…$/;
 
 /** Settings' controls for the app's own skill copy, which isn't work. */
 const SKILL_ACTIONS = /^(Install|Update to .+|Remove…|Remove|Keep it)$/;
@@ -306,7 +307,7 @@ describe('Given Settings with the sample data', () => {
 	describe("When a workspace's delete dialog is opened", () => {
 		beforeEach(async () => {
 			await open('Settings');
-			await userEvent.click(screen.getAllByRole('button', { name: 'Delete…' })[0]);
+			await userEvent.click(screen.getAllByRole('button', { name: DELETE_WORKSPACE })[0]);
 			if (!document.querySelector('dialog[open]')) throw new Error("The dialog didn't open.");
 		});
 

@@ -10,7 +10,10 @@ test.use({ reducedMotion: 'reduce' });
 
 /** Opens the first workspace's delete dialog in Settings. */
 async function openDialog(page: Page) {
-	await page.getByRole('button', { name: 'Delete…' }).first().click();
+	await page
+		.getByRole('button', { name: /^Delete .+…$/ })
+		.first()
+		.click();
 	await page.getByRole('dialog').waitFor();
 	await settle(page);
 }

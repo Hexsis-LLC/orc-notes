@@ -117,31 +117,34 @@
 	onclick={outside}
 	{@attach open}
 >
-	<h3 id="delete-workspace-title">Delete {preview.workspace}?</h3>
-	<p id="delete-workspace-body">
-		This deletes the workspace and everything in it, here and everywhere it's shared. It can't be
-		undone, and Orc Notes makes no backup of it.
-	</p>
-	<ul class="summary">
-		{#each rows as [label, value, mono] (label)}
-			<li>
-				<span class="k">{label}</span>
-				<span class={{ v: true, mono }}>{value}</span>
-			</li>
-		{/each}
-	</ul>
-	<label class="confirm">
-		<span>Type <code>{preview.workspace}</code> to confirm</span>
-		<input type="text" autocomplete="off" spellcheck="false" bind:value={typed} />
-	</label>
-	{#if refusal}
-		<div class="refusal" role="alert">{refusal}</div>
-	{/if}
-	<div class="buttons">
-		<ActionButton onclick={close}>Cancel</ActionButton>
-		<ActionButton danger disabled={!matched || busy} onclick={() => void confirm()}>
-			Delete workspace
-		</ActionButton>
+	<!-- The padding is the content's own, so a click in it lands here and only the backdrop closes the dialog. -->
+	<div class="content">
+		<h3 id="delete-workspace-title">Delete {preview.workspace}?</h3>
+		<p id="delete-workspace-body">
+			This deletes the workspace and everything in it, here and everywhere it's shared. It can't be
+			undone, and Orc Notes makes no backup of it.
+		</p>
+		<ul class="summary">
+			{#each rows as [label, value, mono] (label)}
+				<li>
+					<span class="k">{label}</span>
+					<span class={{ v: true, mono }}>{value}</span>
+				</li>
+			{/each}
+		</ul>
+		<label class="confirm">
+			<span>Type <code>{preview.workspace}</code> to confirm</span>
+			<input type="text" autocomplete="off" spellcheck="false" bind:value={typed} />
+		</label>
+		{#if refusal}
+			<div class="refusal" role="alert">{refusal}</div>
+		{/if}
+		<div class="buttons">
+			<ActionButton onclick={close}>Cancel</ActionButton>
+			<ActionButton danger disabled={!matched || busy} onclick={() => void confirm()}>
+				Delete workspace
+			</ActionButton>
+		</div>
 	</div>
 </dialog>
 
@@ -151,11 +154,14 @@
 		width: min(480px, calc(100vw - 2 * var(--space-4)));
 		max-height: calc(100vh - 2 * var(--space-4));
 		overflow: auto;
-		padding: var(--space-5);
+		padding: 0;
 		border: 1px solid var(--line-2);
 		border-radius: var(--radius-card);
 		background: var(--bg);
 		color: var(--text);
+	}
+	.content {
+		padding: var(--space-5);
 	}
 	dialog::backdrop {
 		background: rgb(0 0 0 / 0.3);

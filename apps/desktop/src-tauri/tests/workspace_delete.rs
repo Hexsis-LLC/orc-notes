@@ -105,7 +105,7 @@ mod given_a_workspace {
 
         fn act() -> Value {
             let seeded = support::seeded();
-            commands::workspace_delete_preview(&seeded.state, "ws").unwrap()
+            commands::workspace_delete_preview(&seeded.state, None, "ws").unwrap()
         }
 
         #[test]
@@ -186,7 +186,7 @@ mod given_another_machines_workspace {
     fn when_its_delete_is_previewed_then_it_is_refused_as_on_another_machine() {
         let seeded = support::seeded();
         received(&seeded);
-        let refused = commands::workspace_delete_preview(&seeded.state, "ws");
+        let refused = commands::workspace_delete_preview(&seeded.state, None, "ws");
         assert_eq!(code(refused), "WORKSPACE_ON_OTHER_MACHINE");
     }
 
@@ -270,7 +270,8 @@ mod given_a_shared_workspace_on_a_connected_machine {
     #[test]
     fn when_its_delete_is_previewed_then_it_names_the_service_it_is_shared_with() {
         let connected = connected();
-        let preview = commands::workspace_delete_preview(&connected.seeded.state, "ws").unwrap();
+        let preview =
+            commands::workspace_delete_preview(&connected.seeded.state, None, "ws").unwrap();
         assert_eq!(preview["shared"]["service"], connected.service.url());
     }
 
@@ -302,7 +303,7 @@ mod given_a_shared_workspace_on_a_connected_machine {
     fn when_the_service_removed_the_machine_then_its_preview_is_refused_as_removed() {
         let connected = connected();
         connection::mark_removed(&Files::in_dir(connected.seeded.state.dir())).unwrap();
-        let refused = commands::workspace_delete_preview(&connected.seeded.state, "ws");
+        let refused = commands::workspace_delete_preview(&connected.seeded.state, None, "ws");
         assert_eq!(code(refused), "SYNC_MACHINE_REMOVED");
     }
 

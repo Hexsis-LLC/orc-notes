@@ -470,8 +470,9 @@ pub async fn sync_disconnect(
 pub async fn workspace_delete_preview(
     state: State<'_, AppState>,
     workspace: String,
+    machine: Option<String>,
 ) -> CommandResult {
-    commands::workspace_delete_preview(&state, &workspace)
+    commands::workspace_delete_preview(&state, machine.as_deref(), &workspace)
 }
 
 /// Deletes a workspace once `confirm` is its name, on a blocking thread,

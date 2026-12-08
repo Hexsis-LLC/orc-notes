@@ -66,10 +66,7 @@ async function show() {
 }
 
 const deleteButton = (name: string) =>
-	within(screen.getByText(name, { selector: '.label' }).closest('.row') as HTMLElement).getByRole(
-		'button',
-		{ name: 'Delete…' }
-	) as HTMLButtonElement;
+	screen.getByRole('button', { name: `Delete ${name}…` }) as HTMLButtonElement;
 
 describe("Given this machine's workspaces and the Mac's", () => {
 	beforeEach(async () => {
@@ -108,8 +105,16 @@ describe("Given this machine's workspaces and the Mac's", () => {
 		expect(deleteButton('homelab').disabled).toBe(true);
 	});
 
-	it("Then the Mac's Delete… says why", () => {
-		expect(deleteButton('homelab').getAttribute('aria-describedby')).not.toBeNull();
+	it("Then the Mac's Delete… is described by why it can't be deleted here", () => {
+		const reason = document.getElementById(
+			deleteButton('homelab').getAttribute('aria-describedby')!
+		);
+		expect(reason?.textContent).toContain('Belongs to mac. Delete it there');
+	});
+
+	it("Then the Mac's workspace counts its sessions and entries from its copy", () => {
+		const row = screen.getByText('homelab', { selector: '.label' }).closest('.row')!;
+		expect(row.textContent).toContain('2 sessions · 5 entries');
 	});
 });
 
@@ -204,6 +209,28 @@ describe("Given a workspace's Delete… is pressed", () => {
 		});
 	});
 
+	describe('When the dialog is clicked inside its padding', () => {
+		beforeEach(async () => {
+			await user.click(screen.getByRole('dialog').querySelector('.content')!);
+			await settle();
+		});
+
+		it('Then the dialog stays open', () => {
+			expect(screen.getByRole('dialog')).toBeTruthy();
+		});
+	});
+
+	describe('When the backdrop is clicked', () => {
+		beforeEach(async () => {
+			await user.click(screen.getByRole('dialog'));
+			await settle();
+		});
+
+		it('Then the dialog closes', () => {
+			expect(screen.queryByRole('dialog')).toBeNull();
+		});
+	});
+
 	describe('When its name is typed and Delete workspace is pressed', () => {
 		beforeEach(async () => {
 			localStorage.setItem('orcnotes.view.scratch', 'map');
@@ -226,6 +253,10 @@ describe("Given a workspace's Delete… is pressed", () => {
 
 		it('Then the row leaves the list', () => {
 			expect(screen.queryByText('scratch', { selector: '.label' })).toBeNull();
+		});
+
+		it('Then focus is on the Workspaces heading', () => {
+			expect(document.activeElement?.id).toBe('workspaces-title');
 		});
 
 		it('Then a toast says it was deleted and is being erased from the other machines', () => {

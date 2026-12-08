@@ -19,20 +19,27 @@
 	let target = $state<{ preview: DeletePreview; location: Location | null } | null>(null);
 	/** The Delete… that opened the dialog, which gets focus back. */
 	let opener: HTMLElement | null = null;
+	/** Whether the dialog deleted its workspace, whose row and Delete… go. */
+	let gone = false;
 
-	function open(preview: DeletePreview, location: Location | null) {
-		opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+	function open(preview: DeletePreview, location: Location | null, from: HTMLElement) {
+		opener = from;
+		gone = false;
 		target = { preview, location };
 	}
 
+	// Back to the Delete… that opened the dialog, or, once its row went, to
+	// the group's heading, never the page's body.
 	function closed() {
 		target = null;
-		const back = opener?.isConnected ? opener : document.getElementById('workspaces-title');
+		const back =
+			!gone && opener?.isConnected ? opener : document.getElementById('workspaces-title');
 		opener = null;
 		back?.focus();
 	}
 
 	function deleted({ deleted, erasing }: WorkspaceDeleted) {
+		gone = true;
 		forgetView(deleted.workspace);
 		toasts.show(
 			erasing

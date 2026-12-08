@@ -17,7 +17,12 @@ export type UnsentDetails = {
 	to: string | null;
 	/** Whether the service the deletes wait for would still take them. */
 	can_send: boolean;
+	/** Whether the refused connect used up its connect token. */
+	token_used: boolean;
 };
+
+/** Plain text, or a URL or name, which shows in the mono face. */
+export type UnsentPart = string | { code: string };
 
 /** The refusal's details, read defensively from what the backend sent. */
 export function unsentDetails(details: Record<string, unknown> | null): UnsentDetails {
@@ -28,37 +33,75 @@ export function unsentDetails(details: Record<string, unknown> | null): UnsentDe
 		service: text(details?.service),
 		step: step === 'switch' || step === 'new_identity' || step === 'leave' ? step : 'connect',
 		to: text(details?.to),
-		can_send: details?.can_send === true
+		can_send: details?.can_send === true,
+		token_used: details?.token_used === true
 	};
 }
 
-/** `a`, `a and b`, or `a, b and c`. */
-function listed(names: string[]): string {
-	if (names.length <= 1) return names[0] ?? 'a workspace';
-	return `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+/** `a`, `a and b`, or `a, b and c`, each name in the mono face. */
+function listed(names: string[]): UnsentPart[] {
+	if (names.length === 0) return ['a workspace'];
+	return names.flatMap((name, at): UnsentPart[] => [
+		...(at === 0 ? [] : [at === names.length - 1 ? ' and ' : ', ']),
+		{ code: name }
+	]);
 }
 
-/** What the person reads in Settings › Sync for an unsent delete. */
-export function unsentText(details: UnsentDetails): string {
+/** What the person reads in Settings › Sync for an unsent delete, in parts. */
+export function unsentParts(details: UnsentDetails): UnsentPart[] {
 	const many = details.workspaces.length > 1;
 	const deletes = many ? 'their deletes' : 'its delete';
 	const them = many ? 'them' : 'it';
-	const service = details.service ?? 'the sync service this machine was on';
-	const opening = `You deleted ${listed(details.workspaces)} here, but ${deletes} ${many ? "haven't" : "hasn't"} reached ${service} yet.`;
-	const keeps = (where: string) =>
-		`would leave ${them} on ${where} and its other machines for good.`;
-	const step =
+	const service: UnsentPart = details.service
+		? { code: details.service }
+		: 'the service this machine was on';
+	const keeps = (where: UnsentPart): UnsentPart[] => [
+		`would leave ${them} on `,
+		where,
+		' and its other machines for good.'
+	];
+	const step: UnsentPart[] =
 		details.step === 'switch'
-			? `Connecting to ${details.to ?? 'another service'} ${keeps('the old service')}`
+			? [
+					'Connecting to ',
+					details.to ? { code: details.to } : 'another service',
+					' ',
+					...keeps('the old service')
+				]
 			: details.step === 'new_identity'
-				? `Connecting again to ${service}, which removed this machine and takes it back as a new machine, ${keeps('it')}`
+				? [
+						'Connecting again to ',
+						service,
+						', which removed this machine and takes it back as a new machine, ',
+						...keeps('that service')
+					]
 				: details.step === 'leave'
-					? `Disconnecting this removed connection leaves sync, which ${keeps(service)}`
-					: `Connecting ${keeps('that service')}`;
-	const advice = details.can_send
-		? `Connect to ${service} again first, with a new connect token from its web UI, so ${many ? 'the deletes reach' : 'the delete reaches'} it.`
+					? ['Disconnecting this removed connection leaves sync, which ', ...keeps(service)]
+					: ['Connecting ', ...keeps('that service')];
+	const advice: UnsentPart[] = details.can_send
+		? [
+				'Connect to ',
+				service,
+				` again first, with a new connect token from its web UI, so ${many ? 'the deletes reach' : 'the delete reaches'} it.`
+			]
 		: details.step === 'connect'
-			? ''
-			: `The service removed this machine, so ${deletes} can't be sent.`;
-	return [opening, step, advice].filter((part) => part !== '').join(' ');
+			? []
+			: [`The service removed this machine, so ${deletes} can't be sent.`];
+	return [
+		'You deleted ',
+		...listed(details.workspaces),
+		` here, but ${deletes} ${many ? "haven't" : "hasn't"} reached `,
+		service,
+		' yet. ',
+		...step,
+		...(details.token_used ? [' This used up the connect token.'] : []),
+		...(advice.length > 0 ? [' ', ...advice] : [])
+	];
+}
+
+/** The same, as plain text. */
+export function unsentText(details: UnsentDetails): string {
+	return unsentParts(details)
+		.map((part) => (typeof part === 'string' ? part : part.code))
+		.join('');
 }

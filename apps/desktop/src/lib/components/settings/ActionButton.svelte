@@ -13,6 +13,7 @@
 		disabled = false,
 		describedby,
 		title,
+		label,
 		onclick,
 		children
 	}: {
@@ -22,7 +23,10 @@
 		disabled?: boolean;
 		describedby?: string;
 		title?: string;
-		onclick?: () => void;
+		/** Its accessible name, when its text alone doesn't say what it acts on. */
+		label?: string;
+		/** Gets the click, so a caller can hold on to the button, as a dialog's opener. */
+		onclick?: (event: MouseEvent & { currentTarget: HTMLButtonElement }) => void;
 		children: Snippet;
 	} = $props();
 </script>
@@ -33,6 +37,7 @@
 	{disabled}
 	{title}
 	aria-describedby={describedby}
+	aria-label={label}
 	{onclick}
 >
 	{@render children()}

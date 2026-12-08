@@ -262,9 +262,11 @@ export const api = {
 	otherMachines: () => call<{ machines: OtherMachine[] }>('other_machines'),
 	/** Sends what's queued and fetches the other machines' work at once. */
 	syncNow: () => call<SyncedNow>('sync_now'),
-	/** What deleting a workspace would remove, or why it can't be deleted here. */
-	workspaceDeletePreview: (workspace: string) =>
-		call<DeletePreview>('workspace_delete_preview', { workspace }),
+	/**
+	 * What deleting a workspace would remove, or why it can't be deleted here;
+	 * another machine's, by its key, counted from that machine's copy.
+	 */
+	workspaceDeletePreview: (key: string) => call<DeletePreview>('workspace_delete_preview', on(key)),
 	/** Deletes a workspace once `confirm`, the name the person typed, is its name. */
 	workspaceDelete: (workspace: string, confirm: string) =>
 		call<WorkspaceDeleted>('workspace_delete', { workspace, confirm })

@@ -25,7 +25,7 @@
 	import StoppedCopy from '$lib/components/sync/StoppedCopy.svelte';
 	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
-	import { unsentDetails, unsentText } from '$lib/components/settings/unsent';
+	import { unsentDetails, unsentParts, type UnsentPart } from '$lib/components/settings/unsent';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { toasts } from '$lib/nav/toasts.svelte';
 
@@ -48,12 +48,19 @@
 	 * once the person abandons them.
 	 */
 	let unsent = $state<{
-		message: string;
+		message: UnsentPart[];
 		workspaces: string[];
-		service: string;
+		/** The service that keeps them, or null when the refusal doesn't name it. */
+		service: string | null;
 		action: 'connect' | 'disconnect';
+		/** Whether the refused connect used up its token, so abandoning needs a new one. */
+		tokenUsed: boolean;
 	} | null>(null);
 	let abandoning = $state(false);
+	/** The Abandon the delete… that opened the dialog, which gets focus back on Keep. */
+	let abandonOpener: HTMLElement | null = null;
+	/** Whether the dialog went ahead, so focus waits for the retry. */
+	let abandoned = false;
 
 	/** Shows `reason`, keeping an unsent delete's refusal apart, with its choice. */
 	function refused(reason: unknown, action: 'connect' | 'disconnect') {
@@ -63,10 +70,11 @@
 			// the CLI's message is written for agents (workspace-delete FR-014).
 			const details = unsentDetails(refusal.details);
 			unsent = {
-				message: unsentText(details),
+				message: unsentParts(details),
 				workspaces: details.workspaces,
-				service: details.service ?? '',
-				action
+				service: details.service,
+				action,
+				tokenUsed: details.token_used
 			};
 		} else {
 			error = refusal.message;
@@ -140,8 +148,12 @@
 		await connectAbandoning([]);
 	}
 
-	/** Connects, abandoning the unsent deletes of `abandon`, which the person typed. */
-	async function connectAbandoning(abandon: string[]) {
+	/**
+	 * Connects, abandoning the unsent deletes of `abandon`, which the person
+	 * typed, with `fresh`, a new connect token, when the refused connect used
+	 * the form's up.
+	 */
+	async function connectAbandoning(abandon: string[], fresh: string | null = null) {
 		busy = true;
 		error = null;
 		unsent = null;
@@ -150,7 +162,7 @@
 			// pressed, and the connect is refused if that has changed since.
 			const connected = await api.syncConnect(
 				url.trim(),
-				token.trim(),
+				fresh ?? token.trim(),
 				toShare,
 				toShareMachine,
 				toRenumber,
@@ -247,12 +259,34 @@
 		}
 	}
 
-	/** Retries the refused step, abandoning the deletes its refusal named. */
-	function abandon() {
+	/**
+	 * Retries the refused step, abandoning the deletes its refusal named,
+	 * then puts focus on the Sync heading, since the refusal and its buttons
+	 * have gone.
+	 */
+	async function abandon(fresh: string | null) {
 		if (!unsent) return;
+		abandoned = true;
+		abandoning = false;
 		const { action, workspaces } = unsent;
-		if (action === 'connect') void connectAbandoning(workspaces);
-		else void disconnect(workspaces);
+		if (action === 'connect') await connectAbandoning(workspaces, fresh);
+		else await disconnect(workspaces);
+		abandoned = false;
+		document.getElementById('sync-title')?.focus();
+	}
+
+	/** Back to Abandon the delete… on Keep; a retry moves focus itself. */
+	function abandonClosed() {
+		abandoning = false;
+		if (!abandoned) abandonOpener?.focus();
+		abandoned = false;
+		abandonOpener = null;
+	}
+
+	/** Puts the refusal away, with focus on the Sync heading. */
+	function dismissUnsent() {
+		unsent = null;
+		document.getElementById('sync-title')?.focus();
 	}
 </script>
 
@@ -498,10 +532,18 @@
 
 {#if unsent}
 	<div class="unsent" role="alert">
-		{unsent.message}
+		{#each unsent.message as part, at (at)}{#if typeof part === 'string'}{part}{:else}<code>
+					{part.code}
+				</code>{/if}{/each}
 		<div class="buttons">
-			<ActionButton onclick={() => (unsent = null)}>Cancel</ActionButton>
-			<ActionButton disabled={busy} onclick={() => (abandoning = true)}>
+			<ActionButton onclick={dismissUnsent}>Cancel</ActionButton>
+			<ActionButton
+				disabled={busy}
+				onclick={(event) => {
+					abandonOpener = event.currentTarget;
+					abandoning = true;
+				}}
+			>
 				Abandon the {unsent.workspaces.length > 1 ? 'deletes' : 'delete'}…
 			</ActionButton>
 		</div>
@@ -511,8 +553,9 @@
 			workspaces={unsent.workspaces}
 			service={unsent.service}
 			action={unsent.action}
-			onconfirm={abandon}
-			onclose={() => (abandoning = false)}
+			needsToken={unsent.action === 'connect' && unsent.tokenUsed}
+			onconfirm={(fresh) => void abandon(fresh)}
+			onclose={abandonClosed}
 		/>
 	{/if}
 {/if}
@@ -529,6 +572,9 @@
 		color: var(--text);
 		text-wrap: pretty;
 		overflow-wrap: anywhere;
+	}
+	.unsent code {
+		font: var(--type-id);
 	}
 	.unsent .buttons {
 		display: flex;

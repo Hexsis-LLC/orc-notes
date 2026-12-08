@@ -1303,8 +1303,22 @@ fn writable(
 /// source (`WORKSPACE_COPY_SOURCE`) (workspace-delete FR-017). `shared`
 /// says, for a shared workspace, the service it's erased from, null when
 /// this machine is on none, and the other machines it's erased on, which
-/// Settings › Workspaces shows; null for a workspace never shared.
-pub fn workspace_delete_preview(state: &AppState, workspace: &str) -> CommandResult {
+/// Settings › Workspaces shows; null for a workspace never shared. With
+/// `machine`, it counts another machine's workspace from that machine's
+/// read-only copy, for its row, which this machine never deletes.
+pub fn workspace_delete_preview(
+    state: &AppState,
+    machine: Option<&str>,
+    workspace: &str,
+) -> CommandResult {
+    if let Some(machine) = machine {
+        let preview = state.read_on(Some(machine), |tx| {
+            orcnotes_core::deletion::preview(tx, workspace)
+        })?;
+        let mut value = serde_json::to_value(preview)?;
+        value["shared"] = Value::Null;
+        return Ok(value);
+    }
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
     let (preview, shared) = state.read(|tx| {
         let preview = orcnotes_core::deletion::preview_checked(tx, &files, workspace)?;

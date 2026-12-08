@@ -48,7 +48,7 @@ describe('Given connecting again as a machine the service removed', () => {
 
 	it('Then it says the service takes this machine back as a new one', () => {
 		expect(text).toContain(
-			'Connecting again to https://old.example.org, which removed this machine and takes it back as a new machine, would leave it on it and its other machines for good.'
+			'Connecting again to https://old.example.org, which removed this machine and takes it back as a new machine, would leave it on that service and its other machines for good.'
 		);
 	});
 });
@@ -80,5 +80,25 @@ describe('Given a refusal with no step', () => {
 		expect(text).toContain(
 			'Connecting would leave it on that service and its other machines for good.'
 		);
+	});
+});
+
+describe('Given a refused connect that used up its token', () => {
+	const text = unsentText(
+		unsentDetails({ ...base, step: 'switch', can_send: true, token_used: true })
+	);
+
+	it('Then it says the connect token was used up', () => {
+		expect(text).toContain('This used up the connect token.');
+	});
+});
+
+describe('Given the share’s own refusal, which names no service', () => {
+	const text = unsentText(
+		unsentDetails({ workspaces: ['tmp-scratch'], service: null, step: 'connect', to: null })
+	);
+
+	it('Then it speaks of the service this machine was on', () => {
+		expect(text).toContain("hasn't reached the service this machine was on yet.");
 	});
 });
