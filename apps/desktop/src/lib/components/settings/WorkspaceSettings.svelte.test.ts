@@ -41,7 +41,7 @@ const mac = { id: 'id-mac', name: 'mac' };
 /** This machine's scratch and orc-notes, and the Mac's homelab. */
 function backend(overrides: Parameters<typeof mockBackend>[0] = {}): Backend {
 	let cards = [
-		card('scratch'),
+		card('scratch', { location: { path: '/folders/scratch', kind: 'folder' } }),
 		card('orc-notes'),
 		card('homelab', { machine: mac, read_only: true })
 	];
@@ -87,6 +87,16 @@ describe("Given this machine's workspaces and the Mac's", () => {
 	it('Then a shared workspace says it is shared, after its counts', () => {
 		const row = screen.getByText('scratch', { selector: '.label' }).closest('.row')!;
 		expect(row.textContent!.replace(/\u00a0/g, ' ')).toContain('5 entries · Shared');
+	});
+
+	it('Then a workspace with a recorded folder shows its folder', () => {
+		const row = screen.getByText('scratch', { selector: '.label' }).closest('.row')!;
+		expect(row.textContent).toContain('/folders/scratch');
+	});
+
+	it('Then a workspace whose location is not recorded says so', () => {
+		const row = screen.getByText('orc-notes', { selector: '.label' }).closest('.row')!;
+		expect(row.textContent).toContain('Folder not recorded yet');
 	});
 
 	it("Then the Mac's workspace says it's on the Mac", () => {

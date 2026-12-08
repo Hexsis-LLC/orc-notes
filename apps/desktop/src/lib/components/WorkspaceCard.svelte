@@ -12,8 +12,9 @@
 -->
 <script lang="ts">
 	import { resolve } from '$lib/nav/route';
-	import type { Location, MachinePlace, WorkspaceCard } from '$lib/api';
+	import type { MachinePlace, WorkspaceCard } from '$lib/api';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import { locationKind as kindLabel, NO_LOCATION, NO_LOCATION_WHY } from '$lib/format/location';
 	import CopyLink from './CopyLink.svelte';
 	import Icon from './Icon.svelte';
 	import StatusGlyph from './StatusGlyph.svelte';
@@ -53,10 +54,6 @@
 	function machineName(place: MachinePlace): string {
 		return place.machine.name ?? 'Unnamed machine';
 	}
-
-	function kindLabel(location: Location): string {
-		return location.kind === 'repository' ? 'Repository at' : 'Folder at';
-	}
 </script>
 
 <article class="card">
@@ -78,12 +75,7 @@
 				{workspace.location.path}
 			</span>
 		{:else}
-			<span
-				class="path none"
-				title="Recorded the next time an agent starts or resumes a session in it."
-			>
-				Folder not recorded yet
-			</span>
+			<span class="path none" title={NO_LOCATION_WHY}>{NO_LOCATION}</span>
 		{/if}
 		{#if sessions.length > 0}
 			<span class="sessions">

@@ -25,6 +25,7 @@
 	import StoppedCopy from '$lib/components/sync/StoppedCopy.svelte';
 	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
+	import { unsentDetails, unsentText } from '$lib/components/settings/unsent';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { toasts } from '$lib/nav/toasts.svelte';
 
@@ -58,11 +59,13 @@
 	function refused(reason: unknown, action: 'connect' | 'disconnect') {
 		const refusal = ApiError.from(reason);
 		if (refusal.code === 'SYNC_DELETE_UNSENT') {
-			const details = refusal.details ?? {};
+			// The app's own words for the person, from the refusal's details;
+			// the CLI's message is written for agents (workspace-delete FR-014).
+			const details = unsentDetails(refusal.details);
 			unsent = {
-				message: refusal.message,
-				workspaces: Array.isArray(details.workspaces) ? details.workspaces.map(String) : [],
-				service: String(details.service ?? ''),
+				message: unsentText(details),
+				workspaces: details.workspaces,
+				service: details.service ?? '',
 				action
 			};
 		} else {

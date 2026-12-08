@@ -107,7 +107,13 @@ function deletesUnsent(step: string): Refusal {
 	return new Refusal(
 		'SYNC_DELETE_UNSENT',
 		`the user deleted the workspaces 'tmp-scratch' here, but their deletes haven't reached https://old.example.org yet, and ${step} would leave them on it and its other machines for good; nothing was changed. Connect to https://old.example.org again first, with a new connect token for this machine from its web UI, so the deletes reach it.`,
-		{ workspaces: ['tmp-scratch'], service: 'https://old.example.org' }
+		{
+			workspaces: ['tmp-scratch'],
+			service: 'https://old.example.org',
+			step: step.startsWith('connecting') ? 'switch' : 'leave',
+			to: step.startsWith('connecting') ? 'https://new.example.org' : null,
+			can_send: step.startsWith('connecting')
+		}
 	);
 }
 

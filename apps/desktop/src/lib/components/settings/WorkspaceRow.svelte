@@ -7,17 +7,25 @@
 	words, before anyone types its name.
 -->
 <script lang="ts">
-	import { api, ApiError, live, type DeletePreview, type WorkspaceCard } from '$lib/api';
+	import {
+		api,
+		ApiError,
+		live,
+		type DeletePreview,
+		type Location,
+		type WorkspaceCard
+	} from '$lib/api';
 	import ActionButton from '$lib/components/settings/ActionButton.svelte';
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
+	import { locationKind, NO_LOCATION, NO_LOCATION_WHY } from '$lib/format/location';
 
 	let {
 		card,
 		ondelete
 	}: {
 		card: WorkspaceCard;
-		/** Opens the confirmation for this workspace's preview. */
-		ondelete: (preview: DeletePreview) => void;
+		/** Opens the confirmation for this workspace's preview, with where it lives here. */
+		ondelete: (preview: DeletePreview, location: Location | null) => void;
 	} = $props();
 
 	// Another machine's workspace is read from its copy; this machine's
@@ -45,10 +53,13 @@
 	{#snippet value()}
 		{#if elsewhere}
 			<span class="where">On {elsewhere}</span>
-		{:else if card.repo_root}
-			<span class="path">{card.repo_root}</span>
+		{:else if card.location}
+			<span class="path" title={card.location.path}>
+				<span class="visually-hidden">{locationKind(card.location)}</span>
+				{card.location.path}
+			</span>
 		{:else}
-			<span class="where">No repository</span>
+			<span class="where" title={NO_LOCATION_WHY}>{NO_LOCATION}</span>
 		{/if}
 		{#if preview.value}
 			<span class="counts">
@@ -64,7 +75,7 @@
 		<ActionButton
 			disabled={elsewhere !== null || refusal !== null || !preview.value}
 			describedby={elsewhere !== null || refusal !== null ? noteId : undefined}
-			onclick={() => preview.value && ondelete(preview.value)}
+			onclick={() => preview.value && ondelete(preview.value, card.location)}
 		>
 			Delete…
 		</ActionButton>

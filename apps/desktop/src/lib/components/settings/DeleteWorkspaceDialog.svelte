@@ -7,16 +7,26 @@
 	docs/design/prototypes/workspace-delete/.
 -->
 <script lang="ts">
-	import { api, ApiError, type DeletePreview, type WorkspaceDeleted } from '$lib/api';
+	import {
+		api,
+		ApiError,
+		type DeletePreview,
+		type Location,
+		type WorkspaceDeleted
+	} from '$lib/api';
+	import { NO_LOCATION } from '$lib/format/location';
 	import ActionButton from '$lib/components/settings/ActionButton.svelte';
 	import type { Attachment } from 'svelte/attachments';
 
 	let {
 		preview,
+		location,
 		onclose,
 		ondeleted
 	}: {
 		preview: DeletePreview;
+		/** Where it lives here, as the Workspaces page shows it, or null when not recorded. */
+		location: Location | null;
 		/** Called once the dialog has closed, deleted or not. */
 		onclose: () => void;
 		ondeleted: (deleted: WorkspaceDeleted) => void;
@@ -30,7 +40,9 @@
 
 	const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 	let rows = $derived([
-		['Repository', preview.repo_root ?? 'No repository', preview.repo_root !== null],
+		location
+			? [location.kind === 'repository' ? 'Repository' : 'Folder', location.path, true]
+			: ['Folder', NO_LOCATION, false],
 		[
 			'Sessions',
 			`${preview.sessions}${

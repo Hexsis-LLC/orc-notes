@@ -8,7 +8,7 @@
 	closes, or to the group's heading when its row went.
 -->
 <script lang="ts">
-	import { api, live, type DeletePreview, type WorkspaceDeleted } from '$lib/api';
+	import { api, live, type DeletePreview, type Location, type WorkspaceDeleted } from '$lib/api';
 	import DeleteWorkspaceDialog from '$lib/components/settings/DeleteWorkspaceDialog.svelte';
 	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
 	import WorkspaceRow from '$lib/components/settings/WorkspaceRow.svelte';
@@ -16,13 +16,13 @@
 	import { forgetView } from '$lib/prefs/preferences.svelte';
 
 	const cards = live(() => api.workspaces());
-	let target = $state<DeletePreview | null>(null);
+	let target = $state<{ preview: DeletePreview; location: Location | null } | null>(null);
 	/** The Delete… that opened the dialog, which gets focus back. */
 	let opener: HTMLElement | null = null;
 
-	function open(preview: DeletePreview) {
+	function open(preview: DeletePreview, location: Location | null) {
 		opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-		target = preview;
+		target = { preview, location };
 	}
 
 	function closed() {
@@ -58,7 +58,12 @@
 </SettingsGroup>
 
 {#if target}
-	<DeleteWorkspaceDialog preview={target} onclose={closed} ondeleted={deleted} />
+	<DeleteWorkspaceDialog
+		preview={target.preview}
+		location={target.location}
+		onclose={closed}
+		ondeleted={deleted}
+	/>
 {/if}
 
 <style>

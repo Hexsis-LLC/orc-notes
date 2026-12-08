@@ -931,7 +931,13 @@ const unsentRefusal = {
 	code: 'SYNC_DELETE_UNSENT',
 	message:
 		"the user deleted the workspaces 'tmp-scratch' here, but their deletes haven't reached https://old.example.com yet",
-	details: { workspaces: ['tmp-scratch'], service: 'https://old.example.com' }
+	details: {
+		workspaces: ['tmp-scratch'],
+		service: 'https://old.example.com',
+		step: 'switch',
+		to: 'https://new.example.com',
+		can_send: true
+	}
 };
 
 describe('Given a connect refused because a delete waits unsent for the old service', () => {
@@ -958,8 +964,8 @@ describe('Given a connect refused because a delete waits unsent for the old serv
 
 	afterEach(() => clearMocks());
 
-	it("Then it shows the refusal in the CLI's words", () => {
-		expect(screen.getByText(/haven't reached https:\/\/old.example.com yet/)).toBeTruthy();
+	it("Then it shows the refusal in the app's own words", () => {
+		expect(screen.getByText(/^You deleted tmp-scratch here/)).toBeTruthy();
 	});
 
 	it('Then it offers to abandon the delete', () => {

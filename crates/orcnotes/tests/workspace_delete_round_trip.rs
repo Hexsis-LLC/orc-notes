@@ -967,6 +967,18 @@ mod given_a_paused_machine_with_a_delete_unsent {
         }
 
         #[test]
+        fn then_its_details_name_the_step_as_a_switch() {
+            let (_, refusal, _, _) = act();
+            assert_eq!(refusal["error"]["details"]["step"], "switch");
+        }
+
+        #[test]
+        fn then_its_details_say_the_deletes_can_still_be_sent() {
+            let (_, refusal, _, _) = act();
+            assert_eq!(refusal["error"]["details"]["can_send"], true);
+        }
+
+        #[test]
         fn then_the_refusal_says_the_connect_token_is_used_up() {
             let (_, refusal, _, _) = act();
             let message = refusal["error"]["message"].as_str().unwrap();
@@ -1118,6 +1130,13 @@ fn removed_with_a_delete_unsent() -> (SyncService, MachineA) {
 
 mod given_a_removed_machine_with_a_delete_unsent {
     use super::*;
+
+    #[test]
+    fn when_it_disconnects_then_the_refusals_details_name_the_step_as_leaving() {
+        let (_service, a) = removed_with_a_delete_unsent();
+        let refusal = refused(&a.env, &["sync", "disconnect", "--reason", "Removed."]);
+        assert_eq!(refusal["error"]["details"]["step"], "leave");
+    }
 
     #[test]
     fn when_it_disconnects_then_it_is_refused_as_a_delete_unsent() {
