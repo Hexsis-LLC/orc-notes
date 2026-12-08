@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-75edfd0ccb78b8f20e3824da5e0bcaaa",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "cec8fd6ce78ba11a65e92e26297f302d60d66a438a55ffbd36ca4180f23c2b80",
+  "baseCommit": "45dc387a52bb3d4bcaf2d6ad8d4fa3a487e7d19d",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/app-instruction-scope-gaps.json",
+      "sha256": "646326289fcf4077feb05415cbf793a6c21486d0b75bf2e16b2e22418da00089"
+    }
+  ]
+}

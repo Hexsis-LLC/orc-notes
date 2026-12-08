@@ -232,3 +232,46 @@ describe('Given a global instruction on a machine that never connected', () => {
 		});
 	});
 });
+
+/** This machine, connected as the MacBook Pro. */
+const mbp = { id: 'm1', name: 'MacBook Pro' };
+/** A machine the sync service no longer lists. */
+const mac = { id: 'm9', name: 'mac' };
+
+describe("Given this machine's global i110, and the global i90 kept from mac, which the sync service no longer lists", () => {
+	beforeEach(() => {
+		mockBackend({
+			machine_instructions: () => ({
+				global: [
+					{
+						...instruction('i110', 'global', null, 'start'),
+						scope: { layer: 'global', harness: null, machine: null },
+						owner: mbp
+					},
+					{
+						...instruction('i90', 'global', null, 'start'),
+						scope: { layer: 'global', harness: null, machine: null },
+						owner: mac,
+						not_applied: 'removed'
+					}
+				],
+				harness: [],
+				this_machine: mbp
+			})
+		});
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When the Instructions screen renders', () => {
+		beforeEach(() => show());
+
+		it("Then i90's row says it's from mac, removed, and not applied", () => {
+			expect(rowHolding('Instruction i90').textContent).toContain('from mac, removed; not applied');
+		});
+
+		it("Then i90 isn't listed under Global, where the applying ones are", () => {
+			expect(within(section(/^Global/)).queryByText('Instruction i90')).toBeNull();
+		});
+	});
+});

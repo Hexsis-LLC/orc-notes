@@ -147,6 +147,12 @@ export type Instruction = {
 	};
 	/** The machine that owns it; null for a workspace instruction, or before this machine connects. */
 	owner?: MachineRef | null;
+	/**
+	 * Why another machine's instruction kept here doesn't apply here, as the
+	 * CLI says it: `removed` when the sync service no longer lists its
+	 * machine, or `held back`. Absent when it applies or nothing has judged it.
+	 */
+	not_applied?: string;
 };
 
 /** ADR 0003's filters, in its order. */

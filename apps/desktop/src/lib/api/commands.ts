@@ -244,7 +244,8 @@ export const api = {
 	) => call<SyncStatus>('sync_connect', { url, token, workspaces, machine, renumber }),
 	syncDisconnect: (reason: string) => call<SyncStatus>('sync_disconnect', { reason }),
 	/** The other machines' work, from this machine's read-only copies. */
-	otherMachines: () => call<{ machines: OtherMachine[] }>('other_machines'),
+	otherMachines: () =>
+		call<{ machines: OtherMachine[]; this_machine: MachineRef | null }>('other_machines'),
 	/** Sends what's queued and fetches the other machines' work at once. */
 	syncNow: () => call<SyncedNow>('sync_now')
 };
