@@ -1119,6 +1119,10 @@ pub fn share_all(
     };
     store.set_writer(Some(writer.clone()));
     store.write(|tx| {
+        // Which machine this is, from the moment it connects, so its own
+        // instructions are known as its own before any copy takes them in
+        // (issue #173).
+        crate::instruction::record_this_machine(tx, &writer.this.gid, &writer.this.name)?;
         // A fresh connect forgets what this machine shared with `service`
         // and shares it again; the service had it, so it needs no new say.
         let had: BTreeSet<String> = unshared_rows(tx, None)?
