@@ -375,7 +375,7 @@ mod given_a_copy_of_the_mac_whose_ws_the_mac_deleted {
         let listed = commands::workspaces(&seeded.state).unwrap();
         assert_eq!(
             listed["deleted"],
-            json!([{ "workspace": "ws", "machine": MAC }])
+            json!([{ "workspace": "ws", "machine": MAC, "deleted_at": "2026-12-08T10:00:00.000Z" }])
         );
     }
 }

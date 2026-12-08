@@ -401,9 +401,17 @@ impl Context {
                     "--machine reads another machine's copy, which has no checkout here; name the workspace with --workspace <name>",
                 )
             })?;
-            return copy
+            let read = copy
                 .open()?
                 .read(|tx| f(tx, &workspace::find_by_name(tx, &name)?));
+            // A name that machine deleted is refused as deleted there, as
+            // a reference to it is (workspace-delete FR-008).
+            return match read {
+                Err(error) if error.code == ErrorCode::WorkspaceNotFound => {
+                    Err(crate::holders::deleted_in(copy, &name).unwrap_or(error))
+                }
+                read => read,
+            };
         }
         let locator = self.locator()?;
         self.store()?.read(|tx| {

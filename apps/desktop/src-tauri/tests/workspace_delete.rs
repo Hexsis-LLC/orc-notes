@@ -204,8 +204,23 @@ mod given_a_workspace_deleted_in_the_app {
         commands::workspace_delete(&seeded.state, "ws", "ws").unwrap();
         let listed = commands::workspaces(&seeded.state).unwrap();
         assert_eq!(
-            listed["deleted"],
-            serde_json::json!([{ "workspace": "ws", "machine": null }])
+            (
+                &listed["deleted"][0]["workspace"],
+                &listed["deleted"][0]["machine"]
+            ),
+            (&serde_json::json!("ws"), &serde_json::Value::Null)
+        );
+    }
+
+    #[test]
+    fn when_the_workspaces_are_read_then_the_deleted_says_when() {
+        let seeded = support::seeded();
+        commands::workspace_delete(&seeded.state, "ws", "ws").unwrap();
+        let listed = commands::workspaces(&seeded.state).unwrap();
+        let record = orcnotes_core::deletion::record(seeded.dir.path()).unwrap();
+        assert_eq!(
+            listed["deleted"][0]["deleted_at"],
+            serde_json::json!(record[0].deleted_at)
         );
     }
 
