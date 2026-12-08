@@ -85,7 +85,10 @@
 				<h2 class="group" id="not-applied">
 					<Icon name="alert" /><span>Not applied here</span>
 					<span class="n">{notApplied.length}</span>
-					<span class="sub">Kept from another machine, but no session here gets them</span>
+					<span class="sub">
+						From a machine the sync service no longer lists, or held back by a clash with this
+						machine's numbers; no session gets them
+					</span>
 				</h2>
 				<InstructionRows instructions={notApplied} {here} {focus} withHarness />
 			</section>
