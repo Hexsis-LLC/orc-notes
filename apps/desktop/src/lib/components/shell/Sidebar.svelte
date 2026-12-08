@@ -156,10 +156,13 @@
 	/* A workspace names its machine, quieter than its name (sync-service
 	   FR-030). In a narrow sidebar the machine's name gives way first: its
 	   shrink factor dwarfs the label's, so it truncates to nothing before the
-	   workspace's own name loses a letter. */
+	   workspace's own name loses a letter. Its 8 px from the name is its own
+	   indent, in place of the row's gap, so it goes with it. */
 	.machine {
 		flex: 0 100000 auto;
 		min-width: 0;
+		margin-left: calc(-1 * var(--space-2));
+		text-indent: var(--space-2);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;

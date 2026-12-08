@@ -31,13 +31,11 @@
 
 	function onpointerdown(event: PointerEvent) {
 		if (event.button !== 0) return;
-		const handle = event.currentTarget as HTMLElement;
-		// Keeps the drag from selecting text on its way, which also keeps the
-		// press from focusing the handle, so it's focused here: the arrow
-		// keys can fine-tune the width straight after a drag.
+		// Keeps the drag from selecting text on its way, and leaves focus
+		// where it was, as a Mac's split views do: a drag doesn't take it from
+		// the field or row the person is in.
 		event.preventDefault();
-		handle.focus({ preventScroll: true });
-		handle.setPointerCapture?.(event.pointerId);
+		(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
 		drag = { x: event.clientX, width, chosen: sidebarWidth.width };
 	}
 
@@ -127,7 +125,7 @@
 	{onkeydown}
 ></div>
 <!-- Read as the handle's description only, never in the sidebar's flow. -->
-<span id={keysId} hidden>Arrow keys resize; Enter resets to 240 pixels.</span>
+<span id={keysId} hidden>Arrow keys resize; Enter resets to {SIDEBAR_WIDTH.default} pixels.</span>
 
 <style>
 	/* 8 px to grab, centred on the sidebar's 1 px rule, over the whole

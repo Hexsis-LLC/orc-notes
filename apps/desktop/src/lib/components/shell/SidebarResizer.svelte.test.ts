@@ -1,7 +1,7 @@
 // The sidebar's resize handle: dragging, the keyboard, and the bounds. jsdom's
 // window is 1024 px wide, so the main column's 480 px leaves the sidebar its
 // full 420 px.
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { sidebarWidth, storedSidebarWidth } from '$lib/prefs/preferences.svelte';
 import SidebarResizer from './SidebarResizer.svelte';
@@ -77,10 +77,13 @@ describe('Given the sidebar at its default 240 px', () => {
 		expect(storedSidebarWidth()).toBe(248);
 	});
 
-	it('When the handle is pressed, then it has focus, so the arrow keys can follow a drag', async () => {
+	it('When the handle is pressed, then focus stays in the field the person was in', async () => {
+		const field = document.body.appendChild(document.createElement('input'));
+		field.focus();
+
 		await fireEvent.pointerDown(handle(), { button: 0, pointerId: 1, clientX: 240 });
 
-		expect(document.activeElement).toBe(handle());
+		expect(document.activeElement).toBe(field);
 	});
 
 	it('Then the handle reads its width in pixels', () => {
@@ -121,11 +124,15 @@ describe('Given the sidebar dragged to 360 px', () => {
 });
 
 describe('Given the sidebar mid-drag at 300 px', () => {
-	it('When the handle goes away before the drag ends, then 300 px is remembered', async () => {
-		sidebarWidth.set(240);
-		const { unmount } = render(SidebarResizer);
-		await drag(60, { release: false });
+	let unmount: () => void;
 
+	beforeEach(async () => {
+		sidebarWidth.set(240);
+		({ unmount } = render(SidebarResizer));
+		await drag(60, { release: false });
+	});
+
+	it('When the handle goes away before the drag ends, then 300 px is remembered', () => {
 		unmount();
 
 		expect(storedSidebarWidth()).toBe(300);
@@ -164,6 +171,17 @@ describe('Given the sidebar chosen 420 px wide, in a 760 px window', () => {
 		await fireEvent.pointerUp(handle(), { pointerId: 1, clientX: 281 });
 
 		expect(storedSidebarWidth()).toBe(420);
+	});
+
+	it('When the handle is dragged away and back and the window widens to 1200 px, then the sidebar shows 420 px', async () => {
+		await fireEvent.pointerDown(handle(), { button: 0, pointerId: 1, clientX: 280 });
+		await fireEvent.pointerMove(handle(), { pointerId: 1, clientX: 220 });
+		await fireEvent.pointerMove(handle(), { pointerId: 1, clientX: 280 });
+		await fireEvent.pointerUp(handle(), { pointerId: 1, clientX: 280 });
+
+		windowWidth(1200);
+
+		await waitFor(() => expect(shownWidth()).toBe(420));
 	});
 
 	it('When Left Arrow is pressed, then the narrower 272 px is remembered', async () => {
