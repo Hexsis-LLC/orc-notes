@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-01f3846d3fb120162166cd2801dbab46",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "1b9f5b323d5e2804d02cb975b813c4f1425ed8442aff094dc79a2618a34e6f84",
+  "baseCommit": "cb42597541fe385e7953329df7d6dcacb31a5e73",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/resizable-sidebar-review-2.json",
+      "sha256": "dac8dc51b9e23950c0463bd797fd0a35b2df3aaa0fb73cfd74b573e5f3895399"
+    }
+  ]
+}
