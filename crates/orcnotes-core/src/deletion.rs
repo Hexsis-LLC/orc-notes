@@ -147,6 +147,27 @@ pub fn preview(conn: &Connection, name: &str) -> Result<Preview> {
     })
 }
 
+/// [`preview`], also refusing what deleting a shared workspace would refuse
+/// on this machine, with the sync settings in `files`: a machine the service
+/// removed (`SYNC_MACHINE_REMOVED`), a workspace first shared under an
+/// earlier identity (`WORKSPACE_ON_OTHER_MACHINE`), and a copy source
+/// (`WORKSPACE_COPY_SOURCE`), so a person learns it before typing the name
+/// (workspace-delete FR-017). It only reads.
+pub fn preview_checked(
+    conn: &Connection,
+    files: &crate::sync::settings::Files,
+    name: &str,
+) -> Result<Preview> {
+    let preview = preview(conn, name)?;
+    let target = target(conn, name)?;
+    if let Some(gid) = &target.gid
+        && crate::sync::delete::shared(conn, gid)?
+    {
+        crate::sync::delete::ensure_deletable(conn, files, &target.name, gid)?;
+    }
+    Ok(preview)
+}
+
 /// Deletes the workspace `name` and everything it owns, with no backup, then
 /// records it in the record of deletions. The caller has made sure a person
 /// confirmed it.

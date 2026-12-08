@@ -422,6 +422,9 @@ describe('Given data the move from OR Notes brought into a new folder', () => {
 
 describe("Given this machine's ai-share and the Mac's, read from its copy", () => {
 	const mac = { id: 'id-mac', name: 'mac' };
+	// One moment for both, so the queue's order rests on its tie-break, never
+	// on the clock ticking between two fixtures.
+	const at = minutesAgo(5);
 	const asked = (title: string) =>
 		summary('e1', {
 			title,
@@ -429,7 +432,7 @@ describe("Given this machine's ai-share and the Mac's, read from its copy", () =
 			status_group: 'waiting',
 			needs_human: true,
 			session: 'lead',
-			updated_at: minutesAgo(5)
+			updated_at: at
 		});
 
 	beforeEach(async () => {
@@ -519,6 +522,66 @@ describe("Given this machine's ai-share and the Mac's, read from its copy", () =
 		expect(within(queue).getByRole('link', { name: /Ask on the Mac/ }).textContent).toContain(
 			'mac'
 		);
+	});
+});
+
+describe("Given entries waiting on you from the Mac and from this machine, at the same moment, the Mac's first", () => {
+	const mac = { id: 'id-mac', name: 'mac' };
+	const at = minutesAgo(5);
+	const asked = (id: string, title: string) =>
+		summary(id, {
+			title,
+			status: 'needs-human',
+			status_group: 'waiting',
+			needs_human: true,
+			session: 'lead',
+			updated_at: at
+		});
+
+	beforeEach(async () => {
+		mockBackend({
+			workspaces: () => ({
+				workspaces: [
+					card('ai-share', { machine: { id: 'id-pc', name: 'pc' }, read_only: false }),
+					card('ai-share', { machine: mac, read_only: true })
+				]
+			}),
+			waiting_on_you: () => ({
+				total: 2,
+				workspaces: [
+					{
+						workspace: 'ai-share',
+						entries: [asked('e1', 'Ask on the Mac')],
+						machine: mac,
+						read_only: true
+					},
+					{
+						workspace: 'ai-share',
+						entries: [asked('e2', 'Ask here')],
+						machine: { id: 'id-pc', name: 'pc' },
+						read_only: false
+					}
+				]
+			}),
+			data_move_record: () => null
+		});
+		render(Page);
+		await settle();
+	});
+
+	afterEach(() => {
+		cleanup();
+		clearMocks();
+	});
+
+	it("Then the queue lists this machine's entry first", () => {
+		const queue = screen.getByRole('region', { name: /Waiting on you/ });
+		const hrefs = within(queue)
+			.getAllByRole('link')
+			.map((link) => link.getAttribute('href'))
+			.filter((href) => href?.includes('/entry/'));
+
+		expect(hrefs[0]).toBe('/w/ai-share/entry/e2');
 	});
 });
 

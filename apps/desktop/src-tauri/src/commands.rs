@@ -4,7 +4,9 @@
 //! commands, which write only the skill's file, the update-check switch,
 //! which writes only the shared settings file, and `sync_connect` and
 //! `sync_disconnect`, which write only the sync connection's files in the
-//! data folder, through the same code as `orcnotes sync` (ADR 0007).
+//! data folder, through the same code as `orcnotes sync` (ADR 0007). The one
+//! change to work is `workspace_delete`, a person's delete in Settings ›
+//! Workspaces, through the core's read-write store opened for that write.
 //! `ipc.rs` wraps each as a Tauri command.
 
 use crate::error::{CommandError, CommandResult};
@@ -20,7 +22,7 @@ use orcnotes_core::updates::{self, ReleaseSource};
 use orcnotes_core::workflow_reference::workflow_reference;
 use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{instruction_read, note_history, session, skill};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -1183,7 +1185,11 @@ pub fn other_machines(state: &AppState) -> CommandResult {
 /// from its web UI, through the same code as `orcnotes sync connect`, and
 /// wakes the sync worker. `workspaces`, `machine`, and `renumber` are what
 /// Settings › Sync showed connecting would share and renumber; a connect that would do
-/// anything else is refused with `SYNC_SHARE_UNCONFIRMED`. Besides
+/// anything else is refused with `SYNC_SHARE_UNCONFIRMED`. While a
+/// workspace's delete waits unsent, connecting to another service, or again
+/// as a machine the service removed, is refused with `SYNC_DELETE_UNSENT`,
+/// unless `abandon_deletes` names each such workspace, as the person typed
+/// it in Settings › Sync's confirmation (workspace-delete FR-014). Besides
 /// `sync.json` and `sync-token`, connecting writes the database once: each
 /// workspace's snapshot, and the renumbering, after a backup (ADR 0007).
 pub fn sync_connect(
@@ -1193,28 +1199,11 @@ pub fn sync_connect(
     workspaces: Vec<String>,
     machine: orcnotes_core::sync::snapshot::MachineShare,
     renumber: Vec<orcnotes_core::instruction::Renumbered>,
+    abandon_deletes: &[String],
 ) -> CommandResult {
     // Connecting writes through the core's store, which would migrate an
     // older database; the app leaves that to the CLI (ADR 0007).
-    let status = state.status()?;
-    if matches!(
-        status.state,
-        orcnotes_core::read_only::DatabaseState::Newer
-            | orcnotes_core::read_only::DatabaseState::Older
-    ) {
-        return Err(crate::error::CommandError::not_ready(&status));
-    }
-    if status.state != orcnotes_core::read_only::DatabaseState::Missing
-        && status.schema_version != Some(orcnotes_core::schema::SCHEMA_VERSION)
-    {
-        return Err(crate::error::CommandError::new(
-            "DATABASE_TOO_OLD",
-            format!(
-                "The database at {} uses an older schema; run any `orcnotes` command to upgrade it, then connect.",
-                status.path.display()
-            ),
-        ));
-    }
+    writable(state, "connect")?;
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
     let shown = orcnotes_core::sync::snapshot::Preview {
         workspaces,
@@ -1226,21 +1215,142 @@ pub fn sync_connect(
         url,
         token,
         orcnotes_sync_client::connection::Share::Shown(shown),
-        orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+        abandoning(&files, abandon_deletes)?,
     )?;
     state.sync().settings_changed(true);
     sync_status(state)
 }
 
 /// Disconnects this machine, as `orcnotes sync disconnect` does, and tells
-/// the sync worker to drop its stream.
-pub fn sync_disconnect(state: &AppState, reason: &str) -> CommandResult {
+/// the sync worker to drop its stream. `abandon_deletes` is as for
+/// [`sync_connect`].
+pub fn sync_disconnect(
+    state: &AppState,
+    reason: &str,
+    abandon_deletes: &[String],
+) -> CommandResult {
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
     orcnotes_sync_client::connection::disconnect(
         &files,
         reason,
-        orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+        abandoning(&files, abandon_deletes)?,
     )?;
     state.sync().settings_changed(false);
     sync_status(state)
+}
+
+/// What `abandon_deletes`, the workspace names a person typed in Settings ›
+/// Sync's confirmation, lets connecting or disconnecting drop: the unsent
+/// deletes of exactly those workspaces, by global ID. With no names it
+/// refuses (workspace-delete FR-014, FR-015).
+fn abandoning(
+    files: &orcnotes_core::sync::settings::Files,
+    abandon_deletes: &[String],
+) -> CommandResult<orcnotes_sync_client::connection::UnsentDeletes> {
+    use orcnotes_sync_client::connection::{UnsentDeletes, unsent_deletes};
+    if abandon_deletes.is_empty() {
+        return Ok(UnsentDeletes::Refuse);
+    }
+    let gids = unsent_deletes(files)?
+        .map(|unsent| {
+            unsent
+                .workspaces
+                .into_iter()
+                .zip(unsent.gids)
+                .filter(|(name, _)| abandon_deletes.contains(name))
+                .map(|(_, gid)| gid)
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(UnsentDeletes::Abandon(gids))
+}
+
+/// The database's status, when the core's read-write store may open it for
+/// one write: not one the app can't read, and at the app's own schema, since
+/// the store would migrate an older one, which the app leaves to the CLI
+/// (ADR 0007). `doing` names the write for the refusal's advice.
+fn writable(
+    state: &AppState,
+    doing: &str,
+) -> CommandResult<orcnotes_core::read_only::DatabaseStatus> {
+    let status = state.status()?;
+    if matches!(
+        status.state,
+        orcnotes_core::read_only::DatabaseState::Newer
+            | orcnotes_core::read_only::DatabaseState::Older
+    ) {
+        return Err(CommandError::not_ready(&status));
+    }
+    if status.state != orcnotes_core::read_only::DatabaseState::Missing
+        && status.schema_version != Some(orcnotes_core::schema::SCHEMA_VERSION)
+    {
+        return Err(CommandError::new(
+            "DATABASE_TOO_OLD",
+            format!(
+                "The database at {} uses an older schema; run any `orcnotes` command to upgrade it, then {doing}.",
+                status.path.display()
+            ),
+        ));
+    }
+    Ok(status)
+}
+
+/// What deleting the workspace `workspace` would remove, as `orcnotes
+/// workspace delete` shows before the person types its name, read through
+/// the read-only store. It refuses what the delete would refuse here:
+/// another machine's workspace (`WORKSPACE_ON_OTHER_MACHINE`), a shared one
+/// on a machine the service removed (`SYNC_MACHINE_REMOVED`), and a copy
+/// source (`WORKSPACE_COPY_SOURCE`) (workspace-delete FR-017).
+pub fn workspace_delete_preview(state: &AppState, workspace: &str) -> CommandResult {
+    let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
+    let preview =
+        state.read(|tx| orcnotes_core::deletion::preview_checked(tx, &files, workspace))?;
+    Ok(serde_json::to_value(preview)?)
+}
+
+/// Deletes the workspace `workspace` through the same
+/// `orcnotes_core::workspace::delete` as the CLI, operations included, once
+/// `confirm`, the name the person typed, equals it; otherwise refuses with
+/// `DELETE_NOT_CONFIRMED`. It opens the core's read-write store for this one
+/// write and closes it after, refusing a database at an older or newer
+/// schema rather than migrating it. The sync worker sends the operation at
+/// its next keep-alive; `erasing` says the delete waits to be sent
+/// (workspace-delete FR-017, FR-019).
+pub fn workspace_delete(state: &AppState, workspace: &str, confirm: &str) -> CommandResult {
+    if confirm != workspace {
+        return Err(CommandError::from(
+            orcnotes_core::Error::new(
+                orcnotes_core::ErrorCode::DeleteNotConfirmed,
+                format!("Not deleted: you typed '{confirm}', not '{workspace}'."),
+            )
+            .with_details(json!({"workspace": workspace, "typed": confirm})),
+        ));
+    }
+    let status = writable(state, "delete the workspace")?;
+    if status.state == orcnotes_core::read_only::DatabaseState::Missing {
+        return Err(CommandError::from(orcnotes_core::Error::new(
+            orcnotes_core::ErrorCode::WorkspaceNotFound,
+            format!("no workspace is named '{workspace}'"),
+        )));
+    }
+    let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
+    let mut store = orcnotes_core::Store::open(state.dir())?;
+    store.set_writer(orcnotes_core::sync::settings::writer(&files)?);
+    let gid: Option<String> = store.read(|tx| {
+        Ok(tx
+            .query_row(
+                "SELECT gid FROM workspaces WHERE name = ?1",
+                [workspace],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten())
+    })?;
+    let deleted = orcnotes_core::workspace::delete(&mut store, workspace)?;
+    let erasing = match &gid {
+        Some(gid) => orcnotes_core::sync::delete::unsent(store.connection())?.contains(gid),
+        None => false,
+    };
+    drop(store);
+    Ok(json!({"deleted": deleted, "erasing": erasing}))
 }

@@ -80,6 +80,7 @@ fn connected() -> Connected {
         Vec::new(),
         Default::default(),
         Vec::new(),
+        &[],
     )
     .unwrap();
     Connected {
@@ -235,7 +236,7 @@ mod given_a_connected_machine {
             let connected = connected();
             start_worker(&connected.state);
             wait_for(&connected.state, is_live);
-            commands::sync_disconnect(&connected.state, "Moving machines.").unwrap();
+            commands::sync_disconnect(&connected.state, "Moving machines.", &[]).unwrap();
             let live = wait_for(&connected.state, |live| live.stream == Stream::Off);
             (connected, live)
         }
@@ -275,6 +276,7 @@ mod given_a_connected_machine {
             Vec::new(),
             Default::default(),
             Vec::new(),
+            &[],
         )
         .unwrap_err();
 
@@ -550,6 +552,7 @@ mod given_a_machine_with_a_workspace_that_isnt_connected {
             Vec::new(),
             Default::default(),
             Vec::new(),
+            &[],
         )
         .unwrap_err();
 
@@ -567,6 +570,7 @@ mod given_a_machine_with_a_workspace_that_isnt_connected {
             vec!["orc-notes".to_owned()],
             Default::default(),
             Vec::new(),
+            &[],
         )
         .unwrap();
 
@@ -591,9 +595,10 @@ fn given_a_paused_machine_the_admin_removed_and_added_again_when_it_connects_lis
         vec!["orc-notes".to_owned()],
         Default::default(),
         Vec::new(),
+        &[],
     )
     .unwrap();
-    commands::sync_disconnect(&state, "Travelling.").unwrap();
+    commands::sync_disconnect(&state, "Travelling.", &[]).unwrap();
     service.remove(&uid);
     let (_again, token) = service.add_machine("mac");
     let shown = commands::sync_status(&state).unwrap();
@@ -606,6 +611,7 @@ fn given_a_paused_machine_the_admin_removed_and_added_again_when_it_connects_lis
         listed,
         Default::default(),
         Vec::new(),
+        &[],
     )
     .unwrap();
 
@@ -930,6 +936,7 @@ fn given_a_machine_that_connected_sharing_a_workspace_when_its_worker_goes_live_
         vec!["orc-notes".to_owned()],
         Default::default(),
         Vec::new(),
+        &[],
     )
     .unwrap();
 

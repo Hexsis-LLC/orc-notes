@@ -40,7 +40,16 @@
 					entry
 				}))
 			)
-			.sort((a, b) => Date.parse(b.entry.updated_at) - Date.parse(a.entry.updated_at))
+			.sort(
+				(a, b) =>
+					Date.parse(b.entry.updated_at) - Date.parse(a.entry.updated_at) ||
+					// A tie lists this machine's entry first, then by machine, workspace, and
+					// entry, so the order never depends on the order they arrived in.
+					Number(a.machine !== null) - Number(b.machine !== null) ||
+					(a.machine ?? '').localeCompare(b.machine ?? '') ||
+					a.workspace.localeCompare(b.workspace) ||
+					a.entry.id.localeCompare(b.entry.id)
+			)
 	);
 </script>
 
