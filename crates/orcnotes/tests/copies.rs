@@ -862,3 +862,67 @@ mod given_a_machine_share_from_a_newer_schema {
         );
     }
 }
+
+/// A machine that connected before instructions took slot numbers, as on
+/// 0.5.0, then moved its global instruction to its slot on its first
+/// command under 0.5.1, sharing itself again (issue #169: a copy stopped at that
+/// share with "FOREIGN KEY constraint failed").
+mod given_a_machine_that_shares_itself_again_after_its_sessions_acted_on_its_instructions {
+    use super::*;
+
+    /// Machine A: connected with a global instruction, a session started
+    /// and acknowledged after it connected, then its instruction moved to
+    /// its slot: its ID and operations.
+    fn machine_a_renumbered_after_acting() -> (SyncService, Env, String, Vec<Relayed>) {
+        let service = SyncService::start();
+        let (uid, token) = service.add_machine("mac");
+        let env = Env::with_session();
+        env.write(&[
+            "instructions",
+            "add",
+            "Read the plan.",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+        env.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        // Its numbers are left as 0.5.0 left them while its sessions act.
+        env.sql("INSERT INTO sync_state (key, value) VALUES ('instruction_slot', '1')");
+        env.ok(&["session", "start", "s2", "--harness", "claude-code"]);
+        env.ack_pending("s2");
+        // 0.5.1's first command moves them to its slot and shares it again.
+        env.sql(
+            "DELETE FROM sync_state WHERE key = 'instruction_slot';
+             UPDATE instructions SET number = 7 WHERE workspace_id IS NULL;",
+        );
+        env.ok(&["instructions", "list", "--layer", "global"]);
+        let ops = relayed(&env, 0);
+        (service, env, uid, ops)
+    }
+
+    fn act() -> (Env, String, Vec<Relayed>, copies::Applied) {
+        let (_service, _a, uid, ops) = machine_a_renumbered_after_acting();
+        let b = machine_b();
+        let applied = copies::apply(&b.data, B, &ops).unwrap();
+        (b, uid, ops, applied)
+    }
+
+    #[test]
+    fn when_b_applies_its_operations_then_no_copy_stops() {
+        let (_, _, ops, applied) = act();
+        let kinds: Vec<String> = ops.iter().map(|op| op.envelope.operation.kind()).collect();
+        assert!(
+            applied.stopped.is_empty(),
+            "{:?} {kinds:?}",
+            applied.stopped
+        );
+    }
+}

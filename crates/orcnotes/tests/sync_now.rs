@@ -597,6 +597,94 @@ mod given_a_copy_0_5_0_stopped_over_its_recorded_holds {
     }
 }
 
+/// Issue #169: the Mac connected before instructions took slot numbers, as
+/// on 0.5.0, its session acknowledged its global instruction, and then 0.5.1
+/// moved the instruction to its slot and shared the Mac again. Omarchy's
+/// copy of the Mac stopped at that share, as the version before the fix
+/// stopped it, with its foreign keys failing.
+mod given_a_copy_an_older_version_stopped_at_a_machines_second_share {
+    use super::*;
+
+    /// The service, the Mac's ID, and omarchy.
+    fn setup() -> (SyncService, String, Env) {
+        let service = SyncService::start();
+        let mac = Env::with_session();
+        mac.write(&[
+            "instructions",
+            "add",
+            "Read the plan.",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+        let mac_id = connect(&service, &mac, "mac");
+        mac.sql("INSERT INTO sync_state (key, value) VALUES ('instruction_slot', '1')");
+        mac.ok(&["session", "start", "s2", "--harness", "claude-code"]);
+        mac.ack_pending("s2");
+        mac.sql(
+            "DELETE FROM sync_state WHERE key = 'instruction_slot';
+             UPDATE instructions SET number = 7 WHERE workspace_id IS NULL;",
+        );
+        mac.ok(&["instructions", "list", "--layer", "global"]);
+        mac.ok(&["sync", "now"]);
+        let share = service.last_seq();
+        mac.write(&["log", "add", "After the share."]);
+        mac.ok(&["sync", "now"]);
+        let omarchy = Env::new();
+        omarchy.ok(&["init"]);
+        connect(&service, &omarchy, "omarchy");
+        omarchy.ok(&["sync", "now"]);
+        // The copy as the old version left it: applied up to the share,
+        // stopped at it, and holding nothing after it, so only a rebuild
+        // brings the work after the share.
+        let dir = orcnotes::copies::copy_dir(&omarchy.data, &mac_id);
+        let stopped = serde_json::json!({
+            "machine": mac_id,
+            "seq": share,
+            "version": "0.5.0",
+            "cause": "other",
+            "why": "database error: FOREIGN KEY constraint failed",
+        });
+        let copy = orcnotes_core::Store::open(&dir).unwrap();
+        copy.connection()
+            .execute("DELETE FROM log_lines WHERE text = 'After the share.'", [])
+            .unwrap();
+        copy.connection()
+            .execute(
+                "UPDATE sync_state SET value = ?1 WHERE key = 'copy_cursor'",
+                [share - 1],
+            )
+            .unwrap();
+        copy.connection()
+            .execute(
+                "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [stopped.to_string()],
+            )
+            .unwrap();
+        (service, mac_id, omarchy)
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_then_the_copy_no_longer_stops() {
+        let (_service, _, omarchy) = setup();
+        let synced = omarchy.json(&["sync", "now"]);
+        assert_eq!(synced["data"]["stopped"], serde_json::json!([]), "{synced}");
+    }
+
+    #[test]
+    fn when_the_machine_syncs_now_then_the_copy_holds_the_work_after_the_share() {
+        let (_service, mac_id, omarchy) = setup();
+        omarchy.ok(&["sync", "now"]);
+        assert!(
+            copied_log_texts(&omarchy, &mac_id).contains(&"After the share.".to_owned()),
+            "{:?}",
+            copied_log_texts(&omarchy, &mac_id)
+        );
+    }
+}
+
 /// Review of PR #129: a copy that won't open, as one at a newer schema or
 /// mid-rebuild, never fails `sync status`.
 #[test]
