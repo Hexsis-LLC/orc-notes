@@ -141,14 +141,16 @@ mod given_a_database_one_schema_behind {
 // directly: schema 7's rebuilt tables keep every row, so the in-memory
 // migration reads a schema 6 database as it is (ADR 0021), and schema 8
 // only adds `workspace_renames`, which a schema 7 database reads as empty
-// (ADR 0024). A later schema must revisit which versions the app reads
-// before this pin changes.
+// (ADR 0024). Schema 9 only adds `instructions.scope_machine` and
+// `owner_machine`, which an older database reads as NULL: every instruction
+// on every machine, owned by this one (sync-service phase 5). A later
+// schema must revisit which versions the app reads before this pin changes.
 mod given_the_schemas_the_app_reads {
     use super::*;
 
     #[test]
-    fn then_they_are_3_to_8() {
-        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 8));
+    fn then_they_are_3_to_9() {
+        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 9));
     }
 }
 

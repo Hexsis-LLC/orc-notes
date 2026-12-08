@@ -1209,3 +1209,97 @@ mod given_a_snapshot_a_schema_7_build_recorded {
         }
     }
 }
+
+fn schema_8_fixture(name: &str) -> orcnotes_core::sync::operation::Envelope {
+    let text = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name),
+    )
+    .unwrap();
+    orcnotes_core::sync::operation::Envelope::from_json(&text).unwrap()
+}
+
+/// A schema 8 build's snapshot on a schema 9 machine (sync-service phase 5,
+/// FR-033, AC-030).
+mod given_a_snapshot_a_schema_8_build_recorded {
+    use super::*;
+
+    fn act() -> (tempfile::TempDir, Result<(), String>) {
+        let snapshot = schema_8_fixture("workspace-snapshot-schema-8.json");
+        assert_eq!(snapshot.schema, 8);
+        replayed(&[snapshot])
+    }
+
+    #[test]
+    fn when_it_is_replayed_into_an_empty_database_at_this_schema_then_it_applies() {
+        assert_eq!(act().1, Ok(()));
+    }
+
+    #[test]
+    fn when_it_is_replayed_then_its_workspace_instructions_have_no_machine_scope() {
+        let (dir, _) = act();
+        let conn = rusqlite::Connection::open(dir.path().join("orcnotes.db")).unwrap();
+        let scoped: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM instructions WHERE scope_machine IS NOT NULL",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(scoped, 0);
+    }
+}
+
+/// A schema 8 build's machine share, applied into its copy on a schema 9
+/// machine (sync-service phase 5, FR-033, AC-030).
+mod given_a_machine_share_a_schema_8_build_recorded {
+    use super::*;
+
+    const MAC: &str = "0193a1b2-0000-7000-8000-0000000000a8";
+
+    fn act() -> (Env, orcnotes::copies::Applied) {
+        let env = Env::new();
+        let mut share = schema_8_fixture("machine-snapshot-schema-8.json");
+        assert_eq!(share.schema, 8);
+        share.machine = MAC.to_owned();
+        let applied = orcnotes::copies::apply(
+            &env.data,
+            "0193a1b2-0000-7000-8000-0000000000b9",
+            &[orcnotes::copies::Relayed {
+                seq: 1,
+                received_at: "2026-12-04T12:00:00.000Z".to_owned(),
+                envelope: share,
+            }],
+        )
+        .unwrap();
+        (env, applied)
+    }
+
+    #[test]
+    fn when_its_copy_applies_it_then_nothing_stops() {
+        let (_env, applied) = act();
+        assert_eq!(applied.stopped, Vec::new());
+    }
+
+    #[test]
+    fn when_its_copy_applies_it_then_its_instructions_are_there() {
+        let (env, _) = act();
+        let conn = rusqlite::Connection::open(
+            orcnotes::copies::copy_dir(&env.data, MAC).join("orcnotes.db"),
+        )
+        .unwrap();
+        let mut stmt = conn
+            .prepare("SELECT text FROM instructions WHERE layer != 'workspace' ORDER BY text")
+            .unwrap();
+        let texts: Vec<String> = stmt
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(
+            texts,
+            ["Read the plan first.", "Run the linter before pushing."]
+        );
+    }
+}

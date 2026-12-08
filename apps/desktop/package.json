@@ -12,7 +12,9 @@
 		"test:layout": "playwright test",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
 		"lint": "prettier --check . && eslint .",
-		"format": "prettier --write ."
+		"lint:docs": "prettier --check \"../../docs/**/*.md\"",
+		"format": "prettier --write .",
+		"format:docs": "prettier --write \"../../docs/**/*.md\""
 	},
 	"devDependencies": {
 		"@eslint/js": "10.0.1",

@@ -517,7 +517,20 @@ pub async fn stream(
                     if let Err(tokio::sync::broadcast::error::RecvError::Closed) = changed {
                         return None;
                     }
+                    // The last operation's seq, read before the list, as
+                    // hello reads it: a client judges a machine the list
+                    // doesn't name, whose operations it holds go no
+                    // further, as removed (review of PR #142, M1).
+                    let last_seq = feed.state.store.last_seq().ok()?;
                     let machines = machine_views(&feed.state, &feed.machine).ok()?;
+                    // `machines` stays the bare list a 0.5.0 client reads;
+                    // `machines_at` follows with the seq, and a client that
+                    // doesn't know it ignores it.
+                    let listed = Event::default()
+                        .event("machines_at")
+                        .json_data(serde_json::json!({"last_seq": last_seq, "machines": &machines}))
+                        .ok()?;
+                    feed.pending.push_back(listed);
                     let event = Event::default().event("machines").json_data(machines).ok()?;
                     return Some((Ok(event), feed));
                 }

@@ -123,7 +123,7 @@ A machine connects to your service with `orcnotes sync connect <your address> --
 
 From 0.5.0, each connected machine sends its work to your service as operations, as soon as the CLI saves each write, and queues it when the service doesn't answer. The app's **Other machines** page shows each other machine's sessions, entries, and machine-level instructions and friction policies, each labelled with its machine and kept up to date as that machine works. **Sync now**, in Settings › Sync, or `orcnotes sync now`, sends what this machine has queued and fetches the other machines' work at once.
 
-> **Sync is in progress.** Other machines' work is read-only: an agent changes work only on the machine it belongs to, and you can't yet edit another machine's work from this one. Deploy the service from the release tag `v0.5.0` or a later one, and upgrade the service before your machines: a machine still on 0.4.0 connects but sends nothing.
+> **Sync is in progress.** Other machines' work is read-only: an agent changes work only on the machine it belongs to, and you can't yet edit another machine's work from this one. Deploy the service from the release tag `v0.5.1` or a later one, and upgrade the service before your machines, then every machine soon after: a machine still on 0.4.0 connects but sends nothing, and a machine still on 0.5.0 stops applying work from machines on 0.5.1 until it updates.
 
 ### Deploy the sync service
 
@@ -135,14 +135,14 @@ openssl rand -hex 32
 
 **On Dokploy**
 
-1. Create a **Compose** service (not Stack) from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.5.0` or a later one, with the compose path `./deploy/sync/docker-compose.yml`.
+1. Create a **Compose** service (not Stack) from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.5.1` or a later one, with the compose path `./deploy/sync/docker-compose.yml`.
 2. Under **Domains**, add your domain for the service `orcnotes-sync`, container port `8080`, with Let's Encrypt.
 3. Under **Environment**, set `ORCNOTES_SYNC_ADMIN_SECRET` to your secret and `ORCNOTES_SYNC_PUBLIC_URL` to your address, such as `https://sync.example.com`.
 4. Deploy.
 
 **On Coolify**
 
-1. Add a resource from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.5.0` or a later one, with the **Docker Compose** build pack. Set **Base Directory** to `/deploy/sync` and **Docker Compose Location** to `/docker-compose.yml`.
+1. Add a resource from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.5.1` or a later one, with the **Docker Compose** build pack. Set **Base Directory** to `/deploy/sync` and **Docker Compose Location** to `/docker-compose.yml`.
 2. Set the domain on the service `orcnotes-sync` with its port, such as `https://sync.example.com:8080`.
 3. Set `ORCNOTES_SYNC_ADMIN_SECRET` to your secret and `ORCNOTES_SYNC_PUBLIC_URL` to your address, without the port.
 4. Deploy.

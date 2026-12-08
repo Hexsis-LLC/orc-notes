@@ -11,7 +11,7 @@ Each `Then` checks the claim in its own name, and nothing that another feature o
 | The test says                                     | Assert                                                     | Not                                                  |
 | ------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------- |
 | A status added after Doing appears right after it | the index of the new status is the index of `Doing` plus 1 | the workflow's whole status list equals a fixed list |
-| `orcnotes show` prints the entry's status          | the output contains the status                             | the whole output equals a fixed string               |
+| `orcnotes show` prints the entry's status         | the output contains the status                             | the whole output equals a fixed string               |
 | A deleted entry is left out of the session's list | the listed IDs don't contain the deleted entry's ID        | the whole list                                       |
 
 Use a contains check, an order comparison, or a filter to the items under test before an equality check.

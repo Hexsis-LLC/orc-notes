@@ -433,6 +433,16 @@ pub fn recover_lost(files: &Files, timeouts: Timeouts) -> Result<usize, Failure>
     };
     let url = ServiceUrl::parse(&connection.service.url).map_err(Failure::Invalid)?;
     let hello = Client::new(&url, timeouts).hello(&token)?;
+    // The service's list of machines comes with it; keep it (review round 2
+    // of PR #142, M1).
+    crate::connection::save_machines(
+        files,
+        &connection.service.id,
+        &connection.machine.id,
+        &hello.machines,
+        Some(hello.service.last_seq),
+    )
+    .map_err(local)?;
     match hello.machine.machine_seq {
         Some(service_seq) => resend_lost(files, service_seq).map_err(local),
         None => Ok(0),

@@ -114,6 +114,12 @@ fn main() -> ExitCode {
         )
     };
     let mut cli = cli;
+    // `--machine` on `instructions add` and `edit` names the machine the
+    // instruction applies on, not a copy to read (sync-service FR-032).
+    if cli.command.scopes_machine() {
+        let machine = cli.machine.take();
+        cli.command.take_scope_machine(machine);
+    }
     let mut ctx = context::Context::new(&cli, command.clone());
     let kind = cli.command.kind();
     // `--machine` reads another machine's read-only copy, and only the
@@ -186,6 +192,7 @@ fn main() -> ExitCode {
         && commands::skills::acknowledged(&mut ctx).unwrap_or(false);
     notices.extend(refresh.notice(acknowledged));
     let mut result = commands::run(&cli.command, &mut ctx);
+    notices.extend(ctx.take_notices());
     if let Ok(output) = &mut result {
         if let Some(machine) = &reader {
             orcnotes::holders::fill_owners(&mut output.data, machine);

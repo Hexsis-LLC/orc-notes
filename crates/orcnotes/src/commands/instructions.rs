@@ -25,15 +25,22 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             layer,
             harness,
             cadence,
+            machine,
         }) => {
+            instruction::check_scope(*layer, harness.as_deref(), machine.is_some())?;
             let (added, due) = change(
                 ctx,
                 |_, _| Ok(*layer),
                 |tx, workspace, acting| {
-                    instruction::add(
+                    let scope = machine
+                        .as_deref()
+                        .map(|name| scope_machine(tx, name))
+                        .transpose()?;
+                    instruction::add_scoped(
                         tx,
                         *layer,
                         harness.as_deref(),
+                        scope.as_deref(),
                         workspace,
                         *cadence,
                         text,
@@ -47,12 +54,42 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             )
             .with_instructions(due))
         }
-        Some(InstructionsCommand::Edit { id, text, cadence }) => {
+        Some(InstructionsCommand::Edit {
+            id,
+            text,
+            cadence,
+            machine,
+            any_machine,
+        }) => {
+            if machine.is_some() && *any_machine {
+                return Err(Error::new(
+                    ErrorCode::InvalidInput,
+                    "give --machine <name> to keep it to one machine, or --any-machine to let it apply on every machine, not both",
+                )
+                .into());
+            }
             let (edited, due) = change(
                 ctx,
                 |tx, workspace| Ok(instruction::get(tx, id, workspace)?.layer),
                 |tx, workspace, acting| {
-                    instruction::edit(tx, id, workspace, text.as_deref(), *cadence, acting)
+                    let scope = machine
+                        .as_deref()
+                        .map(|name| scope_machine(tx, name))
+                        .transpose()?;
+                    let rescope = match (&scope, any_machine) {
+                        (Some(gid), _) => Some(instruction::Rescope::Machine(gid)),
+                        (None, true) => Some(instruction::Rescope::AnyMachine),
+                        (None, false) => None,
+                    };
+                    instruction::edit_scoped(
+                        tx,
+                        id,
+                        workspace,
+                        text.as_deref(),
+                        *cadence,
+                        rescope,
+                        acting,
+                    )
                 },
             )?;
             Ok(Output::new(
@@ -134,6 +171,49 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             Ok(Output::new(data, text))
         }
     }
+}
+
+/// The global ID of the machine `name` names, by its name or global ID, for
+/// an instruction's scope (sync-service FR-032): this machine or a machine
+/// the sync service listed, which this one then keeps by name. Read inside
+/// the write, whose writer is this machine's, or, in a replay, the
+/// operation's. On a machine that isn't connected it's refused with
+/// `SYNC_NOT_CONNECTED`, and an unknown name with `MACHINE_UNKNOWN`.
+fn scope_machine(tx: &Transaction<'_>, name: &str) -> orcnotes_core::Result<String> {
+    let Some(writer) = orcnotes_core::sync::scope::writer() else {
+        return Err(Error::new(
+            ErrorCode::SyncNotConnected,
+            format!(
+                "this machine isn't connected to a sync service, so no instruction can be kept to the machine '{name}'; use --layer global or --layer harness, which apply on this machine, or connect it with `orcnotes sync connect` first"
+            ),
+        ));
+    };
+    let found = writer
+        .known
+        .iter()
+        .chain(std::iter::once(&writer.this))
+        .find(|machine| machine.gid == name || machine.name.eq_ignore_ascii_case(name))
+        .cloned();
+    let Some(machine) = found else {
+        let mut names: Vec<String> = writer
+            .known
+            .iter()
+            .chain(std::iter::once(&writer.this))
+            .map(|machine| machine.name.clone())
+            .collect();
+        names.sort();
+        names.dedup();
+        return Err(Error::new(
+            ErrorCode::MachineUnknown,
+            format!(
+                "no connected machine is named '{name}'; use one the sync service listed when this machine last reached it ({}), or, for a machine added since, run `orcnotes sync status` first, which asks the service for its machines",
+                names.join(", ")
+            ),
+        )
+        .with_details(json!({"machine": name, "known": names})));
+    };
+    orcnotes_core::machine::remember(tx, &machine)?;
+    Ok(machine.gid)
 }
 
 /// The current workspace inside a transaction. The outer error is a storage
@@ -370,9 +450,18 @@ fn view_text(view: &InstructionsView) -> String {
     let mut parts = vec![
         section("Global instructions", lines(&view.global)),
         section("Harness instructions", lines(&view.harness)),
-        section("Workspace instructions", lines(&view.workspace)),
-        "Workflows (live):".to_owned(),
     ];
+    // Only a connected machine has machine instructions (sync-service
+    // FR-032), so the section shows only when one applies here.
+    if !view.machine.is_empty() {
+        parts.push(section("Machine instructions", lines(&view.machine)));
+    }
+    parts.push(section("Workspace instructions", lines(&view.workspace)));
+    // Other machines' that would apply but don't (review round 1 of #142).
+    if !view.not_applied.is_empty() {
+        parts.push(section("Not applied here", lines(&view.not_applied)));
+    }
+    parts.push("Workflows (live):".to_owned());
     for workflow in &view.workflows {
         parts.push(workflow_text(workflow));
     }

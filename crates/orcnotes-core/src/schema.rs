@@ -12,6 +12,7 @@ const MIGRATIONS: &[&str] = &[
     MIGRATION_6,
     MIGRATION_7,
     MIGRATION_8,
+    MIGRATION_9,
 ];
 
 /// Builds the schema only up to `target`, on a database that has none, so
@@ -982,4 +983,16 @@ CREATE TABLE workspace_renames (
 );
 CREATE INDEX workspace_renames_workspace ON workspace_renames(workspace_id, id);
 CREATE INDEX workspace_renames_from ON workspace_renames(from_name COLLATE NOCASE);
+"#;
+
+/// Instructions across the owner's machines (sync-service phase 5, FR-033):
+/// a global or harness instruction may be scoped to one machine, by its
+/// global ID, and one another machine made is kept here owned by it. A
+/// machine instruction is stored as a global one with a scope machine, and
+/// the combination as a harness one with a scope machine, so the layer's
+/// checks and the table's triggers stay as they are.
+const MIGRATION_9: &str = r#"
+ALTER TABLE instructions ADD COLUMN scope_machine TEXT;
+ALTER TABLE instructions ADD COLUMN owner_machine TEXT;
+CREATE INDEX instructions_owner ON instructions(owner_machine);
 "#;

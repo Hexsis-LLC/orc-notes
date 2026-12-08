@@ -25,17 +25,17 @@ People paste and click **References** between the CLI, agent chats, and the desk
 
 ## Routes
 
-| Reference | App route |
-| --- | --- |
-| `ornotes://<workspace>` | The workspace in its remembered view (list, map, or Kanban). |
-| `ornotes://<workspace>/session/<session>` | The workspace in its remembered view, filtered to that session. |
-| `ornotes://<workspace>/entry/<entry>` | The entry's detail. |
-| `ornotes://<workspace>/entry/<entry>/human-note` | The entry's detail with its human note in view and focused, or a message that a person asked for one ([track `strict-cli`](https://github.com/exaby73/or-notes/issues/26)). |
-| `ornotes://<workspace>/entry/<entry>/version/<n>` | The entry as it was at that version. |
-| `ornotes://<workspace>/entry/<entry>/compare/<from>..<to>` | The comparison of the two versions. |
-| `ornotes://<workspace>/entries?<filters>` | The workspace's list with exactly those filters. |
-| `ornotes:///instruction/<instruction>` | The Instructions screen with that global or harness instruction in view. |
-| `ornotes://<workspace>/instruction/<instruction>` | The workspace's Instructions tab with that instruction in view. |
+| Reference                                                  | App route                                                                                                                                                                   |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ornotes://<workspace>`                                    | The workspace in its remembered view (list, map, or Kanban).                                                                                                                |
+| `ornotes://<workspace>/session/<session>`                  | The workspace in its remembered view, filtered to that session.                                                                                                             |
+| `ornotes://<workspace>/entry/<entry>`                      | The entry's detail.                                                                                                                                                         |
+| `ornotes://<workspace>/entry/<entry>/human-note`           | The entry's detail with its human note in view and focused, or a message that a person asked for one ([track `strict-cli`](https://github.com/exaby73/or-notes/issues/26)). |
+| `ornotes://<workspace>/entry/<entry>/version/<n>`          | The entry as it was at that version.                                                                                                                                        |
+| `ornotes://<workspace>/entry/<entry>/compare/<from>..<to>` | The comparison of the two versions.                                                                                                                                         |
+| `ornotes://<workspace>/entries?<filters>`                  | The workspace's list with exactly those filters.                                                                                                                            |
+| `ornotes:///instruction/<instruction>`                     | The Instructions screen with that global or harness instruction in view.                                                                                                    |
+| `ornotes://<workspace>/instruction/<instruction>`          | The workspace's Instructions tab with that instruction in view.                                                                                                             |
 
 `docs/design/desktop-app.md` lists the SvelteKit path of each route. A filtered view's search parameters use ADR 0003's filter names and order, so the app's URL and the reference convert one to one.
 

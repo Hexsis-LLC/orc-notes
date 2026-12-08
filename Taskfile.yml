@@ -29,7 +29,7 @@ tasks:
       - pnpm tauri dev
 
   fmt:
-    desc: Format the Rust code and the desktop app's front end
+    desc: Format the Rust code, the desktop app's front end, and the Markdown in docs/
     cmds:
       - cargo fmt --all
       - task: app:fmt
@@ -53,6 +53,8 @@ tasks:
     cmds:
       - pnpm install --frozen-lockfile
       - pnpm lint
+      # The Markdown in docs/, with the app's pinned Prettier (issue #144).
+      - pnpm lint:docs
       - pnpm check
       - pnpm test
       # Every view at every width in headless Chromium (desktop-layout-linux).
@@ -65,6 +67,7 @@ tasks:
     cmds:
       - pnpm install --frozen-lockfile
       - pnpm format
+      - pnpm format:docs
 
   bench:
     desc: Measure CLI response times against the targets of 50 ms per read and 100 ms per write, then the desktop app's read commands against NFR-005's
