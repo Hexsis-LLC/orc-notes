@@ -1,0 +1,512 @@
+{
+  "schemaVersion": 1,
+  "quickId": "sidebar-update-notice",
+  "title": "Offer an available update in the sidebar, and show Check now working while a check runs",
+  "intent": "Offer an available update in the desktop sidebar above Settings, and show Settings' Check now as busy while a check runs",
+  "outcome": "The sidebar shows \"Update to <version>\" with a new download glyph just above Settings, as one of its own items (same edges and height, 2 px gap, one step brighter than its neighbours, never the accent), only while update_status says the last recorded check found a newer release, update checks are on (reason null), and no install waits for a restart. It links to Settings, which installs it; it never installs. The root layout reads it through updateOffer() in src/lib/nav/update-offer.svelte.ts, a live update_status query that also reloads on update-check-finished and update-finished, so it appears when any check finds a release and goes once the update installs or the app runs the new version. On Linux nothing checks and update_status carries the package-manager reason, so it never shows, and no network call was added. In Rust, AppState holds one Checks slot (an AtomicBool behind a Checking guard): check_for_updates_telling and automatic_check_telling take it, emit update-check-started and update-check-finished {error} through ipc.rs and lib.rs, and update_status reports checking. A check by hand while another is asking asks nothing and answers {outcome: 'checking'}; an hourly automatic wake asks nothing while a check by hand holds the slot, and one with no check due takes no slot and tells nothing. check_for_updates_with and automatic_check_with keep their signatures. ActionButton gains busy: disabled, aria-busy, and a turning refresh glyph kept inline so the row's baseline doesn't move. Settings' Check now is busy and says Checking… while this window's, another window's, or the automatic check runs, comes back once the status shows the result or the error, and, when it joined a running check, reports that check's end. The dev fixtures gain ?update=newer and ?check=slow. docs/design/desktop-app.md describes the sidebar offer, Check now's checking state, update_status.checking, the checking outcome, and the two events.",
+  "acceptance": [
+    "With a newer release recorded and update checks on, the sidebar offers Update to <version> directly above Settings, aligned to its edges and height, linking to Settings.",
+    "Up to date, checks off with nothing recorded, an install waiting for a restart, or Linux: no offer.",
+    "A check that finds a release shows the offer without a reload, and a finished install removes it.",
+    "While a check runs, Check now is disabled and shows a turning glyph with Checking…; it is enabled again after a success and after a failure.",
+    "Check now pressed while the automatic check asks starts no second check, shows it as checking, and reports how it ended.",
+    "The views and axe tests and every layout spec still pass."
+  ],
+  "affectedPaths": [
+    "apps/desktop/src-tauri/src/commands.rs",
+    "apps/desktop/src-tauri/src/ipc.rs",
+    "apps/desktop/src-tauri/src/lib.rs",
+    "apps/desktop/src-tauri/src/state.rs",
+    "apps/desktop/src-tauri/src/updater.rs",
+    "apps/desktop/src-tauri/tests/updates.rs",
+    "apps/desktop/src/lib/api/events.ts",
+    "apps/desktop/src/lib/api/fixtures/index.ts",
+    "apps/desktop/src/lib/api/index.ts",
+    "apps/desktop/src/lib/api/types.ts",
+    "apps/desktop/src/lib/components/icons.ts",
+    "apps/desktop/src/lib/components/settings/ActionButton.svelte",
+    "apps/desktop/src/lib/components/shell/Sidebar.svelte",
+    "apps/desktop/src/lib/components/shell/Sidebar.svelte.test.ts",
+    "apps/desktop/src/lib/nav/update-offer.svelte.test.ts",
+    "apps/desktop/src/lib/nav/update-offer.svelte.ts",
+    "apps/desktop/src/routes/+layout.svelte",
+    "apps/desktop/src/routes/+layout.ts",
+    "apps/desktop/src/routes/about/+page.svelte",
+    "apps/desktop/src/routes/about/about.svelte.test.ts",
+    "apps/desktop/tests/layout/shell.spec.ts",
+    "docs/design/desktop-app.md"
+  ],
+  "verification": [
+    {
+      "check": "scripts/test-desktop.sh",
+      "result": "passed",
+      "evidence": "All 34 desktop test binaries passed with 0 failures; tests/updates.rs 30 passed, including 10 new tests for the one check slot and its events."
+    },
+    {
+      "check": "cargo fmt --all --check; cargo clippy --locked -p orcnotes-desktop --all-targets -- -D warnings",
+      "result": "passed",
+      "evidence": "Formatting clean; no clippy warnings."
+    },
+    {
+      "check": "pnpm test (Vitest)",
+      "result": "passed",
+      "evidence": "72 files, 940 tests passed, including views.svelte.test.ts (axe and the read-only press loop), 7 new update-offer tests, 4 new Sidebar tests, and 6 new Check now tests. Removing the update-check-finished listener fails the live-offer test."
+    },
+    {
+      "check": "pnpm check (svelte-check --fail-on-warnings)",
+      "result": "passed",
+      "evidence": "625 files, 0 errors, 0 warnings."
+    },
+    {
+      "check": "pnpm lint (Prettier and ESLint); pnpm lint:docs",
+      "result": "passed",
+      "evidence": "All files use Prettier code style; ESLint reported nothing."
+    },
+    {
+      "check": "pnpm test:layout",
+      "result": "passed",
+      "evidence": "171 passed, including two new shell specs that the offer matches Settings' left edge, width, and height and sits 2 px above it."
+    },
+    {
+      "check": "svelte-autofixer on Sidebar.svelte, ActionButton.svelte, about/+page.svelte",
+      "result": "passed",
+      "evidence": "No issues. About's three suggestions are about the existing orcnotes://app/update hand-off effect, which this change doesn't touch."
+    },
+    {
+      "check": "scripts/check-names.sh after git add",
+      "result": "passed",
+      "evidence": "Exited 0."
+    },
+    {
+      "check": "Headless screenshots over the dev fixtures",
+      "result": "passed",
+      "evidence": "Light and dark at 1200 and 360 px, with and without the offer, and Check now while checking; idle and busy Check now measure the same top and height (270, 28)."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/quick/update-started-event.json",
+      "sha256": "1cf6a1919574adb0a5725c23042e08bca11e6fb007a9477ea653e301dc3e229d"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/executions/execution-2026-12-01T13-09-45-451Z.json",
+      "sha256": "2a21374f173601cb4206038062b4ab805207dedb8b42d79ab26a46eb8b5866eb"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/plan.md",
+      "sha256": "913fea04bd9437de002391d06de665f6fb6642179440a072250dea77c2c752fd"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/spec.md",
+      "sha256": "d0088fd485a94b2656759ab46095a5196b9f46795b0db76624b7d17018d7a18b"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "984a4c60556e450f2c5ada61d6a2f9bca3d0e686876bd103c17eb422df1c15b2"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/executions/execution-2026-12-02T06-28-02-904Z.json",
+      "sha256": "75fd6b83a7c5869d477d655e9e2c952f63964522f466d97456d8126f878ef1c0"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/plan.md",
+      "sha256": "0726cb79c55f36ddc283084f2f402f1b0f049a7e4dd7b87cc3414aeaca124cbd"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/spec.md",
+      "sha256": "fffee36a53b9000402ea22a2da89dfe3b2f991cf2ebea2becd2c6625605b3038"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "ae181c3de30b1b7895452374fae12b3227ebd65df2dae18e7c272ad9953aba71"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "eb2cb3c19d2a5472f589612279de76bdb17706d075615fc52734ae77dd59a2e7"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-07T18-21-03-666Z.json",
+      "sha256": "85c50d68276bc7502eaaafd84d0ec86451adc3f197267377c464bd38749cbd1b"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "56dd9d98785d688a653d054b57ed85f6ab9e2087597e7b12e4adec9484113632"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "ca1a3f817309512b1dd5a1f8ba94e6e245347f51f7eb1c891a53d5e9980caa04"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "13e8f1bee075f6cb7ce6cabdc7c64c61d8a1f72d6f6f9267a680a746d0418e60"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/plan.md",
+      "sha256": "7da03a472a7c2fe151240c2bef3e70f7e7421474e8c5472d5e687711ec286c78"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/spec.md",
+      "sha256": "1b64879a41370cc5de3832530bd5408095dd9c7ee61a3a96113aaa722d36b098"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "749018f4044b55e0b774cd5b088f209359b58cefc717939f646aa3ef1f052986"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/executions/execution-2026-12-04T13-49-51-750Z.json",
+      "sha256": "b97908f9cec7b860c573668a0e38d0c751d162065042be7cce72f6ae0f50012f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/plan.md",
+      "sha256": "3423d413a8dbef03bf26009dec0a676bd42a6c4c41642e783f6f28ce6dee346f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/spec.md",
+      "sha256": "47f2e57a80c09fa1215cfee5c6ba03810f629ce6cf1362c084ad43fcaa0adf8c"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/state.json",
+      "sha256": "14ea422e5a400dbbe631686e51feb7457a78ab05974b6e35a5aec531e24baf1e"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/executions/execution-2026-12-04T05-03-58-759Z.json",
+      "sha256": "a79ec5ea8bfc3e9b02f79d4fe2dc4f58ef6e072f6559d2e9a0a6c66bde52d17d"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/plan.md",
+      "sha256": "dbf8c84d233329477b54afbd335772a8751dfd0247eec79349cc41e1cf78f0c0"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/spec.md",
+      "sha256": "568cf6e886ec8ca537f54218603640b3bea52a72a39555f267a08dc78414f612"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": "f214ffe8740311649855c7ad926c180f809d445ea4f34f3d2922d02e87cbc7fe"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "update-started-event"
+  ],
+  "operation": "op:quick-4a1b8a8ddc842ee3e1bbd1f43337ac73",
+  "product": {
+    "baseCommit": "39d901ba3e2d2834ab2b6bc674d3e6520d39ccdf",
+    "verificationDigest": "7e8671db611237287f560952602d1cd494203dbed238c1d5f971dad95639c94b",
+    "changes": [
+      {
+        "path": "apps/desktop/src-tauri/src/commands.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "77cd76d1e0b55d9fddabd42592b6b3a3701a0c0322992335f5ab0a70e4e2ef45"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "596256ea735b152f496d72c89fcbc5dff9157fff57b217d49187fd74adbe7b5e"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/src/ipc.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "034ad4fd80889f57c4e6c0bcb881cc52cf98f46f928706de709430a030fc0a5f"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "7a31c05d40a2ea6655cf17080cafdf034cd295815221b87493aad68e20e61cbc"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/src/lib.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "15aac7a3cecc7dec0c39222ce4edbbc4506a9a8eb7d3269399075894322f1409"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "e3a39e76e253283f1af281eaf3430010a76d8560f0d38c48fa25b7e50d549f0f"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/src/state.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "6b8a18405f363086049e37c1647799d35aea5a997569d034bebc5e579b88db4d"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "26ff2b3abe43aafb9b0edebc82c0c13476eb0f0be94600741911352a21cf8af7"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/src/updater.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "54517a93fbfb6a9f9e061099341da3bc5f1535a63dae96073496c2fd57018b4e"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "637f91939abae8b55f7b84d8fc12f0d4a3a6e242e264af9bea58d631fc778d69"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/updates.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "bfe5524c5beed0558757a5c586b2d83cd0e2205a0b2d36d9a7a828770d305d89"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "80f6a70c28cab9e72486d395621c996ac4ac4e10897a8ad880a3da076cb0481e"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/api/events.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "536ce06dd1cd9c1872fd27a7617c25cb49deef9f81edce5ba46aae80e52028c3"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "9fad5fcda3006cec1cf6fc4537de87a08b3edfa9b99f711e7bb4ac00aad250a7"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/api/fixtures/index.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "063165d4759aa342484528169491d29c75cc0a64e17796669e38cdd1c2c3bfb4"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "76fd3af26fca00f3defc82acac585d1df77b76fe4d7140c0d9c623d7c4ee136f"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/api/index.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "fc034ed95e495d40ead7ac00f640374e5e853346fc730fe0e5079a9f1c8493d5"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "3c1e67ac86c1118a238e0c1f02f2d6f91f3629c5e64f1521b246911df961b1c0"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/api/types.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "b660fc2a6bf61a844f4ca8d8b930a13a7ef720f199b2218a70a68655925d1717"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "2c238b7f33a267d2483286e4b45c9f5d8ea199ff9961a084db171fcdf3316f78"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/icons.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "a28451c8f1a9e2d766baacfa34b960e4c3b9c2e06f53fda1f594c6d3590bd3df"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "10c326121dfd382c01db63ae2816a2e3c3f28c6544f23878a77002d2a14f9193"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/settings/ActionButton.svelte",
+        "before": {
+          "mode": "100644",
+          "sha256": "446a8da951c7de667e860b0163bb60ff4dfc5d9536f35f4e6826d2c89fb0952d"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "b4c3a7e1c77c099d33777fd2267183809e0a0c0edad49d8b7538c7a7e3d78384"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/shell/Sidebar.svelte",
+        "before": {
+          "mode": "100644",
+          "sha256": "2e72d366c414524218ab86f7729bd40ba54fd9f51a22cf8e6347801db862d10d"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "b384b69920c1334dfaa85ab1a03f87417a9ac39bdf96c72501ecc6038136e61d"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/shell/Sidebar.svelte.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "fa0d6b7decc294e0271118689eab975482c2a68c7b54e9cad52bf6b99d70aa64"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d0349dbdf0705699b4481aa8beafc358702ebf5b72da8581c792cb0a281ffbbd"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/nav/update-offer.svelte.test.ts",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "081cc1a7b51d3f790191a5e97b85cddfc6ef169c5febda606ee9fc7140211a70"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/nav/update-offer.svelte.ts",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "1d0e34a05b737aba1b34d23a2a4c3c3edcb6d382dcb24e3bf38a6cbe7fa16832"
+        }
+      },
+      {
+        "path": "apps/desktop/src/routes/+layout.svelte",
+        "before": {
+          "mode": "100644",
+          "sha256": "a91c683832c9250759ff1fbed60cee6399bc6edb578bab3e5171b7dfa7817532"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "bb7d5910f68a958beea19506cb5365822f3cbbecab710dd5d3da097844d08289"
+        }
+      },
+      {
+        "path": "apps/desktop/src/routes/+layout.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "9e3e80260f55397ed66f7ec5c2c21a8220267eff4aa36a02649503cb9221929d"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d069f3fb8077cc7b7e6441df0aca838150a9e09921b999fa58af27b08fcc628e"
+        }
+      },
+      {
+        "path": "apps/desktop/src/routes/about/+page.svelte",
+        "before": {
+          "mode": "100644",
+          "sha256": "e2953e7d072a7223661782b49916fa0af4385eebfd9015d71b1c974086972fb8"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "071ef6138de39ee74bf3a14fd68a099d1b145b75be3981c52542ba7c5a65a7d6"
+        }
+      },
+      {
+        "path": "apps/desktop/src/routes/about/about.svelte.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "fa41a7f42b9a3005305513a21b568b9e36c51b265642a3ac85e96f586a40a991"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "20f1022300b2cdc949c1737cec3c64f4d2010bb12b3d586daabaefb97e7ad915"
+        }
+      },
+      {
+        "path": "apps/desktop/tests/layout/shell.spec.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "7f68d76684004cd2091fd99d50887d2d930070679f6101058839c1ad0740c2ae"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "244d6052da2bf67a9ed37f25e25d17c13824b6f8f1b163b18894e690ab1faf5a"
+        }
+      },
+      {
+        "path": "docs/design/desktop-app.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "5937f7c5c85fcd496fd3a9b653d2a008c23d31040f18587f7513fb3e72826b7e"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "ea6c9240cabff92b728bf416618dc9105246a4ed411d9bf1e4501dd93623cea5"
+        }
+      }
+    ]
+  }
+}

@@ -238,6 +238,32 @@ test.describe('Given the list on Linux at 720 px', () => {
 	});
 });
 
+// The update the last check found sits above Settings as one of the
+// sidebar's own items, on its edges and at its height.
+test.describe('Given a newer release found, on macOS at 1200 px', () => {
+	test.beforeEach(async ({ page }) => openView(page, '/', 'macos', 1200, { update: 'newer' }));
+
+	test('Then the offer lines up with Settings: its left edge, width, and height', async ({
+		page
+	}) => {
+		const offer = await box(sidebar(page).getByRole('link', { name: /^Update to/ }));
+		const settings = await box(sidebar(page).getByRole('link', { name: /^Settings/ }));
+
+		expect([offer.x, offer.width, offer.height]).toEqual([
+			settings.x,
+			settings.width,
+			settings.height
+		]);
+	});
+
+	test('Then the offer sits 2 px above Settings, as the items above do', async ({ page }) => {
+		const offer = await box(sidebar(page).getByRole('link', { name: /^Update to/ }));
+		const settings = await box(sidebar(page).getByRole('link', { name: /^Settings/ }));
+
+		expect(settings.y - (offer.y + offer.height)).toBe(2);
+	});
+});
+
 function sidebar(page: Page): Locator {
 	return page.locator('#sidebar');
 }
