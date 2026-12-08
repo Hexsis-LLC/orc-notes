@@ -34,14 +34,14 @@ Agents type IDs into the CLI and paste **References** between the CLI, the deskt
 
 A reference is a URL with the scheme `ornotes` and the workspace slug as its host:
 
-| Names | Reference |
-| --- | --- |
-| A workspace | `ornotes://<workspace>` |
-| A session | `ornotes://<workspace>/session/<session>` |
-| An entry | `ornotes://<workspace>/entry/<entry>` |
-| A version | `ornotes://<workspace>/entry/<entry>/version/<n>` |
-| A comparison | `ornotes://<workspace>/entry/<entry>/compare/<from>..<to>` |
-| A filtered view | `ornotes://<workspace>/entries?<filters>` |
+| Names           | Reference                                                  |
+| --------------- | ---------------------------------------------------------- |
+| A workspace     | `ornotes://<workspace>`                                    |
+| A session       | `ornotes://<workspace>/session/<session>`                  |
+| An entry        | `ornotes://<workspace>/entry/<entry>`                      |
+| A version       | `ornotes://<workspace>/entry/<entry>/version/<n>`          |
+| A comparison    | `ornotes://<workspace>/entry/<entry>/compare/<from>..<to>` |
+| A filtered view | `ornotes://<workspace>/entries?<filters>`                  |
 
 - Filters are the `entry list` flags without their dashes: `session`, `workflow`, `status`, `group` (`todo`, `in_progress`, `waiting`, or `done`), `needs-human`, `parent`, `text`, `all`, and `deleted`, where the flags without values take `true`. They appear in that order.
 - Session names and filter values are percent-encoded: every byte outside `A-Z a-z 0-9 - . _ ~` becomes `%XX`.

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-b0acb9b585edf3bf907f1a1d81f76391",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "8be7bb42628561aad69c665c833e4821a63397d038410e8d6451ff3674d342ff",
+  "baseCommit": "52b6a9a52405d27f50384d68c73452dc7a52478d",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/prettier-docs.json",
+      "sha256": "c2336df933cef86d43a6cfd82d1a2877257bfe0bed0a2f757533b8cf0402d63c"
+    }
+  ]
+}

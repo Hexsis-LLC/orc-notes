@@ -24,27 +24,27 @@ The strict CLI records why every consequential change happened, keeps fog and in
 
 ## Columns
 
-| Table | New columns |
-| --- | --- |
-| `statuses` | `requires_reason` (0 or 1, default 0): moving an entry into the status needs a reason. `check_within_secs` (null, or a whole number of seconds above 0): the status's check-within **Staleness rule**. |
-| `transitions` | `requires_reason` (0 or 1, default 0): moving an entry along the transition needs a reason. |
-| `workspaces` | `session_idle_after_secs` (null, or seconds above 0): the workspace's idle-after rule for its sessions. |
-| `entries` | `human_note` (null or text): the entry's current **Human note**. |
-| `entry_versions` | `reason` (null or text): why the version was written. `human_note` (null or text): the human note as it was at that version. |
-| `workflow_changes` | `reason` (null or text). |
-| `fog_items` | `resolution` (null while the fog item is open, else `promoted` or `dismissed`), `resolved_at`, `reason` (the dismissal's reason), and `promoted_entry_id` (the entry a promotion created). |
-| `instructions` | `removed_at`, `removed_reason`, and `removed_session_id`: a removed instruction is marked, never deleted, and keeps its `i<N>` ID. |
+| Table              | New columns                                                                                                                                                                                            |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `statuses`         | `requires_reason` (0 or 1, default 0): moving an entry into the status needs a reason. `check_within_secs` (null, or a whole number of seconds above 0): the status's check-within **Staleness rule**. |
+| `transitions`      | `requires_reason` (0 or 1, default 0): moving an entry along the transition needs a reason.                                                                                                            |
+| `workspaces`       | `session_idle_after_secs` (null, or seconds above 0): the workspace's idle-after rule for its sessions.                                                                                                |
+| `entries`          | `human_note` (null or text): the entry's current **Human note**.                                                                                                                                       |
+| `entry_versions`   | `reason` (null or text): why the version was written. `human_note` (null or text): the human note as it was at that version.                                                                           |
+| `workflow_changes` | `reason` (null or text).                                                                                                                                                                               |
+| `fog_items`        | `resolution` (null while the fog item is open, else `promoted` or `dismissed`), `resolved_at`, `reason` (the dismissal's reason), and `promoted_entry_id` (the entry a promotion created).             |
+| `instructions`     | `removed_at`, `removed_reason`, and `removed_session_id`: a removed instruction is marked, never deleted, and keeps its `i<N>` ID.                                                                     |
 
 ## Tables
 
-| Table | Holds |
-| --- | --- |
-| `session_events` | One row per session change: `session_id`, `kind` (`started`, `resumed`, `harness_changed`, `closed`, `reopened`, `deleted`, `restored`, or `kept`), `reason`, `details` (JSON, such as `{"from": "codex", "to": "t3-code"}`), the acting session, and the time. |
-| `fog_events` | One row per fog change: `fog_id`, the acting session, `kind` (`added`, `retitled`, `moved`, `promoted`, or `dismissed`), `reason`, `details` (JSON: old and new title, the sessions and entries a move went between, the promoted entry), and the time. |
-| `instruction_events` | One row per instruction change: `instruction_id`, `kind` (`added`, `edited`, or `removed`), old and new text and cadence, `reason`, `details` (JSON: for a removal, the sessions where it was pending), the acting session if any, and the time. |
-| `pending_instructions` | The instructions due and not yet acknowledged in each session: `session_id`, `instruction_id`, `moment` (`start` or `write`), the write count that made it due, and when it came due. One row per session and instruction. |
-| `instruction_acks` | Every **Acknowledgement** of an instruction: `session_id`, `instruction_id`, `moment` (`start`, `write`, or `close`), when it came due, when it was acknowledged, and the agent's `note`. |
-| `skill_acks` | Every acknowledgement of the skill: the CLI `version`, the skill's `content_hash`, and the time, unique per version and hash. It belongs to no workspace, because the skill belongs to the machine. |
+| Table                  | Holds                                                                                                                                                                                                                                                           |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session_events`       | One row per session change: `session_id`, `kind` (`started`, `resumed`, `harness_changed`, `closed`, `reopened`, `deleted`, `restored`, or `kept`), `reason`, `details` (JSON, such as `{"from": "codex", "to": "t3-code"}`), the acting session, and the time. |
+| `fog_events`           | One row per fog change: `fog_id`, the acting session, `kind` (`added`, `retitled`, `moved`, `promoted`, or `dismissed`), `reason`, `details` (JSON: old and new title, the sessions and entries a move went between, the promoted entry), and the time.         |
+| `instruction_events`   | One row per instruction change: `instruction_id`, `kind` (`added`, `edited`, or `removed`), old and new text and cadence, `reason`, `details` (JSON: for a removal, the sessions where it was pending), the acting session if any, and the time.                |
+| `pending_instructions` | The instructions due and not yet acknowledged in each session: `session_id`, `instruction_id`, `moment` (`start` or `write`), the write count that made it due, and when it came due. One row per session and instruction.                                      |
+| `instruction_acks`     | Every **Acknowledgement** of an instruction: `session_id`, `instruction_id`, `moment` (`start`, `write`, or `close`), when it came due, when it was acknowledged, and the agent's `note`.                                                                       |
+| `skill_acks`           | Every acknowledgement of the skill: the CLI `version`, the skill's `content_hash`, and the time, unique per version and hash. It belongs to no workspace, because the skill belongs to the machine.                                                             |
 
 ## Rules the schema serves
 

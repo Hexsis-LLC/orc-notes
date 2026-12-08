@@ -75,14 +75,15 @@ Track `tracking-health` ends with a manual check on the orchestrator's real data
    - **A friction settlement.** A key reaches its threshold through `orcnotes friction add <kind> --key <key> --session <name>`, and is settled with the outcome its policy allows: `orcnotes friction settle <key> --outcome <outcome> --session <name>`.
 3. Show from the database that each happened, and log what you found:
 
-   | Mechanism | Read |
-   | --- | --- |
-   | Drift refusal | `orcnotes log --session <name>` for the logged refusal, and `orcnotes entry history <entry>` for the next-step change after it |
-   | Follow-up | `orcnotes log --session <name>`, where the line shows `→ follow-ups: <entries>` |
-   | Settled checkpoint | `orcnotes checkpoint list --session <name>`, where it shows `settled`, and `orcnotes checkpoint show <checkpoint> --session <name>` for each item's outcome |
-   | Friction settlement | `orcnotes friction list` for the key's last outcome, and `orcnotes friction show <key>` for the settlement |
+   | Mechanism           | Read                                                                                                                                                        |
+   | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | Drift refusal       | `orcnotes log --session <name>` for the logged refusal, and `orcnotes entry history <entry>` for the next-step change after it                              |
+   | Follow-up           | `orcnotes log --session <name>`, where the line shows `→ follow-ups: <entries>`                                                                             |
+   | Settled checkpoint  | `orcnotes checkpoint list --session <name>`, where it shows `settled`, and `orcnotes checkpoint show <checkpoint> --session <name>` for each item's outcome |
+   | Friction settlement | `orcnotes friction list` for the key's last outcome, and `orcnotes friction show <key>` for the settlement                                                  |
 
    `orcnotes changes --since <point>` lists checkpoint openings, settled items, and friction occurrences and settlements for the whole session in one place.
+
 4. Retire the interim instructions (the D6 decision, FR-047 of the track's spec). The orchestrator holds four that stand in for this track: global i12, i13, and i15, and workspace i16. Read each with `orcnotes instructions list --layer global` and `orcnotes instructions list --layer workspace`, then for each:
    1. Name the mechanism of 0.3.0 that replaces it: next steps and drift for keeping entries current, follow-ups for promises left in the log, the checkpoint for checking that nothing slipped, or friction for repeated errors and workarounds.
    2. Point to that mechanism's evidence from step 3. A mechanism that hasn't fired yet doesn't replace anything yet.
