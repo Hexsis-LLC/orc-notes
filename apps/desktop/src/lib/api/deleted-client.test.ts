@@ -97,6 +97,7 @@ describe('Given the typed client (workspace-delete FR-020)', () => {
 
 	describe('When a reference is refused as deleted', () => {
 		let followed: number;
+		let refusal: unknown;
 
 		beforeEach(async () => {
 			followed = 0;
@@ -104,12 +105,18 @@ describe('Given the typed client (workspace-delete FR-020)', () => {
 				followed += 1;
 				return false;
 			});
+			// Only the qualified form is refused, so the refusal reached the client.
 			mockBackend({
-				resolve_reference: () => {
-					throw deleted;
+				resolve_reference: ({ reference }) => {
+					if (reference === 'orcnotes://mac@ws') throw deleted;
+					return { route: '/w/elsewhere' };
 				}
 			});
-			await api.resolveReference('orcnotes://ws@mac').catch(() => null);
+			refusal = await api.resolveReference('orcnotes://mac@ws').catch((reason: unknown) => reason);
+		});
+
+		it('Then it is refused as deleted', () => {
+			expect((refusal as ApiError).code).toBe('WORKSPACE_DELETED');
 		});
 
 		it('Then the follower is left out, since the router follows it', () => {

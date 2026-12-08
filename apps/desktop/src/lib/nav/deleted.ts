@@ -53,14 +53,15 @@ export function followDelete(error: ApiError, machine: string | null = null): bo
 
 /**
  * Says in a toast that the workspace a refusal names was deleted, once per
- * delete, by its workspace, machine and time.
+ * delete, by its workspace, machine and time; with `always`, every time,
+ * for a person who opened it and would otherwise see nothing happen.
  */
-export function sayDeleted(error: ApiError, machine: string | null = null): void {
+export function sayDeleted(error: ApiError, machine: string | null = null, always = false): void {
 	const name = error.details?.workspace;
 	if (typeof name !== 'string') return;
 	const at = error.details?.deleted_at;
 	const key = `${machine ?? ''}\n${name}\n${typeof at === 'string' ? at : ''}`;
-	if (said.has(key)) return;
+	if (said.has(key) && !always) return;
 	said.add(key);
 	toasts.show(`The workspace ${name} was deleted`);
 }

@@ -132,21 +132,42 @@ describe("Given ws remembered as a map, with its maps, ws-two and the Mac's ws",
 	});
 });
 
+const DELETED_AT = '2026-12-08T10:00:00.000Z';
+const MADE_SINCE = '2026-12-08T11:00:00.000Z';
+const deletedWs = [{ workspace: 'ws', machine: null, deleted_at: DELETED_AT }];
+const listedWs = (created_at: string) => ({
+	name: 'ws',
+	read_only: false,
+	machine: null,
+	created_at
+});
+
 describe("Given ws remembered, and the record of deletions naming ws and the Mac's ws", () => {
 	afterEach(() => localStorage.clear());
 
-	it('When the list holds a new ws, then what it remembers is kept', () => {
+	it("When the list holds neither, then the Mac's ws is forgotten by its machine", () => {
 		rememberAround();
-		forgetDeleted(
-			[{ workspace: 'ws', machine: null }],
-			[{ name: 'ws', read_only: false, machine: null }]
-		);
+		forgetDeleted([{ workspace: 'ws', machine: 'id-mac', deleted_at: DELETED_AT }], []);
+		expect(localStorage.getItem('orcnotes.view.ws@id-mac')).toBeNull();
+	});
+
+	it('When the list holds a ws made before the delete, then what it remembers is kept', () => {
+		rememberAround();
+		forgetDeleted(deletedWs, [listedWs('2026-12-07T10:00:00.000Z')]);
 		expect(localStorage.getItem('orcnotes.view.ws')).toBe('map');
 	});
 
-	it("When the list holds neither, then the Mac's ws is forgotten by its machine", () => {
+	it('When the list first holds a ws made since the delete, then what was remembered is forgotten', () => {
 		rememberAround();
-		forgetDeleted([{ workspace: 'ws', machine: 'id-mac' }], []);
-		expect(localStorage.getItem('orcnotes.view.ws@id-mac')).toBeNull();
+		forgetDeleted(deletedWs, [listedWs(MADE_SINCE)]);
+		expect(localStorage.getItem('orcnotes.view.ws')).toBeNull();
+	});
+
+	it("When the list holds a ws made since the delete again, then the new ws's own view is kept", () => {
+		rememberAround();
+		forgetDeleted(deletedWs, [listedWs(MADE_SINCE)]);
+		localStorage.setItem('orcnotes.view.ws', 'kanban');
+		forgetDeleted(deletedWs, [listedWs(MADE_SINCE)]);
+		expect(localStorage.getItem('orcnotes.view.ws')).toBe('kanban');
 	});
 });

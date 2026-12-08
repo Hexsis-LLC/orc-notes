@@ -652,7 +652,11 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	}),
 	workspaces: () => ({
 		workspaces,
-		deleted: [...deletedNames].map((workspace) => ({ workspace, machine: null }))
+		deleted: [...deletedNames].map(([workspace, deleted_at]) => ({
+			workspace,
+			machine: null,
+			deleted_at
+		}))
 	}),
 	workspace_delete_preview: ({ workspace, machine }) =>
 		typeof machine === 'string'
@@ -681,7 +685,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
 			1
 		);
 		delete entries[name];
-		deletedNames.add(name);
+		deletedNames.set(name, new Date().toISOString());
 		return {
 			deleted: {
 				workspace: name,
@@ -1046,8 +1050,8 @@ export function renameFixtureWorkspace(from: string, to: string): () => void {
 	};
 }
 
-/** The fixture workspaces deleted this run, by name. */
-const deletedNames = new Set<string>();
+/** The fixture workspaces deleted this run, by name, with when. */
+const deletedNames = new Map<string, string>();
 
 /**
  * Deletes this machine's fixture workspace `name`, as the CLI in another
@@ -1059,7 +1063,7 @@ export function deleteFixtureWorkspace(name: string): () => void {
 	const at = workspaces.findIndex((w) => w.name === name && !w.read_only);
 	if (at < 0) throw new Error(`no fixture workspace ${name}`);
 	const [card] = workspaces.splice(at, 1);
-	deletedNames.add(name);
+	deletedNames.set(name, new Date().toISOString());
 	return () => {
 		workspaces.splice(at, 0, card);
 		deletedNames.delete(name);

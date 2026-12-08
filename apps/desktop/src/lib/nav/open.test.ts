@@ -2,7 +2,7 @@ import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { forgetFollowedDeletes } from './deleted';
-import { forgetOldLinkExplained, openReference } from './open';
+import { forgetOldLinkExplained, openReference, referenceMachine } from './open';
 import { toasts } from './toasts.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
@@ -189,10 +189,15 @@ describe('Given an old link to a workspace of the same name on Omarchy and the B
 	});
 });
 
-/** The core's refusal of a reference to a deleted workspace. */
-function mockDeleted() {
-	mockIPC((command) => {
+/**
+ * The core, refusing `deleted` as a deleted workspace's reference and
+ * resolving any other, so a test of the refusal can't pass on another form.
+ */
+function mockDeleted(deleted: string) {
+	mockIPC((command, args) => {
 		if (command === 'resolve_reference') {
+			const reference = (args as { reference: string }).reference;
+			if (reference !== deleted) return { route: '/w/elsewhere' };
 			throw {
 				code: 'WORKSPACE_DELETED',
 				message: "The user deleted the workspace 'scratch' on 2026-12-08. Don't recreate it.",
@@ -203,12 +208,12 @@ function mockDeleted() {
 	});
 }
 
-for (const reference of ['orcnotes://scratch', 'orcnotes://scratch@mac']) {
+for (const reference of ['orcnotes://scratch', 'orcnotes://mac@scratch']) {
 	describe(`Given ${reference} names a deleted workspace`, () => {
 		let opened: Awaited<ReturnType<typeof openReference>>;
 
 		beforeEach(async () => {
-			mockDeleted();
+			mockDeleted(reference);
 			opened = await openReference(reference);
 		});
 
@@ -225,5 +230,27 @@ for (const reference of ['orcnotes://scratch', 'orcnotes://scratch@mac']) {
 		it('When it opens, then the field shows no error', () => {
 			expect(opened.ok).toBe(true);
 		});
+
+		// The toaster replaces a toast shown again, so the first goes first.
+		describe('When its toast has gone and it opens again', () => {
+			beforeEach(async () => {
+				toasts.clear();
+				await openReference(reference);
+			});
+
+			it('Then a toast says it was deleted again', () => {
+				expect(toastTexts()).toEqual(['The workspace scratch was deleted']);
+			});
+		});
 	});
 }
+
+describe('Given references with and without a machine', () => {
+	it('When their machine is read, then only the qualified one names it', () => {
+		expect(
+			['orcnotes://mac@scratch/entry/e1', 'orcnotes://scratch', 'orcnotes://scratch?q=a@b'].map(
+				referenceMachine
+			)
+		).toEqual(['mac', null, null]);
+	});
+});

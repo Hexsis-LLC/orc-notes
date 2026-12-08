@@ -48,10 +48,10 @@ export type MachinePlace = {
 
 /**
  * A workspace the record of deletions names, with the machine whose
- * read-only copy held it, or null for this machine's (workspace-delete
- * FR-020).
+ * read-only copy held it, or null for this machine's, and when it was last
+ * deleted (workspace-delete FR-020).
  */
-export type DeletedName = { workspace: string; machine: string | null };
+export type DeletedName = { workspace: string; machine: string | null; deleted_at: string };
 
 export type WorkspaceCard = Workspace & {
 	open_sessions: number;

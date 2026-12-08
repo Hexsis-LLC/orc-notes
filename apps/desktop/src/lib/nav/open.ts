@@ -88,9 +88,11 @@ async function open(
 			if (now) return open(now, rewritten ? now : null);
 		}
 		// A deleted workspace's reference opens the workspace list, with the
-		// one toast that says it was deleted (workspace-delete FR-020).
+		// toast that says it was deleted every time it's opened, since the
+		// list may already show (workspace-delete FR-020). The toast is
+		// recorded under the machine the reference names.
 		if (error.code === 'WORKSPACE_DELETED') {
-			sayDeleted(error);
+			sayDeleted(error, referenceMachine(resolving), true);
 			await goto(resolve('/'));
 			return { ok: true };
 		}
@@ -135,6 +137,16 @@ export function rewriteOldReference(reference: string): string | null {
  * The same reference naming the workspace `to` where it named `from`, or
  * null when its workspace isn't `from`.
  */
+/**
+ * The machine a reference names, as in `orcnotes://<machine>@<name>/…`, or
+ * null for this machine's.
+ */
+export function referenceMachine(reference: string): string | null {
+	const holder = reference.replace(/^orcnotes:\/\//, '').split(/[/?#]/, 1)[0];
+	const at = holder.indexOf('@');
+	return at > 0 ? holder.slice(0, at) : null;
+}
+
 export function renamedReference(reference: string, from: string, to: string): string | null {
 	const prefix = `orcnotes://${from}`;
 	if (!reference.startsWith(prefix)) return null;

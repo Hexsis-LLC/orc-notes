@@ -48,7 +48,7 @@ What can still hold a deleted workspace's data, each removed by hand:
 - the record of deletions, `deleted-workspaces.json` in the data folder, which keeps each deleted workspace's name and repository path so a checkout can be told what happened;
 - the sync service's nightly backups, which age out ([sync-service.md](../operations/sync-service.md)).
 
-The desktop app's webview storage also keeps, by the workspace's name, the view it last opened in and each of its maps' pan and zoom, by entry ID and session name. The app clears them itself the next time it reads the workspace list or the workspace, so they last only while the app hasn't run since the delete ([desktop-app.md](../design/desktop-app.md#leaving-a-deleted-workspace)).
+The desktop app's webview storage also keeps, by the workspace's name, the view it last opened in and each of its maps' pan and zoom, by entry ID and session name. The app clears them itself the next time it reads the workspace list or the workspace, so they last only while the app hasn't run since the delete. A workspace made since under the same name has them cleared once, the first time the app lists it, and keeps its own choices after, which `orcnotes.forgot.<workspace>` marks with the delete's time ([desktop-app.md](../design/desktop-app.md#leaving-a-deleted-workspace)).
 
 While another program, such as the app, is reading the database, the deleted data stays in the database's files until the next checkpoint; the command says so, and the next command that opens the database finishes it.
 

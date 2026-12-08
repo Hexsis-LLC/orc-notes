@@ -15,6 +15,8 @@ const fogKey = 'orcnotes.showDismissedFog';
 const mapKeyKey = 'orcnotes.showMapKey';
 const cameraKey = (map: string) => `orcnotes.camera.${map}`;
 const movedNoticeKey = 'orcnotes.dataMoveNoticeDismissed';
+/** The delete whose state a workspace made since under its name has had forgotten. */
+const forgotKey = (workspace: string) => `orcnotes.forgot.${workspace}`;
 
 function read(key: string): string | null {
 	try {
@@ -78,18 +80,29 @@ export function forgetWorkspace(workspace: string): void {
 
 /**
  * Forgets what the storage keeps for each workspace the record of
- * deletions names, by its key, unless a workspace of that key is in the
- * list now: a new one of the same name keeps what it has since stored
- * (workspace-delete FR-020).
+ * deletions names, by its key (workspace-delete FR-020). A workspace of
+ * that key in the list now, made after the delete, has it forgotten once,
+ * the first time the app lists it, since the app may not have run between
+ * the two; `orcnotes.forgot.<key>` marks that delete done, so the new
+ * workspace's own choices stick. One made before the delete is the one
+ * that stayed, and keeps what it has.
  */
 export function forgetDeleted(
-	deleted: { workspace: string; machine: string | null }[],
-	cards: Parameters<typeof keyFor>[0][]
+	deleted: { workspace: string; machine: string | null; deleted_at: string }[],
+	cards: (Parameters<typeof keyFor>[0] & { created_at?: string })[]
 ): void {
-	const live = cards.map(keyFor);
-	for (const { workspace, machine } of deleted) {
+	for (const { workspace, machine, deleted_at } of deleted) {
 		const key = workspaceKey(workspace, machine);
-		if (!live.includes(key)) forgetWorkspace(key);
+		const card = cards.find((listed) => keyFor(listed) === key);
+		if (!card) {
+			forgetWorkspace(key);
+			continue;
+		}
+		const madeSince = Date.parse(card.created_at ?? '') > Date.parse(deleted_at);
+		if (madeSince && read(forgotKey(key)) !== deleted_at) {
+			forgetWorkspace(key);
+			write(forgotKey(key), deleted_at);
+		}
 	}
 }
 
