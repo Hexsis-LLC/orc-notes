@@ -62,13 +62,20 @@
 	/** Whether the dialog went ahead, so focus waits for the retry. */
 	let abandoned = false;
 
-	/** Shows `reason`, keeping an unsent delete's refusal apart, with its choice. */
+	/**
+	 * Shows `reason`, keeping an unsent delete's refusal apart, with its
+	 * choice. Any other error shows beside a refusal already showing, so a
+	 * failed retry still offers to abandon, never a plain Connect that would
+	 * use up another token.
+	 */
 	function refused(reason: unknown, action: 'connect' | 'disconnect') {
 		const refusal = ApiError.from(reason);
 		if (refusal.code === 'SYNC_DELETE_UNSENT') {
 			// The app's own words for the person, from the refusal's details;
 			// the CLI's message is written for agents (workspace-delete FR-014).
 			const details = unsentDetails(refusal.details);
+			// The service took the form's token, so it can't connect again.
+			if (details.token_used) token = '';
 			unsent = {
 				message: unsentParts(details),
 				workspaces: details.workspaces,
@@ -156,7 +163,8 @@
 	async function connectAbandoning(abandon: string[], fresh: string | null = null) {
 		busy = true;
 		error = null;
-		unsent = null;
+		// A retry keeps its refusal until it goes through.
+		if (abandon.length === 0) unsent = null;
 		try {
 			// The form lists what connecting shares and renumbers before it's
 			// pressed, and the connect is refused if that has changed since.
@@ -169,6 +177,7 @@
 				abandon
 			);
 			token = '';
+			unsent = null;
 			toasts.show(`Connected as ${connected.connection?.machine.name ?? 'this machine'}`);
 			void status.refetch();
 		} catch (reason) {
@@ -247,9 +256,11 @@
 	async function disconnect(abandon: string[] = []) {
 		busy = true;
 		error = null;
-		unsent = null;
+		// A retry keeps its refusal until it goes through.
+		if (abandon.length === 0) unsent = null;
 		try {
 			await api.syncDisconnect('Disconnected in the app’s Settings.', abandon);
+			unsent = null;
 			toasts.show('Disconnected from the sync service');
 			void status.refetch();
 		} catch (reason) {

@@ -1030,6 +1030,23 @@ describe('Given a connect refused because a delete waits unsent for the old serv
 			});
 		});
 
+		describe('When the retry is refused another way, with the used-up token typed again', () => {
+			beforeEach(async () => {
+				await user.type(screen.getByRole('textbox', { name: /Type tmp-scratch/ }), 'tmp-scratch');
+				await user.type(screen.getByLabelText(/New connect token/), 'ocs_connect_abc');
+				await user.click(screen.getByRole('button', { name: 'Abandon and connect' }));
+				await settle();
+			});
+
+			it('Then Abandon the delete… is still offered', () => {
+				expect(screen.getByRole('button', { name: 'Abandon the delete…' })).toBeTruthy();
+			});
+
+			it('Then the error shows', () => {
+				expect(screen.getByText('Used already.')).toBeTruthy();
+			});
+		});
+
 		describe("When the workspace's name and a new connect token are typed and Abandon and connect is pressed", () => {
 			beforeEach(async () => {
 				await user.type(screen.getByRole('textbox', { name: /Type tmp-scratch/ }), 'tmp-scratch');
@@ -1066,6 +1083,10 @@ describe('Given a connect refused because a delete waits unsent for the old serv
 
 		it('Then the refusal goes', () => {
 			expect(screen.queryByRole('button', { name: 'Abandon the delete…' })).toBeNull();
+		});
+
+		it('Then the connect token field is empty, since the service took the token', () => {
+			expect((screen.getByLabelText('Connect token') as HTMLInputElement).value).toBe('');
 		});
 	});
 });
