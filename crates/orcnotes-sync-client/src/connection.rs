@@ -135,8 +135,10 @@ pub fn unsent_deletes(files: &Files) -> Result<Option<Unsent>> {
 
 /// The step that would leave the deletes on the service for good.
 enum Leaving<'a> {
-    /// Connecting to the service at this address, another one.
-    Switch(&'a str),
+    /// Connecting to the service at `url`, another one; `back` when the
+    /// service the deletes wait for would still take them, so going back to
+    /// it is the advice.
+    Switch { url: &'a str, back: bool },
     /// Connecting again as a machine the admin removed, which the service
     /// takes as a new one.
     NewIdentity,
@@ -154,12 +156,16 @@ fn deletes_unsent(unsent: &Unsent, leaving: Leaving<'_>) -> Error {
         .collect::<Vec<_>>()
         .join(", ");
     let (step, advice, again) = match leaving {
-        Leaving::Switch(url) => (
+        Leaving::Switch { url, back } => (
             format!("connecting to {url}, another service,"),
-            format!(
-                "Connect to {} again first, with a new connect token for this machine from its web UI, so the deletes reach it.",
-                unsent.service_url
-            ),
+            if back {
+                format!(
+                    "Connect to {} again first, with a new connect token for this machine from its web UI, so the deletes reach it.",
+                    unsent.service_url
+                )
+            } else {
+                "The service removed this machine, so they can't be sent.".to_owned()
+            },
             format!("orcnotes sync connect {url} --token <connect-token> --abandon-deletes"),
         ),
         Leaving::NewIdentity => (
@@ -291,7 +297,10 @@ pub fn connect_with(
         let leaving = if removed.service.url == url.as_str() {
             Leaving::NewIdentity
         } else {
-            Leaving::Switch(url.as_str())
+            Leaving::Switch {
+                url: url.as_str(),
+                back: false,
+            }
         };
         return Err(deletes_unsent(waiting, leaving));
     }
@@ -343,7 +352,10 @@ pub fn connect_with(
                 .and_then(|disconnect| disconnect.paused.as_ref()))
             .is_some_and(|before| before.service.id != connection.service.id)
         {
-            Leaving::Switch(url.as_str())
+            Leaving::Switch {
+                url: url.as_str(),
+                back: true,
+            }
         } else {
             Leaving::NewIdentity
         };
@@ -356,12 +368,16 @@ pub fn connect_with(
     let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
     let shared = if database.exists() {
         orcnotes_core::Store::open(files.dir()).and_then(|mut store| {
-            orcnotes_core::sync::snapshot::share_all(
+            orcnotes_core::sync::snapshot::share_all_with(
                 &mut store,
                 &connection.service.id,
                 settings::writer_of(&connection),
                 shown,
                 &backlog,
+                match &unsent {
+                    UnsentDeletes::Refuse => &[],
+                    UnsentDeletes::Abandon(gids) => gids,
+                },
             )
         })
     } else {
@@ -428,12 +444,21 @@ fn backlog(current: &settings::Settings, now: &Connection) -> Backlog {
 /// token, which is used up: `why`, what this machine is left as, and what to
 /// do.
 fn used_up(url: &ServiceUrl, error: &Error, left: &str) -> Error {
+    // A delete still unsent needs the user's say before any new token, so
+    // the advice to make one and connect again is left out.
+    let again = if error.code == ErrorCode::SyncDeleteUnsent {
+        String::new()
+    } else {
+        format!(
+            ". Make a new connect token for this machine on the service's Machines page ({}/machines) and connect again",
+            url.as_str()
+        )
+    };
     let used = Error::new(
         error.code,
         format!(
-            "connecting failed after the service took the connect token, so that token is used up, and {left}: {}. Make a new connect token for this machine on the service's Machines page ({}/machines) and connect again",
-            error.message,
-            url.as_str()
+            "connecting failed after the service took the connect token, so that token is used up, and {left}: {}{again}",
+            error.message
         ),
     );
     match &error.details {

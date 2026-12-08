@@ -350,17 +350,18 @@ fn round_trip() -> RoundTrip {
     ]);
     let for_add = last_op(&a.env);
     // In s1, an entry blocked by another whose blocker then finishes, and,
-    // once s1's open checkpoint is settled, a global instruction added in
-    // the session that opens the next, with a `blocker_finished` item.
+    // once s1's open checkpoint is settled an hour ago, a global instruction
+    // added in the session that opens the next, with a `blocker_finished`
+    // item.
     a.env.write(&[
         "workspace",
         "set",
         "--checkpoint-every",
         "1",
         "--checkpoint-min-interval",
-        "1s",
+        "1h",
         "--user-said",
-        "Check after every write.",
+        "Check after every write, an hour apart.",
     ]);
     let entry = |title: &str, workflow: &str| -> String {
         a.env.write(&[
@@ -386,7 +387,11 @@ fn round_trip() -> RoundTrip {
         .write(&["entry", "link", &blocked, "--blocked-by", &blocker]);
     a.env.write(&["entry", "status", &blocker, "done"]);
     settle_open_checkpoint(&a.env);
-    std::thread::sleep(std::time::Duration::from_millis(1200));
+    // An hour on since it was settled, so the next write opens the next.
+    a.env.sql(
+        "UPDATE checkpoints SET settled_at = '2000-01-01T00:00:00.000Z'
+          WHERE settled_at IS NOT NULL",
+    );
     a.env.write(&[
         "instructions",
         "add",
@@ -405,8 +410,6 @@ fn round_trip() -> RoundTrip {
         "set",
         "--checkpoint-every",
         "1000",
-        "--checkpoint-min-interval",
-        "1h",
         "--user-said",
         "Check rarely now.",
     ]);
@@ -637,6 +640,10 @@ mod given_two_machines_and_a_workspace_deleted_with_some_of_its_operations_unsen
             .into_iter()
             .map(|(op, seq, _)| (op, seq))
             .collect();
+        assert!(
+            !parts.is_empty(),
+            "A holds no part of the global instruction"
+        );
         let relayed: Vec<(String, i64)> = relayed(&trip.service, &trip.b)
             .into_iter()
             .filter(|(op, _, _)| parts.iter().any(|(part, _)| part == op))
@@ -649,6 +656,10 @@ mod given_two_machines_and_a_workspace_deleted_with_some_of_its_operations_unsen
     fn then_the_service_relays_to_b_the_global_instructions_rewritten_parts_as_a_holds_them() {
         let trip = round_trip();
         let parts = outbox_of(&trip.a.env, Some("operation.part"));
+        assert!(
+            !parts.is_empty(),
+            "A holds no part of the global instruction"
+        );
         let relayed = relayed(&trip.service, &trip.b);
         let differing: Vec<&String> = parts
             .iter()
@@ -929,10 +940,12 @@ mod given_a_paused_machine_with_a_delete_unsent {
     mod when_it_connects_to_another_service {
         use super::*;
 
-        fn act() -> (SyncService, serde_json::Value) {
+        /// The first service, the refusal, A, and A's sync settings before.
+        fn act() -> (SyncService, serde_json::Value, MachineA, String) {
             let (first, second, a, token) = paused_with_a_delete_unsent();
+            let before = std::fs::read_to_string(a.env.data.join("sync.json")).unwrap();
             let refusal = refused(&a.env, &args(&connect(&second, &token)));
-            (first, refusal)
+            (first, refusal, a, before)
         }
 
         #[test]
@@ -942,7 +955,7 @@ mod given_a_paused_machine_with_a_delete_unsent {
 
         #[test]
         fn then_the_refusal_names_the_workspace_and_the_old_service() {
-            let (first, refusal) = act();
+            let (first, refusal, _, _) = act();
             let details = &refusal["error"]["details"];
             assert_eq!(
                 (details["workspaces"].clone(), details["service"].clone()),
@@ -955,9 +968,31 @@ mod given_a_paused_machine_with_a_delete_unsent {
 
         #[test]
         fn then_the_refusal_says_the_connect_token_is_used_up() {
-            let (_, refusal) = act();
+            let (_, refusal, _, _) = act();
             let message = refusal["error"]["message"].as_str().unwrap();
             assert!(message.contains("that token is used up"), "{message}");
+        }
+
+        #[test]
+        fn then_the_refusal_doesnt_advise_a_new_connect_token() {
+            let (_, refusal, _, _) = act();
+            let message = refusal["error"]["message"].as_str().unwrap();
+            assert!(!message.contains("Make a new connect token"), "{message}");
+        }
+
+        #[test]
+        fn then_its_settings_are_unchanged() {
+            let (_, _, a, before) = act();
+            assert_eq!(
+                std::fs::read_to_string(a.env.data.join("sync.json")).unwrap(),
+                before
+            );
+        }
+
+        #[test]
+        fn then_it_holds_no_sync_token() {
+            let (_, _, a, _) = act();
+            assert!(!a.env.data.join("sync-token").exists());
         }
     }
 
@@ -1121,20 +1156,58 @@ mod given_a_removed_machine_with_a_delete_unsent {
         assert_eq!(error.code, orcnotes_core::ErrorCode::SyncDeleteUnsent);
     }
 
-    #[test]
-    fn when_it_connects_to_another_service_then_the_refusal_names_the_switch() {
-        let (_service, a) = removed_with_a_delete_unsent();
-        let second = SyncService::start();
-        let (_, token) = second.add_machine("mac");
-        let refusal = refused(
-            &a.env,
-            &["sync", "connect", &second.url(), "--token", &token],
-        );
-        let message = refusal["error"]["message"].as_str().unwrap();
-        assert!(
-            message.contains(&format!("connecting to {}, another service,", second.url())),
-            "{message}"
-        );
+    mod when_it_connects_to_another_service {
+        use super::*;
+
+        /// The refusal's message, and the second service's address.
+        fn act() -> (String, String) {
+            let (_service, a) = removed_with_a_delete_unsent();
+            let second = SyncService::start();
+            let (_, token) = second.add_machine("mac");
+            let refusal = refused(
+                &a.env,
+                &["sync", "connect", &second.url(), "--token", &token],
+            );
+            (
+                refusal["error"]["message"].as_str().unwrap().to_owned(),
+                second.url(),
+            )
+        }
+
+        #[test]
+        fn then_the_refusal_names_the_switch() {
+            let (message, second) = act();
+            assert!(
+                message.contains(&format!("connecting to {second}, another service,")),
+                "{message}"
+            );
+        }
+
+        #[test]
+        fn then_the_refusal_says_the_deletes_cant_be_sent() {
+            let (message, _) = act();
+            assert!(
+                message.contains("The service removed this machine, so they can't be sent."),
+                "{message}"
+            );
+        }
+
+        #[test]
+        fn then_the_refusal_doesnt_advise_connecting_to_the_old_service_again() {
+            let (message, _) = act();
+            assert!(!message.contains("again first"), "{message}");
+        }
+
+        #[test]
+        fn then_the_refusal_gives_the_switchs_command_to_abandon_the_deletes() {
+            let (message, second) = act();
+            assert!(
+                message.contains(&format!(
+                    "orcnotes sync connect {second} --token <connect-token> --abandon-deletes"
+                )),
+                "{message}"
+            );
+        }
     }
 
     mod when_it_is_refused_connecting_again_and_abandons_the_deletes_with_the_same_token {
@@ -1340,5 +1413,55 @@ mod given_a_paused_machine_with_a_delete_unsent_for_its_service {
             &token,
         ]);
         assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+}
+
+/// A writer for a fresh share of `env`'s machine with another service.
+fn fresh_writer() -> orcnotes_core::sync::scope::Writer {
+    let this = orcnotes_core::sync::scope::Machine {
+        gid: "gid-new-identity".to_owned(),
+        name: "mac".to_owned(),
+        slot: 1,
+    };
+    orcnotes_core::sync::scope::Writer {
+        known: vec![this.clone()],
+        this,
+        service: Some("svc-other".to_owned()),
+    }
+}
+
+/// A fresh share, by `env`'s machine, that abandons the deletes of
+/// `abandoned`.
+fn share_fresh(env: &Env, abandoned: &[String]) -> orcnotes_core::Result<()> {
+    let mut store = Store::open(&env.data).unwrap();
+    orcnotes_core::sync::snapshot::share_all_with(
+        &mut store,
+        "svc-other",
+        fresh_writer(),
+        None,
+        &orcnotes_core::sync::outbox::Backlog::Fresh,
+        abandoned,
+    )
+    .map(|_| ())
+}
+
+mod given_a_paused_machine_whose_delete_was_recorded_after_the_person_confirmed {
+    use super::*;
+
+    #[test]
+    fn when_a_fresh_share_abandons_other_deletes_then_it_is_refused_as_a_delete_unsent() {
+        let (_first, _second, a, _) = paused_with_a_delete_unsent();
+        let error = share_fresh(&a.env, &["gid-other".to_owned()]).unwrap_err();
+        assert_eq!(error.code, orcnotes_core::ErrorCode::SyncDeleteUnsent);
+    }
+
+    #[test]
+    fn when_a_fresh_share_abandons_its_delete_then_it_shares() {
+        let (_first, _second, a, _) = paused_with_a_delete_unsent();
+        let gid = {
+            let store = Store::open(&a.env.data).unwrap();
+            orcnotes_core::sync::delete::unsent(store.connection()).unwrap()
+        };
+        assert!(share_fresh(&a.env, &gid).is_ok());
     }
 }

@@ -1057,6 +1057,42 @@ fn machine_shared(conn: &Connection, service: Option<&str>) -> Result<bool> {
         .is_some())
 }
 
+/// `SYNC_DELETE_UNSENT` when a `workspace.delete` waits unsent for a
+/// workspace whose global ID isn't in `abandoned`, naming each by the record
+/// of deletions in `dir`, or by its global ID.
+fn refuse_unsent_deletes(
+    conn: &Connection,
+    dir: &std::path::Path,
+    abandoned: &[String],
+) -> Result<()> {
+    let waiting: Vec<String> = crate::sync::delete::unsent(conn)?
+        .into_iter()
+        .filter(|gid| !abandoned.contains(gid))
+        .collect();
+    if waiting.is_empty() {
+        return Ok(());
+    }
+    let record = crate::deletion::record(dir).unwrap_or_default();
+    let names: Vec<String> = waiting
+        .into_iter()
+        .map(|gid| {
+            record
+                .iter()
+                .rev()
+                .find(|deleted| deleted.gid.as_deref() == Some(gid.as_str()))
+                .map_or(gid, |deleted| deleted.workspace.clone())
+        })
+        .collect();
+    Err(Error::new(
+        ErrorCode::SyncDeleteUnsent,
+        format!(
+            "the user deleted the workspaces {} here, but their deletes haven't reached the service this machine was on, and this connect would drop them, leaving them on that service for good; nothing was shared or changed. Only the user can go ahead anyway: don't do it yourself, ask the user whether to run the connect again with `--abandon-deletes` in their own terminal",
+            names.iter().map(|name| format!("'{name}'")).collect::<Vec<_>>().join(", ")
+        ),
+    )
+    .with_details(serde_json::json!({ "workspaces": names })))
+}
+
 /// Records a snapshot of every workspace this machine has that it hasn't
 /// shared with the service `service`, in the outbox, in one write by the
 /// connected machine `writer`. Before it takes them, it moves this machine's
@@ -1072,6 +1108,9 @@ fn machine_shared(conn: &Connection, service: Option<&str>) -> Result<bool> {
 /// failure or a crash before then leaves the machine unconnected; one after
 /// leaves the share committed, and the next connect to `service` shares
 /// nothing twice.
+///
+/// A fresh connect never drops a `workspace.delete` waiting unsent: one is
+/// refused with `SYNC_DELETE_UNSENT` (workspace-delete FR-014, FR-015).
 pub fn share_all(
     store: &mut crate::Store,
     service: &str,
@@ -1079,7 +1118,24 @@ pub fn share_all(
     shown: Option<&Preview>,
     backlog: &crate::sync::outbox::Backlog,
 ) -> Result<Shared> {
+    share_all_with(store, service, writer, shown, backlog, &[])
+}
+
+/// [`share_all`], letting a fresh connect drop the unsent deletes of the
+/// workspaces with the global IDs `abandoned`, which a person at a terminal
+/// confirmed (`--abandon-deletes`). It checks again in its own transaction,
+/// just before the drop, so a delete recorded since the person confirmed is
+/// refused with `SYNC_DELETE_UNSENT`.
+pub fn share_all_with(
+    store: &mut crate::Store,
+    service: &str,
+    writer: crate::sync::scope::Writer,
+    shown: Option<&Preview>,
+    backlog: &crate::sync::outbox::Backlog,
+    abandoned: &[String],
+) -> Result<Shared> {
     use crate::sync::operation::{self, Body, MachineInfo, New, Operation, Writer};
+    let dir = store.data_dir();
     let planned = preview(store.connection(), Some(service))?;
     let backup = if planned.renumbered.is_empty() {
         None
@@ -1105,7 +1161,11 @@ pub fn share_all(
             .collect();
         let machine_had = machine_shared(tx, Some(service))?;
         // What this machine recorded while it wasn't connected goes first,
-        // as the owner's "Disconnecting is a pause" has it.
+        // as the owner's "Disconnecting is a pause" has it; a fresh connect
+        // drops what's unsent, which a delete nobody abandoned refuses.
+        if *backlog == crate::sync::outbox::Backlog::Fresh {
+            refuse_unsent_deletes(tx, &dir, abandoned)?;
+        }
         crate::sync::outbox::settle_backlog(tx, backlog)?;
         // The identity this machine connects as belongs to `service`, kept
         // through a later switch of service (workspace-delete FR-015).
