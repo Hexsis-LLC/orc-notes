@@ -123,4 +123,24 @@ describe('Given the typed client (workspace-delete FR-020)', () => {
 			expect(followed).toBe(0);
 		});
 	});
+
+	describe('When the list holds old renamed into ws, a name the record of deletions holds', () => {
+		beforeEach(async () => {
+			localStorage.setItem('orcnotes.view.ws', 'map');
+			localStorage.setItem('orcnotes.view.old', 'kanban');
+			mockBackend({
+				workspaces: () => ({
+					workspaces: [{ name: 'ws', former_names: ['old'], read_only: false, machine: null }],
+					deleted: [{ workspace: 'ws', machine: null, deleted_at: '2026-12-08T10:00:00.000Z' }]
+				})
+			});
+			await api.workspaces();
+		});
+
+		afterEach(() => localStorage.clear());
+
+		it("Then ws opens in old's own view, not the deleted ws's", () => {
+			expect(localStorage.getItem('orcnotes.view.ws')).toBe('kanban');
+		});
+	});
 });

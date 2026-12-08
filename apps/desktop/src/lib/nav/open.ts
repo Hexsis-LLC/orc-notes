@@ -134,10 +134,6 @@ export function rewriteOldReference(reference: string): string | null {
 }
 
 /**
- * The same reference naming the workspace `to` where it named `from`, or
- * null when its workspace isn't `from`.
- */
-/**
  * The machine a reference names, as in `orcnotes://<machine>@<name>/…`, or
  * null for this machine's.
  */
@@ -147,6 +143,10 @@ export function referenceMachine(reference: string): string | null {
 	return at > 0 ? holder.slice(0, at) : null;
 }
 
+/**
+ * The same reference naming the workspace `to` where it named `from`, or
+ * null when its workspace isn't `from`.
+ */
 export function renamedReference(reference: string, from: string, to: string): string | null {
 	const prefix = `orcnotes://${from}`;
 	if (!reference.startsWith(prefix)) return null;

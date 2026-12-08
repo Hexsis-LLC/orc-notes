@@ -144,11 +144,12 @@ async function call<T>(command: CommandName, args: Record<string, unknown> = {})
 			workspaces?: WorkspaceCard[];
 			deleted?: DeletedName[];
 		};
-		moveViews(workspaces);
 		// A delete the app never met as a refusal, from the CLI or while the
 		// app was closed, still forgets what it remembered (workspace-delete
-		// FR-020).
+		// FR-020). It goes first, so a workspace renamed into a deleted name
+		// then moves its own view over the deleted one's.
 		forgetDeleted(deleted, workspaces);
+		moveViews(workspaces);
 	}
 	return value;
 }

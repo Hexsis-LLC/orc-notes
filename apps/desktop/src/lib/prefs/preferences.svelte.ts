@@ -66,6 +66,7 @@ function remove(key: string): void {
  */
 export function forgetWorkspace(workspace: string): void {
 	remove(viewKey(workspace));
+	remove(forgotKey(workspace));
 	const camera = cameraKey(workspace);
 	let keys: string[] = [];
 	try {
@@ -80,26 +81,25 @@ export function forgetWorkspace(workspace: string): void {
 
 /**
  * Forgets what the storage keeps for each workspace the record of
- * deletions names, by its key (workspace-delete FR-020). A workspace of
- * that key in the list now, made after the delete, has it forgotten once,
- * the first time the app lists it, since the app may not have run between
- * the two; `orcnotes.forgot.<key>` marks that delete done, so the new
- * workspace's own choices stick. One made before the delete is the one
- * that stayed, and keeps what it has.
+ * deletions names, by its key (workspace-delete FR-020). Names are unique
+ * within a machine's database and within a copy, so a workspace the list
+ * holds under a deleted key arrived after that delete, made anew or renamed
+ * into the name, maybe while the app didn't run: it has what was stored
+ * forgotten once, the first time the app lists it, and
+ * `orcnotes.forgot.<key>` marks that delete, by its time, as done, so the
+ * new workspace's own choices stick and a later delete forgets again.
+ * No clocks are compared: another machine's delete is recorded at the time
+ * this machine applied it.
  */
 export function forgetDeleted(
 	deleted: { workspace: string; machine: string | null; deleted_at: string }[],
-	cards: (Parameters<typeof keyFor>[0] & { created_at?: string })[]
+	cards: Parameters<typeof keyFor>[0][]
 ): void {
 	for (const { workspace, machine, deleted_at } of deleted) {
 		const key = workspaceKey(workspace, machine);
-		const card = cards.find((listed) => keyFor(listed) === key);
-		if (!card) {
+		if (!cards.some((listed) => keyFor(listed) === key)) {
 			forgetWorkspace(key);
-			continue;
-		}
-		const madeSince = Date.parse(card.created_at ?? '') > Date.parse(deleted_at);
-		if (madeSince && read(forgotKey(key)) !== deleted_at) {
+		} else if (read(forgotKey(key)) !== deleted_at) {
 			forgetWorkspace(key);
 			write(forgotKey(key), deleted_at);
 		}
