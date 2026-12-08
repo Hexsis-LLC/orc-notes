@@ -174,6 +174,26 @@ mod given_a_workspace {
     }
 }
 
+mod given_a_workspace_deleted_in_the_app {
+    use super::*;
+
+    #[test]
+    fn when_a_view_reads_it_then_it_is_refused_as_deleted() {
+        let seeded = support::seeded();
+        commands::workspace_delete(&seeded.state, "ws", "ws").unwrap();
+        let refused = commands::workspace(&seeded.state, None, "ws");
+        assert_eq!(code(refused), "WORKSPACE_DELETED");
+    }
+
+    #[test]
+    fn when_a_view_reads_a_workspace_never_made_then_it_is_refused_as_not_found() {
+        let seeded = support::seeded();
+        commands::workspace_delete(&seeded.state, "ws", "ws").unwrap();
+        let refused = commands::workspace(&seeded.state, None, "never-made");
+        assert_eq!(code(refused), "WORKSPACE_NOT_FOUND");
+    }
+}
+
 mod given_another_machines_workspace {
     use super::*;
 

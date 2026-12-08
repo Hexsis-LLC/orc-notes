@@ -142,6 +142,16 @@ An agent can rename a workspace; the app follows and makes none ([decision](../p
 - **The remembered view** (`orcnotes.view.<workspace>`) moves to the new name, unless the new name has its own, and the former name's key goes. It moves when a refusal names the rename, and when the workspace list's cards give `former_names`, so a rename the app never met as a refusal moves it too. A storage failure changes nothing else.
 - **Everywhere else** the new name shows within the watcher's interval, as every live read reads it.
 
+### Leaving a deleted workspace
+
+A person can delete a workspace, in Settings › Workspaces, with the CLI, or on the machine it belongs to ([ADR 0023](../adr/0023-let-only-a-person-delete-a-workspace.md), workspace-delete FR-020).
+
+- **One handler.** Every command that takes a workspace's name answers one the record of deletions names with `WORKSPACE_DELETED`, this machine's and a copy's alike, as the core's lookup explains a name it can't find. The typed client hands each such refusal to one follower, which the root layout sets (`src/lib/nav/deleted.ts`), with the machine the read named.
+- **Back to the workspace list.** When the current route opens the deleted workspace, the follower goes to the workspace list in place of that history entry. A live read refused that way stays loading, so no error screen shows, whether the view was open when the workspace went or a route or `orcnotes://` reference opened it after.
+- **The toast** says "The workspace <name> was deleted" once per delete, by its time.
+- **The remembered view** (`orcnotes.view.<workspace>`) is forgotten, so a new workspace of the same name opens in the list.
+- **Within the watcher's interval:** a delete in another process or on another machine changes the data folder, the views read again, and the refusal follows.
+
 ### Settings
 
 Settings lays out like a macOS settings pane: a heading over each group, a bordered box of rows, the label on the left in one 200 px column, the value in the next, and the control on the right ([decision](../product-decisions.md#show-every-update-setting-built-and-switched-off)). The whole width scrolls, so the scroll bar is at the window's edge, with the 760 px column inside. In a group narrower than 560 px each row puts its label above its value, with a lone control beside the label; two controls or more go under the value, so the label keeps its line.

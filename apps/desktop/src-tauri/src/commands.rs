@@ -133,8 +133,14 @@ pub enum TargetArgs {
     },
 }
 
+/// The workspace named `name`, refusing one the record of deletions names
+/// with `WORKSPACE_DELETED`, this machine's or a copy's, so a view of it
+/// goes back to the workspace list (workspace-delete FR-020).
 fn find(conn: &Connection, name: &str) -> orcnotes_core::Result<Workspace> {
-    workspace::find_by_name(conn, name)
+    workspace::find(
+        conn,
+        &orcnotes_core::detect::Locator::Named(name.to_owned()),
+    )
 }
 
 /// Fills in owners' and sessions' machines that their sessions don't

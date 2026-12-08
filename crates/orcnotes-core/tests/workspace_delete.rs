@@ -2718,3 +2718,50 @@ fn seed_reference(tx: &Transaction<'_>) -> orcnotes_core::Result<()> {
     }
     Ok(())
 }
+
+/// A data folder whose record of deletions names `scratch`, deleted by
+/// another machine and applied to that machine's copy `machine-a`, and the
+/// copy's store, in `sync/machines/machine-a` of the data folder.
+fn copy_with_a_deletion_recorded(copy_machine: &str) -> (TempDir, Store) {
+    let data = tempfile::tempdir().unwrap();
+    std::fs::write(
+        data.path().join("deleted-workspaces.json"),
+        serde_json::json!([{
+            "workspace": "scratch",
+            "gid": "gid-scratch",
+            "repo_root": null,
+            "deleted_at": AT,
+            "deleted_on": "mac",
+            "checkpointed": true,
+            "copy": copy_machine,
+        }])
+        .to_string(),
+    )
+    .unwrap();
+    let copy = data.path().join("sync").join("machines").join("machine-a");
+    std::fs::create_dir_all(&copy).unwrap();
+    let store = Store::open(&copy).unwrap();
+    (data, store)
+}
+
+mod given_a_copy_whose_machine_deleted_a_workspace {
+    use super::*;
+
+    #[test]
+    fn when_its_name_is_looked_up_in_the_copy_then_it_is_refused_as_deleted() {
+        let (_data, mut store) = copy_with_a_deletion_recorded("machine-a");
+        let error = store
+            .read(|tx| workspace::find(tx, &Locator::Named("scratch".into())))
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::WorkspaceDeleted);
+    }
+
+    #[test]
+    fn when_another_copys_deletion_names_it_then_it_is_refused_as_not_found() {
+        let (_data, mut store) = copy_with_a_deletion_recorded("machine-b");
+        let error = store
+            .read(|tx| workspace::find(tx, &Locator::Named("scratch".into())))
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::WorkspaceNotFound);
+    }
+}

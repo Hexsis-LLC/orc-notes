@@ -907,6 +907,26 @@ export function renameFixtureWorkspace(from: string, to: string): () => void {
 	};
 }
 
+/** The fixture workspaces deleted this run, by name. */
+const deletedNames = new Set<string>();
+
+/**
+ * Deletes this machine's fixture workspace `name`, as the CLI in another
+ * process would (workspace-delete FR-020): its card goes, and every command
+ * naming it is refused with WORKSPACE_DELETED. Returns a function that puts
+ * it back.
+ */
+export function deleteFixtureWorkspace(name: string): () => void {
+	const at = workspaces.findIndex((w) => w.name === name && !w.read_only);
+	if (at < 0) throw new Error(`no fixture workspace ${name}`);
+	const [card] = workspaces.splice(at, 1);
+	deletedNames.add(name);
+	return () => {
+		workspaces.splice(at, 0, card);
+		deletedNames.delete(name);
+	};
+}
+
 /** Runs `read` as a read of `machine`'s copy. */
 function onMachine<T>(machine: string | null, read: () => T): T {
 	const before = reading;
@@ -932,6 +952,13 @@ export function installFixtures(onCall?: (command: string, args: Args) => void):
 				typeof named === 'string' && typeof machine !== 'string'
 					? formerNames.get(named)
 					: undefined;
+			if (typeof named === 'string' && typeof machine !== 'string' && deletedNames.has(named)) {
+				throw {
+					code: 'WORKSPACE_DELETED',
+					message: `The user deleted the workspace '${named}' on 2026-12-08.`,
+					details: { workspace: named, deleted_at: '2026-12-08T10:00:00.000Z' }
+				};
+			}
 			if (now) {
 				throw {
 					code: 'WORKSPACE_RENAMED',

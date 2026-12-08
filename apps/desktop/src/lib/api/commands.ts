@@ -98,6 +98,20 @@ export function setRenameFollower(
 	renameFollower = follower;
 }
 
+/** Who leaves a deleted workspace when a command refuses it as deleted. */
+let deleteFollower: ((error: ApiError, machine: string | null) => void) | null = null;
+
+/**
+ * Sets the one handler every command's `WORKSPACE_DELETED` goes to
+ * (workspace-delete FR-020), or none with null. The app's root layout sets
+ * it, as it does the rename follower.
+ */
+export function setDeleteFollower(
+	follower: ((error: ApiError, machine: string | null) => void) | null
+): void {
+	deleteFollower = follower;
+}
+
 async function call<T>(command: CommandName, args: Record<string, unknown> = {}): Promise<T> {
 	let value: T;
 	try {
@@ -108,6 +122,7 @@ async function call<T>(command: CommandName, args: Record<string, unknown> = {})
 		// there, so its key and path name that machine (sync-service FR-030).
 		const machine = typeof args.machine === 'string' ? args.machine : null;
 		if (error.code === 'WORKSPACE_RENAMED') renameFollower?.(error, machine);
+		if (error.code === 'WORKSPACE_DELETED') deleteFollower?.(error, machine);
 		throw error;
 	}
 	// A rename the app never met as a refusal still moves the view it

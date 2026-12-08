@@ -30,7 +30,8 @@
 	import { followModality } from '$lib/nav/modality.svelte';
 	import { listenForMenuRefresh } from '$lib/api';
 	import { listenForDeepLinks } from '$lib/nav/deep-links';
-	import { setRenameFollower } from '$lib/api/commands';
+	import { setDeleteFollower, setRenameFollower } from '$lib/api/commands';
+	import { followDelete } from '$lib/nav/deleted';
 	import { followRename } from '$lib/nav/renamed';
 	import { listenForMenu } from '$lib/nav/menu';
 	import { manualRefresh } from '$lib/nav/refresh.svelte';
@@ -90,6 +91,9 @@
 	// Every command's refusal of a workspace's former name goes to one
 	// handler, which follows the rename (workspace-rename FR-018).
 	setRenameFollower(followRename);
+	// And a deleted workspace's goes to one that leaves it for the workspace
+	// list (workspace-delete FR-020).
+	setDeleteFollower(followDelete);
 	// Containers that take focus ring only after keyboard input.
 	onMount(followModality);
 	// The sidebar is a drawer in a narrow window, and closes when it widens.
