@@ -973,6 +973,12 @@ mod given_a_paused_machine_with_a_delete_unsent {
         }
 
         #[test]
+        fn then_its_details_say_the_connect_token_was_used_up() {
+            let (_, refusal, _, _) = act();
+            assert_eq!(refusal["error"]["details"]["token_used"], true);
+        }
+
+        #[test]
         fn then_its_details_say_the_deletes_can_still_be_sent() {
             let (_, refusal, _, _) = act();
             assert_eq!(refusal["error"]["details"]["can_send"], true);
@@ -1275,6 +1281,34 @@ mod given_a_removed_machine_with_a_delete_unsent {
         assert!(run.terminal.contains("It has left sync"), "{run:?}");
     }
 
+    /// The refusal's details when it connects again to its own service as a
+    /// new machine, before the connect token is taken.
+    fn again_as_a_new_machine() -> serde_json::Value {
+        let (service, a) = removed_with_a_delete_unsent();
+        let (_, token) = service.add_machine("mac");
+        let refusal = refused(
+            &a.env,
+            &["sync", "connect", &service.url(), "--token", &token],
+        );
+        refusal["error"]["details"].clone()
+    }
+
+    #[test]
+    fn when_it_connects_again_as_a_new_machine_then_the_details_name_the_step_as_a_new_identity() {
+        assert_eq!(again_as_a_new_machine()["step"], "new_identity");
+    }
+
+    #[test]
+    fn when_it_connects_again_as_a_new_machine_then_the_details_connect_to_its_own_service() {
+        let details = again_as_a_new_machine();
+        assert_eq!(details["to"], details["service"]);
+    }
+
+    #[test]
+    fn when_it_connects_again_as_a_new_machine_then_the_details_say_no_token_was_used() {
+        assert_eq!(again_as_a_new_machine()["token_used"], false);
+    }
+
     #[test]
     fn when_it_connects_again_as_a_new_machine_then_it_is_refused_as_a_delete_unsent() {
         let (service, a) = removed_with_a_delete_unsent();
@@ -1472,6 +1506,13 @@ mod given_a_paused_machine_whose_delete_was_recorded_after_the_person_confirmed 
         let (_first, _second, a, _) = paused_with_a_delete_unsent();
         let error = share_fresh(&a.env, &["gid-other".to_owned()]).unwrap_err();
         assert_eq!(error.code, orcnotes_core::ErrorCode::SyncDeleteUnsent);
+    }
+
+    #[test]
+    fn when_a_fresh_share_abandons_other_deletes_then_the_details_name_the_step_as_a_connect() {
+        let (_first, _second, a, _) = paused_with_a_delete_unsent();
+        let error = share_fresh(&a.env, &["gid-other".to_owned()]).unwrap_err();
+        assert_eq!(error.details.unwrap()["step"], "connect");
     }
 
     #[test]

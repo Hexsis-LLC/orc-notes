@@ -1096,6 +1096,7 @@ fn refuse_unsent_deletes(
         "step": "connect",
         "to": null,
         "can_send": false,
+        "token_used": false,
     })))
 }
 

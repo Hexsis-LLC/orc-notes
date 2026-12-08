@@ -204,6 +204,7 @@ fn deletes_unsent(unsent: &Unsent, leaving: Leaving<'_>) -> Error {
         "step": kind,
         "to": to,
         "can_send": can_send,
+        "token_used": false,
     }))
 }
 
@@ -471,7 +472,17 @@ fn used_up(url: &ServiceUrl, error: &Error, left: &str) -> Error {
         ),
     );
     match &error.details {
-        Some(details) => used.with_details(details.clone()),
+        Some(details) => {
+            let mut details = details.clone();
+            // An unsent delete's refusal says the token went, so the app asks
+            // for a new one before it goes ahead (review round 1 of #167).
+            if error.code == ErrorCode::SyncDeleteUnsent
+                && let Some(object) = details.as_object_mut()
+            {
+                object.insert("token_used".to_owned(), serde_json::Value::Bool(true));
+            }
+            used.with_details(details)
+        }
         None => used,
     }
 }

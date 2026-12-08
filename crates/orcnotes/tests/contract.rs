@@ -2186,3 +2186,48 @@ mod given_the_sync_refusals {
         );
     }
 }
+
+/// A machine paused with its delete of `doomed` unsent, connecting to
+/// another service (workspace-delete FR-014): the app reads the refusal's
+/// details to say it in its own words, so their shape is pinned.
+mod given_a_paused_machine_with_a_delete_unsent {
+    use super::*;
+    use support::sync_service::SyncService;
+    use support::terminal::{Stdout, run_at_terminal};
+
+    #[test]
+    fn when_it_connects_to_another_service_then_the_refusals_details_have_exactly_the_contract_fields()
+     {
+        let first = SyncService::start();
+        let (_, token) = first.add_machine("mac");
+        let env = Env::new();
+        env.ok(&["init", "--name", "doomed"]);
+        env.ok(&[
+            "sync",
+            "connect",
+            &first.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        env.ok(&["sync", "now"]);
+        env.ok(&["sync", "disconnect", "--reason", "Moving."]);
+        let deleted = run_at_terminal(
+            &env,
+            &env.repo,
+            &["workspace", "delete", "doomed"],
+            b"doomed\n",
+            Stdout::Terminal,
+        );
+        assert_eq!(deleted.code, 0, "{deleted:?}");
+        let second = SyncService::start();
+        let (_, token) = second.add_machine("mac");
+
+        let envelope = env.json(&["sync", "connect", &second.url(), "--token", &token]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{can_send:_,service:_,step:_,to:_,token_used:_,workspaces:[_]}"
+        );
+    }
+}
