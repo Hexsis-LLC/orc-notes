@@ -300,7 +300,7 @@ mod given_an_unfinished_entry {
     }
 
     #[test]
-    fn when_entry_next_gives_the_next_step_it_has_then_it_is_refused_as_no_change() {
+    fn when_entry_next_gives_the_next_step_it_has_then_it_exits_0_unchanged() {
         let env = setup();
 
         let run = s1(
@@ -316,7 +316,10 @@ mod given_an_unfinished_entry {
             ],
         );
 
-        assert_eq!(refusal(&run), (1, "NO_CHANGE".to_owned()));
+        assert_eq!(
+            (run.code, run.json()["data"]["changed"].clone()),
+            (0, false.into())
+        );
     }
 
     #[test]
