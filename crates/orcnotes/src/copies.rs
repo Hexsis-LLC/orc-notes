@@ -328,6 +328,71 @@ fn try_lock_copy(dir: &Path) -> Result<Option<std::fs::File>> {
     }
 }
 
+/// Records, in the database in `data`, that this machine is `machine`,
+/// named `name`, as the connection says, so a copy that takes in one of its
+/// own instructions knows it as this machine's ([`import_instructions`]).
+/// Before, only a CLI command's keeping of other machines' instructions
+/// recorded it, so a machine that ran only `sync connect`, `sync now`, or
+/// the app wrote its own instructions into copies with no owner, as the
+/// copy's machine's own (issue #173). Each copy that holds such a row gets
+/// its owner back; one being applied or rebuilt now is left for the next
+/// time. Sync now and the app's worker, when its stream opens, call it.
+pub fn know_this_machine(data: &Path, machine: &str, name: &str) -> Result<()> {
+    if !data.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        return Ok(());
+    }
+    let mut store = Store::open(data)?;
+    let own: Vec<String> = store.write_unscoped(|tx| {
+        orcnotes_core::instruction::record_this_machine(tx, machine, name)?;
+        let mut stmt = tx.prepare(
+            "SELECT gid FROM instructions
+              WHERE workspace_id IS NULL AND owner_machine IS NULL AND gid IS NOT NULL",
+        )?;
+        let own = stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(own)
+    })?;
+    if own.is_empty() {
+        return Ok(());
+    }
+    let Ok(entries) = std::fs::read_dir(copies_dir(data)) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        let is_copy = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|id| is_machine_id(id) && id != machine);
+        if !is_copy || !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+            continue;
+        }
+        // A copy whose lock is held, or can't be taken at all, is left for
+        // the next time, never failing the sync (review of PR #175).
+        let Ok(Some(_lock)) = try_lock_copy(&dir) else {
+            continue;
+        };
+        // A copy this build can't open, as one at a newer schema, keeps
+        // its rows; its own stop says why. One that can't be written now,
+        // as one busy, is tried again the next time, never failing the sync.
+        let Ok(mut copy) = Store::open(&dir) else {
+            continue;
+        };
+        let _ = copy.write_unscoped(|tx| {
+            for gid in &own {
+                tx.execute(
+                    "UPDATE instructions SET owner_machine = ?1
+                      WHERE gid = ?2 AND workspace_id IS NULL AND owner_machine IS NULL",
+                    rusqlite::params![machine, gid],
+                )?;
+            }
+            Ok(())
+        });
+    }
+    Ok(())
+}
+
 /// The machines whose copy carries the rebuilding marker: being rebuilt
 /// now, or left mid-rebuild by a process that ended (review round 3 of
 /// #132, M1).

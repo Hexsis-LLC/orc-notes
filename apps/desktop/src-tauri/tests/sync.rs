@@ -283,6 +283,33 @@ mod given_a_connected_machine {
     }
 }
 
+/// Issue #173: connecting records which machine this is, so nothing waits
+/// for a later command to know this machine's own instructions as its own.
+#[test]
+fn given_a_machine_with_a_database_when_it_connects_then_other_machines_names_this_machine() {
+    let service = SyncService::start();
+    let (uid, token) = service.add_machine("mac");
+    let (_dir, _home, state) = app();
+    orcnotes_core::Store::open(state.dir()).unwrap();
+    commands::sync_connect(
+        &state,
+        &service.url(),
+        &token,
+        Vec::new(),
+        Default::default(),
+        Vec::new(),
+    )
+    .unwrap();
+
+    let others = commands::other_machines(&state).unwrap();
+
+    assert_eq!(
+        others["this_machine"],
+        serde_json::json!({ "id": uid, "name": "mac" }),
+        "{others}"
+    );
+}
+
 mod given_the_app_following_a_machine_that_isnt_connected {
     use super::*;
 
@@ -849,6 +876,45 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
                 .any(|copy| copy.machine == omarchy)
         });
         assert!(stopped);
+    }
+
+    /// Issue #173: an earlier version wrote this machine's own instruction
+    /// into its copy of another machine with no owner, as that machine's
+    /// own; the worker gives it its owner when its stream opens.
+    #[test]
+    fn when_its_copy_holds_its_own_instruction_without_its_owner_then_the_worker_gives_it_one() {
+        let connected = connected();
+        let (omarchy, _) = connected.service.add_machine("omarchy");
+        let own = "INSERT INTO instructions (gid, number, layer, cadence, text, created_at, updated_at)
+                   VALUES ('01a25564-0000-7000-8000-000000000173', 10, 'global', 'start',
+                           'Commit often.', '2026-12-08T00:00:00.000Z', '2026-12-08T00:00:00.000Z')";
+        let dir = orcnotes::copies::copy_dir(connected.state.dir(), &omarchy);
+        std::fs::create_dir_all(&dir).unwrap();
+        for data in [connected.state.dir(), dir.as_path()] {
+            orcnotes_core::Store::open(data)
+                .unwrap()
+                .write_unscoped(|tx| {
+                    tx.execute(own, [])?;
+                    Ok(())
+                })
+                .unwrap();
+        }
+        let owner = || {
+            orcnotes_core::Store::open(&dir)
+                .unwrap()
+                .connection()
+                .query_row(
+                    "SELECT owner_machine FROM instructions WHERE text = 'Commit often.'",
+                    [],
+                    |row| row.get::<_, Option<String>>(0),
+                )
+                .unwrap()
+        };
+
+        start_worker(&connected.state);
+
+        let owned = eventually(|| owner().as_deref() == Some(connected.uid.as_str()));
+        assert!(owned, "{:?}", owner());
     }
 
     /// Issue #114: a copy 0.5.0 stopped over an operation's recorded holds

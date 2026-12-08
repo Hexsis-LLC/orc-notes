@@ -1513,6 +1513,135 @@ mod given_a_machine_removed_before_omarchy_connected {
     }
 }
 
+/// Issue #173: the Mac had its every:1 instruction before it connected,
+/// and since connecting has run only `sync connect` and `sync now`, so no
+/// command of it ever recorded which machine it is. The PC, which had a
+/// global instruction of its own before it connected, keeps the Mac's,
+/// comes due under it, acknowledges it, and syncs; then the Mac syncs.
+mod given_a_mac_that_only_synced_since_connecting_and_a_pc_that_acted_under_its_instruction {
+    use super::*;
+
+    /// A machine named `name` that had the global instruction `text`
+    /// before it connected to `service`, sharing everything, then ran only
+    /// `sync now`: the machine and its ID.
+    fn connected_after(service: &SyncService, name: &str, text: &str) -> (Env, String) {
+        let (id, token) = service.add_machine(name);
+        let env = Env::with_session();
+        env.ok(&[
+            "instructions",
+            "add",
+            text,
+            "--layer",
+            "global",
+            "--cadence",
+            "every:1",
+        ]);
+        env.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        env.ok(&["sync", "now"]);
+        (env, id)
+    }
+
+    /// The service, the Mac and its ID, and the PC and its ID.
+    fn setup() -> (SyncService, Env, String, Env, String) {
+        let service = SyncService::start();
+        let (mac, mac_id) = connected_after(&service, "mac", "Commit often.");
+        let (pc, pc_id) = connected_after(&service, "pc", "Close stale sessions.");
+        mac.ok(&["sync", "now"]);
+        pc.write(&["fog", "add", "One"]);
+        pc.ack_pending("s1");
+        pc.write(&["fog", "add", "Two"]);
+        pc.ok(&["sync", "now"]);
+        mac.ok(&["sync", "now"]);
+        (service, mac, mac_id, pc, pc_id)
+    }
+
+    /// The global IDs of the instructions in `dir`'s database that `sql`
+    /// selects.
+    fn gids(dir: &std::path::Path, sql: &str) -> Vec<String> {
+        let store = orcnotes_core::Store::open(dir).unwrap();
+        let mut stmt = store.connection().prepare(sql).unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    /// The Mac's own instructions that its copy of the PC holds with no
+    /// owner, as if they were the PC's.
+    fn ownerless_in_copy(mac: &Env, pc_id: &str) -> Vec<String> {
+        let own = gids(
+            &mac.data,
+            "SELECT gid FROM instructions
+              WHERE workspace_id IS NULL AND owner_machine IS NULL AND gid IS NOT NULL",
+        );
+        gids(
+            &orcnotes::copies::copy_dir(&mac.data, pc_id),
+            "SELECT gid FROM instructions WHERE workspace_id IS NULL AND owner_machine IS NULL",
+        )
+        .into_iter()
+        .filter(|gid| own.contains(gid))
+        .collect()
+    }
+
+    #[test]
+    fn when_the_mac_syncs_then_its_copy_of_the_pc_holds_none_of_its_instructions_without_their_owner()
+     {
+        let (_service, mac, _, _pc, pc_id) = setup();
+
+        let ownerless = ownerless_in_copy(&mac, &pc_id);
+
+        assert_eq!(ownerless, Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_the_pc_shares_itself_again_then_the_macs_copy_of_the_pc_doesnt_stop() {
+        let (_service, mac, _, pc, _) = setup();
+        // The PC's own instruction back off its slot, as 0.5.0 numbered it,
+        // so its next command moves it and shares the PC again.
+        pc.sql(
+            "DELETE FROM sync_state WHERE key = 'instruction_slot';
+             UPDATE instructions SET number = 7
+              WHERE workspace_id IS NULL AND owner_machine IS NULL;",
+        );
+        pc.ok(&["instructions", "list", "--layer", "global"]);
+        pc.ok(&["sync", "now"]);
+
+        let synced = mac.json(&["sync", "now"]);
+
+        assert_eq!(synced["data"]["stopped"], serde_json::json!([]), "{synced}");
+    }
+
+    #[test]
+    fn when_a_copy_already_holds_one_without_its_owner_then_syncing_gives_it_its_owner() {
+        let (_service, mac, mac_id, _pc, pc_id) = setup();
+        // As an earlier version left the copy.
+        let copy = orcnotes::copies::copy_dir(&mac.data, &pc_id);
+        orcnotes_core::Store::open(&copy)
+            .unwrap()
+            .connection()
+            .execute(
+                "UPDATE instructions SET owner_machine = NULL WHERE text = 'Commit often.'",
+                [],
+            )
+            .unwrap();
+
+        mac.ok(&["sync", "now"]);
+
+        let owners = gids(
+            &copy,
+            "SELECT IFNULL(owner_machine, 'none') FROM instructions WHERE text = 'Commit often.'",
+        );
+        assert_eq!(owners, [mac_id]);
+    }
+}
+
 /// The line of `text` that holds `needle`, or nothing.
 fn line_of<'a>(text: &'a str, needle: &str) -> &'a str {
     text.lines()
