@@ -122,6 +122,11 @@ mod given_a_workspace {
         fn then_it_counts_its_unfinished_entries() {
             assert_eq!(act()["unfinished_entries"], 3);
         }
+
+        #[test]
+        fn then_it_says_a_workspace_never_shared_isnt_shared() {
+            assert_eq!(act()["shared"], Value::Null);
+        }
     }
 
     #[test]
@@ -261,6 +266,13 @@ mod given_a_database_at_a_newer_schema {
 
 mod given_a_shared_workspace_on_a_connected_machine {
     use super::*;
+
+    #[test]
+    fn when_its_delete_is_previewed_then_it_names_the_service_it_is_shared_with() {
+        let connected = connected();
+        let preview = commands::workspace_delete_preview(&connected.seeded.state, "ws").unwrap();
+        assert_eq!(preview["shared"]["service"], connected.service.url());
+    }
 
     #[test]
     fn when_it_is_deleted_then_it_says_the_delete_waits_to_be_erased() {

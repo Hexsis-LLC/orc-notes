@@ -142,7 +142,8 @@ describe.each(views)('Given $name with the sample data', (view) => {
 			expect(
 				names.filter(
 					(name) =>
-						CHANGES_WORK.test(name) && !(view.name === 'Settings' && SKILL_ACTIONS.test(name))
+						CHANGES_WORK.test(name) &&
+						!(view.name === 'Settings' && (SKILL_ACTIONS.test(name) || name === DELETE_WORKSPACE))
 				)
 			).toEqual([]);
 		});
@@ -231,6 +232,9 @@ const ALLOWED_COMMANDS = new Set([
 	'sync_disconnect',
 	'other_machines',
 	'sync_now',
+	// Settings › Workspaces reads what a delete would remove; the delete
+	// itself waits for the name typed, which no press here does.
+	'workspace_delete_preview',
 	'plugin:clipboard-manager|write_text',
 	'plugin:opener|open_url',
 	'plugin:deep-link|get_current',
@@ -241,6 +245,13 @@ const ALLOWED_COMMANDS = new Set([
 /** Names that would change work, as a control's first word. */
 const CHANGES_WORK =
 	/^(add|create|new|edit|rename|delete|move|set|mark|dismiss|resolve|restore|archive|close|reopen|assign|save|change|write|answer|approve|reject)\b/i;
+
+/**
+ * The one control that changes work: Settings › Workspaces' Delete…, a
+ * person's delete, which opens a dialog that needs the name typed
+ * (workspace-delete FR-018). Only Settings may have it.
+ */
+const DELETE_WORKSPACE = 'Delete…';
 
 /** Settings' controls for the app's own skill copy, which isn't work. */
 const SKILL_ACTIONS = /^(Install|Update to .+|Remove…|Remove|Keep it)$/;
@@ -291,6 +302,18 @@ describe('Given the list with the sample data', () => {
 
 describe('Given Settings with the sample data', () => {
 	afterEach(() => clearMocks());
+
+	describe("When a workspace's delete dialog is opened", () => {
+		beforeEach(async () => {
+			await open('Settings');
+			await userEvent.click(screen.getAllByRole('button', { name: 'Delete…' })[0]);
+			if (!document.querySelector('dialog[open]')) throw new Error("The dialog didn't open.");
+		});
+
+		it('Then axe-core reports no violations with the dialog open', async () => {
+			expect(await axeViolations()).toEqual([]);
+		});
+	});
 
 	describe("When the skill's Remove dialog is opened", () => {
 		beforeEach(async () => {

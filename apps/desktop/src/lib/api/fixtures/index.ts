@@ -84,6 +84,33 @@ export function setFixtureSyncStopped(stopped: boolean): void {
 	fixtureSyncStopped = stopped;
 }
 
+/**
+ * A delete waiting unsent for the service this machine was on, so Settings ›
+ * Sync's Connect and Disconnect are refused until it's abandoned
+ * (workspace-delete FR-014), for the screenshots.
+ */
+let fixtureDeletesUnsent = false;
+
+export function setFixtureDeletesUnsent(unsent: boolean): void {
+	fixtureDeletesUnsent = unsent;
+}
+
+/** A delete the backend refuses as a copy source, for the screenshots. */
+let fixtureDeleteRefused = false;
+
+export function setFixtureDeleteRefused(refused: boolean): void {
+	fixtureDeleteRefused = refused;
+}
+
+/** `SYNC_DELETE_UNSENT` for `step`, in the CLI's words. */
+function deletesUnsent(step: string): Refusal {
+	return new Refusal(
+		'SYNC_DELETE_UNSENT',
+		`the user deleted the workspaces 'tmp-scratch' here, but their deletes haven't reached https://old.example.org yet, and ${step} would leave them on it and its other machines for good; nothing was changed. Connect to https://old.example.org again first, with a new connect token for this machine from its web UI, so the deletes reach it.`,
+		{ workspaces: ['tmp-scratch'], service: 'https://old.example.org' }
+	);
+}
+
 /** The reason 0.5.0 gave for the stop in issue #114, as one long line. */
 const stoppedWhy = `replaying an operation raised other holds than it recorded: ${JSON.stringify({
 	pending: [
@@ -558,6 +585,37 @@ function resolveReference(reference: string): { route: string } {
 
 type Args = Record<string, unknown>;
 
+/**
+ * What deleting one of this machine's fixture workspaces would remove: its
+ * entries, fog, and log, the fixture sessions, and, when another machine
+ * holds it too, where it's shared (workspace-delete FR-017).
+ */
+function deletePreview(workspace: string) {
+	const card = workspaces.find((w) => w.name === workspace && !w.read_only);
+	if (!card)
+		throw new Refusal('WORKSPACE_NOT_FOUND', `no workspace is named '${workspace}'`, { workspace });
+	const all = list(workspace);
+	const others = card.machines.filter((place) => !place.this);
+	return {
+		workspace,
+		repo_root: card.repo_root,
+		sessions: sessions.length,
+		open_sessions: sessions.filter((session) => session.state === 'open').map((s) => s.name),
+		entries: all.length,
+		unfinished_entries: all.filter((e) => statusOf(e.workflow, e.status).group !== 'done').length,
+		fog_items: fogFor(workspace).length,
+		log_lines: (logLines[workspace] ?? []).length,
+		workspace_instructions: instructions.filter((i) => i.layer === 'workspace').length,
+		shared:
+			others.length > 0
+				? {
+						service: 'https://sync.example.org',
+						machines: others.map((place) => place.machine.name ?? 'another machine')
+					}
+				: null
+	};
+}
+
 const handlers: Record<string, (args: Args) => unknown> = {
 	database_status: () => ({
 		state: fixtureDatabase,
@@ -566,6 +624,40 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		app_schema_version: 3
 	}),
 	workspaces: () => ({ workspaces }),
+	workspace_delete_preview: ({ workspace }) => deletePreview(String(workspace)),
+	workspace_delete: ({ workspace, confirm }) => {
+		const name = String(workspace);
+		if (fixtureDeleteRefused)
+			throw new Refusal(
+				'WORKSPACE_COPY_SOURCE',
+				`The workspace '${name}' is the copy source of 'scratch' on MacBook Pro; deleting it everywhere would break their history on other machines, so it can't be deleted yet.`,
+				{ workspace: name }
+			);
+		if (confirm !== name)
+			throw new Refusal(
+				'DELETE_NOT_CONFIRMED',
+				`Not deleted: you typed '${confirm}', not '${name}'.`,
+				{
+					workspace: name,
+					typed: confirm
+				}
+			);
+		const preview = deletePreview(name);
+		workspaces.splice(
+			workspaces.findIndex((w) => w.name === name && !w.read_only),
+			1
+		);
+		delete entries[name];
+		return {
+			deleted: {
+				workspace: name,
+				repo_root: preview.repo_root,
+				checkpointed: true,
+				left_service: false
+			},
+			erasing: preview.shared !== null
+		};
+	},
 	waiting_on_you: () => {
 		const waiting = (workspace: string) =>
 			list(workspace)
@@ -849,6 +941,16 @@ const handlers: Record<string, (args: Args) => unknown> = {
 				: [])
 		]
 	}),
+	sync_connect: ({ url, abandon_deletes }) => {
+		if (fixtureDeletesUnsent && (abandon_deletes as string[] | undefined)?.length !== 1)
+			throw deletesUnsent(`connecting to ${url}, another service,`);
+		return handlers.sync_status({});
+	},
+	sync_disconnect: ({ abandon_deletes }) => {
+		if (fixtureDeletesUnsent && (abandon_deletes as string[] | undefined)?.length !== 1)
+			throw deletesUnsent('disconnecting a connection the service removed, which leaves sync,');
+		return handlers.sync_status({});
+	},
 	sync_now: () => ({
 		sent: 0,
 		received: 0,

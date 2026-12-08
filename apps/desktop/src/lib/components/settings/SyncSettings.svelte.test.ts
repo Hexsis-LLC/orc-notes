@@ -110,7 +110,8 @@ describe('Given a machine that isn’t connected', () => {
 				token: 'ocs_connect_abc',
 				workspaces: [],
 				machine: { instructions: [], friction_policies: [] },
-				renumber: []
+				renumber: [],
+				abandon_deletes: []
 			});
 		});
 	});
@@ -922,5 +923,117 @@ describe('Given a Sync now the service refused because the admin removed this ma
 
 	it('Then it reads the sync status again', () => {
 		expect(statusReads).toBeGreaterThan(0);
+	});
+});
+
+/** `SYNC_DELETE_UNSENT`, as the core refuses a step that drops an unsent delete. */
+const unsentRefusal = {
+	code: 'SYNC_DELETE_UNSENT',
+	message:
+		"the user deleted the workspaces 'tmp-scratch' here, but their deletes haven't reached https://old.example.com yet",
+	details: { workspaces: ['tmp-scratch'], service: 'https://old.example.com' }
+};
+
+describe('Given a connect refused because a delete waits unsent for the old service', () => {
+	let backend: Backend;
+	const user = userEvent.setup();
+
+	beforeEach(async () => {
+		backend = mockBackend({
+			sync_status: () => notConnected,
+			sync_connect: ({ abandon_deletes }) => {
+				if ((abandon_deletes as string[]).length === 0) throw unsentRefusal;
+				return live();
+			}
+		});
+		await show();
+		await user.type(
+			screen.getByRole('textbox', { name: 'Service address' }),
+			'https://new.example.com'
+		);
+		await user.type(screen.getByLabelText('Connect token'), 'ocs_connect_abc');
+		await user.click(screen.getByRole('button', { name: 'Connect' }));
+		await settle();
+	});
+
+	afterEach(() => clearMocks());
+
+	it("Then it shows the refusal in the CLI's words", () => {
+		expect(screen.getByText(/haven't reached https:\/\/old.example.com yet/)).toBeTruthy();
+	});
+
+	it('Then it offers to abandon the delete', () => {
+		expect(screen.getByRole('button', { name: 'Abandon the delete…' })).toBeTruthy();
+	});
+
+	describe('When Abandon the delete… is pressed', () => {
+		beforeEach(async () => {
+			await user.click(screen.getByRole('button', { name: 'Abandon the delete…' }));
+			await settle();
+		});
+
+		it('Then the dialog says the old service keeps the workspace for good', () => {
+			expect(screen.getByRole('dialog').textContent).toContain('for good');
+		});
+
+		it('Then Abandon and connect waits for the name', () => {
+			expect(
+				(screen.getByRole('button', { name: 'Abandon and connect' }) as HTMLButtonElement).disabled
+			).toBe(true);
+		});
+
+		describe("When the workspace's name is typed and Abandon and connect is pressed", () => {
+			beforeEach(async () => {
+				await user.type(screen.getByRole('textbox', { name: /Type tmp-scratch/ }), 'tmp-scratch');
+				await user.click(screen.getByRole('button', { name: 'Abandon and connect' }));
+				await settle();
+			});
+
+			it("Then it connects abandoning that workspace's delete", () => {
+				const calls = backend.calls.filter((made) => made.command === 'sync_connect');
+				expect(calls.at(-1)?.args.abandon_deletes).toEqual(['tmp-scratch']);
+			});
+		});
+	});
+
+	describe('When Cancel is pressed', () => {
+		beforeEach(async () => {
+			await user.click(screen.getByRole('button', { name: 'Cancel' }));
+			await settle();
+		});
+
+		it('Then the refusal goes', () => {
+			expect(screen.queryByRole('button', { name: 'Abandon the delete…' })).toBeNull();
+		});
+	});
+});
+
+describe('Given a disconnect refused because a delete waits unsent', () => {
+	let backend: Backend;
+	const user = userEvent.setup();
+
+	beforeEach(async () => {
+		backend = mockBackend({
+			sync_status: () => live(),
+			sync_disconnect: ({ abandon_deletes }) => {
+				if ((abandon_deletes as string[]).length === 0) throw unsentRefusal;
+				return notConnected;
+			}
+		});
+		await show();
+		await user.click(screen.getByRole('button', { name: 'Disconnect' }));
+		await settle();
+		await user.click(screen.getByRole('button', { name: 'Abandon the delete…' }));
+		await settle();
+		await user.type(screen.getByRole('textbox', { name: /Type tmp-scratch/ }), 'tmp-scratch');
+		await user.click(screen.getByRole('button', { name: 'Abandon and disconnect' }));
+		await settle();
+	});
+
+	afterEach(() => clearMocks());
+
+	it("Then it disconnects abandoning that workspace's delete", () => {
+		const calls = backend.calls.filter((made) => made.command === 'sync_disconnect');
+		expect(calls.at(-1)?.args.abandon_deletes).toEqual(['tmp-scratch']);
 	});
 });
