@@ -1,7 +1,8 @@
 <!--
 	The app's sidebar: the Open reference field, the main navigation, the
-	workspaces, and Settings, on the side surface. 240 px wide unless its
-	handle (SidebarResizer) resized it beside the main column.
+	workspaces, and Settings, with the update the last check found above it,
+	on the side surface. 240 px wide unless its handle (SidebarResizer)
+	resized it beside the main column.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
@@ -30,7 +31,8 @@
 		waitingError = null,
 		workspaces = [],
 		version = null,
-		otherMachines = 0
+		otherMachines = 0,
+		update = null
 	}: {
 		children?: Snippet;
 		/** The drawer's Menu button, while the sidebar is a drawer. */
@@ -42,6 +44,8 @@
 		version?: string | null;
 		/** How many other machines' work this machine holds; Other machines shows only when some is. */
 		otherMachines?: number;
+		/** The newer release the last check found, which Settings installs; none when there's nothing to offer. */
+		update?: string | null;
 	} = $props();
 
 	const always = [
@@ -123,6 +127,17 @@
 	{/if}
 
 	<div class="foot">
+		{#if update}
+			<!-- Settings installs it; the sidebar only says it's there. -->
+			<a
+				class="item update"
+				href={resolve('/about')}
+				title={`Orc Notes ${update} is available. Settings installs it.`}
+			>
+				<Icon name="download" />
+				<span class="label">Update to {update}</span>
+			</a>
+		{/if}
 		<a
 			class={['item', { on: current(resolve('/about')) }]}
 			href={resolve('/about')}
@@ -278,6 +293,14 @@
 		text-align: center;
 	}
 	.foot {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
 		margin-top: auto;
+	}
+	/* One step brighter than its neighbours, never the accent: it waits for
+	   the person, it doesn't need them. */
+	.update {
+		color: var(--text);
 	}
 </style>

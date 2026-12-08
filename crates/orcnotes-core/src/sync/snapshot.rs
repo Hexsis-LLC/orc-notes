@@ -833,7 +833,8 @@ pub fn remove_received(conn: &Connection, gid: &str) -> Result<()> {
 /// harness instructions and global friction policies, with their history,
 /// as that machine holds them. Only a read-only copy of that machine does
 /// this, so the machine's later changes to them replay there (phase 3); any
-/// rows an earlier share mirrored are replaced. Every table must be one a
+/// rows an earlier share mirrored are replaced, each instruction keeping its
+/// row so the copy's rows that name it still do. Every table must be one a
 /// share carries, every column one the table has, and every instruction
 /// global or harness, every policy global.
 pub fn mirror_machine(conn: &Connection, share: &MachineSnapshot) -> Result<()> {
@@ -888,12 +889,39 @@ pub fn mirror_machine(conn: &Connection, share: &MachineSnapshot) -> Result<()> 
         }
     }
     conn.pragma_update(None, "defer_foreign_keys", true)?;
+    // An instruction an earlier share mirrored keeps its row, found by its
+    // global ID: the copy's acknowledgements, pending instructions, and
+    // other rows replayed since name it by that row, so a new row in its
+    // place would leave them naming none (issue #169).
+    let mirrored: BTreeMap<String, i64> = {
+        let mut stmt = conn.prepare(
+            "SELECT gid, id FROM instructions
+              WHERE workspace_id IS NULL AND owner_machine IS NULL AND gid IS NOT NULL",
+        )?;
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    // Each other row moves past every row this database has, the replaced
+    // ones too, so it never takes a number a kept row keeps.
+    let mut offsets: BTreeMap<&str, i64> = BTreeMap::new();
+    for (name, _) in MACHINE_TABLES {
+        if has_id(conn, name)? {
+            offsets.insert(
+                name,
+                conn.query_row(
+                    &format!("SELECT IFNULL(MAX(id), 0) FROM {name}"),
+                    [],
+                    |row| row.get(0),
+                )?,
+            );
+        }
+    }
     for (name, select) in MACHINE_TABLES.iter().rev() {
         let rows = select.replacen("SELECT *", "SELECT rowid", 1);
         conn.execute(&format!("DELETE FROM {name} WHERE rowid IN ({rows})"), [])?;
     }
-    // Each row moves past this database's own; a reference to a row the
-    // share holds follows it, and one to a row it doesn't is dropped.
+    // A reference to a row the share holds follows it, and one to a row it
+    // doesn't is dropped.
     let mut moved: BTreeMap<String, BTreeMap<i64, i64>> = BTreeMap::new();
     for (name, _) in MACHINE_TABLES {
         let Some(table) = share.tables.iter().find(|table| table.table == *name) else {
@@ -901,15 +929,8 @@ pub fn mirror_machine(conn: &Connection, share: &MachineSnapshot) -> Result<()> 
         };
         let refs = references(conn, name)?;
         let id_index = table.columns.iter().position(|c| c == "id");
-        let offset: i64 = if has_id(conn, name)? {
-            conn.query_row(
-                &format!("SELECT IFNULL(MAX(id), 0) FROM {name}"),
-                [],
-                |row| row.get(0),
-            )?
-        } else {
-            0
-        };
+        let gid_index = table.columns.iter().position(|c| c == "gid");
+        let offset = offsets.get(name).copied().unwrap_or(0);
         let columns = table
             .columns
             .iter()
@@ -922,7 +943,14 @@ pub fn mirror_machine(conn: &Connection, share: &MachineSnapshot) -> Result<()> 
             if let Some(index) = id_index
                 && let Some(old) = row[index].as_i64()
             {
-                let new = shift(old, offset)?;
+                let kept = (*name == "instructions")
+                    .then(|| gid_index.and_then(|index| row[index].as_str()))
+                    .flatten()
+                    .and_then(|gid| mirrored.get(gid).copied());
+                let new = match kept {
+                    Some(id) => id,
+                    None => shift(old, offset)?,
+                };
                 values[index] = rusqlite::types::Value::Integer(new);
                 moved
                     .entry((*name).to_owned())

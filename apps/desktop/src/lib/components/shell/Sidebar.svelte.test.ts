@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/svelte';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { resolve } from '$lib/nav/route';
 import Sidebar from './Sidebar.svelte';
 
 vi.mock('$app/state', () => ({ page: { url: new URL('http://app/') } }));
@@ -39,5 +40,35 @@ describe('Given no work from another machine', () => {
 		render(Sidebar, { otherMachines: 0 });
 
 		expect(screen.queryByRole('link', { name: /Other machines/ })).toBeNull();
+	});
+});
+
+describe('Given a newer release, 0.5.2, that the last check found', () => {
+	beforeEach(() => {
+		render(Sidebar, { update: '0.5.2' });
+	});
+
+	it('Then the sidebar offers the update to 0.5.2', () => {
+		expect(screen.queryByRole('link', { name: 'Update to 0.5.2' })).not.toBeNull();
+	});
+
+	it('Then the offer comes right before Settings', () => {
+		const offer = screen.getByRole('link', { name: 'Update to 0.5.2' });
+
+		expect(offer.nextElementSibling).toBe(screen.getByRole('link', { name: /^Settings/ }));
+	});
+
+	it('Then the offer opens Settings, where the update installs', () => {
+		const offer = screen.getByRole('link', { name: 'Update to 0.5.2' });
+
+		expect(offer.getAttribute('href')).toBe(resolve('/about'));
+	});
+});
+
+describe('Given no newer release to offer', () => {
+	it('When the sidebar shows, then it offers no update', () => {
+		render(Sidebar, { update: null });
+
+		expect(screen.queryByRole('link', { name: /^Update to/ })).toBeNull();
 	});
 });

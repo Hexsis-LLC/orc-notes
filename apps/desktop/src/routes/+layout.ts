@@ -23,6 +23,10 @@ export async function load() {
 		if (params.get('sync') === 'stopped') fixtures.setFixtureSyncStopped(true);
 		// Instructions kept from a machine the sync service no longer lists.
 		if (params.get('instructions') === 'removed') fixtures.setFixtureRemovedMachine(true);
+		// A newer release the last check found, which the sidebar offers, and
+		// a Check now slow enough to see it working.
+		if (params.get('update') === 'newer') fixtures.setFixtureNewerRelease(true);
+		if (params.get('check') === 'slow') fixtures.setFixtureSlowCheck(true);
 	}
 	// The platform picks the shortcuts and how they read, so it's known
 	// before anything renders; without an answer the app keeps macOS's.
