@@ -379,3 +379,16 @@ mod given_a_copy_of_the_mac_whose_ws_the_mac_deleted {
         );
     }
 }
+
+mod given_a_copy_of_the_mac_in_settings_workspaces {
+    use super::*;
+
+    // workspace-delete FR-018: another machine's row counts its sessions
+    // and entries from that machine's copy, as this machine's rows do.
+    #[test]
+    fn when_the_macs_workspace_is_previewed_then_it_counts_its_entries() {
+        let seeded = with_a_copy_of_the_mac();
+        let preview = commands::workspace_delete_preview(&seeded.state, Some(MAC), "ws").unwrap();
+        assert_eq!(preview["entries"], 3);
+    }
+}

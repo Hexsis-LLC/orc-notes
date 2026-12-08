@@ -155,6 +155,12 @@ fn deletes_unsent(unsent: &Unsent, leaving: Leaving<'_>) -> Error {
         .map(|name| format!("'{name}'"))
         .collect::<Vec<_>>()
         .join(", ");
+    // The facts the app says in its own words (workspace-delete FR-014).
+    let (kind, to, can_send) = match &leaving {
+        Leaving::Switch { url, back } => ("switch", Some(url.to_string()), *back),
+        Leaving::NewIdentity => ("new_identity", Some(unsent.service_url.clone()), false),
+        Leaving::Leave => ("leave", None, false),
+    };
     let (step, advice, again) = match leaving {
         Leaving::Switch { url, back } => (
             format!("connecting to {url}, another service,"),
@@ -195,6 +201,10 @@ fn deletes_unsent(unsent: &Unsent, leaving: Leaving<'_>) -> Error {
     .with_details(serde_json::json!({
         "workspaces": unsent.workspaces,
         "service": unsent.service_url,
+        "step": kind,
+        "to": to,
+        "can_send": can_send,
+        "token_used": false,
     }))
 }
 
@@ -462,7 +472,17 @@ fn used_up(url: &ServiceUrl, error: &Error, left: &str) -> Error {
         ),
     );
     match &error.details {
-        Some(details) => used.with_details(details.clone()),
+        Some(details) => {
+            let mut details = details.clone();
+            // An unsent delete's refusal says the token went, so the app asks
+            // for a new one before it goes ahead (review round 1 of #167).
+            if error.code == ErrorCode::SyncDeleteUnsent
+                && let Some(object) = details.as_object_mut()
+            {
+                object.insert("token_used".to_owned(), serde_json::Value::Bool(true));
+            }
+            used.with_details(details)
+        }
         None => used,
     }
 }

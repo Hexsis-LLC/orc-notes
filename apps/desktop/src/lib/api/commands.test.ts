@@ -126,3 +126,63 @@ describe('Given a backend', () => {
 		});
 	});
 });
+
+describe('Given a backend for the delete commands', () => {
+	let backend: Backend;
+
+	beforeEach(() => {
+		backend = mockBackend({
+			workspace_delete_preview: () => null,
+			workspace_delete: () => null,
+			sync_disconnect: () => null
+		});
+	});
+
+	afterEach(() => clearMocks());
+
+	describe("When a workspace's delete is previewed", () => {
+		beforeEach(async () => {
+			await api.workspaceDeletePreview('scratch');
+		});
+
+		it('Then the command gets the workspace', () => {
+			expect(backend.calls[0]).toEqual({
+				command: 'workspace_delete_preview',
+				args: { workspace: 'scratch' }
+			});
+		});
+	});
+
+	describe('When a workspace is deleted with the name typed', () => {
+		beforeEach(async () => {
+			await api.workspaceDelete('scratch', 'scratch');
+		});
+
+		it('Then the command gets the workspace and the confirmation', () => {
+			expect(backend.calls[0]).toEqual({
+				command: 'workspace_delete',
+				args: { workspace: 'scratch', confirm: 'scratch' }
+			});
+		});
+	});
+
+	describe('When the machine disconnects abandoning a delete', () => {
+		beforeEach(async () => {
+			await api.syncDisconnect('Leaving.', ['scratch']);
+		});
+
+		it('Then the command gets the workspaces abandoned', () => {
+			expect(backend.calls[0].args).toEqual({ reason: 'Leaving.', abandon_deletes: ['scratch'] });
+		});
+	});
+
+	describe('When the machine disconnects abandoning nothing', () => {
+		beforeEach(async () => {
+			await api.syncDisconnect('Leaving.');
+		});
+
+		it('Then the command abandons no delete', () => {
+			expect(backend.calls[0].args.abandon_deletes).toEqual([]);
+		});
+	});
+});

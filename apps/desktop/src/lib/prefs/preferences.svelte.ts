@@ -54,15 +54,6 @@ function remove(key: string): void {
 }
 
 /**
- * Forgets the view remembered for a deleted workspace, so a new workspace of
- * the same name opens in the list (workspace-delete FR-019, FR-020). A
- * storage failure changes nothing and never stops the delete.
- */
-export function forgetView(workspace: string): void {
-	remove(viewKey(workspace));
-}
-
-/**
  * Forgets everything the webview's storage keeps for a deleted workspace,
  * by its key: the view it opens in (`orcnotes.view.<key>`) and every map's
  * pan and zoom in it (`orcnotes.camera.<key>`, and `/entry/<id>` and

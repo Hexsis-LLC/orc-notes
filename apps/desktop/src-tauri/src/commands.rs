@@ -1321,12 +1321,66 @@ fn writable(
 /// the read-only store. It refuses what the delete would refuse here:
 /// another machine's workspace (`WORKSPACE_ON_OTHER_MACHINE`), a shared one
 /// on a machine the service removed (`SYNC_MACHINE_REMOVED`), and a copy
-/// source (`WORKSPACE_COPY_SOURCE`) (workspace-delete FR-017).
-pub fn workspace_delete_preview(state: &AppState, workspace: &str) -> CommandResult {
+/// source (`WORKSPACE_COPY_SOURCE`) (workspace-delete FR-017). `shared`
+/// says, for a shared workspace, the service it's erased from, null when
+/// this machine is on none, and the other machines it's erased on, which
+/// Settings › Workspaces shows; null for a workspace never shared. With
+/// `machine`, it counts another machine's workspace from that machine's
+/// read-only copy, for its row, which this machine never deletes.
+pub fn workspace_delete_preview(
+    state: &AppState,
+    machine: Option<&str>,
+    workspace: &str,
+) -> CommandResult {
+    if let Some(machine) = machine {
+        let preview = state.read_on(Some(machine), |tx| {
+            orcnotes_core::deletion::preview(tx, workspace)
+        })?;
+        let mut value = serde_json::to_value(preview)?;
+        value["shared"] = Value::Null;
+        return Ok(value);
+    }
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
-    let preview =
-        state.read(|tx| orcnotes_core::deletion::preview_checked(tx, &files, workspace))?;
-    Ok(serde_json::to_value(preview)?)
+    let (preview, shared) = state.read(|tx| {
+        let preview = orcnotes_core::deletion::preview_checked(tx, &files, workspace)?;
+        let gid: Option<String> = tx
+            .query_row(
+                "SELECT gid FROM workspaces WHERE name = ?1",
+                [workspace],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        let shared = match gid {
+            Some(gid) => orcnotes_core::sync::delete::shared(tx, &gid)?,
+            None => false,
+        };
+        Ok((preview, shared))
+    })?;
+    let mut value = serde_json::to_value(preview)?;
+    value["shared"] = if shared {
+        let settings = files.read()?;
+        let on = settings.connection.as_ref().or(settings
+            .last_disconnect
+            .as_ref()
+            .and_then(|disconnect| disconnect.paused.as_ref()));
+        json!({
+            "service": on.map(|connection| connection.service.url.clone()),
+            "machines": on
+                .map(|connection| {
+                    connection
+                        .machines
+                        .iter()
+                        .filter(|machine| machine.id != connection.machine.id)
+                        .map(|machine| machine.name.clone())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default(),
+        })
+    } else {
+        Value::Null
+    };
+    Ok(value)
 }
 
 /// Deletes the workspace `workspace` through the same

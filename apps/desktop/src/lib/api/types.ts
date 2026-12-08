@@ -456,3 +456,33 @@ export type SyncedNow = {
 	/** What it did, as a sentence. */
 	summary: string;
 };
+
+/** What deleting a workspace would remove, as the CLI shows before the name is typed (workspace-delete FR-017). */
+export type DeletePreview = {
+	workspace: string;
+	repo_root: string | null;
+	/** Every session, open, closed, or deleted. */
+	sessions: number;
+	/** The open sessions' names. */
+	open_sessions: string[];
+	/** Every live entry. */
+	entries: number;
+	/** Live entries outside the done group. */
+	unfinished_entries: number;
+	fog_items: number;
+	log_lines: number;
+	workspace_instructions: number;
+	/** For a shared workspace, the service it's erased from (null when on none) and the other machines; null when never shared. */
+	shared: { service: string | null; machines: string[] } | null;
+};
+
+/** A workspace deleted in the app: what the delete did, and whether it still waits for the sync worker to send it. */
+export type WorkspaceDeleted = {
+	deleted: {
+		workspace: string;
+		repo_root: string | null;
+		checkpointed: boolean;
+		left_service: boolean;
+	};
+	erasing: boolean;
+};
