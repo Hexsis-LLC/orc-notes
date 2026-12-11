@@ -19,14 +19,6 @@ case "$1" in
   run)
     case " $* " in
       *" -- version "*) echo 0.3.0 ;;
-      *" -- release-gate "*)
-        # A test that wants the gate to refuse writes the refusal here.
-        if [ -f "$STAND_IN_DIR/release-gate-refuses" ]; then
-          cat "$STAND_IN_DIR/release-gate-refuses" >&2
-          exit 1
-        fi
-        echo "the workspace-delete release gate passes"
-        ;;
       *" -- verify-signature "*) echo "signed by the app's update key" ;;
       *" -- manifest "*) echo '{}' ;;
       *" -- cask "*) printf 'cask "orc-notes" do\n  version "0.3.0"\n  sha256 "x"\nend\n' ;;

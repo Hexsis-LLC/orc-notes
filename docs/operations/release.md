@@ -49,8 +49,6 @@ CI runs `task check` on pull requests and on pushes to `main` ([setup.md](../dev
 
 ### What the scripts refuse
 
-`build-macos.sh` and `build-linux.sh`, and their dry runs, first run the workspace-delete track's release gate (`release-tools release-gate`, [ADR 0023](../adr/0023-let-only-a-person-delete-a-workspace.md)). It stops a build whose CLI has `orcnotes workspace delete` while the tree lacks the `workspace.delete` operation, the sync service's `erase_workspace`, or the receiver's `apply_workspace_delete`, naming each one missing, so no release carries a delete that would leave a shared workspace on the sync service and the other machines. It counts the command when `WorkspaceCommand` in `crates/orcnotes/src/cli.rs` has a `Delete` variant, or any file under `crates/orcnotes/src` names `WorkspaceCommand::Delete`, and it stops the build too when it can't find `WorkspaceCommand` in `cli.rs`, since it can't tell. The track removes the gate once it is on `main`.
-
 `build-macos.sh` stops, writing nothing to publish, when:
 
 - `TAURI_SIGNING_PRIVATE_KEY` or its password is set in the shell (name the key's files instead, below);
