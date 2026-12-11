@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import type { Component } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { installFixtures, setFixturePlatform } from '$lib/api/fixtures/index';
+import { installFixtures, requestClose, setFixturePlatform } from '$lib/api/fixtures/index';
 import { setPlatform } from '$lib/platform';
 import { clearMocks } from '$lib/api/testing';
 import { settle } from '$lib/testing/entries';
@@ -242,6 +242,9 @@ const ALLOWED_COMMANDS = new Set([
 	// Settings › Workspaces reads what a delete would remove; the delete
 	// itself waits for the name typed, which no press here does.
 	'workspace_delete_preview',
+	// Settings › General reads what closing the window does, the app's own
+	// setting (close-to-menu-bar FR-011).
+	'close_behaviour',
 	'plugin:clipboard-manager|write_text',
 	'plugin:opener|open_url',
 	'plugin:deep-link|get_current',
@@ -303,6 +306,24 @@ describe('Given the list with the sample data', () => {
 		});
 
 		it('Then axe-core reports no violations with the popover open', async () => {
+			expect(await axeViolations()).toEqual([]);
+		});
+	});
+});
+
+// close-to-menu-bar AC-006: the close prompt shows over every view.
+describe('Given the list with the sample data and the close behaviour set to ask', () => {
+	afterEach(() => clearMocks());
+
+	describe('When the window is closed', () => {
+		beforeEach(async () => {
+			await open('the list');
+			await requestClose();
+			await settle();
+			if (!document.querySelector('dialog[open]')) throw new Error("The prompt didn't open.");
+		});
+
+		it('Then axe-core reports no violations with the prompt open', async () => {
 			expect(await axeViolations()).toEqual([]);
 		});
 	});

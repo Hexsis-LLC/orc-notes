@@ -2,6 +2,8 @@ export { api, commandNames, type CommandName } from './commands';
 export { ApiError, databaseStateCodes } from './errors';
 export {
 	eventNames,
+	onCloseBehaviourChanged,
+	onCloseRequested,
 	onMenu,
 	onOpenReference,
 	onSyncChanged,

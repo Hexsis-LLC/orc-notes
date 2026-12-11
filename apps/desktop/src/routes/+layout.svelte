@@ -12,6 +12,7 @@
 	import Toaster from '$lib/components/shell/Toaster.svelte';
 	import DatabaseState from '$lib/components/DatabaseState.svelte';
 	import CopyLink from '$lib/components/CopyLink.svelte';
+	import ClosePrompt from '$lib/components/shell/ClosePrompt.svelte';
 	import AppShell from '$lib/components/shell/AppShell.svelte';
 	import HistoryControls from '$lib/components/shell/HistoryControls.svelte';
 	import MenuButton from '$lib/components/shell/MenuButton.svelte';
@@ -225,3 +226,5 @@
 
 <Announcer />
 <Toaster />
+<!-- Closing the window with the close behaviour set to ask (close-to-menu-bar FR-004). -->
+<ClosePrompt />
