@@ -859,3 +859,65 @@ mod given_a_copy_being_rebuilt_on_a_machine_that_disconnected {
         );
     }
 }
+
+/// The Mac deleted its `repo`, and the PC's copy received the delete
+/// (workspace-delete FR-008, FR-011): a read of the Mac's `repo` on the PC
+/// is refused as deleted there, and says nothing on the PC needs doing.
+mod given_the_mac_deleted_its_workspace_held_on_the_pc {
+    use super::*;
+    use support::terminal::{Stdout, run_at_terminal};
+
+    fn act() -> (SyncService, Env, Env) {
+        let (service, mac, pc) = setup();
+        let deleted = run_at_terminal(
+            &mac,
+            &mac.repo,
+            &["workspace", "delete", "repo"],
+            b"repo\n",
+            Stdout::Terminal,
+        );
+        assert_eq!(deleted.code, 0, "{deleted:?}");
+        mac.ok(&["sync", "now"]);
+        pc.ok(&["sync", "now"]);
+        (service, mac, pc)
+    }
+
+    #[test]
+    fn when_it_is_read_with_machine_then_it_is_refused_as_deleted() {
+        let (_service, _mac, pc) = act();
+
+        let refused = json_outside(
+            &pc,
+            &["entry", "list", "--machine", "mac", "--workspace", "repo"],
+        );
+
+        assert_eq!(refused["error"]["code"], "WORKSPACE_DELETED");
+    }
+
+    #[test]
+    fn when_its_reference_is_shown_then_it_is_refused_as_deleted() {
+        let (_service, _mac, pc) = act();
+
+        let refused = json_outside(&pc, &["show", "orcnotes://mac@repo"]);
+
+        assert_eq!(refused["error"]["code"], "WORKSPACE_DELETED");
+    }
+
+    #[test]
+    fn when_it_is_read_with_machine_then_the_message_says_nothing_here_needs_doing() {
+        let (_service, _mac, pc) = act();
+
+        let refused = json_outside(
+            &pc,
+            &["entry", "list", "--machine", "mac", "--workspace", "repo"],
+        );
+
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .unwrap()
+                .ends_with("Nothing on this machine needs doing."),
+            "{refused}"
+        );
+    }
+}

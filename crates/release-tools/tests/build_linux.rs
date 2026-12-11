@@ -67,6 +67,10 @@ fn repository() -> (Sandbox, PathBuf) {
         copy(path);
     }
     std::fs::write(repo.join("packaging/deb/shlibs"), "libc.so.6\tlibc6\n").unwrap();
+    // A CLI without `workspace delete`, so the release gate passes.
+    let cli = repo.join("crates/orcnotes/src/cli.rs");
+    std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+    std::fs::write(&cli, "pub enum WorkspaceCommand {\n    List,\n}\n").unwrap();
     std::fs::write(repo.join(".gitignore"), "target/\n").unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["add", "."]);
@@ -852,4 +856,41 @@ fn path_without_docker(sandbox: &Sandbox) -> PathBuf {
         }
     }
     bin
+}
+
+// The workspace-delete track's release gate comes first in the preflight,
+// so it refuses on any platform, before the build checks the system.
+mod given_a_tree_with_a_local_only_delete {
+    use super::*;
+
+    fn act() -> (Sandbox, PathBuf, Run) {
+        let (sandbox, repo) = repository();
+        let cli = repo.join("crates/orcnotes/src/cli.rs");
+        std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+        std::fs::write(
+            &cli,
+            "pub enum WorkspaceCommand {\n    Delete {\n        name: String,\n    },\n}\n",
+        )
+        .unwrap();
+        let run = build(&sandbox, &repo, &[("RELEASE_DRY_RUN", "1")]);
+        (sandbox, repo, run)
+    }
+
+    #[test]
+    fn when_it_is_built_then_it_is_refused_at_the_release_gate() {
+        let (_, _, run) = act();
+        assert!(!run.success);
+        assert!(
+            run.stderr
+                .contains("the workspace-delete track's release gate holds"),
+            "{}",
+            run.stderr
+        );
+    }
+
+    #[test]
+    fn when_it_is_built_then_nothing_is_built() {
+        let (_, repo, _) = act();
+        assert!(!repo.join("target").exists());
+    }
 }

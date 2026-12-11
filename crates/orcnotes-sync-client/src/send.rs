@@ -229,7 +229,7 @@ fn try_send(
     store.write(|tx| {
         // Before anything reaches the service, this identity's service is
         // recorded, as a connection made before the record existed has none
-        // (workspace-rename FR-004).
+        // (workspace-rename FR-004, workspace-delete FR-015).
         orcnotes_core::sync::identity::record(tx, &machine, &connection.service.id)?;
         outbox::split_oversized(tx, &machine).map(|_| ())
     })?;
@@ -356,7 +356,12 @@ pub fn permanent(failure: &Failure) -> bool {
             "OP_MACHINE_MISMATCH",
             "TOO_MANY_OPS",
             "INVALID_REQUEST",
+            // A delete of a workspace another machine first sent, or that
+            // the service can't erase as sent (workspace-delete FR-012): the
+            // person settles it.
             "WORKSPACE_ON_OTHER_MACHINE",
+            "WORKSPACE_UNKNOWN",
+            "SCRUBBED_REFUSED",
         ]
         .contains(&code.as_str())
     )

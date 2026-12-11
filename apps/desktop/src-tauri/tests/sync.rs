@@ -81,6 +81,7 @@ fn connected() -> Connected {
         Vec::new(),
         Default::default(),
         Vec::new(),
+        &[],
     )
     .unwrap();
     Connected {
@@ -236,7 +237,7 @@ mod given_a_connected_machine {
             let connected = connected();
             start_worker(&connected.state);
             wait_for(&connected.state, is_live);
-            commands::sync_disconnect(&connected.state, "Moving machines.").unwrap();
+            commands::sync_disconnect(&connected.state, "Moving machines.", &[]).unwrap();
             let live = wait_for(&connected.state, |live| live.stream == Stream::Off);
             (connected, live)
         }
@@ -276,6 +277,7 @@ mod given_a_connected_machine {
             Vec::new(),
             Default::default(),
             Vec::new(),
+            &[],
         )
         .unwrap_err();
 
@@ -298,6 +300,7 @@ fn given_a_machine_with_a_database_when_it_connects_then_other_machines_names_th
         Vec::new(),
         Default::default(),
         Vec::new(),
+        &[],
     )
     .unwrap();
 
@@ -326,6 +329,7 @@ mod given_the_app_following_a_machine_that_isnt_connected {
             &service.url(),
             &token,
             orcnotes_sync_client::connection::Share::Everything,
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
         )
         .unwrap();
 
@@ -348,8 +352,12 @@ mod given_the_app_following_a_connected_machine {
     fn when_the_cli_disconnects_it_then_the_apps_stream_shows_off() {
         let connected = setup();
 
-        orcnotes_sync_client::connection::disconnect(&cli_files(&connected.state), "From the CLI.")
-            .unwrap();
+        orcnotes_sync_client::connection::disconnect(
+            &cli_files(&connected.state),
+            "From the CLI.",
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+        )
+        .unwrap();
 
         let live = wait_for(&connected.state, |live| live.stream == Stream::Off);
         assert_eq!(live.stream, Stream::Off);
@@ -359,8 +367,12 @@ mod given_the_app_following_a_connected_machine {
     fn when_the_cli_disconnects_it_then_the_service_no_longer_holds_its_stream() {
         let connected = setup();
 
-        orcnotes_sync_client::connection::disconnect(&cli_files(&connected.state), "From the CLI.")
-            .unwrap();
+        orcnotes_sync_client::connection::disconnect(
+            &cli_files(&connected.state),
+            "From the CLI.",
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+        )
+        .unwrap();
 
         let deadline = Instant::now() + Duration::from_secs(10);
         while connected.service.is_live(&connected.uid) && Instant::now() < deadline {
@@ -375,7 +387,12 @@ mod given_the_app_following_a_connected_machine {
         connected.service.remove_and_close(&connected.uid);
         wait_for(&connected.state, |live| live.stream == Stream::Removed);
         let files = cli_files(&connected.state);
-        orcnotes_sync_client::connection::disconnect(&files, "Removed on the service.").unwrap();
+        orcnotes_sync_client::connection::disconnect(
+            &files,
+            "Removed on the service.",
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+        )
+        .unwrap();
         let (_uid, token) = connected.service.add_machine("mac-again");
 
         orcnotes_sync_client::connection::connect(
@@ -383,6 +400,7 @@ mod given_the_app_following_a_connected_machine {
             &connected.service.url(),
             &token,
             orcnotes_sync_client::connection::Share::Everything,
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
         )
         .unwrap();
 
@@ -563,6 +581,7 @@ mod given_a_machine_with_a_workspace_that_isnt_connected {
             Vec::new(),
             Default::default(),
             Vec::new(),
+            &[],
         )
         .unwrap_err();
 
@@ -580,6 +599,7 @@ mod given_a_machine_with_a_workspace_that_isnt_connected {
             vec!["orc-notes".to_owned()],
             Default::default(),
             Vec::new(),
+            &[],
         )
         .unwrap();
 
@@ -604,9 +624,10 @@ fn given_a_paused_machine_the_admin_removed_and_added_again_when_it_connects_lis
         vec!["orc-notes".to_owned()],
         Default::default(),
         Vec::new(),
+        &[],
     )
     .unwrap();
-    commands::sync_disconnect(&state, "Travelling.").unwrap();
+    commands::sync_disconnect(&state, "Travelling.", &[]).unwrap();
     service.remove(&uid);
     let (_again, token) = service.add_machine("mac");
     let shown = commands::sync_status(&state).unwrap();
@@ -619,6 +640,7 @@ fn given_a_paused_machine_the_admin_removed_and_added_again_when_it_connects_lis
         listed,
         Default::default(),
         Vec::new(),
+        &[],
     )
     .unwrap();
 
@@ -649,8 +671,12 @@ mod given_a_live_worker_whose_machine_the_cli_disconnects {
         let connected = connected();
         start_worker(&connected.state);
         wait_for(&connected.state, is_live);
-        orcnotes_sync_client::connection::disconnect(&cli_files(&connected.state), "From the CLI.")
-            .unwrap();
+        orcnotes_sync_client::connection::disconnect(
+            &cli_files(&connected.state),
+            "From the CLI.",
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+        )
+        .unwrap();
         let dir = connected.state.dir().to_path_buf();
         let changed = connected
             .state
@@ -998,6 +1024,7 @@ fn given_a_machine_that_connected_sharing_a_workspace_when_its_worker_goes_live_
         vec!["orc-notes".to_owned()],
         Default::default(),
         Vec::new(),
+        &[],
     )
     .unwrap();
 

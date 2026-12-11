@@ -280,6 +280,7 @@ impl Naming<'_> {
 
     fn body<T>(&self, args: T) -> Result<Body<T>> {
         Ok(Body {
+            scrubbed: None,
             v: op::BODY_VERSION,
             session: self.session.map(|name| self.session(name)).transpose()?,
             carry_out: self
@@ -1389,7 +1390,12 @@ pub fn command_of(
         Operation::WorkspaceSnapshot(_)
         | Operation::MachineSnapshot(_)
         | Operation::WorkspaceLocate(_)
-        | Operation::OperationPart(_) => return Ok(None),
+        | Operation::OperationPart(_)
+        // An erased operation applies as nothing; a delete is applied by
+        // `orcnotes_core::sync::apply_workspace_delete`, not as a command
+        // (workspace-delete FR-009, FR-011).
+        | Operation::OperationErased(_)
+        | Operation::WorkspaceDelete(_) => return Ok(None),
         Operation::WorkspaceCreate(b) => Command::Init(InitArgs {
             empty: matches!(b.args.source, op::InitSource::Empty),
             from: match &b.args.source {
@@ -1806,8 +1812,13 @@ pub fn command_of(
             follow_ups: n.follow_ups(&b.args.follow_ups)?,
         }),
     };
-    let (session, carry_out) =
-        operation.common(|common| (common.session.clone(), common.carry_out.clone()));
+    // A scrubbed operation's session no longer exists anywhere, so it
+    // replays with none and carries nothing out (workspace-delete FR-010).
+    let (session, carry_out) = if operation.is_scrubbed() {
+        (None, Vec::new())
+    } else {
+        operation.common(|common| (common.session.clone(), common.carry_out.clone()))
+    };
     let kind = operation.kind();
     Ok(Some(Replayed {
         command,

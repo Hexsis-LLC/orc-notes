@@ -62,8 +62,11 @@ fn main() -> ExitCode {
         Err(error) => return output::emit(Err(error.into()), cli.json, &[], None),
     };
     let data_moved = data_moved.as_ref();
-    // Every refusal from here on is kept in the refusal log (FR-058).
+    // Every refusal from here on is kept in the refusal log (FR-058). A
+    // command only a person completes logs its refusals with no locator, so
+    // the row names no workspace (workspace-delete FR-002).
     let command = cli::command_name(&matches);
+    let locate = cli.command.kind() != cli::Kind::Person;
     let log = |code: orcnotes_core::ErrorCode| {
         log_refusal(
             &data_dir,
@@ -72,6 +75,7 @@ fn main() -> ExitCode {
             cli.session.as_deref(),
             cli.workspace.as_deref(),
             None,
+            locate,
         )
     };
     // An argument passed and ignored is refused (FR-011).
@@ -111,6 +115,7 @@ fn main() -> ExitCode {
             session.as_deref(),
             workspace.as_deref(),
             None,
+            locate,
         )
     };
     let mut cli = cli;
@@ -162,9 +167,10 @@ fn main() -> ExitCode {
             }
         }
     }
-    // The `skills` commands handle the installed copy themselves.
+    // The `skills` commands handle the installed copy themselves, and a
+    // command only a person completes needs no skill.
     let refresh = match kind {
-        cli::Kind::Skills => skill::Refresh::Nothing,
+        cli::Kind::Skills | cli::Kind::Person => skill::Refresh::Nothing,
         cli::Kind::Read | cli::Kind::Write => skill::refresh(),
     };
     if kind == cli::Kind::Write
@@ -244,8 +250,9 @@ fn main() -> ExitCode {
     }
     // A write that committed sends what this machine queued, within 1.5
     // seconds; a service that doesn't answer leaves it queued, and says so
-    // (sync-service FR-017).
-    if kind == cli::Kind::Write
+    // (sync-service FR-017). A person's delete sends too, so the other
+    // machines learn of it (workspace-delete FR-004).
+    if matches!(kind, cli::Kind::Write | cli::Kind::Person)
         && let Ok(output) = &mut result
     {
         drop(ctx);
@@ -298,6 +305,7 @@ fn main() -> ExitCode {
             workspace.as_deref(),
             now.as_deref(),
             hold.as_ref().map(|hold| hold.fingerprint.as_str()),
+            locate,
         );
     }
     output::emit(result, cli.json, &notices, data_moved)
@@ -406,8 +414,8 @@ fn mark_repeat(
 }
 
 /// Records a refusal in the refusal log of the database in `data_dir`,
-/// finding the workspace from the folder the command ran in. It never fails
-/// and never changes the refusal (FR-059).
+/// finding the workspace from the folder the command ran in when `locate`
+/// is set. It never fails and never changes the refusal (FR-059).
 fn log_refusal(
     data_dir: &Path,
     code: &str,
@@ -415,13 +423,18 @@ fn log_refusal(
     session: Option<&str>,
     workspace: Option<&str>,
     hold: Option<&str>,
+    locate: bool,
 ) {
-    log_refusal_in(data_dir, code, command, session, workspace, None, hold);
+    log_refusal_in(
+        data_dir, code, command, session, workspace, None, hold, locate,
+    );
 }
 
 /// [`log_refusal`], naming the workspace `renamed` by its name now, for a
 /// refusal of one of its former names, which the folder's lookup can't
-/// find.
+/// find. A command only a person completes, with `locate` unset, names no
+/// workspace (workspace-delete FR-002).
+#[allow(clippy::too_many_arguments)]
 fn log_refusal_in(
     data_dir: &Path,
     code: &str,
@@ -430,8 +443,10 @@ fn log_refusal_in(
     workspace: Option<&str>,
     renamed: Option<&str>,
     hold: Option<&str>,
+    locate: bool,
 ) {
     let locator = match renamed {
+        _ if !locate => None,
         Some(now) => Some(orcnotes_core::detect::Locator::Named(now.to_owned())),
         None => std::env::current_dir()
             .ok()
@@ -475,6 +490,7 @@ fn log_usage_error(args: &[std::ffi::OsString]) {
         flag_value(&words, "--session"),
         flag_value(&words, "--workspace"),
         None,
+        true,
     );
 }
 

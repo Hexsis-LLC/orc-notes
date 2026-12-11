@@ -1,15 +1,16 @@
 <!--
 	Settings (FR-036, FR-037): updates, with the update-check switch the CLI
 	shares; Sync, this machine's connection to the sync service its owner
-	hosts (sync-service FR-013); the app's, the CLI's, and the skill's
+	hosts (sync-service FR-013); Workspaces, where a person deletes one, the
+	one change to work the app makes (workspace-delete FR-018); the app's, the CLI's, and the skill's
 	versions with their update actions; and About. Update app downloads, verifies, and installs the newest
 	release, then asks the person to restart (release-homebrew FR-010); the
 	CLI inside the app updates with it. `orcnotes update` opens Settings with
 	`orcnotes://app/update`, which starts the install (FR-011). While update checks
 	are off, every update action is disabled and says why. While a check runs,
 	by hand from any window or automatically, Check now shows it working and
-	waits for it rather than starting another. Changing anything here touches
-	only Orc Notes itself (ADR 0007).
+	waits for it rather than starting another. Changing anything else here
+	touches only Orc Notes itself (ADR 0007).
 -->
 <script lang="ts">
 	import { writeText } from '@tauri-apps/plugin-clipboard-manager';
@@ -36,6 +37,7 @@
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
 	import Switch from '$lib/components/settings/Switch.svelte';
 	import SyncSettings from '$lib/components/settings/SyncSettings.svelte';
+	import WorkspaceSettings from '$lib/components/settings/WorkspaceSettings.svelte';
 	import { harnessName } from '$lib/format/harness';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { toasts } from '$lib/nav/toasts.svelte';
@@ -403,6 +405,8 @@
 		</div>
 
 		<SyncSettings />
+
+		<WorkspaceSettings />
 
 		{#if versions.value}
 			{@const v = versions.value}

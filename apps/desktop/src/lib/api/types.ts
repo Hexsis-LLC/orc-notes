@@ -46,6 +46,13 @@ export type MachinePlace = {
 	location: Location | null;
 };
 
+/**
+ * A workspace the record of deletions names, with the machine whose
+ * read-only copy held it, or null for this machine's, and when it was last
+ * deleted (workspace-delete FR-020).
+ */
+export type DeletedName = { workspace: string; machine: string | null; deleted_at: string };
+
 export type WorkspaceCard = Workspace & {
 	open_sessions: number;
 	waiting_on_human: number;
@@ -458,10 +465,56 @@ export type SyncedNow = {
 	waiting: number;
 	seq: number;
 	stopped: StoppedCopyInfo[];
+	/** The copies waiting to apply their machine's delete again, as writing this machine's own database failed (workspace-delete FR-011). */
+	retrying: { machine: string; seq: number; tries: number; why: string }[];
+	/** The deletes this run ignored, each saying which: another machine's delete of a workspace its copy doesn't hold (workspace-delete FR-011). */
+	ignored: string[];
 	/** Whether it fetched the other machines' work again, as the service no longer held what this machine had seen. */
 	rebuilt: boolean;
 	/** How many of this machine's operations it sent again, as the service had lost them. */
 	resent: number;
 	/** What it did, as a sentence. */
 	summary: string;
+};
+
+/** What deleting a workspace would remove, as the CLI shows before the name is typed (workspace-delete FR-017). */
+export type DeletePreview = {
+	workspace: string;
+	repo_root: string | null;
+	/** Every session, open, closed, or deleted. */
+	sessions: number;
+	/** The open sessions' names. */
+	open_sessions: string[];
+	/** Every live entry. */
+	entries: number;
+	/** Live entries outside the done group. */
+	unfinished_entries: number;
+	fog_items: number;
+	log_lines: number;
+	workspace_instructions: number;
+	/** For a shared workspace, the service it's erased from (null when on none) and the other machines; null when never shared. */
+	shared: { service: string | null; machines: string[] } | null;
+};
+
+/** A workspace deleted in the app: what the delete did, and whether it still waits for the sync worker to send it. */
+/** Why the record of deletions wasn't written, as the core says it. */
+export type RecordFailure = {
+	kind: 'unreadable' | 'unwritable';
+	path: string;
+	reason: string;
+};
+
+export type WorkspaceDeleted = {
+	deleted: {
+		workspace: string;
+		repo_root: string | null;
+		/** Whether the record of deletions holds it, so a checkout of it is told it was deleted. */
+		record_written: boolean;
+		record_failure: RecordFailure | null;
+		checkpointed: boolean;
+		/** Why the checkpoint failed, when it failed other than for a reader. */
+		checkpoint_failure: string | null;
+		left_service: boolean;
+	};
+	erasing: boolean;
 };

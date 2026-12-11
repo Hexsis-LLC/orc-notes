@@ -1,8 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { ApiError } from './errors';
 import { splitKey } from '$lib/nav/machine';
-import { moveViews } from '$lib/prefs/preferences.svelte';
+import { forgetDeleted, moveViews } from '$lib/prefs/preferences.svelte';
 import type {
+	DeletedName,
 	ActivityItem,
 	Comparison,
 	DatabaseStatus,
@@ -24,6 +25,8 @@ import type {
 	Platform,
 	SkillStatus,
 	MachineShare,
+	DeletePreview,
+	WorkspaceDeleted,
 	Renumbered,
 	SyncStatus,
 	UpdateCheck,
@@ -77,7 +80,9 @@ export const commandNames = [
 	'sync_connect',
 	'sync_disconnect',
 	'other_machines',
-	'sync_now'
+	'sync_now',
+	'workspace_delete_preview',
+	'workspace_delete'
 ] as const;
 
 export type CommandName = (typeof commandNames)[number];
@@ -96,6 +101,20 @@ export function setRenameFollower(
 	renameFollower = follower;
 }
 
+/** Who leaves a deleted workspace when a command refuses it as deleted. */
+let deleteFollower: ((error: ApiError, machine: string | null) => boolean) | null = null;
+
+/**
+ * Sets the one handler every command's `WORKSPACE_DELETED` goes to
+ * (workspace-delete FR-020), or none with null. The app's root layout sets
+ * it, as it does the rename follower.
+ */
+export function setDeleteFollower(
+	follower: ((error: ApiError, machine: string | null) => boolean) | null
+): void {
+	deleteFollower = follower;
+}
+
 async function call<T>(command: CommandName, args: Record<string, unknown> = {}): Promise<T> {
 	let value: T;
 	try {
@@ -106,12 +125,34 @@ async function call<T>(command: CommandName, args: Record<string, unknown> = {})
 		// there, so its key and path name that machine (sync-service FR-030).
 		const machine = typeof args.machine === 'string' ? args.machine : null;
 		if (error.code === 'WORKSPACE_RENAMED') renameFollower?.(error, machine);
+		// A reference names its machine in its own text, which the refusal
+		// doesn't carry, so the router follows its delete (open.ts). A delete
+		// preview's row in Settings › Workspaces is going, and the delete
+		// that took it says so itself (review of #184, L2). The follower says
+		// whether it left the route, which marks the refusal.
+		if (
+			error.code === 'WORKSPACE_DELETED' &&
+			command !== 'resolve_reference' &&
+			command !== 'workspace_delete_preview' &&
+			deleteFollower?.(error, machine)
+		) {
+			error.followed = true;
+		}
 		throw error;
 	}
 	// A rename the app never met as a refusal still moves the view it
 	// remembered for the workspace's former name (FR-019).
 	if (command === 'workspaces') {
-		moveViews((value as { workspaces?: WorkspaceCard[] }).workspaces ?? []);
+		const { workspaces = [], deleted = [] } = value as {
+			workspaces?: WorkspaceCard[];
+			deleted?: DeletedName[];
+		};
+		// A delete the app never met as a refusal, from the CLI or while the
+		// app was closed, still forgets what it remembered (workspace-delete
+		// FR-020). It goes first, so a workspace renamed into a deleted name
+		// then moves its own view over the deleted one's.
+		forgetDeleted(deleted, workspaces);
+		moveViews(workspaces);
 	}
 	return value;
 }
@@ -127,7 +168,7 @@ function on(key: string): { workspace: string; machine?: string } {
 
 export const api = {
 	databaseStatus: () => call<DatabaseStatus>('database_status'),
-	workspaces: () => call<{ workspaces: WorkspaceCard[] }>('workspaces'),
+	workspaces: () => call<{ workspaces: WorkspaceCard[]; deleted: DeletedName[] }>('workspaces'),
 	waitingOnYou: () =>
 		call<{
 			total: number;
@@ -234,18 +275,40 @@ export const api = {
 	platform: () => call<{ platform: Platform }>('platform'),
 	quitApp: () => call<null>('quit_app'),
 	syncStatus: () => call<SyncStatus>('sync_status'),
-	/** Connects, sharing and renumbering exactly what Settings showed. */
+	/**
+	 * Connects, sharing and renumbering exactly what Settings showed.
+	 * `abandonDeletes` names the workspaces whose unsent deletes the person
+	 * typed to abandon (workspace-delete FR-014).
+	 */
 	syncConnect: (
 		url: string,
 		token: string,
 		workspaces: string[],
 		machine: MachineShare,
-		renumber: Renumbered[]
-	) => call<SyncStatus>('sync_connect', { url, token, workspaces, machine, renumber }),
-	syncDisconnect: (reason: string) => call<SyncStatus>('sync_disconnect', { reason }),
+		renumber: Renumbered[],
+		abandonDeletes: string[] = []
+	) =>
+		call<SyncStatus>('sync_connect', {
+			url,
+			token,
+			workspaces,
+			machine,
+			renumber,
+			abandon_deletes: abandonDeletes
+		}),
+	syncDisconnect: (reason: string, abandonDeletes: string[] = []) =>
+		call<SyncStatus>('sync_disconnect', { reason, abandon_deletes: abandonDeletes }),
 	/** The other machines' work, from this machine's read-only copies. */
 	otherMachines: () =>
 		call<{ machines: OtherMachine[]; this_machine: MachineRef | null }>('other_machines'),
 	/** Sends what's queued and fetches the other machines' work at once. */
-	syncNow: () => call<SyncedNow>('sync_now')
+	syncNow: () => call<SyncedNow>('sync_now'),
+	/**
+	 * What deleting a workspace would remove, or why it can't be deleted here;
+	 * another machine's, by its key, counted from that machine's copy.
+	 */
+	workspaceDeletePreview: (key: string) => call<DeletePreview>('workspace_delete_preview', on(key)),
+	/** Deletes a workspace once `confirm`, the name the person typed, is its name. */
+	workspaceDelete: (workspace: string, confirm: string) =>
+		call<WorkspaceDeleted>('workspace_delete', { workspace, confirm })
 };

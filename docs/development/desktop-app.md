@@ -14,19 +14,15 @@ Every front-end tool, including Tauri's CLI, comes from the app's pnpm devDepend
 
 ## Run it
 
-```sh
-task app:dev
-```
-
-`task app:dev` installs the front end from the frozen lockfile and runs `pnpm tauri dev`, which starts the Vite dev server and opens the app. It doesn't set `ORCNOTES_DATA_DIR`, so it opens **your real Orc Notes database**. That's safe because the app opens the database read-only and never creates, migrates, or backs it up ([ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)), and a development build never moves the data folder from before the rename to Orc Notes: when that folder still holds a database, it says so and asks you to run any `orcnotes` command, which moves it. Only an installed release build marked by `scripts/release/build-macos.sh` moves it itself ([ADR 0012](../adr/0012-rename-to-orc-notes.md)).
-
-To run it against other data, set the data folder for the app and for the CLI that seeds it:
+Run it on a temporary data folder, set for the app and for the CLI that seeds it:
 
 ```sh
 export ORCNOTES_DATA_DIR="$(mktemp -d)" CLAUDE_CONFIG_DIR="$(mktemp -d)"
 orcnotes init   # then add sessions and entries with the same variables set
 task app:dev
 ```
+
+`task app:dev` installs the front end from the frozen lockfile and runs `pnpm tauri dev`, which starts the Vite dev server and opens the app. It refuses to start unless `ORCNOTES_DATA_DIR` is set, naming these commands, so a development build never reaches **your real Orc Notes database**: the app can delete a workspace in Settings › Workspaces ([workspace-delete](../../.cadre/tracks/workspace-delete/spec.md) FR-024). It still opens the database read-only for every view and never creates, migrates, or backs it up ([ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)), and a development build never moves the data folder from before the rename to Orc Notes: when that folder still holds a database, it says so and asks you to run any `orcnotes` command, which moves it. Only an installed release build marked by `scripts/release/build-macos.sh` moves it itself ([ADR 0012](../adr/0012-rename-to-orc-notes.md)).
 
 `CLAUDE_CONFIG_DIR` keeps Settings' skill install and removal away from your real skill copy, and `ORCNOTES_DATA_DIR` keeps its update-check switch away from your real settings file.
 

@@ -31,13 +31,101 @@ mod given_a_database_at_the_first_schema {
         }
 
         #[test]
-        fn then_it_writes_a_backup_named_for_the_old_version_first() {
+        fn then_it_writes_a_backup_named_for_the_old_version_first_among_the_nightly_ones() {
             let dir = act();
 
             assert!(
                 dir.path()
-                    .join(format!("{DB_FILE}.backup-v1-20261130T140000Z"))
+                    .join(backup::FOLDER)
+                    .join("orcnotes-sync-2026-11-30T140000Z-before-v1.db")
                     .is_file()
+            );
+        }
+
+        #[test]
+        fn then_the_nightly_rotation_lists_its_backup() {
+            let dir = act();
+
+            assert_eq!(
+                backup::list(&dir.path().join(backup::FOLDER))
+                    .expect("lists")
+                    .len(),
+                1
+            );
+        }
+
+        #[test]
+        fn when_the_nightly_backup_of_the_same_day_runs_with_one_kept_then_the_nightly_one_stays() {
+            // The upgrade at 01:00 UTC, before the 03:00 nightly backup.
+            let dir = TempDir::new().expect("a temporary folder");
+            let early = datetime!(2026-11-30 01:00 UTC);
+            Store::open_with(dir.path(), early, &MIGRATIONS[..1]).expect("opens");
+            let store =
+                Store::open_with(dir.path(), early, &[MIGRATIONS[0], NEXT]).expect("migrates");
+
+            let nightly = backup::run(&store, dir.path(), 1, datetime!(2026-11-30 03:00 UTC))
+                .expect("backs up");
+
+            assert_eq!(
+                backup::list(&dir.path().join(backup::FOLDER)).expect("lists"),
+                vec![nightly]
+            );
+        }
+
+        #[test]
+        fn when_the_same_days_nightly_runs_after_it_with_one_kept_then_the_nightly_one_just_written_stays()
+         {
+            // The upgrade at 10:00 UTC; that date's nightly backup, run late
+            // after it, counts as taken at 03:00, before the upgrade's.
+            let dir = TempDir::new().expect("a temporary folder");
+            let late = datetime!(2026-11-30 10:00 UTC);
+            Store::open_with(dir.path(), late, &MIGRATIONS[..1]).expect("opens");
+            let store =
+                Store::open_with(dir.path(), late, &[MIGRATIONS[0], NEXT]).expect("migrates");
+
+            let nightly = backup::run(&store, dir.path(), 1, datetime!(2026-11-30 11:00 UTC))
+                .expect("backs up");
+
+            assert_eq!(
+                backup::list(&dir.path().join(backup::FOLDER)).expect("lists"),
+                vec![nightly]
+            );
+        }
+
+        #[test]
+        fn when_the_next_days_nightly_runs_with_two_kept_then_the_older_upgrade_backup_goes_first()
+        {
+            // The upgrade at 01:00 UTC, before that day's 03:00 nightly
+            // backup, which sorts before it by name but after it in time.
+            let dir = TempDir::new().expect("a temporary folder");
+            let early = datetime!(2026-11-30 01:00 UTC);
+            Store::open_with(dir.path(), early, &MIGRATIONS[..1]).expect("opens");
+            let store =
+                Store::open_with(dir.path(), early, &[MIGRATIONS[0], NEXT]).expect("migrates");
+            let first = backup::run(&store, dir.path(), 2, datetime!(2026-11-30 03:00 UTC))
+                .expect("backs up");
+
+            let second = backup::run(&store, dir.path(), 2, datetime!(2026-12-01 03:00 UTC))
+                .expect("backs up");
+
+            assert_eq!(
+                backup::list(&dir.path().join(backup::FOLDER)).expect("lists"),
+                vec![first, second]
+            );
+        }
+
+        #[test]
+        fn when_later_nightly_backups_pass_the_number_kept_then_its_backup_ages_out() {
+            let dir = act();
+            let store = Store::open_with(dir.path(), NOW, &[MIGRATIONS[0], NEXT]).expect("opens");
+
+            backup::run(&store, dir.path(), 1, NOW + time::Duration::days(1)).expect("backs up");
+
+            assert!(
+                !dir.path()
+                    .join(backup::FOLDER)
+                    .join("orcnotes-sync-2026-11-30T140000Z-before-v1.db")
+                    .exists()
             );
         }
 
@@ -46,7 +134,8 @@ mod given_a_database_at_the_first_schema {
             let dir = act();
             let backup = rusqlite::Connection::open(
                 dir.path()
-                    .join(format!("{DB_FILE}.backup-v1-20261130T140000Z")),
+                    .join(backup::FOLDER)
+                    .join("orcnotes-sync-2026-11-30T140000Z-before-v1.db"),
             )
             .expect("the backup opens");
 

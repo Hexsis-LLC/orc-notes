@@ -700,7 +700,7 @@ fn replay_with(
             common.v,
         )
     });
-    if version == 0 || version > operation.body_version() {
+    if version == 0 || version > operation.readable_body_version() {
         return (
             store,
             Err(Error::new(
@@ -803,9 +803,16 @@ fn replay_with(
         });
         return (store, result);
     }
+    // A scrubbed operation's session no longer exists anywhere: it applies
+    // its machine-level change with no acting session, raising no holds and
+    // carrying nothing out, the session it names kept as history only
+    // (workspace-delete FR-010).
+    let scrubbed = operation.is_scrubbed();
     // The rows an operation names must sit in its workspace: the one its
     // envelope names, or, for a machine-level write, its acting session's.
-    let session_gid = operation.common(|common| common.session.as_ref().map(|r| r.gid.clone()));
+    let session_gid = operation
+        .common(|common| common.session.as_ref().map(|r| r.gid.clone()))
+        .filter(|_| !scrubbed);
     let workspace = match (&envelope.workspace, &session_gid) {
         (Some(gid), _) => store
             .connection()

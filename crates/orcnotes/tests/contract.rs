@@ -710,6 +710,30 @@ fn shapes() -> Vec<(String, String)> {
             .json(),
     );
     record("sync status", env.json(&["sync", "status"]));
+    // A copy waiting to apply its machine's delete again, as one whose
+    // write to this machine's own database failed holds it
+    // (workspace-delete FR-011).
+    let copy = orcnotes::copies::copy_dir(&env.data, "0193b000-0000-7000-8000-000000000009");
+    std::fs::create_dir_all(&copy).unwrap();
+    let retrying = orcnotes::copies::Retrying {
+        machine: "0193b000-0000-7000-8000-000000000009".to_owned(),
+        seq: 7,
+        tries: 1,
+        why: "the database refused".to_owned(),
+    };
+    orcnotes_core::Store::open(&copy)
+        .unwrap()
+        .connection()
+        .execute(
+            "INSERT INTO sync_state (key, value) VALUES ('copy_delete_retrying', ?1)",
+            [serde_json::to_string(&retrying).unwrap()],
+        )
+        .unwrap();
+    record(
+        "sync status (a copy retrying a delete)",
+        env.json(&["sync", "status"]),
+    );
+    std::fs::remove_dir_all(&copy).unwrap();
     record(
         "sync disconnect",
         env.json(&["sync", "disconnect", "--reason", "Done."]),
@@ -1534,7 +1558,9 @@ mod given_the_error_codes {
     // from ENV_VAR_RENAMED to REFERENCE_SCHEME_RENAMED (ADR 0012), and the
     // release track's UPDATES_OFF and NOT_BUNDLED_CLI, and the Linux release
     // track's UPDATES_FROM_PACKAGE_MANAGER (ADR 0004's 2026-11-30 notes),
-    // and the sync-service track's SYNC_ codes (ADR 0004's 2026-12-01 note).
+    // and the sync-service track's SYNC_ codes (ADR 0004's 2026-12-01 note),
+    // and the workspace-delete track's six codes from HUMAN_ONLY to
+    // SYNC_DELETE_UNSENT (ADR 0004's 2026-12-03 note).
     #[test]
     fn then_they_are_exactly_the_contract_codes() {
         let codes: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
@@ -1634,6 +1660,11 @@ mod given_the_error_codes {
                 "CONTEXT_CHECK",
                 "WORKSPACE_RENAMED",
                 "WORKSPACE_ON_OTHER_MACHINE",
+                "HUMAN_ONLY",
+                "DELETE_NOT_CONFIRMED",
+                "WORKSPACE_DELETED",
+                "WORKSPACE_COPY_SOURCE",
+                "SYNC_DELETE_UNSENT",
                 "STALE_SESSIONS",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",
@@ -2040,7 +2071,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "sync status",
-        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},held_instructions:[],last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},rebuilding:[],service:{id:_,skew_seconds:_,time:_,version:_},stopped:[],unlisted_instructions:[]}",
+        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},held_instructions:[],last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},rebuilding:[],retrying:[],service:{id:_,skew_seconds:_,time:_,version:_},stopped:[],unlisted_instructions:[]}",
+    ),
+    (
+        "sync status (a copy retrying a delete)",
+        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},held_instructions:[],last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},rebuilding:[],retrying:[{machine:_,seq:_,tries:_,why:_}],service:{id:_,skew_seconds:_,time:_,version:_},stopped:[],unlisted_instructions:[]}",
     ),
     (
         "sync disconnect",
@@ -2048,7 +2083,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "sync status (not connected)",
-        "{connected:_,connection:_,held_instructions:[],last_disconnect:{at:_,machine_name:_,paused:_,reason:_,service_url:_},machines:[],queued:_,reach:_,rebuilding:[],service:_,stopped:[],unlisted_instructions:[]}",
+        "{connected:_,connection:_,held_instructions:[],last_disconnect:{at:_,machine_name:_,paused:_,reason:_,service_url:_},machines:[],queued:_,reach:_,rebuilding:[],retrying:[],service:_,stopped:[],unlisted_instructions:[]}",
     ),
 ];
 
@@ -2173,6 +2208,51 @@ mod given_the_sync_refusals {
         assert_eq!(
             shape(&refused["error"]["details"]),
             "{repo_root:_,workspace:_}"
+        );
+    }
+}
+
+/// A machine paused with its delete of `doomed` unsent, connecting to
+/// another service (workspace-delete FR-014): the app reads the refusal's
+/// details to say it in its own words, so their shape is pinned.
+mod given_a_paused_machine_with_a_delete_unsent {
+    use super::*;
+    use support::sync_service::SyncService;
+    use support::terminal::{Stdout, run_at_terminal};
+
+    #[test]
+    fn when_it_connects_to_another_service_then_the_refusals_details_have_exactly_the_contract_fields()
+     {
+        let first = SyncService::start();
+        let (_, token) = first.add_machine("mac");
+        let env = Env::new();
+        env.ok(&["init", "--name", "doomed"]);
+        env.ok(&[
+            "sync",
+            "connect",
+            &first.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        env.ok(&["sync", "now"]);
+        env.ok(&["sync", "disconnect", "--reason", "Moving."]);
+        let deleted = run_at_terminal(
+            &env,
+            &env.repo,
+            &["workspace", "delete", "doomed"],
+            b"doomed\n",
+            Stdout::Terminal,
+        );
+        assert_eq!(deleted.code, 0, "{deleted:?}");
+        let second = SyncService::start();
+        let (_, token) = second.add_machine("mac");
+
+        let envelope = env.json(&["sync", "connect", &second.url(), "--token", &token]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{can_send:_,service:_,step:_,to:_,token_used:_,workspaces:[_]}"
         );
     }
 }

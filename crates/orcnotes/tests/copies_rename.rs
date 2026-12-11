@@ -114,6 +114,7 @@ fn omarchy_from_schema_7() -> (SyncService, String, Env) {
                 v: orcnotes_core::sync::operation::BODY_VERSION,
                 session: None,
                 carry_out: Vec::new(),
+                scrubbed: None,
                 args: orcnotes_core::sync::operation::MachineAdd {
                     name: "buildbox".to_owned(),
                     reason: "The build box.".to_owned(),

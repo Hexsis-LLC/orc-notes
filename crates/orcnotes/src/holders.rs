@@ -336,6 +336,12 @@ impl Holdings {
             if let Holder::Copy(copy) = &holder
                 && find_in(copy, name)?.is_none()
             {
+                // A workspace that machine deleted is explained through the
+                // record of deletions, as any read of the copy is
+                // (workspace-delete FR-008, FR-020).
+                if let Some(deleted) = deleted_in(copy, name) {
+                    return Err(deleted);
+                }
                 return Err(Error::new(
                     ErrorCode::WorkspaceNotFound,
                     format!(
@@ -637,6 +643,35 @@ fn holds_name(tx: &rusqlite::Transaction<'_>, name: &str) -> bool {
 fn find_in(copy: &Copy, name: &str) -> Result<Option<Workspace>> {
     let mut store = copy.open()?;
     store.read(|tx| find_named(tx, name))
+}
+
+/// The `WORKSPACE_DELETED` refusal for `name` in `copy`, when the record of
+/// deletions says its machine deleted a workspace of that name, or none.
+/// Its details are the core's; its message says the delete was that
+/// machine's, so an agent isn't sent to `orcnotes init` here, which would
+/// make a workspace on this machine.
+pub(crate) fn deleted_in(copy: &Copy, name: &str) -> Option<Error> {
+    let mut store = copy.open().ok()?;
+    let located = orcnotes_core::detect::Locator::Named(name.to_owned());
+    let error = match store.read(|tx| workspace::find(tx, &located)) {
+        Err(error) if error.code == ErrorCode::WorkspaceDeleted => error,
+        _ => return None,
+    };
+    let at = error
+        .details
+        .as_ref()
+        .and_then(|details| details["deleted_at"].as_str())
+        .unwrap_or_default();
+    let date = at.get(..10).unwrap_or(at);
+    let message = format!(
+        "The user deleted the workspace '{name}' on {}, on {date}, and its copy here went with it. Nothing on this machine needs doing.",
+        copy.machine.name
+    );
+    let deleted = Error::new(ErrorCode::WorkspaceDeleted, message);
+    Some(match error.details {
+        Some(details) => deleted.with_details(details),
+        None => deleted,
+    })
 }
 
 /// When the service received the last operation a copy applied, and why

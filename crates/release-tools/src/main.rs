@@ -5,7 +5,8 @@
 use clap::{Parser, Subcommand};
 use release_tools::dependencies::{self, Binary};
 use release_tools::{
-    WORKSPACE_VERSION, aur, cask, deb, linux_package, manifest, rpm_package, signature, version,
+    WORKSPACE_VERSION, aur, cask, deb, linux_package, manifest, release_gate, rpm_package,
+    signature, version,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -21,6 +22,13 @@ struct Cli {
 enum Command {
     /// Print the workspace version the release builds.
     Version,
+    /// Refuse a tree whose CLI has `workspace delete` before deleting
+    /// everywhere is built (the workspace-delete track's release gate).
+    ReleaseGate {
+        /// The tree's root.
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+    },
     /// Refuse unless the tag is `v` followed by the workspace version.
     CheckTag {
         /// The release tag, such as v0.3.0.
@@ -187,6 +195,9 @@ fn sha256_hex(bytes: &[u8]) -> String {
 fn run(command: Command) -> Result<String, String> {
     match command {
         Command::Version => Ok(format!("{WORKSPACE_VERSION}\n")),
+        Command::ReleaseGate { root } => release_gate::check(&root)
+            .map(|()| "the workspace-delete release gate passes\n".to_owned())
+            .map_err(|error| error.0),
         Command::CheckTag { tag } => version::check_tag(&tag, WORKSPACE_VERSION)
             .map(|()| format!("{tag} matches the workspace version {WORKSPACE_VERSION}\n"))
             .map_err(|error| error.to_string()),

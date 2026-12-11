@@ -69,6 +69,8 @@ Changed on 2026-11-29: standing rule 5 also covers strictness. The orchestrator 
 
 Accepted on 2026-11-28. OR Notes exists so an orchestrator agent never loses track of what it has committed to: the work, the questions it owes the user, and what it must check, test, research, or prototype. An orchestrator running 7 or 8 pieces of work at once let some slip and forgot them; with every commitment in OR Notes it sees one has slipped and picks it back up. OR Notes is not a place for documentation, which stays with Cadre and docs-governance. Only the orchestrator writes to it, recording what its subagents did. [overview.md](product/overview.md) describes the product.
 
+Changed on 2026-12-03: "Only the orchestrator writes to it" holds for work. A person may delete a whole workspace, from the CLI at a terminal or from the app, and no agent can ([decision](#let-only-a-person-delete-a-workspace)).
+
 ## Scope workspaces to repositories and keep data out of them
 
 Accepted on 2026-11-28. A **Workspace** belongs to one Git repository and is shared by all of its worktrees, with an override for work outside any repository. All workspaces share one SQLite database in the user's app-data folder. OR Notes writes no files into a repository, isn't Git-based, adds no rule to a repository's `AGENTS.md`, and has no team sharing, so nobody working in a repository is pushed into using it. The OR Notes skill, not a repository rule, tells agents to use it, and installing the skill per project stays supported ([decision](#install-and-update-the-skill-from-the-cli)).
@@ -152,6 +154,8 @@ Changed on 2026-11-29: the app also shows instructions, read-only, and changes n
 Changed on 2026-11-30: on a connected machine, the app applies other machines' changes to the database through a separate sync worker, holds a live connection to the owner's sync service, and connects and disconnects from Settings › Sync. People still change no work in it ([decision](#sync-from-the-app-and-the-cli), [ADR 0007](adr/0007-desktop-app-read-only-boundary.md)).
 
 Changed on 2026-12-01: connecting from Settings › Sync may renumber instructions, once, after listing each one: a one-time exception tied to connecting ([decision](#let-the-app-renumber-instructions-when-it-connects)).
+
+Changed on 2026-12-03: the app may delete a whole workspace, from Settings › Workspaces after the person types its name, a second exception after connecting; it still changes no session, entry, or instruction ([decision](#let-only-a-person-delete-a-workspace)).
 
 ## Install and update the skill from the CLI
 
@@ -259,6 +263,8 @@ Changed on 2026-11-30: not reversed by sync. The CLI gains the sync-conflict hol
 
 Changed on 2026-12-01: a refused command still changes no work, but it now writes one row to a machine-local refusal log, which `orcnotes retro` reads. Asked whether to allow that, the owner chose "Allow the refusal log", relayed by the orchestrator. The log keeps the code, the command's name without its arguments, the session named, and the time, keeps its newest 10,000 rows, never syncs, and never refuses ([decision](#run-retros-on-sessions-continuously-and-build-what-they-find)).
 
+Changed on 2026-12-03: one command is for people only. `orcnotes workspace delete` goes ahead only at a terminal with the workspace's name typed, and refuses an agent with `HUMAN_ONLY`, telling it to ask the user ([decision](#let-only-a-person-delete-a-workspace)).
+
 Changed on 2026-12-05: an exact repeat of a write succeeds and changes nothing, instead of being refused. When a checkpoint or the context check refused part of a batch, re-running the batch failed on the writes that had already applied, so the agent had to work out by hand which had landed ([issue #141](https://github.com/Hexsis-LLC/orc-notes/issues/141)). The owner called it a bug and left the approach to the agents, and the orchestrator chose this one. `entry edit`, `entry next`, `entry status`, `entry workflow`, `entry move`, `entry human-note set`, `fog edit`, and `fog move` given exactly the state their entry or fog item is already in exit 0, say nothing changed, and give `changed: false`. Such a repeat writes nothing: no version, no write counted, no staleness clock restarted, no checkpoint item settled, no instruction acknowledged, and no drift cleared. The exception is an overdue entry: there a repeat that would resolve it counts as a check, as `entry touch` does, writing a version that changes only `touched` and restarting the clock, so it never exits 0 and leaves the entry overdue. A repeat is judged on the subject's state, so a reason isn't compared: a repeat with a different reason writes nothing and keeps the old one, while a check on an overdue entry records the new reason on its version. A check, too, carries out no instruction, so with `--for` it is refused with `NO_CHANGE`. A write with any other value changes things as before. `entry touch` is never a repeat, since each touch says the agent checked the entry and restarts its clock. A repeat stays refused with `NO_CHANGE` where it would hide a mistake: with `--for`, since it carries out no instruction; for a settings change made on the user's word, a reopen, a `session keep`, and an acknowledgement. This narrows "A command that would do nothing is refused" above.
 
 ## Have agents acknowledge due instructions
@@ -290,6 +296,8 @@ Changed on 2026-12-01: an entry given a revisit time with `--revisit` isn't over
 Accepted on 2026-11-29. A status or a transition can require a reason, and the baseline requires one for every move to `dropped` and for reopening `done`. A reason is also always required to delete an entry, to remove a link, to move an entry or a fog item to another session, to reopen, delete, or restore a session, to dismiss a fog item, to remove an instruction, and for a workflow change that moves entries. Every reason is kept in history: on the entry's version, the workflow change, the session's events, the fog item's events, or the instruction's history ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
 
 Changed on 2026-11-29: restoring a deleted entry also requires a reason, kept on the version the restore writes, so history records why an entry came back as well as why it left. The orchestrator decided it under standing rule 5, from review of [PR #27](https://github.com/exaby73/or-notes/pull/27).
+
+Changed on 2026-12-03: deleting a workspace takes no `--reason`, because the person's typed name is its confirmation, and nothing of the workspace is kept to hold one ([decision](#let-only-a-person-delete-a-workspace)).
 
 Changed on 2026-12-04: renaming a workspace also requires a reason, kept with the rename in the workspace's history ([decision](#let-agents-rename-a-workspace)).
 
@@ -586,6 +594,8 @@ Accepted on 2026-11-30. The owner said of the sync plan, version 4: "Audit any o
 
 Every kind of data follows five rules: shared configuration syncs and is checked again on replay; a session's work syncs and belongs to its session; holds are judged once, by the machine that wrote; history and counts are rebuilt by replay, never sent; and what belongs to a machine stays on it. The Cadre track `sync-service` carries it out in phases ([spec](../.cadre/tracks/sync-service/spec.md), ADRs [0015](adr/0015-sync-operations-and-ids.md), [0016](adr/0016-sync-transport.md), [0017](adr/0017-sync-service-stores-and-relays.md), and [0018](adr/0018-sync-machine-tokens-and-admin-secret.md)).
 
+Changed on 2026-12-03: decision 13, "the service keeps every operation for now", has one exception. When a workspace is deleted, the service erases every operation it stores for it, as the owner chose ("Erase it there too"), keeping in place only erased operations, which hold IDs and sequence numbers, and scrubbed operations, which keep their change to a machine's global rows, along with a tombstone, so every machine learns of the delete. Its nightly backups age out ("Let them age out") ([decision](#let-only-a-person-delete-a-workspace)).
+
 Changed on 2026-12-04: decision 4 no longer holds for instructions. Global and harness instructions apply on all the owner's machines, and an instruction may be scoped to one machine ([Apply global and harness instructions on all the owner's machines](#apply-global-and-harness-instructions-on-all-the-owners-machines)). Global friction policies still stay per machine. Other machines' work also shows in the app's main views, read-only ([Show every machine's work in the main views, read-only](#show-every-machines-work-in-the-main-views-read-only)).
 
 Changed on 2026-12-04: a workspace's location on its machine, its repository's root or its folder, now goes to the other machines in `workspace.locate`, so they can show where it lives; the rest of what belongs to a machine still stays on it ([decision](#show-where-each-workspace-lives-on-every-machine)).
@@ -619,6 +629,8 @@ The Cadre track `desktop-layout-linux` carries this out ([spec](../.cadre/tracks
 
 Accepted on 2026-12-01. Asked how a workspace made before a machine connects should join sync, the owner chose "Share all on connect": "Connecting a machine sends a snapshot of every workspace it has." So connecting records a snapshot of each workspace on the machine, once per sync service (across a pause, [decision](#treat-disconnecting-as-a-pause)), with its entries, sessions, log, and history, to send ahead of the operations that follow, which then have a starting point on the owner's other machines. A workspace made while the machine is connected records its own creation instead. Because this sends every workspace's work, `orcnotes sync connect` is refused with `SYNC_SHARE_UNCONFIRMED`, naming the workspaces, until `--share-workspaces` says the user agreed, and Settings › Sync names them before its Connect and share. Global and harness instructions and global friction policies apply only on their own machine; connecting shares them too, once, under the same confirmation, for other machines to show read-only, labelled (decision 4 of [Build sync to the approved plan](#build-sync-to-the-approved-plan)). This narrows [Sync only between the owner's own machines, opt-in](#sync-only-between-the-owners-own-machines-opt-in) ([ADR 0019](adr/0019-typed-sync-operations.md), [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
 
+Changed on 2026-12-03: a shared workspace can be deleted, by a person, and deleting it deletes it everywhere ([decision](#let-only-a-person-delete-a-workspace)).
+
 Changed on 2026-12-04: global and harness instructions no longer apply only on their own machine. They apply on all the owner's machines, and the shared copy is what the other machines apply, from 0.5.1 ([Apply global and harness instructions on all the owner's machines](#apply-global-and-harness-instructions-on-all-the-owners-machines)). Global friction policies still apply only on their own machine.
 
 ## Accept the sync service's deploy check with two parts waived
@@ -643,6 +655,8 @@ This narrows [Share every workspace when a machine connects](#share-every-worksp
 Changed on 2026-12-03: a removed machine leaves rather than pauses, as the orchestrator ruled under decision 12 of [Build sync to the approved plan](#build-sync-to-the-approved-plan), that a removed machine's CLI refuses writes: "Disconnecting a removed connection means leaving, not a pause, and re-adding it is a fresh first connect, with a full snapshot and a new identity." The service frees a removed machine's slot, so a removed machine that kept numbering in it could take the same short IDs as the next machine given that slot ([issue #83](https://github.com/Hexsis-LLC/orc-notes/issues/83)). So disconnecting a connection the service removed keeps no paused connection: the machine records nothing and numbers as one that never connected. Connecting after that, or connecting a paused machine the admin removed and added again, is a fresh first connect: it drops every unsent write, forgets what it shared and its counts, shares every workspace and its own instructions again with full snapshots, and its new identity counts from 1. This replaces the bullet "Removed and added again" above; what the service already had needs no new say before it's shared again.
 
 Changed on 2026-12-03: connecting to another service also forgets what this machine shared with every service, as the orchestrator decided for [issue #84](https://github.com/Hexsis-LLC/orc-notes/issues/84). Before, a machine that went from one service to another and back kept counting the first service as shared with, so the return shared nothing, and the writes the other connect had dropped never reached it. Now every connect but the same machine's return to the same service is a fresh first connect: it drops the unsent writes, forgets every service's shares, and shares everything again. Each machine's count of its operations goes back to the last one it sent, so a return as the same machine follows on with no gap and no repeat. The first service's other machines then receive a newer snapshot of a workspace they already hold a copy of; it replaces their copy (built with phase 3's read-only copies, which a machine keeps per other machine).
+
+Changed on 2026-12-03: "Refuse the switch" narrows this. While a `workspace.delete` waits unsent, connecting to another service, leaving a removed connection, and connecting again under a new identity are refused with `SYNC_DELETE_UNSENT`, unless the person abandons the deletes with `--abandon-deletes` ([decision](#let-only-a-person-delete-a-workspace)).
 
 ## Release .deb and .rpm packages as downloads from each GitHub Release
 
@@ -705,6 +719,35 @@ Changed on 2026-12-02: print first, then answer. `--have-all` is refused until a
 Accepted on 2026-12-03. Phase 2's manual check of sync (the Cadre track `sync-service`, T2.6, AC-013) found both of the owner's machines, the MacBook Pro in slot 1 and Omarchy in slot 2, Live on 0.4.0 through the service at `https://orc.ex3.dev`, itself on 0.4.0: `orcnotes sync status` showed it on both machines, and the Mac app's Settings › Sync showed both Live. Both were connected from the CLI, after the owner approved each one's share lists. Two parts the owner checks weren't checked: connecting and disconnecting from Settings › Sync, and the web UI's Machines page. A third, the orchestrator's to read, wasn't in the evidence either: the schema 6 migration's backup and the replay test. Told the owner's two were left, the owner said: "Well, start that. What are we waiting for?", relayed by the orchestrator. So T2.6 is recorded as passed on what was checked, with those parts not checked, deferred on the owner's instruction to start phase 3; they are never counted as checked. Phase 3's manual check, T3.10, carries them: the owner's two, and the orchestrator reading the migration's backup and the replay test. Until a person checks them, the in-process tests of the app's sync worker (`apps/desktop/src-tauri/tests/sync.rs`) and of the web UI (`crates/orcnotes-sync-server/tests/web.rs`) are what covers them. The track's learning records the deferral, as it did [T1.8's waiver](#accept-the-sync-services-deploy-check-with-two-parts-waived).
 
 Changed on 2026-12-11: the owner checks neither part. T3.10 and every later manual check of sync are the agents' to run, headless and with test data, through the sync service started in process ([decision](#let-agents-run-every-check-headless-never-the-owner)).
+
+## Let only a person delete a workspace
+
+Accepted on 2026-12-03. No command deleted a workspace, so a leftover one was shared when a machine connected: on the owner's Omarchy laptop a test workspace, probably made by an agent that ran `orcnotes init` in a temporary repository against the real data folder, had to be shared with the real work ([issue #96](https://github.com/Hexsis-LLC/orc-notes/issues/96)). The owner said, relayed by the orchestrator: "Connect, then work on deletion (human only via CLI or App; agent can still create". Asked the questions the Cadre track `workspace-delete` raised, the owner chose:
+
+1. How the CLI tells a person from an agent: "Terminal + typed name".
+2. A workspace already on the sync service: "Wait for sync phase 3". Asked "should deleting a workspace also erase it from the sync service?": "Erase it there too".
+3. Backup and undo: "No backup".
+4. Where the app offers it: "Settings › Workspaces".
+5. Connecting to another service while a delete waits unsent for the old one: "Refuse the switch".
+6. The sync service's nightly backups after an erase: "Let them age out".
+
+Reviewing the track's plan, the owner chose "Fix, then one more review" after its third round and "Fix, light check, merge" after its fourth.
+
+So only a person deletes a workspace: `orcnotes workspace delete <name>` goes ahead only at a terminal, where the person types the workspace's name, and refuses an agent with `HUMAN_ONLY`; the desktop app offers Delete… in Settings › Workspaces, with the same typed name. Agents can still create workspaces with `orcnotes init`. Orc Notes makes no backup first, and there is no undo. Deleting a shared workspace deletes it everywhere: the machine it belongs to records a `workspace.delete`, the sync service erases every operation it stores for the workspace, keeping only erased operations and a tombstone, and every other machine removes its read-only copy. The nightly backups of the service age out. Deleting everywhere waits for phase 3 of `sync-service`, and no release carries the delete until it is built.
+
+The orchestrator decided the rest under the owner's standing rules:
+
+- A checkout of a deleted workspace is refused with `WORKSPACE_DELETED`, which tells the agent to ask the user before `orcnotes init`; `init` itself is unchanged.
+- The track gates on `sync-service` phase 3 in its plan, rather than with a Cadre dependency.
+- A delete queued on a machine the admin then removes is kept: leaving the removed connection, or connecting again under a new identity, is refused with `SYNC_DELETE_UNSENT` until the person abandons it with `--abandon-deletes`, which, like the delete, only a person at a terminal can do.
+- Operations that change the machine's global rows, written in one of the workspace's sessions, are kept in a scrubbed form as the machine's global history, holding only the acting session's ID and name.
+- A shared workspace that a live workspace was copied from is refused with `WORKSPACE_COPY_SOURCE`, and the service erases a workspace only for the machine that first sent it, until `sync-service` phase 4 settles copies and ownership.
+- A machine refuses to delete a workspace it first shared under an earlier identity, one the admin removed before re-adding the machine, with `WORKSPACE_ON_OTHER_MACHINE`, since the service still holds that identity as the owner. A `sync_state` key per identity, `identity:<machine id>`, names the service each of the machine's identities belongs to, so a switch of service never trips the check.
+- Before the merge, the owner checks deleting everywhere on this Mac: the app and a second CLI, each with its own temporary folders, against a sync service on loopback.
+
+[ADR 0023](adr/0023-let-only-a-person-delete-a-workspace.md) records the design, and the track's [spec](../.cadre/tracks/workspace-delete/spec.md) the rest.
+
+Changed on 2026-12-11: the owner doesn't check deleting everywhere before the merge. The agents ran that check, AC-018, headless and with test data, against a sync service on loopback ([decision](#let-agents-run-every-check-headless-never-the-owner)).
 
 ## Show where each workspace lives, on every machine
 

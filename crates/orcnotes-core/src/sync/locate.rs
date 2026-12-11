@@ -60,6 +60,7 @@ pub fn record_unlocated(tx: &Transaction<'_>) -> Result<()> {
             v: operation::BODY_VERSION,
             session: None,
             carry_out: Vec::new(),
+            scrubbed: None,
             args: WorkspaceLocate {
                 workspace: Ref {
                     gid: gid.clone(),

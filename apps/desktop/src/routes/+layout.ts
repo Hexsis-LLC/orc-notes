@@ -21,6 +21,9 @@ export async function load() {
 			fixtures.setFixtureDatabase(database);
 		// A copy of another machine stopped, for the layout tests of issue #114.
 		if (params.get('sync') === 'stopped') fixtures.setFixtureSyncStopped(true);
+		// A delete waiting unsent, and a delete refused, for the workspace-delete screenshots.
+		if (params.get('sync') === 'unsent') fixtures.setFixtureDeletesUnsent(true);
+		if (params.get('delete') === 'refused') fixtures.setFixtureDeleteRefused(true);
 		// Instructions kept from a machine the sync service no longer lists.
 		if (params.get('instructions') === 'removed') fixtures.setFixtureRemovedMachine(true);
 		// A newer release the last check found, which the sidebar offers, and

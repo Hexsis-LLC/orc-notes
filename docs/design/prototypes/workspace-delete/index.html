@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Prototype: Settings › Workspaces</title>
+		<link rel="stylesheet" href="../../../../apps/desktop/src/lib/styles/tokens.css" />
+		<link rel="stylesheet" href="proto.css" />
+	</head>
+	<body>
+		<!--
+			One page, several states, chosen with ?state=: list, dialog-empty,
+			dialog-matched, dialog-refused, toasts, sync-refused, sync-abandon.
+			Every name, path, and count is invented.
+		-->
+		<div class="column">
+			<h1>Settings</h1>
+
+			<section aria-labelledby="sync-title" data-only="sync-refused sync-abandon">
+				<h2 id="sync-title">Sync</h2>
+				<div class="group">
+					<div class="row">
+						<span class="label">Service</span>
+						<div class="value"><span class="path">https://sync.example.org</span></div>
+						<div class="control"></div>
+					</div>
+					<div class="row">
+						<span class="label">Connect token</span>
+						<div class="value"><span class="path">ocs_connect_••••••••••••</span></div>
+						<div class="control"><button class="action danger" type="button">Connect</button></div>
+					</div>
+				</div>
+				<div class="refusal" role="alert">
+					Connecting to <code>https://sync.example.org</code> would drop the delete of
+					<code>tmp-wojf2wtddr</code>, which this machine hasn't sent to
+					<code>https://orc.example.net</code> yet, so that service and its other machines would
+					keep it for good. Connect to <code>https://orc.example.net</code> first, so the delete
+					reaches it.
+					<div class="buttons">
+						<button class="action" type="button">Cancel</button>
+						<button class="action" type="button">Abandon the delete…</button>
+					</div>
+				</div>
+			</section>
+
+			<section aria-labelledby="ws-title" data-only="list dialog-empty dialog-matched dialog-refused toasts">
+				<h2 id="ws-title">Workspaces</h2>
+				<div class="group">
+					<div class="row">
+						<span class="label">orc-notes</span>
+						<div class="value">
+							<span class="path">~/dev/orc-notes</span>
+							<span class="counts">4 sessions · 182 entries · <span class="tag">Shared</span></span>
+						</div>
+						<div class="control"><button class="action" type="button">Delete…</button></div>
+					</div>
+					<div class="row" data-hide="toasts">
+						<span class="label">tmp-wojf2wtddr</span>
+						<div class="value">
+							<span class="path">/tmp/tmp.wojf2wtddr</span>
+							<span class="counts">1 session · 2 entries · <span class="tag">Shared</span></span>
+						</div>
+						<div class="control"><button class="action" type="button">Delete…</button></div>
+					</div>
+					<div class="row">
+						<span class="label">reading-list</span>
+						<div class="value">
+							<span class="where">No repository</span>
+							<span class="counts">1 session · 9 entries</span>
+						</div>
+						<div class="control"><button class="action" type="button">Delete…</button></div>
+					</div>
+					<div class="row" data-hide="toasts">
+						<span class="label">homelab</span>
+						<div class="value">
+							<span class="where">On arch-laptop</span>
+							<span class="counts">2 sessions · 37 entries</span>
+						</div>
+						<div class="control">
+							<button class="action" type="button" disabled aria-describedby="homelab-why">
+								Delete…
+							</button>
+						</div>
+						<div class="note" id="homelab-why">
+							Belongs to arch-laptop. Delete it there, and it goes from every machine.
+						</div>
+					</div>
+				</div>
+				<div class="footer">
+					Only you can delete a workspace, here or with <code>orcnotes workspace delete</code> in
+					a terminal. Agents can't.
+				</div>
+			</section>
+		</div>
+
+		<dialog
+			id="delete"
+			aria-labelledby="delete-title"
+			aria-describedby="delete-body"
+			data-only="dialog-empty dialog-matched dialog-refused"
+		>
+			<h3 id="delete-title">Delete <span data-name></span>?</h3>
+			<p id="delete-body">
+				This deletes the workspace and everything in it, here and everywhere it's shared. It can't
+				be undone, and Orc Notes makes no backup of it.
+			</p>
+			<ul class="summary" data-summary></ul>
+			<label class="confirm">
+				<span>Type <code data-name></code> to confirm</span>
+				<input type="text" autocomplete="off" spellcheck="false" data-field />
+			</label>
+			<div class="refusal" role="alert" data-only="dialog-refused">
+				The workspace 'orc-notes' is the copy source of <code>scratch</code> (on this Mac);
+				deleting it everywhere would break their history on other machines, so it can't be deleted
+				yet.
+			</div>
+			<div class="buttons">
+				<button class="action" type="button">Cancel</button>
+				<button class="action danger" type="button" data-delete>Delete workspace</button>
+			</div>
+		</dialog>
+
+		<dialog
+			id="abandon"
+			aria-labelledby="abandon-title"
+			aria-describedby="abandon-body"
+			data-only="sync-abandon"
+		>
+			<h3 id="abandon-title">Abandon the delete?</h3>
+			<p id="abandon-body">
+				<code>https://orc.example.net</code> and its other machines will keep
+				<code>tmp-wojf2wtddr</code> for good. Nothing in Orc Notes can erase it there later.
+			</p>
+			<label class="confirm">
+				<span>Type <code>tmp-wojf2wtddr</code> to confirm</span>
+				<input type="text" autocomplete="off" spellcheck="false" value="tmp-wojf2wtddr" />
+			</label>
+			<div class="buttons">
+				<button class="action" type="button">Keep the delete</button>
+				<button class="action danger" type="button">Abandon and connect</button>
+			</div>
+		</dialog>
+
+		<div class="toaster" data-only="toasts">
+			<div class="toast" role="status">
+				<span class="text">Deleted tmp-wojf2wtddr. <span class="sub">Erasing it from the other machines…</span></span>
+			</div>
+			<div class="toast" role="status"><span class="text">The workspace homelab was deleted</span></div>
+		</div>
+
+		<script>
+			const state = new URLSearchParams(location.search).get('state') ?? 'list';
+			for (const el of document.querySelectorAll('[data-only]')) {
+				if (!el.dataset.only.split(' ').includes(state)) el.remove();
+			}
+			for (const el of document.querySelectorAll('[data-hide]')) {
+				if (el.dataset.hide.split(' ').includes(state)) el.remove();
+			}
+			const target =
+				state === 'dialog-refused'
+					? {
+							name: 'orc-notes',
+							rows: [
+								['Repository', '~/dev/orc-notes'],
+								['Sessions', '4, 2 open: delivery, review'],
+								['Entries', '182, 31 unfinished'],
+								['Also', '14 fog items, 640 log lines, 6 workspace instructions'],
+								['Sync', 'Shared with https://orc.example.net; erased there and on arch-laptop']
+							]
+						}
+					: {
+							name: 'tmp-wojf2wtddr',
+							rows: [
+								['Repository', '/tmp/tmp.wojf2wtddr'],
+								['Sessions', '1, open: smoke-test'],
+								['Entries', '2, 1 unfinished'],
+								['Also', '0 fog items, 4 log lines, 2 workspace instructions'],
+								['Sync', 'Shared with https://orc.example.net; erased there and on arch-laptop']
+							]
+						};
+			for (const el of document.querySelectorAll('[data-name]')) el.textContent = target.name;
+			const summary = document.querySelector('[data-summary]');
+			if (summary) {
+				for (const [k, v] of target.rows) {
+					const li = document.createElement('li');
+					li.innerHTML = '<span class="k"></span><span class="v"></span>';
+					li.querySelector('.k').textContent = k;
+					li.querySelector('.v').textContent = v;
+					if (k === 'Repository') li.querySelector('.v').classList.add('mono');
+					summary.append(li);
+				}
+			}
+			const field = document.querySelector('[data-field]');
+			const del = document.querySelector('[data-delete]');
+			if (field && del) {
+				if (state === 'dialog-matched' || state === 'dialog-refused') field.value = target.name;
+				const sync = () => (del.disabled = field.value !== target.name);
+				field.addEventListener('input', sync);
+				sync();
+			}
+			const dialog = document.querySelector('dialog');
+			if (dialog) {
+				dialog.showModal();
+				if (state === 'dialog-empty') field?.focus();
+			}
+		</script>
+	</body>
+</html>

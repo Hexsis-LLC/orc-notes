@@ -13,7 +13,8 @@
 //! kept through a switch of service, unlike the `shared:` keys.
 
 use crate::error::Result;
-use rusqlite::{Connection, OptionalExtension};
+use crate::sync::settings::Files;
+use rusqlite::{Connection, OptionalExtension, Transaction};
 
 /// The `sync_state` key of the identity `machine`.
 pub fn key(machine: &str) -> String {
@@ -74,4 +75,28 @@ pub fn earlier_identity(
         }
     }
     Ok(None)
+}
+
+/// The service and identity this machine writes as, live or paused, from
+/// its `sync.json`.
+pub fn current(files: &Files) -> Result<Option<(String, String)>> {
+    let settings = files.read()?;
+    let paused = settings
+        .last_disconnect
+        .and_then(|disconnect| disconnect.paused);
+    Ok(settings
+        .connection
+        .or(paused)
+        .map(|connection| (connection.service.id, connection.machine.id)))
+}
+
+/// Records the current identity, live or paused, under its service when it
+/// has no record yet, in the write transaction `tx`: the CLI's writes', the
+/// delete's, and the one a send opens before sending (workspace-delete
+/// FR-015).
+pub fn record_current(tx: &Transaction<'_>, files: &Files) -> Result<()> {
+    let Some((service, machine)) = current(files)? else {
+        return Ok(());
+    };
+    record(tx, &machine, &service)
 }

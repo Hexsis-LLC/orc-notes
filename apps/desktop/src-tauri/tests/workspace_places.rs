@@ -65,6 +65,7 @@ mod given_a_connected_machine_and_another_machines_copy_for_the_same_remote {
             Vec::new(),
             Default::default(),
             Vec::new(),
+            &[],
         )
         .unwrap();
         add_repository(state.dir(), "orc-notes", "/mac/orc-notes");
@@ -135,6 +136,7 @@ fn given_another_machines_copy_being_rebuilt_when_the_cards_are_read_then_its_ma
         Vec::new(),
         Default::default(),
         Vec::new(),
+        &[],
     )
     .unwrap();
     add_repository(state.dir(), "orc-notes", "/mac/orc-notes");
@@ -175,6 +177,7 @@ mod given_a_copy_filled_from_another_machines_outbox {
             Vec::new(),
             Default::default(),
             Vec::new(),
+            &[],
         )
         .unwrap();
         add_repository(state.dir(), "orc-notes", "/mac/orc-notes");

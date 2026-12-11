@@ -43,6 +43,199 @@ pub enum Share {
     Shown(Preview),
 }
 
+/// Whether a step that would leave a `workspace.delete` unsent to the
+/// service this machine leaves goes ahead (workspace-delete FR-014, FR-015).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UnsentDeletes {
+    /// Refuse it with `SYNC_DELETE_UNSENT`, naming the workspaces.
+    Refuse,
+    /// Go ahead for the workspaces with these global IDs: a person at a
+    /// terminal typed each one's name, and the service keeps them for good
+    /// (`--abandon-deletes`). A delete not among them, as one recorded while
+    /// the person was typing, is still refused.
+    Abandon(Vec<String>),
+}
+
+/// The deletes this machine recorded and hasn't sent: the service they wait
+/// for, and the workspaces, by name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unsent {
+    pub service_url: String,
+    /// The workspaces, by name.
+    pub workspaces: Vec<String>,
+    /// Their global IDs, in the same order.
+    pub gids: Vec<String>,
+}
+
+impl Unsent {
+    /// The deletes `unsent` hasn't abandoned, or none.
+    fn unconfirmed(self, unsent: &UnsentDeletes) -> Option<Unsent> {
+        let confirmed: &[String] = match unsent {
+            UnsentDeletes::Refuse => &[],
+            UnsentDeletes::Abandon(gids) => gids,
+        };
+        let (gids, workspaces): (Vec<String>, Vec<String>) = self
+            .gids
+            .into_iter()
+            .zip(self.workspaces)
+            .filter(|(gid, _)| !confirmed.contains(gid))
+            .unzip();
+        (!gids.is_empty()).then_some(Unsent {
+            service_url: self.service_url,
+            workspaces,
+            gids,
+        })
+    }
+}
+
+/// The deletes waiting unsent in this machine's outbox, for the service it
+/// is connected to or paused on; none when there's no such service or no
+/// database. A workspace the record of deletions doesn't name is given by
+/// its global ID.
+pub fn unsent_deletes(files: &Files) -> Result<Option<Unsent>> {
+    let current = files.read()?;
+    let Some(service) = current
+        .connection
+        .as_ref()
+        .or(current
+            .last_disconnect
+            .as_ref()
+            .and_then(|disconnect| disconnect.paused.as_ref()))
+        .map(|connection| connection.service.url.clone())
+    else {
+        return Ok(None);
+    };
+    let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
+    if !database.exists() {
+        return Ok(None);
+    }
+    let store = orcnotes_core::Store::open(files.dir())?;
+    let gids = orcnotes_core::sync::delete::unsent(store.connection())?;
+    if gids.is_empty() {
+        return Ok(None);
+    }
+    let record = orcnotes_core::deletion::record(files.dir()).unwrap_or_default();
+    let workspaces = gids
+        .iter()
+        .cloned()
+        .map(|gid| {
+            record
+                .iter()
+                .rev()
+                .find(|deleted| deleted.gid.as_deref() == Some(gid.as_str()))
+                .map_or(gid, |deleted| deleted.workspace.clone())
+        })
+        .collect();
+    Ok(Some(Unsent {
+        service_url: service,
+        workspaces,
+        gids,
+    }))
+}
+
+/// The step that would leave the deletes on the service for good.
+enum Leaving<'a> {
+    /// Connecting to the service at `url`, another one; `back` when the
+    /// service the deletes wait for would still take them, so going back to
+    /// it is the advice.
+    Switch { url: &'a str, back: bool },
+    /// Connecting again as a machine the admin removed, which the service
+    /// takes as a new one.
+    NewIdentity,
+    /// Disconnecting a connection the admin removed, which leaves sync.
+    Leave,
+}
+
+/// `SYNC_DELETE_UNSENT`: the step would leave each workspace in `unsent`
+/// on its service and that service's other machines for good.
+fn deletes_unsent(unsent: &Unsent, leaving: Leaving<'_>) -> Error {
+    let names = unsent
+        .workspaces
+        .iter()
+        .map(|name| format!("'{name}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    // The facts the app says in its own words (workspace-delete FR-014).
+    let (kind, to, can_send) = match &leaving {
+        Leaving::Switch { url, back } => ("switch", Some(url.to_string()), *back),
+        Leaving::NewIdentity => ("new_identity", Some(unsent.service_url.clone()), false),
+        Leaving::Leave => ("leave", None, false),
+    };
+    let (step, advice, again) = match leaving {
+        Leaving::Switch { url, back } => (
+            format!("connecting to {url}, another service,"),
+            if back {
+                format!(
+                    "Connect to {} again first, with a new connect token for this machine from its web UI, so the deletes reach it.",
+                    unsent.service_url
+                )
+            } else {
+                "The service removed this machine, so they can't be sent.".to_owned()
+            },
+            format!("orcnotes sync connect {url} --token <connect-token> --abandon-deletes"),
+        ),
+        Leaving::NewIdentity => (
+            format!(
+                "connecting again to {}, which removed this machine and takes it back as a new machine,",
+                unsent.service_url
+            ),
+            "The service removed this machine, so they can't be sent.".to_owned(),
+            format!(
+                "orcnotes sync connect {} --token <connect-token> --abandon-deletes",
+                unsent.service_url
+            ),
+        ),
+        Leaving::Leave => (
+            "disconnecting a connection the service removed, which leaves sync,".to_owned(),
+            "The service removed this machine, so they can't be sent.".to_owned(),
+            "orcnotes sync disconnect --reason <text> --abandon-deletes".to_owned(),
+        ),
+    };
+    Error::new(
+        ErrorCode::SyncDeleteUnsent,
+        format!(
+            "the user deleted the workspaces {names} here, but their deletes haven't reached {} yet, and {step} would leave them on it and its other machines for good; nothing was changed. {advice} Only the user can go ahead anyway: don't do it yourself, ask the user whether to run `{again}` in their own terminal",
+            unsent.service_url
+        ),
+    )
+    .with_details(serde_json::json!({
+        "workspaces": unsent.workspaces,
+        "service": unsent.service_url,
+        "step": kind,
+        "to": to,
+        "can_send": can_send,
+        "token_used": false,
+    }))
+}
+
+/// The share's own `SYNC_DELETE_UNSENT`, for a delete recorded after the
+/// check before the connect token was taken, as that check would have
+/// refused it, naming `before`'s service and the step `leaving`, which the
+/// app words its refusal by (workspace-delete FR-014, review of #184). Any
+/// other error, or one with no service before, is left as it is.
+fn late_unsent(error: Error, before: Option<&Connection>, leaving: Leaving<'_>) -> Error {
+    let Some(before) = before.filter(|_| error.code == ErrorCode::SyncDeleteUnsent) else {
+        return error;
+    };
+    let workspaces = error
+        .details
+        .as_ref()
+        .and_then(|details| details["workspaces"].as_array())
+        .map(|names| {
+            names
+                .iter()
+                .filter_map(|name| name.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let unsent = Unsent {
+        service_url: before.service.url.clone(),
+        workspaces,
+        gids: Vec::new(),
+    };
+    deletes_unsent(&unsent, leaving)
+}
+
 /// Connects this machine to the service at `url` with a one-time connect
 /// token from its web UI: swaps the token for this machine's own, stores
 /// that in `sync-token`, readable only by this user, and the service's and
@@ -60,8 +253,24 @@ pub enum Share {
 /// machine as it was; one after leaves it unconnected but keeping the
 /// share, so connecting again to the same service shares nothing twice.
 /// Either way the connect token is used up, and the error says so.
-pub fn connect(files: &Files, url: &str, connect_token: &str, share: Share) -> Result<Connected> {
-    connect_with(files, url, connect_token, share, INTERACTIVE)
+///
+/// Connecting under a new identity, or to another service, drops the writes
+/// still unsent to the service this machine was on, so while a
+/// `workspace.delete` waits among them it's refused with
+/// `SYNC_DELETE_UNSENT`, unless `unsent` abandons them (workspace-delete
+/// FR-014, FR-015). Where that can be known before the connect token is
+/// taken, it's refused first; a service at the same address that turns out
+/// after, and the token is used up: a removed connection is refused before
+/// the token is taken, and a paused one only after, by the service's ID, so
+/// the same service at another address is never refused.
+pub fn connect(
+    files: &Files,
+    url: &str,
+    connect_token: &str,
+    share: Share,
+    unsent: UnsentDeletes,
+) -> Result<Connected> {
+    connect_with(files, url, connect_token, share, unsent, INTERACTIVE)
 }
 
 /// What connecting would share and renumber, from the database in `files`'
@@ -85,6 +294,7 @@ pub fn connect_with(
     url: &str,
     connect_token: &str,
     share: Share,
+    unsent: UnsentDeletes,
     timeouts: Timeouts,
 ) -> Result<Connected> {
     let url = ServiceUrl::parse(url).map_err(|why| {
@@ -115,6 +325,22 @@ pub fn connect_with(
                 "that isn't a connect token, which starts with {CONNECT_PREFIX}; copy the one the web UI showed when you added this machine"
             ),
         ));
+    }
+    let waiting = unsent_deletes(files)?.and_then(|waiting| waiting.unconfirmed(&unsent));
+    // Only a removed connection gets this far: connecting again, the service
+    // takes this machine back as a new one, or it's another service.
+    if let Some(waiting) = &waiting
+        && let Some(removed) = &current.connection
+    {
+        let leaving = if removed.service.url == url.as_str() {
+            Leaving::NewIdentity
+        } else {
+            Leaving::Switch {
+                url: url.as_str(),
+                back: false,
+            }
+        };
+        return Err(deletes_unsent(waiting, leaving));
     }
     let planned = preview(files)?;
     let nothing = planned.workspaces.is_empty()
@@ -153,15 +379,42 @@ pub fn connect_with(
     // A machine with no database has nothing to share, and connecting never
     // creates one.
     let backlog = backlog(&current, &connection);
+    let before = current.connection.as_ref().or(current
+        .last_disconnect
+        .as_ref()
+        .and_then(|disconnect| disconnect.paused.as_ref()));
+    let leaving = || {
+        if before.is_some_and(|before| before.service.id != connection.service.id) {
+            Leaving::Switch {
+                url: url.as_str(),
+                back: true,
+            }
+        } else {
+            Leaving::NewIdentity
+        }
+    };
+    if let Some(waiting) = &waiting
+        && backlog == Backlog::Fresh
+    {
+        return Err(used_up(
+            &url,
+            &deletes_unsent(waiting, leaving()),
+            "this machine is still not connected, with nothing shared or renumbered",
+        ));
+    }
     let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
     let shared = if database.exists() {
         orcnotes_core::Store::open(files.dir()).and_then(|mut store| {
-            orcnotes_core::sync::snapshot::share_all(
+            orcnotes_core::sync::snapshot::share_all_with(
                 &mut store,
                 &connection.service.id,
                 settings::writer_of(&connection),
                 shown,
                 &backlog,
+                match &unsent {
+                    UnsentDeletes::Refuse => &[],
+                    UnsentDeletes::Abandon(gids) => gids,
+                },
             )
         })
     } else {
@@ -172,7 +425,7 @@ pub fn connect_with(
         Err(error) => {
             return Err(used_up(
                 &url,
-                &error,
+                &late_unsent(error, before, leaving()),
                 "this machine is still not connected, with nothing shared or renumbered",
             ));
         }
@@ -228,14 +481,37 @@ fn backlog(current: &settings::Settings, now: &Connection) -> Backlog {
 /// token, which is used up: `why`, what this machine is left as, and what to
 /// do.
 fn used_up(url: &ServiceUrl, error: &Error, left: &str) -> Error {
-    Error::new(
+    // A delete still unsent needs the user's say before any new token, so
+    // the advice to make one and connect again is left out.
+    let again = if error.code == ErrorCode::SyncDeleteUnsent {
+        String::new()
+    } else {
+        format!(
+            ". Make a new connect token for this machine on the service's Machines page ({}/machines) and connect again",
+            url.as_str()
+        )
+    };
+    let used = Error::new(
         error.code,
         format!(
-            "connecting failed after the service took the connect token, so that token is used up, and {left}: {}. Make a new connect token for this machine on the service's Machines page ({}/machines) and connect again",
-            error.message,
-            url.as_str()
+            "connecting failed after the service took the connect token, so that token is used up, and {left}: {}{again}",
+            error.message
         ),
-    )
+    );
+    match &error.details {
+        Some(details) => {
+            let mut details = details.clone();
+            // An unsent delete's refusal says the token went, so the app asks
+            // for a new one before it goes ahead (review round 1 of #167).
+            if error.code == ErrorCode::SyncDeleteUnsent
+                && let Some(object) = details.as_object_mut()
+            {
+                object.insert("token_used".to_owned(), serde_json::Value::Bool(true));
+            }
+            used.with_details(details)
+        }
+        None => used,
+    }
 }
 
 /// The refusal of a connect that would share or renumber what the person
@@ -473,7 +749,11 @@ pub fn mark_removed(files: &Files) -> Result<()> {
 /// removed: disconnecting that one leaves sync, so the machine records
 /// nothing and numbers as one that never connected, since the service has
 /// freed its slot (issue #83's ruling).
-pub fn disconnect(files: &Files, reason: &str) -> Result<Disconnect> {
+///
+/// Leaving drops the deletes still unsent to the service, so while one
+/// waits it's refused with `SYNC_DELETE_UNSENT`, unless `unsent` abandons
+/// them (workspace-delete FR-015).
+pub fn disconnect(files: &Files, reason: &str, unsent: UnsentDeletes) -> Result<Disconnect> {
     let reason = Reason::new(reason, "reason")?;
     let current = files.read()?;
     let Some(connection) = current.connection else {
@@ -484,6 +764,12 @@ pub fn disconnect(files: &Files, reason: &str) -> Result<Disconnect> {
             "this machine isn't connected to a sync service, so there's nothing to disconnect",
         ));
     };
+    if connection.removed_at.is_some()
+        && let Some(waiting) =
+            unsent_deletes(files)?.and_then(|waiting| waiting.unconfirmed(&unsent))
+    {
+        return Err(deletes_unsent(&waiting, Leaving::Leave));
+    }
     let disconnect = Disconnect {
         at: clock::now(),
         reason: reason.as_str().to_owned(),
@@ -567,6 +853,53 @@ mod tests {
             })
             .unwrap();
         files
+    }
+
+    /// The share's own refusal of a delete recorded after the connect's
+    /// check, as the core words it.
+    fn core_refusal() -> Error {
+        Error::new(ErrorCode::SyncDeleteUnsent, "the user deleted…").with_details(
+            serde_json::json!({
+                "workspaces": ["doomed"],
+                "service": null,
+                "step": "connect",
+                "to": null,
+                "can_send": false,
+                "token_used": false,
+            }),
+        )
+    }
+
+    // Review of #184, L5: the app words the refusal by its step and service.
+    #[test]
+    fn given_the_shares_own_refusal_when_switching_services_then_it_names_the_step_and_service() {
+        let dir = folder("late-unsent");
+        let before = connected(&dir.0).connection().unwrap().unwrap();
+
+        let error = late_unsent(
+            core_refusal(),
+            Some(&before),
+            Leaving::Switch {
+                url: "https://other.example",
+                back: true,
+            },
+        );
+
+        let details = error.details.unwrap();
+        assert_eq!(
+            (
+                &details["step"],
+                &details["service"],
+                &details["to"],
+                &details["workspaces"]
+            ),
+            (
+                &serde_json::json!("switch"),
+                &serde_json::json!("https://sync.example"),
+                &serde_json::json!("https://other.example"),
+                &serde_json::json!(["doomed"])
+            )
+        );
     }
 
     // Review round 3 of PR #142, N2: a list that came on another connection

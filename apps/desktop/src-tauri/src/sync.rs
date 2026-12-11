@@ -561,6 +561,34 @@ impl SyncWorker {
                     "op" => match serde_json::from_str::<serde_json::Value>(&event.data) {
                         Ok(raw) => match apply_one(dir, connection, raw, &mut stream_seq) {
                             Ok(applied) => {
+                                // A copy that met a rewritten part pulls its
+                                // machine's operations again (workspace-delete
+                                // FR-011).
+                                let mut applied = applied;
+                                let tried: Vec<String> = applied
+                                    .retrying
+                                    .iter()
+                                    .map(|retrying| retrying.machine.clone())
+                                    .collect();
+                                match copies::repull(dir, &client, token, &tried) {
+                                    Ok(pulled) => {
+                                        applied.ignored.extend(pulled.ignored);
+                                        applied.retrying.extend(pulled.retrying);
+                                        applied.stopped.extend(pulled.stopped);
+                                    }
+                                    Err(failure) => crate::applog::line(format!(
+                                        "sync: couldn't pull a copy's operations again: {failure}"
+                                    )),
+                                }
+                                for ignored in &applied.ignored {
+                                    crate::applog::line(format!("sync: ignored {ignored}"));
+                                }
+                                for retrying in &applied.retrying {
+                                    crate::applog::line(format!(
+                                        "sync: {}",
+                                        orcnotes::sync_now::retrying_line(retrying)
+                                    ));
+                                }
                                 for stopped in &applied.stopped {
                                     crate::applog::line(format!(
                                         "sync: the copy of {} stopped at {}: {}",

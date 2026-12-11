@@ -3,7 +3,7 @@
 //! seconds a failed send waits, and say how many of each, or why it
 //! couldn't. `orcnotes sync now` and Settings › Sync's Sync now both run it.
 
-use crate::copies::{self, Stopped};
+use crate::copies::{self, Retrying, Stopped};
 use orcnotes_core::sync::outbox;
 use orcnotes_core::sync::settings::{self, Files};
 use orcnotes_core::{Error, ErrorCode, Result};
@@ -25,6 +25,13 @@ pub struct Synced {
     pub seq: i64,
     /// The copies of other machines that are stopped, and why.
     pub stopped: Vec<Stopped>,
+    /// The copies waiting to apply their machine's delete again, because
+    /// writing this machine's own database failed, and why.
+    pub retrying: Vec<Retrying>,
+    /// The deletes this run ignored, each saying which: another machine's
+    /// delete of a workspace its copy doesn't hold (workspace-delete
+    /// FR-011).
+    pub ignored: Vec<String>,
     /// Whether it rebuilt every copy, because the service no longer held
     /// the operation at this machine's cursor, as after a restore.
     pub rebuilt: bool,
@@ -73,8 +80,27 @@ impl Synced {
             text.push(' ');
             text.push_str(&stopped.line(name));
         }
+        for retrying in &self.retrying {
+            text.push_str(&format!(" {}", retrying_line(retrying)));
+        }
+        for ignored in &self.ignored {
+            text.push_str(&format!(" Ignored {ignored}."));
+        }
         text
     }
+}
+
+/// Says that the copy `retrying` names waits to apply its machine's delete
+/// again, and why, for `sync now` and `sync status`.
+pub fn retrying_line(retrying: &Retrying) -> String {
+    format!(
+        "The copy of the machine {} waits to apply the delete at operation {} again, at the next sync: writing this machine's own database failed ({} of {} tries): {}.",
+        retrying.machine,
+        retrying.seq,
+        retrying.tries,
+        copies::DELETE_TRIES,
+        retrying.why
+    )
 }
 
 /// Sends every operation this machine queued, in sends of up to 100,
@@ -142,6 +168,8 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         // Every copy still stopped, not only those this run stopped, so the
         // reason shows each time.
         stopped: copies::stopped(files.dir())?,
+        retrying: copies::retrying(files.dir())?,
+        ignored: caught.ignored,
         rebuilt: caught.rebuilt,
         resent,
         names: files
@@ -197,6 +225,7 @@ pub(crate) fn refusal(files: &Files, url: &str, failure: Failure, waiting: Optio
                     "the service is older than this machine's Orc Notes {}: upgrade the sync service to it or later (docs/operations/sync-service.md, Upgrade), then run `orcnotes sync now`",
                     orcnotes_core::VERSION
                 ),
+                "WORKSPACE_ON_OTHER_MACHINE" => "the service holds another machine as the first sender of the workspace this machine deleted, so it won't erase it there; ask the user what to do, since only they settle it until sync decides who owns a workspace".to_owned(),
                 _ => "this machine and the service disagree about what it sent; run `orcnotes sync status`, and report it with that output at https://github.com/Hexsis-LLC/orc-notes/issues".to_owned(),
             };
             Error::new(

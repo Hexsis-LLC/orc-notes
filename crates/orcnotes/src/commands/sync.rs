@@ -11,20 +11,24 @@ use orcnotes_sync_client::connection::{self, Reach, Status};
 use orcnotes_sync_client::{Hello, MachineView};
 use serde_json::{Value, json};
 
-pub fn run(command: &SyncCommand) -> CommandResult {
+pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
     let files = Files::default_location()?;
     match command {
         SyncCommand::Connect {
             url,
             token,
             share_workspaces,
+            abandon_deletes,
         } => {
             let share = if *share_workspaces {
                 connection::Share::Everything
             } else {
                 connection::Share::Unconfirmed
             };
-            let connected = connection::connect(&files, url, token, share)?;
+            let again =
+                format!("orcnotes sync connect {url} --token <connect-token> --abandon-deletes");
+            let unsent = unsent_deletes(&files, *abandon_deletes, json, &again)?;
+            let connected = connection::connect(&files, url, token, share, unsent)?;
             let shared = if connected.shared.is_empty() {
                 String::new()
             } else {
@@ -97,8 +101,17 @@ pub fn run(command: &SyncCommand) -> CommandResult {
             let synced = crate::sync_now::sync_now(&files, orcnotes_sync_client::INTERACTIVE)?;
             Ok(Output::new(json!(synced), synced.summary()))
         }
-        SyncCommand::Disconnect { reason } => {
-            let disconnect = connection::disconnect(&files, reason)?;
+        SyncCommand::Disconnect {
+            reason,
+            abandon_deletes,
+        } => {
+            let unsent = unsent_deletes(
+                &files,
+                *abandon_deletes,
+                json,
+                "orcnotes sync disconnect --reason <text> --abandon-deletes",
+            )?;
+            let disconnect = connection::disconnect(&files, reason, unsent)?;
             let text = if disconnect.paused.is_some() {
                 format!(
                     "Disconnected this machine, {}, from {}, and forgot its token. It's paused, not gone: it keeps recording its writes, in its slot, to send when it connects again to {}, as it was; connecting to another service shares every workspace there afresh instead. To connect again, make a new connect token for it in the service's web UI and run `orcnotes sync connect {} --token <connect-token>`.",
@@ -119,6 +132,77 @@ pub fn run(command: &SyncCommand) -> CommandResult {
             ))
         }
     }
+}
+
+/// Whether `--abandon-deletes` goes ahead (workspace-delete FR-014, FR-015).
+/// Only a person can abandon a delete: off a terminal or with `--json` it's
+/// refused with `HUMAN_ONLY`, advising the user to run `again`. At a
+/// terminal it names each workspace that stays on the service for good, and
+/// the person types each one's name, or it's refused with
+/// `DELETE_NOT_CONFIRMED`.
+fn unsent_deletes(
+    files: &Files,
+    abandon: bool,
+    json: bool,
+    again: &str,
+) -> orcnotes_core::Result<connection::UnsentDeletes> {
+    use std::io::{BufRead, IsTerminal, Write};
+    if !abandon {
+        return Ok(connection::UnsentDeletes::Refuse);
+    }
+    if json || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        let workspaces = connection::unsent_deletes(files)
+            .ok()
+            .flatten()
+            .map(|unsent| unsent.workspaces)
+            .unwrap_or_default();
+        return Err(orcnotes_core::Error::new(
+            orcnotes_core::ErrorCode::HumanOnly,
+            format!(
+                "Only the user can abandon a workspace's delete, which leaves it on the sync service for good. Don't look for another way to do it: ask the user to run `{again}` in their own terminal."
+            ),
+        )
+        .with_details(json!({"workspaces": workspaces, "needs": "terminal"})));
+    }
+    let Some(unsent) = connection::unsent_deletes(files)? else {
+        return Ok(connection::UnsentDeletes::Abandon(Vec::new()));
+    };
+    let io = |error: std::io::Error| {
+        orcnotes_core::Error::new(
+            orcnotes_core::ErrorCode::Io,
+            format!("couldn't ask for the workspace's name: {error}"),
+        )
+    };
+    let mut stdout = std::io::stdout().lock();
+    writeln!(
+        stdout,
+        "These workspaces were deleted here, but their deletes haven't reached {}. Going ahead leaves them on that service and its other machines for good, and nothing in Orc Notes can erase them there afterwards: {}.",
+        unsent.service_url,
+        unsent.workspaces.join(", ")
+    )
+    .map_err(io)?;
+    drop(stdout);
+    for workspace in &unsent.workspaces {
+        let mut stdout = std::io::stdout().lock();
+        write!(stdout, "Type '{workspace}' to leave it there for good: ")
+            .and_then(|()| stdout.flush())
+            .map_err(io)?;
+        drop(stdout);
+        let mut typed = String::new();
+        std::io::stdin().lock().read_line(&mut typed).map_err(io)?;
+        let typed = typed
+            .strip_suffix('\n')
+            .map(|line| line.strip_suffix('\r').unwrap_or(line))
+            .unwrap_or(&typed);
+        if typed != workspace {
+            return Err(orcnotes_core::Error::new(
+                orcnotes_core::ErrorCode::DeleteNotConfirmed,
+                format!("Nothing was changed: you typed '{typed}', not '{workspace}'."),
+            )
+            .with_details(json!({"workspace": workspace, "typed": typed})));
+        }
+    }
+    Ok(connection::UnsentDeletes::Abandon(unsent.gids))
 }
 
 fn status(files: &Files) -> CommandResult {
@@ -149,6 +233,8 @@ fn status(files: &Files) -> CommandResult {
                     ));
                 }
             }
+            let retrying = retrying()?;
+            text.push_str(&retrying_lines(&retrying));
             text.push_str(&rebuilding_text);
             Ok(Output::new(
                 json!({
@@ -160,6 +246,7 @@ fn status(files: &Files) -> CommandResult {
                     "queued": queued()?,
                     "stopped": [],
                     "rebuilding": rebuilding,
+                    "retrying": retrying,
                     "held_instructions": [],
                     "unlisted_instructions": [],
                     "last_disconnect": last.as_ref().map(disconnect_json),
@@ -194,6 +281,8 @@ fn status(files: &Files) -> CommandResult {
                 text.push('\n');
                 text.push_str(&copy.line(name));
             }
+            let retrying = retrying()?;
+            text.push_str(&retrying_lines(&retrying));
             // Each copy being rebuilt, which reads leave out until it's
             // whole (review round 3 of #132, M1). A removed machine's
             // `sync now` refuses, so it's never advised then (L-b).
@@ -253,6 +342,7 @@ fn status(files: &Files) -> CommandResult {
                     "queued": queued()?,
                     "stopped": stopped,
                     "rebuilding": rebuilding,
+                    "retrying": retrying,
                     "held_instructions": held,
                     "unlisted_instructions": unlisted,
                     "last_disconnect": Value::Null,
@@ -381,6 +471,19 @@ fn queued() -> orcnotes_core::Result<u64> {
     }
     let mut store = orcnotes_core::Store::open(&dir)?;
     store.read(orcnotes_core::sync::outbox::queued)
+}
+
+/// The copies waiting to apply their machine's delete again, because
+/// writing this machine's own database failed (workspace-delete FR-011).
+fn retrying() -> orcnotes_core::Result<Vec<crate::copies::Retrying>> {
+    crate::copies::retrying(&orcnotes_core::store::data_dir()?)
+}
+
+fn retrying_lines(retrying: &[crate::copies::Retrying]) -> String {
+    retrying
+        .iter()
+        .map(|retrying| format!("\n{}", crate::sync_now::retrying_line(retrying)))
+        .collect()
 }
 
 fn queued_line(queued: u64) -> String {

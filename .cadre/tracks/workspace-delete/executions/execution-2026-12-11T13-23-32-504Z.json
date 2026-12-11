@@ -1,0 +1,924 @@
+{
+  "decisionAuthority": {
+    "policyVersion": 1,
+    "policy": "ask",
+    "originExecutionId": "2026-12-11T13-23-32-504Z",
+    "authorizedAt": "2026-12-11T13:23:32.504Z",
+    "authorization": "Default ask policy",
+    "baseline": "ac34de9d9aad262ffffb6c6ef6e21ef69407e52f4d83ec7b65a997ffc6ee58e8"
+  },
+  "decisions": [],
+  "previousExecutionId": "2026-12-08T03-50-23-929Z",
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-11T13-23-32-504Z",
+  "trackId": "workspace-delete",
+  "status": "in_progress",
+  "checkpoint": "P4:completed",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 1,
+  "planRevision": 18,
+  "planCommit": "a23427783f0ba1ad2af9ae21cdc2c2c595c6f5b5",
+  "planSource": ".cadre/tracks/workspace-delete/plan.md",
+  "graphDigest": "d489e91e4da36577042e1128f145c2b8e978c29c6a308f5afb98e8b26f3e2265",
+  "baseCommit": "1d37a80935c294488e026be13afadf568e4e3078",
+  "startedAt": "2026-12-11T13:23:32.504Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a20731925f24515af56c53313b3562c5001f44b3",
+      "mergeCommit": "a20731925f24515af56c53313b3562c5001f44b3",
+      "verification": "Every phase 1 task completed with its commit; T1.6 verified; task check passed on a2073192.",
+      "approval": "Track approval mode (persisted policy v2).",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "decisions",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a9fe4011ebd674ac1e71e29c2e360666f251dbea",
+      "mergeCommit": null,
+      "verification": "Wisp passed and recorded in learning (AC-016). Register entry with the owner's six answers and seven Changed notes, ADR 0023 listed in docs/adr/README.md, ADR 0004 and 0005 notes, glossary terms, overview amended; agreement search recorded in learning; scripts/check-names.sh passes on the staged tree; relative links resolve to existing files and headings.",
+      "approval": "Track approval mode (persisted policy v2); the orchestrator's standing approval relayed 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADR 0023 is the track's ADR number.",
+          "The agreement search found 'Track an orchestrator's commitments' as a seventh Changed note.",
+          "README.md's 'read-only desktop app' is amended straight to main when a release ships the delete."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.2: the core delete, test first.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "bb2080b61a2ae0bf6adf6f3a772a3c5765069549fcaa085c634c6a420c151836"
+          },
+          {
+            "path": "docs/adr/0023-let-only-a-person-delete-a-workspace.md",
+            "sha256": "7a3ad77e5892034ad814358aebc70d1982dee0cc23befece8b4a4540b4005c78"
+          },
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "fd36b6d85d4552a1a671480d9af1863f0ad72ebbf487322bf9fa1aad8f3e2380"
+          },
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "51be617e1e815ad3009d2f96167247d050c1f0baa95fa39802bc9eee726250b1"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "core-delete",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5babf48505d6ad037c4629e3c70bfe4749bbb4c3",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes-core: every test passes, including tests/workspace_delete.rs (32 tests): the FR-006 map over every table (sqlite_% left out, row groups for instructions, instruction_events, friction_policies, friction_policy_events, instruction_renumbers, refusals, sync_outbox, sync_state); two workspaces seeded across every table; no owned row left, the four session references NULL, global rows otherwise unchanged, the other workspace and the machine's rows unchanged; no backup; the record of deletions (0600) naming it; WORKSPACE_ON_OTHER_MACHINE and the temporary WORKSPACE_SHARED changing nothing; WORKSPACE_DELETED for a recorded repository and name, with a live workspace winning and both old codes elsewhere; an unwritable record leaving the delete standing; the checkpoint owed while a reader holds the log and finished on the next open. Clippy on orcnotes-core with -D warnings is clean. Timing (NFR-005, ignored test run by hand): the reference workspace deletes in 48 ms (release) and 69 ms (debug).",
+      "approval": "Track approval mode (persisted policy v2); the orchestrator's go for T1.2 to T1.5, 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The core module is orcnotes_core::deletion, re-exported as workspace::delete; it takes &mut Store, since it sets secure_delete and checkpoints around the transaction.",
+          "workspace::find turns WORKSPACE_NOT_INITIALISED and WORKSPACE_NOT_FOUND into WORKSPACE_DELETED through the record next to the connection's database (conn.path()).",
+          "Store::open finishes an owed checkpoint without waiting (busy timeout 0), so a CLI command never waits on the app's reads.",
+          "The machine named in WORKSPACE_ON_OTHER_MACHINE comes from the received workspace's first session's machine, or 'another machine'.",
+          "The six codes sit before STALE_SESSIONS; WORKSPACE_SHARED after it, outside the skill test's range."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.3: the CLI command, its Person kind, HUMAN_ONLY, and the pseudo-terminal tests; the skill text test fails on the six codes until T1.4 adds their rows.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/deletion.rs",
+            "sha256": "48d4cefb84eb0c4ae5613108a0b60e9ec2a9ccce7faf1aa8d8fcc623d928862d"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/workspace_delete.rs",
+            "sha256": "d943105b117fb1ab7c2b4de6882c3454a82c8e457e013590bcc1ea6999b6b477"
+          },
+          {
+            "path": "crates/orcnotes-core/src/workspace.rs",
+            "sha256": "0e1235198acfd02cc74ea7a48df513addc4f0e83ba5f979bf295cd657fe7443d"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "cli-delete",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7801e16db6f732ce5df27c7f55e3690ec97b1dfc",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --test workspace_delete: 20 tests pass, driving the built CLI with temporary HOME, ORCNOTES_DATA_DIR, CLAUDE_CONFIG_DIR, and PATH: HUMAN_ONLY with the exact pinned advice (not run, since only the user may follow it), exit 1, and details {workspace, needs: terminal} with standard input closed, piped, standard output piped at a pseudo-terminal, and --json at one; one refusal-log row naming no session or workspace; at a pseudo-terminal, the summary before the prompt, 'no backup' and 'can't be undone', the typed name deleting it, another name and end of input refused with DELETE_NOT_CONFIRMED and changing nothing; no skill installed doesn't block it; WORKSPACE_DELETED in the checkout, and running its backticked advice (`orcnotes init`) makes the checkout work again. The command tree contract (src/contract.rs) and the code list (tests/contract.rs) are pinned. Every other orcnotes test passes but the skill text test, which needs T1.4's rows for the six codes. Clippy on orcnotes with -D warnings is clean. The pseudo-terminal comes from nix 0.32.0 (MIT, already in Cargo.lock through the core) with its term feature, as a unix-only dev-dependency.",
+      "approval": "Track approval mode (persisted policy v2); the orchestrator's go for T1.2 to T1.5, 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Kind::Person skips the skill refresh and gate, the session protocol, and the context check, and records no operation; the command checks the terminal and --json itself, before opening the store.",
+          "main.rs logs a Person command's refusals with no locator (log_refusal's new locate flag).",
+          "The prompt and summary are written straight to the terminal; the final text goes through output::emit as usual.",
+          "The pseudo-terminal helper is shared in tests/support/terminal.rs, for plan phase 2's --abandon-deletes tests too."
+        ],
+        "failedApproaches": [
+          "The first helper hung: std::process::Command keeps its copies of the slave end until dropped, so the master never read EOF. Dropping the command after spawn fixed it."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.4: the skill's rule and the six codes' rows, and cli.md's Delete a workspace.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/workspace.rs",
+            "sha256": "9511e4ed42d7695a30a780623e8ed7a4fc3f2ec9ed209e6229ff5081dd50245a"
+          },
+          {
+            "path": "crates/orcnotes/tests/workspace_delete.rs",
+            "sha256": "ee7e3bf0e25f0692877d36bea5678fc2a0336894d707977edfdfbdc37427db97"
+          },
+          {
+            "path": "crates/orcnotes/tests/support/terminal.rs",
+            "sha256": "788e0ce0c6587c7f1a7d2ca251933c42e3e3e1bc535df0927fc48f272bb049c5"
+          },
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "673c3380c5d1ae9d8a5a7774703518faecd912a7ba287252c8df0f371966050d"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "cli-docs",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ffe2a8ee7824b543b39c9ee8b276b4bad89a0ecb",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --test skill_text passes (12 tests), reading the six codes from ErrorCode::ALL between NOT_INSTALLED_CLI and STALE_SESSIONS. The skill's start step 2 and Sessions and workspaces say only the user deletes a workspace and agents ask; six rows in Error codes. docs/development/cli.md gains Delete a workspace: who, the confirmation, what goes, afterwards (WORKSPACE_DELETED and init), other machines (and the temporary WORKSPACE_SHARED), and what still holds the data: orcnotes.db.backup-v<N>-* and -<label>-*, the old data folder the rename kept (<old identifier>.backup-<stamp>), deleted-workspaces.json, and the service's nightly backups. scripts/check-names.sh passes.",
+      "approval": "Track approval mode (persisted policy v2); the orchestrator's go for T1.2 to T1.5, 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The skill's rule sits in step 2 of the start, for WORKSPACE_DELETED, and in Sessions and workspaces, for HUMAN_ONLY.",
+          "cli.md describes the finished behaviour, saying WORKSPACE_SHARED is temporary and never ships."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.5: the release check in the build scripts' preflight.",
+        "sources": [
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "32edde99c590b4a01e3b04f5a95d356bf98694e5b71b400a226420fea30af218"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "adbaeca01dd068d81f810dc2dfe2d8c191ccac8374ca3afb3f02f26709e02081"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "release-gate",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a20731925f24515af56c53313b3562c5001f44b3",
+      "mergeCommit": null,
+      "verification": "cargo test -p release-tools passes in full, including tests/release_gate.rs (10 tests, stand-in trees: no command passes; the command alone names all three missing; all four markers pass; each one missing is named alone; a Delete in another enum doesn't count) and the new script tests in build_macos.rs and build_linux.rs (the build stops at the release gate, naming it, before anything is built; both run on any platform, since the gate comes first in the preflight). Clippy on release-tools with -D warnings is clean. On this tree, `cargo run -p release-tools -- release-gate` refuses, naming the operation, the erase, and the receiver. release.md's What the scripts refuse lists it.",
+      "approval": "Track approval mode (persisted policy v2); the orchestrator's go for T1.2 to T1.5, 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The check is a release-tools subcommand, release-gate, run first in both build scripts' preflight, so it refuses before any platform check and tests run everywhere.",
+          "The macOS stand-in cargo answers it from STAND_IN_DIR/release-gate-refuses; the Linux stand-in runs the real release-tools."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.6: phase 1's manual verification, then the phase's pull request into track/workspace-delete.",
+        "sources": [
+          {
+            "path": "crates/release-tools/src/release_gate.rs",
+            "sha256": "9fefe516dda728568107fcece987c2999c901c78439307ecad88f94fb28213ee"
+          },
+          {
+            "path": "crates/release-tools/tests/release_gate.rs",
+            "sha256": "b56cbb569feb3e27f3cebfec79887b2c506376ce00397e0b73ca3a568c129952"
+          },
+          {
+            "path": "docs/operations/release.md",
+            "sha256": "093cfd2461742662e99850225f058fe6b0cc12c1c330db3f804574a96e76d4a7"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "id": "T1.6",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a20731925f24515af56c53313b3562c5001f44b3",
+      "mergeCommit": null,
+      "verification": "Phase 1's checks: the wisp's result is in the phase learning; the CLI tests, with temporary HOME, ORCNOTES_DATA_DIR, CLAUDE_CONFIG_DIR, and PATH, show HUMAN_ONLY from a pipe, with standard input closed, and with --json, the typed name deleting at a pseudo-terminal, and WORKSPACE_DELETED followed by `orcnotes init` making a new workspace; `release-tools release-gate` refuses this tree, and the build scripts' tests show a dry run stops at it (scripts/release/dry-run.sh itself wasn't run, since it reads the owner's updater key in ~/.orcnotes-release); task check passed in full on a2073192 with the Cadre bookkeeping on disk.",
+      "approval": "Track approval mode (persisted policy v2): the orchestrator's go for phase 1 on 2026-12-04 authorizes its phase verification.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0f08bd4f66fca3a019ba6af31bdd8d3778b384aa",
+      "mergeCommit": "0f08bd4f66fca3a019ba6af31bdd8d3778b384aa",
+      "verification": "Every phase 2 task is complete: T2.1 to T2.3 (earlier), T2.4 #148 at 574331a0, T2.5 #149 at 7cd24391, T2.6 #158 at 83a2071a, T2.7 #162 at 0f08bd4f, each merged after review with CI green, and T2.8's checks at 0f08bd4f: the two-machine tests and their end state, the release gate, and task check.",
+      "approval": "Orchestrator, under the owner's standing rules (rule 2, within the approved plan).",
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "sync-operations",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "11c03472055a3ccaf78ffe62a0d717348c645d04",
+      "mergeCommit": null,
+      "verification": "Core workspace_delete tests 56 passed, 1 ignored; CLI workspace_delete_shared 24 passed against the sync service in process through a pseudo-terminal; every crate's tests pass (cargo test --workspace --exclude orcnotes-desktop); clippy with -D warnings clean. task check runs before the push.",
+      "approval": "The orchestrator's approval on 2026-12-04 to start P2 and T2.1 under graph digest f0e79129369c27fcf0eeb86a50c1e47b9661e2852caf2992554a8ec7c15420c9, under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "workspace.delete's list is scrubbed_operations in the JSON, since bodies flatten their arguments and the body's scrubbed marker shares the name",
+          "scrubbed envelopes are carried as JSON values, each checked with Envelope::from_json",
+          "the new IDs a scrubbed operation drops are the global IDs that exist before the delete removes the workspace's rows and not after",
+          "a machine-level write with no acting session replays in no workspace (NOT_IN_WORKSPACE)",
+          "a machine that writes to no service erases and scrubs locally but records no workspace.delete"
+        ],
+        "failedApproaches": [
+          "a typed Vec<Envelope> inside workspace.delete's flattened body, which serde couldn't read back because of the scrubbed name clash"
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.2 and T2.3 (service erase, receiver apply) can start; T2.2 must also delete the service's workspaces row, and T2.3 adapts rebuild_copy for the re-pull.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/delete.rs",
+            "sha256": "eb06934575ff95751aefc98d8a574b1a17f78d942cc220f8c1157835a25544a9"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/identity.rs",
+            "sha256": "8b7c6197463a235dca13d356a8b03f9cfdcbc4902a5d3dc89a1b58e12d3da1e4"
+          },
+          {
+            "path": "crates/orcnotes/tests/workspace_delete_shared.rs",
+            "sha256": "ba843d041e076df6832e02916210862ecdff5004e65d7e44bb9c94a6853af56e"
+          }
+        ]
+      }
+    },
+    "T2.2": {
+      "commitGroup": "service-erase",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "08078f46",
+      "mergeCommit": null,
+      "verification": "orcnotes-sync-server tests pass, including 17 in the new tests/erase.rs (owner check, erase in place, leftover parts, scrubbed replacement by op ID and another machine's ignored, tombstone, nothing holding the name or work, web UI listing, erase event, no owed checkpoint, no gap afterwards, later operations stored erased, split delete erasing on the last part); the client's permanent-refusal test; the ignored timing test erases 11,020 operations in 130 ms in release; clippy clean. task check runs before the push.",
+      "approval": "The orchestrator's go-ahead on 2026-12-04 for T2.2 and T2.3, stacked on T2.1, under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "schema version 3 adds checkpoint_owed for the owed TRUNCATE checkpoint, retried after sends that store a delete and at open",
+          "the erase deletes the service's workspaces row, so nothing holds the name",
+          "the erase event counts every operation the erase erased, leftover parts included",
+          "the client treats WORKSPACE_ON_OTHER_MACHINE as permanent"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.3: the receiver's apply_workspace_delete into the sender's read-only copy, with revision 7's re-pull adapted from rebuild_copy.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-server/src/store.rs",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      }
+    },
+    "T2.3": {
+      "commitGroup": "receive-delete",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e5146275bd6493461cd9c7769ce0dd29d481b00f",
+      "mergeCommit": null,
+      "verification": "crates/orcnotes/tests/receive_delete.rs: 17 pass on this Mac and on Linux in Docker, including the end-to-end re-pull against the service in process (removing the rewritten-part check fails it) and revision 10's name stripping in the copy (removing it fails the unique-name test; a shared name stays). T2.3's work is 6c8cdd44, fd52e90d, and e5146275; format and clippy clean on the touched crates. CI runs the full task check on #136.",
+      "approval": "The orchestrator's go-ahead on 2026-12-04 for T2.2 and T2.3, and its approval of revision 10 (digest 4d0166ab25cef9c49fd89b9877f380c94ab763aade6102e1ee7237f16a4a5e85), under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "receivers keep no store of received envelopes in phase 3, so FR-011's received operations are the copy's rows and its part keys",
+          "a copy keeps each unfinished part's arrival seq and body version as JSON in its part key; a legacy bare-text part with no seq stops the copy instead of re-pulling",
+          "the re-pull rewinds the copy cursor under its apply.lock and refetches the machine's operations, adapted from rebuild_copy",
+          "receivers strip session names in the copy's details by the deleting machine's rule, judged within the copy"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.4: the round trip with two or three machines and the service in process, the SYNC_DELETE_UNSENT refusals, and AC-005's full seeds.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/receive.rs",
+            "sha256": "b0c75a80e6073c0f773652aac1945f0b52f72eaa494e0c43e05417f64b7f9b72"
+          },
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "64f3b43dbf892a10502a964017bbcfaa7356d28df02cae5ccae450a79943e90a"
+          },
+          {
+            "path": "crates/orcnotes/tests/receive_delete.rs",
+            "sha256": "b28df8e07a3f22275eb2338cd6d9d312671f0a49b0eab661f53168b1be272974"
+          }
+        ]
+      }
+    },
+    "T2.4": {
+      "commitGroup": "delete-renames",
+      "id": "T2.4",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "574331a0f5a31aa4e361cdd19b7a47aea9a0532d",
+      "mergeCommit": null,
+      "verification": "PR #148, merged into track/workspace-delete at 574331a0 (head 207f28c2), CI task check green at its head. Merges main (5b76ccea, then 52b6a9a5) by merge commits; the shared remove list deletes workspace_renames before sessions under secure_delete, for the local delete and apply_workspace_delete in the copy and the own database. FR-006's map places workspace_renames as owned; core workspace_delete (88) and CLI receive_delete pass; each new test fails with the fix undone. Two review rounds, all findings fixed.",
+      "approval": "Orchestrator, under the owner's standing rules: revision 16 approved (digest 3fe5dd6f...), and #148 merged after review and green CI.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Former names of a deleted workspace are WORKSPACE_NOT_FOUND, never WORKSPACE_DELETED (orchestrator)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.5",
+        "sources": []
+      }
+    },
+    "T2.5": {
+      "commitGroup": "delete-locations",
+      "id": "T2.5",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7cd24391e47caec3667a28aecc6da524015b385d",
+      "mergeCommit": null,
+      "verification": "PR #149, merged into track/workspace-delete at 7cd24391 (head 6f5e41c7), CI task check green at its head. The shared remove list deletes the workspace's folder:, located: and location: keys from sync_state by its global ID, for the local delete and apply_workspace_delete in the copy and the own database. FR-006's map places the keys as owned; the receive tests hold a store open so the WAL is read while it exists; each new test fails with the fix undone. One review round, its Low fixed.",
+      "approval": "Orchestrator, under the owner's standing rules: revision 16 (M7) and #149 merged after review and green CI.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [],
+        "failedApproaches": [
+          "Checking the WAL after every connection closed: SQLite had already checkpointed and removed it, so that half couldn't fail."
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.6",
+        "sources": []
+      }
+    },
+    "T2.6": {
+      "commitGroup": "sync-round-trip",
+      "id": "T2.6",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.2",
+        "T2.3",
+        "T2.4",
+        "T2.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "83a2071aae277983516c39c4891cb54010747769",
+      "mergeCommit": null,
+      "verification": "PR #158, merged into track/workspace-delete at 83a2071a (head 1830c826), CI task check green at its head. Builds SYNC_DELETE_UNSENT for a step that drops an unsent delete (connecting to another service, connecting again as a removed machine, disconnecting a removed connection) and --abandon-deletes on sync connect and sync disconnect, person-only, confirming each workspace's name and carrying the confirmed global IDs, re-checked in share_all_with's transaction. tests/workspace_delete_round_trip.rs (58 tests): AC-005's round trip with the service in process and machines A and B, including the --for add, the add opening a checkpoint with a blocker_finished item and the friction settlement, scrubbed envelopes relayed to B as A holds them, parts keeping op IDs and seqs on the service, and NFR-006 over every table of the service, A and B; AC-006, AC-007, AC-009 and AC-010. Three review rounds, all findings fixed.",
+      "approval": "Orchestrator, under the owner's standing rules: #158 merged after three review rounds and green CI.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "B's copy keeps no envelopes or part rows once applied, so 'B holds the same scrubbed envelopes' is checked as what the service relays to B's token plus the copy's rows.",
+          "A paused connection is judged by the service's ID after connecting; only a removed connection is refused before the connect token is taken."
+        ],
+        "failedApproaches": [
+          "Opening a checkpoint by waiting one second raced slow writes under parallel load; the test ages settled_at instead."
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.7",
+        "sources": []
+      }
+    },
+    "T2.7": {
+      "commitGroup": "abandon-follow-up",
+      "id": "T2.7",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0f08bd4f66fca3a019ba6af31bdd8d3778b384aa",
+      "mergeCommit": null,
+      "verification": "Issue #161 filed in Hexsis-LLC/orc-notes, labelled needs-triage, asking for an admin erase of a workspace from the sync service's web UI. PR #162 links it from docs/development/cli.md's notes on what a service this machine left keeps for good, merged into track/workspace-delete at 0f08bd4f (head 7ba8b123), CI task check green.",
+      "approval": "Orchestrator, under the owner's standing rules: #162 merged after review and green CI.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The orchestrator brings #161 to the owner for triage after 0.5.1."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.8",
+        "sources": []
+      }
+    },
+    "T2.8": {
+      "id": "T2.8",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3",
+        "T2.4",
+        "T2.5",
+        "T2.6",
+        "T2.7"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0f08bd4f66fca3a019ba6af31bdd8d3778b384aa",
+      "mergeCommit": null,
+      "verification": "Phase 2's manual verification, run by the agent on the owner's Mac at 0f08bd4f with a temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, touching no real data or service. (1) The two-machine tests with the service in process pass: receive_delete 65, workspace_delete_round_trip 58, workspace_delete_shared 35, within task check. Their end state after AC-005's round trip, every table of the service, A, B and B's copy of A read and scanned: no row holds the workspace's name or work; the service holds its operations as 19 operation.erased and a 4-part workspace.delete tombstone; B's record of deletions names it with its copy's checkpoint done (detail in the learning). (2) The release check passes: `cargo run -p release-tools -- release-gate` printed 'the workspace-delete release gate passes'. The full scripts/release/dry-run.sh was not run, by the orchestrator's decision: it builds and installs the app through the owner's Homebrew, and the plan's check names only the release gate. (3) task check passes on this Mac (exit 0): Prettier, ESLint, svelte-check, Vitest 913, the build, layout tests 169, fmt, clippy, and every Rust test.",
+      "approval": "Orchestrator, under the owner's standing rules (rule 2, within the approved plan): 'go ahead with T2.8', leaving out the full release dry run. Automated checks run by the agent; no human approval of them is claimed.",
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4103030729e484fdccdbe8f09679594c69f9d5f9",
+      "mergeCommit": "4103030729e484fdccdbe8f09679594c69f9d5f9",
+      "verification": "T3.1 committed; T3.2 passed with the owner's review.",
+      "approval": "The owner's approval of the prototype, relayed by the orchestrator: \"Looks good, build it\".",
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "prototype",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4103030729e484fdccdbe8f09679594c69f9d5f9",
+      "mergeCommit": null,
+      "verification": "shoot.mjs rendered all 7 states in headless Chromium (light and dark, 360 and 1200 px) to 28 PNGs; screenshots inspected for layout at both widths in both themes; fixes made for the summary's column alignment, the toast's wrapping, and non-path labels; nothing served or opened on the desktop.",
+      "approval": "Track approval mode (persisted policy v2); the owner's review is T3.2's manual verification, relayed by the orchestrator.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Static HTML prototype on the app's tokens and copied Settings, dialog, and toast rules, not app components, so phase 4 builds the real ones.",
+          "The destructive button uses the existing danger style (text colour), never the accent.",
+          "The prototype also covers Settings › Sync's SYNC_DELETE_UNSENT refusal and abandon dialog."
+        ],
+        "failedApproaches": [
+          "A fixed 120 px label column in the summary wasted width at 360 px; per-row max-content misaligned values. A subgrid fixed both."
+        ],
+        "openQuestions": [
+          "The owner's review (T3.2)."
+        ],
+        "nextAction": "Owner reviews the screens in the PR; record comments in the learning for phase 4.",
+        "sources": [
+          {
+            "path": "docs/design/prototypes/workspace-delete/index.html",
+            "sha256": "638b6a000e5b5ada0dfdf93e0e22b9838521f0cb7d8e6d1a1edd00e4b1f06e39"
+          },
+          {
+            "path": "docs/design/prototypes/workspace-delete/README.md",
+            "sha256": "49078007c3e36fee1b9babb1c5884494659f823a38bdba1fa215c35ab0c89c4a"
+          }
+        ]
+      }
+    },
+    "T3.2": {
+      "id": "T3.2",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4103030729e484fdccdbe8f09679594c69f9d5f9",
+      "mergeCommit": null,
+      "verification": "The owner reviewed the prototype (PR #104) on 2026-12-04, shown the list, the matched dialog, the toasts, and the sync refusal, and answered: \"Looks good, build it\". No change comments.",
+      "approval": "The owner's approval, relayed by the orchestrator on 2026-12-04: \"Looks good, build it\".",
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "dde79cd1",
+      "mergeCommit": "dde79cd1",
+      "verification": "Phase 4 complete at dde79cd1 (track/workspace-delete with #182): T4.1 (#164), T4.2 (#167), T4.3 (#168) merged after review; T4.4 merged main (1d37a809, 5ff99344), fixed the merge's two semantic conflicts (8596c255), passed task check and the release gate, and opened the one pull request to main, #184; the release dry run built and signed the bundle, its cask install left unchecked as the orchestrator directed, the owner's Homebrew install untouched; T4.5 (AC-018) passed headless on dde79cd1's tree, with the not-checked items recorded, and found the received-delete panic fixed in #182. The final full review round of #184 runs on the head that holds this record.",
+      "approval": "The orchestrator (T3 thread 1eba98bb) directed phase 4's completion commit on 2026-12-11; its approval counts as Cadre's under the owner's standing rules and the owner's decision of 2026-12-11.",
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "app-commands",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "035bab3f",
+      "mergeCommit": null,
+      "verification": "Merged into track/workspace-delete as #164 (merge 035bab3f) after the orchestrator's review under docs/agents/review.md, with CI task check green at its head. scripts/test-desktop.sh --test workspace_delete: 22 passed on 1d37a809.",
+      "approval": "The orchestrator (T3 thread 1eba98bb), whose approval counts as Cadre's under the owner's standing rules, reviewed and merged #164.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The app's delete goes through orcnotes_core::workspace::delete in a read-write store opened for that one write."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.2 and T4.3, merged as #167 and #168.",
+        "sources": []
+      }
+    },
+    "T4.2": {
+      "commitGroup": "app-settings",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "P3",
+        "T4.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "65f8a221",
+      "mergeCommit": null,
+      "verification": "Merged into track/workspace-delete as #167 (merge 65f8a221) after review rounds 1 and 2, with CI task check green at its head. On 1d37a809: Vitest WorkspaceSettings, SyncSettings, unsent and commands suites pass (176 tests across the delete suites); Playwright tests/layout/workspace-delete.spec.ts and settings.spec.ts: 11 passed headless.",
+      "approval": "The orchestrator (T3 thread 1eba98bb), whose approval counts as Cadre's under the owner's standing rules, reviewed and merged #167.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Settings › Sync says SYNC_DELETE_UNSENT in the app's own words (revision 18)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.4.",
+        "sources": []
+      }
+    },
+    "T4.3": {
+      "commitGroup": "app-deleted-view",
+      "id": "T4.3",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "P3",
+        "T4.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f1602976",
+      "mergeCommit": null,
+      "verification": "Merged into track/workspace-delete as #168 (merge f1602976) after review rounds 1 to 3, with CI task check green at its head. On 1d37a809: Vitest live-deleted, deleted-window, open, deleted, deleted-client and preferences suites pass; scripts/test-desktop.sh --test watcher --test other_machines_views pass.",
+      "approval": "The orchestrator (T3 thread 1eba98bb), whose approval counts as Cadre's under the owner's standing rules, reviewed and merged #168.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A deleted workspace's references and views go to the workspace list with one toast per delete, keyed by deleted_at in the orcnotes.forgot marker."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.4.",
+        "sources": []
+      }
+    },
+    "T4.4": {
+      "commitGroup": "integrate",
+      "id": "T4.4",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "P3",
+        "T4.2",
+        "T4.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8596c255",
+      "mergeCommit": null,
+      "verification": "origin/main (e48e8f9a) merged into track/workspace-delete with a merge commit (1d37a809). Conflicts in about/+page.svelte, preferences.svelte.ts and docs/design/desktop-app.md resolved keeping both sides. Two semantic conflicts fixed in 8596c255: repull now skips a copy whose apply.lock can't be opened (main's #175 test), and main's #173 test passes abandon_deletes. On 8596c255: task check exit 0 (every cargo test, Vitest 1080/1080, Playwright layout 202/202, lint, docs format); release-tools release-gate: 'the workspace-delete release gate passes'. scripts/release/dry-run.sh built and signed Orc Notes 0.5.1 into target/release-dry-run; its try-cask step refused, by design, because Orc Notes is installed through Homebrew on this Mac, and the owner's install was left alone. The one pull request from track/workspace-delete to main is open: https://github.com/Hexsis-LLC/orc-notes/pull/184.",
+      "approval": "The orchestrator (T3 thread 1eba98bb), whose approval counts as Cadre's under the owner's standing rules, directed T4.4 on 2026-12-11: merge main, format the docs, run the affected tests, open the one PR to main.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The track's merge commit and fixes were pushed straight to track/workspace-delete (not protected), since PR #184 is that branch itself."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "try-cask's install step needs a Mac without a Homebrew Orc Notes; CI or the release run covers it."
+        ],
+        "nextAction": "T4.5, then phase 4's completion commit; the final review round of #184 runs after both are on the branch.",
+        "sources": []
+      }
+    },
+    "T4.5": {
+      "id": "T4.5",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "P3",
+        "T4.1",
+        "T4.2",
+        "T4.3",
+        "T4.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "dde79cd1",
+      "mergeCommit": null,
+      "verification": "AC-018 run by agents headless, per the owner's decision of 2026-12-11 (\"Stop asking me to do handoff checks from now on. Release it.\", docs/product-decisions.md \"Let agents run every check headless, never the owner\"), relayed by the orchestrator. Final run on the track tip 5ff99344 with #182 merged (tree 39e8a1d5, the tree of dde79cd1), against a loopback service at http://localhost:<port>. Machines A and B had temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, and were added through the web UI's forms. Passed: the skill was installed and acknowledged on both; a workspace was made on each and seen on the other; HUMAN_ONLY came back from a pipe, with and without --json; a delete typed at A's terminal (in a pseudo-terminal) left B's workspace list, landed in B's deleted-workspaces.json, and left the web UI's overview; B's terminal delete made A's app's view of the workspace WORKSPACE_DELETED, named it in the app's deleted list, and set off A's watcher; a delete through A's app's preview and delete commands refused a mistyped name, deleted with the right one, was sent by A's worker, and left B; teardown removed every temporary folder; task check passed, layout tests included. The front end's return to the list, its toast, and the delete dialog are covered by Vitest and headless Playwright. Not checked, since nothing headless reaches them: a person clicking in the real app window (task app:dev, Connect in Settings › Sync, the Delete… dialog, the toast as rendered), and the web UI in a browser. Found and fixed: the panic on a received delete, in #182.",
+      "approval": "The orchestrator (T3 thread 1eba98bb) approved this record as written on 2026-12-11; its approval counts as Cadre's under the owner's standing rules and the owner's decision of 2026-12-11 that agents run every manual check.",
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "remove-release-gate",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.2": {
+      "id": "T5.2",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.1": {
+      "id": "T6.1",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}

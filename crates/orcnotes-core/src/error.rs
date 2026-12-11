@@ -117,8 +117,21 @@ pub enum ErrorCode {
     WorkspaceRenamed,
     /// The workspace belongs to another machine, held here only as its
     /// read-only copy (sync-service FR-028), or this machine first shared it
-    /// under an earlier identity, so only its owner may change it.
+    /// under an earlier identity, so only its owner may change or delete it.
     WorkspaceOnOtherMachine,
+    /// A command only a person completes ran off a terminal, or with
+    /// `--json` (workspace-delete FR-002).
+    HumanOnly,
+    /// The name typed to confirm a delete isn't the workspace's.
+    DeleteNotConfirmed,
+    /// The record of deletions names the workspace this repository or name
+    /// pointed at: the user deleted it (workspace-delete FR-008).
+    WorkspaceDeleted,
+    /// A shared workspace a live workspace was copied from.
+    WorkspaceCopySource,
+    /// A step would drop a workspace's delete that hasn't reached its sync
+    /// service yet.
+    SyncDeleteUnsent,
     StaleSessions,
     InvalidInput,
     InvalidReference,
@@ -224,6 +237,11 @@ impl ErrorCode {
         ErrorCode::ContextCheck,
         ErrorCode::WorkspaceRenamed,
         ErrorCode::WorkspaceOnOtherMachine,
+        ErrorCode::HumanOnly,
+        ErrorCode::DeleteNotConfirmed,
+        ErrorCode::WorkspaceDeleted,
+        ErrorCode::WorkspaceCopySource,
+        ErrorCode::SyncDeleteUnsent,
         ErrorCode::StaleSessions,
         ErrorCode::InvalidInput,
         ErrorCode::InvalidReference,
@@ -329,6 +347,11 @@ impl ErrorCode {
             ErrorCode::ContextCheck => "CONTEXT_CHECK",
             ErrorCode::WorkspaceRenamed => "WORKSPACE_RENAMED",
             ErrorCode::WorkspaceOnOtherMachine => "WORKSPACE_ON_OTHER_MACHINE",
+            ErrorCode::HumanOnly => "HUMAN_ONLY",
+            ErrorCode::DeleteNotConfirmed => "DELETE_NOT_CONFIRMED",
+            ErrorCode::WorkspaceDeleted => "WORKSPACE_DELETED",
+            ErrorCode::WorkspaceCopySource => "WORKSPACE_COPY_SOURCE",
+            ErrorCode::SyncDeleteUnsent => "SYNC_DELETE_UNSENT",
             ErrorCode::StaleSessions => "STALE_SESSIONS",
             ErrorCode::InvalidInput => "INVALID_INPUT",
             ErrorCode::InvalidReference => "INVALID_REFERENCE",

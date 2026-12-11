@@ -547,9 +547,11 @@ pub fn workspace_rename(machine: &str, machine_seq: i64, gid: &str, from: &str, 
     )
 }
 
-fn body<T>(args: T) -> orcnotes_core::sync::operation::Body<T> {
+/// A body around `args`, written by `mac` in slot 1.
+pub fn body<T>(args: T) -> orcnotes_core::sync::operation::Body<T> {
     use orcnotes_core::sync::operation::{BODY_VERSION, Body, Writer};
     Body {
+        scrubbed: None,
         v: BODY_VERSION,
         session: None,
         carry_out: Vec::new(),
@@ -565,7 +567,8 @@ fn body<T>(args: T) -> orcnotes_core::sync::operation::Body<T> {
     }
 }
 
-fn envelope(
+/// The envelope a machine sends around `operation`, as JSON.
+pub fn envelope(
     machine: &str,
     machine_seq: i64,
     workspace: Option<String>,

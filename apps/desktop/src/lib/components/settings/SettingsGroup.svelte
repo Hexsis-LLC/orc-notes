@@ -14,7 +14,8 @@
 </script>
 
 <section aria-labelledby={id}>
-	<h2 {id}>{title}</h2>
+	<!-- Focusable, not tabbable, so focus can land here when a row it held goes. -->
+	<h2 {id} tabindex="-1">{title}</h2>
 	<div class="group">{@render children()}</div>
 	{#if footer}<div class="footer">{@render footer()}</div>{/if}
 </section>

@@ -14,6 +14,7 @@ Orc Notes runs on the user's machine. Its network traffic is checking for and do
 
 - A **Workspace** belongs to one Git repository and is shared by all of its worktrees. Work outside any repository names a workspace explicitly.
 - All workspaces share one SQLite database in the user's app-data folder.
+- Agents create workspaces with `orcnotes init`; only a person deletes one, with `orcnotes workspace delete <name>` at a terminal, typing its name, or from the desktop app's Settings › Workspaces. An agent is refused and told to ask the user. There's no backup and no undo. A checkout of a deleted workspace is told the user deleted it, and the agent asks before starting a new one ([decision](../product-decisions.md#let-only-a-person-delete-a-workspace)).
 - A **Session** is one orchestrator's body of work in a workspace, and can span many agent conversations. An agent starts it by name, and any agent can resume it by name. Every write in a session names it with `--session`; nothing falls back to an environment variable, and the output of every write names the session it acted in.
 - Each session keeps a **Session log**: a chronological, append-only journal of decisions, approvals, merges, and other events that aren't one entry's state. Each line has its text, time, and session, and can name related entries; lines are never edited or removed. With the log, Orc Notes is the orchestrator's only log, and it keeps no notes file beside it to survive compaction.
 - A log line that defers, promises, or hands off something creates each thing it promises as a **Follow-up** in the same command: an entry with its own next step, related to the entries the line names. The line and its follow-ups are written together or not at all.
@@ -107,7 +108,7 @@ Orc Notes runs on the user's machine. Its network traffic is checking for and do
 - It filters by session, workflow, status group, status, needing the human, and text. Every filter can be part of a reference.
 - It updates live as agents write: every new entry and every change shows with no refresh. A refresh button in the toolbar and `⌘R` re-read the current view as a fallback. Copy-link is everywhere, and opening a reference takes the app straight to it.
 - Its design is functional, clean, and uncluttered, minimal but not stark, with strict alignment: one spacing scale, shared edges and baselines, columns that line up across rows, and tabular numerals.
-- In v1 it changes no session, entry, or instruction and sends no notifications. It does manage Orc Notes itself: the skill, the CLI and app versions, and updates. On macOS it updates itself, and closing its window leaves it running, as macOS apps do. On Linux the system package manager updates it, and closing its window hides it to a tray icon in the bar, or quits it where no bar hosts one.
+- In v1 it changes no session, entry, or instruction and sends no notifications. The one change it makes to work is deleting a whole workspace, from Settings › Workspaces after the person types its name ([decision](../product-decisions.md#let-only-a-person-delete-a-workspace)). It does manage Orc Notes itself: the skill, the CLI and app versions, and updates. On macOS it updates itself, and closing its window leaves it running, as macOS apps do. On Linux the system package manager updates it, and closing its window hides it to a tray icon in the bar, or quits it where no bar hosts one.
 
 ## Sync
 
@@ -119,6 +120,7 @@ Sync is being built in phases by the Cadre track `sync-service` ([decision](../p
 - Every machine replays every change in the service's order through the same rules the CLI enforces. A change that no longer fits holds the session that wrote it until its agent settles it.
 - Every machine shows the others' work in the app's main views and reads it with the CLI's `--machine`, read-only and labelled with its machine. A reference that names a machine opens the same thing on every machine. Agents change work only on the machine that owns it.
 - What belongs to a machine stays on it: its global friction policies, its settings, and its skill copy. Global and harness instructions apply on all the owner's machines, and an instruction may be scoped to one machine, from 0.5.1 ([decision](../product-decisions.md#apply-global-and-harness-instructions-on-all-the-owners-machines)). Each workspace's location on its machine, its repository's root or its folder, goes to the other machines, so every machine shows where a workspace lives ([decision](../product-decisions.md#show-where-each-workspace-lives-on-every-machine)).
+- Deleting a shared workspace, on the machine it belongs to, deletes it everywhere: the service erases its operations and every other machine removes its copy.
 
 ## Distribution
 

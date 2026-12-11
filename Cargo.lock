@@ -3217,6 +3217,7 @@ version = "0.5.1"
 dependencies = [
  "assert_cmd",
  "clap",
+ "nix",
  "orcnotes-core",
  "orcnotes-sync-client",
  "orcnotes-sync-server",

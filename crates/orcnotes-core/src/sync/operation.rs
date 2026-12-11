@@ -18,6 +18,10 @@ pub const ENVELOPE_VERSION: u32 = 1;
 /// The version of every kind's body so far.
 pub const BODY_VERSION: u32 = 1;
 
+/// The body version `instructions.add` and `instructions.edit` are at
+/// (ADR 0019's note of 2026-12-04).
+const INSTRUCTIONS_BODY_VERSION: u32 = 2;
+
 /// A row an operation names: its global ID, and how the writer named it
 /// when it wrote, for people reading the operation. A replay finds the row
 /// by its global ID and uses its name or short ID there, so a rename on
@@ -106,6 +110,17 @@ pub enum Operation {
     /// the operation once it holds every part.
     #[serde(rename = "operation.part")]
     OperationPart(Body<OperationPart>),
+    /// A person deleted a workspace on the machine it belongs to
+    /// (workspace-delete FR-009): every machine removes its copy, and the
+    /// service erases what it stores of it. Its envelope's `workspace` names
+    /// the workspace.
+    #[serde(rename = "workspace.delete")]
+    WorkspaceDelete(Body<WorkspaceDelete>),
+    /// An operation of a deleted workspace, kept as its IDs and sequence
+    /// numbers with its content erased (workspace-delete FR-009); every
+    /// machine applies it as nothing.
+    #[serde(rename = "operation.erased")]
+    OperationErased(Body<Nothing>),
     #[serde(rename = "workspace.set")]
     WorkspaceSet(Body<WorkspaceSet>),
     /// A workspace's rename (workspace-rename FR-011), at body version 1.
@@ -247,6 +262,19 @@ pub struct Body<T> {
     /// checkpoints it opened, friction it made pending.
     #[serde(default)]
     pub effects: Effects,
+    /// Set on an operation kept in scrubbed form after its acting session's
+    /// workspace was deleted (workspace-delete FR-010), at its kind's
+    /// [`Operation::scrubbed_body_version`]; absent, and left out of the
+    /// JSON, on every other operation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scrubbed: Option<Scrubbed>,
+}
+
+/// What a scrubbed operation says of the workspace it was scrubbed for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Scrubbed {
+    /// The deleted workspace's global ID.
+    pub workspace: String,
 }
 
 /// What a write expects still to be true where it's applied (ADR 0015), read
@@ -480,11 +508,66 @@ impl Operation {
             Operation::EntryNext(_)
             | Operation::EntryTouch(_)
             | Operation::EntryStatus(_)
-            | Operation::WorkspaceSet(_)
-            | Operation::InstructionAdd(_)
-            | Operation::InstructionEdit(_) => 2,
+            | Operation::WorkspaceSet(_) => 2,
+            Operation::InstructionAdd(_) | Operation::InstructionEdit(_) => {
+                INSTRUCTIONS_BODY_VERSION
+            }
             _ => BODY_VERSION,
         }
+    }
+
+    /// The body version of the scrubbed form of the kind `kind` names, as
+    /// the envelope's `kind` field does, from the name alone, so a body this
+    /// build couldn't parse yet still gets its kind's (review of #184); none
+    /// for a kind a delete never keeps scrubbed. See
+    /// [`Operation::scrubbed_body_version`].
+    pub fn scrubbed_body_version_of(kind: &str) -> Option<u32> {
+        match kind {
+            "instructions.add" | "instructions.edit" => Some(INSTRUCTIONS_BODY_VERSION + 1),
+            "instructions.remove"
+            | "friction.policy.set"
+            | "friction.policy.clear"
+            | "machine.add"
+            | "machine.snapshot"
+            | "operation.part" => Some(BODY_VERSION + 1),
+            _ => None,
+        }
+    }
+
+    /// The body version of this kind's scrubbed form (workspace-delete
+    /// FR-010), for the kinds a delete keeps scrubbed: machine-level writes,
+    /// a `machine.snapshot` whose instruction events named its sessions, and
+    /// `operation.part` for an operation sent in parts. It is one past the
+    /// kind's own newest version, since the scrubbed form adds a field
+    /// (ADR 0019): `instructions.add` and `instructions.edit`, at 2, are
+    /// scrubbed at 3.
+    pub fn scrubbed_body_version(&self) -> Option<u32> {
+        let kind = match self {
+            Operation::InstructionAdd(_) => "instructions.add",
+            Operation::InstructionEdit(_) => "instructions.edit",
+            Operation::InstructionRemove(_) => "instructions.remove",
+            Operation::PolicySet(_) => "friction.policy.set",
+            Operation::PolicyClear(_) => "friction.policy.clear",
+            Operation::MachineAdd(_) => "machine.add",
+            Operation::MachineSnapshot(_) => "machine.snapshot",
+            Operation::OperationPart(_) => "operation.part",
+            _ => return None,
+        };
+        Self::scrubbed_body_version_of(kind)
+    }
+
+    /// Whether the operation is kept in scrubbed form (workspace-delete
+    /// FR-010): its acting session no longer exists anywhere.
+    pub fn is_scrubbed(&self) -> bool {
+        serde_json::to_value(self).is_ok_and(|value| value["body"]["scrubbed"].is_object())
+    }
+
+    /// The newest body version of this kind that this build reads: its
+    /// [`Operation::body_version`], or its scrubbed form's.
+    pub fn readable_body_version(&self) -> u32 {
+        self.scrubbed_body_version()
+            .unwrap_or(0)
+            .max(self.body_version())
     }
 
     /// Gives the body the newest version of its kind, as a write records it.
@@ -552,7 +635,25 @@ impl Operation {
                 expect: &body.expect,
                 effects: &body.effects,
             }),
+            Operation::WorkspaceDelete(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
             Operation::WorkspaceLocate(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::OperationErased(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
                 carry_out: &body.carry_out,
@@ -1100,7 +1201,19 @@ impl Operation {
                 body.expect = expect;
                 body.effects = effects;
             }
+            Operation::WorkspaceDelete(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
             Operation::WorkspaceLocate(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::OperationErased(body) => {
                 body.new = new;
                 body.writer = writer;
                 body.expect = expect;
@@ -1497,6 +1610,30 @@ pub struct OperationPart {
     pub parts: u32,
     pub workspace_name: Option<String>,
     pub text: String,
+}
+
+/// What a deleted workspace's `workspace.delete` carries (workspace-delete
+/// FR-009). A delete whose lists would pass the service's limit for one
+/// operation is recorded as several in a row, numbered `part` of `parts`
+/// from 1, each with a share of them; the service erases on the last.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkspaceDelete {
+    pub part: u32,
+    pub parts: u32,
+    /// The scrubbed envelopes of the operations kept in scrubbed form
+    /// (FR-010), each whole, or, for one sent in parts, its rewritten parts.
+    /// Each is an envelope's JSON, which a receiver reads with
+    /// [`Envelope::from_json`]. Named `scrubbed_operations` in the JSON,
+    /// since the body's own `scrubbed` marks a scrubbed operation and the
+    /// two share the flattened body.
+    #[serde(rename = "scrubbed_operations")]
+    pub scrubbed: Vec<Value>,
+    /// The op IDs of the sender's own parts left over when a machine-level
+    /// operation sent in parts is rewritten into fewer.
+    pub erased: Vec<String>,
+    /// The IDs (`of`) of every operation split into parts that the delete
+    /// erased or rewrote, so a receiver drops the parts it holds unfinished.
+    pub parted: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2008,6 +2145,7 @@ mod tests {
 
     fn body<T>(args: T) -> Body<T> {
         Body {
+            scrubbed: None,
             v: BODY_VERSION,
             session: None,
             carry_out: Vec::new(),
