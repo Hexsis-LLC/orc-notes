@@ -210,7 +210,8 @@ fn secure<T>(
 /// Blanks the `was` name of every copy source in this machine's outbox that
 /// names the deleted workspace `gid`, keeping the global ID for sync-service
 /// phase 4 (FR-010, FR-011). Copies already sent keep the name on the
-/// service, which reads no body.
+/// service, which reads no body. A workspace made new has a word for its
+/// source, `baseline` or `empty`, and names no copy source.
 fn blank_copy_sources(tx: &rusqlite::Transaction<'_>, gid: &str) -> Result<()> {
     let rows: Vec<(i64, String)> = tx
         .prepare("SELECT id, envelope FROM sync_outbox WHERE kind = 'workspace.create'")?
@@ -218,9 +219,15 @@ fn blank_copy_sources(tx: &rusqlite::Transaction<'_>, gid: &str) -> Result<()> {
         .collect::<rusqlite::Result<_>>()?;
     for (id, text) in rows {
         let mut envelope: serde_json::Value = serde_json::from_str(&text)?;
-        let source = &mut envelope["body"]["source"]["copy_from"];
-        if source["gid"].as_str() == Some(gid) && source["was"] != "" {
-            source["was"] = serde_json::Value::String(String::new());
+        let Some(source) = envelope
+            .pointer_mut("/body/source/copy_from")
+            .and_then(serde_json::Value::as_object_mut)
+        else {
+            continue;
+        };
+        let names_it = source.get("gid").and_then(serde_json::Value::as_str) == Some(gid);
+        if names_it && source.get("was").and_then(serde_json::Value::as_str) != Some("") {
+            source.insert("was".to_owned(), serde_json::Value::String(String::new()));
             tx.execute(
                 "UPDATE sync_outbox SET envelope = ?2 WHERE id = ?1",
                 rusqlite::params![id, envelope.to_string()],

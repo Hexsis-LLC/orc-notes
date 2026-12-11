@@ -318,6 +318,72 @@ mod given_a_machine_that_never_received_the_workspace {
     }
 }
 
+/// Machine A, synced; and machine B, connected, then sharing a workspace it
+/// made with `orcnotes init`, so B's outbox holds that workspace's
+/// `workspace.create`, whose source is a word, not a copy, as every
+/// connected machine that made a workspace has (AC-018). A then deletes
+/// `repo` and sends the delete.
+fn a_delete_for_a_machine_sharing_its_own_workspace() -> (SyncService, Env) {
+    let (service, a, _) = machine_a();
+    a.ok(&["sync", "now"]);
+    let (_, token) = service.add_machine("box");
+    let b = Env::new();
+    b.ok(&[
+        "sync",
+        "connect",
+        &service.url(),
+        "--token",
+        &token,
+        "--share-workspaces",
+    ]);
+    b.ok(&["init"]);
+    b.ok(&["sync", "now"]);
+    delete_repo(&a);
+    a.ok(&["sync", "now"]);
+    (service, b)
+}
+
+mod given_a_machine_sharing_a_workspace_it_made_when_another_machine_deletes_one {
+    use super::*;
+
+    #[test]
+    fn when_it_syncs_then_it_succeeds() {
+        let (_service, b) = a_delete_for_a_machine_sharing_its_own_workspace();
+        let run = b.run(&["sync", "now"]);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+    }
+
+    #[test]
+    fn when_it_syncs_then_its_record_of_deletions_names_the_workspace() {
+        let (_service, b) = a_delete_for_a_machine_sharing_its_own_workspace();
+        b.run(&["sync", "now"]);
+        let record = orcnotes_core::deletion::record(&b.data).unwrap();
+        assert_eq!(
+            record
+                .iter()
+                .map(|deleted| (deleted.workspace.as_str(), deleted.deleted_on.as_deref()))
+                .collect::<Vec<_>>(),
+            vec![("repo", Some("mac"))]
+        );
+    }
+
+    #[test]
+    fn when_it_syncs_then_its_own_workspaces_create_keeps_its_source() {
+        let (_service, b) = a_delete_for_a_machine_sharing_its_own_workspace();
+        b.run(&["sync", "now"]);
+        let envelope: String = rusqlite::Connection::open(b.data.join("orcnotes.db"))
+            .unwrap()
+            .query_row(
+                "SELECT envelope FROM sync_outbox WHERE kind = 'workspace.create'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let envelope: serde_json::Value = serde_json::from_str(&envelope).unwrap();
+        assert_eq!(envelope["body"]["source"], "baseline");
+    }
+}
+
 mod given_a_copy_holding_an_unfinished_part_the_delete_names {
     use super::*;
 
