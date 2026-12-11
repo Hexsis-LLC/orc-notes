@@ -316,13 +316,17 @@ export type UpdateStatus = {
 	availability: Availability;
 	repository: string;
 	install: Install;
+	/** Whether a check, by hand or automatic, is asking for the newest release now. */
+	checking: boolean;
 };
 
 export type UpdateCheck =
 	| { outcome: 'disabled'; reason: string }
 	| { outcome: 'off' }
 	| { outcome: 'not_due' }
-	| { outcome: 'checked'; availability: Availability };
+	| { outcome: 'checked'; availability: Availability }
+	/** Another check was already asking; its end comes as `update-check-finished`. */
+	| { outcome: 'checking' };
 
 /** What a reference can name, for build_reference. */
 export type ReferenceTarget =

@@ -36,6 +36,7 @@
 	import { listenForMenu } from '$lib/nav/menu';
 	import { manualRefresh } from '$lib/nav/refresh.svelte';
 	import { shortcutFor } from '$lib/nav/shortcuts';
+	import { updateOffer } from '$lib/nav/update-offer.svelte';
 
 	let { children } = $props();
 
@@ -65,6 +66,8 @@
 	const waiting = live(() => api.waitingOnYou());
 	// The other machines' work this machine holds, so the sidebar offers it only then.
 	const others = live(() => api.otherMachines());
+	// The newer release the last check found, which the sidebar offers above Settings.
+	const update = updateOffer();
 
 	// The sidebar's count is announced politely when it changes (FR-015).
 	announceCountChanges(
@@ -183,6 +186,7 @@
 			waitingError={waiting.error?.message ?? null}
 			workspaces={sidebarWorkspaces}
 			otherMachines={others.value?.machines.length ?? 0}
+			update={update.version}
 		>
 			<OpenReference focusRequest={focusOpenReference} />
 		</Sidebar>

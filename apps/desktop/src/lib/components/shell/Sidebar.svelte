@@ -1,11 +1,15 @@
 <!--
 	The app's sidebar: the Open reference field, the main navigation, the
-	workspaces, and Settings. 240 px wide on the side surface.
+	workspaces, and Settings, with the update the last check found above it,
+	on the side surface. 240 px wide unless its handle (SidebarResizer)
+	resized it beside the main column.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { resolve } from '$lib/nav/route';
 	import { page } from '$app/state';
+	import { drawer } from '$lib/nav/drawer.svelte';
+	import SidebarResizer from './SidebarResizer.svelte';
 	import Icon from '../Icon.svelte';
 	import type { IconName } from '../icons';
 
@@ -27,7 +31,8 @@
 		waitingError = null,
 		workspaces = [],
 		version = null,
-		otherMachines = 0
+		otherMachines = 0,
+		update = null
 	}: {
 		children?: Snippet;
 		/** The drawer's Menu button, while the sidebar is a drawer. */
@@ -39,6 +44,8 @@
 		version?: string | null;
 		/** How many other machines' work this machine holds; Other machines shows only when some is. */
 		otherMachines?: number;
+		/** The newer release the last check found, which Settings installs; none when there's nothing to offer. */
+		update?: string | null;
 	} = $props();
 
 	const always = [
@@ -120,6 +127,17 @@
 	{/if}
 
 	<div class="foot">
+		{#if update}
+			<!-- Settings installs it; the sidebar only says it's there. -->
+			<a
+				class="item update"
+				href={resolve('/about')}
+				title={`Orc Notes ${update} is available. Settings installs it.`}
+			>
+				<Icon name="download" />
+				<span class="label">Update to {update}</span>
+			</a>
+		{/if}
 		<a
 			class={['item', { on: current(resolve('/about')) }]}
 			href={resolve('/about')}
@@ -130,13 +148,24 @@
 			{#if version}<span class="count">v{version}</span>{/if}
 		</a>
 	</div>
+	<!-- Only beside the main column: the drawer keeps its 240 px. -->
+	{#if !drawer.narrow}<SidebarResizer />{/if}
 </aside>
 
 <style>
 	/* A workspace names its machine, quieter than its name (sync-service
-	   FR-030). */
+	   FR-030). In a narrow sidebar the machine's name gives way first: its
+	   shrink factor dwarfs the label's, so it truncates to nothing before the
+	   workspace's own name loses a letter. Its 8 px from the name is its own
+	   indent, in place of the row's gap, so it goes with it. */
 	.machine {
-		flex: none;
+		flex: 0 100000 auto;
+		min-width: 0;
+		margin-left: calc(-1 * var(--space-2));
+		text-indent: var(--space-2);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		font: var(--type-meta);
 		color: var(--text-3);
 	}
@@ -239,7 +268,7 @@
 		font-weight: 500;
 	}
 	.label {
-		flex: 1;
+		flex: 1 1 auto;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -267,6 +296,14 @@
 		text-align: center;
 	}
 	.foot {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
 		margin-top: auto;
+	}
+	/* One step brighter than its neighbours, never the accent: it waits for
+	   the person, it doesn't need them. */
+	.update {
+		color: var(--text);
 	}
 </style>

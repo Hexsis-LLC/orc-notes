@@ -1,8 +1,8 @@
 /**
  * The app's view preferences on this machine (FR-008, FR-026, FR-032), kept in
  * the webview's storage. A storage failure falls back to the defaults: the
- * list view, dismissed fog hidden, the map's key closed, and each map fitted. No preference is part
- * of any reference.
+ * list view, dismissed fog hidden, the map's key closed, each map fitted, and
+ * the sidebar 240 px wide. No preference is part of any reference.
  */
 import { isCamera, type Camera } from '$lib/components/map/camera';
 import { keyFor, splitKey, workspaceKey } from '$lib/nav/machine';
@@ -17,6 +17,7 @@ const cameraKey = (map: string) => `orcnotes.camera.${map}`;
 const movedNoticeKey = 'orcnotes.dataMoveNoticeDismissed';
 /** The delete whose state a workspace made since under its name has had forgotten. */
 const forgotKey = (workspace: string) => `orcnotes.forgot.${workspace}`;
+const sidebarWidthKey = 'orcnotes.sidebarWidth';
 
 function read(key: string): string | null {
 	try {
@@ -196,3 +197,45 @@ class MovedNoticePreference {
  * from OR Notes (rename track FR-005): until it's dismissed, once per move.
  */
 export const movedNotice = new MovedNoticePreference();
+
+/**
+ * The sidebar's width beside the main column, in px. At 200 px its labels,
+ * the workspace names, and their counts still fit, with a workspace's
+ * machine name truncating first, and Open reference keeps its placeholder;
+ * past 420 px the sidebar only takes room from the work it shows.
+ */
+export const SIDEBAR_WIDTH = { min: 200, default: 240, max: 420 } as const;
+
+/** `width` rounded to a whole pixel and kept within the sidebar's bounds. */
+export function clampSidebarWidth(width: number, max: number = SIDEBAR_WIDTH.max): number {
+	return Math.round(Math.min(max, Math.max(SIDEBAR_WIDTH.min, width)));
+}
+
+/**
+ * The sidebar width remembered on this machine, or the default when none is,
+ * or what's stored isn't a whole number within the bounds.
+ */
+export function storedSidebarWidth(): number {
+	const stored = Number(read(sidebarWidthKey) ?? Number.NaN);
+	return Number.isInteger(stored) && stored >= SIDEBAR_WIDTH.min && stored <= SIDEBAR_WIDTH.max
+		? stored
+		: SIDEBAR_WIDTH.default;
+}
+
+export class SidebarWidthPreference {
+	width = $state(storedSidebarWidth());
+
+	/** Shows `width` while a drag runs, without remembering it yet. */
+	preview(width: number): void {
+		this.width = clampSidebarWidth(width);
+	}
+
+	/** Shows `width` and remembers it. */
+	set(width: number): void {
+		this.preview(width);
+		write(sidebarWidthKey, String(this.width));
+	}
+}
+
+/** How wide the person made the sidebar; 240 px by default. */
+export const sidebarWidth = new SidebarWidthPreference();

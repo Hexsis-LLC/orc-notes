@@ -16,6 +16,12 @@ export const eventNames = {
 	updateProgress: 'update-progress',
 	/** An update install ended: installed, or failed with an error. */
 	updateFinished: 'update-finished',
+	/** A check, by hand or automatic, started asking for the newest release. */
+	updateCheckStarted: 'update-check-started',
+	/** That check ended: it recorded what it found, or failed with an error. */
+	updateCheckFinished: 'update-check-finished',
+	/** The update settings changed: the switch in Settings, or the CLI's. */
+	updateSettingsChanged: 'update-settings-changed',
 	/** The sync worker's stream or the machines it reports changed. */
 	syncChanged: 'sync-changed'
 } as const;
@@ -57,6 +63,25 @@ export type UpdateFinished = { installed: string | null; error: string | null };
 
 export function onUpdateFinished(handler: (finished: UpdateFinished) => void): Promise<UnlistenFn> {
 	return listen<UpdateFinished>(eventNames.updateFinished, (event) => handler(event.payload));
+}
+
+export function onUpdateCheckStarted(handler: () => void): Promise<UnlistenFn> {
+	return listen(eventNames.updateCheckStarted, () => handler());
+}
+
+/** How a check ended: null, or why it failed. */
+export type UpdateCheckFinished = { error: string | null };
+
+export function onUpdateCheckFinished(
+	handler: (finished: UpdateCheckFinished) => void
+): Promise<UnlistenFn> {
+	return listen<UpdateCheckFinished>(eventNames.updateCheckFinished, (event) =>
+		handler(event.payload)
+	);
+}
+
+export function onUpdateSettingsChanged(handler: () => void): Promise<UnlistenFn> {
+	return listen(eventNames.updateSettingsChanged, () => handler());
 }
 
 export function onSyncChanged(handler: () => void): Promise<UnlistenFn> {

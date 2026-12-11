@@ -177,12 +177,19 @@ describe.each(views)('Given $name with the sample data', (view) => {
 			expect(controls.filter((c) => !reached.has(c)).map(describeElement)).toEqual([]);
 		});
 
-		it("Then every control but the map's canvas and a scrolling region is native, so Enter or Space uses it", () => {
+		it("Then every control but the map's canvas, a scrolling region, and the sidebar's width handle is native, so Enter or Space uses it", () => {
 			// The canvas pans with the arrow keys and zooms with Cmd+= and Cmd+-,
-			// which MapView's canvas tests cover; a region takes focus only to scroll.
+			// which MapView's canvas tests cover; a region takes focus only to scroll;
+			// the sidebar's handle resizes with the arrow keys, Home, End, and
+			// Enter, which SidebarResizer's tests cover.
 			expect(
 				controls
-					.filter((c) => !c.matches(`${NATIVE}, [aria-roledescription="canvas"], [role="region"]`))
+					.filter(
+						(c) =>
+							!c.matches(
+								`${NATIVE}, [aria-roledescription="canvas"], [role="region"], [role="separator"][aria-controls="sidebar"]`
+							)
+					)
 					.map(describeElement)
 			).toEqual([]);
 		});

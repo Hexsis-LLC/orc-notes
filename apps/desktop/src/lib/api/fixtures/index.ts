@@ -131,6 +131,28 @@ export function setFixtureRemovedMachine(removed: boolean): void {
 	fixtureRemovedMachine = removed;
 }
 
+/**
+ * Whether the last check found a newer release than the fixtures' app, which
+ * the sidebar then offers: only when a layout test or a dev URL asks, with
+ * `?update=newer`.
+ */
+export function setFixtureNewerRelease(newer: boolean): void {
+	updateSettings.last_checked_at = newer ? '2026-12-08T09:00:00.000Z' : null;
+	updateSettings.latest_release = newer ? NEWER_RELEASE : null;
+}
+
+const NEWER_RELEASE = '0.1.1';
+
+/**
+ * How long Check now takes in the fixtures: at once, unless a dev URL asks
+ * for a slow one with `?check=slow`, so its checking state can be seen.
+ */
+let fixtureCheckMs = 0;
+
+export function setFixtureSlowCheck(slow: boolean): void {
+	fixtureCheckMs = slow ? 60_000 : 0;
+}
+
 /** Global and machine instructions, then harness ones by harness, as the core groups them. */
 function grouped(list: Instruction[]) {
 	const byHarness = new Map<string, Instruction[]>();
@@ -236,11 +258,14 @@ const updateStatus = () => ({
 		: 'Update checks are off. Turn on Check for updates automatically, or run `orcnotes update checks on`.',
 	settings: { ...updateSettings },
 	settings_path: '~/Library/Application Support/com.hexsis.orcnotes/settings.json',
-	availability: updateSettings.latest_release
-		? { state: 'up_to_date' as const }
-		: { state: 'unknown' as const },
+	availability: !updateSettings.latest_release
+		? { state: 'unknown' as const }
+		: updateSettings.latest_release === APP_VERSION
+			? { state: 'up_to_date' as const }
+			: { state: 'newer' as const, version: updateSettings.latest_release },
 	repository: 'Hexsis-LLC/orc-notes',
 	install: { state: 'idle' as const },
+	checking: false,
 	...(fixturePlatform === 'linux' ? linuxUpdates : {})
 });
 
@@ -918,15 +943,14 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		updateSettings.check_for_updates = Boolean(enabled);
 		return updateStatus();
 	},
-	check_for_updates: () => {
+	check_for_updates: async () => {
 		if (!updateSettings.check_for_updates)
 			return { check: { outcome: 'off' }, status: updateStatus() };
+		await new Promise((done) => setTimeout(done, fixtureCheckMs));
 		updateSettings.last_checked_at = new Date().toISOString();
-		updateSettings.latest_release = APP_VERSION;
-		return {
-			check: { outcome: 'checked', availability: { state: 'up_to_date' } },
-			status: updateStatus()
-		};
+		updateSettings.latest_release ??= APP_VERSION;
+		const status = updateStatus();
+		return { check: { outcome: 'checked', availability: status.availability }, status };
 	},
 	install_update: () => ({ installed: null }),
 	restart_app: () => null,

@@ -6,7 +6,8 @@ import {
 	moveViews,
 	rememberCamera,
 	rememberedCamera,
-	rememberView
+	rememberView,
+	SidebarWidthPreference
 } from './preferences.svelte';
 
 describe('Given a workspace last viewed as a map', () => {
@@ -50,6 +51,39 @@ describe('Given storage that fails', () => {
 
 	it('When the workspace opens, then it opens in the list view', () => {
 		expect(lastView('orc-notes')).toBe('list');
+	});
+
+	it('When a sidebar width is set, then nothing throws', () => {
+		expect(() => new SidebarWidthPreference().set(320)).not.toThrow();
+	});
+
+	it('When the app opens, then the sidebar is 240 px wide', () => {
+		expect(new SidebarWidthPreference().width).toBe(240);
+	});
+});
+
+describe('Given the sidebar set to 320 px wide', () => {
+	beforeEach(() => {
+		localStorage.clear();
+		new SidebarWidthPreference().set(320);
+	});
+
+	it('When the app opens again, then the sidebar is 320 px wide', () => {
+		expect(new SidebarWidthPreference().width).toBe(320);
+	});
+});
+
+describe.each([
+	['wider than the widest', '9999'],
+	['narrower than the narrowest', '150'],
+	['not a number', 'wide'],
+	['not a whole number', '260.5'],
+	['empty', '']
+])('Given a stored sidebar width that is %s', (_, stored) => {
+	it('When the app opens, then the sidebar is 240 px wide', () => {
+		localStorage.setItem('orcnotes.sidebarWidth', stored);
+
+		expect(new SidebarWidthPreference().width).toBe(240);
 	});
 });
 

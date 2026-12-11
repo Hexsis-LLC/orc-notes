@@ -122,6 +122,13 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         return Err(settings::machine_removed(&connection));
     }
     let url = connection.service.url.clone();
+    // Which machine this is, before any copy takes in its instructions
+    // (issue #173).
+    copies::know_this_machine(
+        files.dir(),
+        &connection.machine.id,
+        &connection.machine.name,
+    )?;
     // What the service lost, as after a restore from an earlier backup, is
     // sent again, even with nothing new queued (review round 2 of PR #101).
     let resent = send::recover_lost(files, timeouts)

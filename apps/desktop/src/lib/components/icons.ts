@@ -44,6 +44,12 @@ export const icons = {
 		['path', { d: 'M5 20v-6M5 10V4M12 20v-8M12 8V4M19 20v-4M19 12V4' }],
 		['path', { d: 'M3 14h4M10 8h4M17 16h4' }]
 	],
+	// An update to install: an arrow down onto a tray.
+	download: [
+		['path', { d: 'M12 4v11' }],
+		['path', { d: 'm7.5 10.5 4.5 4.5 4.5-4.5' }],
+		['path', { d: 'M5 19.5h14' }]
+	],
 	refresh: [
 		['path', { d: 'M20 12a8 8 0 1 1-2.3-5.6L20 8.5' }],
 		['path', { d: 'M20 4v4.5h-4.5' }]

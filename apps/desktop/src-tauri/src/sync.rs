@@ -413,6 +413,16 @@ impl SyncWorker {
         on_change: &dyn Fn(),
     ) -> Ended {
         let files = Files::in_dir(dir);
+        // Which machine this is, before any copy takes in its instructions
+        // (issue #173).
+        if let Err(error) =
+            copies::know_this_machine(dir, &connection.machine.id, &connection.machine.name)
+        {
+            crate::applog::line(format!(
+                "sync: couldn't record which machine this is: {}",
+                error.message
+            ));
+        }
         // A service restored from an earlier backup no longer holds what
         // this machine's cursor names: the copies are rebuilt from the start
         // (review B M2 of PR #101).
