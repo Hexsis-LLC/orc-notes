@@ -67,10 +67,6 @@ fn repository() -> (Sandbox, PathBuf) {
         copy(path);
     }
     std::fs::write(repo.join("packaging/deb/shlibs"), "libc.so.6\tlibc6\n").unwrap();
-    // A CLI without `workspace delete`, so the release gate passes.
-    let cli = repo.join("crates/orcnotes/src/cli.rs");
-    std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
-    std::fs::write(&cli, "pub enum WorkspaceCommand {\n    List,\n}\n").unwrap();
     std::fs::write(repo.join(".gitignore"), "target/\n").unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["add", "."]);
@@ -858,12 +854,14 @@ fn path_without_docker(sandbox: &Sandbox) -> PathBuf {
     bin
 }
 
-// The workspace-delete track's release gate comes first in the preflight,
-// so it refuses on any platform, before the build checks the system.
-mod given_a_tree_with_a_local_only_delete {
+// Deleting everywhere is on `main`, so the workspace-delete track's release
+// gate is gone (workspace-delete T5.1, FR-025): a tree whose CLI deletes a
+// workspace builds.
+#[cfg(target_os = "linux")]
+mod given_a_tree_whose_cli_deletes_a_workspace {
     use super::*;
 
-    fn act() -> (Sandbox, PathBuf, Run) {
+    fn act() -> Run {
         let (sandbox, repo) = repository();
         let cli = repo.join("crates/orcnotes/src/cli.rs");
         std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
@@ -872,25 +870,12 @@ mod given_a_tree_with_a_local_only_delete {
             "pub enum WorkspaceCommand {\n    Delete {\n        name: String,\n    },\n}\n",
         )
         .unwrap();
-        let run = build(&sandbox, &repo, &[("RELEASE_DRY_RUN", "1")]);
-        (sandbox, repo, run)
+        build(&sandbox, &repo, DRY_RUN)
     }
 
     #[test]
-    fn when_it_is_built_then_it_is_refused_at_the_release_gate() {
-        let (_, _, run) = act();
-        assert!(!run.success);
-        assert!(
-            run.stderr
-                .contains("the workspace-delete track's release gate holds"),
-            "{}",
-            run.stderr
-        );
-    }
-
-    #[test]
-    fn when_it_is_built_then_nothing_is_built() {
-        let (_, repo, _) = act();
-        assert!(!repo.join("target").exists());
+    fn when_it_is_built_then_it_builds() {
+        let run = act();
+        assert!(run.success, "{}", run.stderr);
     }
 }

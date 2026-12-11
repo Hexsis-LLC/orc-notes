@@ -40,6 +40,8 @@ A machine refuses to delete another machine's read-only copy (`WORKSPACE_ON_OTHE
 
 The owner said "Wait for sync phase 3", so no release carries a local-only delete. The track's phases merge into an integration branch, `track/workspace-delete`, which reaches `main` only once deleting everywhere is built. A check in the release scripts' preflight also refuses a tree that has the command but not the `workspace.delete` operation, the service's `erase_workspace`, and the receiver's `apply_workspace_delete`. The track removes the check once it is merged.
 
+The track merged into `main` with [#184](https://github.com/Hexsis-LLC/orc-notes/pull/184), with deleting everywhere built, so its plan's task T5.1 removed the check, its `release-tools release-gate` subcommand, and its tests, and release builds no longer run it.
+
 ## Considered Options
 
 - **Telling a person from an agent:**

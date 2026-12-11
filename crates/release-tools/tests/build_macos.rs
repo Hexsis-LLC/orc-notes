@@ -209,39 +209,3 @@ fn given_no_committed_public_key_when_building_a_release_then_it_refuses_naming_
     );
     assert!(seen(&sandbox, "tauri-build").is_empty());
 }
-
-// The workspace-delete track's release gate comes first in the preflight,
-// so it refuses on any platform, before the build checks the system. The
-// stand-in `cargo` refuses when the sandbox holds `release-gate-refuses`;
-// tests/release_gate.rs checks the real check.
-mod given_a_tree_the_release_gate_refuses {
-    use super::*;
-
-    fn act() -> (Sandbox, PathBuf, Run) {
-        let (sandbox, repo) = repository();
-        sandbox.answer(
-            "release-gate-refuses",
-            "release-tools: the workspace-delete track's release gate holds\n",
-        );
-        let run = build(&sandbox, &repo, &[("RELEASE_DRY_RUN", "1")]);
-        (sandbox, repo, run)
-    }
-
-    #[test]
-    fn when_it_is_built_then_it_is_refused_at_the_release_gate() {
-        let (_, _, run) = act();
-        assert!(!run.success);
-        assert!(
-            run.stderr
-                .contains("the workspace-delete track's release gate holds"),
-            "{}",
-            run.stderr
-        );
-    }
-
-    #[test]
-    fn when_it_is_built_then_nothing_is_built() {
-        let (_, repo, _) = act();
-        assert!(!repo.join("target").exists());
-    }
-}

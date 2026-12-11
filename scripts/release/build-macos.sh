@@ -90,10 +90,6 @@ fi
 
 # --- Preflight: refuse before building anything that couldn't ship. ---
 
-# The workspace-delete track's release gate: no release carries a
-# local-only delete (docs/operations/release.md). It names what's missing.
-cargo run --quiet --locked -p release-tools -- release-gate >/dev/null || exit 1
-
 [ "$(uname -s)" = Darwin ] || fail "the release builds only on macOS"
 for cmd in cargo rustup pnpm lipo codesign shasum tar; do
   command -v "$cmd" >/dev/null || fail "\`$cmd\` isn't on PATH; run scripts/bootstrap.sh (Xcode Command Line Tools give lipo and codesign)"
