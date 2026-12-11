@@ -2,7 +2,7 @@
 
 - Track: `workspace-rename`
 - Spec revision: 5
-- Plan revision: 5
+- Plan revision: 6
 - Status: proposed
 
 The track declares no Cadre dependency. The plan gates on `sync-service` instead. Here "phase N" means a phase of this plan, and "`sync-service` phase N" a phase of that track.
@@ -228,6 +228,35 @@ Every temporary folder is removed afterwards.
 
 - Phase completion commit: `9bbb25d7`
 
+## Phase 6: Review remediation 1, machine-qualified rename advice
+
+- Phase dependencies: P5
+
+### Outcome
+
+Review cycle 1's finding (`bugs/review-1.md`, issue #190) is fixed: `WORKSPACE_RENAMED`'s advice for a reference that names a machine keeps the machine and names the new name, for every reference form `show` accepts, with a test that fails before the fix.
+
+Manual verification:
+- the advice for `orcnotes://<machine>@<old>/entry/<id>` runs as given, on the renaming machine and on another machine reading its copy;
+- the `orcnotes` crate's tests pass, and CI's `task check` passes on the pull request.
+
+- [ ] T6.1 Test first, in `crates/orcnotes`: `renamed_workspace_advice` in `main.rs` splits a reference's host as the reference parser does, keeps the machine before `@` as written, and names the new name for the former one, ignoring case. Unit tests cover every path with and without a machine, an encoded machine name, other capitals, and the references it must leave alone. `tests/workspace_rename.rs` runs the advice for `orcnotes://mac@repo/entry/e1` on the connected machine `mac` and on another machine reading `mac`'s copy (BUG-001, `machine-qualified-rename-advice`, FR-008).
+  - Task dependencies: none
+  - Commit group: machine-qualified-advice
+- [ ] T6.2 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 7: Track-level User Manual Verification
+
+### Outcome
+
+The orchestrator verifies the complete track, after review remediation 1, against the approved specification and acceptance criteria: the reproduction in `bugs/review-1.md` now gives advice that runs, with temporary folders and the service in process, and CI's `task check` passes on the pull request to `main`.
+
+- [ ] T7.1 User Manual Verification
+
+- Phase completion commit: pending
+
 ## Approval
 
 Pending. The orchestrator approves the track under the owner's standing rules. The owner answered Q1 on 2026-12-04: "Agents only (Recommended)".
@@ -236,6 +265,7 @@ Pending. The orchestrator approves the track under the owner's standing rules. T
 - Plan revision 3, 2026-12-04: review round 1 of PR #107. See `revisions/revision-3.md`.
 - Plan revision 4, 2026-12-04: review round 2 of PR #107. See `revisions/revision-4.md`.
 - Plan revision 5, 2026-12-04: review round 3 of PR #107. See `revisions/revision-5.md`.
+- Plan revision 6, 2026-12-12: review cycle 1 appends Phase 6, remediating issue #190, and Phase 7, the track-level verification after it. See `bugs/review-1.md`.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->
