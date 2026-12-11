@@ -30,21 +30,21 @@ A workspace's entries, grouped by status, with what's waiting on you first:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/workspace-list-dark.png">
-  <img src="docs/screenshots/workspace-list-light.png" alt="The Orc Notes app showing a workspace's entries as a list: two entries waiting on you at the top, then the entries to do and in progress, each with its status, workflow, and session">
+  <img src="docs/screenshots/workspace-list-light.png" alt="The Orc Notes app showing the entries of a demo web shop's workspace as a list: two questions waiting on you at the top, then the entries to do and in progress, such as adding retries to the payment webhook and migrating the orders table, each with its status, workflow, and session">
 </picture>
 
 An entry that needs you, with the note the agent wrote for you and its versions:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/entry-dark.png">
-  <img src="docs/screenshots/entry-light.png" alt="An entry in the Orc Notes app: the agent's note for you, saying what it needs and the options, beside the entry's status, workflow, session, and versions">
+  <img src="docs/screenshots/entry-light.png" alt="An entry in the Orc Notes app asking you to pick an error-tracking service: the agent's note for you, with what it needs, why, three options, and its recommendation, beside the entry's status, workflow, session, and versions">
 </picture>
 
 The map of a session's entries, with what blocks what and the fog still to clear:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/map-dark.png">
-  <img src="docs/screenshots/map-light.png" alt="The Orc Notes map: a session's entries as cards on a dotted canvas, with arrows from each entry to the one it blocks, and fog items beside them">
+  <img src="docs/screenshots/map-light.png" alt="The Orc Notes map of the demo shop's session: entries as cards on a dotted canvas, with arrows from the webhook retries, the orders migration, and the load tests to verifying the staging deploy, and from there to shipping checkout to production, with fog items beside them">
 </picture>
 
 ## Install

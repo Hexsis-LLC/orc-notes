@@ -16,7 +16,7 @@ The root [README.md](../README.md) is for people who use Orc Notes: what it is, 
 
 ## Screenshots
 
-- [screenshots/](screenshots/): the desktop app's screenshots in the root README, a light and a dark one of each view, captured in headless Chromium over the dev fixtures' sample data (`apps/desktop/src/lib/api/fixtures/`), never real data, 1440 px wide at 2x, and reduced to a palette. Read before you change one or add another.
+- [screenshots/](screenshots/): the desktop app's screenshots in the root README, a light and a dark one of each view, captured in headless Chromium from the app's front end over a made-up demo project, `acme-shop`, served in place of the dev fixtures' data (`apps/desktop/src/lib/api/fixtures/data.ts`), never real data and never the fixtures themselves, 1440 px wide at 2x, and reduced to a palette. Read before you change one or add another.
 
 ## Decisions
 
