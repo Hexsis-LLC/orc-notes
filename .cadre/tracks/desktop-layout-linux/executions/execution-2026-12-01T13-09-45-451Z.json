@@ -3,8 +3,8 @@
   "schemaVersion": 1,
   "executionId": "2026-12-01T13-09-45-451Z",
   "trackId": "desktop-layout-linux",
-  "status": "in_progress",
-  "checkpoint": "P8:completed",
+  "status": "completed",
+  "checkpoint": "completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -16,8 +16,8 @@
   "graphDigest": "742c4f680c27f239d997999bf73d2c721f1874526b4ac207e2440d8af496a333",
   "baseCommit": "05446f762f49d5f38519f54c1e0e68121fb138d4",
   "startedAt": "2026-12-01T13:09:45.451Z",
-  "completedAt": null,
-  "headCommit": null,
+  "completedAt": "2026-12-11T19:57:42.214Z",
+  "headCommit": "fa91f0c194976fba465a1e8b3255f18e2678627b",
   "nodes": {
     "P1": {
       "id": "P1",

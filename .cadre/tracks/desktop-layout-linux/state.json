@@ -3,8 +3,8 @@
   "trackId": "desktop-layout-linux",
   "title": "Responsive desktop app and Linux rough edges",
   "type": "bug",
-  "status": "in_progress",
-  "checkpoint": "executing",
+  "status": "ready_for_review",
+  "checkpoint": "ready_for_review",
   "revision": 1,
   "dependencies": [],
   "commits": {
@@ -13,31 +13,26 @@
     "dependencyContext": "op:track-8e9cf09190f9c74c9862c6e01a954c8e"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "05446f762f49d5f38519f54c1e0e68121fb138d4",
-    "expectedCommit": "cadre(implement): start desktop-layout-linux",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-01T13-09-45-451Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-01T13:09:45.451Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-12-01T13-09-45-451Z",
     "journal": "executions/execution-2026-12-01T13-09-45-451Z.json",
-    "mode": "sequential",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
+    "planRevision": 1,
     "graphDigest": "742c4f680c27f239d997999bf73d2c721f1874526b4ac207e2440d8af496a333",
-    "planRevision": 1
+    "headCommit": "fa91f0c194976fba465a1e8b3255f18e2678627b",
+    "completedAt": "2026-12-11T19:57:42.214Z"
   },
-  "lastExecution": null,
   "reviewCycles": [],
   "history": [
     {
       "action": "track",
       "commit": "op:track-8e9cf09190f9c74c9862c6e01a954c8e"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-728e4bea461e338f1bd49e8b5283c07e"
     }
   ]
 }

@@ -6,7 +6,7 @@ Generated from track-local `state.json` files by the Cadre MCP server.
 | --- | --- | --- | ---: |
 | `cli-proof-of-concept` CLI proof of concept | feature | archived | 1 |
 | `desktop-app` Desktop app (read-only) | feature | archived | 17 |
-| `desktop-layout-linux` Responsive desktop app and Linux rough edges | bug | in_progress | 1 |
+| `desktop-layout-linux` Responsive desktop app and Linux rough edges | bug | ready_for_review | 1 |
 | `release-arch-linux` Release Orc Notes for Arch Linux | feature | completed | 4 |
 | `release-deb-rpm` Release Orc Notes as .deb and .rpm packages | feature | in_progress | 3 |
 | `release-homebrew` Release Orc Notes through Homebrew | feature | archived | 3 |
