@@ -3,8 +3,8 @@
   "trackId": "desktop-layout-linux",
   "title": "Responsive desktop app and Linux rough edges",
   "type": "bug",
-  "status": "in_progress",
-  "checkpoint": "executing",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 1,
   "dependencies": [],
   "commits": {
@@ -13,31 +13,51 @@
     "dependencyContext": "op:track-8e9cf09190f9c74c9862c6e01a954c8e"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "05446f762f49d5f38519f54c1e0e68121fb138d4",
-    "expectedCommit": "cadre(implement): start desktop-layout-linux",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-01T13-09-45-451Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-01T13:09:45.451Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-12-01T13-09-45-451Z",
     "journal": "executions/execution-2026-12-01T13-09-45-451Z.json",
-    "mode": "sequential",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
+    "planRevision": 1,
     "graphDigest": "742c4f680c27f239d997999bf73d2c721f1874526b4ac207e2440d8af496a333",
-    "planRevision": 1
+    "headCommit": "fa91f0c194976fba465a1e8b3255f18e2678627b",
+    "completedAt": "2026-12-11T19:57:42.214Z"
   },
-  "lastExecution": null,
-  "reviewCycles": [],
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "reviewedAt": "2026-12-11T20:04:46.205Z",
+      "outcome": "clean",
+      "executionId": "2026-12-01T13-09-45-451Z",
+      "planRevision": 1,
+      "graphDigest": "742c4f680c27f239d997999bf73d2c721f1874526b4ac207e2440d8af496a333",
+      "reviewedHead": "fa91f0c194976fba465a1e8b3255f18e2678627b",
+      "commitRange": "05446f762f49d5f38519f54c1e0e68121fb138d4..fa91f0c194976fba465a1e8b3255f18e2678627b",
+      "reviewEvidence": "Clean review recorded on 2026-12-12 from the track's earlier reviews plus a check now. The track's code was reviewed in PR #79 (fix/desktop-layout-linux): round 1, of c12cec3 against origin/main, with standards and spec passes, raised findings that were fixed in the track's phase 7 (d283d12 drawer timing, d5a97c3 dialog role, d7d60db, a35fc32 and 4e732f4 narrow toolbar). Round 2, c12cec3..428d560, posted on the PR, found no High, Medium, or Low findings. PR #79 merged into main as e3ff9087 on 2026-12-01 with CI's full task check green at its head 8ab50d57 (run 46680297523). Checked now, on main b1d17ae8 (the product tree of this branch): the layout suite headless in Chromium and WebKit, 412 of 412 passing at every FR-028 width on both platform layouts; the tray tests (12) and the setup-prompt tests (36). The open issues were searched for this track's scope: #145 (a Kanban header shrinking in an overflowing column) comes from ac7096f4, before this track's base 05446f76, and this track didn't change it, so it isn't a finding here. AC-010's real-window parts (Omarchy and macOS windows, the real tray, task check on Arch) are recorded in T8.1 as not checked headless, under the owner's decision of 2026-12-11. No new findings.",
+      "acceptedRisks": [
+        "AC-010's real-window checks on Omarchy and macOS, the real tray as drawn, and task check on Arch were not run, because no headless run reaches them (T8.1). CI runs the Linux layout suite on every push."
+      ],
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "d8decebb101beb834524a83afff306d8191189ad21b3a09017d64ee4fbcdbe78",
+        "confirmedAt": "2026-12-11T20:08:22.195Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
   "history": [
     {
       "action": "track",
       "commit": "op:track-8e9cf09190f9c74c9862c6e01a954c8e"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-728e4bea461e338f1bd49e8b5283c07e"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-c4b409375e9203c2cd65833496bd4a18"
     }
   ]
 }

@@ -3,8 +3,8 @@
   "trackId": "release-deb-rpm",
   "title": "Release Orc Notes as .deb and .rpm packages",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "executing",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 3,
   "dependencies": [
     "release-arch-linux"
@@ -15,34 +15,39 @@
     "dependencyContext": "op:revise-7ad452338f860d687d3642c74cab4493"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "989f31d10d4be816d78ba5328adcaf397f96958e",
-    "expectedCommit": "cadre(implement): start release-deb-rpm",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-02T06-28-02-904Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-02T06:28:02.904Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-12-02T06-28-02-904Z",
     "journal": "executions/execution-2026-12-02T06-28-02-904Z.json",
-    "mode": "parallel",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
+    "planRevision": 3,
     "graphDigest": "e758835074c5730c516694d6ea60d7694583504faf8810d0fdeb896ceb1fb8a0",
-    "planRevision": 3
+    "headCommit": "6f3b18710de1ea5b41d9aadf60d639dcdf38d44b",
+    "completedAt": "2026-12-11T19:58:58.919Z"
   },
-  "lastExecution": {
-    "executionId": "2026-12-02T04-24-25-412Z",
-    "journal": "executions/execution-2026-12-02T04-24-25-412Z.json",
-    "approvalMode": "track",
-    "approvalPolicyVersion": 2,
-    "planRevision": 2,
-    "graphDigest": "62d3e4517b128f75ede06d0c2e7a6d7effed1aaa35d188818d6c9944226d58a5"
-  },
-  "reviewCycles": [],
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "reviewedAt": "2026-12-11T20:10:08.294Z",
+      "outcome": "clean",
+      "executionId": "2026-12-02T06-28-02-904Z",
+      "planRevision": 3,
+      "graphDigest": "e758835074c5730c516694d6ea60d7694583504faf8810d0fdeb896ceb1fb8a0",
+      "reviewedHead": "6f3b18710de1ea5b41d9aadf60d639dcdf38d44b",
+      "commitRange": "989f31d10d4be816d78ba5328adcaf397f96958e..6f3b18710de1ea5b41d9aadf60d639dcdf38d44b",
+      "reviewEvidence": "Clean review recorded on 2026-12-12 from the track's earlier reviews plus a check now. The track's code was reviewed through PR #88 (feat/add-deb-rpm-packages) by the orchestrator's reviewer. Review round 1's code findings (H1, M2, L1-L4, L9-L11) were fixed with tests in T6.2 (0481f699), and its doc findings (M2, L4-L8, L12) in T6.3 (e3a1e6c0), with plan revisions 2 and 3 recording them. The owner's answer to M1, 'Always require Linux', was built in T6.5 (1c3cd7a2). Review round 2's fix (6078c86b) is the PR's head. PR #88 merged into main as 2c61c554 on 2026-12-02, with CI's full task check green at 6078c86b (run 46827999000). The review rounds were posted to the orchestrator, not as GitHub reviews on #88, which holds none. Checked now, on main b1d17ae8: cargo test -p release-tools and the CLI's update_linux tests all pass, and the core's setup_prompt tests (36) pass. The published 0.6.0 release holds the .deb and the .rpm, and SHA256SUMS-linux-x86_64 verifies them (T7.1). The open issues were searched, and none is in this track's scope. No new findings.",
+      "acceptedRisks": [
+        "AC-013 was not checked on a real Debian, Ubuntu or Fedora desktop: the launcher entry and icon, the window, the tray, opening an orcnotes:// link through the desktop, and Settings' update commands in the app. The 0.6.0 container checks on seven distributions cover the install, desktop file, ldd, --version, the update refusal, an upgrade and the removal (T7.1)."
+      ],
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "30e6e6729cc5dd154ef389c2985edf2e353de2b78e7ef00f4597b18880c82fda",
+        "confirmedAt": "2026-12-11T20:11:47.605Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
   "history": [
     {
       "action": "track",
@@ -101,6 +106,14 @@
         "planRevision": 1,
         "graphDigest": "2e2d8dc21d8f91e2163ffdda37d34188e32fd888b6d5cb1af3f7fa6558ac5e02"
       }
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-ee5ba259c57aca8dd1dd603e4e672a9e"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-82a82a73a23a58336b1cd1cac949bc94"
     }
   ]
 }

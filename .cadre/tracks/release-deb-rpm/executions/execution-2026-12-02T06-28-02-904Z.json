@@ -3,8 +3,8 @@
   "schemaVersion": 1,
   "executionId": "2026-12-02T06-28-02-904Z",
   "trackId": "release-deb-rpm",
-  "status": "in_progress",
-  "checkpoint": "P7:completed",
+  "status": "completed",
+  "checkpoint": "completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -16,8 +16,8 @@
   "graphDigest": "e758835074c5730c516694d6ea60d7694583504faf8810d0fdeb896ceb1fb8a0",
   "baseCommit": "989f31d10d4be816d78ba5328adcaf397f96958e",
   "startedAt": "2026-12-02T06:28:02.904Z",
-  "completedAt": null,
-  "headCommit": null,
+  "completedAt": "2026-12-11T19:58:58.919Z",
+  "headCommit": "6f3b18710de1ea5b41d9aadf60d639dcdf38d44b",
   "nodes": {
     "P1": {
       "id": "P1",
