@@ -495,11 +495,23 @@ export type DeletePreview = {
 };
 
 /** A workspace deleted in the app: what the delete did, and whether it still waits for the sync worker to send it. */
+/** Why the record of deletions wasn't written, as the core says it. */
+export type RecordFailure = {
+	kind: 'unreadable' | 'unwritable';
+	path: string;
+	reason: string;
+};
+
 export type WorkspaceDeleted = {
 	deleted: {
 		workspace: string;
 		repo_root: string | null;
+		/** Whether the record of deletions holds it, so a checkout of it is told it was deleted. */
+		record_written: boolean;
+		record_failure: RecordFailure | null;
 		checkpointed: boolean;
+		/** Why the checkpoint failed, when it failed other than for a reader. */
+		checkpoint_failure: string | null;
 		left_service: boolean;
 	};
 	erasing: boolean;

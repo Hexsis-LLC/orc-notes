@@ -2,8 +2,10 @@
 	The confirmation for deleting a workspace (workspace-delete FR-019): what
 	goes, as the CLI shows it, then the workspace's name typed to confirm.
 	Delete workspace stays disabled until the field equals the name; Cancel,
-	Escape, and a click outside close it with nothing changed. A refusal shows
-	here in the CLI's words. It follows the approved prototype in
+	Escape, and a click outside close it with nothing changed. While the
+	delete runs, Delete workspace shows it working and none of those close
+	the dialog, so a refusal still shows here, in the CLI's words (review of
+	#184, L3). It follows the approved prototype in
 	docs/design/prototypes/workspace-delete/.
 -->
 <script lang="ts">
@@ -89,9 +91,14 @@
 		dialog?.close();
 	}
 
+	// Escape asks the dialog to cancel; a delete already running finishes here.
+	function cancel(event: Event) {
+		if (busy) event.preventDefault();
+	}
+
 	// A click on the backdrop lands on the dialog itself, outside its content.
 	function outside(event: MouseEvent) {
-		if (event.target === dialog) close();
+		if (event.target === dialog && !busy) close();
 	}
 
 	async function confirm() {
@@ -114,6 +121,7 @@
 	aria-labelledby="delete-workspace-title"
 	aria-describedby="delete-workspace-body"
 	{onclose}
+	oncancel={cancel}
 	onclick={outside}
 	{@attach open}
 >
@@ -140,8 +148,8 @@
 			<div class="refusal" role="alert">{refusal}</div>
 		{/if}
 		<div class="buttons">
-			<ActionButton onclick={close}>Cancel</ActionButton>
-			<ActionButton danger disabled={!matched || busy} onclick={() => void confirm()}>
+			<ActionButton disabled={busy} onclick={close}>Cancel</ActionButton>
+			<ActionButton danger disabled={!matched} {busy} onclick={() => void confirm()}>
 				Delete workspace
 			</ActionButton>
 		</div>

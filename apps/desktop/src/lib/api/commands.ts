@@ -126,11 +126,14 @@ async function call<T>(command: CommandName, args: Record<string, unknown> = {})
 		const machine = typeof args.machine === 'string' ? args.machine : null;
 		if (error.code === 'WORKSPACE_RENAMED') renameFollower?.(error, machine);
 		// A reference names its machine in its own text, which the refusal
-		// doesn't carry, so the router follows its delete (open.ts). The
-		// follower says whether it left the route, which marks the refusal.
+		// doesn't carry, so the router follows its delete (open.ts). A delete
+		// preview's row in Settings › Workspaces is going, and the delete
+		// that took it says so itself (review of #184, L2). The follower says
+		// whether it left the route, which marks the refusal.
 		if (
 			error.code === 'WORKSPACE_DELETED' &&
 			command !== 'resolve_reference' &&
+			command !== 'workspace_delete_preview' &&
 			deleteFollower?.(error, machine)
 		) {
 			error.followed = true;

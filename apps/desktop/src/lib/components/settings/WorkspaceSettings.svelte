@@ -2,13 +2,24 @@
 	Settings › Workspaces (workspace-delete FR-018, FR-019): one row per
 	workspace, this machine's and the other machines', with Delete…, the one
 	place the app changes work (ADR 0007). A delete closes the dialog, takes
-	the row out, says "Deleted <name>", adding that it's being erased from the
-	other machines while its delete waits to be sent, and forgets the
-	workspace's remembered view. Focus goes back to Delete… when the dialog
-	closes, or to the group's heading when its row went.
+	the row out as soon as it returns, says "Deleted <name>", adding that it's
+	being erased from the other machines while its delete waits to be sent,
+	and forgets the workspace's remembered view. When the record of deletions
+	or the checkpoint failed, the toast is an error that adds the CLI's
+	sentence for each, so the person knows a checkout of it may not be told it
+	was deleted (review of #184, M). Focus goes back to Delete… when the
+	dialog closes, or to the group's heading when its row went.
 -->
 <script lang="ts">
-	import { api, live, type DeletePreview, type Location, type WorkspaceDeleted } from '$lib/api';
+	import { SvelteSet } from 'svelte/reactivity';
+	import {
+		api,
+		live,
+		type DeletePreview,
+		type Location,
+		type WorkspaceCard,
+		type WorkspaceDeleted
+	} from '$lib/api';
 	import DeleteWorkspaceDialog from '$lib/components/settings/DeleteWorkspaceDialog.svelte';
 	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
 	import WorkspaceRow from '$lib/components/settings/WorkspaceRow.svelte';
@@ -16,6 +27,13 @@
 	import { forgetWorkspace } from '$lib/prefs/preferences.svelte';
 
 	const cards = live(() => api.workspaces());
+	/** This machine's workspaces deleted here whose rows are out until the list reads again. */
+	const removed = new SvelteSet<string>();
+	let shown = $derived(
+		(cards.value?.workspaces ?? []).filter(
+			(card: WorkspaceCard) => card.machine || !removed.has(card.name)
+		)
+	);
 	let target = $state<{ preview: DeletePreview; location: Location | null } | null>(null);
 	/** The Delete… that opened the dialog, which gets focus back. */
 	let opener: HTMLElement | null = null;
@@ -38,21 +56,48 @@
 		back?.focus();
 	}
 
+	/** The CLI's sentences for what the delete couldn't finish (`orcnotes workspace delete`). */
+	function failures({ record_failure, checkpoint_failure }: WorkspaceDeleted['deleted']): string[] {
+		const said: string[] = [];
+		if (checkpoint_failure !== null) {
+			said.push(
+				`The checkpoint failed (${checkpoint_failure}), so the deleted data stays in the database's files until a later checkpoint finishes.`
+			);
+		}
+		if (record_failure?.kind === 'unreadable') {
+			said.push(
+				`The record of deletions at ${record_failure.path} can't be read (${record_failure.reason}), so it was left as it is. This delete isn't in it, and the deletions it holds are no longer reported either: a checkout of any of them is told it has no workspace rather than that you deleted it. Repair the file, or move it aside to start a new record.`
+			);
+		} else if (record_failure?.kind === 'unwritable') {
+			said.push(
+				`The record of deletions at ${record_failure.path} couldn't be written (${record_failure.reason}), so a checkout of this workspace will be told it has no workspace rather than that you deleted it.`
+			);
+		}
+		return said;
+	}
+
 	function deleted({ deleted, erasing }: WorkspaceDeleted) {
 		gone = true;
-		forgetWorkspace(deleted.workspace);
-		toasts.show(
-			erasing
-				? `Deleted ${deleted.workspace}. Erasing it from the other machines…`
-				: `Deleted ${deleted.workspace}`
-		);
-		void cards.refetch();
+		const name = deleted.workspace;
+		removed.add(name);
+		forgetWorkspace(name);
+		const done = erasing
+			? `Deleted ${name}. Erasing it from the other machines…`
+			: `Deleted ${name}`;
+		const failed = failures(deleted);
+		if (failed.length > 0) {
+			toasts.show(`${erasing ? done : `${done}.`} ${failed.join(' ')}`, { tone: 'error' });
+		} else {
+			toasts.show(done);
+		}
+		// The row stays out until the list read since the delete has its own say.
+		void cards.refetch().then(() => removed.delete(name));
 	}
 </script>
 
 <SettingsGroup id="workspaces-title" title="Workspaces">
 	{#if cards.value}
-		{#each cards.value.workspaces as card (`${card.machine?.id ?? 'here'}/${card.name}`)}
+		{#each shown as card (`${card.machine?.id ?? 'here'}/${card.name}`)}
 			<WorkspaceRow {card} ondelete={open} />
 		{/each}
 	{:else if cards.error}
