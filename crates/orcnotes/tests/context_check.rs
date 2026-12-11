@@ -988,6 +988,10 @@ mod given_a_context_check_after_30_seconds {
             "--user-said",
             "Thirty seconds.",
         ]);
+        // The setting is a session write, which adds the time since the
+        // start to the active time; clear it so the full 30s is left
+        // however slowly the commands ran (issue #117).
+        set_active(&env, 0, 0);
         let run = env.ok(&["session", "show", "s1"]);
         assert!(run.stdout.contains("or 30s of writing."), "{}", run.stdout);
     }
