@@ -1,5 +1,6 @@
-//! The tray icon on Linux (release-arch-linux FR-019, AC-015, ADR 0014),
-//! where the window comes back when closing it kept Orc Notes running.
+//! The tray icon on Linux (release-arch-linux FR-019, AC-015, ADR 0014) and
+//! the menu bar item on macOS (close-to-menu-bar FR-006), where the window
+//! comes back when closing it kept Orc Notes running.
 //! What a close does is `tests/close.rs`'s.
 
 use orcnotes_desktop::tray;
@@ -26,6 +27,28 @@ fn given_the_tray_then_its_title_is_the_product_s_name() {
 #[test]
 fn given_the_tray_then_its_icon_is_256_px_square() {
     assert_eq!((tray::ICON.width(), tray::ICON.height()), (256, 256));
+}
+
+// close-to-menu-bar FR-006: the menu bar's 18 pt at 2×.
+#[test]
+fn given_the_menu_bar_item_then_its_template_image_is_36_px_tall() {
+    assert_eq!(tray::MENU_BAR_ICON.height(), 36);
+}
+
+// close-to-menu-bar FR-006: macOS draws the template in the menu bar's own
+// colour, so the image must be a template and show the mark, not text.
+#[test]
+fn given_the_app_s_tray_on_macos_then_it_is_a_template_with_no_title() {
+    let tray = include_str!("../src/tray.rs");
+    let macos = tray
+        .split_once(
+            r#"#[cfg(target_os = "macos")]
+    let tray = tray"#,
+        )
+        .and_then(|(_, rest)| rest.split_once(';'))
+        .map(|(builder, _)| builder)
+        .unwrap();
+    assert!(macos.contains(".icon_templated(MENU_BAR_ICON)") && !macos.contains(".title("));
 }
 
 // A left click on the icon, once released, shows the window; other clicks

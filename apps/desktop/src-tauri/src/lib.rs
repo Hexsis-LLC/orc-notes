@@ -126,10 +126,11 @@ pub fn run() {
                 None => window,
             };
             window.build()?;
-            // The tray icon that brings the window back on Linux. Without a
-            // session bus there is none, and the app still runs: closing the
-            // window then quits it, as no bar shows a tray (ADR 0014).
-            #[cfg(target_os = "linux")]
+            // The tray icon that brings the window back on Linux, and the
+            // menu bar item on macOS (close-to-menu-bar FR-006). Without a
+            // session bus Linux has none, and the app still runs: closing
+            // the window then quits it, as no bar shows a tray (ADR 0014).
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             if let Err(error) = tray::build(app.handle()) {
                 applog::line(format!("no tray icon: {error}"));
             }
