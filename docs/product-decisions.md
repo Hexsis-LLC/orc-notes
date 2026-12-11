@@ -183,6 +183,8 @@ Changed on 2026-11-30: the bundle also ships for Linux x86_64, for Arch Linux, a
 
 Changed on 2026-11-30: the Linux build also ships as a `.deb` for Debian and Ubuntu and an `.rpm` for Fedora and RHEL, attached to the same GitHub Release ([decision](#release-deb-and-rpm-packages-as-downloads-from-each-github-release)).
 
+Changed on 2026-12-11: the owner no longer tests Homebrew releases, or any other; agents check each release headless ([decision](#let-agents-run-every-check-headless-never-the-owner)).
+
 ## License OR Notes under MIT
 
 Accepted on 2026-11-28. OR Notes is released under the MIT licence, whose text is in [LICENSE](../LICENSE).
@@ -481,6 +483,8 @@ Accepted on 2026-11-29. The owner said: "I will use the app once the brew instal
 
 Changed on 2026-11-30: on Linux, the owner tests the installed `orc-notes-bin` package, built from the repository's PKGBUILD with `makepkg -si` until the package is on the AUR ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
 
+Changed on 2026-12-11: the owner tests no release, on macOS or on Linux, and no check waits for them to. AC-030's run against the dogfood workspace and NFR-005's hand-timed targets are the agents' to run, headless and with test data ([decision](#let-agents-run-every-check-headless-never-the-owner)).
+
 ## Rename OR Notes to Orc Notes
 
 Accepted on 2026-11-29. The product becomes **Orc Notes**, as in the orc from The Lord of the Rings; "ORC" also abbreviates orchestrator. The owner decided every name at once:
@@ -714,6 +718,8 @@ Changed on 2026-12-02: print first, then answer. `--have-all` is refused until a
 
 Accepted on 2026-12-03. Phase 2's manual check of sync (the Cadre track `sync-service`, T2.6, AC-013) found both of the owner's machines, the MacBook Pro in slot 1 and Omarchy in slot 2, Live on 0.4.0 through the service at `https://orc.ex3.dev`, itself on 0.4.0: `orcnotes sync status` showed it on both machines, and the Mac app's Settings › Sync showed both Live. Both were connected from the CLI, after the owner approved each one's share lists. Two parts the owner checks weren't checked: connecting and disconnecting from Settings › Sync, and the web UI's Machines page. A third, the orchestrator's to read, wasn't in the evidence either: the schema 6 migration's backup and the replay test. Told the owner's two were left, the owner said: "Well, start that. What are we waiting for?", relayed by the orchestrator. So T2.6 is recorded as passed on what was checked, with those parts not checked, deferred on the owner's instruction to start phase 3; they are never counted as checked. Phase 3's manual check, T3.10, carries them: the owner's two, and the orchestrator reading the migration's backup and the replay test. Until a person checks them, the in-process tests of the app's sync worker (`apps/desktop/src-tauri/tests/sync.rs`) and of the web UI (`crates/orcnotes-sync-server/tests/web.rs`) are what covers them. The track's learning records the deferral, as it did [T1.8's waiver](#accept-the-sync-services-deploy-check-with-two-parts-waived).
 
+Changed on 2026-12-11: the owner checks neither part. T3.10 and every later manual check of sync are the agents' to run, headless and with test data, through the sync service started in process ([decision](#let-agents-run-every-check-headless-never-the-owner)).
+
 ## Let only a person delete a workspace
 
 Accepted on 2026-12-03. No command deleted a workspace, so a leftover one was shared when a machine connected: on the owner's Omarchy laptop a test workspace, probably made by an agent that ran `orcnotes init` in a temporary repository against the real data folder, had to be shared with the real work ([issue #96](https://github.com/Hexsis-LLC/orc-notes/issues/96)). The owner said, relayed by the orchestrator: "Connect, then work on deletion (human only via CLI or App; agent can still create". Asked the questions the Cadre track `workspace-delete` raised, the owner chose:
@@ -794,6 +800,16 @@ So an instruction's scope is global (every session on every connected machine), 
 Asked how instruction numbers stay unique across machines, the owner chose "Number by machine slot": each machine's global, harness, and machine instructions take numbers ending in its slot followed by 0, the upgrade moves the numbers that don't fit, with pointers from the old ones, and every command keeps taking a plain `i<N>`. Asked when, the owner said "Everything in 0.5.1."
 
 This reverses part of decision 4 of [Build sync to the approved plan](#build-sync-to-the-approved-plan). It's built in phase 5 of the Cadre track `sync-service` ([spec](../.cadre/tracks/sync-service/spec.md)); until it ships, other machines' instructions are only read.
+
+## Let agents run every check headless, never the owner
+
+Accepted on 2026-12-11. The owner said, relayed by the orchestrator: "Stop asking me to do handoff checks from now on. Release it." So:
+
+- The owner runs no hands-on, manual, or post-release check. That covers Cadre's User Manual Verification tasks, each phase's and the track-level one, and every acceptance criterion a spec marks "(manual, the owner…)", as in the open tracks `sync-service`, `workspace-delete`, `workspace-rename`, `desktop-layout-linux`, and `release-deb-rpm`.
+- Agents run each of those checks themselves, headless and with test data: through the CLI, the sync service started in process, headless Playwright, or a delegate on one of the owner's linked machines that opens nothing on the desktop. They record each check's evidence where the check lives: the track's execution record, the pull request, the session log, or a dated record in `docs/qualification/`.
+- A release doesn't wait on the owner's checks. [release.md](operations/release.md#cut-a-release) says how the agents check a published release.
+
+A part that no agent can reach headless is recorded as not checked, never as passed, as T2.6's were in [Start sync's phase 3 with two parts of phase 2's check not checked](#start-syncs-phase-3-with-two-parts-of-phase-2s-check-not-checked). The open tracks' specs and plans still name the owner for these checks until a Cadre refresh or revise brings them into line; until then, read each as the agents' check.
 
 ## Open
 
