@@ -806,7 +806,12 @@ pub fn repull(
             continue;
         }
         let dir = copy_dir(data, &machine);
-        let _lock = lock_copy(&dir).map_err(local)?;
+        // A copy whose lock can't be taken at all is left for the next
+        // catch-up, never failing the sync (review of PR #175); its `REPULL`
+        // stays, so nothing is lost.
+        let Ok(_lock) = lock_copy(&dir) else {
+            continue;
+        };
         let mut store = Store::open(&dir).map_err(local)?;
         let Some(after) = read_key(store.connection(), REPULL).map_err(local)? else {
             continue;

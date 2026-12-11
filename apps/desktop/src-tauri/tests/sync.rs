@@ -300,6 +300,7 @@ fn given_a_machine_with_a_database_when_it_connects_then_other_machines_names_th
         Vec::new(),
         Default::default(),
         Vec::new(),
+        &[],
     )
     .unwrap();
 
