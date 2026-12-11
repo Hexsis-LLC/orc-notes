@@ -536,6 +536,65 @@ describe('Given a delete that returns only once the workspace list can no longer
 	});
 });
 
+describe("Given a newer read that replaces the delete's own before either lands", () => {
+	const user = userEvent.setup();
+	/** When the workspace made again under the deleted one's name was made. */
+	const MADE_AGAIN = '2026-12-11T12:00:00.000Z';
+	let deleting = false;
+	let made = false;
+	/** The reads since the delete, each resolved by the test. */
+	const reads: ((value: { workspaces: WorkspaceCard[] }) => void)[] = [];
+
+	beforeEach(async () => {
+		deleting = false;
+		made = false;
+		reads.length = 0;
+		backend({
+			workspaces: () =>
+				made
+					? { workspaces: [card('scratch', { created_at: MADE_AGAIN }), card('orc-notes')] }
+					: deleting
+						? new Promise((resolve) => reads.push(resolve))
+						: { workspaces: [card('scratch'), card('orc-notes')] },
+			workspace_delete: ({ workspace }) => {
+				deleting = true;
+				return { deleted: deletedResult(String(workspace)), erasing: true };
+			}
+		});
+		await show();
+		await deleteScratch(user);
+		await emitDataChanged();
+		await settle();
+		// The delete's own read lands first, replaced, so the list from
+		// before the delete still shows.
+		reads[0]({ workspaces: [card('orc-notes')] });
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the deleted row stays out', () => {
+		expect(reads.length).toBe(2);
+		expect(screen.queryByText('scratch', { selector: '.label' })).toBeNull();
+	});
+
+	describe('When the newer read lands without it, and a workspace is made again under its name', () => {
+		beforeEach(async () => {
+			reads[1]({ workspaces: [card('orc-notes')] });
+			await settle();
+			made = true;
+			await emitDataChanged();
+			await settle();
+			flushSync();
+		});
+
+		it('Then the new workspace shows', () => {
+			expect(screen.getByText('scratch', { selector: '.label' })).toBeTruthy();
+		});
+	});
+});
+
 describe('Given a delete still running', () => {
 	const user = userEvent.setup();
 	let refuse: (reason: unknown) => void = () => {};

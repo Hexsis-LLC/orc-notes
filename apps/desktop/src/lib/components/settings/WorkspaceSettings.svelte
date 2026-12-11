@@ -11,7 +11,7 @@
 	dialog closes, or to the group's heading when its row went.
 -->
 <script lang="ts">
-	import { SvelteSet } from 'svelte/reactivity';
+	import { SvelteMap } from 'svelte/reactivity';
 	import {
 		api,
 		live,
@@ -27,13 +27,20 @@
 	import { forgetWorkspace } from '$lib/prefs/preferences.svelte';
 
 	const cards = live(() => api.workspaces());
-	/** This machine's workspaces deleted here whose rows are out until the list reads again. */
-	const removed = new SvelteSet<string>();
+	/**
+	 * This machine's workspaces deleted here, by name, each with when it was
+	 * made, whose rows stay out while the list still holds them. A read that
+	 * lands late, or one a newer read replaced, can show the list from before
+	 * the delete (review of #184), so the row stays out until no read holds
+	 * that workspace; one made again under the name was made later, and shows.
+	 */
+	const removed = new SvelteMap<string, string>();
 	let shown = $derived(
 		(cards.value?.workspaces ?? []).filter(
-			(card: WorkspaceCard) => card.machine || !removed.has(card.name)
+			(card: WorkspaceCard) => card.machine || removed.get(card.name) !== card.created_at
 		)
 	);
+
 	let target = $state<{ preview: DeletePreview; location: Location | null } | null>(null);
 	/** The Delete… that opened the dialog, which gets focus back. */
 	let opener: HTMLElement | null = null;
@@ -79,7 +86,8 @@
 	function deleted({ deleted, erasing }: WorkspaceDeleted) {
 		gone = true;
 		const name = deleted.workspace;
-		removed.add(name);
+		const card = cards.value?.workspaces.find((card) => !card.machine && card.name === name);
+		if (card) removed.set(name, card.created_at);
 		forgetWorkspace(name);
 		const done = erasing
 			? `Deleted ${name}. Erasing it from the other machines…`
@@ -90,8 +98,7 @@
 		} else {
 			toasts.show(done);
 		}
-		// The row stays out until the list read since the delete has its own say.
-		void cards.refetch().then(() => removed.delete(name));
+		void cards.refetch();
 	}
 </script>
 

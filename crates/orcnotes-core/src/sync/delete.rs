@@ -527,13 +527,14 @@ fn scrub(envelope: &mut Value, gid: &str, owned: &BTreeSet<String>) {
 }
 
 /// The body version of the scrubbed form of `envelope`'s kind, one past the
-/// kind's own (review of #184). An envelope this build can't read as one
-/// of the kinds a delete keeps scrubbed gets the version one past the
-/// first.
+/// kind's own, read from its `kind` alone (review of #184): a body built
+/// here, as a friction settlement's `instructions.add`, may not parse until
+/// it's scrubbed. Every kind a delete scrubs has one; any other would get
+/// one past the first version.
 fn scrubbed_version(envelope: &Value) -> u32 {
-    serde_json::from_value::<Envelope>(envelope.clone())
-        .ok()
-        .and_then(|envelope| envelope.operation.scrubbed_body_version())
+    envelope["kind"]
+        .as_str()
+        .and_then(Operation::scrubbed_body_version_of)
         .unwrap_or(BODY_VERSION + 1)
 }
 
