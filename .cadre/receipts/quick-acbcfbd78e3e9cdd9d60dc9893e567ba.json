@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-acbcfbd78e3e9cdd9d60dc9893e567ba",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "033f0cbb9a9532ea3e0d64e42bce5d8ff264ae8973dc79739c15746e1f6de632",
+  "baseCommit": "3a8c42308f5883d5a823d048c39c3bc8ae3fd58b",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/context-check-seconds-test-clock-free.json",
+      "sha256": "84d959374131f791c5a38d80ba727d02335492ef514d39ececd83c6d93b60a73"
+    }
+  ]
+}
