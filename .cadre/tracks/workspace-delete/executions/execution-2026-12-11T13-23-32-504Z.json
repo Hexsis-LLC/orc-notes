@@ -14,7 +14,7 @@
   "executionId": "2026-12-11T13-23-32-504Z",
   "trackId": "workspace-delete",
   "status": "in_progress",
-  "checkpoint": "P5:running",
+  "checkpoint": "T5.2:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -846,16 +846,43 @@
       "dependencies": [
         "P4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "8b5ad9b911b45b6211b9f7d6b0043d93047e6f3f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "T4.4's pull request #184 merged into main as 29bf86df. 8b5ad9b9 removes the release check from scripts/release/build-macos.sh and build-linux.sh, the `release-tools release-gate` subcommand and its module, tests/release_gate.rs and the stand-in cargo's gate case, replaces the Linux gate test with a Linux-only test that a tree whose CLI deletes a workspace builds, removes its line from docs/operations/release.md's \"What the scripts refuse\", and notes the removal in ADR 0023. The branch merges the track's final head (a627e5cb) and is open as the one pull request to main, #185, whose CI Check run 48825126076 passed at e2437cac; `task check` also passes there locally. Merging #185 is the orchestrator's.",
+      "approval": "The orchestrator, in T3 thread 1eba98bb, directed T5.1 (prepare the branch, then open it as a PR into main once #184 merged), and its approval counts as Cadre's for this track.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "T5.1 continues execution 2026-12-11T13-23-32-504Z in a checkout of its own branch, not a new execution, as the plan allows (FR-026).",
+          "The gate test for Linux became a Linux-only test that a tree whose CLI deletes a workspace builds, so the Linux build keeps a test of that tree."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record T5.2's headless verification, then the orchestrator merges #185; phase 5's completion commit follows its merge.",
+        "sources": [
+          {
+            "path": "docs/operations/release.md",
+            "sha256": "57ae8a93d7abb8ffda9e37a4ca4badf7c10ede2a24e76ae2d53ac1e199347c8e"
+          },
+          {
+            "path": "docs/adr/0023-let-only-a-person-delete-a-workspace.md",
+            "sha256": "eef27319e76a3bc1f7bd6bdaa286665ce9a02e8d0535ff3455811f479336c978"
+          },
+          {
+            "path": "scripts/release/build-macos.sh",
+            "sha256": "6eac4091b943f37c16e3c257fac27258eeb55720848741bc6a61495e3f721f12"
+          },
+          {
+            "path": "scripts/release/build-linux.sh",
+            "sha256": "74d0b166cd30c772e0944ab5dd4eebdc2dfb2cf0437a4972085f72b3e498fc18"
+          }
+        ]
+      }
     },
     "T5.2": {
       "id": "T5.2",
@@ -865,15 +892,15 @@
         "P4",
         "T5.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "e2437cac6b3ee303c5157fda340e027c05f4a598",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Run by agents headless, per the owner's decision of 2026-12-11 (\"Stop asking me to do handoff checks from now on. Release it.\", docs/product-decisions.md \"Let agents run every check headless, never the owner\"), at e2437cac, the head of PR #185 (wd/t5-1-remove-release-gate, which merges the track's final head 62f978d7 onto main 29bf86df). (1) main has no release check at this head: `release-tools release-gate` fails with \"unrecognized subcommand 'release-gate'\"; `git grep release-gate/release_gate` finds it only in ADR 0023's note of its removal and the Cadre records; build-macos.sh, build-linux.sh and docs/operations/release.md don't name it. (2) The release dry run's build step passes without the check: scripts/release/dry-run.sh's build half (throwaway key, RELEASE_DRY_RUN=1, scripts/release/build-macos.sh), run with a temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, built Orc Notes 0.5.1 universal into target/release-dry-run with the archive, its update signature verified, latest.json, SHA256SUMS, orc-notes.rb and build-info (commit e2437cac, clean=true, dry_run=true); the bundle and archive were deleted on the way out as dry-run.sh does. Not checked: the dry run's try-cask.sh step, which installs the cask through Homebrew, left unrun so the owner's Homebrew install stays untouched; and the Linux dry run, which needs the owner's Arch machine. (3) `task check` passes at e2437cac locally (temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, Playwright pointed at the installed browsers; a first run with the browsers under the temporary HOME failed only because Playwright couldn't find them there), and CI's Check run 48825126076 passed at e2437cac.",
+      "approval": "The orchestrator, in T3 thread 1eba98bb, directed T5.2 to be run by agents headless under the owner's decision of 2026-12-11, and its approval counts as Cadre's for this track.",
       "blocker": null
     },
     "P6": {
