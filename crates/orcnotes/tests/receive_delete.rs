@@ -318,6 +318,47 @@ mod given_a_machine_that_never_received_the_workspace {
     }
 }
 
+// Review of #184, L6: the CLI reports an ignored delete, as the app logs it.
+mod given_a_machine_that_joins_after_another_deleted_a_workspace {
+    use super::*;
+
+    /// A shares `repo`, deletes it and sends the delete; then B connects,
+    /// so its copy of A never holds `repo`.
+    fn arrange() -> (SyncService, Env) {
+        let (service, a, _) = machine_a();
+        a.ok(&["sync", "now"]);
+        delete_repo(&a);
+        a.ok(&["sync", "now"]);
+        let (_, token) = service.add_machine("box");
+        let b = Env::new();
+        b.ok(&["init"]);
+        b.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        (service, b)
+    }
+
+    #[test]
+    fn when_it_syncs_then_sync_now_lists_the_delete_it_ignored() {
+        let (_service, b) = arrange();
+        let synced = b.json(&["sync", "now"]);
+        let ignored = synced["data"]["ignored"].as_array().map(Vec::len);
+        assert_eq!(ignored, Some(1), "{synced}");
+    }
+
+    #[test]
+    fn when_it_syncs_then_sync_now_says_it_ignored_the_delete() {
+        let (_service, b) = arrange();
+        let run = b.ok(&["sync", "now"]);
+        assert!(run.stdout.contains("Ignored a delete from "), "{run:?}");
+    }
+}
+
 /// Machine A, synced; and machine B, connected, then sharing a workspace it
 /// made with `orcnotes init`, so B's outbox holds that workspace's
 /// `workspace.create`, whose source is a word, not a copy, as every
@@ -857,7 +898,7 @@ mod given_a_copy_waiting_to_pull_again {
         let unreachable =
             orcnotes_sync_client::Client::new(&url, orcnotes_sync_client::INTERACTIVE);
         let (_, token) = client_of(&b);
-        assert!(copies::repull(&b.data, &unreachable, &token).is_err());
+        assert!(copies::repull(&b.data, &unreachable, &token, &[]).is_err());
         let copy = copies::copy_dir(&b.data, &uid);
         assert_eq!(state_keys_in(&copy, "copy_repull_after").len(), 1);
     }
@@ -869,7 +910,7 @@ mod given_a_copy_waiting_to_pull_again {
         let unreachable =
             orcnotes_sync_client::Client::new(&url, orcnotes_sync_client::INTERACTIVE);
         let (_, token) = client_of(&b);
-        let _ = copies::repull(&b.data, &unreachable, &token);
+        let _ = copies::repull(&b.data, &unreachable, &token, &[]);
         b.ok(&["sync", "now"]);
         let copy = copies::copy_dir(&b.data, &uid);
         let store = orcnotes_core::Store::open(&copy).unwrap();
@@ -1166,6 +1207,19 @@ mod given_a_sync_whose_removal_failed_in_this_machines_database {
         );
     }
 
+    // Review of #184, L3: pulling again after the page that failed used a
+    // second try.
+    #[test]
+    fn then_the_delete_has_used_one_try() {
+        let (_service, c, _) = synced_while_the_removal_fails();
+        let tries: Vec<u32> = copies::retrying(&c.data)
+            .unwrap()
+            .into_iter()
+            .map(|retrying| retrying.tries)
+            .collect();
+        assert_eq!(tries, vec![1]);
+    }
+
     #[test]
     fn then_the_copy_still_waits_to_pull_the_delete_again() {
         let (_service, c, uid) = synced_while_the_removal_fails();
@@ -1182,6 +1236,40 @@ mod given_a_sync_whose_removal_failed_in_this_machines_database {
             .unwrap();
         c.ok(&["sync", "now"]);
         assert!(!names_in(&c.data).contains(&"linked-secret".to_owned()));
+    }
+}
+
+/// A machine ID no machine on the service has.
+const STRAY: &str = "0193a1b2-0000-7000-8000-00000000000d";
+
+// Review of #184, L3.
+mod given_a_folder_among_the_copies_with_no_database {
+    use super::*;
+
+    #[test]
+    fn when_it_syncs_then_the_folder_still_has_none() {
+        let (_service, a, _) = machine_a();
+        let stray = copies::copy_dir(&a.data, STRAY);
+        std::fs::create_dir_all(&stray).unwrap();
+        a.ok(&["sync", "now"]);
+        assert!(!stray.join("orcnotes.db").exists());
+    }
+}
+
+// Review of #184, L3.
+mod given_a_copy_at_a_newer_schema {
+    use super::*;
+
+    #[test]
+    fn when_it_syncs_then_sync_now_succeeds() {
+        let (_service, a, _) = machine_a();
+        let stray = copies::copy_dir(&a.data, STRAY);
+        std::fs::create_dir_all(&stray).unwrap();
+        rusqlite::Connection::open(stray.join("orcnotes.db"))
+            .unwrap()
+            .execute_batch("CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT); PRAGMA user_version = 999;")
+            .unwrap();
+        a.ok(&["sync", "now"]);
     }
 }
 
@@ -1220,7 +1308,7 @@ mod given_a_pull_again_that_meets_a_part_from_before_its_operation_was_rewritten
             )
             .unwrap();
         drop(store);
-        copies::repull(&b.data, &client, &token).unwrap();
+        copies::repull(&b.data, &client, &token, &[]).unwrap();
         let store = orcnotes_core::Store::open(&copy).unwrap();
         let waiting: String = store
             .connection()
@@ -1293,7 +1381,7 @@ mod given_a_copy_that_held_the_workspace_and_a_sync_whose_write_failed_in_this_m
             .execute_batch("DROP TRIGGER refuse;")
             .unwrap();
         let (client, token) = client_of(&c);
-        let pulled = copies::repull(&c.data, &client, &token).unwrap();
+        let pulled = copies::repull(&c.data, &client, &token, &[]).unwrap();
         (service, c, uid, pulled)
     }
 

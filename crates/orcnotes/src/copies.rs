@@ -790,10 +790,16 @@ fn held_parts(conn: &rusqlite::Connection, of: &str) -> Result<Vec<HeldPart>> {
 /// service holds after that is applied in order, as `rebuild_copy` applies
 /// them from the first. Operations it had already applied come before
 /// that point, so none applies twice. Returns what it pulled.
+///
+/// It leaves out the copies of the machines in `tried`, whose delete was
+/// just tried and failed, so a failure uses one try per sync (review of
+/// #184); a folder with no database; and a copy that won't open, as one at
+/// a newer schema, which the next catch-up meets again.
 pub fn repull(
     data: &Path,
     client: &orcnotes_sync_client::Client,
     token: &str,
+    tried: &[String],
 ) -> std::result::Result<Pulled, orcnotes_sync_client::Failure> {
     let local = |error: orcnotes_core::Error| orcnotes_sync_client::Failure::Invalid(error.message);
     let mut pulled = Pulled::default();
@@ -804,17 +810,22 @@ pub fn repull(
         let Some(machine) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
-        if !is_machine_id(&machine) {
+        if !is_machine_id(&machine) || tried.contains(&machine) {
             continue;
         }
         let dir = copy_dir(data, &machine);
+        if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+            continue;
+        }
         // A copy whose lock can't be taken at all is left for the next
         // catch-up, never failing the sync (review of PR #175); its `REPULL`
         // stays, so nothing is lost.
         let Ok(_lock) = lock_copy(&dir) else {
             continue;
         };
-        let mut store = Store::open(&dir).map_err(local)?;
+        let Ok(mut store) = Store::open(&dir) else {
+            continue;
+        };
         let Some(after) = read_key(store.connection(), REPULL).map_err(local)? else {
             continue;
         };
@@ -1206,6 +1217,8 @@ pub struct CaughtUp {
     pub cursor: i64,
     pub stopped: Vec<Stopped>,
     pub rebuilt: bool,
+    /// The deletes ignored, each saying which (workspace-delete FR-011).
+    pub ignored: Vec<String>,
 }
 
 /// Fetches every operation the service holds after this machine's cursor,
@@ -1245,19 +1258,26 @@ pub fn catch_up(
         rebuilt: ensure_cursor_current(data, &client, &token).map_err(failed)?,
         ..CaughtUp::default()
     };
+    let mut tried = Vec::new();
     loop {
         let after = cursor(data)?;
         let answer = client.catch_up(&token, after).map_err(failed)?;
         let count = answer.ops.len();
         let page = apply_relayed(data, &connection.machine.id, &answer.ops, seen)?;
-        repull(data, &client, &token).map_err(failed)?;
         caught.received += page.received;
         caught.applied += page.applied;
         caught.stopped.extend(page.stopped);
+        caught.ignored.extend(page.ignored);
+        tried.extend(page.retrying.into_iter().map(|retrying| retrying.machine));
         if count < orcnotes_sync_client::send::CATCH_UP_PAGE {
             break;
         }
     }
+    // Once the pages are applied, so a copy whose delete just failed waits
+    // for the next sync (review of #184).
+    let pulled = repull(data, &client, &token, &tried).map_err(failed)?;
+    caught.stopped.extend(pulled.stopped);
+    caught.ignored.extend(pulled.ignored);
     caught.cursor = cursor(data)?;
     client
         .report_cursor(&token, caught.cursor)

@@ -467,6 +467,8 @@ export type SyncedNow = {
 	stopped: StoppedCopyInfo[];
 	/** The copies waiting to apply their machine's delete again, as writing this machine's own database failed (workspace-delete FR-011). */
 	retrying: { machine: string; seq: number; tries: number; why: string }[];
+	/** The deletes this run ignored, each saying which: another machine's delete of a workspace its copy doesn't hold (workspace-delete FR-011). */
+	ignored: string[];
 	/** Whether it fetched the other machines' work again, as the service no longer held what this machine had seen. */
 	rebuilt: boolean;
 	/** How many of this machine's operations it sent again, as the service had lost them. */
