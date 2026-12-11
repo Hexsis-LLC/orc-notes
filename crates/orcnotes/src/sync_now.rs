@@ -28,6 +28,10 @@ pub struct Synced {
     /// The copies waiting to apply their machine's delete again, because
     /// writing this machine's own database failed, and why.
     pub retrying: Vec<Retrying>,
+    /// The deletes this run ignored, each saying which: another machine's
+    /// delete of a workspace its copy doesn't hold (workspace-delete
+    /// FR-011).
+    pub ignored: Vec<String>,
     /// Whether it rebuilt every copy, because the service no longer held
     /// the operation at this machine's cursor, as after a restore.
     pub rebuilt: bool,
@@ -78,6 +82,9 @@ impl Synced {
         }
         for retrying in &self.retrying {
             text.push_str(&format!(" {}", retrying_line(retrying)));
+        }
+        for ignored in &self.ignored {
+            text.push_str(&format!(" Ignored {ignored}."));
         }
         text
     }
@@ -162,6 +169,7 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
         // reason shows each time.
         stopped: copies::stopped(files.dir())?,
         retrying: copies::retrying(files.dir())?,
+        ignored: caught.ignored,
         rebuilt: caught.rebuilt,
         resent,
         names: files

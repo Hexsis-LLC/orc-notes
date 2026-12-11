@@ -20,6 +20,9 @@ pub fn init(args: &InitArgs, ctx: &mut Context) -> CommandResult {
     };
     let folder = ctx.named_folder()?;
     let created = ctx.store_write(|tx| {
+        if let InitSource::CopyFrom(from) = &source {
+            workspace::refuse_received_source(tx, from)?;
+        }
         let created = workspace::init(tx, &locator, args.name.as_deref(), &source)?;
         if let Some(folder) = &folder {
             workspace::record_folder(tx, &created, folder)?;
@@ -394,11 +397,18 @@ fn delete(name: &str, ctx: &mut Context) -> CommandResult {
     if ctx.json || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         return Err(human_only(name).into());
     }
-    let preview = ctx
-        .store()?
-        .read(|tx| orcnotes_core::deletion::preview(tx, name))?;
+    // What deleting a shared workspace would refuse comes before the name
+    // is asked for (review of #184, M1).
+    let store = ctx.store()?;
+    let files = orcnotes_core::sync::settings::Files::in_dir(&store.data_dir());
+    let (preview, shared) = store.read(|tx| {
+        Ok((
+            orcnotes_core::deletion::preview_checked(tx, &files, name)?,
+            orcnotes_core::deletion::shared_with(tx, &files, name)?,
+        ))
+    })?;
     let mut stdout = std::io::stdout().lock();
-    writeln!(stdout, "{}", summary(&preview))
+    writeln!(stdout, "{}", summary(&preview, shared.as_ref()))
         .and_then(|()| write!(stdout, "Type the workspace's name to delete it: "))
         .and_then(|()| stdout.flush())
         .map_err(write_failed)?;
@@ -480,7 +490,10 @@ fn human_only(name: &str) -> orcnotes_core::Error {
 }
 
 /// What deleting removes, before the person types the name (FR-003).
-fn summary(preview: &orcnotes_core::deletion::Preview) -> String {
+fn summary(
+    preview: &orcnotes_core::deletion::Preview,
+    shared: Option<&orcnotes_core::deletion::SharedWith>,
+) -> String {
     let plural = |count: i64, one: &str, many: &str| {
         format!("{count} {}", if count == 1 { one } else { many })
     };
@@ -488,6 +501,25 @@ fn summary(preview: &orcnotes_core::deletion::Preview) -> String {
         String::new()
     } else {
         format!(" (open: {})", preview.open_sessions.join(", "))
+    };
+    // A shared workspace's lines (FR-003): where deleting erases it, and
+    // that a service this machine left keeps it.
+    let sync: Vec<String> = match shared {
+        None => Vec::new(),
+        Some(shared) => vec![
+            match &shared.service {
+                Some(url) => format!(
+                    "  Sync: shared with {url}. Deleting erases it there{}, at once, or when this machine next reaches the service if it's offline or paused.",
+                    if shared.machines.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" and on {}", shared.machines.join(", "))
+                    }
+                ),
+                None => "  Sync: shared with a sync service this machine left, which keeps it.".to_owned(),
+            },
+            "  A service this machine left, by switching services or with `--abandon-deletes`, keeps the workspace, and the other machines on it keep their copies, for good.".to_owned(),
+        ],
     };
     [
         format!("Delete the workspace '{}'?", preview.workspace),
@@ -510,8 +542,11 @@ fn summary(preview: &orcnotes_core::deletion::Preview) -> String {
                 "workspace instructions"
             )
         ),
-        "This deletes it and everything in it. It can't be undone, and Orc Notes makes no backup of it.".to_owned(),
     ]
+    .into_iter()
+    .chain(sync)
+    .chain(["This deletes it and everything in it. It can't be undone, and Orc Notes makes no backup of it.".to_owned()])
+    .collect::<Vec<_>>()
     .join("\n")
 }
 

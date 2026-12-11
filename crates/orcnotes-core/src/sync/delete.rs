@@ -87,8 +87,9 @@ pub(crate) fn ensure_deletable(
 /// The live workspaces a `workspace.create` in this machine's outbox copied
 /// from the workspace with global ID `gid`, by name, with the machine that
 /// made each. Another machine's workspaces live in its read-only copy, which
-/// `--copy-from` can't name, so this machine's outbox holds every copy
-/// there is of its own workspace.
+/// `init --from` can't name, and `init` refuses to copy from one linked
+/// here (`workspace::refuse_received_source`), so this machine's outbox
+/// holds every copy there is of its own workspace.
 fn copies_of(conn: &Connection, gid: &str) -> Result<Vec<(String, String)>> {
     let mut stmt = conn.prepare(
         "SELECT o.envelope, w.name FROM sync_outbox o JOIN workspaces w ON w.gid = o.workspace
@@ -414,7 +415,7 @@ pub(crate) fn without_names(details: &str, names: &BTreeSet<String>) -> Option<S
 /// Marks `envelope` scrubbed for the workspace `gid`, at its kind's
 /// scrubbed body version.
 fn mark_scrubbed(envelope: &mut Value, gid: &str) {
-    envelope["body"]["v"] = json!(BODY_VERSION + 1);
+    envelope["body"]["v"] = json!(scrubbed_version(envelope));
     envelope["body"]["scrubbed"] = json!({"workspace": gid});
 }
 
@@ -507,8 +508,9 @@ fn typed(envelope: &Value) -> Result<Envelope> {
 /// marked with the workspace it was scrubbed for. It keeps its acting
 /// session's ID and name, and its machine-level change.
 fn scrub(envelope: &mut Value, gid: &str, owned: &BTreeSet<String>) {
+    let version = scrubbed_version(envelope);
     let body = &mut envelope["body"];
-    body["v"] = json!(BODY_VERSION + 1);
+    body["v"] = json!(version);
     body["carry_out"] = json!([]);
     body["effects"] = json!({"pending": [], "checkpoints": [], "friction_pending": []});
     let kept: Vec<Value> = body["new"]["gids"]
@@ -522,6 +524,18 @@ fn scrub(envelope: &mut Value, gid: &str, owned: &BTreeSet<String>) {
         .unwrap_or_default();
     body["new"]["gids"] = Value::Array(kept);
     body["scrubbed"] = json!({"workspace": gid});
+}
+
+/// The body version of the scrubbed form of `envelope`'s kind, one past the
+/// kind's own, read from its `kind` alone (review of #184): a body built
+/// here, as a friction settlement's `instructions.add`, may not parse until
+/// it's scrubbed. Every kind a delete scrubs has one; any other would get
+/// one past the first version.
+fn scrubbed_version(envelope: &Value) -> u32 {
+    envelope["kind"]
+        .as_str()
+        .and_then(Operation::scrubbed_body_version_of)
+        .unwrap_or(BODY_VERSION + 1)
 }
 
 /// A friction settlement that added a global or harness instruction, as

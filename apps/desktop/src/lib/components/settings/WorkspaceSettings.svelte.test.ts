@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeletePreview, WorkspaceCard } from '$lib/api';
-import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
+import { setDeleteFollower } from '$lib/api/commands';
+import { clearMocks, emitDataChanged, mockBackend, type Backend } from '$lib/api/testing';
+import { followDelete, forgetFollowedDeletes } from '$lib/nav/deleted';
 import { toasts } from '$lib/nav/toasts.svelte';
 import { settle } from '$lib/testing/entries';
 import WorkspaceSettings from './WorkspaceSettings.svelte';
@@ -38,6 +40,18 @@ const preview = (name: string, extra: Partial<DeletePreview> = {}): DeletePrevie
 
 const mac = { id: 'id-mac', name: 'mac' };
 
+/** What `workspace_delete` says it did, a clean delete unless `extra` says otherwise. */
+const deletedResult = (workspace: string, extra: Record<string, unknown> = {}) => ({
+	workspace,
+	repo_root: null,
+	record_written: true,
+	record_failure: null,
+	checkpointed: true,
+	checkpoint_failure: null,
+	left_service: false,
+	...extra
+});
+
 /** This machine's scratch and orc-notes, and the Mac's homelab. */
 function backend(overrides: Parameters<typeof mockBackend>[0] = {}): Backend {
 	let cards = [
@@ -50,10 +64,7 @@ function backend(overrides: Parameters<typeof mockBackend>[0] = {}): Backend {
 		workspace_delete_preview: ({ workspace }) => preview(String(workspace)),
 		workspace_delete: ({ workspace }) => {
 			cards = cards.filter((c) => c.name !== workspace || c.read_only);
-			return {
-				deleted: { workspace, repo_root: null, checkpointed: true, left_service: false },
-				erasing: true
-			};
+			return { deleted: deletedResult(String(workspace)), erasing: true };
 		},
 		...overrides
 	});
@@ -67,6 +78,19 @@ async function show() {
 
 const deleteButton = (name: string) =>
 	screen.getByRole('button', { name: `Delete ${name}…` }) as HTMLButtonElement;
+
+/** Another machine's Delete…, named with its machine (review of #184, L4). */
+const otherDeleteButton = (name: string, machine: string) =>
+	screen.getByRole('button', { name: `Delete ${name} on ${machine}…` }) as HTMLButtonElement;
+
+/** Opens scratch's dialog, types its name, and presses Delete workspace. */
+async function deleteScratch(user: ReturnType<typeof userEvent.setup>) {
+	await user.click(deleteButton('scratch'));
+	await settle();
+	await user.type(screen.getByRole('textbox', { name: /Type scratch/ }), 'scratch');
+	await user.click(screen.getByRole('button', { name: 'Delete workspace' }));
+	await settle();
+}
 
 describe("Given this machine's workspaces and the Mac's", () => {
 	beforeEach(async () => {
@@ -102,12 +126,12 @@ describe("Given this machine's workspaces and the Mac's", () => {
 	});
 
 	it("Then the Mac's workspace can't be deleted here", () => {
-		expect(deleteButton('homelab').disabled).toBe(true);
+		expect(otherDeleteButton('homelab', 'mac').disabled).toBe(true);
 	});
 
 	it("Then the Mac's Delete… is described by why it can't be deleted here", () => {
 		const reason = document.getElementById(
-			deleteButton('homelab').getAttribute('aria-describedby')!
+			otherDeleteButton('homelab', 'mac').getAttribute('aria-describedby')!
 		);
 		expect(reason?.textContent).toContain('Belongs to mac. Delete it there');
 	});
@@ -329,5 +353,309 @@ describe('Given storage that refuses every access', () => {
 
 	it('When a workspace is deleted, then the row still leaves the list', () => {
 		expect(screen.queryByText('scratch', { selector: '.label' })).toBeNull();
+	});
+});
+
+describe('Given a delete whose record of deletions could not be written', () => {
+	const user = userEvent.setup();
+
+	beforeEach(async () => {
+		backend({
+			workspace_delete: ({ workspace }) => ({
+				deleted: deletedResult(String(workspace), {
+					record_written: false,
+					record_failure: {
+						kind: 'unwritable',
+						path: '/data/deleted-workspaces.json',
+						reason: 'No space left on device'
+					}
+				}),
+				erasing: false
+			})
+		});
+		await show();
+		vi.spyOn(toasts, 'show');
+		await deleteScratch(user);
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		clearMocks();
+	});
+
+	it("When it is deleted, then an error toast says in the CLI's words that a checkout won't be told", () => {
+		expect(toasts.show).toHaveBeenCalledWith(
+			"Deleted scratch. The record of deletions at /data/deleted-workspaces.json couldn't be written (No space left on device), so a checkout of this workspace will be told it has no workspace rather than that you deleted it.",
+			{ tone: 'error' }
+		);
+	});
+});
+
+describe('Given a delete whose record of deletions could not be read', () => {
+	const user = userEvent.setup();
+
+	beforeEach(async () => {
+		backend({
+			workspace_delete: ({ workspace }) => ({
+				deleted: deletedResult(String(workspace), {
+					record_written: false,
+					record_failure: {
+						kind: 'unreadable',
+						path: '/data/deleted-workspaces.json',
+						reason: 'expected value at line 1 column 1'
+					}
+				}),
+				erasing: false
+			})
+		});
+		await show();
+		vi.spyOn(toasts, 'show');
+		await deleteScratch(user);
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		clearMocks();
+	});
+
+	it("When it is deleted, then an error toast says in the CLI's words that the record was left as it is", () => {
+		expect(toasts.show).toHaveBeenCalledWith(
+			"Deleted scratch. The record of deletions at /data/deleted-workspaces.json can't be read (expected value at line 1 column 1), so it was left as it is. This delete isn't in it, and the deletions it holds are no longer reported either: a checkout of any of them is told it has no workspace rather than that you deleted it. Repair the file, or move it aside to start a new record.",
+			{ tone: 'error' }
+		);
+	});
+});
+
+describe('Given a delete whose checkpoint failed', () => {
+	const user = userEvent.setup();
+
+	beforeEach(async () => {
+		backend({
+			workspace_delete: ({ workspace }) => ({
+				deleted: deletedResult(String(workspace), {
+					checkpointed: false,
+					checkpoint_failure: 'disk I/O error'
+				}),
+				erasing: true
+			})
+		});
+		await show();
+		vi.spyOn(toasts, 'show');
+		await deleteScratch(user);
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		clearMocks();
+	});
+
+	it("When it is deleted, then an error toast says in the CLI's words that the deleted data stays in the files", () => {
+		expect(toasts.show).toHaveBeenCalledWith(
+			"Deleted scratch. Erasing it from the other machines… The checkpoint failed (disk I/O error), so the deleted data stays in the database's files until a later checkpoint finishes.",
+			{ tone: 'error' }
+		);
+	});
+});
+
+describe("Given the app's delete follower, and a delete the watcher reports before it returns", () => {
+	const user = userEvent.setup();
+	let removed = false;
+
+	beforeEach(async () => {
+		removed = false;
+		setDeleteFollower(followDelete);
+		forgetFollowedDeletes();
+		backend({
+			workspaces: () => ({
+				workspaces: [card('scratch'), card('orc-notes')].filter(
+					(c) => !removed || c.name !== 'scratch'
+				)
+			}),
+			workspace_delete_preview: ({ workspace }) => {
+				if (removed && workspace === 'scratch') {
+					throw {
+						code: 'WORKSPACE_DELETED',
+						message:
+							"The user deleted the workspace 'scratch' on 2026-12-11. Don't recreate it on your own: ask the user whether to start a new one.",
+						details: { workspace: 'scratch', deleted_at: '2026-12-11T10:00:00.000Z' }
+					};
+				}
+				return preview(String(workspace));
+			},
+			workspace_delete: async ({ workspace }) => {
+				removed = true;
+				await emitDataChanged();
+				await settle();
+				return { deleted: deletedResult(String(workspace)), erasing: true };
+			}
+		});
+		await show();
+		vi.spyOn(toasts, 'show');
+		await deleteScratch(user);
+	});
+
+	afterEach(() => {
+		setDeleteFollower(null);
+		vi.restoreAllMocks();
+		clearMocks();
+	});
+
+	it('When it is deleted, then only the delete itself says so', () => {
+		expect(vi.mocked(toasts.show).mock.calls.map(([text]) => text)).toEqual([
+			'Deleted scratch. Erasing it from the other machines…'
+		]);
+	});
+
+	it("When it is deleted, then no row shows the refusal's words to agents", () => {
+		expect(document.body.textContent).not.toContain("Don't recreate it");
+	});
+});
+
+describe('Given a delete that returns only once the workspace list can no longer be read again', () => {
+	const user = userEvent.setup();
+	let deleting = false;
+
+	beforeEach(async () => {
+		deleting = false;
+		backend({
+			workspaces: () =>
+				deleting ? new Promise(() => {}) : { workspaces: [card('scratch'), card('orc-notes')] },
+			workspace_delete: ({ workspace }) => {
+				deleting = true;
+				return { deleted: deletedResult(String(workspace)), erasing: true };
+			}
+		});
+		await show();
+		await deleteScratch(user);
+	});
+
+	afterEach(() => clearMocks());
+
+	it('When it is deleted, then its row goes as soon as the delete returns', () => {
+		expect(screen.queryByText('scratch', { selector: '.label' })).toBeNull();
+	});
+});
+
+describe("Given a newer read that replaces the delete's own before either lands", () => {
+	const user = userEvent.setup();
+	/** When the workspace made again under the deleted one's name was made. */
+	const MADE_AGAIN = '2026-12-11T12:00:00.000Z';
+	let deleting = false;
+	let made = false;
+	/** The reads since the delete, each resolved by the test. */
+	const reads: ((value: { workspaces: WorkspaceCard[] }) => void)[] = [];
+
+	beforeEach(async () => {
+		deleting = false;
+		made = false;
+		reads.length = 0;
+		backend({
+			workspaces: () =>
+				made
+					? { workspaces: [card('scratch', { created_at: MADE_AGAIN }), card('orc-notes')] }
+					: deleting
+						? new Promise((resolve) => reads.push(resolve))
+						: { workspaces: [card('scratch'), card('orc-notes')] },
+			workspace_delete: ({ workspace }) => {
+				deleting = true;
+				return { deleted: deletedResult(String(workspace)), erasing: true };
+			}
+		});
+		await show();
+		await deleteScratch(user);
+		await emitDataChanged();
+		await settle();
+		// The delete's own read lands first, replaced, so the list from
+		// before the delete still shows.
+		reads[0]({ workspaces: [card('orc-notes')] });
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the deleted row stays out', () => {
+		expect(reads.length).toBe(2);
+		expect(screen.queryByText('scratch', { selector: '.label' })).toBeNull();
+	});
+
+	describe('When the newer read lands without it, and a workspace is made again under its name', () => {
+		beforeEach(async () => {
+			reads[1]({ workspaces: [card('orc-notes')] });
+			await settle();
+			made = true;
+			await emitDataChanged();
+			await settle();
+			flushSync();
+		});
+
+		it('Then the new workspace shows', () => {
+			expect(screen.getByText('scratch', { selector: '.label' })).toBeTruthy();
+		});
+	});
+});
+
+describe('Given a delete still running', () => {
+	const user = userEvent.setup();
+	let refuse: (reason: unknown) => void = () => {};
+
+	beforeEach(async () => {
+		backend({
+			workspace_delete: () =>
+				new Promise((_, reject) => {
+					refuse = reject;
+				})
+		});
+		await show();
+		await deleteScratch(user);
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then Cancel is disabled', () => {
+		expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(
+			true
+		);
+	});
+
+	it('Then Delete workspace shows it is working', () => {
+		expect(screen.getByRole('button', { name: 'Delete workspace' }).getAttribute('aria-busy')).toBe(
+			'true'
+		);
+	});
+
+	it('When Escape is pressed, then the dialog stays open', () => {
+		const escape = new Event('cancel', { cancelable: true });
+		screen.getByRole('dialog').dispatchEvent(escape);
+		expect(escape.defaultPrevented).toBe(true);
+	});
+
+	it('When the backdrop is clicked, then the dialog stays open', async () => {
+		await user.click(screen.getByRole('dialog'));
+		await settle();
+		expect(screen.getByRole('dialog')).toBeTruthy();
+	});
+
+	describe('When the delete is refused', () => {
+		beforeEach(async () => {
+			refuse({
+				code: 'SYNC_MACHINE_REMOVED',
+				message: 'The admin removed this machine from the sync service.',
+				details: null
+			});
+			await settle();
+		});
+
+		it("Then the dialog shows the refusal in the CLI's words", () => {
+			expect(within(screen.getByRole('dialog')).getByRole('alert').textContent).toContain(
+				'The admin removed this machine'
+			);
+		});
+
+		it('Then Cancel works again', () => {
+			expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(
+				false
+			);
+		});
 	});
 });

@@ -1456,44 +1456,13 @@ pub fn workspace_delete_preview(
     }
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
     let (preview, shared) = state.read(|tx| {
-        let preview = orcnotes_core::deletion::preview_checked(tx, &files, workspace)?;
-        let gid: Option<String> = tx
-            .query_row(
-                "SELECT gid FROM workspaces WHERE name = ?1",
-                [workspace],
-                |row| row.get(0),
-            )
-            .optional()?
-            .flatten();
-        let shared = match gid {
-            Some(gid) => orcnotes_core::sync::delete::shared(tx, &gid)?,
-            None => false,
-        };
-        Ok((preview, shared))
+        Ok((
+            orcnotes_core::deletion::preview_checked(tx, &files, workspace)?,
+            orcnotes_core::deletion::shared_with(tx, &files, workspace)?,
+        ))
     })?;
     let mut value = serde_json::to_value(preview)?;
-    value["shared"] = if shared {
-        let settings = files.read()?;
-        let on = settings.connection.as_ref().or(settings
-            .last_disconnect
-            .as_ref()
-            .and_then(|disconnect| disconnect.paused.as_ref()));
-        json!({
-            "service": on.map(|connection| connection.service.url.clone()),
-            "machines": on
-                .map(|connection| {
-                    connection
-                        .machines
-                        .iter()
-                        .filter(|machine| machine.id != connection.machine.id)
-                        .map(|machine| machine.name.clone())
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default(),
-        })
-    } else {
-        Value::Null
-    };
+    value["shared"] = serde_json::to_value(shared)?;
     Ok(value)
 }
 

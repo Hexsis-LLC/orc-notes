@@ -365,7 +365,7 @@ mod given_a_shared_workspace_with_machine_level_writes_in_its_session {
                 body["text"].as_str()
             ),
             (
-                Value::from(2),
+                Value::from(3),
                 Some(seeded.gid.as_str()),
                 Some("s1"),
                 Some("Keep the build green")
@@ -679,6 +679,30 @@ mod given_operations_sent_in_parts {
     }
 }
 
+// Review of #184, L4: only this machine's outbox says what was copied
+// from a workspace, so a copy of another machine's goes unseen.
+mod given_a_workspace_linked_here_from_another_machine {
+    use super::*;
+
+    #[test]
+    fn when_a_workspace_is_made_from_it_then_it_is_refused_as_another_machines() {
+        let env = Env::new();
+        env.sql(
+            "INSERT INTO workspaces (name, repo_root, created_at, gid, received_at)
+             VALUES ('linked', NULL, '2026-12-03T10:00:00.000Z',
+                     '0193a1b2-0000-7000-8000-0000000000aa', '2026-12-03T10:00:00.000Z')",
+        );
+        let other = env.root.path().join("other");
+        std::fs::create_dir_all(other.join(".git")).unwrap();
+        let run = env.run_with(&other, &["--json", "init", "--from", "linked"], &[]);
+        assert_eq!(
+            run.json()["error"]["code"],
+            "WORKSPACE_ON_OTHER_MACHINE",
+            "{run:?}"
+        );
+    }
+}
+
 mod given_a_workspace_a_live_workspace_was_copied_from {
     use super::*;
 
@@ -704,6 +728,69 @@ mod given_a_workspace_a_live_workspace_was_copied_from {
             run.stderr.contains("is the copy source of 'other'"),
             "{run:?}"
         );
+    }
+
+    #[test]
+    fn when_it_is_deleted_then_it_is_refused_before_the_name_is_asked_for() {
+        let (_service, env, _) = connected();
+        let other = env.root.path().join("other");
+        std::fs::create_dir_all(other.join(".git")).unwrap();
+        let made = env
+            .command(&other)
+            .args(["init", "--from", "repo"])
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        let run = run_at_terminal(
+            &env,
+            &env.repo,
+            &["workspace", "delete", "repo"],
+            b"\n",
+            Stdout::Terminal,
+        );
+        assert!(
+            !run.terminal.contains("Type the workspace's name"),
+            "{run:?}"
+        );
+    }
+}
+
+mod given_a_shared_workspace_on_a_machine_beside_another {
+    use super::*;
+
+    /// The confirmation for `repo`, shared from the Mac with the service,
+    /// where the machine `box` is too; the name mistyped, so nothing goes.
+    fn prompt() -> (SyncService, TerminalRunText) {
+        let service = SyncService::start();
+        let (_, box_token) = service.add_machine("box");
+        let (_, token) = service.add_machine("mac");
+        let other = Env::new();
+        other.ok(&["sync", "connect", &service.url(), "--token", &box_token]);
+        let env = Env::new();
+        env.ok(&["sync", "connect", &service.url(), "--token", &token]);
+        env.ok(&["init"]);
+        env.ok(&["sync", "now"]);
+        let run = run_at_terminal(
+            &env,
+            &env.repo,
+            &["workspace", "delete", "repo"],
+            b"nope\n",
+            Stdout::Terminal,
+        );
+        (service, run.terminal)
+    }
+
+    type TerminalRunText = String;
+
+    // Pinned: FR-003's lines for a shared workspace, before the name is typed.
+    #[test]
+    fn when_its_delete_is_asked_then_the_prompt_names_the_service_and_the_other_machines() {
+        let (service, terminal) = prompt();
+        let expected = format!(
+            "  Sync: shared with {url}. Deleting erases it there and on box, at once, or when this machine next reaches the service if it's offline or paused.\n  A service this machine left, by switching services or with `--abandon-deletes`, keeps the workspace, and the other machines on it keep their copies, for good.\nThis deletes it and everything in it.",
+            url = service.url()
+        );
+        assert!(terminal.contains(&expected), "{terminal}");
     }
 }
 

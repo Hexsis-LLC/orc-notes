@@ -1036,6 +1036,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		seq: 0,
 		stopped: [],
 		retrying: [],
+		ignored: [],
 		rebuilt: false,
 		resent: 0,
 		summary: 'Sent 0 and received 0 operations.'

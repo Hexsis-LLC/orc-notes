@@ -103,6 +103,7 @@ impl Store {
             })?;
         }
         crate::deletion::finish_owed_checkpoints(&conn, dir);
+        crate::sync::receive::finish_owed_checkpoint(&conn);
         Ok(Store {
             conn,
             path,

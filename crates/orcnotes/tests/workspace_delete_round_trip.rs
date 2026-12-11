@@ -624,6 +624,22 @@ mod given_two_machines_and_a_workspace_deleted_with_some_of_its_operations_unsen
         );
     }
 
+    // Review of #184: `instructions.add` is at body version 2, so its
+    // scrubbed form is at 3, the settlement's included.
+    #[test]
+    fn then_the_friction_settlement_is_kept_as_a_scrubbed_add_at_body_version_3() {
+        let trip = round_trip();
+        let envelope = envelope_of(&outbox_of(&trip.a.env, None), &trip.settlement);
+        assert_eq!(
+            (&envelope["kind"], &envelope["body"]["v"]),
+            (
+                &serde_json::json!("instructions.add"),
+                &serde_json::json!(3)
+            ),
+            "{envelope}"
+        );
+    }
+
     #[test]
     fn then_the_service_relays_to_b_the_scrubbed_friction_settlement_as_a_holds_it() {
         let trip = round_trip();

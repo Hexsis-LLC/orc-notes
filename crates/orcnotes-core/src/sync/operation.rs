@@ -18,6 +18,10 @@ pub const ENVELOPE_VERSION: u32 = 1;
 /// The version of every kind's body so far.
 pub const BODY_VERSION: u32 = 1;
 
+/// The body version `instructions.add` and `instructions.edit` are at
+/// (ADR 0019's note of 2026-12-04).
+const INSTRUCTIONS_BODY_VERSION: u32 = 2;
+
 /// A row an operation names: its global ID, and how the writer named it
 /// when it wrote, for people reading the operation. A replay finds the row
 /// by its global ID and uses its name or short ID there, so a rename on
@@ -504,29 +508,52 @@ impl Operation {
             Operation::EntryNext(_)
             | Operation::EntryTouch(_)
             | Operation::EntryStatus(_)
-            | Operation::WorkspaceSet(_)
-            | Operation::InstructionAdd(_)
-            | Operation::InstructionEdit(_) => 2,
+            | Operation::WorkspaceSet(_) => 2,
+            Operation::InstructionAdd(_) | Operation::InstructionEdit(_) => {
+                INSTRUCTIONS_BODY_VERSION
+            }
             _ => BODY_VERSION,
+        }
+    }
+
+    /// The body version of the scrubbed form of the kind `kind` names, as
+    /// the envelope's `kind` field does, from the name alone, so a body this
+    /// build couldn't parse yet still gets its kind's (review of #184); none
+    /// for a kind a delete never keeps scrubbed. See
+    /// [`Operation::scrubbed_body_version`].
+    pub fn scrubbed_body_version_of(kind: &str) -> Option<u32> {
+        match kind {
+            "instructions.add" | "instructions.edit" => Some(INSTRUCTIONS_BODY_VERSION + 1),
+            "instructions.remove"
+            | "friction.policy.set"
+            | "friction.policy.clear"
+            | "machine.add"
+            | "machine.snapshot"
+            | "operation.part" => Some(BODY_VERSION + 1),
+            _ => None,
         }
     }
 
     /// The body version of this kind's scrubbed form (workspace-delete
     /// FR-010), for the kinds a delete keeps scrubbed: machine-level writes,
     /// a `machine.snapshot` whose instruction events named its sessions, and
-    /// `operation.part` for an operation sent in parts.
+    /// `operation.part` for an operation sent in parts. It is one past the
+    /// kind's own newest version, since the scrubbed form adds a field
+    /// (ADR 0019): `instructions.add` and `instructions.edit`, at 2, are
+    /// scrubbed at 3.
     pub fn scrubbed_body_version(&self) -> Option<u32> {
-        match self {
-            Operation::InstructionAdd(_)
-            | Operation::InstructionEdit(_)
-            | Operation::InstructionRemove(_)
-            | Operation::PolicySet(_)
-            | Operation::PolicyClear(_)
-            | Operation::MachineAdd(_)
-            | Operation::MachineSnapshot(_)
-            | Operation::OperationPart(_) => Some(BODY_VERSION + 1),
-            _ => None,
-        }
+        let kind = match self {
+            Operation::InstructionAdd(_) => "instructions.add",
+            Operation::InstructionEdit(_) => "instructions.edit",
+            Operation::InstructionRemove(_) => "instructions.remove",
+            Operation::PolicySet(_) => "friction.policy.set",
+            Operation::PolicyClear(_) => "friction.policy.clear",
+            Operation::MachineAdd(_) => "machine.add",
+            Operation::MachineSnapshot(_) => "machine.snapshot",
+            Operation::OperationPart(_) => "operation.part",
+            _ => return None,
+        };
+        Self::scrubbed_body_version_of(kind)
     }
 
     /// Whether the operation is kept in scrubbed form (workspace-delete

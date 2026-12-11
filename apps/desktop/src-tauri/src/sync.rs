@@ -565,7 +565,12 @@ impl SyncWorker {
                                 // machine's operations again (workspace-delete
                                 // FR-011).
                                 let mut applied = applied;
-                                match copies::repull(dir, &client, token) {
+                                let tried: Vec<String> = applied
+                                    .retrying
+                                    .iter()
+                                    .map(|retrying| retrying.machine.clone())
+                                    .collect();
+                                match copies::repull(dir, &client, token, &tried) {
                                     Ok(pulled) => {
                                         applied.ignored.extend(pulled.ignored);
                                         applied.retrying.extend(pulled.retrying);

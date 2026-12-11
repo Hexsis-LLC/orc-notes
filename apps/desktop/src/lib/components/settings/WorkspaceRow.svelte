@@ -2,9 +2,10 @@
 	One workspace in Settings › Workspaces (workspace-delete FR-018): its
 	name, its location as the Workspaces page shows it, its sessions and
 	entries, "Shared" when it's shared, and Delete…. Another machine's
-	workspace names its machine, counted from its copy, and its Delete… is
-	disabled with FR-013's reason; one the delete would refuse here says why,
-	in the CLI's words, before anyone types its name.
+	workspace names its machine, counted from its copy, and its Delete…,
+	named with that machine, is disabled with FR-013's reason; one the delete
+	would refuse here says why, in the CLI's words, before anyone types its
+	name. One already deleted is going, and shows nothing.
 -->
 <script lang="ts">
 	import {
@@ -32,8 +33,15 @@
 		ondelete: (preview: DeletePreview, location: Location | null, opener: HTMLElement) => void;
 	} = $props();
 
-	// Another machine's workspace is counted from its read-only copy, by its key.
-	const preview = live(() => api.workspaceDeletePreview(keyFor(card)));
+	// Another machine's workspace is counted from its read-only copy, by its
+	// key. One refused as deleted is going: the delete that took it says so,
+	// and its row shows no refusal meant for agents (review of #184, L2).
+	const preview = live(() =>
+		api.workspaceDeletePreview(keyFor(card)).catch((reason: unknown) => {
+			if (ApiError.from(reason).code === 'WORKSPACE_DELETED') return null;
+			throw reason;
+		})
+	);
 	let elsewhere = $derived(card.read_only ? (card.machine?.name ?? 'another machine') : null);
 	let refusal = $derived(
 		elsewhere === null && preview.error ? ApiError.from(preview.error).message : null
@@ -78,7 +86,7 @@
 		<ActionButton
 			disabled={elsewhere !== null || refusal !== null || !preview.value}
 			describedby={elsewhere !== null || refusal !== null ? noteId : undefined}
-			label={`Delete ${card.name}…`}
+			label={elsewhere ? `Delete ${card.name} on ${elsewhere}…` : `Delete ${card.name}…`}
 			onclick={(event) =>
 				preview.value && ondelete(preview.value, card.location, event.currentTarget)}
 		>
