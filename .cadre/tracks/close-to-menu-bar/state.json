@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "close-to-menu-bar",
+  "title": "Ask whether closing the window keeps Orc Notes running",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-19d9a42f7865d585ec553783c979d40a",
+    "plan": "op:track-19d9a42f7865d585ec553783c979d40a",
+    "dependencyContext": "op:track-19d9a42f7865d585ec553783c979d40a"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-19d9a42f7865d585ec553783c979d40a"
+    }
+  ]
+}
