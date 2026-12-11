@@ -3,28 +3,66 @@
   "trackId": "workspace-rename",
   "title": "Let agents rename a workspace",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 5,
   "dependencies": [],
   "commits": {
     "spec": "op:revise-b1751260c02c954cf283416cceb1e1a5",
-    "plan": "op:revise-b1751260c02c954cf283416cceb1e1a5",
-    "dependencyContext": "op:revise-b1751260c02c954cf283416cceb1e1a5"
+    "plan": "op:review-1feea79520dc2f85965fe7c03af9a4c8",
+    "dependencyContext": "op:review-1feea79520dc2f85965fe7c03af9a4c8"
   },
   "artifactProgress": [],
   "operation": null,
   "lastExecution": {
-    "executionId": "2026-12-04T05-03-58-759Z",
-    "journal": "executions/execution-2026-12-04T05-03-58-759Z.json",
+    "executionId": "2026-12-11T20-41-21-625Z",
+    "journal": "executions/execution-2026-12-11T20-41-21-625Z.json",
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-11T20-41-21-625Z",
+      "authorizedAt": "2026-12-11T20:41:21.625Z",
+      "authorization": "Default ask policy",
+      "baseline": "071230f7eef327f402a48aa7e2f3f8cc4db03faf5bdadf258e5abd715b97e7b9"
+    },
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
-    "planRevision": 5,
-    "graphDigest": "a4298cd88c4d4bb1f7e3825f1a5d34691420aa34c461081fc49b8ef6820a108d",
-    "headCommit": "b1d17ae86367c495981d15ea198b18deff9547f6",
-    "completedAt": "2026-12-11T19:56:29.793Z"
+    "planRevision": 6,
+    "graphDigest": "1f6e7316eee6f050935e6950d4f495b165eeb6695ac0e2a497d9644cdb69c6a2",
+    "headCommit": "71382c067ed17275140a9a39a2068902a8009985",
+    "completedAt": "2026-12-11T21:09:25.190Z"
   },
-  "reviewCycles": [],
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "outcome": "changes_requested",
+      "executionId": "2026-12-04T05-03-58-759Z",
+      "planRevision": 5,
+      "graphDigest": "a4298cd88c4d4bb1f7e3825f1a5d34691420aa34c461081fc49b8ef6820a108d",
+      "reviewedHead": "b1d17ae86367c495981d15ea198b18deff9547f6",
+      "commitRange": "84f17f593e1cbeff7441a024a8cd4eee71ace698..b1d17ae86367c495981d15ea198b18deff9547f6",
+      "bugs": [
+        "tracks/workspace-rename/bugs/review-1.md"
+      ]
+    },
+    {
+      "cycle": 2,
+      "reviewedAt": "2026-12-11T21:11:50.110Z",
+      "outcome": "clean",
+      "executionId": "2026-12-11T20-41-21-625Z",
+      "planRevision": 6,
+      "graphDigest": "1f6e7316eee6f050935e6950d4f495b165eeb6695ac0e2a497d9644cdb69c6a2",
+      "reviewedHead": "71382c067ed17275140a9a39a2068902a8009985",
+      "commitRange": "37bdb386888fe10ee824034c6c938211ffea6fe0..71382c067ed17275140a9a39a2068902a8009985",
+      "reviewEvidence": "Review cycle 2 of workspace-rename covers remediation execution 2026-12-11T20-41-21-625Z (37bdb386..71382c06). That range is the fix for issue #190 (BUG-001, machine-qualified-rename-advice) in crates/orcnotes/src/main.rs and its tests. No findings remain. BUG-001's acceptance criteria are met: the advice keeps the machine and names the new name for every reference path, and leaves unrelated references alone. Tests written first and seen red cover it, including two that run the advice on the renaming machine and on another machine's copy. Verification at 71382c06: the full task check passed locally (5442 Rust tests and 1094 Vitest and 206 layout tests, plus lint, fmt, clippy and check-names). Cycle 1 reviewed the rest of the track (84f17f59..b1d17ae8), and #190 was its only finding. The orchestrator approved completing the track after a clean review, on the owner's behalf, in the delegated task for issue #190.",
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "ccc4d239b6622e4bba4c68f125c47870825cf52254515c642d166b358543acc9",
+        "confirmedAt": "2026-12-11T21:13:27.161Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
   "history": [
     {
       "action": "track",
@@ -49,6 +87,18 @@
     {
       "action": "implement",
       "commit": "op:implement-e7b87fc80a9f34d7a86975aa8d740144"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-1feea79520dc2f85965fe7c03af9a4c8"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-8a5d869c8babd23b404845bfbb51021e"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-c8a435a93e8dac2385062cd661300cb5"
     }
   ]
 }
