@@ -14,7 +14,7 @@
   "executionId": "2026-12-11T13-23-32-504Z",
   "trackId": "workspace-delete",
   "status": "in_progress",
-  "checkpoint": "T5.2:completed",
+  "checkpoint": "P5:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -827,15 +827,15 @@
       "dependencies": [
         "P4"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "0a8aad11",
+      "mergeCommit": "0a8aad11",
+      "verification": "Phase 5 complete at 0a8aad11, #185's merge into main: T5.1 removed the release check, its tests and its line in release.md in one pull request (#185, work commit 8b5ad9b9) after T4.4's #184 merged as 29bf86df; T5.2's verification ran headless at e2437cac (no release check on main, the release dry run's build step passes without it, task check passes, CI green). CI Check passed at #185's head 3c95bf43 before the merge.",
+      "approval": "The orchestrator, in T3 thread 1eba98bb, merged #185 and directed phase 5 to be recorded complete against 0a8aad11; its approval counts as Cadre's for this track.",
       "blocker": null
     },
     "T5.1": {
