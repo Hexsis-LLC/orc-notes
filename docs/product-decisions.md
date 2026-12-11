@@ -747,6 +747,8 @@ The orchestrator decided the rest under the owner's standing rules:
 
 [ADR 0023](adr/0023-let-only-a-person-delete-a-workspace.md) records the design, and the track's [spec](../.cadre/tracks/workspace-delete/spec.md) the rest.
 
+Changed on 2026-12-11: the owner doesn't check deleting everywhere before the merge. The agents ran that check, AC-018, headless and with test data, against a sync service on loopback ([decision](#let-agents-run-every-check-headless-never-the-owner)).
+
 ## Show where each workspace lives, on every machine
 
 Accepted on 2026-12-04. Looking at the app's Workspaces page in 0.5.0, the owner said: "The no repository does not make sense. If it has a repository, then it's a path, so I would expect that you would have a path for the QuantiFire Security Pack thing as well. … I would also want to know where the workspace lives, on which machines, if it's on one machine or multiple machines. Maybe it's collapsible so that you're not listing down a hundred machines, theoretically. Finally, make sure that the actual notes, human-needed notes, the entries are tied to a specific machine, since that's how it should work. I believe that's already in, but just verify it." ([issue #113](https://github.com/Hexsis-LLC/orc-notes/issues/113)).
