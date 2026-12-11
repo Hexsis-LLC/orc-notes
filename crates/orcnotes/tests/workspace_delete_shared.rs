@@ -679,6 +679,30 @@ mod given_operations_sent_in_parts {
     }
 }
 
+// Review of #184, L4: only this machine's outbox says what was copied
+// from a workspace, so a copy of another machine's goes unseen.
+mod given_a_workspace_linked_here_from_another_machine {
+    use super::*;
+
+    #[test]
+    fn when_a_workspace_is_made_from_it_then_it_is_refused_as_another_machines() {
+        let env = Env::new();
+        env.sql(
+            "INSERT INTO workspaces (name, repo_root, created_at, gid, received_at)
+             VALUES ('linked', NULL, '2026-12-03T10:00:00.000Z',
+                     '0193a1b2-0000-7000-8000-0000000000aa', '2026-12-03T10:00:00.000Z')",
+        );
+        let other = env.root.path().join("other");
+        std::fs::create_dir_all(other.join(".git")).unwrap();
+        let run = env.run_with(&other, &["--json", "init", "--from", "linked"], &[]);
+        assert_eq!(
+            run.json()["error"]["code"],
+            "WORKSPACE_ON_OTHER_MACHINE",
+            "{run:?}"
+        );
+    }
+}
+
 mod given_a_workspace_a_live_workspace_was_copied_from {
     use super::*;
 

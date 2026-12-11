@@ -827,6 +827,41 @@ pub fn find_by_name(conn: &Connection, name: &str) -> Result<Workspace> {
     .with_details(serde_json::json!({"workspace": name})))
 }
 
+/// Refuses `orcnotes init --from <name>` when `name` is another machine's
+/// workspace linked here, with `WORKSPACE_ON_OTHER_MACHINE`: a copy made
+/// from it names a source the other machines' copies of this one don't
+/// hold, and deleting it couldn't find the copy, since only this machine's
+/// outbox says what it copied (workspace-delete FR-010, review of #184).
+/// A name no workspace here has is left for `init` to refuse.
+pub fn refuse_received_source(conn: &Connection, name: &str) -> Result<()> {
+    let received: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM workspaces WHERE name = ?1 AND received_at IS NOT NULL",
+            [name],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(id) = received else {
+        return Ok(());
+    };
+    let machine: Option<String> = conn
+        .query_row(
+            "SELECT m.name FROM sessions s JOIN machines m ON m.id = s.machine_id
+              WHERE s.workspace_id = ?1 ORDER BY s.id LIMIT 1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let owner = machine.as_deref().unwrap_or("another machine");
+    Err(Error::new(
+        ErrorCode::WorkspaceOnOtherMachine,
+        format!(
+            "the workspace '{name}' belongs to {owner}, linked here from it, so it can't be copied from on this machine; run `orcnotes init --from {name}` on {owner}, or copy from a workspace this machine made"
+        ),
+    )
+    .with_details(serde_json::json!({"workspace": name, "machine": machine})))
+}
+
 /// What a workspace's location is: its repository's root, or the folder a
 /// workspace outside any repository was made in (workspace-locations FR-001).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]

@@ -87,8 +87,9 @@ pub(crate) fn ensure_deletable(
 /// The live workspaces a `workspace.create` in this machine's outbox copied
 /// from the workspace with global ID `gid`, by name, with the machine that
 /// made each. Another machine's workspaces live in its read-only copy, which
-/// `--copy-from` can't name, so this machine's outbox holds every copy
-/// there is of its own workspace.
+/// `init --from` can't name, and `init` refuses to copy from one linked
+/// here (`workspace::refuse_received_source`), so this machine's outbox
+/// holds every copy there is of its own workspace.
 fn copies_of(conn: &Connection, gid: &str) -> Result<Vec<(String, String)>> {
     let mut stmt = conn.prepare(
         "SELECT o.envelope, w.name FROM sync_outbox o JOIN workspaces w ON w.gid = o.workspace

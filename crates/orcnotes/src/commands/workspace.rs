@@ -20,6 +20,9 @@ pub fn init(args: &InitArgs, ctx: &mut Context) -> CommandResult {
     };
     let folder = ctx.named_folder()?;
     let created = ctx.store_write(|tx| {
+        if let InitSource::CopyFrom(from) = &source {
+            workspace::refuse_received_source(tx, from)?;
+        }
         let created = workspace::init(tx, &locator, args.name.as_deref(), &source)?;
         if let Some(folder) = &folder {
             workspace::record_folder(tx, &created, folder)?;
