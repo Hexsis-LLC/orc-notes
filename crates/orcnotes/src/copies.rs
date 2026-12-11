@@ -607,7 +607,9 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
                     write_stopped(dir, &stopped)?;
                     return Ok(Outcome::Stopped(stopped));
                 };
-                store.write_unscoped(|tx| {
+                // The old parts' text goes from the copy's files too
+                // (review of #184).
+                orcnotes_core::sync::receive::drop_securely(&mut store, |tx| {
                     tx.execute(
                         "DELETE FROM sync_state WHERE key LIKE ?1",
                         [format!("part:{}:%", part.of)],

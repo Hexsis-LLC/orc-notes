@@ -61,6 +61,9 @@ pub fn apply_workspace_delete(
                 [of],
             )?;
         }
+        if dropped_parts > 0 {
+            owe_checkpoint(tx)?;
+        }
         if !last {
             return Ok((None, dropped_parts));
         }
@@ -103,6 +106,11 @@ pub fn apply_workspace_delete(
         Ok((removed, dropped_parts))
     };
     let (removed, dropped_parts) = secure(copy, in_copy)?;
+    // The dropped parts' text stays in the write-ahead log until a
+    // checkpoint, on every part, not only the last (review of #184).
+    if dropped_parts > 0 {
+        settle_checkpoint(copy);
+    }
     if !last {
         return Ok(Applied {
             dropped_parts,
@@ -190,6 +198,69 @@ pub fn apply_workspace_delete(
 /// removed there until the record of deletions names it.
 fn pending_key(gid: &str) -> String {
     format!("delete_pending:{gid}")
+}
+
+/// The `sync_state` key, in a read-only copy, saying a drop of its parts
+/// still owes the `TRUNCATE` checkpoint that clears their text from the
+/// write-ahead log. The copy retries it whenever it opens.
+const CHECKPOINT_OWED: &str = "checkpoint_owed";
+
+/// Drops what `f` drops from the read-only copy `copy`, as unfinished parts
+/// of an operation its machine rewrote: runs `f` in one write transaction
+/// with `PRAGMA secure_delete`, marking the checkpoint owed in it, then runs
+/// the `TRUNCATE` checkpoint, waiting for readers as a delete does, and
+/// clears the mark once it takes. A checkpoint a reader blocks stays owed
+/// and is retried when the copy next opens.
+pub fn drop_securely<T>(
+    copy: &mut Store,
+    f: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>,
+) -> Result<T> {
+    let value = secure(copy, |tx| {
+        owe_checkpoint(tx)?;
+        f(tx)
+    })?;
+    settle_checkpoint(copy);
+    Ok(value)
+}
+
+fn owe_checkpoint(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+    tx.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, '1')
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [CHECKPOINT_OWED],
+    )?;
+    Ok(())
+}
+
+/// Runs the checkpoint `copy` owes, waiting for readers, and clears the
+/// mark once it takes. Best-effort: a failure leaves it owed.
+fn settle_checkpoint(copy: &mut Store) {
+    if checkpoint(copy.connection(), crate::store::BUSY_TIMEOUT).unwrap_or(false) {
+        let _ = clear_owed(copy.connection());
+    }
+}
+
+fn clear_owed(conn: &rusqlite::Connection) -> rusqlite::Result<usize> {
+    conn.execute("DELETE FROM sync_state WHERE key = ?1", [CHECKPOINT_OWED])
+}
+
+/// Runs the checkpoint a drop of parts still owes in the database `conn`
+/// opened, without waiting for a reader. Called when a store opens; it is
+/// best-effort, and does nothing when none is owed.
+pub(crate) fn finish_owed_checkpoint(conn: &rusqlite::Connection) {
+    let owed = conn
+        .query_row(
+            "SELECT 1 FROM sync_state WHERE key = ?1",
+            [CHECKPOINT_OWED],
+            |_| Ok(()),
+        )
+        .optional()
+        .ok()
+        .flatten()
+        .is_some();
+    if owed && checkpoint(conn, std::time::Duration::ZERO).unwrap_or(false) {
+        let _ = clear_owed(conn);
+    }
 }
 
 /// Runs `f` in one write transaction of `store` with `PRAGMA secure_delete`.
