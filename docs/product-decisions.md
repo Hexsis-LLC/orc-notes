@@ -543,6 +543,8 @@ Changed on 2026-11-30: Linux isn't Arch only any more. The same Linux build also
 
 Changed on 2026-12-02: a release is published only once its Linux files are attached; the Mac no longer publishes first and lets the Linux build attach afterwards ([decision](#publish-each-release-only-with-its-linux-files)).
 
+Changed on 2026-12-12: closing the window no longer always hides it to the tray icon. By default it asks whether to keep Orc Notes running in the tray or quit, and a setting in Settings › General can make either the answer. Where no bar shows the icon, closing still quits ([decision](#ask-whether-closing-the-window-keeps-orc-notes-running)).
+
 ## Sync only between the owner's own machines, opt-in
 
 Accepted on 2026-11-30. Data may leave a machine, but only for opt-in sync between the owner's own machines. There's no hosted Orc Notes service and no account. The owner chose: "Yes, record it (Recommended)". So a machine sends its work nowhere until the owner connects it to their own sync service, and a disconnected machine works offline exactly as before. No telemetry, ever. This narrows [Keep OR Notes offline-only and open source](#keep-or-notes-offline-only-and-open-source). The Cadre track `sync-service` carries it out ([spec](../.cadre/tracks/sync-service/spec.md)).
@@ -812,6 +814,22 @@ Accepted on 2026-12-11. The owner said, relayed by the orchestrator: "Stop askin
 - A release doesn't wait on the owner's checks. [release.md](operations/release.md#cut-a-release) says how the agents check a published release.
 
 A part that no agent can reach headless is recorded as not checked, never as passed, as T2.6's were in [Start sync's phase 3 with two parts of phase 2's check not checked](#start-syncs-phase-3-with-two-parts-of-phase-2s-check-not-checked). The open tracks' specs and plans still name the owner for these checks until a Cadre refresh or revise brings them into line; until then, read each as the agents' check.
+
+## Ask whether closing the window keeps Orc Notes running
+
+Accepted on 2026-12-12. The owner said, relayed by the orchestrator: "I want a setting on Linux and Mac since they have a menu bar controller. When the window is closed, it will ask me whether I want to exit the app completely or just exit the window and leave it open in the menu bar. Do that, and also add a setting for it in the settings that I can go and change." ([issue #192](https://github.com/Hexsis-LLC/orc-notes/issues/192))
+
+So closing the window follows a close behaviour set on each machine: **Ask every time**, **Keep running in the menu bar** (the tray on Linux), or **Quit**. Asking shows the app's own prompt, Keep running or Quit, with Don't ask again, which makes the answer the setting. Settings › General changes it. Quitting itself (⌘Q, Ctrl+Q, Quit Orc Notes in the menu bar item's or the tray's menu, and the restart after an update) always quits without asking.
+
+The orchestrator decided the rest under the owner's standing rules:
+
+- **Ask is the default.** The setting lives in `window.json` in the data folder, which only the desktop app reads and writes. A missing or damaged file reads as asking, so a bad file never hides the window or quits the app unasked.
+- **Never stranded.** The window is kept running only where something brings it back: on macOS always, and on Linux only while a bar shows the tray icon, checked at each close. Elsewhere closing quits, whatever the setting, as before.
+- **A menu bar item on macOS.** macOS gets the Linux tray's item, with Show Orc Notes and Quit Orc Notes, drawn as a template image of the mark (`docs/design/brand/menu-bar.svg`), so macOS colours it for light and dark menu bars.
+- **No Dock icon while the window is hidden.** Keeping Orc Notes running hides its Dock icon, so it lives in the menu bar alone, as the owner asked; showing the window again from anywhere brings the Dock icon back.
+- **Settings › General comes first,** above Updates, with this one row.
+
+The Cadre track `close-to-menu-bar` carries this out ([spec](../.cadre/tracks/close-to-menu-bar/spec.md), [ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [ADR 0014](adr/0014-linux-release.md)). Writing `window.json` is Orc Notes managing itself, like its update switch, not a change to work, so it keeps to [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work). This changes [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur), where closing the window always hid it to the tray icon.
 
 ## Open
 
