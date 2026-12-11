@@ -4,7 +4,7 @@
   "executionId": "2026-12-04T05-03-58-759Z",
   "trackId": "workspace-rename",
   "status": "in_progress",
-  "checkpoint": "P4:completed",
+  "checkpoint": "P5:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -695,15 +695,15 @@
         "P3",
         "P4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "9bbb25d7",
+      "mergeCommit": "9bbb25d7",
+      "verification": "Phase 5 complete at 9bbb25d7 (product tree of main 3a8c4230): T5.1's track-level check, AC-014, run headless by an agent with the parts no headless run reaches recorded as not checked.",
+      "approval": "The orchestrator, in T3 thread 1eba98bb, directed AC-014 to be run by agents headless under the owner's decision of 2026-12-11; its approval counts as Cadre's for this track under the owner's standing rules.",
       "blocker": null
     },
     "T5.1": {
@@ -716,15 +716,15 @@
         "P3",
         "P4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "9bbb25d7",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "AC-014 run by an agent headless on 2026-12-12, per the owner's decision of 2026-12-11 (docs/product-decisions.md, 'Let agents run every check headless, never the owner'), on this Mac with debug builds of `orcnotes` and `orcnotes-sync` 0.6.0 from main 3a8c4230 (the product tree of 9bbb25d7). Set up as workspace-delete's AC-018: `orcnotes-sync serve` with ORCNOTES_SYNC_BIND=127.0.0.1, a free port, a temporary data folder, ORCNOTES_SYNC_PUBLIC_URL=http://localhost:<port> and an `openssl rand -hex 32` admin secret; signed in to the web UI with curl and added machines A and B through its Machines form. A and B each had a temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, ran `skills install` and `skills ack`, and connected with `orcnotes sync connect --token` (A in slot 1, B in slot 2). In a temporary Git repository A made the workspace alpha, the session s1, a workflow and the entry e1; B's `workspace list --machine A` showed alpha. Checks: (1) PASSED: A renamed alpha to beta from the CLI (`orcnotes workspace rename beta --reason ... --session s1`, exit 0, 'Sync: sent') while A's app backend showed it: the desktop crate's own commands, over A's data folder in a throwaway test run through scripts/test-desktop.sh, read `workspace(alpha)` and `orcnotes://alpha/entry/e1` before the rename. (2) PASSED as far as headless reaches: A's app watcher (watcher::spawn, 250 ms interval) reported the change at once; afterwards `workspace(alpha)` and `resolve_reference(orcnotes://alpha/entry/e1)` answered WORKSPACE_RENAMED with details.now=beta, `workspace(beta)` answered, `orcnotes://beta/entry/e1` resolved to /w/beta/entry/e1, and the workspaces card read name beta with former names [alpha]. The front end's follow and toast ran headless in Playwright (Chromium and WebKit, macOS and Linux layouts) over the dev fixtures with renameFixtureWorkspace and a data-changed event: /w/orc-notes/list moved to /w/renamed-notes/list with one visible info toast 'The workspace orc-notes is now renamed-notes.' (plus its visually hidden announcement); Vitest's rename tests passed (5 files, 34 tests). (3) PASSED: after `sync now` B received the rename (1 operation) and B's `workspace list --all-machines` and `--machine A` show beta; the service's web UI overview, fetched with the signed-in cookie, lists the workspace beta (10 operations) and no alpha. (4) PASSED: on A, `orcnotes show orcnotes://alpha/entry/e1` and `workspace show --workspace alpha` exit 1 with WORKSPACE_RENAMED naming beta, the rename's date and reason, and the exact command for beta (`orcnotes show orcnotes://beta/entry/e1`, `--workspace beta`). The service was stopped and every temporary folder and throwaway test file removed. Not checked, since nothing headless reaches them: the real Tauri window (`task app:dev`) rendering A's data and its toast, A connecting from Settings › Sync rather than the CLI, and the web UI in a real browser rather than its HTML over curl. The app's live-data step is split across the backend over A's real data and the front end over fixtures; no single run joins them in the real webview.",
+      "approval": "The orchestrator, in T3 thread 1eba98bb, directed AC-014 to be run by agents headless under the owner's decision of 2026-12-11; its approval counts as Cadre's for this track under the owner's standing rules.",
       "blocker": null
     }
   }

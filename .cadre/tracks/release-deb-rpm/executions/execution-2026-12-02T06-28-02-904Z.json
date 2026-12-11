@@ -4,7 +4,7 @@
   "executionId": "2026-12-02T06-28-02-904Z",
   "trackId": "release-deb-rpm",
   "status": "in_progress",
-  "checkpoint": "T6.5:completed",
+  "checkpoint": "P7:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -743,15 +743,15 @@
         "P4",
         "P5"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "2c61c5543064951e3d57df172557e3ba3ef67a33",
+      "mergeCommit": "2c61c5543064951e3d57df172557e3ba3ef67a33",
+      "verification": "Phase 6 complete at 2c61c554, PR #88's merge into main: T6.1 to T6.6 recorded with their commits, and T6.7's check recorded. CI's 'task check' passed at the PR's head 6078c86b before the merge.",
+      "approval": "The orchestrator, in T3 thread 1eba98bb, directed this track's open manual-verification tasks to be run and recorded on 2026-12-12; its approval counts as Cadre's for this track under the owner's standing rules.",
       "blocker": null
     },
     "T6.1": {
@@ -997,16 +997,25 @@
         "T6.4",
         "T6.5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "6078c86bea057cc522c62a6abe5bd1ac56694033",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Recorded after the fact on 2026-12-12 from GitHub: PR #88 (feat/add-deb-rpm-packages, 'feat(release): ship .deb and .rpm packages with each release') was opened to main with its head at 6078c86b, its CI 'task check' passed at that head (run 46827999000, 24m7s), and it merged into main on 2026-12-02 as 2c61c554 after the orchestrator's review rounds. 6078c86b is reachable from main.",
+      "approval": "The orchestrator, in T3 thread 1eba98bb, directed the open manual-verification tasks of this track to be run and recorded on 2026-12-12; its approval counts as Cadre's for this track under the owner's standing rules. The pull request's merge was the orchestrator's on 2026-12-02.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "T6.6's evidence is PR #88's merged head and its green CI, recorded after the fact; the journal had stopped at T6.5."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record T6.7 and phase 6, then run T7.1 (AC-013) headless.",
+        "sources": []
+      }
     },
     "T6.7": {
       "id": "T6.7",
@@ -1023,15 +1032,15 @@
         "T6.5",
         "T6.6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "6078c86bea057cc522c62a6abe5bd1ac56694033",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Phase 6's check, recorded after the fact by an agent on 2026-12-12, per the owner's decision of 2026-12-11 (docs/product-decisions.md, 'Let agents run every check headless, never the owner'): PR #88's head 6078c86b passed CI's full 'task check' (run 46827999000) and merged into main as 2c61c554 on 2026-12-02 after the orchestrator's review rounds; T6.1 to T6.5 are recorded complete with their commits (docs 5f52acd6, review-1 code 0481f699, review-1 docs e3a1e6c0, the second container run c9210794, require-linux 1c3cd7a2). The 0.6.0 release later published both packages from main (see T7.1).",
+      "approval": "The orchestrator, in T3 thread 1eba98bb, directed this track's open manual-verification tasks to be run by agents headless and recorded on 2026-12-12; its approval counts as Cadre's for this track under the owner's standing rules.",
       "blocker": null
     },
     "P7": {
@@ -1046,15 +1055,15 @@
         "P5",
         "P6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "9bbb25d7",
+      "mergeCommit": "9bbb25d7",
+      "verification": "Phase 7 complete at 9bbb25d7: T7.1's track-level check, AC-013, recorded from the 0.6.0 release's container checks and its assets and checksums checked with gh, with the parts the containers don't reach recorded as not checked.",
+      "approval": "The orchestrator, in T3 thread 1eba98bb, directed AC-013 to be recorded under the owner's decision of 2026-12-11; its approval counts as Cadre's for this track under the owner's standing rules.",
       "blocker": null
     },
     "T7.1": {
@@ -1069,15 +1078,15 @@
         "P5",
         "P6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "9bbb25d7",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "AC-013 recorded by an agent on 2026-12-12, per the owner's decision of 2026-12-11 (docs/product-decisions.md, 'Let agents run every check headless, never the owner'), from the 0.6.0 release. Evidence relayed by the orchestrator: the 0.6.0 release build on the owner's Arch machine (build record: version 0.6.0, commit 0493fdd4, clean, not a dry run) installed and checked the .deb and the .rpm in clean containers with scripts/release/linux-package-check.sh, and all seven passed: Debian 12 and 13, Ubuntu 22.04 and 24.04, Fedora 41, the newest Fedora, and AlmaLinux 10. Checked here with gh: the release v0.6.0 (https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.6.0) is published, not a draft or prerelease, published 2026-12-11T18:05:57Z, its tag pointing at commit 0493fdd46364258b1eb563bc0580954c70da603a; it holds orc-notes_amd64.deb (17429022 bytes, sha256 0d4f1fb37d0da7385096b3abfd6f2a8e5052a75552cb8880e6c794f5d8595752), orc-notes.x86_64.rpm (17432311 bytes, sha256 2e55740134e781e6a31d4c41d7e4249ccdd11140a4c9245395f7d0be068aea7e), Orc.Notes_0.6.0_linux_x86_64.tar.gz and SHA256SUMS-linux-x86_64 (sha256 27826f4e972f83d5d82d1176917bfbab8c18f4b5a32d8669ead603fef3b3d24a); downloaded into an empty folder, `shasum -a 256 -c SHA256SUMS-linux-x86_64` reports OK for all three, and each matches GitHub's asset digest. The .deb's control file reads orc-notes 0.6.0-1 amd64; the .rpm's header reads 0.6.0-1 x86_64. AC-013's items: PASSED in the containers: the install, the way the update advice gives it; the desktop file (desktop-file-validate, Exec 'orc-notes %u', registering x-scheme-handler/orcnotes, the release's reviewed file); ldd of both binaries; `orcnotes --version`; `orcnotes update`'s refusal and its commands; an upgrade to a copy one release higher; and removal keeping the data folder. Not checked, since the containers have no desktop session and never start the app's window: the launcher entry and icon as a desktop shows them, the window, the tray icon, opening an `orcnotes://` link through the desktop (only the handler's registration is checked), and Settings' update commands as the app shows them (the CLI's are checked). No real Debian, Ubuntu or Fedora desktop was used.",
+      "approval": "The orchestrator, in T3 thread 1eba98bb, directed AC-013 to be recorded from the 0.6.0 release's container checks under the owner's decision of 2026-12-11; its approval counts as Cadre's for this track under the owner's standing rules.",
       "blocker": null
     }
   }
