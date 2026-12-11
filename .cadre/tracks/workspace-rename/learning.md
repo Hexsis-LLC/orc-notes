@@ -211,3 +211,32 @@ Reassessed in revision 5: the three patterns, their hashes, and their applicabil
 ### Decisions and corrections
 
 - **Correction to T4.1's handoff:** its source record for `docs/product-decisions.md` holds a placeholder SHA-256 of zeros, by mistake. The file's real hash at `439d0f8f` is `03a0032e008244f4bebac0b637aa9a109bae16e2c145d3ada3290cc7140d682b`. A completed checkpoint can't be amended, so this note is the correction. Trust this hash, not the journal's.
+
+## Phase 6: Review remediation 1, machine-qualified rename advice
+
+### Inputs read
+
+- Review cycle 1's `bugs/review-1.md` (issue #190), the Pattern Seed's `actionable-refusals` pattern, and phase 1's learning on the advice built from argv. Also `crates/orcnotes-core/src/reference.rs` (`parse_parts`), `crates/orcnotes/src/holders.rs` (`locate`, `find_in`), and `crates/orcnotes/src/main.rs`.
+
+### Task observations
+
+- **T6.1** (`71382c06`): `reference_renamed` splits a reference's host as `reference::parse` does: the machine before the first `@`, then the workspace up to `/` or `?`. It keeps the machine as written and compares the workspace with the former name, ignoring case. Tests first, seen red:
+  - unit tests in `main.rs` over every path with no machine, a machine, and an encoded machine, in other capitals too, plus the references the fix must leave alone;
+  - `tests/workspace_rename.rs`, which runs the advice on the renaming machine and on another machine reading its copy.
+
+  A copy's lookup (`holders::find_in`) passes `WORKSPACE_RENAMED` through, so a reference to another machine's renamed workspace reaches the same advice.
+- **T6.2 and T7.1:** checked headless against `71382c06`. The full `task check` passed locally.
+
+### Decisions and corrections
+
+- **Only `show <reference>` takes a reference** as an argument, so no `--flag=orcnotes://…` form needs covering.
+- **The review was applied on `56589af9`, not on `main`'s head.** Review apply refuses when the product differs from the reviewed head, `b1d17ae8`. `main` then held #196's unrelated test fix in `context_check.rs`. `56589af9`, on `main`'s history, has `b1d17ae8`'s product, so the review commit sits on it, and `origin/main` was merged in by a merge commit before this execution started.
+
+### Reusable pattern candidates
+
+- **Rewrite a reference by parsing it.** Advice that rewrites part of a reference should split it the way the parser does, never by matching a prefix. Otherwise each new reference form, such as the machine qualifier, slips through.
+
+### Phase completion
+
+- Commit: recorded by the phase's completion checkpoint, at `71382c06`.
+- Human verification: track approval mode (policy v2) performs phase verification autonomously. The track-level check (T7.1) was approved by the orchestrator on the owner's behalf, and run headless. CI's `task check` on PR #201 must pass before it merges.

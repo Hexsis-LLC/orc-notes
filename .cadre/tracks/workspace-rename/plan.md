@@ -240,12 +240,12 @@ Manual verification:
 - the advice for `orcnotes://<machine>@<old>/entry/<id>` runs as given, on the renaming machine and on another machine reading its copy;
 - the `orcnotes` crate's tests pass, and CI's `task check` passes on the pull request.
 
-- [ ] T6.1 Test first, in `crates/orcnotes`: `renamed_workspace_advice` in `main.rs` splits a reference's host as the reference parser does, keeps the machine before `@` as written, and names the new name for the former one, ignoring case. Unit tests cover every path with and without a machine, an encoded machine name, other capitals, and the references it must leave alone. `tests/workspace_rename.rs` runs the advice for `orcnotes://mac@repo/entry/e1` on the connected machine `mac` and on another machine reading `mac`'s copy (BUG-001, `machine-qualified-rename-advice`, FR-008).
+- [x] T6.1 Test first, in `crates/orcnotes`: `renamed_workspace_advice` in `main.rs` splits a reference's host as the reference parser does, keeps the machine before `@` as written, and names the new name for the former one, ignoring case. Unit tests cover every path with and without a machine, an encoded machine name, other capitals, and the references it must leave alone. `tests/workspace_rename.rs` runs the advice for `orcnotes://mac@repo/entry/e1` on the connected machine `mac` and on another machine reading `mac`'s copy (BUG-001, `machine-qualified-rename-advice`, FR-008). <!-- commit: 71382c06 -->
   - Task dependencies: none
   - Commit group: machine-qualified-advice
-- [ ] T6.2 User Manual Verification
+- [x] T6.2 User Manual Verification <!-- commit: 71382c067ed17275140a9a39a2068902a8009985 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `71382c067ed17275140a9a39a2068902a8009985`
 
 ## Phase 7: Track-level User Manual Verification
 
@@ -253,9 +253,9 @@ Manual verification:
 
 The orchestrator verifies the complete track, after review remediation 1, against the approved specification and acceptance criteria: the reproduction in `bugs/review-1.md` now gives advice that runs, with temporary folders and the service in process, and CI's `task check` passes on the pull request to `main`.
 
-- [ ] T7.1 User Manual Verification
+- [x] T7.1 User Manual Verification <!-- commit: 71382c067ed17275140a9a39a2068902a8009985 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `71382c067ed17275140a9a39a2068902a8009985`
 
 ## Approval
 
