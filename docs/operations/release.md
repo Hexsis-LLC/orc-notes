@@ -252,7 +252,13 @@ The orchestrator runs these with the owner's go: the Mac's steps on the owner's 
 
    They must be on `main` before anyone installs or updates the Linux release, because `makepkg -si`, and `orcnotes update`'s advice, build from `main`'s PKGBUILD. Once the package is on the AUR, also run `scripts/release/update-aur.sh target/release-bundle-linux --push`.
 
-7. Check each install. On a Mac without Orc Notes, or a fresh user account, run `brew install --cask hexsis-llc/tap/orc-notes`, open the app as [install.md](install.md) says, and run `orcnotes --version`. On the Arch machine, the owner installs with `makepkg -si` as [install.md](install.md#arch-linux) says, and runs `orcnotes --version`: the install needs their password for pacman, and it installs on their own machine, so the orchestrator doesn't run it. The build already installed the `.deb` and the `.rpm` in containers; once the release is published, the owner may also install one on a real Debian, Ubuntu, or Fedora desktop, as [install.md](install.md#debian-and-ubuntu) says.
+7. Check the published release, headless and with test data. The orchestrator, or a delegate on the machine, runs these, opens nothing on the desktop, installs nothing on the machine, and records what each check showed in the session log. The owner runs none of them, and the release doesn't wait on them ([decision](../product-decisions.md#let-agents-run-every-check-headless-never-the-owner)).
+   - In a temporary folder, download the release's files with `gh release download v0.4.0 --repo Hexsis-LLC/orc-notes`, and check each against `SHA256SUMS` and `SHA256SUMS-linux-x86_64` with `shasum -a 256 -c`.
+   - Unpack the Mac's app archive and the Linux tarball there, and run each build's `orcnotes --version` with `ORCNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and, on Linux, the XDG folders set to temporary folders, as [setup.md](../development/setup.md#develop-on-linux) says.
+   - On the Mac, `brew fetch --cask hexsis-llc/tap/orc-notes` downloads the archive the tap's cask names and checks its digest, without installing it.
+   - On the Arch machine, build the package from a temporary copy of `main`'s `packaging/aur/orc-notes-bin/` with plain `makepkg`, which downloads the published tarball, checks its digest, and installs nothing. The build already installed the `.deb` and the `.rpm` in clean containers in step 3.
+
+   The owner installs a release on their own machines when they choose, as [install.md](install.md) says; that's using it, not a check the release waits on.
 
 ### If a step fails
 

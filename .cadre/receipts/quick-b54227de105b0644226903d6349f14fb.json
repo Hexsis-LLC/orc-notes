@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-b54227de105b0644226903d6349f14fb",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "194e7f6e4899ea21073cb3a4ab88c613dd52c71188a4d72e4753322b95675305",
+  "baseCommit": "e48e8f9a3034237206f0771c515883bd540ff139",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/owner-no-handoff-checks.json",
+      "sha256": "26ec10bbba75f654da931e5296a668b81f8f000fb1b86e39e86984eaeb3b3d9b"
+    }
+  ]
+}
