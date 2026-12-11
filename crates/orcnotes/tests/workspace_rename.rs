@@ -6,6 +6,7 @@
 mod support;
 
 use serde_json::Value;
+use support::sync_service::SyncService;
 use support::{Env, Run};
 
 const REASON: &str = "The repository was renamed";
@@ -522,4 +523,111 @@ mod given_repo_renamed_and_named_in_other_capitals {
         assert_eq!(advice, ["orcnotes --workspace=renamed workspace show"]);
         assert_eq!(run_advice(&env, &env.outside(), &advice[0]).code, 0);
     }
+}
+
+mod given_repo_renamed_on_the_connected_machine_mac {
+    use super::*;
+
+    fn setup() -> (SyncService, Env) {
+        let service = SyncService::start();
+        let mac = Env::with_session();
+        mac.write(&[
+            "entry",
+            "add",
+            "build",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+        ]);
+        connect(&service, &mac, "mac");
+        mac.write(&["workspace", "rename", "renamed", "--reason", REASON]);
+        (service, mac)
+    }
+
+    mod when_a_reference_naming_mac_and_repo_is_shown_on_mac {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Run) {
+            let (service, mac) = setup();
+            let run = mac.run_with(
+                &mac.outside(),
+                &["--json", "show", "orcnotes://mac@repo/entry/e1"],
+                &[],
+            );
+            (service, mac, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_workspace_renamed() {
+            let (_service, _mac, run) = act();
+            assert_eq!(error(&run)["code"], "WORKSPACE_RENAMED");
+        }
+
+        #[test]
+        fn then_its_advice_names_mac_and_the_new_name() {
+            let (_service, _mac, run) = act();
+            let advice = advised(error(&run)["message"].as_str().unwrap());
+            assert_eq!(advice, ["orcnotes show orcnotes://mac@renamed/entry/e1"]);
+        }
+
+        #[test]
+        fn then_its_advice_runs() {
+            let (_service, mac, run) = act();
+            let advice = advised(error(&run)["message"].as_str().unwrap());
+            assert_eq!(run_advice(&mac, &mac.outside(), &advice[0]).code, 0);
+        }
+    }
+
+    mod when_a_reference_naming_mac_and_repo_is_shown_on_another_machine {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Env, Run) {
+            let (service, mac) = setup();
+            let pc = Env::new();
+            pc.run_with(&pc.outside(), &["init", "--workspace", "notes"], &[]);
+            connect(&service, &pc, "pc");
+            pc.ok(&["sync", "now"]);
+            let run = pc.run_with(
+                &pc.outside(),
+                &["--json", "show", "orcnotes://mac@repo/entry/e1"],
+                &[],
+            );
+            (service, mac, pc, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_workspace_renamed() {
+            let (_service, _mac, _pc, run) = act();
+            assert_eq!(error(&run)["code"], "WORKSPACE_RENAMED");
+        }
+
+        #[test]
+        fn then_its_advice_names_mac_and_the_new_name() {
+            let (_service, _mac, _pc, run) = act();
+            let advice = advised(error(&run)["message"].as_str().unwrap());
+            assert_eq!(advice, ["orcnotes show orcnotes://mac@renamed/entry/e1"]);
+        }
+
+        #[test]
+        fn then_its_advice_runs() {
+            let (_service, _mac, pc, run) = act();
+            let advice = advised(error(&run)["message"].as_str().unwrap());
+            assert_eq!(run_advice(&pc, &pc.outside(), &advice[0]).code, 0);
+        }
+    }
+}
+
+/// Connects `env` to `service` as the machine `name`, sharing its
+/// workspaces.
+fn connect(service: &SyncService, env: &Env, name: &str) {
+    let (_, token) = service.add_machine(name);
+    env.ok(&[
+        "sync",
+        "connect",
+        &service.url(),
+        "--token",
+        &token,
+        "--share-workspaces",
+    ]);
 }
