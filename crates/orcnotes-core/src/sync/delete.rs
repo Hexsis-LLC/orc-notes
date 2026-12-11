@@ -414,7 +414,7 @@ pub(crate) fn without_names(details: &str, names: &BTreeSet<String>) -> Option<S
 /// Marks `envelope` scrubbed for the workspace `gid`, at its kind's
 /// scrubbed body version.
 fn mark_scrubbed(envelope: &mut Value, gid: &str) {
-    envelope["body"]["v"] = json!(BODY_VERSION + 1);
+    envelope["body"]["v"] = json!(scrubbed_version(envelope));
     envelope["body"]["scrubbed"] = json!({"workspace": gid});
 }
 
@@ -507,8 +507,9 @@ fn typed(envelope: &Value) -> Result<Envelope> {
 /// marked with the workspace it was scrubbed for. It keeps its acting
 /// session's ID and name, and its machine-level change.
 fn scrub(envelope: &mut Value, gid: &str, owned: &BTreeSet<String>) {
+    let version = scrubbed_version(envelope);
     let body = &mut envelope["body"];
-    body["v"] = json!(BODY_VERSION + 1);
+    body["v"] = json!(version);
     body["carry_out"] = json!([]);
     body["effects"] = json!({"pending": [], "checkpoints": [], "friction_pending": []});
     let kept: Vec<Value> = body["new"]["gids"]
@@ -522,6 +523,17 @@ fn scrub(envelope: &mut Value, gid: &str, owned: &BTreeSet<String>) {
         .unwrap_or_default();
     body["new"]["gids"] = Value::Array(kept);
     body["scrubbed"] = json!({"workspace": gid});
+}
+
+/// The body version of the scrubbed form of `envelope`'s kind, one past the
+/// kind's own (review of #184). An envelope this build can't read as one
+/// of the kinds a delete keeps scrubbed gets the version one past the
+/// first.
+fn scrubbed_version(envelope: &Value) -> u32 {
+    serde_json::from_value::<Envelope>(envelope.clone())
+        .ok()
+        .and_then(|envelope| envelope.operation.scrubbed_body_version())
+        .unwrap_or(BODY_VERSION + 1)
 }
 
 /// A friction settlement that added a global or harness instruction, as

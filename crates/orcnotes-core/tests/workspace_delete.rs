@@ -1179,6 +1179,25 @@ mod given_an_unsent_global_instruction_too_large_to_share_a_delete {
     }
 }
 
+// Review of #184, L2: `instructions.add` is at body version 2 already.
+mod given_an_unsent_global_instruction_in_the_doomed_workspaces_session {
+    use super::*;
+
+    #[test]
+    fn when_it_is_deleted_then_it_is_kept_scrubbed_at_body_version_3() {
+        let mut seeded = connected(Seeded::new());
+        shared(&seeded);
+        let session = doomed_session(&seeded, "s1");
+        queue(&seeded, &global_add(10, None, &session, "Keep it.", 0));
+        workspace::delete(&mut seeded.store, "doomed").unwrap();
+        let version = outbox_rows(&seeded)
+            .into_iter()
+            .find(|row| row.0 == "op-big-10")
+            .map(|row| row.4["body"]["v"].clone());
+        assert_eq!(version, Some(serde_json::json!(3)));
+    }
+}
+
 mod given_a_sent_global_instruction_near_the_limit_carried_by_a_delete {
     use super::*;
 

@@ -514,7 +514,10 @@ impl Operation {
     /// The body version of this kind's scrubbed form (workspace-delete
     /// FR-010), for the kinds a delete keeps scrubbed: machine-level writes,
     /// a `machine.snapshot` whose instruction events named its sessions, and
-    /// `operation.part` for an operation sent in parts.
+    /// `operation.part` for an operation sent in parts. It is one past the
+    /// kind's own newest version, since the scrubbed form adds a field
+    /// (ADR 0019): `instructions.add` and `instructions.edit`, at 2, are
+    /// scrubbed at 3.
     pub fn scrubbed_body_version(&self) -> Option<u32> {
         match self {
             Operation::InstructionAdd(_)
@@ -524,7 +527,7 @@ impl Operation {
             | Operation::PolicyClear(_)
             | Operation::MachineAdd(_)
             | Operation::MachineSnapshot(_)
-            | Operation::OperationPart(_) => Some(BODY_VERSION + 1),
+            | Operation::OperationPart(_) => Some(self.body_version() + 1),
             _ => None,
         }
     }
