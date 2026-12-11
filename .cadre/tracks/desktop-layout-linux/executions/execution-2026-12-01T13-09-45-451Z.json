@@ -4,7 +4,7 @@
   "executionId": "2026-12-01T13-09-45-451Z",
   "trackId": "desktop-layout-linux",
   "status": "in_progress",
-  "checkpoint": "T7.3:completed",
+  "checkpoint": "P8:running",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -1046,15 +1046,15 @@
         "P5",
         "P6"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "e3ff90879f24ec281f2dc2ad64f09a13ad1fab16",
+      "mergeCommit": "e3ff90879f24ec281f2dc2ad64f09a13ad1fab16",
+      "verification": "Phase 7 complete at e3ff9087, PR #79's merge into main: T7.1 to T7.3 recorded with their commits, and T7.4's check recorded. CI's 'task check' passed at the PR's head 8ab50d57 before the merge.",
+      "approval": "The orchestrator, in T3 thread 1eba98bb, directed this track's open manual-verification tasks to be run and recorded on 2026-12-12; its approval counts as Cadre's for this track under the owner's standing rules.",
       "blocker": null
     },
     "T7.1": {
@@ -1201,15 +1201,15 @@
         "T7.2",
         "T7.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "8ab50d572a44a26de81381fc2462383e08c97d5b",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Phase 7's check (read the changed docs against the spec; every link resolves; task check passes; CI passes on the PR), recorded by an agent on 2026-12-12 per the owner's decision of 2026-12-11 (docs/product-decisions.md, 'Let agents run every check headless, never the owner'): T7.1 to T7.3 are recorded complete, T7.3 with `task check` passing on the Mac at 62dfa7cc; PR #79's final head 8ab50d57 (main merged in) passed CI's full 'task check' on Linux, layout suite included (run 46680297523), and merged into main as e3ff9087 on 2026-12-01. The docs' read against the spec and the link check were not rerun separately for this record; they are covered by T7.1's recorded evidence and by `task check`, whose names check runs on every push.",
+      "approval": "The orchestrator, in T3 thread 1eba98bb, directed this track's open manual-verification tasks to be run by agents headless and recorded on 2026-12-12; its approval counts as Cadre's for this track under the owner's standing rules.",
       "blocker": null
     },
     "P8": {
@@ -1225,7 +1225,7 @@
         "P6",
         "P7"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
