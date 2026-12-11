@@ -152,8 +152,9 @@
 			event.preventDefault();
 			void goto(resolve('/about'));
 		} else if (shortcut === 'close') {
-			// Where there's no app menu, as on Linux, Ctrl+W closes the window;
-			// the app then hides it to the tray or quits (release-arch-linux FR-019).
+			// Where there's no app menu, as on Linux, Ctrl+W closes the window,
+			// which follows the close behaviour: ask, keep running, or quit
+			// (close-to-menu-bar FR-003, FR-008).
 			event.preventDefault();
 			void getCurrentWindow()
 				.close()

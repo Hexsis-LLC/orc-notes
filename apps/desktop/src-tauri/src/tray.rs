@@ -45,6 +45,10 @@ pub const ICON: tauri::image::Image<'static> = tauri::include_image!("./icons/12
 pub const MENU_BAR_ICON: tauri::image::Image<'static> =
     tauri::include_image!("./icons/menu-bar-template.png");
 
+/// The ID of the menu bar item or the tray icon, which the close handler
+/// looks for before it keeps the app running.
+pub const ID: &str = "main";
+
 /// The tray menu's Show item's ID.
 pub const SHOW: &str = "tray-show";
 /// The tray menu's Quit item's ID.
@@ -114,7 +118,7 @@ pub fn build<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> 
     for (id, label) in MENU {
         menu = menu.item(&MenuItemBuilder::with_id(id, label).build(app)?);
     }
-    let tray = TrayIconBuilder::with_id("main")
+    let tray = TrayIconBuilder::with_id(ID)
         .menu(&menu.build()?)
         .on_menu_event(|app, event| match event.id().as_ref() {
             SHOW => crate::deep_link::show_main(app),

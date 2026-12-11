@@ -66,22 +66,25 @@ fn given_the_setting_quit_when_a_close_is_decided_then_no_host_is_looked_for() {
 }
 
 // FR-002: on Linux the window can be kept running only while a bar hosts the
-// tray icon; off Linux always, and the host isn't looked for.
-mod given_linux {
+// tray icon; on macOS while its menu bar item exists, and the host isn't
+// looked for.
+mod given_linux_with_its_tray_icon_built {
     use super::*;
 
     #[test]
     fn when_a_bar_hosts_the_tray_icon_then_the_window_can_be_kept_running() {
-        assert!(can_keep_running(true, || true));
+        assert!(can_keep_running(true, true, || true));
     }
 
     #[test]
     fn when_no_bar_hosts_the_tray_icon_then_the_window_cant_be_kept_running() {
-        assert!(!can_keep_running(true, || false));
+        assert!(!can_keep_running(true, true, || false));
     }
 }
 
-mod given_macos {
+// Review of #199, L1: an icon that failed to build at launch brings nothing
+// back, so the window can't be kept running, and no host is looked for.
+mod given_linux_with_no_tray_icon_built {
     use super::*;
 
     mod when_it_is_asked_whether_the_window_can_be_kept_running {
@@ -89,7 +92,40 @@ mod given_macos {
 
         fn act() -> (bool, bool) {
             let asked = Cell::new(false);
-            let can = can_keep_running(false, || {
+            let can = can_keep_running(true, false, || {
+                asked.set(true);
+                true
+            });
+            (can, asked.get())
+        }
+
+        #[test]
+        fn then_it_cant() {
+            assert!(!act().0);
+        }
+
+        #[test]
+        fn then_no_host_is_looked_for() {
+            assert!(!act().1);
+        }
+    }
+}
+
+#[test]
+fn given_macos_with_no_menu_bar_item_built_when_it_is_asked_whether_the_window_can_be_kept_running_then_it_cant()
+ {
+    assert!(!can_keep_running(false, false, || true));
+}
+
+mod given_macos {
+    use super::*;
+
+    mod when_it_is_asked_whether_the_window_can_be_kept_running_with_its_menu_bar_item_built {
+        use super::*;
+
+        fn act() -> (bool, bool) {
+            let asked = Cell::new(false);
+            let can = can_keep_running(false, true, || {
                 asked.set(true);
                 false
             });
@@ -253,6 +289,55 @@ mod given_the_close_behaviour_commands {
 
         #[test]
         fn then_no_file_is_written() {
+            assert!(!act().1);
+        }
+    }
+}
+
+// FR-005, review of #199 L2: the prompt's Keep running checks again that
+// the window can be kept running, and quits where it no longer can.
+mod given_the_close_prompt_answered_keep_running {
+    use super::*;
+
+    #[test]
+    fn when_the_window_can_still_be_kept_running_then_it_hides() {
+        assert_eq!(
+            close::answer(Choice::KeepRunning, || true),
+            CloseAction::Hide
+        );
+    }
+
+    #[test]
+    fn when_the_window_can_no_longer_be_kept_running_then_the_app_quits() {
+        assert_eq!(
+            close::answer(Choice::KeepRunning, || false),
+            CloseAction::Quit
+        );
+    }
+}
+
+mod given_the_close_prompt_answered_quit {
+    use super::*;
+
+    mod when_the_answer_is_decided {
+        use super::*;
+
+        fn act() -> (CloseAction, bool) {
+            let asked = Cell::new(false);
+            let action = close::answer(Choice::Quit, || {
+                asked.set(true);
+                true
+            });
+            (action, asked.get())
+        }
+
+        #[test]
+        fn then_the_app_quits() {
+            assert_eq!(act().0, CloseAction::Quit);
+        }
+
+        #[test]
+        fn then_no_host_is_looked_for() {
             assert!(!act().1);
         }
     }

@@ -93,7 +93,7 @@ pub fn run() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
                 let behaviour = close::read(app.state::<AppState>().dir());
-                let action = close::decide(behaviour, close::can_keep_running_here);
+                let action = close::decide(behaviour, || close::can_keep_running_here(app));
                 applog::line(format!("window close requested: {action:?}"));
                 match action {
                     close::CloseAction::Ask => {

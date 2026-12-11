@@ -2,11 +2,12 @@
 //! what closing does in Settings › General, or in the close prompt: ask
 //! every time, keep Orc Notes running in the menu bar (the tray on Linux),
 //! or quit. The choice lives in `window.json` in the data folder, the app's
-//! alone. Keeping running needs something that brings the window back: the
-//! menu bar item and the Dock on macOS, and on Linux a bar that hosts the
-//! tray icon, checked at each close. Without one, closing quits whatever
-//! the setting, so the window is never left where nothing can bring it back
-//! (release-arch-linux FR-019).
+//! alone. Keeping running needs the app's own icon to bring the window
+//! back: the menu bar item on macOS, where the Dock icon hides with the
+//! window, and on Linux the tray icon while a bar hosts it, checked at each
+//! close. If the icon couldn't be built at launch, or no bar hosts it,
+//! closing quits whatever the setting, so the window is never left where
+//! nothing can bring it back (release-arch-linux FR-019).
 //!
 //! Quitting never passes through here: ⌘Q, Ctrl+Q, the tray's Quit, and the
 //! update's Restart end the app without a close request.
@@ -97,17 +98,47 @@ pub fn decide(behaviour: CloseBehaviour, can_keep_running: impl FnOnce() -> bool
     }
 }
 
-/// Whether the window can be kept running: always off Linux, where the menu
-/// bar item and the Dock bring it back, and on Linux only while
-/// `host_registered` says a bar shows the tray icon. The host is looked for
-/// only on Linux.
-pub fn can_keep_running(linux: bool, host_registered: impl FnOnce() -> bool) -> bool {
-    !linux || host_registered()
+/// What the close prompt's answer does: Quit quits, and Keep running hides
+/// the window only if it can still be kept running when the answer comes,
+/// and quits otherwise, as a close does with nothing to bring the window
+/// back. `can_keep_running` is asked only for Keep running.
+pub fn answer(choice: Choice, can_keep_running: impl FnOnce() -> bool) -> CloseAction {
+    match choice {
+        Choice::KeepRunning if can_keep_running() => CloseAction::Hide,
+        Choice::KeepRunning | Choice::Quit => CloseAction::Quit,
+    }
+}
+
+/// Whether the window can be kept running: only while `has_icon`, the app's
+/// own menu bar item or tray icon, exists, since the Dock icon hides with
+/// the window; and on Linux only while `host_registered` says a bar shows
+/// the tray icon. The host is looked for only on Linux with the icon built.
+pub fn can_keep_running(
+    linux: bool,
+    has_icon: bool,
+    host_registered: impl FnOnce() -> bool,
+) -> bool {
+    has_icon && (!linux || host_registered())
 }
 
 /// [`can_keep_running`] on this machine, now.
-pub fn can_keep_running_here() -> bool {
-    can_keep_running(cfg!(target_os = "linux"), crate::tray::host_registered)
+pub fn can_keep_running_here<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    can_keep_running(
+        cfg!(target_os = "linux"),
+        has_icon(app),
+        crate::tray::host_registered,
+    )
+}
+
+/// Whether the menu bar item or the tray icon was built at launch.
+fn has_icon<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    return app.tray_by_id(crate::tray::ID).is_some();
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = app;
+        false
+    }
 }
 
 /// The setting's file in the data folder `dir`.
