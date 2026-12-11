@@ -15,6 +15,6 @@ Generated from track-local `state.json` files by the Cadre MCP server.
 | `strict-cli` Strict CLI for agents | feature | archived | 4 |
 | `sync-service` Sync the owner's machines through a self-hosted service | feature | in_progress | 9 |
 | `tracking-health` Tracking health | feature | completed | 3 |
-| `workspace-delete` Let a person delete a workspace | feature | ready_for_review | 18 |
+| `workspace-delete` Let a person delete a workspace | feature | completed | 18 |
 | `workspace-locations` Show where each workspace lives, on every machine | feature | in_progress | 3 |
 | `workspace-rename` Let agents rename a workspace | feature | in_progress | 5 |
