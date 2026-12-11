@@ -208,6 +208,34 @@ fn deletes_unsent(unsent: &Unsent, leaving: Leaving<'_>) -> Error {
     }))
 }
 
+/// The share's own `SYNC_DELETE_UNSENT`, for a delete recorded after the
+/// check before the connect token was taken, as that check would have
+/// refused it, naming `before`'s service and the step `leaving`, which the
+/// app words its refusal by (workspace-delete FR-014, review of #184). Any
+/// other error, or one with no service before, is left as it is.
+fn late_unsent(error: Error, before: Option<&Connection>, leaving: Leaving<'_>) -> Error {
+    let Some(before) = before.filter(|_| error.code == ErrorCode::SyncDeleteUnsent) else {
+        return error;
+    };
+    let workspaces = error
+        .details
+        .as_ref()
+        .and_then(|details| details["workspaces"].as_array())
+        .map(|names| {
+            names
+                .iter()
+                .filter_map(|name| name.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let unsent = Unsent {
+        service_url: before.service.url.clone(),
+        workspaces,
+        gids: Vec::new(),
+    };
+    deletes_unsent(&unsent, leaving)
+}
+
 /// Connects this machine to the service at `url` with a one-time connect
 /// token from its web UI: swaps the token for this machine's own, stores
 /// that in `sync-token`, readable only by this user, and the service's and
@@ -351,28 +379,26 @@ pub fn connect_with(
     // A machine with no database has nothing to share, and connecting never
     // creates one.
     let backlog = backlog(&current, &connection);
-    if let Some(waiting) = &waiting
-        && backlog == Backlog::Fresh
-    {
-        let leaving = if current
-            .connection
-            .as_ref()
-            .or(current
-                .last_disconnect
-                .as_ref()
-                .and_then(|disconnect| disconnect.paused.as_ref()))
-            .is_some_and(|before| before.service.id != connection.service.id)
-        {
+    let before = current.connection.as_ref().or(current
+        .last_disconnect
+        .as_ref()
+        .and_then(|disconnect| disconnect.paused.as_ref()));
+    let leaving = || {
+        if before.is_some_and(|before| before.service.id != connection.service.id) {
             Leaving::Switch {
                 url: url.as_str(),
                 back: true,
             }
         } else {
             Leaving::NewIdentity
-        };
+        }
+    };
+    if let Some(waiting) = &waiting
+        && backlog == Backlog::Fresh
+    {
         return Err(used_up(
             &url,
-            &deletes_unsent(waiting, leaving),
+            &deletes_unsent(waiting, leaving()),
             "this machine is still not connected, with nothing shared or renumbered",
         ));
     }
@@ -399,7 +425,7 @@ pub fn connect_with(
         Err(error) => {
             return Err(used_up(
                 &url,
-                &error,
+                &late_unsent(error, before, leaving()),
                 "this machine is still not connected, with nothing shared or renumbered",
             ));
         }
@@ -827,6 +853,53 @@ mod tests {
             })
             .unwrap();
         files
+    }
+
+    /// The share's own refusal of a delete recorded after the connect's
+    /// check, as the core words it.
+    fn core_refusal() -> Error {
+        Error::new(ErrorCode::SyncDeleteUnsent, "the user deleted…").with_details(
+            serde_json::json!({
+                "workspaces": ["doomed"],
+                "service": null,
+                "step": "connect",
+                "to": null,
+                "can_send": false,
+                "token_used": false,
+            }),
+        )
+    }
+
+    // Review of #184, L5: the app words the refusal by its step and service.
+    #[test]
+    fn given_the_shares_own_refusal_when_switching_services_then_it_names_the_step_and_service() {
+        let dir = folder("late-unsent");
+        let before = connected(&dir.0).connection().unwrap().unwrap();
+
+        let error = late_unsent(
+            core_refusal(),
+            Some(&before),
+            Leaving::Switch {
+                url: "https://other.example",
+                back: true,
+            },
+        );
+
+        let details = error.details.unwrap();
+        assert_eq!(
+            (
+                &details["step"],
+                &details["service"],
+                &details["to"],
+                &details["workspaces"]
+            ),
+            (
+                &serde_json::json!("switch"),
+                &serde_json::json!("https://sync.example"),
+                &serde_json::json!("https://other.example"),
+                &serde_json::json!(["doomed"])
+            )
+        );
     }
 
     // Review round 3 of PR #142, N2: a list that came on another connection
