@@ -813,6 +813,10 @@ Accepted on 2026-12-11. The owner said, relayed by the orchestrator: "Stop askin
 
 A part that no agent can reach headless is recorded as not checked, never as passed, as T2.6's were in [Start sync's phase 3 with two parts of phase 2's check not checked](#start-syncs-phase-3-with-two-parts-of-phase-2s-check-not-checked). The open tracks' specs and plans still name the owner for these checks until a Cadre refresh or revise brings them into line; until then, read each as the agents' check.
 
+## Present Orc Notes in the README as a new product
+
+Accepted on 2026-12-12. The owner said, relayed by the orchestrator: "The "Coming from OR Notes" section can be removed from the README. I was the only user, and I still am. You can write the README from the point of view of this being a completely brand-new product, not assuming that anyone has migrated from it before or anything like that." So the root `README.md` presents Orc Notes as a new product, because the owner was its only user. It doesn't mention OR Notes, the move of the data folder from before the rename, or which earlier version of Orc Notes works with which. It keeps what a new user needs today: deploying the sync service from the release tag `v0.6.0` or a later one, upgrading the service before the machines when a new release comes out, and every install, update, and uninstall command. The docs in `docs/` keep the rename's runbook, [operations/rename-from-or-notes.md](operations/rename-from-or-notes.md), for a machine that still runs OR Notes.
+
 ## Open
 
 Nothing is open.
