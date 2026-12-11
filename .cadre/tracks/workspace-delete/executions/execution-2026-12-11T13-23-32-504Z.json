@@ -14,7 +14,7 @@
   "executionId": "2026-12-11T13-23-32-504Z",
   "trackId": "workspace-delete",
   "status": "in_progress",
-  "checkpoint": "T4.3:completed",
+  "checkpoint": "T4.4:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -775,16 +775,27 @@
         "T4.2",
         "T4.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "8596c255",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "origin/main (e48e8f9a) merged into track/workspace-delete with a merge commit (1d37a809). Conflicts in about/+page.svelte, preferences.svelte.ts and docs/design/desktop-app.md resolved keeping both sides. Two semantic conflicts fixed in 8596c255: repull now skips a copy whose apply.lock can't be opened (main's #175 test), and main's #173 test passes abandon_deletes. On 8596c255: task check exit 0 (every cargo test, Vitest 1080/1080, Playwright layout 202/202, lint, docs format); release-tools release-gate: 'the workspace-delete release gate passes'. scripts/release/dry-run.sh built and signed Orc Notes 0.5.1 into target/release-dry-run; its try-cask step refused, by design, because Orc Notes is installed through Homebrew on this Mac, and the owner's install was left alone. The one pull request from track/workspace-delete to main is open: https://github.com/Hexsis-LLC/orc-notes/pull/184.",
+      "approval": "The orchestrator (T3 thread 1eba98bb), whose approval counts as Cadre's under the owner's standing rules, directed T4.4 on 2026-12-11: merge main, format the docs, run the affected tests, open the one PR to main.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The track's merge commit and fixes were pushed straight to track/workspace-delete (not protected), since PR #184 is that branch itself."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "try-cask's install step needs a Mac without a Homebrew Orc Notes; CI or the release run covers it."
+        ],
+        "nextAction": "T4.5, then phase 4's completion commit; the final review round of #184 runs after both are on the branch.",
+        "sources": []
+      }
     },
     "T4.5": {
       "id": "T4.5",
