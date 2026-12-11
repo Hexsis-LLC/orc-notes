@@ -3,8 +3,8 @@
   "trackId": "workspace-rename",
   "title": "Let agents rename a workspace",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "executing",
+  "status": "ready_for_review",
+  "checkpoint": "ready_for_review",
   "revision": 5,
   "dependencies": [],
   "commits": {
@@ -13,26 +13,17 @@
     "dependencyContext": "op:revise-b1751260c02c954cf283416cceb1e1a5"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "84f17f593e1cbeff7441a024a8cd4eee71ace698",
-    "expectedCommit": "cadre(implement): start workspace-rename",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-04T05-03-58-759Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-04T05:03:58.759Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-12-04T05-03-58-759Z",
     "journal": "executions/execution-2026-12-04T05-03-58-759Z.json",
-    "mode": "sequential",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
+    "planRevision": 5,
     "graphDigest": "a4298cd88c4d4bb1f7e3825f1a5d34691420aa34c461081fc49b8ef6820a108d",
-    "planRevision": 5
+    "headCommit": "b1d17ae86367c495981d15ea198b18deff9547f6",
+    "completedAt": "2026-12-11T19:56:29.793Z"
   },
-  "lastExecution": null,
   "reviewCycles": [],
   "history": [
     {
@@ -54,6 +45,10 @@
     {
       "action": "revise",
       "commit": "op:revise-b1751260c02c954cf283416cceb1e1a5"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-e7b87fc80a9f34d7a86975aa8d740144"
     }
   ]
 }
