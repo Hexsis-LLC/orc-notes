@@ -168,6 +168,51 @@ pub fn preview_checked(
     Ok(preview)
 }
 
+/// Where a shared workspace is shared, as the confirmation shows it
+/// (FR-003, FR-019).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SharedWith {
+    /// The service this machine writes to, connected or paused, or `None`
+    /// when it left the one it shared the workspace with, which keeps it.
+    pub service: Option<String>,
+    /// The other machines on that service, by name.
+    pub machines: Vec<String>,
+}
+
+/// Where the workspace `name` is shared, with the sync settings in `files`,
+/// or `None` when it was never shared.
+pub fn shared_with(
+    conn: &Connection,
+    files: &crate::sync::settings::Files,
+    name: &str,
+) -> Result<Option<SharedWith>> {
+    let target = target(conn, name)?;
+    let Some(gid) = target.gid else {
+        return Ok(None);
+    };
+    if !crate::sync::delete::shared(conn, &gid)? {
+        return Ok(None);
+    }
+    let settings = files.read()?;
+    let on = settings.connection.as_ref().or(settings
+        .last_disconnect
+        .as_ref()
+        .and_then(|disconnect| disconnect.paused.as_ref()));
+    Ok(Some(SharedWith {
+        service: on.map(|connection| connection.service.url.clone()),
+        machines: on
+            .map(|connection| {
+                connection
+                    .machines
+                    .iter()
+                    .filter(|machine| machine.id != connection.machine.id)
+                    .map(|machine| machine.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }))
+}
+
 /// Deletes the workspace `name` and everything it owns, with no backup, then
 /// records it in the record of deletions. The caller has made sure a person
 /// confirmed it.
