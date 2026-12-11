@@ -365,7 +365,7 @@ mod given_a_shared_workspace_with_machine_level_writes_in_its_session {
                 body["text"].as_str()
             ),
             (
-                Value::from(2),
+                Value::from(3),
                 Some(seeded.gid.as_str()),
                 Some("s1"),
                 Some("Keep the build green")
