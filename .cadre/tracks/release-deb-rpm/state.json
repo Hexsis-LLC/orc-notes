@@ -3,8 +3,8 @@
   "trackId": "release-deb-rpm",
   "title": "Release Orc Notes as .deb and .rpm packages",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "executing",
+  "status": "ready_for_review",
+  "checkpoint": "ready_for_review",
   "revision": 3,
   "dependencies": [
     "release-arch-linux"
@@ -15,32 +15,16 @@
     "dependencyContext": "op:revise-7ad452338f860d687d3642c74cab4493"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "989f31d10d4be816d78ba5328adcaf397f96958e",
-    "expectedCommit": "cadre(implement): start release-deb-rpm",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-02T06-28-02-904Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-02T06:28:02.904Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-12-02T06-28-02-904Z",
     "journal": "executions/execution-2026-12-02T06-28-02-904Z.json",
-    "mode": "parallel",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
+    "planRevision": 3,
     "graphDigest": "e758835074c5730c516694d6ea60d7694583504faf8810d0fdeb896ceb1fb8a0",
-    "planRevision": 3
-  },
-  "lastExecution": {
-    "executionId": "2026-12-02T04-24-25-412Z",
-    "journal": "executions/execution-2026-12-02T04-24-25-412Z.json",
-    "approvalMode": "track",
-    "approvalPolicyVersion": 2,
-    "planRevision": 2,
-    "graphDigest": "62d3e4517b128f75ede06d0c2e7a6d7effed1aaa35d188818d6c9944226d58a5"
+    "headCommit": "6f3b18710de1ea5b41d9aadf60d639dcdf38d44b",
+    "completedAt": "2026-12-11T19:58:58.919Z"
   },
   "reviewCycles": [],
   "history": [
@@ -101,6 +85,10 @@
         "planRevision": 1,
         "graphDigest": "2e2d8dc21d8f91e2163ffdda37d34188e32fd888b6d5cb1af3f7fa6558ac5e02"
       }
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-ee5ba259c57aca8dd1dd603e4e672a9e"
     }
   ]
 }
