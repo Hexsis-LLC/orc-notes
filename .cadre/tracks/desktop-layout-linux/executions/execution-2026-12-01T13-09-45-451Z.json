@@ -4,7 +4,7 @@
   "executionId": "2026-12-01T13-09-45-451Z",
   "trackId": "desktop-layout-linux",
   "status": "in_progress",
-  "checkpoint": "P8:running",
+  "checkpoint": "P8:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -1225,15 +1225,15 @@
         "P6",
         "P7"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "9bbb25d7",
+      "mergeCommit": "9bbb25d7",
+      "verification": "Phase 8 complete at 9bbb25d7 (product tree of main 3a8c4230): T8.1's track-level check, AC-010, run headless by an agent with the parts no headless run reaches recorded as not checked.",
+      "approval": "The orchestrator, in T3 thread 1eba98bb, directed T8.1 to be run by agents headless under the owner's decision of 2026-12-11; its approval counts as Cadre's for this track under the owner's standing rules.",
       "blocker": null
     },
     "T8.1": {
@@ -1249,15 +1249,15 @@
         "P6",
         "P7"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "9bbb25d7",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "AC-010 run by an agent headless on 2026-12-12, per the owner's decision of 2026-12-11 (docs/product-decisions.md, 'Let agents run every check headless, never the owner'), on this Mac at main 3a8c4230 (the product tree of 9bbb25d7), with a temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR. The layout suite, `pnpm exec playwright test` in apps/desktop with LAYOUT_WEBKIT=1, headless over the dev fixtures: 412 passed, 0 failed (206 in Chromium, 206 in WebKit), 3.7 min. It opens every view in src/lib/testing/views.ts on both the macOS and the Linux layout and walks each through every width FR-028 names, 360, 480, 640, 720, 756, 768, 1000, 1024, 1200, 1280 and 1512 px, checking no page scroll, nothing sticking out, nothing overlapping; the known-broken baseline is empty. Plan items: on Linux at 1512, about 640 and 360 px, PASSED: the drawer below 720 px (sidebar away, Menu button carrying the waiting badge, Control+L opens it on Open reference, Tab stays in it, Esc closes it and returns focus, scrim and following a workspace close it, widening to 1024 px restores the inline sidebar), the inline sidebar and no Menu button at 720 px; no band above Open reference (centred on the toolbar at 1200 px); the Settings commands (each update command one unbroken line in a block that scrolls sideways at 360 px, whole at 1512 px, labels above values at 360 px). Half screen (756 px) is in every view's walk. The tray's tooltip and sharp icon: PASSED by the Rust test only (scripts/test-desktop.sh --test tray, 12 passed: title 'Orc Notes', icon 256x256). The Add a project prompt naming orc-notes-bin: PASSED by the core test (cargo test -p orcnotes-core --test setup_prompt, 36 passed, including the orc-notes-bin and makepkg cases, and the .deb and .rpm cases). On macOS, PASSED in the macOS layout at every width: the toolbar's first icon starts past the traffic lights while the sidebar is collapsed at 640 px, the 52 px band above Open reference while it is inline at 1200 px, and the Settings scroll box reaching the window's right edge at 1512 px. Not checked, since nothing headless reaches them: the real Tauri window on Omarchy (Hyprland tiling at half screen, the real tray in Waybar, its tooltip and the icon as drawn), the real macOS window and its system-drawn traffic lights, and `task check` on Arch, which isn't reachable from here; CI's Linux `task check`, layout suite included, passed at PR #79's head 8ab50d57 and runs on every push. The suite checks the platform layouts the front end draws from the `platform` it is given, not a Linux WebKitGTK webview.",
+      "approval": "The orchestrator, in T3 thread 1eba98bb, directed T8.1 to be run by agents headless under the owner's decision of 2026-12-11; its approval counts as Cadre's for this track under the owner's standing rules.",
       "blocker": null
     }
   }

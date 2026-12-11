@@ -4,7 +4,7 @@
   "executionId": "2026-12-02T06-28-02-904Z",
   "trackId": "release-deb-rpm",
   "status": "in_progress",
-  "checkpoint": "P7:running",
+  "checkpoint": "P7:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -1055,15 +1055,15 @@
         "P5",
         "P6"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "9bbb25d7",
+      "mergeCommit": "9bbb25d7",
+      "verification": "Phase 7 complete at 9bbb25d7: T7.1's track-level check, AC-013, recorded from the 0.6.0 release's container checks and its assets and checksums checked with gh, with the parts the containers don't reach recorded as not checked.",
+      "approval": "The orchestrator, in T3 thread 1eba98bb, directed AC-013 to be recorded under the owner's decision of 2026-12-11; its approval counts as Cadre's for this track under the owner's standing rules.",
       "blocker": null
     },
     "T7.1": {
@@ -1078,15 +1078,15 @@
         "P5",
         "P6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "9bbb25d7",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "AC-013 recorded by an agent on 2026-12-12, per the owner's decision of 2026-12-11 (docs/product-decisions.md, 'Let agents run every check headless, never the owner'), from the 0.6.0 release. Evidence relayed by the orchestrator: the 0.6.0 release build on the owner's Arch machine (build record: version 0.6.0, commit 0493fdd4, clean, not a dry run) installed and checked the .deb and the .rpm in clean containers with scripts/release/linux-package-check.sh, and all seven passed: Debian 12 and 13, Ubuntu 22.04 and 24.04, Fedora 41, the newest Fedora, and AlmaLinux 10. Checked here with gh: the release v0.6.0 (https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.6.0) is published, not a draft or prerelease, published 2026-12-11T18:05:57Z, its tag pointing at commit 0493fdd46364258b1eb563bc0580954c70da603a; it holds orc-notes_amd64.deb (17429022 bytes, sha256 0d4f1fb37d0da7385096b3abfd6f2a8e5052a75552cb8880e6c794f5d8595752), orc-notes.x86_64.rpm (17432311 bytes, sha256 2e55740134e781e6a31d4c41d7e4249ccdd11140a4c9245395f7d0be068aea7e), Orc.Notes_0.6.0_linux_x86_64.tar.gz and SHA256SUMS-linux-x86_64 (sha256 27826f4e972f83d5d82d1176917bfbab8c18f4b5a32d8669ead603fef3b3d24a); downloaded into an empty folder, `shasum -a 256 -c SHA256SUMS-linux-x86_64` reports OK for all three, and each matches GitHub's asset digest. The .deb's control file reads orc-notes 0.6.0-1 amd64; the .rpm's header reads 0.6.0-1 x86_64. AC-013's items: PASSED in the containers: the install, the way the update advice gives it; the desktop file (desktop-file-validate, Exec 'orc-notes %u', registering x-scheme-handler/orcnotes, the release's reviewed file); ldd of both binaries; `orcnotes --version`; `orcnotes update`'s refusal and its commands; an upgrade to a copy one release higher; and removal keeping the data folder. Not checked, since the containers have no desktop session and never start the app's window: the launcher entry and icon as a desktop shows them, the window, the tray icon, opening an `orcnotes://` link through the desktop (only the handler's registration is checked), and Settings' update commands as the app shows them (the CLI's are checked). No real Debian, Ubuntu or Fedora desktop was used.",
+      "approval": "The orchestrator, in T3 thread 1eba98bb, directed AC-013 to be recorded from the 0.6.0 release's container checks under the owner's decision of 2026-12-11; its approval counts as Cadre's for this track under the owner's standing rules.",
       "blocker": null
     }
   }
