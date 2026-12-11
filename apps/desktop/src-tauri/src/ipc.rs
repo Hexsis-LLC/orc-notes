@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 /// Every command the app registers, in the contract's order. The front end
 /// pins the same list (ADR 0007): adding one needs review against the
 /// read-only boundary.
-pub const COMMANDS: [&str; 38] = [
+pub const COMMANDS: [&str; 41] = [
     "database_status",
     "workspaces",
     "waiting_on_you",
@@ -51,6 +51,9 @@ pub const COMMANDS: [&str; 38] = [
     "sync_now",
     "workspace_delete_preview",
     "workspace_delete",
+    "close_behaviour",
+    "set_close_behaviour",
+    "answer_close",
 ];
 
 #[tauri::command(rename_all = "snake_case")]
@@ -404,6 +407,59 @@ pub fn quit_app<R: Runtime>(app: AppHandle<R>) {
     app.exit(0);
 }
 
+/// The close behaviour and whether the window can be kept running now. On
+/// Linux that asks the session bus for a tray host, so it runs on a
+/// blocking thread (close-to-menu-bar FR-011).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn close_behaviour<R: Runtime>(app: AppHandle<R>) -> CommandResult {
+    let can_keep_running = keep_running_check().await;
+    commands::close_behaviour(&app.state::<AppState>(), can_keep_running)
+}
+
+/// Sets the close behaviour from Settings › General, and tells every open
+/// Settings (close-to-menu-bar FR-009, FR-010).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn set_close_behaviour<R: Runtime>(app: AppHandle<R>, on_close: String) -> CommandResult {
+    let can_keep_running = keep_running_check().await;
+    let result =
+        commands::set_close_behaviour(&app.state::<AppState>(), &on_close, can_keep_running);
+    if result.is_ok() {
+        let _ = app.emit(crate::close::CHANGED_EVENT, ());
+        crate::applog::line(format!("close behaviour set to {on_close}"));
+    }
+    result
+}
+
+/// The close prompt's answer: remembers it when asked, then hides the
+/// window to keep running, or quits (close-to-menu-bar FR-005).
+#[tauri::command(rename_all = "snake_case")]
+pub fn answer_close<R: Runtime>(
+    app: AppHandle<R>,
+    choice: String,
+    remember: bool,
+) -> CommandResult {
+    let chosen = commands::answer_close(&app.state::<AppState>(), &choice, remember)?;
+    crate::applog::line(format!(
+        "close prompt answered {choice}{}",
+        if remember { ", remembered" } else { "" }
+    ));
+    if remember {
+        let _ = app.emit(crate::close::CHANGED_EVENT, ());
+    }
+    match chosen {
+        crate::close::Choice::KeepRunning => crate::close::keep_running(&app),
+        crate::close::Choice::Quit => app.exit(0),
+    }
+    Ok(json!(null))
+}
+
+/// Whether the window can be kept running now, asked on a blocking thread.
+async fn keep_running_check() -> bool {
+    tauri::async_runtime::spawn_blocking(crate::close::can_keep_running_here)
+        .await
+        .unwrap_or(false)
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub async fn sync_status(state: State<'_, AppState>) -> CommandResult {
     commands::sync_status(&state)
@@ -544,5 +600,8 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         sync_now,
         workspace_delete_preview,
         workspace_delete,
+        close_behaviour,
+        set_close_behaviour,
+        answer_close,
     ]
 }

@@ -82,7 +82,10 @@ export const commandNames = [
 	'other_machines',
 	'sync_now',
 	'workspace_delete_preview',
-	'workspace_delete'
+	'workspace_delete',
+	'close_behaviour',
+	'set_close_behaviour',
+	'answer_close'
 ] as const;
 
 export type CommandName = (typeof commandNames)[number];

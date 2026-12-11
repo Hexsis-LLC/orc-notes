@@ -7,7 +7,7 @@ use std::path::Path;
 
 /// Replaces the file at `path` with `contents`, in `path`'s folder, which
 /// must exist.
-pub(crate) fn replace(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+pub fn replace(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     let folder = path
         .parent()
         .filter(|folder| !folder.as_os_str().is_empty())

@@ -1,35 +1,13 @@
-//! Closing the main window, and the tray icon on Linux (release-arch-linux
-//! FR-019, ADR 0014). macOS hides the window, and its Dock icon brings it
-//! back. Linux has no Dock, so the app shows a tray icon through Tauri's
-//! tray support, which Omarchy's bar shows over the StatusNotifierItem
-//! protocol. Closing the window hides it there while a StatusNotifierItem
-//! host is registered on the session bus, and quits the app when none is,
-//! so the window is never left where nothing can bring it back. A click on
-//! the icon shows the window, and its menu, which the bar opens on a right
-//! click, has Show and Quit. The tray speaks StatusNotifierItem itself, through
-//! Tauri's `linux-ksni` feature, which delivers clicks; libappindicator's tray,
-//! Tauri's default on Linux, sends the app none.
-
-/// What closing the main window does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CloseAction {
-    /// Hide the window; the app keeps running.
-    Hide,
-    /// Quit the app.
-    Quit,
-}
-
-/// What closing the main window does: on macOS, hide it; on Linux, hide it
-/// while `host_registered` says a StatusNotifierItem host shows the tray
-/// icon, and quit otherwise. The host is looked for only on Linux, each time
-/// the window closes, so a bar started or stopped since launch counts.
-pub fn close_action(linux: bool, host_registered: impl FnOnce() -> bool) -> CloseAction {
-    if !linux || host_registered() {
-        CloseAction::Hide
-    } else {
-        CloseAction::Quit
-    }
-}
+//! The tray icon on Linux (release-arch-linux FR-019, ADR 0014), where the
+//! window comes back when closing it kept Orc Notes running (`close.rs`).
+//! Linux has no Dock, so the app shows a tray icon through Tauri's tray
+//! support, which Omarchy's bar shows over the StatusNotifierItem protocol,
+//! and the window can be kept running only while a StatusNotifierItem host
+//! is registered on the session bus. A click on the icon shows the window,
+//! and its menu, which the bar opens on a right click, has Show and Quit.
+//! The tray speaks StatusNotifierItem itself, through Tauri's `linux-ksni`
+//! feature, which delivers clicks; libappindicator's tray, Tauri's default
+//! on Linux, sends the app none.
 
 /// Whether a tray click shows the window: a left click, once released. The
 /// bar's left click activates the StatusNotifierItem, which arrives as a
