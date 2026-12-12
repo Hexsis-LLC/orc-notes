@@ -1574,13 +1574,19 @@ pub fn apply_relayed(
                 }
                 // The copy it would apply into stops too, so a linked
                 // workspace's copy never goes on missing it (review of PR
-                // #209, L3).
-                if let Route::Copy(holder) = route_raw(data, &raw["envelope"])
-                    && holder != machine
-                    && holder != this_machine
-                    && is_machine_id(&holder)
-                {
-                    page.stopped.push(stop(data, &holder, seq, &error.message)?);
+                // #209, L3); and a workspace linked here stops its sync
+                // here, so its later operations wait rather than apply on
+                // top (review round 2 of PR #209, L).
+                match route_raw(data, &raw["envelope"]) {
+                    Route::Copy(holder)
+                        if holder != machine
+                            && holder != this_machine
+                            && is_machine_id(&holder) =>
+                    {
+                        page.stopped.push(stop(data, &holder, seq, &error.message)?);
+                    }
+                    Route::Own => stop_linked(data, &raw["envelope"], seq, &error.message)?,
+                    Route::Copy(_) => {}
                 }
                 let op = raw["envelope"]["op"].as_str().unwrap_or_default();
                 set_cursor(data, seq, op)?;
@@ -1589,6 +1595,34 @@ pub fn apply_relayed(
     }
     flush(&mut ops, &mut page)?;
     Ok(page)
+}
+
+/// Stops the sync here of the workspace linked here that `raw`, an
+/// operation at the service's `seq` this build can't read, is of, `why`,
+/// unless it stopped already, at an earlier one: its own cursor stays
+/// before it, so `orcnotes sync rebuild` takes it up from there.
+fn stop_linked(data: &Path, raw: &serde_json::Value, seq: i64, why: &str) -> Result<()> {
+    use orcnotes_core::sync::stopped;
+    let Some(gid) = raw["workspace"].as_str() else {
+        return Ok(());
+    };
+    let _lock = lock_copy(&linked_dir(data))?;
+    let mut store = Store::open(data)?;
+    store.write_unscoped(|tx| {
+        if stopped::of(tx, gid)?.is_some() {
+            return Ok(());
+        }
+        stopped::record(
+            tx,
+            &stopped::Stop {
+                workspace: gid.to_owned(),
+                seq,
+                op: raw["op"].as_str().unwrap_or_default().to_owned(),
+                why: format!("this build can't read the operation: {why}"),
+                at: orcnotes_core::clock::now(),
+            },
+        )
+    })
 }
 
 /// Checks that the service still holds the operation at this machine's

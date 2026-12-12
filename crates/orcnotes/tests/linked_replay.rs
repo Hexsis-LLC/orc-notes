@@ -606,6 +606,181 @@ mod given_a_broken_undo_log_of_the_pcs_write {
         }
     }
 
+    /// The stopped workspace with its undo log mended, and the `sync
+    /// rebuild` that a refused write advises, its arguments with `--json`.
+    fn mended() -> (SyncService, Env, Env, Vec<String>) {
+        let (service, mac, pc, _theirs, undo, _before, _run) = stopped();
+        let refused = pc.run(&[
+            "--json",
+            "--session",
+            "p1",
+            "entry",
+            "add",
+            "Another from the pc",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        connection(&pc)
+            .execute("UPDATE sync_undo SET undo = ?1", [&undo])
+            .unwrap();
+        let mut args = vec!["--json".to_owned()];
+        args.extend(advised(&refused, "orcnotes sync rebuild"));
+        (service, mac, pc, args)
+    }
+
+    fn refused_write(pc: &Env) -> support::Run {
+        pc.run(&[
+            "--json",
+            "--session",
+            "p1",
+            "entry",
+            "add",
+            "Written during the rebuild",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ])
+    }
+
+    fn stopped_workspaces(pc: &Env) -> Value {
+        pc.json(&["sync", "status"])["data"]["stopped_workspaces"].clone()
+    }
+
+    /// Review round 2 of PR #210, H: the rebuild can't reach the service, so
+    /// it fails before it has caught the workspace up.
+    mod when_the_undo_log_is_mended_and_the_rebuild_fails_to_reach_the_service {
+        use super::*;
+
+        fn act() -> (Env, support::Run) {
+            let (mut service, _mac, pc, args) = mended();
+            service.stop();
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            let run = pc.run(&args);
+            (pc, run)
+        }
+
+        #[test]
+        fn then_the_rebuild_fails() {
+            let (_pc, run) = act();
+
+            assert_ne!(run.code, 0, "{}", run.stdout);
+        }
+
+        #[test]
+        fn then_sync_status_still_shows_the_workspace_stopped() {
+            let (pc, _run) = act();
+
+            let stopped = stopped_workspaces(&pc);
+
+            assert_eq!(stopped[0]["workspace"], "repo", "{stopped}");
+        }
+
+        #[test]
+        fn then_a_write_to_the_workspace_is_still_refused_with_sync_workspace_stopped() {
+            let (pc, _run) = act();
+
+            let refused = refused_write(&pc);
+
+            assert_eq!(
+                refused.json()["error"]["code"],
+                "SYNC_WORKSPACE_STOPPED",
+                "{}",
+                refused.stdout
+            );
+        }
+    }
+
+    /// Review round 2 of PR #210, H: another command runs while the
+    /// rebuild, which has the service's answer, waits for the workspace,
+    /// another applier holding it.
+    mod when_another_command_runs_while_the_rebuild_waits_for_the_workspace {
+        use super::*;
+
+        /// The pc's write and its `sync status` while the rebuild waits,
+        /// and the rebuild once it has the workspace.
+        fn act() -> (SyncService, Env, Env, support::Run, Value, support::Run) {
+            let (service, mac, pc, args) = mended();
+            let lock_dir = pc.data.join("sync").join("linked");
+            std::fs::create_dir_all(&lock_dir).unwrap();
+            let lock = std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(lock_dir.join("apply.lock"))
+                .unwrap();
+            lock.lock().unwrap();
+            let seen = || -> Option<String> {
+                rusqlite::Connection::open(service.database())
+                    .unwrap()
+                    .query_row(
+                        "SELECT last_seen_at FROM machines WHERE name = 'pc'",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .unwrap()
+            };
+            let before = seen();
+            let (write, stopped, rebuilt) = std::thread::scope(|scope| {
+                let rebuilding = scope.spawn(|| {
+                    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                    pc.run(&args)
+                });
+                let waited = std::time::Instant::now();
+                while seen() == before {
+                    assert!(
+                        waited.elapsed() < std::time::Duration::from_secs(30),
+                        "the rebuild never asked the service"
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                let write = refused_write(&pc);
+                let stopped = stopped_workspaces(&pc);
+                lock.unlock().unwrap();
+                (write, stopped, rebuilding.join().unwrap())
+            });
+            (service, mac, pc, write, stopped, rebuilt)
+        }
+
+        #[test]
+        fn then_the_write_is_refused_with_sync_workspace_stopped() {
+            let (_service, _mac, _pc, write, _stopped, _rebuilt) = act();
+
+            assert_eq!(
+                write.json()["error"]["code"],
+                "SYNC_WORKSPACE_STOPPED",
+                "{}",
+                write.stdout
+            );
+        }
+
+        #[test]
+        fn then_sync_status_still_shows_the_workspace_stopped() {
+            let (_service, _mac, _pc, _write, stopped, _rebuilt) = act();
+
+            assert_eq!(stopped[0]["workspace"], "repo", "{stopped}");
+        }
+
+        #[test]
+        fn then_the_rebuild_succeeds_once_it_has_the_workspace() {
+            let (_service, _mac, _pc, _write, _stopped, rebuilt) = act();
+
+            assert_eq!(rebuilt.code, 0, "{}{}", rebuilt.stdout, rebuilt.stderr);
+        }
+
+        #[test]
+        fn then_both_machines_hold_the_same_entries() {
+            let (_service, mac, pc, _write, _stopped, _rebuilt) = act();
+            pc.ok(&["sync", "now"]);
+
+            mac.ok(&["sync", "now"]);
+
+            assert_eq!(entries(&pc), entries(&mac));
+        }
+    }
+
     mod when_the_pc_rebuilds_a_workspace_whose_sync_hasnt_stopped {
         use super::*;
 
@@ -624,6 +799,68 @@ mod given_a_broken_undo_log_of_the_pcs_write {
 
             assert_eq!(run.json()["error"]["code"], "NO_CHANGE", "{}", run.stdout);
         }
+    }
+}
+
+/// Review round 2 of PR #209, L: an operation of the mac's in the linked
+/// workspace that this build can't read.
+mod given_an_unreadable_operation_of_the_linked_workspace {
+    use super::*;
+
+    fn act() -> (SyncService, Env, Env) {
+        let (service, mac, pc) = setup();
+        service.execute(
+            "INSERT INTO operations
+               (op, machine_id, machine_seq, workspace, kind, envelope, size, received_at)
+             SELECT '0193a1b2-0000-7000-8000-00000000ffff', machine_id, 100000, workspace,
+                    'entry.teleport',
+                    json_set(envelope, '$.op', '0193a1b2-0000-7000-8000-00000000ffff',
+                             '$.machine_seq', 100000, '$.kind', 'entry.teleport'),
+                    100, received_at
+               FROM operations
+              WHERE workspace IS NOT NULL
+                AND machine_id = (SELECT id FROM machines WHERE name = 'mac')
+              ORDER BY seq DESC LIMIT 1;",
+        );
+        pc.ok(&["sync", "now"]);
+        (service, mac, pc)
+    }
+
+    #[test]
+    fn when_the_pc_syncs_then_sync_status_shows_the_workspace_stopped() {
+        let (_service, _mac, pc) = act();
+
+        let status = pc.json(&["sync", "status"]);
+
+        assert_eq!(
+            status["data"]["stopped_workspaces"][0]["workspace"], "repo",
+            "{status}"
+        );
+    }
+
+    #[test]
+    fn when_the_pc_syncs_then_a_write_to_the_workspace_is_refused_with_sync_workspace_stopped() {
+        let (_service, _mac, pc) = act();
+
+        let refused = pc.run(&[
+            "--json",
+            "--session",
+            "p1",
+            "entry",
+            "add",
+            "After the teleport",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+
+        assert_eq!(
+            refused.json()["error"]["code"],
+            "SYNC_WORKSPACE_STOPPED",
+            "{}",
+            refused.stdout
+        );
     }
 }
 

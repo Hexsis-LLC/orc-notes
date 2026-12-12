@@ -42,6 +42,15 @@ pub(crate) struct Own<'a> {
     rewound: BTreeMap<String, Vec<undo::Unconfirmed>>,
     /// How many operations the open transaction has applied or confirmed.
     ops: usize,
+    /// The workspace, by global ID, that `sync rebuild` takes up: its stop
+    /// is kept until the rebuild has caught it up, and cleared in its last
+    /// transaction, so no other applier applies it meanwhile (review round
+    /// 2 of PR #210, H).
+    rebuilding: Option<String>,
+    /// Whether this catch-up stopped the workspace it rebuilds again.
+    stopped_again: bool,
+    /// How many times it has let go of the `apply.lock`.
+    released: usize,
 }
 
 /// The most operations one transaction of a catch-up applies or confirms
@@ -58,7 +67,49 @@ impl<'a> Own<'a> {
             store: None,
             rewound: BTreeMap::new(),
             ops: 0,
+            rebuilding: None,
+            stopped_again: false,
+            released: 0,
         }
+    }
+
+    /// A catch-up of the workspace `gid` alone, for `sync rebuild`, which
+    /// applies it past its stop.
+    fn rebuilding(data: &'a Path, gid: &str) -> Own<'a> {
+        let mut own = Own::new(data);
+        own.rebuilding = Some(gid.to_owned());
+        own
+    }
+
+    /// Whether the workspace `gid`'s sync stopped here, so its operations
+    /// wait: not the one this catch-up rebuilds, until it stops again.
+    fn waits(&mut self, gid: &str) -> Result<bool> {
+        if self.rebuilding.as_deref() == Some(gid) && !self.stopped_again {
+            return Ok(false);
+        }
+        Ok(stopped::of(self.store()?.connection(), gid)?.is_some())
+    }
+
+    /// Takes the `apply.lock` of the workspaces linked here, if this
+    /// catch-up doesn't hold it already, opening no transaction.
+    fn hold(&mut self) -> Result<()> {
+        if self.lock.is_none() {
+            self.lock = Some(copies::lock_copy(&copies::linked_dir(self.data))?);
+        }
+        Ok(())
+    }
+
+    /// Commits what the catch-up applied so far, as
+    /// [`Own::commit_so_far`] does, keeping the `apply.lock`: so it holds no
+    /// transaction while it waits on the network.
+    fn settle(&mut self) -> Result<()> {
+        if self.store.is_none() {
+            return Ok(());
+        }
+        self.apply_rewound()?;
+        let mut store = self.store.take().expect("checked above");
+        self.ops = 0;
+        store.end_catch_up(true)
     }
 
     /// Counts one more operation into the open transaction, committing
@@ -73,10 +124,9 @@ impl<'a> Own<'a> {
 
     fn store(&mut self) -> Result<&mut Store> {
         if self.store.is_none() {
-            let lock = copies::lock_copy(&copies::linked_dir(self.data))?;
+            self.hold()?;
             let mut store = Store::open(self.data)?;
             store.begin_catch_up()?;
-            self.lock = Some(lock);
             self.store = Some(store);
         }
         Ok(self.store.as_mut().expect("opened above"))
@@ -104,7 +154,7 @@ impl<'a> Own<'a> {
             return Ok(());
         };
         // Confirmed when the workspace's sync goes on (`sync rebuild`).
-        if stopped::of(self.store()?.connection(), &gid)?.is_some() {
+        if self.waits(&gid)? {
             return Ok(());
         }
         let (id, whole) = match &op.envelope.operation {
@@ -169,15 +219,15 @@ impl<'a> Own<'a> {
         };
         let key = crate::link::linked_cursor_key(&gid);
         self.count()?;
-        let store = self.store()?;
-        if copies::read_key(store.connection(), &key)?.is_some_and(|seq| op.seq <= seq) {
+        if copies::read_key(self.store()?.connection(), &key)?.is_some_and(|seq| op.seq <= seq) {
             return Ok(Outcome::Skipped);
         }
         // A workspace whose sync stopped here waits, its own cursor where it
         // stopped, for `sync rebuild` (sync-service FR-019).
-        if stopped::of(store.connection(), &gid)?.is_some() {
+        if self.waits(&gid)? {
             return Ok(Outcome::Skipped);
         }
+        let store = self.store()?;
         if undo::state_of(store.connection(), &envelope.op)?.is_some() {
             store.write_unscoped(|tx| copies::advance(tx, &key, op.seq))?;
             return Ok(Outcome::Skipped);
@@ -373,12 +423,19 @@ impl<'a> Own<'a> {
             ),
             at: orcnotes_core::clock::now(),
         };
-        let store = self.store()?;
-        store.write_unscoped(|tx| stopped::record(tx, &stop))?;
-        let refusal = stopped::refusal(store.connection(), gid)?
+        self.record_stop(&stop)?;
+        let refusal = stopped::refusal(self.store()?.connection(), gid)?
             .map(|refusal| refusal.message)
             .unwrap_or_default();
         Ok(Outcome::Ignored(refusal))
+    }
+
+    /// Records `stop` in the open transaction.
+    fn record_stop(&mut self, stop: &stopped::Stop) -> Result<()> {
+        if self.rebuilding.as_deref() == Some(stop.workspace.as_str()) {
+            self.stopped_again = true;
+        }
+        self.store()?.write_unscoped(|tx| stopped::record(tx, stop))
     }
 
     fn commit(&mut self) -> Result<()> {
@@ -387,6 +444,7 @@ impl<'a> Own<'a> {
         };
         let committed = store.end_catch_up(true);
         self.lock = None;
+        self.released += 1;
         self.ops = 0;
         committed
     }
@@ -440,10 +498,14 @@ pub struct Rebuilt {
 }
 
 /// Syncs the workspace named `name`, whose sync stopped here, again from
-/// where it stopped (sync-service FR-019): its stop is cleared, kept with
-/// `reason`, and every operation of it the service holds past its own
-/// cursor is applied in order, as a catch-up applies them, this machine's
-/// own confirmed. Until a later build rebuilds the workspace from the
+/// where it stopped (sync-service FR-019): every operation of it the
+/// service holds past its own cursor is applied in order, as a catch-up
+/// applies them, this machine's own confirmed, and once it has caught up,
+/// its stop is cleared, kept with `reason`, in the same transaction as the
+/// last of them. Until then the workspace stays stopped, so no write and no
+/// other catch-up touches it; a rebuild that fails partway leaves it so,
+/// what it applied kept, and the next one goes on from there (review round
+/// 2 of PR #210, H). Until a later build rebuilds the workspace from the
 /// service (T6.10), this is what recovers it once what stopped it is gone,
 /// as after an update. One that stops again is refused with
 /// `SYNC_WORKSPACE_STOPPED`, saying why; one whose sync hasn't stopped with
@@ -494,7 +556,69 @@ pub(crate) fn rebuild(
             )
             .with_details(serde_json::json!({"workspace": name})));
         }
-        store.write_unscoped(|tx| {
+        (gid, from)
+    };
+    let client = Client::new(&url, timeouts);
+    let failed = |failure| crate::sync_now::refusal(files, url.as_str(), failure, None);
+    let this_machine = connection.machine.id.as_str();
+    let mut own = Own::rebuilding(data, &gid);
+    let mut applied = 0;
+    let mut after = from;
+    'pages: loop {
+        // The rebuild has caught up once a page that ends the service's
+        // operations was fetched and applied holding the `apply.lock`
+        // throughout, so no other catch-up passed an operation of the
+        // workspace by, stopped, after this one fetched past it. It holds
+        // no transaction while it waits on the network.
+        own.settle()?;
+        let held = (own.lock.is_some(), own.released);
+        let answer = client.catch_up(&token, after).map_err(failed)?;
+        let count = answer.ops.len();
+        for raw in &answer.ops {
+            after = raw["seq"].as_i64().unwrap_or(after);
+            if raw["envelope"]["workspace"].as_str() != Some(gid.as_str()) {
+                continue;
+            }
+            let envelope = match Envelope::from_json(&raw["envelope"].to_string()) {
+                Ok(envelope) => envelope,
+                Err(error) => {
+                    own.record_stop(&stopped::Stop {
+                        workspace: gid.clone(),
+                        seq: after,
+                        op: raw["envelope"]["op"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                        why: error.message,
+                        at: orcnotes_core::clock::now(),
+                    })?;
+                    break 'pages;
+                }
+            };
+            let op = Relayed {
+                seq: after,
+                received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
+                envelope,
+            };
+            if op.envelope.machine == this_machine {
+                own.echo(&op)?;
+                continue;
+            }
+            match own.arrive(&op)? {
+                Outcome::Applied => applied += 1,
+                Outcome::Ignored(_) if own.stopped_again => break 'pages,
+                _ => {}
+            }
+        }
+        if count < orcnotes_sync_client::send::CATCH_UP_PAGE {
+            if held == (true, own.released) && own.lock.is_some() {
+                break;
+            }
+            own.hold()?;
+        }
+    }
+    if !own.stopped_again {
+        own.store()?.write_unscoped(|tx| {
             stopped::clear(tx, &gid)?;
             tx.execute(
                 "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
@@ -511,60 +635,6 @@ pub(crate) fn rebuild(
             )?;
             Ok(())
         })?;
-        (gid, from)
-    };
-    let client = Client::new(&url, timeouts);
-    let failed = |failure| crate::sync_now::refusal(files, url.as_str(), failure, None);
-    let this_machine = connection.machine.id.as_str();
-    let mut own = Own::new(data);
-    let mut applied = 0;
-    let mut after = from;
-    'pages: loop {
-        let answer = client.catch_up(&token, after).map_err(failed)?;
-        let count = answer.ops.len();
-        for raw in &answer.ops {
-            after = raw["seq"].as_i64().unwrap_or(after);
-            if raw["envelope"]["workspace"].as_str() != Some(gid.as_str()) {
-                continue;
-            }
-            let envelope = match Envelope::from_json(&raw["envelope"].to_string()) {
-                Ok(envelope) => envelope,
-                Err(error) => {
-                    let stop = stopped::Stop {
-                        workspace: gid.clone(),
-                        seq: after,
-                        op: raw["envelope"]["op"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_owned(),
-                        why: error.message,
-                        at: orcnotes_core::clock::now(),
-                    };
-                    own.store()?
-                        .write_unscoped(|tx| stopped::record(tx, &stop))?;
-                    break 'pages;
-                }
-            };
-            let op = Relayed {
-                seq: after,
-                received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
-                envelope,
-            };
-            if op.envelope.machine == this_machine {
-                own.echo(&op)?;
-                continue;
-            }
-            match own.arrive(&op)? {
-                Outcome::Applied => applied += 1,
-                Outcome::Ignored(_) if stopped::of(own.store()?.connection(), &gid)?.is_some() => {
-                    break 'pages;
-                }
-                _ => {}
-            }
-        }
-        if count < orcnotes_sync_client::send::CATCH_UP_PAGE {
-            break;
-        }
     }
     own.finish(None)?;
     let store = Store::open(data)?;
