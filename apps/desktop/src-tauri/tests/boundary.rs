@@ -46,9 +46,11 @@ mod given_the_registered_commands {
     // the other machines' read-only copies, and `sync_now` sends and fetches
     // at once, as the worker does (its 2026-12-03 note). The two workspace
     // delete commands are the one place the app changes work, a person's
-    // delete in Settings › Workspaces (workspace-delete FR-017).
+    // delete in Settings › Workspaces (workspace-delete FR-017). The three
+    // close commands read and write only the app's own `window.json`, and
+    // hide the window or quit (close-to-menu-bar FR-011).
     #[test]
-    fn then_they_are_exactly_the_contracts_38() {
+    fn then_they_are_exactly_the_contracts_41() {
         assert_eq!(
             COMMANDS,
             [
@@ -90,6 +92,9 @@ mod given_the_registered_commands {
                 "sync_now",
                 "workspace_delete_preview",
                 "workspace_delete",
+                "close_behaviour",
+                "set_close_behaviour",
+                "answer_close",
             ]
         );
     }
@@ -252,6 +257,7 @@ fn run_every_read(state: &AppState) {
     let _ = commands::app_versions(state);
     let _ = commands::update_status(state);
     let _ = commands::workspace_delete_preview(state, None, "ws");
+    let _ = commands::close_behaviour(state, true);
 }
 
 /// Every file the reads may leave in the data folder: the database, and the

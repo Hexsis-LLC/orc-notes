@@ -3,9 +3,11 @@
 // screen before the backend's commands exist. The root layout installs it
 // only when import.meta.env.DEV is set outside Tauri, so it's never in a
 // build. Every result keeps the contract's shapes (types.ts) exactly.
+import { emit } from '@tauri-apps/api/event';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import type {
 	ActivityItem,
+	CloseBehaviour,
 	EntryDetail,
 	EntrySummary,
 	Filter,
@@ -151,6 +153,27 @@ let fixtureCheckMs = 0;
 
 export function setFixtureSlowCheck(slow: boolean): void {
 	fixtureCheckMs = slow ? 60_000 : 0;
+}
+
+/**
+ * What closing the window does in the fixtures, and whether a bar shows the
+ * tray icon: always, unless a layout test or a dev URL asks for a Linux
+ * desktop with none, with `?tray=none` (close-to-menu-bar FR-009).
+ */
+const closeSettings = { on_close: 'ask' as CloseBehaviour, can_keep_running: true };
+
+export function setFixtureNoTray(none: boolean): void {
+	closeSettings.can_keep_running = !none;
+}
+
+/**
+ * Asks the app to show the close prompt, as the backend does when the
+ * window is closed with the close behaviour set to ask. The layout tests
+ * and the screenshots call it through `window.__fixtures`, in development
+ * only.
+ */
+export function requestClose(): Promise<void> {
+	return emit('close-requested');
 }
 
 /** Global and machine instructions, then harness ones by harness, as the core groups them. */
@@ -958,6 +981,15 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	data_move_record: () => null,
 	platform: () => ({ platform: fixturePlatform }),
 	quit_app: () => null,
+	close_behaviour: () => ({ ...closeSettings }),
+	set_close_behaviour: ({ on_close }) => {
+		closeSettings.on_close = on_close as CloseBehaviour;
+		return { ...closeSettings };
+	},
+	answer_close: ({ choice, remember }) => {
+		if (remember) closeSettings.on_close = choice as CloseBehaviour;
+		return null;
+	},
 	// A machine that isn't connected to a sync service, unless asked for one
 	// whose copy of another stopped.
 	sync_status: () =>
@@ -1119,6 +1151,9 @@ function onMachine<T>(machine: string | null, read: () => T): T {
 }
 
 export function installFixtures(onCall?: (command: string, args: Args) => void): void {
+	// What the layout tests and the screenshots ask of the fixtures from the
+	// page, which can't reach this module itself.
+	(window as unknown as { __fixtures: unknown }).__fixtures = { requestClose };
 	// Omarchy's copy holds its own orc-notes, from the sample data.
 	copies[omarchyMachine.id] ??= { 'orc-notes': omarchyEntries };
 	mockIPC(

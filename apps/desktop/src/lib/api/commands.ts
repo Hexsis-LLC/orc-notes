@@ -23,6 +23,9 @@ import type {
 	AppVersions,
 	DataMoveRecord,
 	Platform,
+	CloseBehaviour,
+	CloseChoice,
+	CloseSettings,
 	SkillStatus,
 	MachineShare,
 	DeletePreview,
@@ -82,7 +85,10 @@ export const commandNames = [
 	'other_machines',
 	'sync_now',
 	'workspace_delete_preview',
-	'workspace_delete'
+	'workspace_delete',
+	'close_behaviour',
+	'set_close_behaviour',
+	'answer_close'
 ] as const;
 
 export type CommandName = (typeof commandNames)[number];
@@ -274,6 +280,12 @@ export const api = {
 	dataMoveRecord: () => call<DataMoveRecord | null>('data_move_record'),
 	platform: () => call<{ platform: Platform }>('platform'),
 	quitApp: () => call<null>('quit_app'),
+	closeBehaviour: () => call<CloseSettings>('close_behaviour'),
+	setCloseBehaviour: (onClose: CloseBehaviour) =>
+		call<CloseSettings>('set_close_behaviour', { on_close: onClose }),
+	/** Answers the close prompt; with `remember`, it becomes the close behaviour. */
+	answerClose: (choice: CloseChoice, remember: boolean) =>
+		call<null>('answer_close', { choice, remember }),
 	syncStatus: () => call<SyncStatus>('sync_status'),
 	/**
 	 * Connects, sharing and renumbering exactly what Settings showed.

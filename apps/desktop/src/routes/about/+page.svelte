@@ -1,5 +1,6 @@
 <!--
-	Settings (FR-036, FR-037): updates, with the update-check switch the CLI
+	Settings (FR-036, FR-037): General, with what closing the window does
+	(close-to-menu-bar FR-009); updates, with the update-check switch the CLI
 	shares; Sync, this machine's connection to the sync service its owner
 	hosts (sync-service FR-013); Workspaces, where a person deletes one, the
 	one change to work the app makes (workspace-delete FR-018); the app's, the CLI's, and the skill's
@@ -33,6 +34,7 @@
 	import SkillManager from '$lib/components/about/SkillManager.svelte';
 	import { mismatchMessage } from '$lib/components/about/versions';
 	import ActionButton from '$lib/components/settings/ActionButton.svelte';
+	import GeneralSettings from '$lib/components/settings/GeneralSettings.svelte';
 	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
 	import Switch from '$lib/components/settings/Switch.svelte';
@@ -291,6 +293,8 @@
 		{#if versions.error && !versions.value}
 			<p class="sub">Couldn't read the versions: {versions.error.message}</p>
 		{/if}
+
+		<GeneralSettings />
 
 		<div class="updates" {@attach scrollToUpdates}>
 			<SettingsGroup id="updates-title" title="Updates">

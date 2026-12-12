@@ -23,7 +23,11 @@ export const eventNames = {
 	/** The update settings changed: the switch in Settings, or the CLI's. */
 	updateSettingsChanged: 'update-settings-changed',
 	/** The sync worker's stream or the machines it reports changed. */
-	syncChanged: 'sync-changed'
+	syncChanged: 'sync-changed',
+	/** The window was closed with the close behaviour set to ask. */
+	closeRequested: 'close-requested',
+	/** The close behaviour changed: in Settings, or with the close prompt's Don't ask again. */
+	closeBehaviourChanged: 'close-behaviour-changed'
 } as const;
 
 /** The app menu's items the front end acts on, besides Refresh. */
@@ -86,4 +90,12 @@ export function onUpdateSettingsChanged(handler: () => void): Promise<UnlistenFn
 
 export function onSyncChanged(handler: () => void): Promise<UnlistenFn> {
 	return listen(eventNames.syncChanged, () => handler());
+}
+
+export function onCloseRequested(handler: () => void): Promise<UnlistenFn> {
+	return listen(eventNames.closeRequested, () => handler());
+}
+
+export function onCloseBehaviourChanged(handler: () => void): Promise<UnlistenFn> {
+	return listen(eventNames.closeBehaviourChanged, () => handler());
 }

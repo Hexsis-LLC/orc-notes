@@ -1,53 +1,9 @@
-//! Closing the main window, and the tray icon on Linux (release-arch-linux
-//! FR-019, AC-015, ADR 0014). macOS hides the window, and its Dock icon
-//! brings it back. Linux hides it to the tray icon while a
-//! StatusNotifierItem host, such as Omarchy's bar, shows the icon, and quits
-//! when none does, so the window is never left where nothing can bring it
-//! back. The host check is a closure here, so no test needs a session bus.
+//! The tray icon on Linux (release-arch-linux FR-019, AC-015, ADR 0014) and
+//! the menu bar item on macOS (close-to-menu-bar FR-006), where the window
+//! comes back when closing it kept Orc Notes running.
+//! What a close does is `tests/close.rs`'s.
 
-use orcnotes_desktop::tray::{self, CloseAction};
-use std::cell::Cell;
-
-mod given_linux {
-    use super::*;
-
-    #[test]
-    fn when_the_window_closes_while_a_host_shows_the_icon_then_it_hides() {
-        assert_eq!(tray::close_action(true, || true), CloseAction::Hide);
-    }
-
-    #[test]
-    fn when_the_window_closes_with_no_host_then_the_app_quits() {
-        assert_eq!(tray::close_action(true, || false), CloseAction::Quit);
-    }
-}
-
-mod given_macos {
-    use super::*;
-
-    mod when_the_window_closes {
-        use super::*;
-
-        fn act() -> (CloseAction, usize) {
-            let asked = Cell::new(0);
-            let action = tray::close_action(false, || {
-                asked.set(asked.get() + 1);
-                false
-            });
-            (action, asked.get())
-        }
-
-        #[test]
-        fn then_it_hides() {
-            assert_eq!(act().0, CloseAction::Hide);
-        }
-
-        #[test]
-        fn then_no_host_is_looked_for() {
-            assert_eq!(act().1, 0);
-        }
-    }
-}
+use orcnotes_desktop::tray;
 
 // Pinned: the tray's menu is Show, then Quit.
 #[test]
@@ -71,6 +27,28 @@ fn given_the_tray_then_its_title_is_the_product_s_name() {
 #[test]
 fn given_the_tray_then_its_icon_is_256_px_square() {
     assert_eq!((tray::ICON.width(), tray::ICON.height()), (256, 256));
+}
+
+// close-to-menu-bar FR-006: the menu bar's 18 pt at 2×.
+#[test]
+fn given_the_menu_bar_item_then_its_template_image_is_36_px_tall() {
+    assert_eq!(tray::MENU_BAR_ICON.height(), 36);
+}
+
+// close-to-menu-bar FR-006: macOS draws the template in the menu bar's own
+// colour, so the image must be a template and show the mark, not text.
+#[test]
+fn given_the_app_s_tray_on_macos_then_it_is_a_template_with_no_title() {
+    let tray = include_str!("../src/tray.rs");
+    let macos = tray
+        .split_once(
+            r#"#[cfg(target_os = "macos")]
+    let tray = tray"#,
+        )
+        .and_then(|(_, rest)| rest.split_once(';'))
+        .map(|(builder, _)| builder)
+        .unwrap();
+    assert!(macos.contains(".icon_templated(MENU_BAR_ICON)") && !macos.contains(".title("));
 }
 
 // A left click on the icon, once released, shows the window; other clicks

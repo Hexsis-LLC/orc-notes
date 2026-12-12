@@ -44,6 +44,12 @@ xattr -dr com.apple.quarantine "/Applications/Orc Notes.app"
 
 Do this only for a copy installed from the Hexsis tap.
 
+### The window and the menu bar
+
+- Orc Notes shows its icon in the menu bar. Its menu has **Show Orc Notes** and **Quit Orc Notes**.
+- Closing the window, or ⌘W, asks whether to keep Orc Notes running in the menu bar, where it keeps watching for changes, or quit. While it keeps running, its Dock icon is hidden until the window shows again. Check **Don't ask again** to make your answer stick, and change it in **Settings › General**, which can also keep it running or quit without asking.
+- ⌘Q always quits.
+
 ### Updates
 
 - The app checks for a newer release at most once a day and updates itself, with the CLI inside it, so both stay on one version. Settings has the switch that turns update checks off.
@@ -90,7 +96,7 @@ The package writes nothing into your home folder. The app keeps its data in `~/.
 ### The window and the tray icon
 
 - Orc Notes shows its icon in your bar, if the bar shows tray icons over StatusNotifierItem, as Omarchy's does. Clicking the icon shows the window, and its menu has **Show Orc Notes** and **Quit Orc Notes**.
-- Closing the window hides it to the icon, and the app keeps watching for changes. Where no bar shows the icon, closing the window quits the app instead, so the window is never left where nothing can bring it back.
+- Closing the window asks whether to keep Orc Notes running in the tray, where it keeps watching for changes, or quit. Check **Don't ask again** to make your answer stick, and change it in **Settings › General**, which can also keep it running or quit without asking. Where no bar shows the icon, closing the window quits the app whatever the setting, so the window is never left where nothing can bring it back.
 - Launching Orc Notes again, or opening an `orcnotes://` link, shows the same window. There is only ever one.
 - Ctrl+Q quits. The window keeps your system's title bar, and every shortcut uses Ctrl where macOS uses ⌘: Ctrl+L opens a reference, Ctrl+Shift+C copies a link, Ctrl+R refreshes, and Ctrl+, opens Settings. Alt+Left and Alt+Right go back and forward.
 

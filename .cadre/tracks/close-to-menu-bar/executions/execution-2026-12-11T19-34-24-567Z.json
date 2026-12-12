@@ -1,0 +1,324 @@
+{
+  "decisionAuthority": {
+    "policyVersion": 1,
+    "policy": "ask",
+    "originExecutionId": "2026-12-11T19-34-24-567Z",
+    "authorizedAt": "2026-12-11T19:34:24.567Z",
+    "authorization": "Default ask policy",
+    "baseline": "bacf434f105b530eda0b7dcf5865634e9d426ea4290bb84c240ee65dede3b7f9"
+  },
+  "decisions": [],
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-11T19-34-24-567Z",
+  "trackId": "close-to-menu-bar",
+  "status": "completed",
+  "checkpoint": "completed",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 1,
+  "planCommit": "267cb2789030f706c63c2b95e71ec04df4c78dda",
+  "planSource": ".cadre/tracks/close-to-menu-bar/plan.md",
+  "graphDigest": "9d04eb771dd6029527ba6f6dc9edfad5e0a0dd5bfb3ec3d28b3688a21fe71c0a",
+  "baseCommit": "267cb2789030f706c63c2b95e71ec04df4c78dda",
+  "startedAt": "2026-12-11T19:34:24.567Z",
+  "completedAt": "2026-12-11T20:23:29.245Z",
+  "headCommit": "9491540fd6f52503d541250605b68b8c5064c41c",
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9491540f",
+      "mergeCommit": "9491540f",
+      "verification": "All P1 tasks complete (T1.1-T1.6) on direct-main branch feat/close-to-menu-bar at 9491540f; phase verification T1.6 recorded with the affected checks green.",
+      "approval": "Track approval mode: persisted-mode authorization under the orchestrator's approval of track close-to-menu-bar.",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "decisions",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "801b8595",
+      "mergeCommit": null,
+      "verification": "Register entry 'Ask whether closing the window keeps Orc Notes running' quotes the owner's 2026-12-12 words exactly and lists the orchestrator's choices; dated Changed note on 'Release Orc Notes for Arch Linux through the AUR'; dated notes on ADR 0007 (3 commands, 41 total, window.json) and ADR 0014 (Linux close). Agreement search for closing the window / hides it / tray / Dock / menu bar across docs: product-decisions (amended), ADR 0007 2026-11-30 close note and ADR 0014 tray bullet (new dated notes), 'Keep the desktop app read-only for work' (agrees: managing Orc Notes itself), docs/design/desktop-app.md and docs/operations/install.md (current docs, amended in T1.5), README.md tray lines and docs/development/desktop-app.md (agree), ADR 0020 (unrelated). pnpm lint:docs passes; anchors resolve; check-names clean.",
+      "approval": "Track approval mode: persisted-mode authorization under the orchestrator's approval of track close-to-menu-bar (operation track-19d9a42f7865d585ec553783c979d40a).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "GLOSSARY.md gains no term: the close behaviour is an app setting like the update switch, not a term of the work domain (domain-modeling review).",
+          "ADR 0007's 'The writes the app does make' section keeps its text; the dated note at its top adds window.json, as earlier notes did."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.5: amend docs/design/desktop-app.md and docs/operations/install.md, then take the headless screenshots.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "cfec39da7659ab86ff028ce7d081f4547dcea0933187257e21dae76cd817adf8"
+          },
+          {
+            "path": "docs/adr/0007-desktop-app-read-only-boundary.md",
+            "sha256": "b417401275c840a39429357b6028a5f439fd3c7f2889766b6afdc9cc4e413011"
+          },
+          {
+            "path": "docs/adr/0014-linux-release.md",
+            "sha256": "d17d6fd0969d416bb5f2ba0a059c500a1256e3ca47fa7fff873bbfe593fd80ca"
+          },
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "edefdc219a36c5bcb5e03d5253d5283d7147a7948b60351acc61cde5f5539820"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "close-backend",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7c378b493243e875b9a478f76cb4fa37626ab908",
+      "mergeCommit": null,
+      "verification": "scripts/test-desktop.sh (whole orcnotes-desktop crate) passed on macOS, including the new tests/close.rs (32 tests: decide, can_keep_running, window.json read/write/fallback, the three commands, dock_icon), tests/tray.rs, tests/boundary.rs (41 commands, permissions, front-end list), tests/ipc.rs; cargo clippy -D warnings clean for orcnotes-desktop and orcnotes-core; cargo fmt; scripts/check-names.sh passed.",
+      "approval": "Track approval mode under the orchestrator's approval of track close-to-menu-bar (digest 6cb076c6…), relayed in thread 1eba98bb on 2026-12-12.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "New module src/close.rs owns the setting (window.json), the pure decide(behaviour, can_keep_running closure), can_keep_running(linux, host) and the Dock icon policy; tray::close_action and tray::CloseAction were removed with their tests moved to tests/close.rs.",
+          "orcnotes_core::whole_file is now pub so the app writes window.json whole, as settings.json is.",
+          "The Dock hide/restore (close::set_dock_icon, deep_link::show_main) landed in this group rather than T1.3, because keep_running needs it to avoid a Dock-less window with no way back.",
+          "The three command names were added to the front end's commandNames list here so the boundary test passes; their client functions come in T1.4."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.3: menu bar template icon, macOS tray build, Cargo feature tray-icon on macOS.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/close.rs",
+            "sha256": "0e14f29db383b5f4ce6b25b9a73508b1e88369f4ace4b0eaece5088f6c0399ec"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/close.rs",
+            "sha256": "19ebee02d0bddcf95935bc8ed7f871d90621716ec98d5a454a924b7862f8bd3f"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/ipc.rs",
+            "sha256": "7a0d4f64c25141ca1436386d118d09d83e9a2363ca47754e8775a21bb11c2dc9"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "menu-bar",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d2247fe7e7a0f46f8d815098974e68a135a3a595",
+      "mergeCommit": null,
+      "verification": "cargo build and clippy -D warnings for orcnotes-desktop on macOS (the menu bar item compiles with tauri's tray-icon feature on macOS and icon_templated); scripts/test-desktop.sh --test tray --test close pass (new: template image 36 px tall, macOS builder uses icon_templated and no title); prettier and eslint on the render script and brand README; scripts/check-names.sh.",
+      "approval": "Track approval mode under the orchestrator's approval of track close-to-menu-bar (digest 6cb076c6…), which also approved the menu bar item and its template icon on 2026-12-12.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The macOS menu bar item reuses tray::build and the tray's MENU/IDs; on macOS it sets icon_templated(MENU_BAR_ICON), a tooltip instead of a title (a title would show as text in the menu bar), and opens its menu on a left click.",
+          "menu-bar.svg masks icon-32.svg's shapes in paint order; the dot is ink since a template has one colour.",
+          "apps/desktop/scripts/render-menu-bar-icon.mjs renders the PNG in headless Chromium (36 px square, transparent)."
+        ],
+        "failedApproaches": [
+          "TrayIconBuilder::icon_as_template is deprecated in tauri 2.13; replaced with icon_templated."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.4 front end; T1.1 docs.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/tray.rs",
+            "sha256": "509b7a02f808a35f1e81289cb94b4848b999a4007d34853a73723e4ab1c8fb66"
+          },
+          {
+            "path": "docs/design/brand/menu-bar.svg",
+            "sha256": "3153e5ddce624d9f14a720df7ccee4660e6e337e0cbece5a878143629cc2e9ed"
+          },
+          {
+            "path": "apps/desktop/src-tauri/icons/menu-bar-template.png",
+            "sha256": "030de50a5250f0c5437607da62295690a1ace5e7142a1c1d563e8759d1f9660a"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "close-front-end",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b2f4bd25",
+      "mergeCommit": null,
+      "verification": "pnpm vitest run (81 files, 1130 tests pass, incl. new ClosePrompt 20 and GeneralSettings 15 tests and the views axe-core check with the prompt open); pnpm test:layout close-prompt, settings, views specs (62 pass) at every width on macOS and Linux; prettier, eslint and svelte-check (0 errors, 0 warnings) on touched files; svelte-autofixer reports no issues on ClosePrompt and GeneralSettings; scripts/check-names.sh clean.",
+      "approval": "Track approval mode: persisted-mode authorization under the orchestrator's approval of track close-to-menu-bar (operation track-19d9a42f7865d585ec553783c979d40a).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Answer errors show inside the prompt (role=alert), not as toasts, because the modal sits over the toasts.",
+          "The Settings select is put back to the stored value after a failed change, since an unchanged refetch leaves the native select showing the failed choice (found by the new test).",
+          "Layout tests and screenshots open the prompt through window.__fixtures.requestClose(); ?tray=none makes the Linux fixtures report no tray."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.1 decisions register and ADR notes, then T1.5 docs and headless screenshots.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/shell/ClosePrompt.svelte",
+            "sha256": "8df435bc7c9dc44d177fdbc56c883cb3a4c6bb3d68dc439813ccdde73f39aaf4"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/settings/GeneralSettings.svelte",
+            "sha256": "fe4b18f1a7915a3d953507e039b2bc72790e4624415660457e956e19b992f12f"
+          },
+          {
+            "path": "apps/desktop/tests/layout/close-prompt.spec.ts",
+            "sha256": "771e18020e421c246856ade6d4679dbd10d5b3185a9af396d2668121565ee983"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "close-docs",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.3",
+        "T1.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9491540f",
+      "mergeCommit": null,
+      "verification": "docs/design/desktop-app.md gains 'Closing the window' (decide, prompt, quitting, macOS menu bar item, Dock), Settings › General, the three commands, two events, and the window.json write; docs/operations/install.md gains macOS 'The window and the menu bar' and the Linux tray text; docs/README.md index line. pnpm lint:docs passes; check-names clean. Headless Playwright screenshots over the dev fixtures (Chromium, deviceScaleFactor 2, offscreen, temporary dev server on a random port): close prompt macOS/Linux light/dark and macOS 360 px; Settings › General macOS/Linux light/dark and Linux no-tray light/dark; menu bar template image simulated on light and dark bars at 1x and 2x, labelled as simulated since the real menu bar can't be rendered headless. Inspected visually.",
+      "approval": "Track approval mode: persisted-mode authorization under the orchestrator's approval of track close-to-menu-bar (operation track-19d9a42f7865d585ec553783c979d40a).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Screenshots stay in the session scratchpad and go to the orchestrator with their absolute paths, as earlier PRs (e.g. #170) did; they're not committed.",
+          "The menu bar image is shown as a simulation: the template's alpha masked in the bar's text colour on light and dark bars, plus the raw PNG on a checkerboard."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.6 phase verification, then push, open the PR, and wait for CI.",
+        "sources": [
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "7eed3b18fb5456bcc120c7e888a60a6695d83188a872124610ddbb19c9ce1bd3"
+          },
+          {
+            "path": "docs/operations/install.md",
+            "sha256": "ea6fbfb5968728c3f1b5640af671e4a33c52b3027cab9d8376fbaf0ea265690f"
+          },
+          {
+            "path": "docs/README.md",
+            "sha256": "243e5748c4335d719f190e197becac68808cd428a6534b57aef313d8ebe2705b"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "id": "T1.6",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9491540f",
+      "mergeCommit": null,
+      "verification": "Headless, at phase head 9491540f: scripts/test-desktop.sh 405 tests pass, 0 failed (incl. tests/close.rs, tray.rs, boundary.rs at 41 commands); cargo clippy -D warnings clean for orcnotes-desktop and orcnotes-core; cargo fmt --check clean; pnpm vitest run 1130 pass; pnpm test:layout close-prompt/settings/views 62 pass on macOS and Linux at every width; svelte-check 0/0; eslint and prettier clean; pnpm lint:docs clean; headless screenshots of the prompt, Settings › General, and the menu bar template inspected. The real macOS menu bar and Dock behaviour need a running app and can't be checked headless: recorded as not checked; the crate builds for macOS with the tray-icon feature.",
+      "approval": "Track approval mode: persisted-mode authorization; the owner's 2026-12-11 decision 'Let agents run every check headless, never the owner' assigns User Manual Verification to agents.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9491540f",
+      "mergeCommit": "9491540f",
+      "verification": "T2.1 recorded: CI task check green at 9491540f.",
+      "approval": "Track approval mode: persisted-mode authorization.",
+      "blocker": null
+    },
+    "T2.1": {
+      "id": "T2.1",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9491540f",
+      "mergeCommit": null,
+      "verification": "Track-level, headless: CI's full `task check` (run 48864907875) concluded success at PR #199's head 9491540fd6f52503d541250605b68b8c5064c41c, which merges cleanly into main (git merge-tree clean). Spec acceptance criteria covered by tests: AC-001 close::decide (tests/close.rs), AC-002/003 the commands and pinned 41-command lists (tests/close.rs, boundary.rs), AC-004 ClosePrompt.svelte.test.ts, AC-005 GeneralSettings.svelte.test.ts, AC-006 views axe-core with the prompt open and tests/layout/close-prompt.spec.ts at every width on macOS and Linux, AC-007 headless screenshots taken and sent to the orchestrator (the owner sees them before release), AC-008 CI green. Not checked headless: the live macOS menu bar item and Dock hiding, which need a running app.",
+      "approval": "Track approval mode: persisted-mode authorization; the owner decided on 2026-12-11 that agents run every check headless ('Let agents run every check headless, never the owner').",
+      "blocker": null
+    }
+  }
+}
