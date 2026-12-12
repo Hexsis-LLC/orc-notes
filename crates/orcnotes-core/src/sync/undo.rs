@@ -275,33 +275,45 @@ pub fn log_unconfirmed(
     Ok(())
 }
 
-/// One of this machine's unconfirmed operations of a workspace.
+/// One of this machine's operations of a workspace the service hasn't
+/// numbered yet: unconfirmed, with an undo log, or applied again ahead of
+/// the service's number as nothing, moot, or a conflict, or held by one,
+/// with none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unconfirmed {
     pub op: String,
     pub kind: String,
+    /// How it's logged: `unconfirmed`, `noop`, `moot`, or `conflict`.
+    pub state: String,
 }
 
-/// This machine's unconfirmed operations of the workspace `gid`, in the
-/// order it applied them.
+/// This machine's operations of the workspace `gid` the service hasn't
+/// numbered yet, in the order it applied them: what a rewind takes back,
+/// so each is judged again where the service orders it. One judged a
+/// conflict ahead of its number is judged again too (review of PR #212,
+/// H1); one a settle dropped isn't.
 pub fn unconfirmed(conn: &Connection, gid: &str) -> Result<Vec<Unconfirmed>> {
     let mut stmt = conn.prepare(
-        "SELECT op, kind FROM sync_applied
-          WHERE workspace = ?1 AND state = 'unconfirmed' ORDER BY id",
+        "SELECT op, kind, state FROM sync_applied
+          WHERE workspace = ?1 AND seq IS NULL
+            AND state IN ('unconfirmed', 'noop', 'moot', 'conflict')
+          ORDER BY id",
     )?;
     let ops = stmt
         .query_map([gid], |row| {
             Ok(Unconfirmed {
                 op: row.get(0)?,
                 kind: row.get(1)?,
+                state: row.get(2)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(ops)
 }
 
-/// Takes back this machine's unconfirmed operations of the workspace `gid`
-/// through their undo logs, newest first, dropping each log once applied:
+/// Takes back this machine's operations of the workspace `gid` the service
+/// hasn't numbered ([`unconfirmed`]) through their undo logs, newest first,
+/// dropping each log once applied:
 /// the operations it rewound, oldest first, to apply again. A log that's
 /// missing, can't be read, or would break a constraint or a foreign key, as
 /// when a write that's never rewound, such as a global instruction's
@@ -334,6 +346,13 @@ pub fn rewind(
 /// one doesn't.
 fn take_back(conn: &Connection, ops: &[Unconfirmed]) -> Result<Option<String>> {
     for op in ops.iter().rev() {
+        // Applied as nothing, or held or logged as a conflict ahead of its
+        // number, it changed no row: only the conflict it raised, or the
+        // place a conflict held it in, is taken back.
+        if op.state != "unconfirmed" {
+            crate::sync::conflicts::release(conn, &op.op)?;
+            continue;
+        }
         let undo: Option<String> = conn
             .query_row(
                 "SELECT undo FROM sync_undo WHERE op = ?1",

@@ -143,16 +143,18 @@ impl<'a> Own<'a> {
             )
             .optional()?;
         let state = match logged {
-            Some((state, None, applied_at)) if state == "unconfirmed" => {
+            Some((state, None, applied_at)) => {
                 let rewound = self.rewound.get_mut(&gid).and_then(|ops| {
                     ops.iter()
                         .position(|unconfirmed| unconfirmed.op == id)
                         .map(|at| ops.remove(at))
                 });
                 match rewound {
-                    None => "applied".to_owned(),
-                    // Applied again at the time this machine first applied
-                    // it, which `--since` selects by (FR-019).
+                    // Judged again where the service ordered it, at the
+                    // time this machine first applied it, which `--since`
+                    // selects by (FR-019): a conflict judged ahead of its
+                    // number may now fit, and one that applied may not
+                    // (review of PR #212, H1).
                     Some(_) => {
                         let whole = match whole {
                             Some(whole) => whole,
@@ -162,11 +164,12 @@ impl<'a> Own<'a> {
                             .state()
                             .to_owned()
                     }
+                    None if state == "unconfirmed" => "applied".to_owned(),
+                    // Applied again since the last arrival as nothing, moot,
+                    // or a conflict: the service's number is all it lacks.
+                    None => state,
                 }
             }
-            // Applied again earlier in another catch-up as nothing, moot, or
-            // a conflict: the service's number is all it lacks.
-            Some((state, None, _)) => state,
             _ => return Ok(()),
         };
         let key = crate::link::linked_cursor_key(&gid);
