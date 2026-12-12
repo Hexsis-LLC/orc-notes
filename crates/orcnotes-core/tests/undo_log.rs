@@ -314,3 +314,262 @@ mod given_a_workspace_the_size_of_the_recorded_day {
         );
     }
 }
+
+/// A row outside the operations a rewind takes back that must name a row
+/// it takes back, as a global instruction's pending row names a session
+/// this machine started ahead of the service's order: set aside, and put
+/// back by the session's global ID (sync-service FR-019; review of PR
+/// #210, M1).
+mod given_a_pending_row_naming_a_session_an_unconfirmed_write_started {
+    use super::*;
+
+    /// The session s2, started by this machine's unconfirmed operation
+    /// `op-s2`, with a global instruction pending in it that no rewound
+    /// operation wrote: s2's row ID.
+    fn started(store: &mut Store) -> i64 {
+        let undo_log = recorded(store, |tx| {
+            tx.execute(
+                "INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at, gid)
+                 VALUES (1, 's2', 'codex', ?1, ?1, 'gid-s2')",
+                [AT],
+            )?;
+            Ok(())
+        });
+        let conn = store.connection();
+        undo::log_unconfirmed(
+            conn,
+            "op-s2",
+            "gid-w",
+            "machine",
+            "session.start",
+            AT,
+            &undo_log,
+        )
+        .unwrap();
+        let s2: i64 = conn
+            .query_row("SELECT id FROM sessions WHERE gid = 'gid-s2'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        conn.execute(
+            "INSERT INTO instructions (layer, cadence, text, created_at, updated_at)
+             VALUES ('global', 'start', 'Read the plan first.', ?1, ?1)",
+            [AT],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO pending_instructions (session_id, instruction_id, moment, write_count, due_at)
+             VALUES (?1, last_insert_rowid(), 'start', 0, ?2)",
+            params![s2, AT],
+        )
+        .unwrap();
+        s2
+    }
+
+    fn pending(conn: &Connection) -> Vec<String> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT s.gid FROM pending_instructions p JOIN sessions s ON s.id = p.session_id
+                  ORDER BY s.gid",
+            )
+            .unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    mod when_it_is_rewound {
+        use super::*;
+
+        #[test]
+        fn then_the_rewind_is_made() {
+            let (_dir, mut store) = seeded();
+            started(&mut store);
+
+            let rewound = undo::rewind(store.connection(), "gid-w").unwrap();
+
+            assert!(rewound.is_ok(), "{rewound:?}");
+        }
+
+        #[test]
+        fn then_the_pending_row_is_set_aside_with_the_session() {
+            let (_dir, mut store) = seeded();
+            started(&mut store);
+
+            undo::rewind(store.connection(), "gid-w").unwrap().unwrap();
+
+            assert_eq!(pending(store.connection()), Vec::<String>::new());
+        }
+    }
+
+    mod when_an_arrival_takes_the_sessions_row_id_and_the_session_is_started_again {
+        use super::*;
+
+        fn act() -> (tempfile::TempDir, Store) {
+            let (dir, mut store) = seeded();
+            let s2 = started(&mut store);
+            let conn = store.connection();
+            undo::rewind(conn, "gid-w").unwrap().unwrap();
+            conn.execute(
+                "INSERT INTO sessions (id, workspace_id, name, harness, created_at, last_activity_at, gid)
+                 VALUES (?1, 1, 'm2', 'claude-code', ?2, ?2, 'gid-m2')",
+                params![s2, AT],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at, gid)
+                 VALUES (1, 's2', 'codex', ?1, ?1, 'gid-s2')",
+                [AT],
+            )
+            .unwrap();
+            undo::put_back(conn).unwrap();
+            (dir, store)
+        }
+
+        #[test]
+        fn then_the_pending_row_names_the_session_by_its_global_id() {
+            let (_dir, store) = act();
+
+            assert_eq!(pending(store.connection()), vec!["gid-s2".to_owned()]);
+        }
+    }
+
+    mod when_the_session_doesnt_come_back {
+        use super::*;
+
+        #[test]
+        fn then_the_pending_row_goes_with_it() {
+            let (_dir, mut store) = seeded();
+            started(&mut store);
+            let conn = store.connection();
+            undo::rewind(conn, "gid-w").unwrap().unwrap();
+
+            undo::put_back(conn).unwrap();
+            undo::forget_set_aside(conn).unwrap();
+
+            assert_eq!(
+                conn.query_row("SELECT COUNT(*) FROM pending_instructions", [], |row| row
+                    .get::<_, i64>(
+                    0
+                ))
+                .unwrap(),
+                0
+            );
+        }
+    }
+}
+
+mod given_a_checkpoint_with_items_naming_a_session_an_unconfirmed_write_started {
+    use super::*;
+
+    /// The session s2, started by this machine's unconfirmed operation
+    /// `op-s2`, which gave it its global ID after inserting it, and a
+    /// checkpoint with one item opened in it by a write no rewound operation
+    /// wrote: s2's row ID.
+    fn started(store: &mut Store) -> i64 {
+        let undo_log = recorded(store, |tx| {
+            tx.execute(
+                "INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at)
+                 VALUES (1, 's2', 'codex', ?1, ?1)",
+                [AT],
+            )?;
+            tx.execute(
+                "UPDATE sessions SET gid = 'gid-s2' WHERE id = last_insert_rowid()",
+                [],
+            )?;
+            Ok(())
+        });
+        let conn = store.connection();
+        undo::log_unconfirmed(
+            conn,
+            "op-s2",
+            "gid-w",
+            "machine",
+            "session.start",
+            AT,
+            &undo_log,
+        )
+        .unwrap();
+        let s2: i64 = conn
+            .query_row("SELECT id FROM sessions WHERE gid = 'gid-s2'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        conn.execute(
+            "INSERT INTO checkpoints (session_id, number, opened_at, opened_by, opened_write_count, gid)
+             VALUES (?1, 1, ?2, 'run', 0, 'gid-cp')",
+            params![s2, AT],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO checkpoint_items (checkpoint_id, number, kind)
+             VALUES (last_insert_rowid(), 1, 'friction')",
+            [],
+        )
+        .unwrap();
+        s2
+    }
+
+    /// The global ID of the session each checkpoint item's checkpoint is in.
+    fn items(conn: &Connection) -> Vec<String> {
+        let mut stmt = conn
+            .prepare(
+                "SELECT s.gid FROM checkpoint_items i
+                   JOIN checkpoints c ON c.id = i.checkpoint_id
+                   JOIN sessions s ON s.id = c.session_id
+                  ORDER BY s.gid",
+            )
+            .unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    mod when_it_is_rewound {
+        use super::*;
+
+        #[test]
+        fn then_the_rewind_is_made() {
+            let (_dir, mut store) = seeded();
+            started(&mut store);
+
+            let rewound = undo::rewind(store.connection(), "gid-w").unwrap();
+
+            assert!(rewound.is_ok(), "{rewound:?}");
+        }
+    }
+
+    mod when_an_arrival_takes_the_sessions_row_id_and_the_session_is_started_again {
+        use super::*;
+
+        fn act() -> (tempfile::TempDir, Store) {
+            let (dir, mut store) = seeded();
+            let s2 = started(&mut store);
+            let conn = store.connection();
+            undo::rewind(conn, "gid-w").unwrap().unwrap();
+            conn.execute(
+                "INSERT INTO sessions (id, workspace_id, name, harness, created_at, last_activity_at, gid)
+                 VALUES (?1, 1, 'm2', 'claude-code', ?2, ?2, 'gid-m2')",
+                params![s2, AT],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at, gid)
+                 VALUES (1, 's2', 'codex', ?1, ?1, 'gid-s2')",
+                [AT],
+            )
+            .unwrap();
+            undo::put_back(conn).unwrap();
+            (dir, store)
+        }
+
+        #[test]
+        fn then_the_checkpoints_item_is_back_in_the_sessions_checkpoint() {
+            let (_dir, store) = act();
+
+            assert_eq!(items(store.connection()), vec!["gid-s2".to_owned()]);
+        }
+    }
+}
