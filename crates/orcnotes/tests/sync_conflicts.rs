@@ -927,6 +927,14 @@ mod given_the_pcs_conflicting_operation_was_sent_in_parts {
     mod when_every_machine_catches_up {
         use super::*;
 
+        /// Review round 2 of PR #212, L.
+        #[test]
+        fn then_the_pc_lists_one_conflict() {
+            let machines = a_line_sent_in_parts_about_a_deleted_entry();
+
+            assert_eq!(ids(&machines.pc).len(), 1);
+        }
+
         #[test]
         fn then_every_machine_lists_it_with_the_same_id() {
             let machines = a_line_sent_in_parts_about_a_deleted_entry();
@@ -1313,6 +1321,174 @@ mod given_the_pc_started_a_session_the_mac_had_started_by_that_name {
             assert_eq!(
                 (ids(&machines.mac), ids(&machines.pc), ids(&machines.bx)),
                 (before.clone(), before.clone(), before)
+            );
+        }
+    }
+
+    /// Review round 2 of PR #212, M: a `session` command naming `both`,
+    /// which finds the mac's session, while the pc's own start of it is
+    /// held.
+    mod when_the_pc_runs_a_session_command_naming_the_held_session {
+        use super::*;
+
+        fn code(machines: &Machines, args: &[&str]) -> Value {
+            refused(&machines.pc, args)["code"].clone()
+        }
+
+        #[test]
+        fn then_a_resume_is_refused_as_held_by_the_conflict() {
+            let machines = two_sessions_of_one_name();
+
+            assert_eq!(
+                code(&machines, &["session", "resume", "both"]),
+                "SYNC_CONFLICT_PENDING"
+            );
+        }
+
+        #[test]
+        fn then_a_resume_with_a_harness_is_refused_as_held_by_the_conflict() {
+            let machines = two_sessions_of_one_name();
+
+            assert_eq!(
+                code(
+                    &machines,
+                    &["session", "resume", "both", "--harness", "t3-code"]
+                ),
+                "SYNC_CONFLICT_PENDING"
+            );
+        }
+
+        #[test]
+        fn then_a_resume_with_a_harness_leaves_the_macs_session_in_its_harness() {
+            let machines = two_sessions_of_one_name();
+            let _ = machines
+                .pc
+                .run(&["session", "resume", "both", "--harness", "t3-code"]);
+            machines.sync_all();
+
+            let shown = json(&machines.mac, &["session", "show", "both"]);
+
+            assert_eq!(shown["session"]["harness"], "claude-code", "{shown}");
+        }
+
+        #[test]
+        fn then_a_close_is_refused_as_held_by_the_conflict() {
+            let machines = two_sessions_of_one_name();
+
+            assert_eq!(
+                code(&machines, &["session", "close", "both"]),
+                "SYNC_CONFLICT_PENDING"
+            );
+        }
+
+        #[test]
+        fn then_a_delete_is_refused_as_held_by_the_conflict() {
+            let machines = two_sessions_of_one_name();
+
+            assert_eq!(
+                code(&machines, &["session", "delete", "both", "--reason", WHY]),
+                "SYNC_CONFLICT_PENDING"
+            );
+        }
+
+        #[test]
+        fn then_a_reopen_is_refused_as_held_by_the_conflict() {
+            let machines = two_sessions_of_one_name();
+
+            assert_eq!(
+                code(&machines, &["session", "reopen", "both", "--reason", WHY]),
+                "SYNC_CONFLICT_PENDING"
+            );
+        }
+
+        #[test]
+        fn then_a_keep_is_refused_as_held_by_the_conflict() {
+            let machines = two_sessions_of_one_name();
+
+            assert_eq!(
+                code(&machines, &["session", "keep", "both", "--reason", WHY]),
+                "SYNC_CONFLICT_PENDING"
+            );
+        }
+
+        #[test]
+        fn then_a_restore_is_refused_as_held_by_the_conflict() {
+            let machines = two_sessions_of_one_name();
+
+            assert_eq!(
+                code(&machines, &["session", "restore", "both", "--reason", WHY]),
+                "SYNC_CONFLICT_PENDING"
+            );
+        }
+
+        #[test]
+        fn then_moving_a_fog_item_to_it_is_refused_as_held_by_the_conflict() {
+            let machines = two_sessions_of_one_name();
+            let added = json_in(&machines.pc, "p1", &["fog", "add", "Which parser?"]);
+            let id = added["data"]["fog_item"]["id"].as_str().unwrap().to_owned();
+
+            assert_eq!(
+                code(
+                    &machines,
+                    &[
+                        "--session",
+                        "p1",
+                        "fog",
+                        "move",
+                        &id,
+                        "--to-session",
+                        "both",
+                        "--reason",
+                        WHY
+                    ]
+                ),
+                "SYNC_CONFLICT_PENDING"
+            );
+        }
+
+        #[test]
+        fn then_moving_an_entry_to_it_is_refused_as_held_by_the_conflict() {
+            let machines = two_sessions_of_one_name();
+            json_in(
+                &machines.pc,
+                "p1",
+                &[
+                    "entry",
+                    "add",
+                    "Move me",
+                    "--workflow",
+                    "work",
+                    "--status",
+                    "todo",
+                ],
+            );
+            let moved = json(&machines.pc, &["entry", "list"]);
+            let id = moved["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entry| entry["title"] == "Move me")
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+
+            assert_eq!(
+                code(
+                    &machines,
+                    &[
+                        "--session",
+                        "p1",
+                        "entry",
+                        "move",
+                        &id,
+                        "--to-session",
+                        "both",
+                        "--reason",
+                        WHY
+                    ]
+                ),
+                "SYNC_CONFLICT_PENDING"
             );
         }
     }

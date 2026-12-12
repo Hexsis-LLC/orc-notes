@@ -141,7 +141,7 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             reason,
         } => {
             let reason = Reason::new(reason, "reason")?;
-            let restored = ctx.write(|tx, workspace| {
+            let restored = ctx.session_command(name, |tx, workspace| {
                 session::restore(tx, workspace, name, deleted_at.as_deref(), &reason)
             })?;
             ctx.act_in(&restored.name);

@@ -208,7 +208,14 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
         } => {
             let reason = Reason::new(reason, "reason")?;
             let options = WriteOptions::resolving(id);
+            let replaying = ctx.is_replaying();
             entry_write(ctx, options, id, "Moved", |tx, workspace, session| {
+                // The session it moves to, as the one it acts in, isn't one
+                // this machine's held start also names (review round 2 of
+                // PR #212, M).
+                if !replaying {
+                    crate::context::ensure_no_conflicting_start(tx, workspace, to_session)?;
+                }
                 entry::move_to_session(tx, workspace, session, id, to_session, &reason)
             })
         }

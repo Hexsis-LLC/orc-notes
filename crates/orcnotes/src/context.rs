@@ -688,6 +688,12 @@ impl Context {
         let mut known = None;
         let result = self.store_write(|tx| {
             let workspace = workspace::find(tx, &locator)?;
+            // The name may find another machine's session while this
+            // machine's own start of one by that name is held (review round
+            // 2 of PR #212, M).
+            if !replaying {
+                ensure_no_conflicting_start(tx, &workspace, name)?;
+            }
             let found = session::find(tx, &workspace, name).ok();
             known = found.as_ref().map(|found| found.name.clone());
             if !replaying && let Some(found) = &found {
@@ -727,7 +733,11 @@ pub(crate) fn acting_session(
 /// holds this machine's own start of a session by that name: rewound, it's
 /// gone, and the name would find another machine's session of that name
 /// (review of PR #212, M1).
-fn ensure_no_conflicting_start(tx: &Connection, workspace: &Workspace, name: &str) -> Result<()> {
+pub(crate) fn ensure_no_conflicting_start(
+    tx: &Connection,
+    workspace: &Workspace,
+    name: &str,
+) -> Result<()> {
     let this_machine: Option<String> = tx
         .query_row(
             "SELECT value FROM sync_state WHERE key = 'this_machine'",
