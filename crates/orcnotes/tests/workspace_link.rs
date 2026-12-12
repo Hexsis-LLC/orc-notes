@@ -590,6 +590,96 @@ mod given_the_pc_linked_to_the_macs_workspace {
         }
     }
 
+    /// Review round 2 of PR #209, H2: while the box rebuilds its copy of
+    /// the pc, which holds no workspace of the mac's, the mac's operations
+    /// of `repo` still apply into the box's copy of the mac.
+    mod when_the_box_rebuilds_its_copy_of_the_pc_while_the_mac_writes {
+        use super::*;
+
+        /// The pc shares a workspace `tools` of its own, so the box holds a
+        /// copy of the pc, which the box is set to rebuild at its next sync
+        /// once the mac has written.
+        fn act() -> (SyncService, Env, Env, Env) {
+            let (service, mac, pc, bx) = pc_writes();
+            let tools = pc.root.path().join("elsewhere").join("tools");
+            std::fs::create_dir_all(tools.join(".git")).unwrap();
+            let made = pc.run_with(&tools, &["--json", "init"], &[]).json();
+            assert_eq!(made["ok"], true, "{made}");
+            pc.ok(&["sync", "now"]);
+            bx.ok(&["sync", "now"]);
+            let copy = copy_of(&bx, "pc");
+            let conn =
+                rusqlite::Connection::open(copy.dir.join(orcnotes_core::store::DATABASE_FILE))
+                    .unwrap();
+            let stopped = serde_json::json!({
+                "machine": copy.machine.id,
+                "seq": 1,
+                "why": "rebuild it",
+                "version": orcnotes::copies::REBUILD,
+            });
+            conn.execute(
+                "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [stopped.to_string()],
+            )
+            .unwrap();
+            drop(conn);
+            mac.write(&[
+                "entry",
+                "add",
+                "From the mac",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ]);
+            bx.ok(&["sync", "now"]);
+            (service, mac, pc, bx)
+        }
+
+        #[test]
+        fn then_the_copy_of_the_pc_holds_no_workspace_named_repo() {
+            let (_service, _mac, _pc, bx) = act();
+
+            let held = count_in_copy(
+                &bx,
+                "pc",
+                "SELECT COUNT(*) FROM workspaces WHERE name = 'repo'",
+            );
+
+            assert_eq!(held, 0);
+        }
+
+        #[test]
+        fn then_the_copy_of_the_mac_holds_the_macs_new_entry() {
+            let (_service, _mac, _pc, bx) = act();
+
+            let held = count_in_copy(
+                &bx,
+                "mac",
+                "SELECT COUNT(*) FROM entries WHERE title = 'From the mac'",
+            );
+
+            assert_eq!(held, 1);
+        }
+
+        #[test]
+        fn then_the_workspace_is_listed_once_under_the_mac() {
+            let (_service, _mac, _pc, bx) = act();
+
+            let listed = json_outside(&bx, &["workspace", "list", "--all-machines"]);
+
+            let machines: Vec<Value> = listed["data"]["workspaces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|row| row["name"] == "repo")
+                .map(|row| row["machine"]["name"].clone())
+                .collect();
+            assert_eq!(machines, vec![Value::from("mac")]);
+        }
+    }
+
     #[test]
     fn when_a_reference_is_built_on_the_pc_then_it_opens_the_entry_on_the_mac() {
         let (_service, mac, pc, _bx) = pc_writes();
@@ -959,6 +1049,88 @@ mod refusals {
         }
     }
 
+    /// Review round 2 of PR #209, M: a workspace here, for another
+    /// checkout, that was named `repo` before a rename, so the name stays
+    /// reserved for it.
+    mod given_a_workspace_here_renamed_from_the_linked_ones_name {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Env, Value) {
+            let (service, mac, pc) = setup();
+            let other = pc.root.path().join("elsewhere").join("repo");
+            std::fs::create_dir_all(other.join(".git")).unwrap();
+            let run = |args: &[&str]| {
+                let mut all = vec!["--json"];
+                all.extend_from_slice(args);
+                let done = pc.run_with(&other, &all, &[]).json();
+                assert_eq!(done["ok"], true, "{args:?}: {done}");
+                done
+            };
+            run(&["init"]);
+            run(&["session", "start", "o1", "--harness", "claude-code"]);
+            let pending = run(&["--session", "o1", "instructions", "pending"]);
+            for instruction in pending["data"]["pending_instructions"].as_array().unwrap() {
+                run(&[
+                    "--session",
+                    "o1",
+                    "instructions",
+                    "ack",
+                    instruction["id"].as_str().unwrap(),
+                ]);
+            }
+            run(&[
+                "--session",
+                "o1",
+                "workspace",
+                "rename",
+                "tools",
+                "--reason",
+                "The other checkout is the tools.",
+            ]);
+            let refused = link(&pc, &["repo", "--reason", REASON]);
+            (service, mac, pc, refused)
+        }
+
+        #[test]
+        fn when_it_links_then_it_is_refused_as_existing() {
+            let (_service, _mac, _pc, refused) = act();
+
+            assert_eq!(refused["error"]["code"], "WORKSPACE_EXISTS", "{refused}");
+        }
+
+        #[test]
+        fn when_it_links_then_the_refusal_names_the_workspace_that_had_the_name() {
+            let (_service, _mac, _pc, refused) = act();
+
+            assert_eq!(
+                refused["error"]["details"]["workspace"], "tools",
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn when_it_follows_the_advice_then_the_link_succeeds() {
+            let (_service, mac, pc, refused) = act();
+            let why = "'The pc has its own repo workspace.'";
+            let renamed = follow(
+                &mac,
+                &advice(&refused, "orcnotes --session"),
+                &[("<session>", "s1"), ("<new-name>", "app"), ("'<why>'", why)],
+            );
+            assert_eq!(renamed["ok"], true, "{renamed}");
+            mac.ok(&["sync", "now"]);
+            follow(&pc, &advice(&refused, "orcnotes sync now"), &[]);
+
+            let linked = follow(
+                &pc,
+                &advice(&refused, "orcnotes workspace link"),
+                &[("<new-name>", "app"), ("'<why>'", why)],
+            );
+
+            assert_eq!(linked["ok"], true, "{linked}");
+        }
+    }
+
     /// Review of PR #209, M1: the copy waits to pull operations again, so
     /// its cursor is ahead of what it applied.
     mod given_a_copy_that_waits_to_pull_again {
@@ -1016,6 +1188,63 @@ mod refusals {
     }
 }
 
+/// The mac and the pc after the mac, which first shared `repo`, is removed
+/// from the service, added again, and connects afresh, sending a new
+/// snapshot of `repo`, made before it received the pc's work; the mac's
+/// entry has the body in the file `body` if given. The pc then catches up.
+fn connected_again(body: Option<&std::path::Path>) -> (SyncService, Env, Env) {
+    let service = SyncService::start();
+    let (uid, token) = service.add_machine("mac");
+    let mac = Env::new();
+    set_origin(&mac, ORIGIN);
+    mac.ok(&["init"]);
+    mac.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+    mac.ack_pending("s1");
+    let mut add = vec![
+        "entry",
+        "add",
+        "Ship the parser",
+        "--workflow",
+        "work",
+        "--status",
+        "todo",
+    ];
+    let body = body.map(|path| path.to_string_lossy().into_owned());
+    if let Some(path) = &body {
+        add.extend_from_slice(&["--body-file", path]);
+    }
+    mac.write(&add);
+    connect(&mac, &service, &token);
+    mac.ok(&["sync", "now"]);
+    let pc = other(&service, "pc", Some(ORIGIN));
+    let linked = link(&pc, &["repo", "--reason", REASON]);
+    assert_eq!(linked["ok"], true, "{linked}");
+    pc.ok(&["session", "start", "p1", "--harness", "claude-code"]);
+    pc.ack_pending("p1");
+    write_in(
+        &pc,
+        "p1",
+        &[
+            "entry",
+            "add",
+            "PC work",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ],
+    );
+    pc.ok(&["sync", "now"]);
+    service.remove(&uid);
+    mac.ok(&["sync", "status"]);
+    mac.ok(&["sync", "disconnect", "--reason", "Removed from sync."]);
+    let (_, token) = service.add_machine("mac");
+    connect(&mac, &service, &token);
+    mac.ok(&["sync", "now"]);
+    pc.ok(&["sync", "now"]);
+    (service, mac, pc)
+}
+
 /// Review of PR #209, H1: the mac, which first shared `repo`, is removed
 /// from the service, added again, and connects afresh, sending a new
 /// snapshot of `repo`, made before it received the pc's work.
@@ -1023,51 +1252,7 @@ mod given_the_pc_linked_when_the_mac_connects_again_as_a_new_machine {
     use super::*;
 
     fn act() -> (SyncService, Env, Env) {
-        let service = SyncService::start();
-        let (uid, token) = service.add_machine("mac");
-        let mac = Env::new();
-        set_origin(&mac, ORIGIN);
-        mac.ok(&["init"]);
-        mac.ok(&["session", "start", "s1", "--harness", "claude-code"]);
-        mac.ack_pending("s1");
-        mac.write(&[
-            "entry",
-            "add",
-            "Ship the parser",
-            "--workflow",
-            "work",
-            "--status",
-            "todo",
-        ]);
-        connect(&mac, &service, &token);
-        mac.ok(&["sync", "now"]);
-        let pc = other(&service, "pc", Some(ORIGIN));
-        let linked = link(&pc, &["repo", "--reason", REASON]);
-        assert_eq!(linked["ok"], true, "{linked}");
-        pc.ok(&["session", "start", "p1", "--harness", "claude-code"]);
-        pc.ack_pending("p1");
-        write_in(
-            &pc,
-            "p1",
-            &[
-                "entry",
-                "add",
-                "PC work",
-                "--workflow",
-                "work",
-                "--status",
-                "todo",
-            ],
-        );
-        pc.ok(&["sync", "now"]);
-        service.remove(&uid);
-        mac.ok(&["sync", "status"]);
-        mac.ok(&["sync", "disconnect", "--reason", "Removed from sync."]);
-        let (_, token) = service.add_machine("mac");
-        connect(&mac, &service, &token);
-        mac.ok(&["sync", "now"]);
-        pc.ok(&["sync", "now"]);
-        (service, mac, pc)
+        connected_again(None)
     }
 
     #[test]
@@ -1106,6 +1291,51 @@ mod given_the_pc_linked_when_the_mac_connects_again_as_a_new_machine {
         ]);
 
         assert_eq!(written.code, 0, "{}{}", written.stdout, written.stderr);
+    }
+}
+
+/// Review round 2 of PR #209, H1: the mac's new snapshot of `repo` is over
+/// what one operation holds, so it arrives in parts, and the last part
+/// joins them into the snapshot.
+mod given_the_pc_linked_when_the_mac_with_a_large_entry_connects_again_as_a_new_machine {
+    use super::*;
+
+    fn act() -> (tempfile::TempDir, SyncService, Env, Env) {
+        let dir = tempfile::tempdir().unwrap();
+        let body = dir.path().join("body.md");
+        std::fs::write(&body, "Parse it. ".repeat(300 * 1024 / 10)).unwrap();
+        let (service, mac, pc) = connected_again(Some(&body));
+        (dir, service, mac, pc)
+    }
+
+    #[test]
+    fn when_the_pc_catches_up_then_its_own_entry_stays() {
+        let (_dir, _service, _mac, pc) = act();
+
+        let listed = pc.json(&["entry", "list"]);
+
+        assert!(titles(&listed).contains(&"PC work".to_owned()), "{listed}");
+    }
+
+    #[test]
+    fn when_the_pc_catches_up_then_its_session_stays() {
+        let (_dir, _service, _mac, pc) = act();
+
+        let sessions = count_here(&pc, "SELECT COUNT(*) FROM sessions WHERE name = 'p1'");
+
+        assert_eq!(sessions, 1);
+    }
+
+    #[test]
+    fn when_the_pc_catches_up_then_it_holds_none_of_the_snapshots_parts() {
+        let (_dir, _service, _mac, pc) = act();
+
+        let held = count_here(
+            &pc,
+            "SELECT COUNT(*) FROM sync_state WHERE key LIKE 'part:%'",
+        );
+
+        assert_eq!(held, 0);
     }
 }
 

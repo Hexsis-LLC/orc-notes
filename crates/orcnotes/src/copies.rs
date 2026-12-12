@@ -413,19 +413,31 @@ enum Route {
 
 /// Where `envelope`, another machine's operation, applies: into this
 /// machine's own database when it holds the workspace, linked here; into
-/// the copy of another machine that holds it, the machine that first
-/// shared it; and otherwise into its writer's copy, as a machine-level
-/// operation, a share, and a delete always do.
+/// its writer's copy when that copy holds it, the writer's own; into the
+/// copy of another machine that holds it, the machine that first shared it;
+/// and otherwise into its writer's copy, as a machine-level operation and a
+/// delete always do.
 fn route(data: &Path, envelope: &Envelope) -> Route {
-    let writers = matches!(
-        envelope.operation,
-        Operation::WorkspaceDelete(_) | Operation::MachineSnapshot(_)
-    );
+    route_during(data, envelope, None)
+}
+
+/// [`route`] while the copy of `rebuilding` is rebuilt, its partly built
+/// database read as it stands: what a rebuild of that copy applies.
+fn route_during(data: &Path, envelope: &Envelope, rebuilding: Option<&str>) -> Route {
+    let applies = match &envelope.operation {
+        Operation::WorkspaceDelete(_) | Operation::MachineSnapshot(_) => AppliesInto::Writer,
+        Operation::WorkspaceCreate(_) | Operation::WorkspaceSnapshot(_) => AppliesInto::KnownHolder,
+        Operation::OperationPart(body) if body.args.workspace_name.is_some() => {
+            AppliesInto::KnownHolder
+        }
+        _ => AppliesInto::Holder,
+    };
     route_of(
         data,
         &envelope.machine,
         envelope.workspace.as_deref(),
-        writers,
+        applies,
+        rebuilding,
     )
 }
 
@@ -433,28 +445,61 @@ fn route(data: &Path, envelope: &Envelope) -> Route {
 /// envelope as relayed: its writer, workspace, and kind.
 fn route_raw(data: &Path, raw: &serde_json::Value) -> Route {
     let machine = raw["machine"].as_str().unwrap_or_default();
-    let writers = matches!(
-        raw["kind"].as_str(),
-        Some("workspace.delete" | "machine.snapshot")
-    );
-    route_of(data, machine, raw["workspace"].as_str(), writers)
+    let applies = match raw["kind"].as_str() {
+        Some("workspace.delete" | "machine.snapshot") => AppliesInto::Writer,
+        Some("workspace.create" | "workspace.snapshot") => AppliesInto::KnownHolder,
+        Some("operation.part") if raw["body"]["workspace_name"].is_string() => {
+            AppliesInto::KnownHolder
+        }
+        _ => AppliesInto::Holder,
+    };
+    route_of(data, machine, raw["workspace"].as_str(), applies, None)
 }
 
-/// Where an operation by `machine` of the workspace `gid` applies, or into
-/// its writer's copy when `writers` says it always does. A copy being
-/// rebuilt, or one that can't be read, may hold the workspace: with no copy
-/// known to hold it, the operation goes to that copy, whose applier settles
-/// the route once the copy is whole (review of PR #209, L2).
-fn route_of(data: &Path, machine: &str, gid: Option<&str>, writers: bool) -> Route {
+/// Which copy an operation's kind lets it apply into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AppliesInto {
+    /// Its writer's copy always: a machine-level operation, and a delete.
+    Writer,
+    /// The copy known to hold its workspace, or its writer's, never one
+    /// that can't say: a workspace's first operation, and a share, which
+    /// makes or replaces it, and the share's parts.
+    KnownHolder,
+    /// The copy that holds its workspace.
+    Holder,
+}
+
+/// Where an operation by `machine` of the workspace `gid` applies, as its
+/// kind's `applies` lets it. The writer's own copy wins whenever it holds
+/// the workspace. A copy being rebuilt, or one that can't be read, may hold
+/// the workspace: with no copy known to hold it and the writer's copy known
+/// not to, the operation goes to that copy, whose applier settles the route
+/// once the copy is whole (review of PR #209, L2). Neither decides an
+/// operation the writer's copy may hold, nor a share or a workspace's first
+/// operation: one copy rebuilt while the writer writes never takes the
+/// writer's workspace (review round 2 of PR #209, H2). The copy of
+/// `rebuilding`, when given, is read as it stands.
+fn route_of(
+    data: &Path,
+    machine: &str,
+    gid: Option<&str>,
+    applies: AppliesInto,
+    rebuilding: Option<&str>,
+) -> Route {
     let sender = Route::Copy(machine.to_owned());
     let Some(gid) = gid else {
         return sender;
     };
-    if writers {
+    if applies == AppliesInto::Writer {
         return sender;
     }
     if linked_here(data, gid) {
         return Route::Own;
+    }
+    let holds = |copy: &str| holds_workspace(&copy_dir(data, copy), gid, rebuilding == Some(copy));
+    let writers = holds(machine);
+    if writers == Some(true) {
+        return sender;
     }
     let Ok(entries) = std::fs::read_dir(copies_dir(data)) else {
         return sender;
@@ -468,7 +513,7 @@ fn route_of(data: &Path, machine: &str, gid: Option<&str>, writers: bool) -> Rou
         if !is_machine_id(&copy) || copy == machine {
             continue;
         }
-        match holds_workspace(&copy_dir(data, &copy), gid) {
+        match holds(&copy) {
             Some(true) => holders.push(copy),
             Some(false) => {}
             None => unknown.push(copy),
@@ -476,7 +521,11 @@ fn route_of(data: &Path, machine: &str, gid: Option<&str>, writers: bool) -> Rou
     }
     holders.sort();
     unknown.sort();
-    match holders.into_iter().next().or(unknown.into_iter().next()) {
+    let unknown = unknown
+        .into_iter()
+        .next()
+        .filter(|_| applies == AppliesInto::Holder && writers == Some(false));
+    match holders.into_iter().next().or(unknown) {
         Some(machine) => Route::Copy(machine),
         None => sender,
     }
@@ -518,9 +567,10 @@ fn open_read_only(dir: &Path) -> Option<rusqlite::Connection> {
 
 /// Whether the copy in `dir` holds the workspace with global ID `gid`:
 /// `None` when it can't tell, because the copy is being rebuilt or can't be
-/// read.
-fn holds_workspace(dir: &Path, gid: &str) -> Option<bool> {
-    if dir.join(REBUILDING).exists() {
+/// read. A copy being rebuilt is read as it stands when `as_it_stands`,
+/// as its own rebuild reads it.
+fn holds_workspace(dir: &Path, gid: &str, as_it_stands: bool) -> Option<bool> {
+    if !as_it_stands && dir.join(REBUILDING).exists() {
         return None;
     }
     if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
@@ -539,6 +589,12 @@ fn holds_workspace(dir: &Path, gid: &str) -> Option<bool> {
 /// applies.
 fn routes_to(data: &Path, machine: &str, envelope: &Envelope) -> bool {
     route(data, envelope) == Route::Copy(machine.to_owned())
+}
+
+/// [`routes_to`] for a rebuild of the copy of `machine`, which reads that
+/// copy as it stands.
+fn routes_to_rebuilt(data: &Path, machine: &str, envelope: &Envelope) -> bool {
+    route_during(data, envelope, Some(machine)) == Route::Copy(machine.to_owned())
 }
 
 /// The folder whose `apply.lock` serializes applying other machines'
@@ -1423,7 +1479,7 @@ fn rebuild_copy(
             };
             // The copy's own machine's operations, and any other linked
             // machine's of a workspace it holds (FR-040).
-            if !routes_to(files.dir(), machine, &op.envelope) {
+            if !routes_to_rebuilt(files.dir(), machine, &op.envelope) {
                 continue;
             }
             if let Outcome::Stopped(_) | Outcome::Retry(_) = apply_locked(dir, &op)? {
@@ -1894,9 +1950,134 @@ mod tests {
             std::fs::create_dir_all(&rebuilding).unwrap();
             std::fs::write(rebuilding.join(REBUILDING), "").unwrap();
 
-            let routed = route_of(data.path(), WRITER, Some(GID), false);
+            let routed = route_of(data.path(), WRITER, Some(GID), AppliesInto::Holder, None);
 
             assert_eq!(routed, Route::Copy(OWNER.to_owned()));
+        }
+    }
+
+    /// A copy of `machine` in `data` whose database holds the workspaces
+    /// with global IDs `gids`, and nothing else.
+    fn copy_holding(data: &Path, machine: &str, gids: &[&str]) -> PathBuf {
+        let dir = copy_dir(data, machine);
+        std::fs::create_dir_all(&dir).unwrap();
+        let conn =
+            rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+        conn.execute("CREATE TABLE workspaces (gid TEXT)", [])
+            .unwrap();
+        for gid in gids {
+            conn.execute("INSERT INTO workspaces (gid) VALUES (?1)", [gid])
+                .unwrap();
+        }
+        dir
+    }
+
+    /// Review round 2 of PR #209, H2: the writer's own copy holds the
+    /// workspace while another copy is rebuilt.
+    mod given_a_copy_being_rebuilt_and_the_writers_copy_holding_the_workspace {
+        use super::*;
+
+        fn data() -> tempfile::TempDir {
+            let data = tempfile::tempdir().unwrap();
+            copy_holding(data.path(), WRITER, &[GID]);
+            let rebuilding = copy_holding(data.path(), OWNER, &[]);
+            std::fs::write(rebuilding.join(REBUILDING), "").unwrap();
+            data
+        }
+
+        #[test]
+        fn when_an_operation_is_routed_then_it_goes_to_its_writers_copy() {
+            let data = data();
+
+            let routed = route_of(data.path(), WRITER, Some(GID), AppliesInto::Holder, None);
+
+            assert_eq!(routed, Route::Copy(WRITER.to_owned()));
+        }
+
+        #[test]
+        fn when_the_rebuild_routes_an_operation_then_it_goes_to_its_writers_copy() {
+            let data = data();
+
+            let routed = route_of(
+                data.path(),
+                WRITER,
+                Some(GID),
+                AppliesInto::Holder,
+                Some(OWNER),
+            );
+
+            assert_eq!(routed, Route::Copy(WRITER.to_owned()));
+        }
+    }
+
+    /// Review round 2 of PR #209, H2: neither the writer's copy nor the
+    /// copy being rebuilt can say whether it holds the workspace.
+    mod given_a_copy_being_rebuilt_and_the_writers_copy_unreadable {
+        use super::*;
+
+        #[test]
+        fn when_an_operation_is_routed_then_it_goes_to_its_writers_copy() {
+            let data = tempfile::tempdir().unwrap();
+            let writers = copy_dir(data.path(), WRITER);
+            std::fs::create_dir_all(&writers).unwrap();
+            std::fs::write(
+                writers.join(orcnotes_core::store::DATABASE_FILE),
+                "not a database",
+            )
+            .unwrap();
+            let rebuilding = copy_holding(data.path(), OWNER, &[]);
+            std::fs::write(rebuilding.join(REBUILDING), "").unwrap();
+
+            let routed = route_of(data.path(), WRITER, Some(GID), AppliesInto::Holder, None);
+
+            assert_eq!(routed, Route::Copy(WRITER.to_owned()));
+        }
+    }
+
+    /// Review round 2 of PR #209, H2: a copy being rebuilt whose partly
+    /// built database doesn't hold the workspace, which the writer's copy
+    /// doesn't hold either.
+    mod given_a_copy_being_rebuilt_that_doesnt_yet_hold_the_workspace {
+        use super::*;
+
+        #[test]
+        fn when_its_rebuild_routes_an_operation_then_it_goes_to_its_writers_copy() {
+            let data = tempfile::tempdir().unwrap();
+            let rebuilding = copy_holding(data.path(), OWNER, &[]);
+            std::fs::write(rebuilding.join(REBUILDING), "").unwrap();
+
+            let routed = route_of(
+                data.path(),
+                WRITER,
+                Some(GID),
+                AppliesInto::Holder,
+                Some(OWNER),
+            );
+
+            assert_eq!(routed, Route::Copy(WRITER.to_owned()));
+        }
+    }
+
+    /// Review round 2 of PR #209, H2: a share goes to its writer's copy,
+    /// whatever another copy holds.
+    mod given_a_copy_being_rebuilt_and_a_share {
+        use super::*;
+
+        #[test]
+        fn when_the_share_is_routed_then_it_goes_to_its_writers_copy() {
+            let data = tempfile::tempdir().unwrap();
+            let rebuilding = copy_holding(data.path(), OWNER, &[]);
+            std::fs::write(rebuilding.join(REBUILDING), "").unwrap();
+
+            let routed = route_of(
+                data.path(),
+                WRITER,
+                Some(GID),
+                AppliesInto::KnownHolder,
+                None,
+            );
+
+            assert_eq!(routed, Route::Copy(WRITER.to_owned()));
         }
     }
 
@@ -1908,7 +2089,7 @@ mod tests {
             let data = tempfile::tempdir().unwrap();
             std::fs::create_dir_all(copy_dir(data.path(), OWNER)).unwrap();
 
-            let routed = route_of(data.path(), WRITER, Some(GID), false);
+            let routed = route_of(data.path(), WRITER, Some(GID), AppliesInto::Holder, None);
 
             assert_eq!(routed, Route::Copy(WRITER.to_owned()));
         }
