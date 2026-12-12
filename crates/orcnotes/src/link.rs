@@ -74,9 +74,32 @@ pub fn link(ctx: &mut Context, name: &str, machine: Option<&str>, reason: &str) 
                 )?;
                 received.map(|_| found)
             }
-            // A former name of a workspace here is refused with its new
-            // name, which the advice links.
-            Err(error) if error.code == ErrorCode::WorkspaceRenamed => return Err(error),
+            // A former name of this checkout's workspace, or of one
+            // received before copies, is refused with its new name, which
+            // the advice links. One of another checkout's workspace here
+            // stays reserved for it, a clash refused below (review round 2
+            // of PR #209, M).
+            Err(error) if error.code == ErrorCode::WorkspaceRenamed => {
+                let elsewhere = match workspace::former_rename(tx, name)? {
+                    Some(former) => {
+                        let received: Option<String> = tx.query_row(
+                            "SELECT received_at FROM workspaces WHERE id = ?1",
+                            [former.workspace.id],
+                            |row| row.get(0),
+                        )?;
+                        let legacy = former.workspace.repo_root.is_none() && received.is_some();
+                        let own = by_root
+                            .as_ref()
+                            .is_some_and(|own| own.id == former.workspace.id);
+                        !legacy && !own
+                    }
+                    None => false,
+                };
+                if !elsewhere {
+                    return Err(error);
+                }
+                None
+            }
             _ => None,
         };
         Ok((by_root, legacy))
@@ -224,21 +247,40 @@ pub fn link(ctx: &mut Context, name: &str, machine: Option<&str>, reason: &str) 
     }
     // Another checkout's workspace here with the same name: names are
     // unique on a machine (review of PR #209, M3).
+    // A name a workspace here was renamed from stays reserved for it, so
+    // the other machine's workspace takes another name instead (review
+    // round 2 of PR #209, M).
     let clash = ctx.read_db(|tx| match workspace::find_by_name(tx, &theirs.name) {
-        Ok(found) if workspace::gid(tx, &found)? != their_gid => Ok(Some(found)),
+        Ok(found) if workspace::gid(tx, &found)? != their_gid => Ok(Some((found, false))),
         Ok(_) => Ok(None),
         Err(error) if error.code == ErrorCode::WorkspaceNotFound => Ok(None),
-        Err(error) if error.code == ErrorCode::WorkspaceRenamed => Ok(None),
+        Err(error) if error.code == ErrorCode::WorkspaceRenamed => {
+            match workspace::former_rename(tx, &theirs.name)? {
+                Some(former) if workspace::gid(tx, &former.workspace)? != their_gid => {
+                    Ok(Some((former.workspace, true)))
+                }
+                _ => Ok(None),
+            }
+        }
         Err(error) => Err(error),
     })?;
-    if let Some(clash) = clash {
-        // A name a workspace here was renamed from stays reserved for it,
-        // so the other machine's workspace takes another name instead.
+    if let Some((clash, former)) = clash {
+        let held = if former {
+            format!(
+                "this machine's workspace '{}' was named '{}' before a rename, and a former name stays reserved for its workspace",
+                clash.name, theirs.name
+            )
+        } else {
+            format!(
+                "this machine already has a workspace named '{}', and names are unique on a machine",
+                clash.name
+            )
+        };
         return Err(Error::new(
             ErrorCode::WorkspaceExists,
             format!(
-                "this machine already has a workspace named '{}', and names are unique on a machine, so {}'s '{}' can't be linked here under that name; if the user agrees, rename {}'s one on {}, in one of its sessions in its checkout, with `orcnotes --session <session> workspace rename <new-name> --reason {WHY}`, then run `orcnotes sync now` here and `orcnotes workspace link <new-name> --reason {WHY}`",
-                clash.name, copy.machine.name, theirs.name, copy.machine.name, copy.machine.name
+                "{held}, so {}'s '{}' can't be linked here under that name; if the user agrees, rename {}'s one on {}, in one of its sessions in its checkout, with `orcnotes --session <session> workspace rename <new-name> --reason {WHY}`, then run `orcnotes sync now` here and `orcnotes workspace link <new-name> --reason {WHY}`",
+                copy.machine.name, theirs.name, copy.machine.name, copy.machine.name
             ),
         )
         .with_details(json!({

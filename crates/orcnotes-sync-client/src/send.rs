@@ -156,6 +156,60 @@ impl Limits<'_> {
             Limits::Budget(budget) => budget.remaining().saturating_sub(Budget::RESERVE),
         }
     }
+
+    /// Readies `store` to write what the service answered, as that it
+    /// accepted the send or asked for a resend, and gives how long that
+    /// write may wait for the database. A fixed limit waits as any write
+    /// does. Within a budget it waits only for what's left less half the
+    /// reserve, which a machine slow to wake the command still needs, and
+    /// skips the disk sync: a write lost to a crash, or never made because
+    /// another process held the database, leaves the operations unsent, and
+    /// the next send gives them again, which the service answers with the
+    /// seqs it first gave, so nothing is lost or doubled (review round 2 of
+    /// PR #208, M).
+    /// Why the operations wait when another process held the database past
+    /// what the send's write could wait, in the words of its kind of limit.
+    fn held(self) -> String {
+        match self {
+            Limits::Fixed(_) => held_past_busy_timeout(),
+            Limits::Budget(_) => HELD.to_owned(),
+        }
+    }
+
+    fn after_answer(self, store: &orcnotes_core::Store) -> orcnotes_core::Result<Duration> {
+        match self {
+            Limits::Fixed(_) => Ok(orcnotes_core::store::BUSY_TIMEOUT),
+            Limits::Budget(budget) => {
+                store
+                    .connection()
+                    .pragma_update(None, "synchronous", "NORMAL")?;
+                Ok(budget.remaining().saturating_sub(Budget::RESERVE / 2))
+            }
+        }
+    }
+}
+
+/// Whether `error` is the database another process held past what a write
+/// of the send could wait.
+fn busy(error: &orcnotes_core::Error) -> bool {
+    error.code == orcnotes_core::ErrorCode::DatabaseBusy
+}
+
+/// Why a write's operations wait when another process held this machine's
+/// database past what the send could wait: the write itself committed, so
+/// running the command again would make it twice (review round 2 of PR
+/// #208, L).
+const HELD: &str = "another process held this machine's database past this command's time on the network; the next write sends them, or run `orcnotes sync now`";
+
+/// Why the operations wait when another process held this machine's
+/// database past what a write waits for it, in a send within fixed time
+/// limits, as `sync now`'s and the app's are, which no command's network
+/// time bounds (review round 3 of PR #208, L2).
+fn held_past_busy_timeout() -> String {
+    format!(
+        "another process held this machine's database past the {} seconds a write waits for it; the next write sends them, or run `orcnotes sync now`",
+        orcnotes_core::store::BUSY_TIMEOUT.as_secs()
+    )
 }
 
 /// Sends after a write: [`send`] within what's left of the command's
@@ -168,7 +222,11 @@ pub fn after_write(files: &Files, budget: &Budget) -> Report {
             state: State::Queued,
             seq: None,
             waiting: waiting(files),
-            reason: Some(error.message),
+            reason: Some(if busy(&error) {
+                HELD.to_owned()
+            } else {
+                error.message
+            }),
             failure: None,
         },
     }
@@ -190,7 +248,11 @@ pub fn send(files: &Files, timeouts: Timeouts, ignore_skip: bool) -> Report {
             state: State::Queued,
             seq: None,
             waiting: waiting(files),
-            reason: Some(error.message),
+            reason: Some(if busy(&error) {
+                held_past_busy_timeout()
+            } else {
+                error.message
+            }),
             failure: None,
         },
     }
@@ -314,10 +376,17 @@ fn try_send(
                 let sent: Vec<(String, i64)> =
                     answer.ops.into_iter().map(|op| (op.op, op.seq)).collect();
                 let seq = sent.last().map(|(_, seq)| *seq);
-                store.write(|tx| {
+                let within = limits.after_answer(&store)?;
+                match store.write_within(within, |tx| {
                     outbox::mark_sent(tx, &sent, &now)?;
                     outbox::set_send_failed_at(tx, None)
-                })?;
+                }) {
+                    Ok(()) => {}
+                    Err(error) if busy(&error) => {
+                        return Ok(queued(outbox::waiting(store.connection())?, limits.held()));
+                    }
+                    Err(error) => return Err(error),
+                }
                 let waiting = outbox::waiting(store.connection())?;
                 return Ok(Report {
                     state: if waiting == 0 {
@@ -350,7 +419,14 @@ fn try_send(
                     .as_ref()
                     .and_then(|details| details["expected"].as_i64())
                     .unwrap_or(i64::MAX);
-                let resent = store.write(|tx| outbox::resend_from(tx, &machine, expected))?;
+                let within = limits.after_answer(&store)?;
+                let resent = match store
+                    .write_within(within, |tx| outbox::resend_from(tx, &machine, expected))
+                {
+                    Ok(resent) => resent,
+                    Err(error) if busy(&error) => return Ok(queued(waiting_now, limits.held())),
+                    Err(error) => return Err(error),
+                };
                 if resent == 0 {
                     return failed(
                         &mut store,
