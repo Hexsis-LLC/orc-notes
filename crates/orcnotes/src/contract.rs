@@ -181,6 +181,7 @@ mod tests {
         "orcnotes sync status",
         "orcnotes sync disconnect --reason --abandon-deletes",
         "orcnotes sync now",
+        "orcnotes sync rebuild <workspace> --reason",
         "orcnotes machine",
         "orcnotes machine add <name> --reason",
     ];

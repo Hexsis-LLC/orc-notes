@@ -251,7 +251,8 @@ impl Command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
-                | SyncCommand::Now => Kind::Skills,
+                | SyncCommand::Now
+                | SyncCommand::Rebuild { .. } => Kind::Skills,
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => Kind::Write,
@@ -387,7 +388,8 @@ impl Command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
-                | SyncCommand::Now => uses(false),
+                | SyncCommand::Now
+                | SyncCommand::Rebuild { .. } => uses(false),
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => uses(false),
@@ -572,7 +574,8 @@ impl Command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
-                | SyncCommand::Now => takes(false),
+                | SyncCommand::Now
+                | SyncCommand::Rebuild { .. } => takes(false),
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => takes(false),
@@ -1957,6 +1960,16 @@ pub enum SyncCommand {
     /// Send everything this machine queued and fetch the other machines'
     /// work now, without waiting after a failed send.
     Now,
+    /// Sync a linked workspace again whose sync stopped here, from where it
+    /// stopped: `orcnotes sync status` lists each one, and a write to it is
+    /// refused with SYNC_WORKSPACE_STOPPED until then.
+    Rebuild {
+        /// The workspace's name.
+        workspace: String,
+        /// Why, kept in this machine's sync records.
+        #[arg(long, value_name = "TEXT")]
+        reason: String,
+    },
 }
 
 /// An on-or-off switch.

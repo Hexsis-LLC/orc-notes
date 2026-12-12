@@ -57,10 +57,48 @@ fn answers_once_then_hangs(status: &str, after: Duration) -> String {
     address
 }
 
+/// A listener on loopback that never answers and, once it takes a
+/// connection, has another process hold the database in `dir` for 3
+/// seconds, as the app does while it writes: its address.
+fn never_answers_while_the_database_is_held(dir: std::path::PathBuf) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming().flatten() {
+            if held.is_empty() {
+                let dir = dir.clone();
+                std::thread::spawn(move || hold_the_database(&dir, Duration::from_secs(3)));
+            }
+            held.push(stream);
+        }
+    });
+    address
+}
+
+/// Holds the database in `dir` in a write for `how_long`, as another
+/// process writing does.
+fn hold_the_database(dir: &std::path::Path, how_long: Duration) {
+    let mut store = orcnotes_core::Store::open(dir).unwrap();
+    store
+        .write(|_| {
+            std::thread::sleep(how_long);
+            Ok(())
+        })
+        .unwrap();
+}
+
 /// A data folder connected to `url`, with one operation queued to send.
 fn connected_to(url: &str) -> (tempfile::TempDir, Files) {
     let dir = tempfile::tempdir().unwrap();
-    let files = Files::in_dir(dir.path());
+    let files = connected_in(dir.path(), url);
+    (dir, files)
+}
+
+/// The data folder `dir` connected to `url`, with one operation queued to
+/// send.
+fn connected_in(dir: &std::path::Path, url: &str) -> Files {
+    let files = Files::in_dir(dir);
     let machine = Machine {
         id: "0190a0b0-0000-7000-8000-000000000001".to_owned(),
         name: "mac".to_owned(),
@@ -85,7 +123,7 @@ fn connected_to(url: &str) -> (tempfile::TempDir, Files) {
     files
         .write_token("a-machine-token-made-for-this-test")
         .unwrap();
-    let mut store = orcnotes_core::Store::open(dir.path()).unwrap();
+    let mut store = orcnotes_core::Store::open(dir).unwrap();
     store
         .write(|tx| {
             tx.execute(
@@ -96,7 +134,7 @@ fn connected_to(url: &str) -> (tempfile::TempDir, Files) {
             Ok(())
         })
         .unwrap();
-    (dir, files)
+    files
 }
 
 mod given_a_service_that_never_answers {
@@ -139,6 +177,50 @@ mod given_a_service_that_never_answers {
 
         let took = start.elapsed();
         assert!(took < Duration::from_millis(1500), "{took:?}");
+    }
+}
+
+mod given_another_process_holding_the_database {
+    use super::*;
+
+    #[test]
+    fn when_it_is_held_while_the_request_waits_then_the_write_returns_within_1_5_seconds() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = never_answers_while_the_database_is_held(dir.path().to_owned());
+        let files = connected_in(dir.path(), &url);
+        let start = Instant::now();
+
+        send::after_write(&files, &Budget::per_command());
+
+        let took = start.elapsed();
+        assert!(took < Duration::from_millis(1500), "{took:?}");
+    }
+
+    #[test]
+    fn when_it_is_held_before_the_write_sends_then_the_write_returns_within_1_5_seconds() {
+        let (url, _) = never_answers();
+        let (dir, files) = connected_to(&url);
+        let path = dir.path().to_owned();
+        let holder = std::thread::spawn(move || hold_the_database(&path, Duration::from_secs(3)));
+        std::thread::sleep(Duration::from_millis(100));
+        let start = Instant::now();
+
+        send::after_write(&files, &Budget::per_command());
+
+        let took = start.elapsed();
+        holder.join().unwrap();
+        assert!(took < Duration::from_millis(1500), "{took:?}");
+    }
+
+    #[test]
+    fn when_it_is_held_while_the_request_waits_then_the_operation_stays_queued() {
+        let dir = tempfile::tempdir().unwrap();
+        let url = never_answers_while_the_database_is_held(dir.path().to_owned());
+        let files = connected_in(dir.path(), &url);
+
+        let report = send::after_write(&files, &Budget::per_command());
+
+        assert_eq!(report.state, State::Queued, "{report:?}");
     }
 }
 

@@ -21,7 +21,7 @@
 use crate::copies::{self, Outcome, Relayed};
 use crate::operations::{self, Verdict};
 use orcnotes_core::sync::operation::{Envelope, Operation};
-use orcnotes_core::sync::undo;
+use orcnotes_core::sync::{stopped, undo};
 use orcnotes_core::{Error, ErrorCode, Result, Store};
 use rusqlite::OptionalExtension;
 use std::collections::BTreeMap;
@@ -107,6 +107,10 @@ impl<'a> Own<'a> {
         let Some(gid) = op.envelope.workspace.clone() else {
             return Ok(());
         };
+        // Confirmed when the workspace's sync goes on (`sync rebuild`).
+        if stopped::of(self.store()?.connection(), &gid)?.is_some() {
+            return Ok(());
+        }
         let (id, whole) = match &op.envelope.operation {
             Operation::OperationPart(body) if body.args.part < body.args.parts => {
                 return Ok(());
@@ -141,6 +145,7 @@ impl<'a> Own<'a> {
                             None => own_whole(self.store()?.connection(), &id)?,
                         };
                         let result = self.replay(&whole, &applied_at)?;
+                        self.store()?.write_unscoped(undo::put_back)?;
                         operations::verdict(&whole.operation.kind(), result)
                             .state()
                             .to_owned()
@@ -178,6 +183,11 @@ impl<'a> Own<'a> {
         self.count()?;
         let store = self.store()?;
         if copies::read_key(store.connection(), &key)?.is_some_and(|seq| op.seq <= seq) {
+            return Ok(Outcome::Skipped);
+        }
+        // A workspace whose sync stopped here waits, its own cursor where it
+        // stopped, for `sync rebuild` (sync-service FR-019).
+        if stopped::of(store.connection(), &gid)?.is_some() {
             return Ok(Outcome::Skipped);
         }
         if undo::state_of(store.connection(), &envelope.op)?.is_some() {
@@ -260,31 +270,24 @@ impl<'a> Own<'a> {
         };
         // This machine's unconfirmed operations of the workspace, which the
         // service orders after it, are rewound first, once per transaction.
-        // When one can't be, nothing is: the arrival is a conflict here, and
-        // the catch-up goes on (review of PR #210, M1).
-        let mut unrewound = None;
+        // When that can't be done, nothing is taken back, and the arrival is
+        // neither dropped nor applied on top: the workspace's sync stops
+        // here, at the arrival, and every other workspace goes on (review of
+        // PR #210, M1; sync-service FR-019).
         if applying.is_some() && !self.rewound.contains_key(&gid) {
             match self.store()?.write_unscoped(|tx| undo::rewind(tx, &gid))? {
                 Ok(rewound) => {
                     self.rewound.insert(gid.clone(), rewound);
                 }
-                Err(why) => unrewound = Some(why),
+                Err(why) => return self.stop(&gid, op, why),
             }
         }
-        let result = match (&applying, &whole, unrewound) {
-            (Some(_), _, Some(why)) => Err(Error::new(
-                ErrorCode::Storage,
-                format!(
-                    "this machine's own operations of the workspace, which the service ordered after it, couldn't be rewound: {why}"
-                ),
-            )),
-            (Some(applying), _, None) => {
-                orcnotes_core::sync::scope::with_cursor(&key, op.seq, || {
-                    self.replay(applying, &applied_at)
-                })?
-            }
-            (None, Some(Err(why)), _) => Err(Error::new(ErrorCode::Storage, why.clone())),
-            (None, _, _) => Ok(()),
+        let result = match (&applying, &whole) {
+            (Some(applying), _) => orcnotes_core::sync::scope::with_cursor(&key, op.seq, || {
+                self.replay(applying, &applied_at)
+            })?,
+            (None, Some(Err(why))) => Err(Error::new(ErrorCode::Storage, why.clone())),
+            (None, _) => Ok(()),
         };
         let kind = applying.as_ref().map_or_else(
             || envelope.operation.kind(),
@@ -356,12 +359,38 @@ impl<'a> Own<'a> {
 
     fn apply_rewound(&mut self) -> Result<()> {
         let rewound = std::mem::take(&mut self.rewound);
+        let any = !rewound.is_empty();
         for (gid, ops) in rewound {
             for unconfirmed in ops {
                 self.apply_again(&gid, &unconfirmed)?;
             }
         }
+        if any {
+            self.store()?.write_unscoped(undo::forget_set_aside)?;
+        }
         Ok(())
+    }
+
+    /// Stops the sync of the workspace `gid` here at `op`, which the rewind
+    /// beneath it couldn't be made for, `why`: the arrival isn't applied or
+    /// logged, and the workspace's own cursor stays before it, so `sync
+    /// rebuild` takes it up from there (sync-service FR-019).
+    fn stop(&mut self, gid: &str, op: &Relayed, why: String) -> Result<Outcome> {
+        let stop = stopped::Stop {
+            workspace: gid.to_owned(),
+            seq: op.seq,
+            op: op.envelope.op.clone(),
+            why: format!(
+                "this machine's own operations of it, which the service ordered after the operation, couldn't be rewound beneath it: {why}"
+            ),
+            at: orcnotes_core::clock::now(),
+        };
+        let store = self.store()?;
+        store.write_unscoped(|tx| stopped::record(tx, &stop))?;
+        let refusal = stopped::refusal(store.connection(), gid)?
+            .map(|refusal| refusal.message)
+            .unwrap_or_default();
+        Ok(Outcome::Ignored(refusal))
     }
 
     fn commit(&mut self) -> Result<()> {
@@ -388,6 +417,9 @@ impl<'a> Own<'a> {
         self.store()?.capture_undo();
         let result = self.replay(&envelope, &applied_at)?;
         let undo = self.store()?.take_undo()?;
+        // What the rewind set aside, naming a row this applied again, goes
+        // back, outside its new undo log.
+        self.store()?.write_unscoped(undo::put_back)?;
         let verdict = operations::verdict(&unconfirmed.kind, result);
         self.store()?.write_unscoped(|tx| match verdict {
             Verdict::Applied => undo::log_unconfirmed(
@@ -408,6 +440,154 @@ impl<'a> Own<'a> {
             }
         })
     }
+}
+
+/// What `orcnotes sync rebuild` did: the workspace, the service's `seq` it
+/// took the workspace up from, and how many operations it applied there.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Rebuilt {
+    pub workspace: String,
+    pub from: i64,
+    pub applied: usize,
+}
+
+/// Syncs the workspace named `name`, whose sync stopped here, again from
+/// where it stopped (sync-service FR-019): its stop is cleared, kept with
+/// `reason`, and every operation of it the service holds past its own
+/// cursor is applied in order, as a catch-up applies them, this machine's
+/// own confirmed. Until a later build rebuilds the workspace from the
+/// service (T6.10), this is what recovers it once what stopped it is gone,
+/// as after an update. One that stops again is refused with
+/// `SYNC_WORKSPACE_STOPPED`, saying why; one whose sync hasn't stopped with
+/// `NO_CHANGE`.
+pub(crate) fn rebuild(
+    files: &orcnotes_core::sync::settings::Files,
+    timeouts: orcnotes_sync_client::Timeouts,
+    name: &str,
+    reason: &str,
+) -> Result<Rebuilt> {
+    use orcnotes_sync_client::{Client, ServiceUrl};
+    let data = files.dir();
+    let connection = files.connection()?.ok_or_else(|| {
+        Error::new(
+            ErrorCode::SyncNotConnected,
+            "this machine isn't connected to a sync service, so it has no workspace whose sync stopped; connect it with `orcnotes sync connect <url> --token <connect-token>`",
+        )
+    })?;
+    let token = files.token()?.ok_or_else(|| {
+        Error::new(
+            ErrorCode::SyncNotConnected,
+            "this machine has no token for its sync service; run `orcnotes sync status`",
+        )
+    })?;
+    let url = ServiceUrl::parse(&connection.service.url)
+        .map_err(|why| Error::new(ErrorCode::Storage, why))?;
+    let (gid, from) = {
+        let mut store = Store::open(data)?;
+        let found = store.read(|tx| {
+            let workspace = orcnotes_core::workspace::find_by_name(tx, name)?;
+            let gid = orcnotes_core::workspace::gid(tx, &workspace)?.ok_or_else(|| {
+                Error::new(
+                    ErrorCode::NoChange,
+                    format!("the workspace '{name}' isn't synced, so its sync hasn't stopped; nothing was changed"),
+                )
+            })?;
+            let stop = stopped::of(tx, &gid)?;
+            let from = copies::read_key(tx, &crate::link::linked_cursor_key(&gid))?.unwrap_or(0);
+            Ok((gid, stop, from))
+        })?;
+        let (gid, stop, from) = found;
+        if stop.is_none() {
+            return Err(Error::new(
+                ErrorCode::NoChange,
+                format!(
+                    "the workspace '{name}' is syncing here, so there's nothing to rebuild; nothing was changed. `orcnotes sync status` lists each workspace whose sync stopped"
+                ),
+            )
+            .with_details(serde_json::json!({"workspace": name})));
+        }
+        store.write_unscoped(|tx| {
+            stopped::clear(tx, &gid)?;
+            tx.execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![
+                    format!("workspace_rebuilt:{gid}"),
+                    serde_json::json!({
+                        "at": orcnotes_core::clock::now(),
+                        "reason": reason,
+                        "from": from,
+                    })
+                    .to_string()
+                ],
+            )?;
+            Ok(())
+        })?;
+        (gid, from)
+    };
+    let client = Client::new(&url, timeouts);
+    let failed = |failure| crate::sync_now::refusal(files, url.as_str(), failure, None);
+    let this_machine = connection.machine.id.as_str();
+    let mut own = Own::new(data);
+    let mut applied = 0;
+    let mut after = from;
+    'pages: loop {
+        let answer = client.catch_up(&token, after).map_err(failed)?;
+        let count = answer.ops.len();
+        for raw in &answer.ops {
+            after = raw["seq"].as_i64().unwrap_or(after);
+            if raw["envelope"]["workspace"].as_str() != Some(gid.as_str()) {
+                continue;
+            }
+            let envelope = match Envelope::from_json(&raw["envelope"].to_string()) {
+                Ok(envelope) => envelope,
+                Err(error) => {
+                    let stop = stopped::Stop {
+                        workspace: gid.clone(),
+                        seq: after,
+                        op: raw["envelope"]["op"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                        why: error.message,
+                        at: orcnotes_core::clock::now(),
+                    };
+                    own.store()?
+                        .write_unscoped(|tx| stopped::record(tx, &stop))?;
+                    break 'pages;
+                }
+            };
+            let op = Relayed {
+                seq: after,
+                received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
+                envelope,
+            };
+            if op.envelope.machine == this_machine {
+                own.echo(&op)?;
+                continue;
+            }
+            match own.arrive(&op)? {
+                Outcome::Applied => applied += 1,
+                Outcome::Ignored(_) if stopped::of(own.store()?.connection(), &gid)?.is_some() => {
+                    break 'pages;
+                }
+                _ => {}
+            }
+        }
+        if count < orcnotes_sync_client::send::CATCH_UP_PAGE {
+            break;
+        }
+    }
+    own.finish(None)?;
+    let store = Store::open(data)?;
+    if let Some(refusal) = stopped::refusal(store.connection(), &gid)? {
+        return Err(refusal);
+    }
+    Ok(Rebuilt {
+        workspace: name.to_owned(),
+        from,
+        applied,
+    })
 }
 
 /// This machine's own operation `op`, whole, from its outbox: one split into

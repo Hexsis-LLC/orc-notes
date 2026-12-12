@@ -220,6 +220,39 @@ impl Store {
         Ok(value)
     }
 
+    /// [`Store::write`], waiting at most `within` for the database while
+    /// another process holds it, rather than [`BUSY_TIMEOUT`]: a database
+    /// still held then fails with `DATABASE_BUSY`, and `within` of zero
+    /// tries once. SQLite's own wait can overshoot its limit by a tenth of
+    /// a second or more, so this tries again itself, every
+    /// [`Store::RETRY_HELD`], and stops on time, as a command's network
+    /// budget needs (sync-service FR-038, #202).
+    pub fn write_within<T>(
+        &mut self,
+        within: Duration,
+        f: impl Fn(&Connection) -> Result<T>,
+    ) -> Result<T> {
+        let deadline = std::time::Instant::now() + within;
+        self.conn.busy_timeout(Duration::ZERO)?;
+        let written = loop {
+            match self.write(&f) {
+                Err(error) if error.code == ErrorCode::DatabaseBusy => {
+                    let left = deadline.saturating_duration_since(std::time::Instant::now());
+                    if left.is_zero() {
+                        break Err(error);
+                    }
+                    std::thread::sleep(left.min(Store::RETRY_HELD));
+                }
+                other => break other,
+            }
+        };
+        self.conn.busy_timeout(BUSY_TIMEOUT)?;
+        written
+    }
+
+    /// How often [`Store::write_within`] tries a held database again.
+    pub const RETRY_HELD: Duration = Duration::from_millis(5);
+
     /// Runs `f` in one `BEGIN IMMEDIATE` transaction with no write scope of
     /// its own, for a replay that sets its own ([`crate::sync::replay`]),
     /// or in a savepoint during a catch-up.
