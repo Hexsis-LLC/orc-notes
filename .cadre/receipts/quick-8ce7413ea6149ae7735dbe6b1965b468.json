@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-8ce7413ea6149ae7735dbe6b1965b468",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "c822ffa06d65673e1c73ff1d07d5fae6c5a6a5d7d6c37097dce4ec0643709e51",
+  "baseCommit": "87e8b762101f22d8805d6b7278b6c84f74f26713",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/docs-menu-bar-close-fallback.json",
+      "sha256": "70cbda5f7680b3f9f7a66a7f5047d52e4c6895d3cd1b4c6c7c70fdd3f2d6e8cb"
+    }
+  ]
+}

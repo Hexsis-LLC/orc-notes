@@ -47,7 +47,7 @@ Do this only for a copy installed from the Hexsis tap.
 ### The window and the menu bar
 
 - Orc Notes shows its icon in the menu bar. Its menu has **Show Orc Notes** and **Quit Orc Notes**.
-- Closing the window, or ⌘W, asks whether to keep Orc Notes running in the menu bar, where it keeps watching for changes, or quit. While it keeps running, its Dock icon is hidden until the window shows again. Check **Don't ask again** to make your answer stick, and change it in **Settings › General**, which can also keep it running or quit without asking.
+- Closing the window, or ⌘W, asks whether to keep Orc Notes running in the menu bar, where it keeps watching for changes, or quit. While it keeps running, its Dock icon is hidden until the window shows again. Check **Don't ask again** to make your answer stick, and change it in **Settings › General**, which can also keep it running or quit without asking. If the menu bar item couldn't be shown, closing the window quits the app whatever the setting, so the window is never left where nothing can bring it back.
 - ⌘Q always quits.
 
 ### Updates
