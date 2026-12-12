@@ -22,6 +22,7 @@
 use crate::error::{Error, Result};
 use crate::sync::scope;
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
 
 /// The tables an undo log never records: what stays on this machine, so
 /// rewinding an operation never takes back this machine's own bookkeeping.
@@ -139,6 +140,7 @@ fn install(conn: &Connection) -> Result<()> {
     let mut sql = format!(
         "CREATE TEMP TABLE orcnotes_undo (id INTEGER PRIMARY KEY, statement TEXT NOT NULL);
          CREATE TEMP TABLE orcnotes_undo_on (recording INTEGER NOT NULL);
+         CREATE TEMP TABLE orcnotes_set_aside (id INTEGER PRIMARY KEY, tbl TEXT NOT NULL, row INTEGER NOT NULL, whole TEXT, refs TEXT NOT NULL);
          INSERT INTO {ON} (recording) VALUES (0);"
     );
     for table in tables
@@ -314,17 +316,20 @@ pub fn unconfirmed(conn: &Connection, gid: &str) -> Result<Vec<Unconfirmed>> {
 /// Takes back this machine's operations of the workspace `gid` the service
 /// hasn't numbered ([`unconfirmed`]) through their undo logs, newest first,
 /// dropping each log once applied:
-/// the operations it rewound, oldest first, to apply again. A log that's
-/// missing, can't be read, or would break a constraint or a foreign key, as
-/// when a write that's never rewound, such as a global instruction's
-/// pending row, still names a row the log deletes, takes nothing back: the
-/// rewind gives why instead (review of PR #210, M1), and the caller logs
-/// the arrival as a conflict. Any other failure fails the rewind.
+/// the operations it rewound, oldest first, to apply again. A row outside
+/// them that names a row it takes back is set aside ([`set_aside`]), and
+/// [`put_back`] once the operation that makes that row is applied again. A
+/// log that's missing, can't be read, or would break a constraint, or a row
+/// that can't be set aside, takes nothing back: the rewind gives why
+/// instead (review of PR #210, M1), and the caller stops the workspace's
+/// sync here ([`crate::sync::stopped`]). Any other failure fails the
+/// rewind.
 pub fn rewind(
     conn: &Connection,
     gid: &str,
 ) -> Result<std::result::Result<Vec<Unconfirmed>, String>> {
     let ops = unconfirmed(conn, gid)?;
+    install(conn)?;
     conn.execute_batch("SAVEPOINT orcnotes_rewind")?;
     match take_back(conn, &ops) {
         Ok(None) => {
@@ -375,7 +380,37 @@ fn take_back(conn: &Connection, ops: &[Unconfirmed]) -> Result<Option<String>> {
                 )));
             }
         };
+        // The global ID of each row the log deletes, read before any of its
+        // statements runs: the log empties a row's global ID, which a trigger
+        // filled in after the insert, before it deletes the row.
+        let mut gids = std::collections::BTreeMap::new();
+        for (table, row) in statements
+            .iter()
+            .filter_map(|statement| deleted_row(statement))
+        {
+            if !LOCAL_TABLES.contains(&table.as_str()) && has_column(conn, &table, "gid")? {
+                let gid: Option<String> = conn
+                    .query_row(
+                        &format!("SELECT gid FROM main.\"{table}\" WHERE rowid = ?1"),
+                        [row],
+                        |found| found.get(0),
+                    )
+                    .optional()?
+                    .flatten();
+                if let Some(gid) = gid {
+                    gids.insert((table, row), gid);
+                }
+            }
+        }
         for statement in statements {
+            if let Some((table, row)) = deleted_row(&statement)
+                && let Some(why) = set_aside(conn, &table, row, gids.get(&(table.clone(), row)))?
+            {
+                return Ok(Some(format!(
+                    "this machine's operation {} couldn't be rewound: {why}",
+                    op.op
+                )));
+            }
             match run_undo(conn, &statement) {
                 Ok(()) => {}
                 Err(rusqlite::Error::SqliteFailure(failure, message))
@@ -398,6 +433,326 @@ fn take_back(conn: &Connection, ops: &[Unconfirmed]) -> Result<Option<String>> {
         }
     }
     Ok(None)
+}
+
+/// The table and row ID an undo log's statement deletes, if it deletes one:
+/// what takes back an insert.
+fn deleted_row(statement: &str) -> Option<(String, i64)> {
+    let rest = statement.strip_prefix("DELETE FROM main.\"")?;
+    let (table, rest) = rest.split_once('"')?;
+    let row = rest.strip_prefix(" WHERE rowid = ")?.trim().parse().ok()?;
+    Some((table.to_owned(), row))
+}
+
+/// One column of a row set aside, and the row it named: its table and
+/// global ID.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Named {
+    column: String,
+    table: String,
+    /// The column of `table` the row names, `rowid` when it names none.
+    to: String,
+    gid: String,
+}
+
+/// Sets aside the rows outside the operations a rewind takes back that name
+/// the row `row` of `table`, which the rewind is about to delete, as a
+/// global instruction's pending row names a session this machine started
+/// ahead of the service's order (sync-service FR-019; review of PR #210,
+/// M1). A row naming it in a column that may be empty keeps its place with
+/// the column emptied; one that must name it is taken out whole. Each is
+/// put back by [`put_back`], naming the row by its global ID, so a row ID
+/// the arrival takes meanwhile never receives it. Why it can't be done, if
+/// it can't: a row it must find again has no global ID, or a name spans
+/// several columns. A row taken out whole that others name, as a
+/// checkpoint's items name it, has them set aside in turn. `gid` is the
+/// row's global ID, read before its undo log began.
+fn set_aside(
+    conn: &Connection,
+    table: &str,
+    row: i64,
+    gid: Option<&String>,
+) -> Result<Option<String>> {
+    if LOCAL_TABLES.contains(&table) {
+        return Ok(None);
+    }
+    set_aside_naming(conn, table, row, gid, 0)
+}
+
+/// How deep [`set_aside_naming`] follows rows taken out whole that other
+/// rows name in turn, as a checkpoint's items name it, before it gives up.
+const SET_ASIDE_DEPTH: usize = 8;
+
+/// Sets aside each row naming the row `row` of `table`, whose global ID is
+/// `gid`: [`set_aside`], `depth` rows below the row the rewind deletes. A
+/// row taken out whole has the rows naming it set aside first, put back
+/// after it.
+fn set_aside_naming(
+    conn: &Connection,
+    table: &str,
+    row: i64,
+    gid: Option<&String>,
+    depth: usize,
+) -> Result<Option<String>> {
+    for (child, from, to, columns) in naming(conn, table)? {
+        let rows = named_by(conn, &child, &from, table, &to, row)?;
+        if rows.is_empty() {
+            continue;
+        }
+        if columns > 1 {
+            return Ok(Some(format!(
+                "a row of {child} names the {table} row it takes back through several columns"
+            )));
+        }
+        let Some(gid) = gid.cloned() else {
+            return Ok(Some(format!(
+                "a row of {child} names the {table} row it takes back, which has no global ID to name it by again"
+            )));
+        };
+        let named = serde_json::to_string(&[Named {
+            column: from.clone(),
+            table: table.to_owned(),
+            to: to.clone(),
+            gid,
+        }])?;
+        let nullable = !not_null(conn, &child, &from)?;
+        for child_row in rows {
+            if nullable {
+                conn.execute(
+                    &format!("UPDATE main.\"{child}\" SET \"{from}\" = NULL WHERE rowid = ?1"),
+                    [child_row],
+                )?;
+                conn.execute(
+                    "INSERT INTO temp.orcnotes_set_aside (tbl, row, whole, refs) VALUES (?1, ?2, NULL, ?3)",
+                    params![child, child_row, named],
+                )?;
+                continue;
+            }
+            if depth + 1 >= SET_ASIDE_DEPTH {
+                return Ok(Some(format!(
+                    "a row of {child} names the {table} row it takes back, through more rows naming each other than it follows"
+                )));
+            }
+            let whole: String = conn.query_row(
+                &format!(
+                    "SELECT json_object({}) FROM main.\"{child}\" WHERE rowid = ?1",
+                    columns_of(conn, &child)?
+                        .iter()
+                        .map(|column| format!("'{column}', \"{column}\""))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+                [child_row],
+                |found| found.get(0),
+            )?;
+            conn.execute(
+                "INSERT INTO temp.orcnotes_set_aside (tbl, row, whole, refs) VALUES (?1, ?2, ?3, ?4)",
+                params![child, child_row, whole, named],
+            )?;
+            let child_gid: Option<String> = if has_column(conn, &child, "gid")? {
+                conn.query_row(
+                    &format!("SELECT gid FROM main.\"{child}\" WHERE rowid = ?1"),
+                    [child_row],
+                    |found| found.get(0),
+                )?
+            } else {
+                None
+            };
+            if let Some(why) =
+                set_aside_naming(conn, &child, child_row, child_gid.as_ref(), depth + 1)?
+            {
+                return Ok(Some(why));
+            }
+            conn.execute(
+                &format!("DELETE FROM main.\"{child}\" WHERE rowid = ?1"),
+                [child_row],
+            )?;
+        }
+    }
+    Ok(None)
+}
+
+/// Puts back each row [`set_aside`] set aside whose named rows are back,
+/// naming each by its global ID: called after each operation a rewind took
+/// back is applied again. A row taken out whole goes back in its old row ID
+/// when that's free, replacing one the operation applied again made in its
+/// place; one that no longer fits is left out, as no machine then holds
+/// what it named.
+pub fn put_back(conn: &Connection) -> Result<()> {
+    install(conn)?;
+    let aside: Vec<(i64, String, i64, Option<String>, String)> = {
+        let mut stmt = conn
+            .prepare("SELECT id, tbl, row, whole, refs FROM temp.orcnotes_set_aside ORDER BY id")?;
+        stmt.query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<_>>()?
+    };
+    'rows: for (id, table, row, whole, refs) in aside {
+        let named: Vec<Named> = serde_json::from_str(&refs)?;
+        let mut found = Vec::new();
+        for named in &named {
+            let back: Option<i64> = conn
+                .query_row(
+                    &format!(
+                        "SELECT \"{}\" FROM main.\"{}\" WHERE gid = ?1",
+                        named.to, named.table
+                    ),
+                    [&named.gid],
+                    |found| found.get(0),
+                )
+                .optional()?;
+            match back {
+                Some(back) => found.push((named.column.clone(), back)),
+                None => continue 'rows,
+            }
+        }
+        let put = match &whole {
+            None => found.iter().try_for_each(|(column, back)| {
+                conn.execute(
+                    &format!("UPDATE main.\"{table}\" SET \"{column}\" = ?1 WHERE rowid = ?2"),
+                    params![back, row],
+                )
+                .map(|_| ())
+            }),
+            Some(whole) => {
+                let mut values: serde_json::Map<String, serde_json::Value> =
+                    serde_json::from_str(whole)?;
+                for (column, back) in &found {
+                    values.insert(column.clone(), (*back).into());
+                }
+                let free: bool = conn.query_row(
+                    &format!("SELECT NOT EXISTS (SELECT 1 FROM main.\"{table}\" WHERE rowid = ?1)"),
+                    [row],
+                    |found| found.get(0),
+                )?;
+                let mut names: Vec<String> =
+                    values.keys().map(|name| format!("\"{name}\"")).collect();
+                let mut slots: Vec<String> =
+                    (1..=values.len()).map(|at| format!("?{at}")).collect();
+                let mut bound: Vec<rusqlite::types::Value> =
+                    values.values().map(json_value).collect();
+                if free {
+                    names.push("rowid".to_owned());
+                    slots.push(format!("?{}", bound.len() + 1));
+                    bound.push(rusqlite::types::Value::Integer(row));
+                }
+                conn.execute(
+                    &format!(
+                        "INSERT OR REPLACE INTO main.\"{table}\" ({}) VALUES ({})",
+                        names.join(", "),
+                        slots.join(", ")
+                    ),
+                    rusqlite::params_from_iter(bound),
+                )
+                .map(|_| ())
+            }
+        };
+        match put {
+            Ok(()) => {}
+            Err(rusqlite::Error::SqliteFailure(failure, _))
+                if failure.code == rusqlite::ErrorCode::ConstraintViolation => {}
+            Err(error) => return Err(error.into()),
+        }
+        conn.execute("DELETE FROM temp.orcnotes_set_aside WHERE id = ?1", [id])?;
+    }
+    Ok(())
+}
+
+/// Forgets the rows set aside whose named rows never came back, once every
+/// operation a rewind took back is applied again: no machine holds what
+/// they named, so they go with it.
+pub fn forget_set_aside(conn: &Connection) -> Result<()> {
+    install(conn)?;
+    conn.execute("DELETE FROM temp.orcnotes_set_aside", [])?;
+    Ok(())
+}
+
+/// A JSON value as SQLite stores it.
+fn json_value(value: &serde_json::Value) -> rusqlite::types::Value {
+    use rusqlite::types::Value;
+    match value {
+        serde_json::Value::Null => Value::Null,
+        serde_json::Value::Bool(flag) => Value::Integer(i64::from(*flag)),
+        serde_json::Value::Number(number) => match number.as_i64() {
+            Some(integer) => Value::Integer(integer),
+            None => Value::Real(number.as_f64().unwrap_or_default()),
+        },
+        serde_json::Value::String(text) => Value::Text(text.clone()),
+        other => Value::Text(other.to_string()),
+    }
+}
+
+/// Each foreign key naming `table`, outside [`LOCAL_TABLES`]: the table it's
+/// in, its column, the column of `table` it names (its row ID when none),
+/// and how many columns the key spans.
+fn naming(conn: &Connection, table: &str) -> Result<Vec<(String, String, String, i64)>> {
+    let mut stmt = conn.prepare(
+        "SELECT m.name, f.\"from\", COALESCE(f.\"to\", 'rowid'),
+                (SELECT COUNT(*) FROM pragma_foreign_key_list(m.name) g WHERE g.id = f.id)
+           FROM main.sqlite_master m, pragma_foreign_key_list(m.name) f
+          WHERE m.type = 'table' AND f.\"table\" = ?1 AND f.seq = 0
+          ORDER BY m.name, f.id",
+    )?;
+    let keys = stmt
+        .query_map([table], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<rusqlite::Result<Vec<(String, String, String, i64)>>>()?;
+    Ok(keys
+        .into_iter()
+        .filter(|(child, ..)| !LOCAL_TABLES.contains(&child.as_str()))
+        .collect())
+}
+
+/// The row IDs of `child` whose `from` names the row `row` of `table`
+/// through its column `to`.
+fn named_by(
+    conn: &Connection,
+    child: &str,
+    from: &str,
+    table: &str,
+    to: &str,
+    row: i64,
+) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT c.rowid FROM main.\"{child}\" c
+          WHERE c.\"{from}\" = (SELECT t.\"{to}\" FROM main.\"{table}\" t WHERE t.rowid = ?1)"
+    ))?;
+    let rows = stmt
+        .query_map([row], |found| found.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
+fn columns_of(conn: &Connection, table: &str) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT name FROM pragma_table_info(?1) ORDER BY cid")?;
+    let columns = stmt
+        .query_map([table], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(columns)
+}
+
+fn has_column(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info(?1) WHERE name = ?2)",
+        params![table, column],
+        |row| row.get(0),
+    )?)
+}
+
+fn not_null(conn: &Connection, table: &str, column: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT \"notnull\" OR pk > 0 FROM pragma_table_info(?1) WHERE name = ?2",
+        params![table, column],
+        |row| row.get(0),
+    )?)
 }
 
 /// Applies an undo log: its statements, in order. A row changed since is

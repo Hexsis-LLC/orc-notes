@@ -348,41 +348,100 @@ mod given_the_mac_wrote_first_and_the_pc_wrote_before_catching_up {
     }
 }
 
+/// The command `run`'s refusal advises, from `starting`, as its words,
+/// `<why>` filled in: what an agent following it runs.
+fn advised(run: &support::Run, starting: &str) -> Vec<String> {
+    let message = run.json()["error"]["message"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    let at = message
+        .find(&format!("`{starting}"))
+        .unwrap_or_else(|| panic!("no `{starting}` advised in: {message}"));
+    let rest = &message[at + 1..];
+    let command = rest[..rest.find('`').unwrap()].replace("<why>", "The undo log is mended.");
+    let mut words = vec![String::new()];
+    let mut quoted = false;
+    for c in command.chars() {
+        match c {
+            '\'' => quoted = !quoted,
+            ' ' if !quoted => words.push(String::new()),
+            c => words.last_mut().unwrap().push(c),
+        }
+    }
+    words.into_iter().skip(1).collect()
+}
+
+/// How many sessions named `name` the pc's copies of other machines hold.
+fn in_copies(env: &Env, name: &str) -> i64 {
+    let mut found = 0;
+    for entry in std::fs::read_dir(env.data.join("sync").join("machines")).unwrap() {
+        let db = entry.unwrap().path().join("orcnotes.db");
+        if db.exists() {
+            found += rusqlite::Connection::open(db)
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM sessions WHERE name = ?1",
+                    [name],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap();
+        }
+    }
+    found
+}
+
+/// A rewind that can't be made stops the workspace's sync here, rather
+/// than dropping the arrival or applying it on top (sync-service FR-019,
+/// AC-045; orchestrator's answer on PR #210).
 mod given_a_broken_undo_log_of_the_pcs_write {
     use super::*;
+
+    /// The mac's entry, ordered before the pc's, meets the pc's own entry,
+    /// whose undo log can't be read: the mac's operation, and the pc's
+    /// undo log as it was.
+    fn stopped() -> (SyncService, Env, Env, String, String, i64, support::Run) {
+        let (service, mac, pc) = setup();
+        add_entry(&mac, "s1", "From the mac");
+        let theirs = last_op(&mac);
+        mac.ok(&["sync", "now"]);
+        add_entry(&pc, "p1", "From the pc");
+        let undo: String = one(&pc, "SELECT undo FROM sync_undo");
+        pc.sql("UPDATE sync_undo SET undo = 'not an undo log'");
+        let before = cursor(&pc);
+        let run = pc.run(&["--json", "sync", "now"]);
+        (service, mac, pc, theirs, undo, before, run)
+    }
 
     mod when_the_pc_syncs_after_the_macs_earlier_write {
         use super::*;
 
-        fn act() -> (SyncService, Env, String, i64, support::Run) {
-            let (service, mac, pc) = setup();
-            add_entry(&mac, "s1", "From the mac");
-            let theirs = last_op(&mac);
-            mac.ok(&["sync", "now"]);
-            add_entry(&pc, "p1", "From the pc");
-            pc.sql("UPDATE sync_undo SET undo = 'not an undo log'");
-            let before = cursor(&pc);
-            let run = pc.run(&["--json", "sync", "now"]);
-            (service, pc, theirs, before, run)
-        }
-
         #[test]
         fn then_the_sync_succeeds() {
-            let (_service, _pc, _theirs, _before, run) = act();
+            let (_service, _mac, _pc, _theirs, _undo, _before, run) = stopped();
 
             assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
         }
 
         #[test]
-        fn then_the_macs_operation_is_logged_as_a_conflict() {
-            let (_service, pc, theirs, _before, _run) = act();
+        fn then_the_macs_operation_isnt_logged_as_applied_here() {
+            let (_service, _mac, pc, theirs, _undo, _before, _run) = stopped();
 
-            assert_eq!(applied(&pc, &theirs).0, "conflict");
+            assert_eq!(
+                connection(&pc)
+                    .query_row(
+                        "SELECT COUNT(*) FROM sync_applied WHERE op = ?1",
+                        [&theirs],
+                        |row| row.get::<_, i64>(0),
+                    )
+                    .unwrap(),
+                0
+            );
         }
 
         #[test]
         fn then_the_pcs_entry_is_still_there() {
-            let (_service, pc, _theirs, _before, _run) = act();
+            let (_service, _mac, pc, _theirs, _undo, _before, _run) = stopped();
 
             assert_eq!(
                 one::<i64>(
@@ -395,39 +454,241 @@ mod given_a_broken_undo_log_of_the_pcs_write {
 
         #[test]
         fn then_the_cursor_moves_past_the_macs_operation() {
-            let (_service, pc, _theirs, before, _run) = act();
+            let (_service, _mac, pc, _theirs, _undo, before, _run) = stopped();
 
             assert!(cursor(&pc) > before);
+        }
+
+        #[test]
+        fn then_a_write_to_the_workspace_is_refused_with_sync_workspace_stopped() {
+            let (_service, _mac, pc, _theirs, _undo, _before, _run) = stopped();
+
+            let refused = pc.run(&[
+                "--json",
+                "--session",
+                "p1",
+                "entry",
+                "add",
+                "Another from the pc",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ]);
+
+            assert_eq!(
+                refused.json()["error"]["code"],
+                "SYNC_WORKSPACE_STOPPED",
+                "{}",
+                refused.stdout
+            );
+        }
+
+        #[test]
+        fn then_sync_status_shows_the_workspace_stopped_with_the_command_that_recovers_it() {
+            let (_service, _mac, pc, _theirs, _undo, _before, _run) = stopped();
+
+            let status = pc.json(&["sync", "status"]);
+
+            let stopped = &status["data"]["stopped_workspaces"][0];
+            assert_eq!(
+                (
+                    stopped["workspace"].as_str(),
+                    stopped["command"]
+                        .as_str()
+                        .is_some_and(|command| command.starts_with("orcnotes sync rebuild repo "))
+                ),
+                (Some("repo"), true),
+                "{status}"
+            );
+        }
+
+        #[test]
+        fn then_another_workspace_goes_on_syncing() {
+            let (_service, mac, pc, _theirs, _undo, _before, _run) = stopped();
+            let other = mac.root.path().join("elsewhere").join("other");
+            std::fs::create_dir_all(other.join(".git")).unwrap();
+            mac.run_with(&other, &["init"], &[]);
+            mac.run_with(
+                &other,
+                &["session", "start", "o1", "--harness", "claude-code"],
+                &[],
+            );
+            mac.ok(&["sync", "now"]);
+
+            pc.ok(&["sync", "now"]);
+
+            assert_eq!(in_copies(&pc, "o1"), 1);
+        }
+    }
+
+    mod when_the_undo_log_is_mended_and_the_pc_follows_the_refusals_advice {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Env, support::Run) {
+            let (service, mac, pc, _theirs, undo, _before, _run) = stopped();
+            let refused = pc.run(&[
+                "--json",
+                "--session",
+                "p1",
+                "entry",
+                "add",
+                "Another from the pc",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ]);
+            connection(&pc)
+                .execute("UPDATE sync_undo SET undo = ?1", [&undo])
+                .unwrap();
+            let command = advised(&refused, "orcnotes sync rebuild");
+            let mut args = vec!["--json"];
+            args.extend(command.iter().map(String::as_str));
+            let run = pc.run(&args);
+            (service, mac, pc, run)
+        }
+
+        #[test]
+        fn then_the_rebuild_succeeds() {
+            let (_service, _mac, _pc, run) = act();
+
+            assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+        }
+
+        #[test]
+        fn then_the_macs_entry_is_on_the_pc() {
+            let (_service, _mac, pc, _run) = act();
+
+            assert_eq!(
+                one::<i64>(
+                    &pc,
+                    "SELECT COUNT(*) FROM entries WHERE title = 'From the mac'"
+                ),
+                1
+            );
+        }
+
+        #[test]
+        fn then_sync_status_shows_no_workspace_stopped() {
+            let (_service, _mac, pc, _run) = act();
+
+            let status = pc.json(&["sync", "status"]);
+
+            assert_eq!(status["data"]["stopped_workspaces"], serde_json::json!([]));
+        }
+
+        #[test]
+        fn then_the_pcs_later_write_reaches_the_mac() {
+            let (_service, mac, pc, _run) = act();
+            add_entry(&pc, "p1", "Later from the pc");
+            pc.ok(&["sync", "now"]);
+
+            mac.ok(&["sync", "now"]);
+
+            assert_eq!(
+                one::<i64>(
+                    &mac,
+                    "SELECT COUNT(*) FROM entries WHERE title IN ('From the pc', 'Later from the pc')"
+                ),
+                2
+            );
+        }
+
+        #[test]
+        fn then_both_machines_hold_the_same_entries() {
+            let (_service, mac, pc, _run) = act();
+            pc.ok(&["sync", "now"]);
+
+            mac.ok(&["sync", "now"]);
+
+            assert_eq!(entries(&pc), entries(&mac));
+        }
+    }
+
+    mod when_the_pc_rebuilds_a_workspace_whose_sync_hasnt_stopped {
+        use super::*;
+
+        #[test]
+        fn then_it_is_refused_with_no_change() {
+            let (_service, _mac, pc) = setup();
+
+            let run = pc.run(&[
+                "--json",
+                "sync",
+                "rebuild",
+                "repo",
+                "--reason",
+                "Just in case.",
+            ]);
+
+            assert_eq!(run.json()["error"]["code"], "NO_CHANGE", "{}", run.stdout);
         }
     }
 }
 
-mod given_a_global_instruction_pending_for_a_session_the_pc_started_offline {
+/// A row outside the pc's rewound operations that names a row they take
+/// back is set aside and put back by its global ID (sync-service FR-019,
+/// AC-045; review of PR #210, M1).
+mod given_a_global_instruction_added_in_a_session_the_pc_started_offline {
     use super::*;
+
+    /// The pc's `session start p2`, rewound, takes p2's row back, which the
+    /// global instruction's history, written in p2 by an operation of no
+    /// workspace and never rewound, still names.
+    fn started_offline(mac_first: &[&str]) -> (SyncService, Env, Env, String, support::Run) {
+        let (service, mac, mut pc) = setup();
+        pc.settle_first_checkpoints = false;
+        mac.ok(mac_first);
+        let theirs = last_op(&mac);
+        mac.ok(&["sync", "now"]);
+        pc.ok(&["session", "start", "p2", "--harness", "codex"]);
+        pc.ack_pending("p2");
+        pc.ok(&[
+            "--session",
+            "p2",
+            "instructions",
+            "add",
+            "Read the plan first.",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+        let run = pc.run(&["--json", "sync", "now"]);
+        (service, mac, pc, theirs, run)
+    }
+
+    /// How many of the global instruction's history rows name the pc's
+    /// session `name`.
+    fn added_in(env: &Env, name: &str) -> i64 {
+        connection(env)
+            .query_row(
+                "SELECT COUNT(*) FROM instruction_events e
+                   JOIN sessions s ON s.id = e.session_id
+                   JOIN instructions i ON i.id = e.instruction_id
+                  WHERE s.name = ?1 AND i.text = 'Read the plan first.'",
+                [name],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
 
     mod when_the_pc_syncs_after_the_macs_earlier_write {
         use super::*;
 
-        /// The pc's `session start p2` can't be rewound: its undo log
-        /// deletes p2, which the global instruction's pending row, never
-        /// rewound, still names.
         fn act() -> (SyncService, Env, Env, String, support::Run) {
-            let (service, mac, pc) = setup();
-            add_entry(&mac, "s1", "From the mac");
-            let theirs = last_op(&mac);
-            mac.ok(&["sync", "now"]);
-            pc.ok(&["session", "start", "p2", "--harness", "codex"]);
-            pc.ok(&[
-                "instructions",
+            started_offline(&[
+                "--session",
+                "s1",
+                "entry",
                 "add",
-                "Read the plan first.",
-                "--layer",
-                "global",
-                "--cadence",
-                "start",
-            ]);
-            let run = pc.run(&["--json", "sync", "now"]);
-            (service, mac, pc, theirs, run)
+                "From the mac",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ])
         }
 
         #[test]
@@ -438,10 +699,10 @@ mod given_a_global_instruction_pending_for_a_session_the_pc_started_offline {
         }
 
         #[test]
-        fn then_the_macs_operation_is_logged_as_a_conflict() {
+        fn then_the_macs_operation_is_applied_on_the_pc() {
             let (_service, _mac, pc, theirs, _run) = act();
 
-            assert_eq!(applied(&pc, &theirs).0, "conflict");
+            assert_eq!(applied(&pc, &theirs).0, "applied");
         }
 
         #[test]
@@ -452,6 +713,13 @@ mod given_a_global_instruction_pending_for_a_session_the_pc_started_offline {
                 one::<i64>(&pc, "SELECT COUNT(*) FROM sessions WHERE name = 'p2'"),
                 1
             );
+        }
+
+        #[test]
+        fn then_the_instructions_history_still_names_the_pcs_session() {
+            let (_service, _mac, pc, _theirs, _run) = act();
+
+            assert_eq!(added_in(&pc, "p2"), 1);
         }
 
         #[test]
@@ -468,6 +736,29 @@ mod given_a_global_instruction_pending_for_a_session_the_pc_started_offline {
                 ),
                 1
             );
+        }
+    }
+
+    /// The mac's session takes the row ID p2 had while p2 is rewound.
+    mod when_the_macs_earlier_write_starts_a_session_and_the_pc_syncs {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Env, String, support::Run) {
+            started_offline(&["session", "start", "s2", "--harness", "claude-code"])
+        }
+
+        #[test]
+        fn then_the_sync_succeeds() {
+            let (_service, _mac, _pc, _theirs, run) = act();
+
+            assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+        }
+
+        #[test]
+        fn then_the_instructions_history_still_names_the_pcs_session() {
+            let (_service, _mac, pc, _theirs, _run) = act();
+
+            assert_eq!(added_in(&pc, "p2"), 1);
         }
     }
 }

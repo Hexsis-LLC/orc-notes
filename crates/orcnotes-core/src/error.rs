@@ -99,6 +99,9 @@ pub enum ErrorCode {
     SyncConflictPending,
     /// No sync conflict has the ID given to `sync show` or `sync settle`.
     SyncConflictNotFound,
+    /// A linked workspace's sync stopped here, at a rewind this machine
+    /// couldn't make (sync-service FR-019).
+    SyncWorkspaceStopped,
     MachineUnknown,
     InstructionRenumbered,
     /// The instruction belongs to another machine, kept here from its copy
@@ -240,6 +243,7 @@ impl ErrorCode {
         ErrorCode::SyncCopyStopped,
         ErrorCode::SyncConflictPending,
         ErrorCode::SyncConflictNotFound,
+        ErrorCode::SyncWorkspaceStopped,
         ErrorCode::MachineUnknown,
         ErrorCode::InstructionRenumbered,
         ErrorCode::InstructionOnOtherMachine,
@@ -354,6 +358,7 @@ impl ErrorCode {
             ErrorCode::SyncCopyStopped => "SYNC_COPY_STOPPED",
             ErrorCode::SyncConflictPending => "SYNC_CONFLICT_PENDING",
             ErrorCode::SyncConflictNotFound => "SYNC_CONFLICT_NOT_FOUND",
+            ErrorCode::SyncWorkspaceStopped => "SYNC_WORKSPACE_STOPPED",
             ErrorCode::MachineUnknown => "MACHINE_UNKNOWN",
             ErrorCode::InstructionRenumbered => "INSTRUCTION_RENUMBERED",
             ErrorCode::InstructionOnOtherMachine => "INSTRUCTION_ON_OTHER_MACHINE",

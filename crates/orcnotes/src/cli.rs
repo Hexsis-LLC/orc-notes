@@ -251,7 +251,8 @@ impl Command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
-                | SyncCommand::Now => Kind::Skills,
+                | SyncCommand::Now
+                | SyncCommand::Rebuild { .. } => Kind::Skills,
                 SyncCommand::Show { .. } => Kind::Read,
                 SyncCommand::Settle { .. } => Kind::Write,
             },
@@ -392,7 +393,8 @@ impl Command {
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
                 | SyncCommand::Now
-                | SyncCommand::Show { .. } => uses(false),
+                | SyncCommand::Show { .. }
+                | SyncCommand::Rebuild { .. } => uses(false),
                 SyncCommand::Settle { .. } => Some(SETTLES_IN_ITS_SESSION),
             },
             Command::Machine(command) => match command {
@@ -583,7 +585,8 @@ impl Command {
                 | SyncCommand::Disconnect { .. }
                 | SyncCommand::Now
                 | SyncCommand::Show { .. }
-                | SyncCommand::Settle { .. } => takes(false),
+                | SyncCommand::Settle { .. }
+                | SyncCommand::Rebuild { .. } => takes(false),
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => takes(false),
@@ -1989,6 +1992,16 @@ pub enum SyncCommand {
         #[arg(long)]
         drop: bool,
         /// Why, kept with the conflict on every machine.
+        #[arg(long, value_name = "TEXT")]
+        reason: String,
+    },
+    /// Sync a linked workspace again whose sync stopped here, from where it
+    /// stopped: `orcnotes sync status` lists each one, and a write to it is
+    /// refused with SYNC_WORKSPACE_STOPPED until then.
+    Rebuild {
+        /// The workspace's name.
+        workspace: String,
+        /// Why, kept in this machine's sync records.
         #[arg(long, value_name = "TEXT")]
         reason: String,
     },

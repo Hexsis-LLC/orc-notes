@@ -241,6 +241,14 @@ impl Context {
                 }
                 _ => None,
             };
+            // A write to a linked workspace whose sync stopped here would
+            // land on one that differs from the other machines', so it's
+            // refused until `sync rebuild` (sync-service FR-019).
+            if let Some(gid) = draft.as_ref().and_then(|draft| draft.workspace.as_deref())
+                && let Some(refusal) = orcnotes_core::sync::stopped::refusal(tx, gid)?
+            {
+                return Err(refusal);
+            }
             let value = f(tx)?;
             if let Some(draft) = draft {
                 crate::operations::record(tx, draft)?;
