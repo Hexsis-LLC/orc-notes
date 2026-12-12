@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "session-overview-harness",
+  "title": "Session overview and registered harnesses",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-acca5d6ec0b8654abbd7cc95de0d2868",
+    "plan": "op:track-acca5d6ec0b8654abbd7cc95de0d2868",
+    "dependencyContext": "op:track-acca5d6ec0b8654abbd7cc95de0d2868"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-acca5d6ec0b8654abbd7cc95de0d2868"
+    }
+  ]
+}
