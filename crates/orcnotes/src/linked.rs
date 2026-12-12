@@ -42,6 +42,9 @@ pub(crate) struct Own<'a> {
     rewound: BTreeMap<String, Vec<undo::Unconfirmed>>,
     /// How many operations the open transaction has applied or confirmed.
     ops: usize,
+    /// The time this catch-up stamped its last arrival received, so the
+    /// next is stamped strictly later.
+    stamped: Option<String>,
 }
 
 /// The most operations one transaction of a catch-up applies or confirms
@@ -58,6 +61,7 @@ impl<'a> Own<'a> {
             store: None,
             rewound: BTreeMap::new(),
             ops: 0,
+            stamped: None,
         }
     }
 
@@ -167,8 +171,10 @@ impl<'a> Own<'a> {
         let key = crate::link::linked_cursor_key(&gid);
         // This machine receives it now, whenever it was written or reached
         // the service: `changes --since` and `log --since` select by this
-        // (sync-service FR-019).
-        let applied_at = orcnotes_core::clock::system_now();
+        // (sync-service FR-019), so each arrival is stamped strictly later
+        // than the one before, even within one millisecond.
+        let applied_at = orcnotes_core::clock::stamp_after(self.stamped.as_deref());
+        self.stamped = Some(applied_at.clone());
         self.count()?;
         let store = self.store()?;
         if copies::read_key(store.connection(), &key)?.is_some_and(|seq| op.seq <= seq) {

@@ -243,19 +243,29 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             Ok(changed("Touched", &touched).with_instructions(due))
         }
         EntryCommand::History { entry: id } => {
-            let history = ctx.read(|tx, workspace| entry::history(tx, workspace, id))?;
+            let (history, linked) = ctx.read(|tx, workspace| {
+                let linked = !orcnotes_core::sync::links::of(tx, workspace.id)?.is_empty();
+                Ok((entry::history(tx, workspace, id)?, linked))
+            })?;
             let text = history
                 .iter()
                 .map(|version| {
-                    // The machine that wrote it, once machines sync, and a
-                    // version the sync service may still renumber
-                    // (sync-service FR-019).
+                    // The machine that wrote it, and a version the sync
+                    // service may still renumber, in a workspace another
+                    // machine links (sync-service FR-019); elsewhere the
+                    // text reads as before machines synced, and the JSON
+                    // says both everywhere.
                     let on = version
                         .written_on
                         .as_deref()
+                        .filter(|_| linked)
                         .map(|machine| format!(" on {machine}"))
                         .unwrap_or_default();
-                    let unsettled = if version.is_final { "" } else { "  not final" };
+                    let unsettled = if version.is_final || !linked {
+                        ""
+                    } else {
+                        "  not final"
+                    };
                     format!(
                         "v{}  {}  by {}{on}  {}  ({}){unsettled}",
                         version.version,
