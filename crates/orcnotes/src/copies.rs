@@ -192,6 +192,10 @@ pub struct Applied {
     pub ignored: Vec<String>,
     /// The deletes that wait to be tried again in this batch.
     pub retrying: Vec<Retrying>,
+    /// How many operations this machine's own database applied or took back
+    /// in this batch, each arrival, rewind and operation applied again
+    /// counted once.
+    pub replays: usize,
 }
 
 /// Where the copy of the machine `machine` lives in the data folder `data`.
@@ -301,7 +305,8 @@ pub(crate) fn advance(tx: &rusqlite::Connection, key: &str, seq: i64) -> Result<
 /// this machine's own database ([`crate::linked::Own`]), where this
 /// machine's own operations, relayed back, are confirmed. That commits as
 /// it goes, at most [`crate::linked::PER_TRANSACTION`] operations a
-/// transaction and before each operation applied into a copy; this
+/// transaction, or as many as it rewound, and before each operation applied
+/// into a copy; this
 /// machine's cursor moves at the end.
 pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied> {
     let mut applied = Applied::default();
@@ -343,6 +348,7 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
             Outcome::Ignored(why) => applied.ignored.push(why),
         }
     }
+    applied.replays = own.replays();
     own.finish(ops.iter().max_by_key(|op| op.seq))?;
     applied.cursor = cursor(data)?;
     Ok(applied)
@@ -1505,6 +1511,9 @@ pub struct CaughtUp {
     pub rebuilt: bool,
     /// The deletes ignored, each saying which (workspace-delete FR-011).
     pub ignored: Vec<String>,
+    /// How many operations this machine's own database applied or took
+    /// back, as [`Applied::replays`] counts them.
+    pub replays: usize,
 }
 
 /// Fetches every operation the service holds after this machine's cursor,
@@ -1552,6 +1561,7 @@ pub fn catch_up(
         let page = apply_relayed(data, &connection.machine.id, &answer.ops, seen)?;
         caught.received += page.received;
         caught.applied += page.applied;
+        caught.replays += page.replays;
         caught.stopped.extend(page.stopped);
         caught.ignored.extend(page.ignored);
         tried.extend(page.retrying.into_iter().map(|retrying| retrying.machine));
@@ -1584,6 +1594,9 @@ pub struct Page {
     pub ignored: Vec<String>,
     /// The deletes that wait to be tried again.
     pub retrying: Vec<Retrying>,
+    /// How many operations this machine's own database applied or took
+    /// back, as [`Applied::replays`] counts them.
+    pub replays: usize,
 }
 
 /// Applies operations as the service relays them, `{seq, received_at,
@@ -1605,6 +1618,7 @@ pub fn apply_relayed(
     let flush = |ops: &mut Vec<Relayed>, page: &mut Page| -> Result<()> {
         let applied = apply(data, this_machine, ops)?;
         page.applied += applied.applied;
+        page.replays += applied.replays;
         page.stopped.extend(applied.stopped);
         page.ignored.extend(applied.ignored);
         page.retrying.extend(applied.retrying);

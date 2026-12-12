@@ -5,7 +5,8 @@
 //! This machine applies its own write at once, as an unconfirmed operation
 //! with an undo log ([`orcnotes_core::sync::undo`]). A catch-up of this
 //! machine's own database commits as it goes, at most [`PER_TRANSACTION`]
-//! operations a transaction, its cursor moved at the end ([`Own`]): when
+//! operations a transaction, or as many as it rewound, its cursor moved at
+//! the end ([`Own`]): when
 //! another machine's operation of a workspace held here
 //! arrives, this machine rewinds its unconfirmed operations of that
 //! workspace, applies the arrival, and applies them again on top, each
@@ -29,7 +30,8 @@ use std::path::Path;
 
 /// A catch-up of this machine's own database: opened at its first
 /// operation, it holds the `apply.lock` of the workspaces linked here and a
-/// transaction, which commits after [`PER_TRANSACTION`] operations, before
+/// transaction, which commits after [`PER_TRANSACTION`] operations, or as
+/// many as it rewound when that's more ([`Own::count`]), before
 /// an operation applied into a copy ([`Own::commit_so_far`]), and at
 /// [`Own::finish`] with the cursor. Dropped unfinished, as when applying
 /// fails, it rolls back the open transaction.
@@ -51,12 +53,20 @@ pub(crate) struct Own<'a> {
     stopped_again: bool,
     /// How many times it has let go of the `apply.lock`.
     released: usize,
+    /// How many of this machine's own operations the open transaction
+    /// rewound, which it applies again before it commits.
+    taken: usize,
+    /// How many operations this catch-up applied or took back here, each
+    /// arrival, rewind and operation applied again counted once.
+    replays: usize,
 }
 
 /// The most operations one transaction of a catch-up applies or confirms
-/// here: it commits after them, and before an operation applied into a
-/// copy, so an agent's write in another process never waits on a whole
-/// page of them (sync-service FR-019, NFR-004; review of PR #210, M2).
+/// here, unless it rewound more of this machine's own: it commits after
+/// them, and before an operation applied into a copy, so an agent's write
+/// in another process never waits on a whole page of them (sync-service
+/// FR-019, NFR-004; review of PR #210, M2). One that rewound more takes as
+/// many arrivals as it rewound ([`Own::count`]).
 pub(crate) const PER_TRANSACTION: usize = 50;
 
 impl<'a> Own<'a> {
@@ -70,6 +80,8 @@ impl<'a> Own<'a> {
             rebuilding: None,
             stopped_again: false,
             released: 0,
+            taken: 0,
+            replays: 0,
         }
     }
 
@@ -109,13 +121,19 @@ impl<'a> Own<'a> {
         self.apply_rewound()?;
         let mut store = self.store.take().expect("checked above");
         self.ops = 0;
+        self.taken = 0;
         store.end_catch_up(true)
     }
 
     /// Counts one more operation into the open transaction, committing
-    /// what it applied first when it already holds [`PER_TRANSACTION`].
+    /// what it applied first when it already holds [`PER_TRANSACTION`], or
+    /// as many as the operations it rewound when that's more: each
+    /// transaction applies those again, so it takes at least as many
+    /// arrivals, and a catch-up's work stays in proportion to what it
+    /// receives and this machine's unconfirmed backlog (review round 2 of
+    /// PR #210, M; ADR 0028).
     fn count(&mut self) -> Result<()> {
-        if self.ops >= PER_TRANSACTION {
+        if self.ops >= PER_TRANSACTION.max(self.taken) {
             self.commit_so_far()?;
         }
         self.ops += 1;
@@ -136,6 +154,7 @@ impl<'a> Own<'a> {
     /// holds it recorded as facts, applied here at `applied_at`.
     fn replay(&mut self, envelope: &Envelope, applied_at: &str) -> Result<Result<()>> {
         self.store()?;
+        self.replays += 1;
         let store = self.store.take().expect("opened above");
         let (store, result) = operations::replay_into_copy(store, envelope, applied_at);
         self.store = Some(store);
@@ -326,6 +345,8 @@ impl<'a> Own<'a> {
         if applying.is_some() && !self.rewound.contains_key(&gid) {
             match self.store()?.write_unscoped(|tx| undo::rewind(tx, &gid))? {
                 Ok(rewound) => {
+                    self.taken += rewound.len();
+                    self.replays += rewound.len();
                     self.rewound.insert(gid.clone(), rewound);
                 }
                 Err(why) => return self.stop(&gid, op, why),
@@ -406,6 +427,11 @@ impl<'a> Own<'a> {
         self.commit()
     }
 
+    /// How many operations this catch-up has applied or taken back here.
+    pub(crate) fn replays(&self) -> usize {
+        self.replays
+    }
+
     fn apply_rewound(&mut self) -> Result<()> {
         let rewound = std::mem::take(&mut self.rewound);
         let any = !rewound.is_empty();
@@ -457,6 +483,7 @@ impl<'a> Own<'a> {
         self.lock = None;
         self.released += 1;
         self.ops = 0;
+        self.taken = 0;
         committed
     }
 
@@ -709,7 +736,7 @@ mod tests {
         own
     }
 
-    mod given_a_transaction_holding_as_many_operations_as_one_applies {
+    mod given_a_transaction_that_rewound_nothing_holding_as_many_operations_as_one_applies {
         use super::*;
 
         #[test]
@@ -723,7 +750,36 @@ mod tests {
         }
     }
 
-    mod given_a_transaction_holding_fewer_operations_than_one_applies {
+    mod given_a_transaction_that_rewound_more_operations_than_one_applies {
+        use super::*;
+
+        /// The operations of this machine's own it rewound.
+        const TAKEN: usize = 6 * PER_TRANSACTION;
+
+        #[test]
+        fn when_fewer_than_it_rewound_are_counted_then_the_transaction_stays_open() {
+            let data = tempfile::tempdir().unwrap();
+            let mut own = open_with(data.path(), TAKEN - 1);
+            own.taken = TAKEN;
+
+            own.count().unwrap();
+
+            assert!(own.store.is_some());
+        }
+
+        #[test]
+        fn when_as_many_as_it_rewound_are_counted_then_the_transaction_commits_first() {
+            let data = tempfile::tempdir().unwrap();
+            let mut own = open_with(data.path(), TAKEN);
+            own.taken = TAKEN;
+
+            own.count().unwrap();
+
+            assert!(own.store.is_none());
+        }
+    }
+
+    mod given_a_transaction_that_rewound_nothing_holding_fewer_operations_than_one_applies {
         use super::*;
 
         #[test]

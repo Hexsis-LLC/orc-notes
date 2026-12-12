@@ -1138,6 +1138,129 @@ mod given_more_of_the_macs_writes_than_one_transaction_applies {
     }
 }
 
+mod given_the_macs_writes_arriving_over_a_backlog_of_the_pcs_unconfirmed_ones {
+    use super::*;
+
+    /// More of the mac's operations than one page of a catch-up, and more of
+    /// the pc's unconfirmed ones than one transaction applies.
+    const ARRIVALS: usize = 500;
+    const BACKLOG: usize = 300;
+
+    /// The mac logs [`ARRIVALS`] lines and sends them; the pc then logs
+    /// [`BACKLOG`] lines of its own, unconfirmed, and catches up.
+    fn act() -> orcnotes::copies::CaughtUp {
+        let (_service, mac, pc) = setup();
+        mac.relax_context_check();
+        pc.relax_context_check();
+        for number in 0..ARRIVALS {
+            write_in(
+                &mac,
+                "s1",
+                &["log", "add", &format!("From the mac {number}")],
+            );
+        }
+        mac.ok(&["sync", "now"]);
+        for number in 0..BACKLOG {
+            write_in(&pc, "p1", &["log", "add", &format!("From the pc {number}")]);
+        }
+        let files = orcnotes_core::sync::settings::Files::in_dir(&pc.data);
+        orcnotes::copies::catch_up(&files, orcnotes_sync_client::INTERACTIVE).unwrap()
+    }
+
+    mod when_the_pc_catches_up {
+        use super::*;
+
+        /// Each transaction takes at least as many arrivals as the
+        /// operations it rewound, so what it applies again stays in
+        /// proportion (review round 2 of PR #210, M).
+        #[test]
+        fn then_it_replays_at_most_three_times_the_arrivals_and_its_backlog() {
+            let caught = act();
+
+            assert!(
+                caught.replays <= 3 * (ARRIVALS + BACKLOG),
+                "{} replays",
+                caught.replays
+            );
+        }
+    }
+}
+
+mod given_the_macs_entry_and_then_a_line_of_a_workspace_the_pc_holds_in_a_copy {
+    use super::*;
+
+    /// Whether the pc's own database held the mac's entry while the box's
+    /// line, after it, waited for the pc's copy of the box: the mac adds an
+    /// entry to the workspace linked here, the box then logs a line in its
+    /// own, and the pc syncs while the copy's `apply.lock` is held.
+    fn act() -> bool {
+        let (service, mac, pc) = setup();
+        let (_, token) = service.add_machine("box");
+        let boxed = Env::new();
+        boxed.ok(&["init"]);
+        boxed.ok(&["session", "start", "b1", "--harness", "codex"]);
+        boxed.ack_pending("b1");
+        connect(&boxed, &service, &token);
+        boxed.ok(&["sync", "now"]);
+        pc.ok(&["sync", "now"]);
+        add_entry(&mac, "s1", "From the mac");
+        mac.ok(&["sync", "now"]);
+        write_in(&boxed, "b1", &["log", "add", "From the box"]);
+        boxed.ok(&["sync", "now"]);
+        let box_id: String = serde_json::from_str::<Value>(
+            &std::fs::read_to_string(boxed.data.join("sync.json")).unwrap(),
+        )
+        .unwrap()["connection"]["machine"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let lock = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(
+                pc.data
+                    .join("sync")
+                    .join("machines")
+                    .join(box_id)
+                    .join("apply.lock"),
+            )
+            .unwrap();
+        lock.lock().unwrap();
+        std::thread::scope(|scope| {
+            let syncing = scope.spawn(|| pc.run(&["sync", "now"]));
+            let waited = std::time::Instant::now();
+            let mut held = false;
+            while !held && waited.elapsed() < std::time::Duration::from_secs(20) {
+                held = connection(&pc)
+                    .query_row(
+                        "SELECT COUNT(*) FROM entries WHERE title = 'From the mac'",
+                        [],
+                        |row| row.get::<_, i64>(0),
+                    )
+                    .unwrap()
+                    == 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            lock.unlock().unwrap();
+            syncing.join().unwrap();
+            held
+        })
+    }
+
+    mod when_the_pc_syncs {
+        use super::*;
+
+        /// What the catch-up applied here commits before an operation
+        /// applies into a copy, so this database's write lock isn't held
+        /// while it waits for the copy.
+        #[test]
+        fn then_its_database_holds_the_macs_entry_while_the_boxs_line_waits_for_the_copy() {
+            assert!(act());
+        }
+    }
+}
+
 mod given_a_session_the_pcs_clock_finds_stale {
     use super::*;
 
