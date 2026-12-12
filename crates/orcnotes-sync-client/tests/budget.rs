@@ -67,8 +67,7 @@ fn never_answers_while_the_database_is_held(dir: std::path::PathBuf) -> String {
         let mut held = Vec::new();
         for stream in listener.incoming().flatten() {
             if held.is_empty() {
-                let dir = dir.clone();
-                std::thread::spawn(move || hold_the_database(&dir, Duration::from_secs(3)));
+                hold_the_database(&dir, Duration::from_secs(3));
             }
             held.push(stream);
         }
@@ -77,15 +76,23 @@ fn never_answers_while_the_database_is_held(dir: std::path::PathBuf) -> String {
 }
 
 /// Holds the database in `dir` in a write for `how_long`, as another
-/// process writing does.
-fn hold_the_database(dir: &std::path::Path, how_long: Duration) {
-    let mut store = orcnotes_core::Store::open(dir).unwrap();
-    store
-        .write(|_| {
-            std::thread::sleep(how_long);
-            Ok(())
-        })
-        .unwrap();
+/// process writing does, on a thread of its own: returns once the write
+/// holds it, the thread to join.
+fn hold_the_database(dir: &std::path::Path, how_long: Duration) -> std::thread::JoinHandle<()> {
+    let dir = dir.to_owned();
+    let (holding, held) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let mut store = orcnotes_core::Store::open(&dir).unwrap();
+        store
+            .write(|_| {
+                holding.send(()).unwrap();
+                std::thread::sleep(how_long);
+                Ok(())
+            })
+            .unwrap();
+    });
+    held.recv().unwrap();
+    holder
 }
 
 /// A request as the service reads it: its first line and its body.
@@ -145,11 +152,12 @@ fn respond(stream: &mut std::net::TcpStream, status: &str, body: &str) {
 }
 
 /// A listener on loopback that, at its first request, has another process
-/// hold the database in `dir` for 3 seconds and, once it does, answers
+/// hold the database in `dir` for `how_long` and, once it does, answers
 /// with `first`: a status and a body; it accepts every later send, as the
 /// service does. Its address.
 fn answers_while_the_database_is_held(
     dir: std::path::PathBuf,
+    how_long: Duration,
     first: fn(&str) -> (String, String),
 ) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -158,9 +166,7 @@ fn answers_while_the_database_is_held(
         for (answered, mut stream) in listener.incoming().flatten().enumerate() {
             let (_, body) = read_request(&mut stream);
             if answered == 0 {
-                let dir = dir.clone();
-                std::thread::spawn(move || hold_the_database(&dir, Duration::from_secs(3)));
-                std::thread::sleep(Duration::from_millis(150));
+                hold_the_database(&dir, how_long);
                 let (status, answer) = first(&body);
                 respond(&mut stream, &status, &answer);
             } else {
@@ -312,9 +318,7 @@ mod given_another_process_holding_the_database {
     fn when_it_is_held_before_the_write_sends_then_the_write_returns_within_1_5_seconds() {
         let (url, _) = never_answers();
         let (dir, files) = connected_to(&url);
-        let path = dir.path().to_owned();
-        let holder = std::thread::spawn(move || hold_the_database(&path, Duration::from_secs(3)));
-        std::thread::sleep(Duration::from_millis(100));
+        let holder = hold_the_database(dir.path(), Duration::from_secs(3));
         let start = Instant::now();
 
         send::after_write(&files, &Budget::per_command());
@@ -328,9 +332,7 @@ mod given_another_process_holding_the_database {
     fn when_it_is_held_before_the_write_sends_then_its_reason_says_the_next_write_sends_them() {
         let (url, _) = never_answers();
         let (dir, files) = connected_to(&url);
-        let path = dir.path().to_owned();
-        let holder = std::thread::spawn(move || hold_the_database(&path, Duration::from_secs(3)));
-        std::thread::sleep(Duration::from_millis(100));
+        let holder = hold_the_database(dir.path(), Duration::from_secs(3));
 
         let report = send::after_write(&files, &Budget::per_command());
 
@@ -363,7 +365,11 @@ mod given_a_service_that_accepts_the_send_while_the_database_is_held {
 
     fn sent() -> (tempfile::TempDir, Files, Duration, send::Report) {
         let dir = tempfile::tempdir().unwrap();
-        let url = answers_while_the_database_is_held(dir.path().to_owned(), accepts);
+        let url = answers_while_the_database_is_held(
+            dir.path().to_owned(),
+            Duration::from_secs(3),
+            accepts,
+        );
         let files = connected_in(dir.path(), &url);
         let start = Instant::now();
         let report = send::after_write(&files, &Budget::per_command());
@@ -400,6 +406,38 @@ mod given_a_service_that_accepts_the_send_while_the_database_is_held {
     }
 }
 
+mod given_a_service_that_accepts_the_send_while_the_database_is_held_past_what_a_write_waits {
+    use super::*;
+
+    fn accepts(body: &str) -> (String, String) {
+        ("200 OK".to_owned(), accepted(body))
+    }
+
+    /// `sync now`, and the app's worker, send within fixed time limits, not
+    /// a command's network budget (review round 3 of PR #208, L2).
+    mod when_sync_now_sends {
+        use super::*;
+
+        #[test]
+        fn then_its_reason_says_the_database_was_held_past_what_a_write_waits() {
+            let dir = tempfile::tempdir().unwrap();
+            let held = orcnotes_core::store::BUSY_TIMEOUT + Duration::from_secs(1);
+            let url = answers_while_the_database_is_held(dir.path().to_owned(), held, accepts);
+            let files = connected_in(dir.path(), &url);
+
+            let report = send::send(&files, orcnotes_sync_client::INTERACTIVE, true);
+
+            assert_eq!(
+                report.reason.as_deref(),
+                Some(
+                    "another process held this machine's database past the 5 seconds a write waits for it; the next write sends them, or run `orcnotes sync now`"
+                ),
+                "{report:?}"
+            );
+        }
+    }
+}
+
 mod given_a_service_that_asks_for_a_resend_while_the_database_is_held {
     use super::*;
 
@@ -421,7 +459,8 @@ mod given_a_service_that_asks_for_a_resend_while_the_database_is_held {
     /// service that lost the first.
     fn sent() -> (tempfile::TempDir, Files, Duration, send::Report) {
         let dir = tempfile::tempdir().unwrap();
-        let url = answers_while_the_database_is_held(dir.path().to_owned(), gap);
+        let url =
+            answers_while_the_database_is_held(dir.path().to_owned(), Duration::from_secs(3), gap);
         let files = connected_in(dir.path(), &url);
         let mut store = orcnotes_core::Store::open(dir.path()).unwrap();
         store
