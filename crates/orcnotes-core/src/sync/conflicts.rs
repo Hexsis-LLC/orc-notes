@@ -1,0 +1,488 @@
+//! Sync conflicts (sync-service FR-020,
+//! [ADR 0028](../../../../docs/adr/0028-two-way-replay.md)): an operation of
+//! a linked workspace that no longer fits where the service ordered it.
+//!
+//! Each is logged in `sync_conflicts` as `sc<N>`, N the service's sequence
+//! number of the conflicting operation, so every machine that replays the
+//! same order, its copies included, gives it the same ID. It holds its
+//! session: the session's later operations aren't applied but kept with it,
+//! in `held_with`, after the conflicting one, until a `sync.settle`
+//! operation applies them again in order (`redo`) or lets them go (`drop`).
+//!
+//! This machine's own operation that conflicts while it's applied again
+//! ahead of the service's number is logged at once with a provisional
+//! number, below zero, and given its number when the service relays it
+//! back. The log is this machine's own: never sent, nor rewound.
+
+use crate::error::{Error, ErrorCode, Result};
+use crate::sync::operation::{Envelope, Operation};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+
+/// One operation a conflict holds, the conflicting one first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Held {
+    pub op: String,
+    pub kind: String,
+    /// The service's sequence number, once it's known.
+    pub seq: Option<i64>,
+    /// The operation's envelope, as JSON, to apply again.
+    pub envelope: String,
+}
+
+/// A sync conflict as this database logs it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Conflict {
+    /// Its row.
+    pub row: i64,
+    /// `N` of `sc<N>`; below zero until this machine's own conflicting
+    /// operation is numbered by the service.
+    pub number: i64,
+    /// The conflicting operation.
+    pub op: String,
+    /// The workspace, by global ID and name.
+    pub workspace: String,
+    pub workspace_name: String,
+    /// The session it holds, by global ID, and its name here when the
+    /// session is here.
+    pub session: Option<String>,
+    pub session_name: Option<String>,
+    /// Whether the session is here.
+    pub session_here: bool,
+    /// The machine that wrote the conflicting operation, by global ID.
+    pub machine: String,
+    pub kind: String,
+    pub code: String,
+    pub message: String,
+    /// The operations it holds, the conflicting one first.
+    pub held: Vec<Held>,
+    pub raised_at: String,
+    pub settled_at: Option<String>,
+    pub settled_by_op: Option<String>,
+    pub settlement: Option<String>,
+}
+
+impl Conflict {
+    /// Its short ID, `sc<N>`, or none until it's numbered.
+    pub fn id(&self) -> Option<String> {
+        (self.number > 0).then(|| format!("sc{}", self.number))
+    }
+}
+
+/// The session an operation acts in, by global ID: its acting session, or
+/// the session a `session.start` makes.
+pub fn session_of(envelope: &Envelope) -> Option<String> {
+    if let Operation::SessionStart(body) = &envelope.operation {
+        return body.new.gids.first().cloned();
+    }
+    envelope
+        .operation
+        .common(|common| common.session.as_ref().map(|session| session.gid.clone()))
+}
+
+/// The session name an operation names: a `session.start`'s, or its
+/// acting session's as the writer named it.
+fn session_name_of(envelope: &Envelope) -> Option<String> {
+    if let Operation::SessionStart(body) = &envelope.operation {
+        return Some(body.args.name.clone());
+    }
+    envelope
+        .operation
+        .common(|common| common.session.as_ref().map(|session| session.was.clone()))
+}
+
+/// The unsettled conflict in the workspace `workspace` holding the session
+/// `session`, both by global ID, if any.
+pub fn holding(conn: &Connection, workspace: &str, session: &str) -> Result<Option<Conflict>> {
+    Ok(unsettled(conn)?.into_iter().find(|conflict| {
+        conflict.workspace == workspace && conflict.session.as_deref() == Some(session)
+    }))
+}
+
+/// Whether `envelope` is held: an operation, other than a settle, of a
+/// session an unsettled conflict holds. A held one is kept with the
+/// conflict, at `seq` when it's known, and the conflict returned.
+pub fn hold_if_held(
+    conn: &Connection,
+    envelope: &Envelope,
+    seq: Option<i64>,
+) -> Result<Option<Conflict>> {
+    if matches!(envelope.operation, Operation::SyncSettle(_)) {
+        return Ok(None);
+    }
+    let (Some(workspace), Some(session)) = (&envelope.workspace, session_of(envelope)) else {
+        return Ok(None);
+    };
+    let Some(conflict) = holding(conn, workspace, &session)? else {
+        return Ok(None);
+    };
+    let mut held = conflict.held.clone();
+    match held.iter_mut().find(|held| held.op == envelope.op) {
+        Some(already) => already.seq = already.seq.or(seq),
+        None => held.push(Held {
+            op: envelope.op.clone(),
+            kind: envelope.operation.kind(),
+            seq,
+            envelope: serde_json::to_string(envelope)?,
+        }),
+    }
+    conn.execute(
+        "UPDATE sync_conflicts SET held_with = ?2 WHERE id = ?1",
+        params![conflict.row, serde_json::to_string(&held)?],
+    )?;
+    Ok(Some(conflict))
+}
+
+/// Logs `envelope`, which failed with `error`, as a conflict: numbered
+/// `seq` when the service's number is known, and otherwise provisionally.
+/// Logging one already logged changes nothing.
+pub fn raise(
+    conn: &Connection,
+    envelope: &Envelope,
+    seq: Option<i64>,
+    error: &Error,
+    raised_at: &str,
+) -> Result<()> {
+    let Some(workspace) = &envelope.workspace else {
+        return Ok(());
+    };
+    let Some(workspace_id): Option<i64> = conn
+        .query_row(
+            "SELECT id FROM workspaces WHERE gid = ?1",
+            [workspace],
+            |row| row.get(0),
+        )
+        .optional()?
+    else {
+        return Ok(());
+    };
+    let session_id: Option<i64> = match session_of(envelope) {
+        Some(session) => conn
+            .query_row(
+                "SELECT id FROM sessions WHERE gid = ?1",
+                [&session],
+                |row| row.get(0),
+            )
+            .optional()?,
+        None => None,
+    };
+    let number = match seq {
+        Some(seq) => seq,
+        None => {
+            let lowest: i64 = conn.query_row(
+                "SELECT MIN(0, COALESCE(MIN(number), 0)) FROM sync_conflicts",
+                [],
+                |row| row.get(0),
+            )?;
+            lowest - 1
+        }
+    };
+    let held = vec![Held {
+        op: envelope.op.clone(),
+        kind: envelope.operation.kind(),
+        seq,
+        envelope: serde_json::to_string(envelope)?,
+    }];
+    conn.execute(
+        "INSERT INTO sync_conflicts
+             (number, seq, op, workspace_id, session_id, code, message, held_with, raised_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT(op) DO NOTHING",
+        params![
+            number,
+            seq.unwrap_or(0),
+            envelope.op,
+            workspace_id,
+            session_id,
+            error.code.as_str(),
+            error.message,
+            serde_json::to_string(&held)?,
+            raised_at
+        ],
+    )?;
+    Ok(())
+}
+
+/// Gives this machine's operation `op`, relayed back with the service's
+/// `seq`, its number: the conflict it raised provisionally takes `seq` as
+/// its number, and a conflict holding it learns its `seq`.
+pub fn numbered(conn: &Connection, op: &str, seq: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE sync_conflicts SET number = ?2, seq = ?2 WHERE op = ?1 AND number < 0",
+        params![op, seq],
+    )?;
+    for conflict in unsettled(conn)? {
+        if conflict
+            .held
+            .iter()
+            .any(|held| held.op == op && held.seq.is_none())
+        {
+            let held: Vec<Held> = conflict
+                .held
+                .into_iter()
+                .map(|mut held| {
+                    if held.op == op {
+                        held.seq = Some(seq);
+                    }
+                    held
+                })
+                .collect();
+            conn.execute(
+                "UPDATE sync_conflicts SET held_with = ?2 WHERE id = ?1",
+                params![conflict.row, serde_json::to_string(&held)?],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Takes back what this machine's operation `op`, judged ahead of the
+/// service's number, did to the conflicts, as a rewind of it does: the
+/// conflict it raised provisionally goes, and a conflict holding it no
+/// longer does, so it's judged again where the service orders it (review
+/// of PR #212, H1).
+pub fn release(conn: &Connection, op: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM sync_conflicts WHERE op = ?1 AND number < 0",
+        [op],
+    )?;
+    for conflict in unsettled(conn)? {
+        if conflict
+            .held
+            .iter()
+            .any(|held| held.op == op && held.seq.is_none())
+        {
+            let held: Vec<Held> = conflict
+                .held
+                .into_iter()
+                .filter(|held| !(held.op == op && held.seq.is_none()))
+                .collect();
+            conn.execute(
+                "UPDATE sync_conflicts SET held_with = ?2 WHERE id = ?1",
+                params![conflict.row, serde_json::to_string(&held)?],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+const SELECT: &str = "SELECT c.id, c.number, c.op, w.gid, w.name, s.gid, s.name, c.code,
+                             c.message, c.held_with, c.raised_at, c.settled_at,
+                             c.settled_by_op, c.settlement
+                        FROM sync_conflicts c
+                        JOIN workspaces w ON w.id = c.workspace_id
+                        LEFT JOIN sessions s ON s.id = c.session_id";
+
+fn read(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<Vec<Conflict>> {
+    let mut stmt = conn.prepare(&format!(
+        "{SELECT} {filter} ORDER BY c.number < 0, abs(c.number)"
+    ))?;
+    let rows = stmt
+        .query_map(args, |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, String>(4)?,
+                row.get::<_, Option<String>>(5)?,
+                row.get::<_, Option<String>>(6)?,
+                row.get::<_, String>(7)?,
+                row.get::<_, String>(8)?,
+                row.get::<_, Option<String>>(9)?,
+                row.get::<_, String>(10)?,
+                row.get::<_, Option<String>>(11)?,
+                row.get::<_, Option<String>>(12)?,
+                row.get::<_, Option<String>>(13)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows.into_iter()
+        .map(|row| {
+            let held: Vec<Held> = match &row.9 {
+                Some(text) => serde_json::from_str(text)?,
+                None => Vec::new(),
+            };
+            let first = held
+                .first()
+                .map(|held| Envelope::from_json(&held.envelope))
+                .transpose()?;
+            // The session by its row, or, once a rewind of its start took
+            // that row, by its global ID, which its start applied again
+            // gives a new row (review of PR #212, L).
+            let (session, session_name) = match row.5 {
+                Some(session) => (Some(session), row.6),
+                None => {
+                    let session = first.as_ref().and_then(session_of);
+                    let name: Option<String> = match &session {
+                        Some(session) => conn
+                            .query_row(
+                                "SELECT name FROM sessions WHERE gid = ?1",
+                                [session],
+                                |row| row.get(0),
+                            )
+                            .optional()?,
+                        None => None,
+                    };
+                    (session, name)
+                }
+            };
+            let session_here = session_name.is_some();
+            Ok(Conflict {
+                row: row.0,
+                number: row.1,
+                op: row.2,
+                workspace: row.3,
+                workspace_name: row.4,
+                session_here,
+                session,
+                session_name: session_name.or_else(|| first.as_ref().and_then(session_name_of)),
+                machine: first
+                    .as_ref()
+                    .map(|envelope| envelope.machine.clone())
+                    .unwrap_or_default(),
+                kind: held
+                    .first()
+                    .map(|held| held.kind.clone())
+                    .unwrap_or_default(),
+                code: row.7,
+                message: row.8,
+                held,
+                raised_at: row.10,
+                settled_at: row.11,
+                settled_by_op: row.12,
+                settlement: row.13,
+            })
+        })
+        .collect()
+}
+
+/// Every unsettled conflict, numbered ones first, in the service's order.
+pub fn unsettled(conn: &Connection) -> Result<Vec<Conflict>> {
+    read(conn, "WHERE c.settled_at IS NULL", [])
+}
+
+/// The conflict `sc<number>`, settled or not.
+pub fn find(conn: &Connection, number: i64) -> Result<Option<Conflict>> {
+    Ok(read(conn, "WHERE c.number = ?1", [number])?
+        .into_iter()
+        .next())
+}
+
+/// The conflict an ID such as `sc12` names, refused when it isn't one or
+/// no conflict has it.
+pub fn find_by_id(conn: &Connection, id: &str) -> Result<Conflict> {
+    let number = parse_id(id)?;
+    find(conn, number)?.ok_or_else(|| not_found(id))
+}
+
+/// The number of a conflict ID such as `sc12`.
+pub fn parse_id(id: &str) -> Result<i64> {
+    id.strip_prefix("sc")
+        .and_then(|number| number.parse::<i64>().ok())
+        .filter(|number| *number > 0)
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                format!("'{id}' isn't a sync conflict's ID, which is sc and a number, such as sc12; `orcnotes sync show` lists them"),
+            )
+        })
+}
+
+/// The refusal for a conflict ID no conflict here has.
+pub fn not_found(id: &str) -> Error {
+    Error::new(
+        ErrorCode::SyncConflictNotFound,
+        format!(
+            "no sync conflict here is {id}; `orcnotes sync show` lists the conflicts this machine holds"
+        ),
+    )
+}
+
+/// The unsettled conflict holding the session with row `session`, if any.
+pub fn pending_in(conn: &Connection, session: i64) -> Result<Option<Conflict>> {
+    let found: Option<(String, String)> = conn
+        .query_row(
+            "SELECT s.gid, w.gid FROM sessions s JOIN workspaces w ON w.id = s.workspace_id
+              WHERE s.id = ?1",
+            [session],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    match found {
+        Some((session, workspace)) => holding(conn, &workspace, &session),
+        None => Ok(None),
+    }
+}
+
+/// Settles the conflict `sc<number>` by the operation `by_op`, at `at`:
+/// with `drop`, its held operations are logged dropped. A conflict already
+/// settled by `by_op` is left as it is; one settled otherwise refuses with
+/// `NO_CHANGE`.
+pub fn settle(
+    conn: &Connection,
+    number: i64,
+    settlement: &str,
+    by_op: Option<&str>,
+    at: &str,
+) -> Result<Conflict> {
+    let id = format!("sc{number}");
+    let conflict = find(conn, number)?.ok_or_else(|| not_found(&id))?;
+    if conflict.settled_at.is_some() {
+        if by_op.is_some() && conflict.settled_by_op.as_deref() == by_op {
+            return Ok(conflict);
+        }
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "{id} was already settled ({}) at {}",
+                conflict.settlement.as_deref().unwrap_or("?"),
+                conflict.settled_at.as_deref().unwrap_or("?")
+            ),
+        ));
+    }
+    conn.execute(
+        "UPDATE sync_conflicts SET settled_at = ?2, settled_by_op = ?3, settlement = ?4
+          WHERE id = ?1",
+        params![conflict.row, at, by_op, settlement],
+    )?;
+    if settlement == "drop" {
+        for held in &conflict.held {
+            conn.execute(
+                "UPDATE sync_applied SET state = 'dropped' WHERE op = ?1",
+                [&held.op],
+            )?;
+        }
+    }
+    Ok(conflict)
+}
+
+/// Names `by_op` as the operation that settled `sc<number>`, once this
+/// machine's own settle has its ID.
+pub fn settled_by(conn: &Connection, number: i64, by_op: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE sync_conflicts SET settled_by_op = ?2 WHERE number = ?1",
+        params![number, by_op],
+    )?;
+    Ok(())
+}
+
+/// Takes back the settle `by_op` did, as rewinding it does: the conflict
+/// is unsettled again, and its held operations held again.
+pub fn unsettle(conn: &Connection, by_op: &str) -> Result<()> {
+    let settled = read(conn, "WHERE c.settled_by_op = ?1", [by_op])?;
+    for conflict in settled {
+        conn.execute(
+            "UPDATE sync_conflicts SET settled_at = NULL, settled_by_op = NULL, settlement = NULL
+              WHERE id = ?1",
+            [conflict.row],
+        )?;
+        for held in &conflict.held {
+            conn.execute(
+                "UPDATE sync_applied SET state = 'conflict' WHERE op = ?1",
+                [&held.op],
+            )?;
+        }
+    }
+    Ok(())
+}

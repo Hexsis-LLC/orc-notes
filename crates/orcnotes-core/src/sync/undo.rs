@@ -19,7 +19,7 @@
 //! that are this machine's alone: the sync bookkeeping, the skill's
 //! acknowledgements, the refusal log, and `session check`'s prints.
 
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::sync::scope;
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -275,33 +275,45 @@ pub fn log_unconfirmed(
     Ok(())
 }
 
-/// One of this machine's unconfirmed operations of a workspace.
+/// One of this machine's operations of a workspace the service hasn't
+/// numbered yet: unconfirmed, with an undo log, or applied again ahead of
+/// the service's number as nothing, moot, or a conflict, or held by one,
+/// with none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unconfirmed {
     pub op: String,
     pub kind: String,
+    /// How it's logged: `unconfirmed`, `noop`, `moot`, or `conflict`.
+    pub state: String,
 }
 
-/// This machine's unconfirmed operations of the workspace `gid`, in the
-/// order it applied them.
+/// This machine's operations of the workspace `gid` the service hasn't
+/// numbered yet, in the order it applied them: what a rewind takes back,
+/// so each is judged again where the service orders it. One judged a
+/// conflict ahead of its number is judged again too (review of PR #212,
+/// H1); one a settle dropped isn't.
 pub fn unconfirmed(conn: &Connection, gid: &str) -> Result<Vec<Unconfirmed>> {
     let mut stmt = conn.prepare(
-        "SELECT op, kind FROM sync_applied
-          WHERE workspace = ?1 AND state = 'unconfirmed' ORDER BY id",
+        "SELECT op, kind, state FROM sync_applied
+          WHERE workspace = ?1 AND seq IS NULL
+            AND state IN ('unconfirmed', 'noop', 'moot', 'conflict')
+          ORDER BY id",
     )?;
     let ops = stmt
         .query_map([gid], |row| {
             Ok(Unconfirmed {
                 op: row.get(0)?,
                 kind: row.get(1)?,
+                state: row.get(2)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(ops)
 }
 
-/// Takes back this machine's unconfirmed operations of the workspace `gid`
-/// through their undo logs, newest first, dropping each log once applied:
+/// Takes back this machine's operations of the workspace `gid` the service
+/// hasn't numbered ([`unconfirmed`]) through their undo logs, newest first,
+/// dropping each log once applied:
 /// the operations it rewound, oldest first, to apply again. A log that's
 /// missing, can't be read, or would break a constraint or a foreign key, as
 /// when a write that's never rewound, such as a global instruction's
@@ -334,6 +346,13 @@ pub fn rewind(
 /// one doesn't.
 fn take_back(conn: &Connection, ops: &[Unconfirmed]) -> Result<Option<String>> {
     for op in ops.iter().rev() {
+        // Applied as nothing, or held or logged as a conflict ahead of its
+        // number, it changed no row: only the conflict it raised, or the
+        // place a conflict held it in, is taken back.
+        if op.state != "unconfirmed" {
+            crate::sync::conflicts::release(conn, &op.op)?;
+            continue;
+        }
         let undo: Option<String> = conn
             .query_row(
                 "SELECT undo FROM sync_undo WHERE op = ?1",
@@ -357,7 +376,7 @@ fn take_back(conn: &Connection, ops: &[Unconfirmed]) -> Result<Option<String>> {
             }
         };
         for statement in statements {
-            match conn.execute_batch(&statement) {
+            match run_undo(conn, &statement) {
                 Ok(()) => {}
                 Err(rusqlite::Error::SqliteFailure(failure, message))
                     if failure.code == rusqlite::ErrorCode::ConstraintViolation =>
@@ -372,6 +391,11 @@ fn take_back(conn: &Connection, ops: &[Unconfirmed]) -> Result<Option<String>> {
             }
         }
         conn.execute("DELETE FROM sync_undo WHERE op = ?1", [&op.op])?;
+        // A settle's conflict is in this machine's own log, which no undo
+        // log records, so rewinding it unsettles the conflict here.
+        if op.kind == "sync.settle" {
+            crate::sync::conflicts::unsettle(conn, &op.op)?;
+        }
     }
     Ok(None)
 }
@@ -382,9 +406,34 @@ fn take_back(conn: &Connection, ops: &[Unconfirmed]) -> Result<Option<String>> {
 pub fn apply_undo(conn: &Connection, undo: &str) -> Result<()> {
     let statements: Vec<String> = serde_json::from_str(undo)?;
     for statement in statements {
-        conn.execute_batch(&statement)?;
+        run_undo(conn, &statement).map_err(|error| {
+            let error = Error::from(error);
+            let shown: String = statement.chars().take(120).collect();
+            Error::new(error.code, format!("{} (at `{shown}`)", error.message))
+        })?;
     }
     Ok(())
+}
+
+/// Runs one statement of an undo log. A session taken back takes this
+/// machine's own records of it with it, which no undo log records: the
+/// context check's prints, and the conflicts naming its row, which still
+/// name it by global ID.
+fn run_undo(conn: &Connection, statement: &str) -> rusqlite::Result<()> {
+    if let Some(session) = statement
+        .strip_prefix("DELETE FROM main.\"sessions\" WHERE rowid = ")
+        .and_then(|rowid| rowid.trim().parse::<i64>().ok())
+    {
+        conn.execute(
+            "DELETE FROM session_check_prints WHERE session_id = ?1",
+            [session],
+        )?;
+        conn.execute(
+            "UPDATE sync_conflicts SET session_id = NULL WHERE session_id = ?1",
+            [session],
+        )?;
+    }
+    conn.execute_batch(statement)
 }
 
 /// Confirms this machine's operation `op`: the service numbered it `seq`,

@@ -242,6 +242,12 @@ pub enum Operation {
     CheckpointRun(Body<Nothing>),
     #[serde(rename = "checkpoint.settle")]
     CheckpointSettle(Body<CheckpointSettle>),
+    /// A session's agent settled a sync conflict holding it (sync-service
+    /// FR-020): with `redo`, the operations it held apply again in order;
+    /// with `drop`, they never apply. Its envelope's `workspace` names the
+    /// workspace, and its `session` the session the conflict held.
+    #[serde(rename = "sync.settle")]
+    SyncSettle(Body<SyncSettle>),
 }
 
 /// What every kind's body carries beside its own fields.
@@ -1190,6 +1196,15 @@ impl Operation {
                 expect: &body.expect,
                 effects: &body.effects,
             }),
+            Operation::SyncSettle(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
         }
     }
 
@@ -1577,6 +1592,12 @@ impl Operation {
                 body.effects = effects;
             }
             Operation::CheckpointSettle(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::SyncSettle(body) => {
                 body.new = new;
                 body.writer = writer;
                 body.expect = expect;
@@ -2166,6 +2187,19 @@ pub struct CheckpointSettle {
     pub outcome: String,
     pub note: Option<String>,
     pub follow_ups: FollowUps,
+}
+
+/// How a sync conflict was settled, and why (sync-service FR-020).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncSettle {
+    /// The conflicting operation, by its ID.
+    pub conflict: String,
+    /// The conflict's number, the `N` of `sc<N>`: the service's sequence
+    /// number of the conflicting operation.
+    pub number: i64,
+    /// `redo` or `drop`.
+    pub settlement: String,
+    pub reason: String,
 }
 
 #[cfg(test)]

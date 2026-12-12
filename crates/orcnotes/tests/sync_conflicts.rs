@@ -1,0 +1,1353 @@
+//! Sync conflicts in a linked workspace (sync-service FR-020, AC-017;
+//! ADR 0028), through the in-process sync service: the mac, whose
+//! workspace `repo` is, with the session s1 and its entry e1; the pc, a
+//! checkout of the same repository that links it, with the session p1; and
+//! the box, connected but linking nothing, which holds the workspace in its
+//! read-only copy of the mac.
+//!
+//! An operation that no longer fits where the service ordered it becomes a
+//! sync conflict, `sc<N>` after its place in the service's order, on every
+//! machine and in the box's copy, which records it rather than stop. It
+//! holds its session, with the session's later operations, until the
+//! session's agent settles it with `sync settle --redo` or `--drop`.
+
+mod support;
+
+use serde_json::Value;
+use support::Env;
+use support::sync_service::SyncService;
+
+const ORIGIN: &str = "git@github.com:Acme/App.git";
+const WHY: &str = "The mac deleted the entry the lines were about.";
+
+fn set_origin(env: &Env) {
+    std::fs::write(
+        env.repo.join(".git/config"),
+        format!("[core]\n\tbare = false\n[remote \"origin\"]\n\turl = {ORIGIN}\n"),
+    )
+    .unwrap();
+}
+
+fn connect(env: &Env, service: &SyncService, token: &str) {
+    env.ok(&[
+        "sync",
+        "connect",
+        &service.url(),
+        "--token",
+        token,
+        "--share-workspaces",
+    ]);
+}
+
+/// The three machines, caught up.
+struct Machines {
+    _service: SyncService,
+    mac: Env,
+    pc: Env,
+    bx: Env,
+}
+
+impl Machines {
+    /// Each machine syncs, the given ones first, then the rest in the
+    /// order mac, pc, box, and the mac and pc once more, so every machine
+    /// has received every operation.
+    fn sync_all(&self) {
+        for env in [&self.mac, &self.pc, &self.bx, &self.mac, &self.pc] {
+            env.ok(&["sync", "now"]);
+        }
+    }
+}
+
+/// The mac, with the workspace `repo`, its session s1 and the entry e1;
+/// the pc, linked to it, with its session p1; and the box; all caught up.
+fn setup() -> Machines {
+    let service = SyncService::start();
+    let (_, token) = service.add_machine("mac");
+    let mac = Env::new();
+    set_origin(&mac);
+    mac.ok(&["init"]);
+    mac.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+    mac.ack_pending("s1");
+    mac.write(&[
+        "entry",
+        "add",
+        "Ship the parser",
+        "--workflow",
+        "work",
+        "--status",
+        "todo",
+    ]);
+    connect(&mac, &service, &token);
+    mac.ok(&["sync", "now"]);
+    let (_, token) = service.add_machine("pc");
+    let pc = Env::new();
+    set_origin(&pc);
+    connect(&pc, &service, &token);
+    pc.ok(&["sync", "now"]);
+    pc.ok(&[
+        "workspace",
+        "link",
+        "repo",
+        "--reason",
+        "Work on the parser from the pc too.",
+    ]);
+    pc.ok(&["session", "start", "p1", "--harness", "codex"]);
+    pc.ack_pending("p1");
+    pc.ok(&["sync", "now"]);
+    let (_, token) = service.add_machine("box");
+    let bx = Env::new();
+    connect(&bx, &service, &token);
+    let machines = Machines {
+        _service: service,
+        mac,
+        pc,
+        bx,
+    };
+    machines.sync_all();
+    machines
+}
+
+/// Runs a command in `session` with `--json`, requiring success.
+fn json_in(env: &Env, session: &str, args: &[&str]) -> Value {
+    let mut all = vec!["--json", "--session", session];
+    all.extend_from_slice(args);
+    let run = env.run(&all);
+    assert_eq!(run.code, 0, "{all:?} failed: {}{}", run.stdout, run.stderr);
+    run.json()
+}
+
+/// Runs a command with `--json`, requiring success, and returns its data.
+fn json(env: &Env, args: &[&str]) -> Value {
+    let mut all = vec!["--json"];
+    all.extend_from_slice(args);
+    let run = env.run(&all);
+    assert_eq!(run.code, 0, "{all:?} failed: {}{}", run.stdout, run.stderr);
+    run.json()["data"].clone()
+}
+
+/// Runs a command with `--json` that must be refused, and returns its
+/// error.
+fn refused(env: &Env, args: &[&str]) -> Value {
+    let mut all = vec!["--json"];
+    all.extend_from_slice(args);
+    let run = env.run(&all);
+    assert_ne!(run.code, 0, "{all:?} succeeded: {}", run.stdout);
+    run.json()["error"].clone()
+}
+
+/// The sync conflicts `env` lists.
+fn conflicts(env: &Env) -> Vec<Value> {
+    json(env, &["sync", "show"])["conflicts"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+/// The IDs of the sync conflicts `env` lists.
+fn ids(env: &Env) -> Vec<String> {
+    conflicts(env)
+        .iter()
+        .map(|conflict| conflict["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The one sync conflict the pc lists.
+fn the_conflict(machines: &Machines) -> Value {
+    let listed = conflicts(&machines.pc);
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    listed[0].clone()
+}
+
+/// The texts of the log lines `env` holds of the workspace, its own or,
+/// on the box, in its copy of the mac.
+fn log_texts(env: &Env, copy: bool) -> Vec<String> {
+    let args: &[&str] = if copy {
+        &["--machine", "mac", "--workspace", "repo", "log"]
+    } else {
+        &["log"]
+    };
+    json(env, args)["log_lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line["text"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Whether the box's copy of the mac stopped.
+fn box_copy_stopped(bx: &Env) -> bool {
+    let copy = bx.data.join("sync").join("machines");
+    std::fs::read_dir(&copy).unwrap().any(|dir| {
+        let db = dir.unwrap().path().join("orcnotes.db");
+        db.exists()
+            && rusqlite::Connection::open(&db)
+                .unwrap()
+                .query_row(
+                    "SELECT COUNT(*) FROM sync_state WHERE key = 'copy_stopped'",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap()
+                > 0
+    })
+}
+
+/// The mac drops and deletes e1 and syncs; the pc, before receiving it,
+/// logs a line about e1 in p1 and a second line after it, and syncs; then
+/// every machine catches up.
+fn lines_about_a_deleted_entry() -> Machines {
+    let machines = setup();
+    let Machines { mac, pc, .. } = &machines;
+    json_in(
+        mac,
+        "s1",
+        &[
+            "entry",
+            "status",
+            "e1",
+            "dropped",
+            "--reason",
+            "Shipped elsewhere.",
+        ],
+    );
+    json_in(
+        mac,
+        "s1",
+        &["entry", "delete", "e1", "--reason", "Shipped."],
+    );
+    mac.ok(&["sync", "now"]);
+    json_in(
+        pc,
+        "p1",
+        &["log", "add", "Parsed the first file.", "--entry", "e1"],
+    );
+    json_in(pc, "p1", &["log", "add", "Parsed the second file."]);
+    machines.sync_all();
+    machines
+}
+
+mod given_the_pc_logged_about_an_entry_the_mac_deleted {
+    use super::*;
+
+    mod when_every_machine_catches_up {
+        use super::*;
+
+        #[test]
+        fn then_the_pc_lists_one_conflict() {
+            let machines = lines_about_a_deleted_entry();
+
+            assert_eq!(ids(&machines.pc).len(), 1);
+        }
+
+        #[test]
+        fn then_its_id_is_sc_and_a_number() {
+            let machines = lines_about_a_deleted_entry();
+
+            let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+
+            assert!(
+                id.strip_prefix("sc")
+                    .is_some_and(|n| n.parse::<u64>().is_ok()),
+                "{id}"
+            );
+        }
+
+        #[test]
+        fn then_it_names_the_refusal() {
+            let machines = lines_about_a_deleted_entry();
+
+            assert_eq!(the_conflict(&machines)["code"], "ENTRY_DELETED");
+        }
+
+        #[test]
+        fn then_it_names_the_session_it_holds() {
+            let machines = lines_about_a_deleted_entry();
+
+            assert_eq!(the_conflict(&machines)["session"], "p1");
+        }
+
+        #[test]
+        fn then_it_holds_both_lines() {
+            let machines = lines_about_a_deleted_entry();
+
+            let held = the_conflict(&machines)["held"].as_array().unwrap().len();
+
+            assert_eq!(held, 2);
+        }
+
+        #[test]
+        fn then_it_gives_the_exact_settle_commands() {
+            let machines = lines_about_a_deleted_entry();
+            let conflict = the_conflict(&machines);
+            let id = conflict["id"].as_str().unwrap();
+
+            assert_eq!(
+                conflict["commands"],
+                serde_json::json!([
+                    format!("orcnotes sync settle {id} --redo --reason <why>"),
+                    format!("orcnotes sync settle {id} --drop --reason <why>"),
+                ])
+            );
+        }
+
+        #[test]
+        fn then_the_mac_lists_the_same_conflict() {
+            let machines = lines_about_a_deleted_entry();
+
+            assert_eq!(ids(&machines.mac), ids(&machines.pc));
+        }
+
+        #[test]
+        fn then_the_boxs_copy_lists_the_same_conflict() {
+            let machines = lines_about_a_deleted_entry();
+
+            assert_eq!(ids(&machines.bx), ids(&machines.pc));
+        }
+
+        #[test]
+        fn then_the_box_names_the_copy_it_lists_it_from() {
+            let machines = lines_about_a_deleted_entry();
+
+            assert_eq!(conflicts(&machines.bx)[0]["copy"], "mac");
+        }
+
+        #[test]
+        fn then_the_box_gives_no_settle_commands() {
+            let machines = lines_about_a_deleted_entry();
+
+            assert_eq!(
+                conflicts(&machines.bx)[0]["commands"],
+                serde_json::json!([])
+            );
+        }
+
+        #[test]
+        fn then_the_boxs_copy_doesnt_stop() {
+            let machines = lines_about_a_deleted_entry();
+
+            assert!(!box_copy_stopped(&machines.bx));
+        }
+
+        #[test]
+        fn then_the_pc_holds_neither_line() {
+            let machines = lines_about_a_deleted_entry();
+
+            assert_eq!(log_texts(&machines.pc, false), Vec::<String>::new());
+        }
+
+        #[test]
+        fn then_the_mac_holds_neither_line() {
+            let machines = lines_about_a_deleted_entry();
+
+            assert_eq!(log_texts(&machines.mac, false), Vec::<String>::new());
+        }
+
+        #[test]
+        fn then_sync_show_with_the_id_shows_it() {
+            let machines = lines_about_a_deleted_entry();
+            let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+
+            let shown = json(&machines.pc, &["sync", "show", &id]);
+
+            assert_eq!(shown["conflict"]["id"], id.as_str());
+        }
+    }
+
+    mod when_the_pc_writes_in_the_held_session {
+        use super::*;
+
+        fn act() -> (Machines, Value) {
+            let machines = lines_about_a_deleted_entry();
+            let error = refused(
+                &machines.pc,
+                &["--session", "p1", "log", "add", "Parsed the third file."],
+            );
+            (machines, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_held_by_a_conflict() {
+            let (_machines, error) = act();
+
+            assert_eq!(error["code"], "SYNC_CONFLICT_PENDING");
+        }
+
+        #[test]
+        fn then_the_refusal_names_the_settle_command() {
+            let (machines, error) = act();
+            let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+
+            assert!(
+                error["message"].as_str().unwrap().contains(&format!(
+                    "`orcnotes sync settle {id} --redo --reason <why>`"
+                )),
+                "{error}"
+            );
+        }
+    }
+
+    /// Review of PR #212, H2: every session write in the held session is
+    /// refused, not only those that go through the acting session's
+    /// write.
+    mod when_the_pc_changes_instructions_or_friction_policy_in_the_held_session {
+        use super::*;
+
+        /// The conflict on the pc, with a workspace instruction the mac
+        /// added since, by its ID on the pc.
+        fn held_with_an_instruction() -> (Machines, String) {
+            let machines = lines_about_a_deleted_entry();
+            json_in(
+                &machines.mac,
+                "s1",
+                &[
+                    "instructions",
+                    "add",
+                    "Read the plan.",
+                    "--layer",
+                    "workspace",
+                    "--cadence",
+                    "start",
+                ],
+            );
+            machines.sync_all();
+            let id = json(&machines.pc, &["instructions", "list"])["instructions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|instruction| instruction["text"] == "Read the plan.")
+                .map(|instruction| instruction["id"].as_str().unwrap().to_owned())
+                .expect("the pc holds the mac's instruction");
+            (machines, id)
+        }
+
+        fn refused_in_p1(machines: &Machines, args: &[&str]) -> Value {
+            let mut all = vec!["--session", "p1"];
+            all.extend_from_slice(args);
+            refused(&machines.pc, &all)
+        }
+
+        #[test]
+        fn then_instructions_add_is_refused_as_held() {
+            let machines = lines_about_a_deleted_entry();
+
+            let error = refused_in_p1(
+                &machines,
+                &[
+                    "instructions",
+                    "add",
+                    "Probe instruction.",
+                    "--layer",
+                    "workspace",
+                    "--cadence",
+                    "start",
+                ],
+            );
+
+            assert_eq!(error["code"], "SYNC_CONFLICT_PENDING");
+        }
+
+        #[test]
+        fn then_instructions_edit_is_refused_as_held() {
+            let (machines, id) = held_with_an_instruction();
+
+            let error = refused_in_p1(
+                &machines,
+                &[
+                    "instructions",
+                    "edit",
+                    &id,
+                    "--text",
+                    "Read the whole plan.",
+                ],
+            );
+
+            assert_eq!(error["code"], "SYNC_CONFLICT_PENDING");
+        }
+
+        #[test]
+        fn then_instructions_remove_is_refused_as_held() {
+            let (machines, id) = held_with_an_instruction();
+
+            let error = refused_in_p1(
+                &machines,
+                &["instructions", "remove", &id, "--reason", "Not needed."],
+            );
+
+            assert_eq!(error["code"], "SYNC_CONFLICT_PENDING");
+        }
+
+        #[test]
+        fn then_friction_policy_set_is_refused_as_held() {
+            let machines = lines_about_a_deleted_entry();
+
+            let error = refused_in_p1(
+                &machines,
+                &[
+                    "friction",
+                    "policy",
+                    "set",
+                    "shell",
+                    "fix",
+                    "--scope",
+                    "workspace",
+                    "--user-said",
+                    "Fix shell friction here.",
+                ],
+            );
+
+            assert_eq!(error["code"], "SYNC_CONFLICT_PENDING");
+        }
+
+        #[test]
+        fn then_friction_policy_clear_is_refused_as_held() {
+            let machines = lines_about_a_deleted_entry();
+
+            let error = refused_in_p1(
+                &machines,
+                &[
+                    "friction",
+                    "policy",
+                    "clear",
+                    "shell",
+                    "--scope",
+                    "workspace",
+                    "--user-said",
+                    "Go back to the default.",
+                ],
+            );
+
+            assert_eq!(error["code"], "SYNC_CONFLICT_PENDING");
+        }
+    }
+
+    /// Review of PR #212, L: a rewind of the session's start unlinks the
+    /// conflict from the session's row, which its start applied again
+    /// makes anew.
+    mod when_the_conflict_no_longer_names_its_sessions_row_and_the_pc_drops_it {
+        use super::*;
+
+        #[test]
+        fn then_the_settle_acts_in_the_session_it_holds() {
+            let machines = lines_about_a_deleted_entry();
+            let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+            machines
+                .pc
+                .sql("UPDATE sync_conflicts SET session_id = NULL");
+
+            let run = machines
+                .pc
+                .ok(&["--json", "sync", "settle", &id, "--drop", "--reason", WHY]);
+
+            assert_eq!(run.json()["session"], "p1");
+        }
+    }
+
+    mod when_the_pc_runs_the_sync_commands_while_held {
+        use super::*;
+
+        #[test]
+        fn then_sync_now_runs() {
+            let machines = lines_about_a_deleted_entry();
+
+            assert_eq!(machines.pc.run(&["sync", "now"]).code, 0);
+        }
+
+        #[test]
+        fn then_sync_status_runs() {
+            let machines = lines_about_a_deleted_entry();
+
+            assert_eq!(machines.pc.run(&["sync", "status"]).code, 0);
+        }
+    }
+
+    mod when_the_pc_drops_it {
+        use super::*;
+
+        fn act() -> Machines {
+            let machines = lines_about_a_deleted_entry();
+            let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+            json(
+                &machines.pc,
+                &["sync", "settle", &id, "--drop", "--reason", WHY],
+            );
+            machines.sync_all();
+            machines
+        }
+
+        #[test]
+        fn then_the_pc_lists_no_conflict() {
+            let machines = act();
+
+            assert_eq!(ids(&machines.pc), Vec::<String>::new());
+        }
+
+        #[test]
+        fn then_the_mac_lists_no_conflict() {
+            let machines = act();
+
+            assert_eq!(ids(&machines.mac), Vec::<String>::new());
+        }
+
+        #[test]
+        fn then_the_box_lists_no_conflict() {
+            let machines = act();
+
+            assert_eq!(ids(&machines.bx), Vec::<String>::new());
+        }
+
+        #[test]
+        fn then_the_session_writes_again() {
+            let machines = act();
+
+            let written =
+                machines
+                    .pc
+                    .run(&["--session", "p1", "log", "add", "Parsed the third file."]);
+
+            assert_eq!(written.code, 0, "{}", written.stdout);
+        }
+
+        #[test]
+        fn then_the_mac_holds_neither_line() {
+            let machines = act();
+
+            assert_eq!(log_texts(&machines.mac, false), Vec::<String>::new());
+        }
+
+        #[test]
+        fn then_the_pc_holds_neither_line() {
+            let machines = act();
+
+            assert_eq!(log_texts(&machines.pc, false), Vec::<String>::new());
+        }
+    }
+
+    mod when_the_mac_restores_e1_and_the_pc_redoes_it {
+        use super::*;
+
+        fn act() -> Machines {
+            let machines = lines_about_a_deleted_entry();
+            json_in(
+                &machines.mac,
+                "s1",
+                &[
+                    "entry",
+                    "restore",
+                    "e1",
+                    "--reason",
+                    "The pc still logs it.",
+                ],
+            );
+            machines.sync_all();
+            let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+            json(
+                &machines.pc,
+                &["sync", "settle", &id, "--redo", "--reason", WHY],
+            );
+            machines.sync_all();
+            machines
+        }
+
+        fn both() -> Vec<String> {
+            vec![
+                "Parsed the first file.".to_owned(),
+                "Parsed the second file.".to_owned(),
+            ]
+        }
+
+        #[test]
+        fn then_the_pc_holds_both_lines() {
+            let machines = act();
+
+            let mut texts = log_texts(&machines.pc, false);
+            texts.sort();
+
+            assert_eq!(texts, both());
+        }
+
+        #[test]
+        fn then_the_mac_holds_both_lines() {
+            let machines = act();
+
+            let mut texts = log_texts(&machines.mac, false);
+            texts.sort();
+
+            assert_eq!(texts, both());
+        }
+
+        #[test]
+        fn then_the_boxs_copy_holds_both_lines() {
+            let machines = act();
+
+            let mut texts = log_texts(&machines.bx, true);
+            texts.sort();
+
+            assert_eq!(texts, both());
+        }
+
+        #[test]
+        fn then_no_machine_lists_a_conflict() {
+            let machines = act();
+
+            let listed: Vec<Vec<String>> = [&machines.mac, &machines.pc, &machines.bx]
+                .into_iter()
+                .map(ids)
+                .collect();
+
+            assert_eq!(listed, vec![Vec::<String>::new(); 3]);
+        }
+    }
+
+    mod when_the_pc_redoes_it_while_e1_is_still_deleted {
+        use super::*;
+
+        fn act() -> (Machines, Value) {
+            let machines = lines_about_a_deleted_entry();
+            let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+            let error = refused(
+                &machines.pc,
+                &["sync", "settle", &id, "--redo", "--reason", WHY],
+            );
+            (machines, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_the_operations_refusal() {
+            let (_machines, error) = act();
+
+            assert_eq!(error["code"], "ENTRY_DELETED");
+        }
+
+        #[test]
+        fn then_the_conflict_stays() {
+            let (machines, _error) = act();
+
+            assert_eq!(ids(&machines.pc).len(), 1);
+        }
+    }
+
+    mod when_the_pc_settles_it_again {
+        use super::*;
+
+        #[test]
+        fn then_it_is_refused_as_no_change() {
+            let machines = lines_about_a_deleted_entry();
+            let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+            json(
+                &machines.pc,
+                &["sync", "settle", &id, "--drop", "--reason", WHY],
+            );
+
+            let error = refused(
+                &machines.pc,
+                &["sync", "settle", &id, "--drop", "--reason", WHY],
+            );
+
+            assert_eq!(error["code"], "NO_CHANGE");
+        }
+    }
+
+    mod when_the_mac_settles_the_pcs_conflict {
+        use super::*;
+
+        #[test]
+        fn then_it_is_refused_naming_the_pc() {
+            let machines = lines_about_a_deleted_entry();
+            let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+
+            let error = refused(
+                &machines.mac,
+                &["sync", "settle", &id, "--drop", "--reason", WHY],
+            );
+
+            assert!(
+                error["message"].as_str().unwrap().contains("on pc"),
+                "{error}"
+            );
+        }
+    }
+
+    mod when_the_pc_settles_naming_a_session {
+        use super::*;
+
+        #[test]
+        fn then_it_is_refused() {
+            let machines = lines_about_a_deleted_entry();
+            let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+
+            let error = refused(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "sync",
+                    "settle",
+                    &id,
+                    "--drop",
+                    "--reason",
+                    WHY,
+                ],
+            );
+
+            assert_eq!(error["code"], "INVALID_INPUT");
+        }
+    }
+}
+
+/// The mac drops and deletes e1, writes more than one transaction of the
+/// pc's catch-up applies, restores e1, and syncs; the pc, before receiving
+/// any of it, logs a line about e1 in p1 and a second line, and syncs; then
+/// every machine catches up. The pc's lines conflict when it applies them
+/// again partway, after the delete, but the service orders them after the
+/// restore, where they fit (review of PR #212, H1).
+fn lines_about_an_entry_the_mac_deleted_and_restored() -> Machines {
+    let machines = setup();
+    let Machines { mac, pc, .. } = &machines;
+    mac.relax_context_check();
+    json_in(
+        mac,
+        "s1",
+        &[
+            "entry",
+            "status",
+            "e1",
+            "dropped",
+            "--reason",
+            "Shipped elsewhere.",
+        ],
+    );
+    json_in(
+        mac,
+        "s1",
+        &["entry", "delete", "e1", "--reason", "Shipped."],
+    );
+    for number in 0..55 {
+        json_in(mac, "s1", &["log", "add", &format!("Note {number}.")]);
+    }
+    json_in(
+        mac,
+        "s1",
+        &["entry", "restore", "e1", "--reason", "Back in scope."],
+    );
+    mac.ok(&["sync", "now"]);
+    json_in(
+        pc,
+        "p1",
+        &["log", "add", "Parsed the first file.", "--entry", "e1"],
+    );
+    json_in(pc, "p1", &["log", "add", "Parsed the second file."]);
+    machines.sync_all();
+    machines
+}
+
+mod given_the_pcs_lines_conflict_partway_but_fit_where_the_service_ordered_them {
+    use super::*;
+
+    mod when_every_machine_catches_up {
+        use super::*;
+
+        #[test]
+        fn then_no_machine_lists_a_conflict() {
+            let machines = lines_about_an_entry_the_mac_deleted_and_restored();
+
+            let listed: Vec<Vec<String>> = [&machines.mac, &machines.pc, &machines.bx]
+                .into_iter()
+                .map(ids)
+                .collect();
+
+            assert_eq!(listed, vec![Vec::<String>::new(); 3]);
+        }
+
+        #[test]
+        fn then_the_pc_holds_both_lines() {
+            let machines = lines_about_an_entry_the_mac_deleted_and_restored();
+
+            let texts = log_texts(&machines.pc, false);
+
+            assert!(
+                texts.contains(&"Parsed the first file.".to_owned())
+                    && texts.contains(&"Parsed the second file.".to_owned()),
+                "{texts:?}"
+            );
+        }
+    }
+}
+
+/// The mac drops and deletes e1 and syncs; the pc, before receiving it,
+/// adds an entry blocked by e1 with a body over the 256 KiB past which an
+/// operation goes in parts, and syncs; then every machine catches up.
+fn a_line_sent_in_parts_about_a_deleted_entry() -> Machines {
+    let machines = setup();
+    let Machines { mac, pc, .. } = &machines;
+    json_in(
+        mac,
+        "s1",
+        &[
+            "entry",
+            "status",
+            "e1",
+            "dropped",
+            "--reason",
+            "Shipped elsewhere.",
+        ],
+    );
+    json_in(
+        mac,
+        "s1",
+        &["entry", "delete", "e1", "--reason", "Shipped."],
+    );
+    mac.ok(&["sync", "now"]);
+    let path = pc.root.path().join("big.md");
+    std::fs::write(&path, "x".repeat(300 * 1024)).unwrap();
+    json_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "add",
+            "Big from the pc",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+            "--blocked-by",
+            "e1",
+            "--body-file",
+            path.to_str().unwrap(),
+        ],
+    );
+    machines.sync_all();
+    machines
+}
+
+/// Review of PR #212, M2.
+mod given_the_pcs_conflicting_operation_was_sent_in_parts {
+    use super::*;
+
+    mod when_every_machine_catches_up {
+        use super::*;
+
+        #[test]
+        fn then_every_machine_lists_it_with_the_same_id() {
+            let machines = a_line_sent_in_parts_about_a_deleted_entry();
+
+            assert_eq!(
+                (ids(&machines.mac), ids(&machines.bx)),
+                (ids(&machines.pc), ids(&machines.pc))
+            );
+        }
+    }
+}
+
+mod given_no_conflict {
+    use super::*;
+
+    mod when_an_unknown_conflict_is_settled {
+        use super::*;
+
+        #[test]
+        fn then_it_is_refused_as_not_found() {
+            let machines = setup();
+
+            let error = refused(
+                &machines.pc,
+                &["sync", "settle", "sc999", "--drop", "--reason", WHY],
+            );
+
+            assert_eq!(error["code"], "SYNC_CONFLICT_NOT_FOUND");
+        }
+    }
+
+    mod when_an_unknown_conflict_is_shown {
+        use super::*;
+
+        #[test]
+        fn then_it_is_refused_as_not_found() {
+            let machines = setup();
+
+            let error = refused(&machines.pc, &["sync", "show", "sc999"]);
+
+            assert_eq!(error["code"], "SYNC_CONFLICT_NOT_FOUND");
+        }
+    }
+}
+
+/// The pc takes e1 over into p1, and every machine catches up; the mac
+/// takes it back into s1 and syncs; the pc, before receiving that, edits
+/// e1 in p1, and every machine catches up.
+fn an_edit_of_a_taken_back_entry() -> Machines {
+    let machines = setup();
+    let Machines { mac, pc, .. } = &machines;
+    json_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "move",
+            "e1",
+            "--to-session",
+            "p1",
+            "--reason",
+            "Taking the parser over.",
+        ],
+    );
+    machines.sync_all();
+    json_in(
+        mac,
+        "s1",
+        &[
+            "entry",
+            "move",
+            "e1",
+            "--to-session",
+            "s1",
+            "--reason",
+            "Taking the parser back.",
+        ],
+    );
+    mac.ok(&["sync", "now"]);
+    json_in(
+        pc,
+        "p1",
+        &["entry", "edit", "e1", "--title", "Parse every file"],
+    );
+    machines.sync_all();
+    machines
+}
+
+mod given_the_pc_edited_an_entry_the_mac_took_back {
+    use super::*;
+
+    mod when_every_machine_catches_up {
+        use super::*;
+
+        #[test]
+        fn then_the_conflict_names_the_refusal() {
+            let machines = an_edit_of_a_taken_back_entry();
+
+            assert_eq!(the_conflict(&machines)["code"], "NOT_IN_ACTING_SESSION");
+        }
+
+        #[test]
+        fn then_every_machine_lists_it_with_the_same_id() {
+            let machines = an_edit_of_a_taken_back_entry();
+
+            assert_eq!(
+                (ids(&machines.mac), ids(&machines.bx)),
+                (ids(&machines.pc), ids(&machines.pc))
+            );
+        }
+    }
+
+    mod when_the_pc_drops_it {
+        use super::*;
+
+        fn act() -> Machines {
+            let machines = an_edit_of_a_taken_back_entry();
+            let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+            json(
+                &machines.pc,
+                &["sync", "settle", &id, "--drop", "--reason", WHY],
+            );
+            machines.sync_all();
+            machines
+        }
+
+        #[test]
+        fn then_no_machine_lists_a_conflict() {
+            let machines = act();
+
+            let listed: Vec<Vec<String>> = [&machines.mac, &machines.pc, &machines.bx]
+                .into_iter()
+                .map(ids)
+                .collect();
+
+            assert_eq!(listed, vec![Vec::<String>::new(); 3]);
+        }
+
+        #[test]
+        fn then_e1_keeps_the_macs_title() {
+            let machines = act();
+
+            let shown = json(&machines.pc, &["entry", "show", "e1"]);
+
+            assert_eq!(shown["entry"]["title"], "Ship the parser");
+        }
+    }
+
+    mod when_the_mac_hands_e1_back_and_the_pc_redoes_it {
+        use super::*;
+
+        fn act() -> Machines {
+            let machines = an_edit_of_a_taken_back_entry();
+            json_in(
+                &machines.mac,
+                "s1",
+                &[
+                    "entry",
+                    "move",
+                    "e1",
+                    "--to-session",
+                    "p1",
+                    "--reason",
+                    "The pc keeps the parser.",
+                ],
+            );
+            machines.sync_all();
+            let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+            json(
+                &machines.pc,
+                &["sync", "settle", &id, "--redo", "--reason", WHY],
+            );
+            machines.sync_all();
+            machines
+        }
+
+        #[test]
+        fn then_every_machine_holds_the_pcs_title() {
+            let machines = act();
+
+            let titles: Vec<Value> = [&machines.mac, &machines.pc]
+                .into_iter()
+                .map(|env| json(env, &["entry", "show", "e1"])["entry"]["title"].clone())
+                .collect();
+
+            assert_eq!(titles, vec![Value::from("Parse every file"); 2]);
+        }
+
+        #[test]
+        fn then_no_machine_lists_a_conflict() {
+            let machines = act();
+
+            let listed: Vec<Vec<String>> = [&machines.mac, &machines.pc, &machines.bx]
+                .into_iter()
+                .map(ids)
+                .collect();
+
+            assert_eq!(listed, vec![Vec::<String>::new(); 3]);
+        }
+    }
+}
+
+/// The pc adds an entry in p1, and every machine catches up; the mac
+/// drops and deletes e1 and syncs; the pc, before receiving that, makes
+/// e1 block its entry, and every machine catches up.
+fn a_link_to_a_deleted_entry() -> Machines {
+    let machines = setup();
+    let Machines { mac, pc, .. } = &machines;
+    let added = json_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "add",
+            "Test the parser",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ],
+    );
+    let entry = added["data"]["entry"]["id"].as_str().unwrap().to_owned();
+    machines.sync_all();
+    json_in(
+        mac,
+        "s1",
+        &[
+            "entry",
+            "status",
+            "e1",
+            "dropped",
+            "--reason",
+            "Shipped elsewhere.",
+        ],
+    );
+    json_in(
+        mac,
+        "s1",
+        &["entry", "delete", "e1", "--reason", "Shipped."],
+    );
+    mac.ok(&["sync", "now"]);
+    json_in(pc, "p1", &["entry", "link", &entry, "--blocked-by", "e1"]);
+    machines.sync_all();
+    machines
+}
+
+mod given_the_pc_linked_to_an_entry_the_mac_deleted {
+    use super::*;
+
+    mod when_every_machine_catches_up {
+        use super::*;
+
+        #[test]
+        fn then_the_conflict_names_the_refusal() {
+            let machines = a_link_to_a_deleted_entry();
+
+            assert_eq!(the_conflict(&machines)["code"], "ENTRY_DELETED");
+        }
+
+        #[test]
+        fn then_every_machine_lists_it_with_the_same_id() {
+            let machines = a_link_to_a_deleted_entry();
+
+            assert_eq!(
+                (ids(&machines.mac), ids(&machines.bx)),
+                (ids(&machines.pc), ids(&machines.pc))
+            );
+        }
+    }
+
+    mod when_the_pc_drops_it {
+        use super::*;
+
+        #[test]
+        fn then_no_machine_lists_a_conflict() {
+            let machines = a_link_to_a_deleted_entry();
+            let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+            json(
+                &machines.pc,
+                &["sync", "settle", &id, "--drop", "--reason", WHY],
+            );
+            machines.sync_all();
+
+            let listed: Vec<Vec<String>> = [&machines.mac, &machines.pc, &machines.bx]
+                .into_iter()
+                .map(ids)
+                .collect();
+
+            assert_eq!(listed, vec![Vec::<String>::new(); 3]);
+        }
+    }
+}
+
+/// The mac starts the session `both` and syncs; the pc, before receiving
+/// it, starts a session `both` of its own and logs a line in it; then every
+/// machine catches up. The pc's first checkpoint isn't settled behind the
+/// CLI's back, so everything its session did is an operation it can rewind.
+fn two_sessions_of_one_name() -> Machines {
+    let mut machines = setup();
+    // Each machine's first checkpoint of `both` goes through the CLI, so
+    // neither database holds rows no operation made.
+    machines.pc.settle_first_checkpoints = false;
+    machines.mac.settle_first_checkpoints = false;
+    let Machines { mac, pc, .. } = &machines;
+    mac.ok(&["session", "start", "both", "--harness", "claude-code"]);
+    mac.ok(&["sync", "now"]);
+    pc.ok(&["session", "start", "both", "--harness", "codex"]);
+    pc.ack_pending("both");
+    json_in(pc, "both", &["log", "add", "Started on the pc."]);
+    machines.sync_all();
+    machines
+}
+
+mod given_the_pc_started_a_session_the_mac_had_started_by_that_name {
+    use super::*;
+
+    mod when_every_machine_catches_up {
+        use super::*;
+
+        #[test]
+        fn then_the_conflict_names_the_refusal() {
+            let machines = two_sessions_of_one_name();
+
+            assert_eq!(the_conflict(&machines)["code"], "SESSION_EXISTS");
+        }
+
+        #[test]
+        fn then_it_holds_the_line_logged_in_it() {
+            let machines = two_sessions_of_one_name();
+
+            let conflict = the_conflict(&machines);
+            let kinds: Vec<&Value> = conflict["held"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|held| &held["kind"])
+                .collect();
+
+            assert!(kinds.contains(&&Value::from("log.add")), "{kinds:?}");
+        }
+
+        #[test]
+        fn then_every_machine_lists_it_with_the_same_id() {
+            let machines = two_sessions_of_one_name();
+
+            assert_eq!(
+                (ids(&machines.mac), ids(&machines.bx)),
+                (ids(&machines.pc), ids(&machines.pc))
+            );
+        }
+    }
+
+    /// Review of PR #212, M1: the pc's own `both`, rewound, is gone, and
+    /// the name now finds the mac's session.
+    mod when_the_pc_writes_naming_the_held_session {
+        use super::*;
+
+        #[test]
+        fn then_it_is_refused_as_held_by_the_conflict() {
+            let machines = two_sessions_of_one_name();
+
+            let error = refused(
+                &machines.pc,
+                &["--session", "both", "log", "add", "Second line on the pc."],
+            );
+
+            assert_eq!(error["code"], "SYNC_CONFLICT_PENDING");
+        }
+
+        #[test]
+        fn then_no_machine_gains_a_conflict() {
+            let machines = two_sessions_of_one_name();
+            let before = ids(&machines.pc);
+            let _ = machines.pc.run(&[
+                "--json",
+                "--session",
+                "both",
+                "log",
+                "add",
+                "Second line on the pc.",
+            ]);
+            machines.sync_all();
+
+            assert_eq!(
+                (ids(&machines.mac), ids(&machines.pc), ids(&machines.bx)),
+                (before.clone(), before.clone(), before)
+            );
+        }
+    }
+
+    mod when_the_pc_drops_it {
+        use super::*;
+
+        fn act() -> Machines {
+            let machines = two_sessions_of_one_name();
+            let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+            json(
+                &machines.pc,
+                &["sync", "settle", &id, "--drop", "--reason", WHY],
+            );
+            machines.sync_all();
+            machines
+        }
+
+        #[test]
+        fn then_no_machine_lists_a_conflict() {
+            let machines = act();
+
+            let listed: Vec<Vec<String>> = [&machines.mac, &machines.pc, &machines.bx]
+                .into_iter()
+                .map(ids)
+                .collect();
+
+            assert_eq!(listed, vec![Vec::<String>::new(); 3]);
+        }
+
+        #[test]
+        fn then_the_pc_holds_no_line_from_the_dropped_session() {
+            let machines = act();
+
+            assert_eq!(log_texts(&machines.pc, false), Vec::<String>::new());
+        }
+    }
+}

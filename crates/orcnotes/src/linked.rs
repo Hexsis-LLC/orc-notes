@@ -18,6 +18,7 @@
 //! clears a hold that's gone is moot; one that no longer fits is logged as
 //! a conflict.
 
+use crate::conflicts::{self, Applied};
 use crate::copies::{self, Outcome, Relayed};
 use crate::operations::{self, Verdict};
 use orcnotes_core::sync::operation::{Envelope, Operation};
@@ -96,6 +97,23 @@ impl<'a> Own<'a> {
         Ok(result)
     }
 
+    /// Applies `envelope`, at its place `seq` in the service's order when
+    /// that's known, with its sync conflicts ([`conflicts::apply`]): held
+    /// when a conflict holds its session, and logged as a conflict when it
+    /// no longer fits.
+    fn apply(
+        &mut self,
+        envelope: &Envelope,
+        seq: Option<i64>,
+        applied_at: &str,
+    ) -> Result<Applied> {
+        self.store()?;
+        let store = self.store.take().expect("opened above");
+        let (store, applied) = conflicts::apply(store, envelope, seq, applied_at);
+        self.store = Some(store);
+        applied
+    }
+
     /// This machine's own operation, relayed back with the `seq` the service
     /// gave it: confirmed, once every operation before it is applied, and
     /// applied again first when this catch-up rewound it.
@@ -125,36 +143,39 @@ impl<'a> Own<'a> {
             )
             .optional()?;
         let state = match logged {
-            Some((state, None, applied_at)) if state == "unconfirmed" => {
+            Some((state, None, applied_at)) => {
                 let rewound = self.rewound.get_mut(&gid).and_then(|ops| {
                     ops.iter()
                         .position(|unconfirmed| unconfirmed.op == id)
                         .map(|at| ops.remove(at))
                 });
                 match rewound {
-                    None => "applied".to_owned(),
-                    // Applied again at the time this machine first applied
-                    // it, which `--since` selects by (FR-019).
+                    // Judged again where the service ordered it, at the
+                    // time this machine first applied it, which `--since`
+                    // selects by (FR-019): a conflict judged ahead of its
+                    // number may now fit, and one that applied may not
+                    // (review of PR #212, H1).
                     Some(_) => {
                         let whole = match whole {
                             Some(whole) => whole,
                             None => own_whole(self.store()?.connection(), &id)?,
                         };
-                        let result = self.replay(&whole, &applied_at)?;
-                        operations::verdict(&whole.operation.kind(), result)
+                        self.apply(&whole, Some(op.seq), &applied_at)?
                             .state()
                             .to_owned()
                     }
+                    None if state == "unconfirmed" => "applied".to_owned(),
+                    // Applied again since the last arrival as nothing, moot,
+                    // or a conflict: the service's number is all it lacks.
+                    None => state,
                 }
             }
-            // Applied again earlier in another catch-up as nothing, moot, or
-            // a conflict: the service's number is all it lacks.
-            Some((state, None, _)) => state,
             _ => return Ok(()),
         };
         let key = crate::link::linked_cursor_key(&gid);
         self.store()?.write_unscoped(|tx| {
             undo::confirm(tx, &id, op.seq, &state)?;
+            orcnotes_core::sync::conflicts::numbered(tx, &id, op.seq)?;
             copies::advance(tx, &key, op.seq)
         })
     }
@@ -271,27 +292,35 @@ impl<'a> Own<'a> {
                 Err(why) => unrewound = Some(why),
             }
         }
-        let result = match (&applying, &whole, unrewound) {
-            (Some(_), _, Some(why)) => Err(Error::new(
-                ErrorCode::Storage,
-                format!(
-                    "this machine's own operations of the workspace, which the service ordered after it, couldn't be rewound: {why}"
-                ),
-            )),
-            (Some(applying), _, None) => {
-                orcnotes_core::sync::scope::with_cursor(&key, op.seq, || {
-                    self.replay(applying, &applied_at)
-                })?
-            }
-            (None, Some(Err(why)), _) => Err(Error::new(ErrorCode::Storage, why.clone())),
-            (None, _, _) => Ok(()),
-        };
         let kind = applying.as_ref().map_or_else(
             || envelope.operation.kind(),
             |applying| applying.operation.kind(),
         );
-        let verdict = operations::verdict(&kind, result);
-        let state = verdict.state();
+        let applied = match (&applying, &whole, unrewound) {
+            (Some(_), _, Some(why)) => Applied::Verdict(Verdict::Conflict(Error::new(
+                ErrorCode::Storage,
+                format!(
+                    "this machine's own operations of the workspace, which the service ordered after it, couldn't be rewound: {why}"
+                ),
+            ))),
+            (Some(applying), _, None) if conflicts::applies_with_conflicts(&kind) => {
+                orcnotes_core::sync::scope::with_cursor(&key, op.seq, || {
+                    self.apply(applying, Some(op.seq), &applied_at)
+                })?
+            }
+            (Some(applying), _, None) => Applied::Verdict(operations::verdict(
+                &kind,
+                orcnotes_core::sync::scope::with_cursor(&key, op.seq, || {
+                    self.replay(applying, &applied_at)
+                })?,
+            )),
+            (None, Some(Err(why)), _) => Applied::Verdict(Verdict::Conflict(Error::new(
+                ErrorCode::Storage,
+                why.clone(),
+            ))),
+            (None, _, _) => Applied::Verdict(Verdict::Applied),
+        };
+        let state = applied.state();
         self.store()?.write_unscoped(|tx| {
             copies::advance(tx, &key, op.seq)?;
             tx.execute(
@@ -316,8 +345,8 @@ impl<'a> Own<'a> {
             }
             Ok(())
         })?;
-        match verdict {
-            Verdict::Conflict(error) => Ok(Outcome::Ignored(format!(
+        match applied {
+            Applied::Verdict(Verdict::Conflict(error)) => Ok(Outcome::Ignored(format!(
                 "the operation {} from {} in the workspace {gid}, linked here, didn't apply here: {}",
                 envelope.op, envelope.machine, error.message
             ))),
@@ -386,11 +415,11 @@ impl<'a> Own<'a> {
         )?;
         let envelope = own_whole(self.store()?.connection(), &unconfirmed.op)?;
         self.store()?.capture_undo();
-        let result = self.replay(&envelope, &applied_at)?;
+        let applied = self.apply(&envelope, None, &applied_at);
         let undo = self.store()?.take_undo()?;
-        let verdict = operations::verdict(&unconfirmed.kind, result);
-        self.store()?.write_unscoped(|tx| match verdict {
-            Verdict::Applied => undo::log_unconfirmed(
+        let applied = applied?;
+        self.store()?.write_unscoped(|tx| match applied {
+            Applied::Verdict(Verdict::Applied) => undo::log_unconfirmed(
                 tx,
                 &unconfirmed.op,
                 gid,
