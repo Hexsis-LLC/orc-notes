@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":10,"planRevision":12,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":11,"planRevision":13,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 10
-- Plan revision: 12
+- Spec revision: 11
+- Plan revision: 13
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -32,6 +32,7 @@ Reassessed in revision 9: FR-030, FR-033, and FR-034 are reworded and FR-034 gai
 Reassessed in revision 10: phases 6 and 7 are rewritten under the owner's decisions of 2026-12-12. `actionable-refusals` applies to the new codes (`WORKSPACE_AMBIGUOUS`, `SYNC_COPY_STOPPED`, `SYNC_LINKED_UNSENT`, `WORKSPACE_MERGE_CLASH`, `WORKSPACE_MERGED`, `WORKSPACE_UNLINK_UNCONFIRMED`) and to `workspace link`'s reworded refusals (#193): each names the exact command or flag, `--machine`, `--rename-session`, `sync now`, or `workspace merge`, and a test follows it; `sync settle`, `sync show`, and the `sync` commands never wait on the conflict they clear. `core-invariant-guards` applies to replay into the main database and to `workspace.merge`: every rule checked again runs in the core, in the operation's transaction, on every path, merge and rewind included. `scope-guards-to-the-change` applies to replay's checked-again split, to rewinding only the own operations the service ordered after an arriving one, to a merge checking only what its plan relies on, and to an unlink closing only this machine's sessions in the shared workspace. The patterns and their hashes are unchanged.
 Reassessed in revision 11: the round-1 review fixes add `MACHINE_UPDATE_REQUIRED`, which follows `actionable-refusals` (it names each machine, its version, and `orcnotes sync now` after updating), and FR-041's refusals for the owning machine; `core-invariant-guards` applies to checking for a pending sync conflict in the one function every session write shares. The patterns and their hashes are unchanged.
 Reassessed in revision 12: FR-019's and FR-039's wording follows the review fixes and the orchestrator's answer on a rewind that can't be made; `actionable-refusals` applies to the reworded `WORKSPACE_EXISTS` advice, which a test follows, and to `SYNC_WORKSPACE_STOPPED` (new), which names why and `orcnotes sync rebuild` once a rebuild has failed. The new T6.10 follows the same patterns. The patterns, their hashes, and their applicability are unchanged.
+Reassessed in revision 13: `actionable-refusals` applies to `MACHINE_UPDATE_REQUIRED` counting only the machines the sync service lists, so its advice to update a machine always names one that can be, and to `WORKSPACE_NOT_LINKED` on another service naming the machine whose snapshot it waits for. `scope-guards-to-the-change` applies to the first linking machine sharing a linked workspace only when the old service no longer listed its owning machine. The patterns, their hashes, and their applicability are unchanged.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: The decisions and the sync service
