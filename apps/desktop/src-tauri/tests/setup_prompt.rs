@@ -4,8 +4,8 @@
 //! fixtures stand for macOS, the platform they report unless asked, so they
 //! hold the prompt macOS's delivery gives, whichever system runs the tests.
 
+use orcnotes_core::harness::BUILT_IN;
 use orcnotes_core::setup_prompt::{SetupOptions, setup_prompt_for};
-use orcnotes_core::types::HARNESSES;
 use orcnotes_core::updates::Delivery;
 use orcnotes_desktop::commands::{self, SetupArgs};
 use serde_json::{Map, Value};
@@ -19,7 +19,7 @@ const FIXTURE: &str = concat!(
 /// repository rule, keyed `<harness>` and `<harness>+rule`.
 fn core_prompts() -> Value {
     let mut prompts = Map::new();
-    for harness in HARNESSES {
+    for (harness, _) in BUILT_IN {
         for rule in [false, true] {
             let key = if rule {
                 format!("{harness}+rule")

@@ -184,7 +184,8 @@ pub fn acting(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Se
     Ok(session)
 }
 
-/// Starts a new session with its harness, one of [`HARNESSES`], and makes
+/// Starts a new session with its harness, built in or registered
+/// ([`crate::harness`]), and makes
 /// its start instructions pending. Refused with `STALE_SESSIONS` while
 /// another session of the workspace is stale (spec FR-041), and with
 /// `SESSION_EXISTS` while a session, live or deleted, holds the name ignoring
@@ -335,8 +336,8 @@ pub struct HarnessChange {
 /// Resumes an open session, recording a new harness when given, and records
 /// a `resumed` event, after a `harness_changed` one when the harness changed,
 /// and makes the start instructions of its harness pending.
-/// A session whose stored harness isn't one of [`HARNESSES`], from before
-/// the set was closed, resumes only with a harness from the set. Refused
+/// It needs the harness it runs in now, refused with `HARNESS_REQUIRED`
+/// without one except on a replay, which keeps the session's (ADR 0026). Refused
 /// with `STALE_SESSIONS` while another session of the workspace is stale;
 /// the session being resumed doesn't count (spec FR-041).
 pub fn resume(
