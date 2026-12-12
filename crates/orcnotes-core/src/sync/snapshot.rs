@@ -1382,6 +1382,7 @@ pub fn migrate(snapshot: &mut WorkspaceSnapshot, schema: i64) -> Result<()> {
         match from {
             7 => step_7_to_8(snapshot)?,
             8 => step_8_to_9(snapshot)?,
+            9 => refuse_harnesses(&snapshot.tables, "snapshot")?,
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -1414,6 +1415,9 @@ pub fn migrate_machine(share: &mut MachineSnapshot, schema: i64) -> Result<()> {
             // before carries neither, and its instructions apply on every
             // machine, owned by the machine that shares them.
             8 => refuse_new_columns(&share.tables, 8)?,
+            // Schema 10 adds `harnesses`: a share from before carries no
+            // registrations, which is right, since schema 9 had none.
+            9 => refuse_harnesses(&share.tables, "machine's share")?,
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -1450,6 +1454,19 @@ fn step_7_to_8(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
 /// own machine owns it.
 fn step_8_to_9(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
     refuse_new_columns(&snapshot.tables, 8)
+}
+
+/// Schema 10 only adds `harnesses` (ADR 0026). A schema 9 snapshot or share
+/// carries no registrations, which is right, since schema 9 had none: it
+/// applies as it is, with that table empty.
+fn refuse_harnesses(tables: &[crate::sync::operation::SnapshotTable], what: &str) -> Result<()> {
+    if tables.iter().any(|table| table.table == "harnesses") {
+        return Err(Error::new(
+            ErrorCode::Storage,
+            format!("a {what} at schema 9 carries harnesses, which schema 9 doesn't have"),
+        ));
+    }
+    Ok(())
 }
 
 /// Refuses a snapshot from `schema` whose instructions carry a column only

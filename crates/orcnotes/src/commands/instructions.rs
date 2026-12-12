@@ -10,7 +10,7 @@ use orcnotes_core::detect::Locator;
 use orcnotes_core::instruction::{self, Instruction, InstructionsView, Layer, PendingInstruction};
 use orcnotes_core::session::{self, Session};
 use orcnotes_core::session_work::WriteOptions;
-use orcnotes_core::types::{self, Reason};
+use orcnotes_core::types::Reason;
 use orcnotes_core::workflow_reference::WorkflowReference;
 use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{Error, ErrorCode};
@@ -418,9 +418,6 @@ fn instruction_summary(instruction: &Instruction) -> String {
 /// session. With neither, it is refused, so no harness instruction is left
 /// out unnoticed (FR-018).
 fn view(harness: Option<&str>, ctx: &mut Context) -> CommandResult {
-    if let Some(harness) = harness {
-        types::validate_harness(harness)?;
-    }
     let session_name = ctx.session_flag.clone();
     if session_name.is_none() && harness.is_none() {
         return Err(Error::new(
@@ -430,6 +427,9 @@ fn view(harness: Option<&str>, ctx: &mut Context) -> CommandResult {
         .into());
     }
     let view = ctx.read(|tx, workspace| {
+        if let Some(harness) = harness {
+            orcnotes_core::harness::ensure_known(tx, harness)?;
+        }
         let harness = match (&session_name, harness) {
             (Some(name), _) => Some(session::find(tx, workspace, name)?.harness),
             (None, Some(harness)) => Some(harness.to_owned()),

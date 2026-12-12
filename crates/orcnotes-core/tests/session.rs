@@ -154,9 +154,9 @@ mod given_a_session_whose_stored_harness_is_outside_the_set {
         }
 
         #[test]
-        fn then_it_is_refused_as_an_unknown_harness() {
+        fn then_it_is_refused_as_needing_a_harness() {
             let (_, _, error) = act();
-            assert_eq!(error.code, ErrorCode::HarnessUnknown);
+            assert_eq!(error.code, ErrorCode::HarnessRequired);
         }
 
         #[test]

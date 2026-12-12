@@ -6,7 +6,7 @@
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::instruction::{self, Moment};
-use crate::types::{HARNESSES, Reason, validate_harness, validate_name};
+use crate::types::{Reason, validate_name};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -201,7 +201,7 @@ pub fn start(
     harness: &str,
 ) -> Result<Session> {
     validate_name(name, "session name")?;
-    validate_harness(harness)?;
+    crate::harness::check(conn, harness)?;
     crate::staleness::ensure_no_stale_sessions(conn, workspace, None)?;
     if let Some(other) = find_ignoring_case(conn, workspace, name)? {
         let other = other.name;
@@ -353,23 +353,29 @@ pub fn resume(
         ));
     }
     match harness {
-        Some(harness) => validate_harness(harness)?,
-        None if !HARNESSES.contains(&session.harness.as_str()) => {
+        Some(harness) => crate::harness::check(conn, harness)?,
+        // An older build recorded `session.resume` without a harness, and its
+        // replay keeps the session's (ADR 0026).
+        None if crate::sync::scope::replaying() => {}
+        None => {
+            let harnesses = crate::harness::accepted_ids(conn)?;
             return Err(Error::new(
-                ErrorCode::HarnessUnknown,
+                ErrorCode::HarnessRequired,
                 format!(
-                    "the session '{}' records the harness '{}', which Orc Notes no longer knows; resume it with --harness <harness>, one of {}",
+                    "resuming the session '{}' needs --harness, the harness you run in now: one of {}. It recorded {}; if you still run there, run `orcnotes session resume {} --harness {}`, otherwise pass the harness you run in now",
+                    session.name,
+                    harnesses.join(", "),
+                    session.harness,
                     session.name,
                     session.harness,
-                    HARNESSES.join(", ")
                 ),
             )
             .with_details(json!({
-                "harness": session.harness,
-                "harnesses": HARNESSES,
+                "session": session.name,
+                "recorded": session.harness,
+                "harnesses": harnesses,
             })));
         }
-        None => {}
     }
     crate::staleness::ensure_no_stale_sessions(conn, workspace, Some(session.id))?;
     conn.execute(

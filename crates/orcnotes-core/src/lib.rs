@@ -19,6 +19,7 @@ pub mod entry;
 pub mod error;
 pub mod fog;
 pub mod friction;
+pub mod harness;
 pub mod human_step;
 pub mod link;
 pub mod log;
