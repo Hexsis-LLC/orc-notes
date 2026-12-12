@@ -824,7 +824,7 @@ So closing the window follows a close behaviour set on each machine: **Ask every
 The orchestrator decided the rest under the owner's standing rules:
 
 - **Ask is the default.** The setting lives in `window.json` in the data folder, which only the desktop app reads and writes. A missing or damaged file reads as asking, so a bad file never hides the window or quits the app unasked.
-- **Never stranded.** The window is kept running only where something brings it back: on macOS always, and on Linux only while a bar shows the tray icon, checked at each close. Elsewhere closing quits, whatever the setting, as before.
+- **Never stranded.** The window is kept running only where something brings it back: on macOS while the menu bar item exists, and on Linux only while a bar shows the tray icon, checked at each close. Elsewhere closing quits, whatever the setting, as before.
 - **A menu bar item on macOS.** macOS gets the Linux tray's item, with Show Orc Notes and Quit Orc Notes, drawn as a template image of the mark (`docs/design/brand/menu-bar.svg`), so macOS colours it for light and dark menu bars.
 - **No Dock icon while the window is hidden.** Keeping Orc Notes running hides its Dock icon, so it lives in the menu bar alone, as the owner asked; showing the window again from anywhere brings the Dock icon back.
 - **Settings › General comes first,** above Updates, with this one row.
