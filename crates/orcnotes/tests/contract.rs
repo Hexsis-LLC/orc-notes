@@ -1745,7 +1745,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry show --version",
-        "{version:{changed:[_],entry:_,has_human_note:_,reason:_,session:_,snapshot:{blocked_by:[],body:_,checklist:[],deleted:_,needs_human:_,next_by:_,next_step:_,parent:_,related_to:[],revisit_at:_,session:_,status:_,status_group:_,title:_,workflow:_},version:_,written_at:_}}",
+        "{version:{changed:[_],entry:_,final:_,has_human_note:_,reason:_,session:_,snapshot:{blocked_by:[],body:_,checklist:[],deleted:_,needs_human:_,next_by:_,next_step:_,parent:_,related_to:[],revisit_at:_,session:_,status:_,status_group:_,title:_,workflow:_},version:_,written_at:_,written_on:_}}",
     ),
     (
         "entry list",
@@ -1753,7 +1753,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry history",
-        "{entry:_,versions:[{changed:[_],has_human_note:_,reason:_,session:_,version:_,written_at:_}]}",
+        "{entry:_,versions:[{changed:[_],final:_,has_human_note:_,reason:_,session:_,version:_,written_at:_,written_on:_}]}",
     ),
     (
         "entry diff",
@@ -1822,7 +1822,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "changes",
-        "{changes:[{changed:[_],deleted:_,drifting:_,has_human_note:_,id:_,next_by:_,next_step:_,next_step_changed_at:_,reasons:[{reason:_,version:_}],session:_,status:_,title:_,version:_,written_at:_}],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[{at:_,details:{entry:_,session:_,title:_},fog:_,kind:_,reason:_,session:_,title:_}],friction:{occurrences:[],policy_events:[],settlements:[]},retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
+        "{changes:[{changed:[_],deleted:_,drifting:_,final:_,has_human_note:_,id:_,next_by:_,next_step:_,next_step_changed_at:_,reasons:[{reason:_,version:_}],session:_,status:_,title:_,version:_,written_at:_}],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[{at:_,details:{entry:_,session:_,title:_},fog:_,kind:_,reason:_,session:_,title:_}],friction:{occurrences:[],policy_events:[],settlements:[]},retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
     ),
     (
         "log add",

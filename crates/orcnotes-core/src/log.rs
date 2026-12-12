@@ -78,7 +78,7 @@ pub struct LogPage {
 pub struct LogFilter {
     /// Only this session's lines; every session's when `None`.
     pub session: Option<String>,
-    /// Only lines written after this point.
+    /// Only lines this machine received after this point.
     pub since: Option<Since>,
     /// Only the most recent lines, this many; [`DEFAULT_LIMIT`] when `None`.
     pub limit: Option<usize>,
@@ -412,27 +412,9 @@ fn line_follow_ups(conn: &Connection, row: i64) -> Result<Vec<String>> {
         .collect::<rusqlite::Result<_>>()?)
 }
 
-/// The stored time a `--since` point stands for: a time as given, or the
-/// moment a version was written.
+/// The stored time a `--since` point stands for ([`entry::since_time`]).
 fn since_time(conn: &Connection, workspace: &Workspace, since: &Since) -> Result<String> {
-    match since {
-        Since::Time(time) => Ok(time.clone()),
-        Since::Version { entry, version } => {
-            let row = entry::find_row(conn, workspace, entry)?;
-            conn.query_row(
-                "SELECT written_at FROM entry_versions WHERE entry_id = ?1 AND version = ?2",
-                params![row, version],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or_else(|| {
-                Error::new(
-                    ErrorCode::VersionNotFound,
-                    format!("{entry} has no version {version}"),
-                )
-            })
-        }
-    }
+    entry::since_time(conn, workspace, since)
 }
 
 /// Lists the most recent log lines of the workspace or one session, oldest
@@ -451,7 +433,7 @@ pub fn list(conn: &Connection, workspace: &Workspace, filter: &LogFilter) -> Res
     let limit = filter.limit.unwrap_or(DEFAULT_LIMIT);
     const MATCHING: &str = "FROM log_lines l JOIN sessions s ON s.id = l.session_id
          WHERE s.workspace_id = ?1 AND s.deleted_at IS NULL
-           AND (?2 IS NULL OR l.session_id = ?2) AND (?3 IS NULL OR l.written_at > ?3)";
+           AND (?2 IS NULL OR l.session_id = ?2) AND (?3 IS NULL OR COALESCE(l.applied_at, l.written_at) > ?3)";
     let total: i64 = conn.query_row(
         &format!("SELECT COUNT(*) {MATCHING}"),
         params![workspace.id, session_row, after],

@@ -247,8 +247,17 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             let text = history
                 .iter()
                 .map(|version| {
+                    // The machine that wrote it, once machines sync, and a
+                    // version the sync service may still renumber
+                    // (sync-service FR-019).
+                    let on = version
+                        .written_on
+                        .as_deref()
+                        .map(|machine| format!(" on {machine}"))
+                        .unwrap_or_default();
+                    let unsettled = if version.is_final { "" } else { "  not final" };
                     format!(
-                        "v{}  {}  by {}  {}  ({})",
+                        "v{}  {}  by {}{on}  {}  ({}){unsettled}",
                         version.version,
                         clock::age(&version.written_at),
                         version.session,

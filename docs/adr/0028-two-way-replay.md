@@ -4,7 +4,7 @@ status: accepted
 
 # Replay a linked workspace in the service's order, rewinding own writes through an undo log
 
-> Amended on 2026-12-12: records how the undo log is kept, what it costs an own write, and the gap it leaves (sync-service T6.4).
+> Amended on 2026-12-12: records how the undo log is kept, what it costs an own write, and the gap it leaves (sync-service T6.4), and the times received `--since` selects by (T6.5).
 
 A **Linked workspace** is written on several machines at once ([ADR 0027](0027-shared-workspaces.md)). The approved plan says every machine replays every operation in the sync service's order through the same rules, holds are judged once by the machine that wrote, history is rebuilt by replay, and a change that no longer fits holds its session until its agent settles it ([decision](../product-decisions.md#build-sync-to-the-approved-plan)). The owner decided on 2026-12-12 that agents settle those conflicts, except one over the owner's words ([decision](../product-decisions.md#let-agents-settle-sync-conflicts-except-over-the-owners-words)). The Cadre track `sync-service` builds it in phases 6 and 7.
 
@@ -34,7 +34,7 @@ An operation that fails one of those checks becomes a **Sync conflict**, holding
 
 ## History
 
-Versions are rebuilt by replay, with `written_on` and `applied_at`. Version numbers follow the service's order, so a version whose operation, or one before it, isn't confirmed is marked `final: false`: a reorder may still renumber it. `changes --since` and `log --since` select by the time this machine received a change.
+Versions are rebuilt by replay, with `written_on` and `applied_at`. Version numbers follow the service's order, so a version whose operation, or one before it, isn't confirmed is marked `final: false`: a reorder may still renumber it. `changes --since` and `log --since` select by the time this machine received a change: the history tables' `applied_at`, and, from schema 11, the time received of log lines, friction occurrences and settlements, checkpoints and their settled items, and retros, stamped by triggers from the write's time applied. An arrival is stamped with this machine's clock when it applies it, and an own operation applied again after a rewind keeps the time it was first applied here.
 
 ## Considered Options
 

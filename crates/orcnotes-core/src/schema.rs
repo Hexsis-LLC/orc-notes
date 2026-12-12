@@ -14,6 +14,7 @@ const MIGRATIONS: &[&str] = &[
     MIGRATION_8,
     MIGRATION_9,
     MIGRATION_10,
+    MIGRATION_11,
 ];
 
 /// Builds the schema only up to `target`, on a database that has none, so
@@ -1064,4 +1065,40 @@ CREATE TABLE sync_conflicts (
     reason TEXT
 );
 CREATE INDEX sync_conflicts_session ON sync_conflicts(session_id, settled_at);
+"#;
+
+/// The time this machine received each row `changes --since` and
+/// `log --since` select by, beside the history tables' `applied_at`
+/// (sync-service phase 6, FR-019; ADR 0028): a log line, a friction
+/// occurrence or settlement, a checkpoint, and a retro get it when they are
+/// written here, and a checkpoint item when it is settled here. A row of
+/// another machine arrives later than it was written, so selecting by the
+/// time written would leave it out of a window it reached this machine in.
+///
+/// A trigger stamps each from the write's time applied, so every writer,
+/// replay and snapshots included, sets it the same way. It changes no row:
+/// a row from before it has none, and `--since` takes its time written.
+const MIGRATION_11: &str = r#"
+ALTER TABLE log_lines ADD COLUMN applied_at TEXT;
+ALTER TABLE friction_occurrences ADD COLUMN applied_at TEXT;
+ALTER TABLE friction_settlements ADD COLUMN applied_at TEXT;
+ALTER TABLE checkpoints ADD COLUMN applied_at TEXT;
+ALTER TABLE retros ADD COLUMN applied_at TEXT;
+ALTER TABLE checkpoint_items ADD COLUMN settled_applied_at TEXT;
+CREATE TRIGGER log_lines_applied AFTER INSERT ON log_lines
+BEGIN UPDATE log_lines SET applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER friction_occurrences_applied AFTER INSERT ON friction_occurrences
+BEGIN UPDATE friction_occurrences SET applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER friction_settlements_applied AFTER INSERT ON friction_settlements
+BEGIN UPDATE friction_settlements SET applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER checkpoints_applied AFTER INSERT ON checkpoints
+BEGIN UPDATE checkpoints SET applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER retros_applied AFTER INSERT ON retros
+BEGIN UPDATE retros SET applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER checkpoint_items_settled_inserted AFTER INSERT ON checkpoint_items
+WHEN NEW.settled_at IS NOT NULL
+BEGIN UPDATE checkpoint_items SET settled_applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER checkpoint_items_settled AFTER UPDATE OF settled_at ON checkpoint_items
+WHEN NEW.settled_at IS NOT NULL AND OLD.settled_at IS NULL
+BEGIN UPDATE checkpoint_items SET settled_applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
 "#;

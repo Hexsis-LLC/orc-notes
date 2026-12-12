@@ -78,17 +78,17 @@ impl<'a> Own<'a> {
             return Ok(());
         };
         let id = op.envelope.op.clone();
-        let logged: Option<(String, Option<i64>)> = self
+        let logged: Option<(String, Option<i64>, String)> = self
             .store()?
             .connection()
             .query_row(
-                "SELECT state, seq FROM sync_applied WHERE op = ?1",
+                "SELECT state, seq, applied_at FROM sync_applied WHERE op = ?1",
                 [&id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?;
         let state = match logged {
-            Some((state, None)) if state == "unconfirmed" => {
+            Some((state, None, applied_at)) if state == "unconfirmed" => {
                 let rewound = self.rewound.get_mut(&gid).and_then(|ops| {
                     ops.iter()
                         .position(|unconfirmed| unconfirmed.op == id)
@@ -96,8 +96,10 @@ impl<'a> Own<'a> {
                 });
                 match rewound {
                     None => "applied".to_owned(),
+                    // Applied again at the time this machine first applied
+                    // it, which `--since` selects by (FR-019).
                     Some(_) => {
-                        let result = self.replay(&op.envelope, &op.received_at)?;
+                        let result = self.replay(&op.envelope, &applied_at)?;
                         operations::verdict(&op.envelope.operation.kind(), result)
                             .state()
                             .to_owned()
@@ -106,7 +108,7 @@ impl<'a> Own<'a> {
             }
             // Applied again earlier in another catch-up as nothing, moot, or
             // a conflict: the service's number is all it lacks.
-            Some((state, None)) => state,
+            Some((state, None, _)) => state,
             _ => return Ok(()),
         };
         let key = crate::link::linked_cursor_key(&gid);
@@ -126,6 +128,10 @@ impl<'a> Own<'a> {
             return Ok(Outcome::Skipped);
         };
         let key = crate::link::linked_cursor_key(&gid);
+        // This machine receives it now, whenever it was written or reached
+        // the service: `changes --since` and `log --since` select by this
+        // (sync-service FR-019).
+        let applied_at = orcnotes_core::clock::system_now();
         let store = self.store()?;
         if copies::read_key(store.connection(), &key)?.is_some_and(|seq| op.seq <= seq) {
             return Ok(Outcome::Skipped);
@@ -190,7 +196,7 @@ impl<'a> Own<'a> {
         };
         let result = match (&applying, &whole) {
             (Some(applying), _) => orcnotes_core::sync::scope::with_cursor(&key, op.seq, || {
-                self.replay(applying, &op.received_at)
+                self.replay(applying, &applied_at)
             })?,
             (None, Some(Err(why))) => Err(Error::new(ErrorCode::Storage, why.clone())),
             (None, _) => Ok(()),
@@ -214,7 +220,7 @@ impl<'a> Own<'a> {
                     envelope.machine,
                     kind,
                     state,
-                    orcnotes_core::clock::now()
+                    applied_at
                 ],
             )?;
             if let Operation::OperationPart(body) = &envelope.operation {
