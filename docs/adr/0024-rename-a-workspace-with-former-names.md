@@ -4,6 +4,8 @@ status: accepted
 
 # Rename a workspace and answer its former names with a pointer
 
+> Amended on 2026-12-12: an agent on any machine that links a shared workspace can rename it, and the service takes the name from any linking machine, not only the one that first sent the workspace's operations ([decision](../product-decisions.md#let-any-linked-machine-rename-and-delete-a-shared-workspace), [ADR 0027](0027-shared-workspaces.md)). Its former names apply on every machine that holds it, in its database or a copy. A merged workspace's name becomes a former name of the workspace it merged into, answering `WORKSPACE_MERGED`. A fork and the shared workspace it came from rename apart.
+
 > Amended on 2026-12-07, for deleting a workspace ([ADR 0023](0023-let-only-a-person-delete-a-workspace.md), workspace-delete revision 16): a delete removes the workspace's renames with it, here and on every other machine, so its former names go too. A former name of a deleted workspace is then refused as `WORKSPACE_NOT_FOUND`, never `WORKSPACE_DELETED`, since keeping it would keep what the delete removes, and `init` or a rename can take it again.
 
 The owner asked on 2026-12-04 for agents to be able to rename a workspace ([decision](../product-decisions.md#let-agents-rename-a-workspace)). A workspace's name is in references already handed out, in `--workspace`, in `workspace link` and `init --from`, in the desktop app's routes and stored views, and on the sync service and the owner's other machines. This records how a rename treats all of them. The Cadre track `workspace-rename` builds it ([spec](../../.cadre/tracks/workspace-rename/spec.md)).
