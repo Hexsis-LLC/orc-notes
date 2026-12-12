@@ -782,6 +782,36 @@ fn replay_with(
         });
         return (store, result);
     }
+    if let Operation::WorkspaceLink(body) = operation {
+        // Another machine links the workspace from now on (sync-service
+        // FR-040), applied through no command: a database that doesn't hold
+        // the workspace applies it as nothing.
+        let result = store.write_unscoped(|tx| {
+            scope::replay(
+                envelope.op.clone(),
+                envelope.written_at.clone(),
+                applied_at.to_owned(),
+                Some(writer),
+                Recorded::default(),
+                || {
+                    let gid = envelope
+                        .workspace
+                        .as_deref()
+                        .unwrap_or(&body.args.workspace.gid);
+                    orcnotes_core::sync::links::apply(
+                        tx,
+                        gid,
+                        &envelope.machine,
+                        &body.args.reason,
+                        &envelope.written_at,
+                        &envelope.op,
+                    )
+                    .map(|_| ())
+                },
+            )
+        });
+        return (store, result);
+    }
     if let Operation::MachineSnapshot(body) = operation {
         // Another machine's own instructions and policies are kept as it
         // sent them, labelled with it, never applied here.
@@ -892,8 +922,16 @@ mod tests {
     }
 
     #[test]
-    fn given_a_link_of_this_checkout_then_it_records_no_operation() {
-        assert!(!map::records(&command(&["workspace", "link", "shared"])));
+    // A link records its own `workspace.link` in its write, not one mapped
+    // from the command (sync-service FR-039).
+    fn given_a_link_of_this_checkout_then_no_operation_is_mapped_from_it() {
+        assert!(!map::records(&command(&[
+            "workspace",
+            "link",
+            "shared",
+            "--reason",
+            "Shared"
+        ])));
     }
 
     #[test]

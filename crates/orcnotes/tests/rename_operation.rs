@@ -281,7 +281,7 @@ mod given_another_machines_workspace_received_here {
 
         fn act() -> (SyncService, Env, Run) {
             let (service, _a, b) = setup();
-            let run = b.run(&["--json", "workspace", "link", "repo"]);
+            let run = b.run(&["--json", "workspace", "link", "repo", "--reason", "Shared"]);
             (service, b, run)
         }
 
@@ -296,7 +296,7 @@ mod given_another_machines_workspace_received_here {
             let (_service, b, run) = act();
             let message = run.json()["error"]["message"].as_str().unwrap().to_owned();
             let advice: Vec<&str> = message.split('`').skip(1).step_by(2).collect();
-            assert_eq!(advice, ["orcnotes workspace link renamed"]);
+            assert_eq!(advice, ["orcnotes workspace link renamed --reason Shared"]);
             let words: Vec<&str> = advice[0].split(' ').skip(1).collect();
             assert_eq!(b.run(&words).code, 0);
         }

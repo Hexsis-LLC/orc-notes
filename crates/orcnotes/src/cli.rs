@@ -415,13 +415,15 @@ impl Command {
     /// Whether `--machine` scopes the command's instruction to a machine,
     /// rather than reading a copy: `instructions add` and `instructions
     /// edit` (sync-service FR-032).
+    /// `workspace link` takes it too, naming the machine whose workspace
+    /// it links (sync-service FR-039).
     pub fn scopes_machine(&self) -> bool {
         matches!(
             self,
             Command::Instructions(InstructionsArgs {
                 command: Some(InstructionsCommand::Add { .. } | InstructionsCommand::Edit { .. }),
                 ..
-            })
+            }) | Command::Workspace(WorkspaceCommand::Link { .. })
         )
     }
 
@@ -437,6 +439,8 @@ impl Command {
             ..
         }) = self
         {
+            *scope = machine;
+        } else if let Command::Workspace(WorkspaceCommand::Link { machine: scope, .. }) = self {
             *scope = machine;
         }
     }
@@ -608,11 +612,25 @@ pub enum WorkspaceCommand {
         /// The workspace's name.
         name: String,
     },
-    /// Link this checkout to a synced workspace another machine made for
-    /// the same repository.
+    /// Link this checkout to another machine's workspace for the same
+    /// repository, on a connected machine. The workspace moves from that
+    /// machine's read-only copy into this machine's database, with every
+    /// row and its history, and this checkout is its checkout here. From
+    /// then on agents here write it, shared with every machine that links
+    /// it; other machines' sessions in it stay theirs. The link is sent as
+    /// every write is.
     Link {
-        /// The synced workspace's name.
+        /// The workspace's name, as `orcnotes workspace list --all-machines`
+        /// lists it.
         name: String,
+        /// The machine whose workspace it is, by name, when several
+        /// machines' copies hold a workspace of that name; the global
+        /// `--machine`.
+        #[arg(skip)]
+        machine: Option<String>,
+        /// Why this checkout joins that workspace, sent with the link.
+        #[arg(long)]
+        reason: String,
     },
     /// Rename the workspace, a session write. Its former name is then
     /// refused with WORKSPACE_RENAMED, naming the new one, and stays

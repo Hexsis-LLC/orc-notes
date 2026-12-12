@@ -816,6 +816,14 @@ pub fn remove_received(conn: &Connection, gid: &str) -> Result<()> {
         "DELETE FROM instruction_renumbers WHERE workspace_id = ?1",
         [workspace],
     )?;
+    // The machines that link it and its sync conflicts, which no snapshot
+    // carries (sync-service phase 6).
+    for table in ["sync_conflicts", "workspace_links"] {
+        conn.execute(
+            &format!("DELETE FROM {table} WHERE workspace_id = ?1"),
+            [workspace],
+        )?;
+    }
     for (name, select) in TABLES.iter().rev() {
         if *name == "machines" {
             continue;
@@ -1382,6 +1390,7 @@ pub fn migrate(snapshot: &mut WorkspaceSnapshot, schema: i64) -> Result<()> {
         match from {
             7 => step_7_to_8(snapshot)?,
             8 => step_8_to_9(snapshot)?,
+            9 => step_9_to_10(snapshot)?,
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -1414,6 +1423,8 @@ pub fn migrate_machine(share: &mut MachineSnapshot, schema: i64) -> Result<()> {
             // before carries neither, and its instructions apply on every
             // machine, owned by the machine that shares them.
             8 => refuse_new_columns(&share.tables, 8)?,
+            // Schema 10 adds only tables no share carries.
+            9 => {}
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -1450,6 +1461,33 @@ fn step_7_to_8(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
 /// own machine owns it.
 fn step_8_to_9(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
     refuse_new_columns(&snapshot.tables, 8)
+}
+
+/// Schema 10 only adds tables no snapshot carries: the links come from
+/// `workspace.link` operations, and the applied log, the undo log, and the
+/// sync conflicts are each machine's own. A schema 9 snapshot applies as
+/// it is, linked nowhere.
+fn step_9_to_10(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
+    let new = [
+        "workspace_links",
+        "sync_applied",
+        "sync_undo",
+        "sync_conflicts",
+    ];
+    if let Some(table) = snapshot
+        .tables
+        .iter()
+        .find(|table| new.contains(&table.table.as_str()))
+    {
+        return Err(Error::new(
+            ErrorCode::Storage,
+            format!(
+                "a snapshot at schema 9 carries {}, which schema 9 doesn't have",
+                table.table
+            ),
+        ));
+    }
+    Ok(())
 }
 
 /// Refuses a snapshot from `schema` whose instructions carry a column only

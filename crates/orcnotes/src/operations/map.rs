@@ -1390,6 +1390,7 @@ pub fn command_of(
         Operation::WorkspaceSnapshot(_)
         | Operation::MachineSnapshot(_)
         | Operation::WorkspaceLocate(_)
+        | Operation::WorkspaceLink(_)
         | Operation::OperationPart(_)
         // An erased operation applies as nothing; a delete is applied by
         // `orcnotes_core::sync::apply_workspace_delete`, not as a command
