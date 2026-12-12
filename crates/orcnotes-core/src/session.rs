@@ -208,7 +208,7 @@ pub fn start(
         return Err(Error::new(
             ErrorCode::SessionExists,
             format!(
-                "a session named '{other}' already exists, and names are unique regardless of case; run `orcnotes session resume {other}` to continue it"
+                "a session named '{other}' already exists, and names are unique regardless of case; run `orcnotes session resume {other} --harness {harness}` to continue it"
             ),
         ));
     }

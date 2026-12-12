@@ -38,7 +38,14 @@ mod given_a_workspace {
         use super::*;
 
         fn act() -> support::Run {
-            Env::with_session().run(&["--json", "session", "resume", "missing"])
+            Env::with_session().run(&[
+                "--json",
+                "session",
+                "resume",
+                "missing",
+                "--harness",
+                "claude-code",
+            ])
         }
 
         #[test]
@@ -60,7 +67,7 @@ mod given_a_workspace {
         use super::*;
 
         fn act() -> support::Run {
-            Env::with_session().run(&["session", "resume", "missing"])
+            Env::with_session().run(&["session", "resume", "missing", "--harness", "claude-code"])
         }
 
         #[test]
@@ -261,7 +268,7 @@ mod given_an_open_session_s1 {
     fn when_it_is_resumed_then_the_envelope_names_it() {
         let env = Env::with_session();
 
-        let envelope = env.json(&["session", "resume", "s1"]);
+        let envelope = env.json(&["session", "resume", "s1", "--harness", "claude-code"]);
 
         assert_eq!(envelope["session"], "s1");
     }
@@ -270,7 +277,7 @@ mod given_an_open_session_s1 {
     fn when_it_is_resumed_as_text_then_its_text_ends_with_the_session_line() {
         let env = Env::with_session();
 
-        let run = env.ok(&["session", "resume", "s1"]);
+        let run = env.ok(&["session", "resume", "s1", "--harness", "claude-code"]);
 
         assert!(
             run.stdout.trim_end().ends_with("Session: s1."),

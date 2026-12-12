@@ -129,7 +129,7 @@ pub fn setup_prompt_on(
     ));
     steps.push(format!(
         "## 4. Start your session\n\n\
-         Run `{CLI} session start {session} --harness {harness}`. Success: it prints `Started the session {session} in {harness}` and lists the instructions due. If a session with that name already exists, resume it with `{CLI} session resume {session}` instead.\n\n\
+         Run `{CLI} session start {session} --harness {harness}`. Success: it prints `Started the session {session} in {harness}` and lists the instructions due. If a session with that name already exists, resume it with `{CLI} session resume {session} --harness {harness}` instead.\n\n\
          Acknowledge each start instruction: do what it says, then run `{CLI} instructions ack <id> --session {session}`. `{CLI} instructions pending --session {session}` lists what's left; success is that it lists none.\n\n\
          Record your commitments as entries, each with its next step and who takes it, which every unfinished entry needs: `{CLI} entry add <title> --workflow work --status todo --next-step <text> --next-by agent --session {session}`. Your first write opens checkpoint c1: settle each item it lists with the command it gives.\n\n\
          Run `{CLI} instructions --session {session}` and follow what it prints. Pass `--session {session}` on every write from now on."

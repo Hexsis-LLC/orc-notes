@@ -487,7 +487,8 @@ mod given_an_open_checkpoint_with_an_item_of_each_settled_kind {
 
         fn act() -> String {
             let env = setup();
-            env.ok(&["session", "resume", "s1"]).stdout
+            env.ok(&["session", "resume", "s1", "--harness", "claude-code"])
+                .stdout
         }
 
         #[test]
@@ -552,7 +553,9 @@ mod given_a_friction_key_pending_in_s1 {
     fn when_s1_resumes_then_it_prints_the_pending_key_with_its_settle_command() {
         let env = setup();
 
-        let stdout = env.ok(&["session", "resume", "s1"]).stdout;
+        let stdout = env
+            .ok(&["session", "resume", "s1", "--harness", "claude-code"])
+            .stdout;
 
         assert!(
             stdout.contains("Pending friction:")

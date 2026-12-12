@@ -219,7 +219,7 @@ mod given_a_session_with_its_start_instruction_pending {
     fn when_the_session_resumes_then_its_resume_lists_the_pending_start_instruction() {
         let env = started();
 
-        let resumed = env.json(&["session", "resume", "s1"]);
+        let resumed = env.json(&["session", "resume", "s1", "--harness", "claude-code"]);
 
         assert_eq!(resumed["data"]["pending_instructions"][0]["id"], START);
     }
@@ -228,7 +228,9 @@ mod given_a_session_with_its_start_instruction_pending {
     fn when_the_session_resumes_in_text_mode_then_it_prints_a_pending_instructions_section() {
         let env = started();
 
-        let text = env.ok(&["session", "resume", "s1"]).stdout;
+        let text = env
+            .ok(&["session", "resume", "s1", "--harness", "claude-code"])
+            .stdout;
 
         assert!(
             text.contains("Pending instructions:\n  [workspace, start]"),

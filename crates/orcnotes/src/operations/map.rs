@@ -8,11 +8,11 @@
 
 use crate::cli::{
     BodyArgs, ChecklistCommand, CheckpointCommand, Command, EntryChangeArgs, EntryCommand,
-    FogCommand, FollowUpFlags, FrictionCommand, HumanNoteArgs, HumanNoteCommand, HumanNoteFlags,
-    HumanNotesArgs, InitArgs, InstructionsArgs, InstructionsCommand, LinkArgs, LinkTarget, LogArgs,
-    LogCommand, MachineCommand, NextStepFlags, PolicyArgs, PolicyCommand, RequiredNextStep,
-    RetroArgs, RetroCommand, SessionCommand, StatusCommand, TransitionCommand, UnlinkArgs,
-    WorkflowCommand, WorkspaceCommand,
+    FogCommand, FollowUpFlags, FrictionCommand, HarnessCommand, HumanNoteArgs, HumanNoteCommand,
+    HumanNoteFlags, HumanNotesArgs, InitArgs, InstructionsArgs, InstructionsCommand, LinkArgs,
+    LinkTarget, LogArgs, LogCommand, MachineCommand, NextStepFlags, PolicyArgs, PolicyCommand,
+    RequiredNextStep, RetroArgs, RetroCommand, SessionCommand, StatusCommand, TransitionCommand,
+    UnlinkArgs, WorkflowCommand, WorkspaceCommand,
 };
 use orcnotes_core::sync::operation::{self as op, Body, Operation, Ref, StatusRef};
 use orcnotes_core::sync::scope;
@@ -309,10 +309,11 @@ pub fn records(command: &Command) -> bool {
 }
 
 /// Whether the write acts in a workspace, so its envelope names one: every
-/// write but `machine add` and a global or harness instruction's change.
+/// write but `machine add`, `harness add`, and a global or harness
+/// instruction's change.
 pub fn in_workspace(command: &Command) -> bool {
     match command {
-        Command::Machine(_) => false,
+        Command::Machine(_) | Command::Harness(_) => false,
         Command::Instructions(InstructionsArgs {
             command: Some(InstructionsCommand::Add { layer, .. }),
             ..
@@ -414,6 +415,12 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
             Operation::MachineAdd(n.body(op::MachineAdd {
                 name: name.clone(),
                 reason: reason.clone(),
+            })?)
+        }
+        Command::Harness(HarnessCommand::Add { id, name }) => {
+            Operation::HarnessAdd(n.body(op::HarnessAdd {
+                id: id.clone(),
+                name: name.clone(),
             })?)
         }
         Command::Session(session) => match session {
@@ -1431,6 +1438,10 @@ pub fn command_of(
         Operation::MachineAdd(b) => Command::Machine(MachineCommand::Add {
             name: b.args.name.clone(),
             reason: b.args.reason.clone(),
+        }),
+        Operation::HarnessAdd(b) => Command::Harness(HarnessCommand::Add {
+            id: b.args.id.clone(),
+            name: b.args.name.clone(),
         }),
         Operation::SessionStart(b) => Command::Session(SessionCommand::Start {
             name: b.args.name.clone(),

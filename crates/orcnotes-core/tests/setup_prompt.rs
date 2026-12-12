@@ -43,6 +43,15 @@ fn headings(text: &str) -> Vec<&str> {
 mod given_claude_code_and_no_other_choice {
     use super::*;
 
+    // A resume names the harness, so it runs as written
+    // (session-overview-harness FR-004).
+    #[test]
+    fn then_it_resumes_an_existing_session_in_claude_code() {
+        assert!(prompt("claude-code").contains(&format!(
+            "`{CLI} session resume orchestrator --harness claude-code`"
+        )));
+    }
+
     #[test]
     fn then_it_starts_the_orchestrator_session_in_claude_code() {
         assert!(prompt("claude-code").contains(&format!(

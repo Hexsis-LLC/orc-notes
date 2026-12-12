@@ -244,7 +244,7 @@ mod given_a_connected_machine {
         when_a_session_resumes_then_it_records_it,
         "session.resume",
         [],
-        ["session", "resume", "s1"]
+        ["session", "resume", "s1", "--harness", "claude-code"]
     );
     records!(
         when_a_context_check_is_answered_then_it_records_it,
@@ -310,7 +310,7 @@ mod given_a_connected_machine {
     records!(
         when_an_instruction_is_acknowledged_then_it_records_it,
         "instructions.ack",
-        [["session", "resume", "s1"]],
+        [["session", "resume", "s1", "--harness", "claude-code"]],
         [S1, "s1", "instructions", "ack", "{start}"]
     );
     records!(

@@ -101,7 +101,9 @@ mod given_a_session_with_an_entry {
         fn then_the_session_resume_prints_the_lines_follow_up() {
             let (env, _) = act();
 
-            let text = env.ok(&["session", "resume", "s1"]).stdout;
+            let text = env
+                .ok(&["session", "resume", "s1", "--harness", "claude-code"])
+                .stdout;
 
             assert!(text.contains("→ follow-ups: e2"), "{text}");
         }

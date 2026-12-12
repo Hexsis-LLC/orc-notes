@@ -159,7 +159,10 @@ mod given_old_idle_past_a_three_day_rule {
     fn when_fresh_is_resumed_then_it_exits_1_as_stale_sessions() {
         let env = setup();
 
-        let run = attempt(&env, &["session", "resume", "fresh"]);
+        let run = attempt(
+            &env,
+            &["session", "resume", "fresh", "--harness", "claude-code"],
+        );
 
         assert_eq!(refusal(&run), (1, "STALE_SESSIONS".to_owned()));
     }
@@ -168,7 +171,10 @@ mod given_old_idle_past_a_three_day_rule {
     fn when_old_itself_is_resumed_then_it_succeeds() {
         let env = setup();
 
-        let run = attempt(&env, &["session", "resume", "old"]);
+        let run = attempt(
+            &env,
+            &["session", "resume", "old", "--harness", "claude-code"],
+        );
 
         assert_eq!(run.code, 0, "{}", run.stdout);
     }
@@ -223,7 +229,7 @@ mod given_old_idle_past_a_three_day_rule {
         let env = setup();
         env.ok(&["session", "keep", "old", "--reason", "parked for review"]);
 
-        let run = env.ok(&["session", "resume", "old"]);
+        let run = env.ok(&["session", "resume", "old", "--harness", "claude-code"]);
 
         assert!(run.stdout.contains("kept: parked for review"));
     }
