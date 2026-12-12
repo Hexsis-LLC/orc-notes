@@ -89,13 +89,13 @@ To do it by hand, run these yourself or have your agent run them:
    orcnotes init
    ```
 
-3. Start a session, naming the harness the agent runs in: `claude-code`, `codex`, or `t3-code`:
+3. Start a session, naming the harness the agent runs in: `claude-code`, `codex`, `t3-code`, or one the agent registered first with `orcnotes harness add <id> --name <display name>`:
 
    ```sh
    orcnotes session start my-work --harness claude-code
    ```
 
-   From then on, the agent names the session on every write with `--session my-work`, and resumes it in a new conversation with `orcnotes session resume my-work`.
+   From then on, the agent names the session on every write with `--session my-work`, and resumes it in a new conversation, and after every compaction, with `orcnotes session resume my-work --harness claude-code`, naming the harness it runs in then.
 
 4. Open the Orc Notes app to watch. It updates live as the agent writes.
 
