@@ -118,6 +118,18 @@ fn written_long_ago(service: &SyncService, op: &str) {
     ));
 }
 
+/// Makes every version of e1 that `env` holds written at [`LONG_AGO`], so
+/// its history's text shows an age that doesn't change while a test runs.
+fn written_here_long_ago(env: &Env) {
+    rusqlite::Connection::open(env.data.join("orcnotes.db"))
+        .unwrap()
+        .execute(
+            "UPDATE entry_versions SET written_at = ?1",
+            [orcnotes_core::clock::parse_rfc3339(LONG_AGO).unwrap()],
+        )
+        .unwrap();
+}
+
 fn versions(env: &Env) -> Vec<Value> {
     json(env, &["entry", "history", "e1"])["versions"]
         .as_array()
@@ -316,6 +328,17 @@ mod given_the_pc_took_e1_over_and_wrote_its_body_in_parts_before_receiving_the_m
 
             assert!(versions(&pc).iter().all(|version| version["final"] == true));
         }
+
+        #[test]
+        fn then_every_version_on_the_mac_is_final() {
+            let (_service, mac, _pc) = act();
+
+            assert!(
+                versions(&mac)
+                    .iter()
+                    .all(|version| version["final"] == true)
+            );
+        }
     }
 }
 
@@ -400,21 +423,20 @@ mod given_a_workspace_no_other_machine_links_on_a_connected_machine {
         use super::*;
 
         #[test]
-        fn then_the_text_names_no_machine() {
+        fn then_the_text_is_what_0_6_0_prints() {
             let (_service, mac) = act();
+            written_here_long_ago(&mac);
+            let age = orcnotes_core::clock::age(LONG_AGO);
 
             let text = mac.ok(&["entry", "history", "e1"]).stdout;
 
-            assert!(!text.contains(" on mac"), "{text}");
-        }
-
-        #[test]
-        fn then_the_text_marks_no_version_not_final() {
-            let (_service, mac) = act();
-
-            let text = mac.ok(&["entry", "history", "e1"]).stdout;
-
-            assert!(!text.contains("not final"), "{text}");
+            assert_eq!(
+                text.trim_end(),
+                format!(
+                    "v1  {age}  by s1  created  (no reason recorded)\n\
+                     v2  {age}  by s1  retitled  (no reason recorded)"
+                )
+            );
         }
 
         #[test]
@@ -562,6 +584,54 @@ mod given_the_pc_logged_a_line_before_receiving_the_macs_older_rename {
             let lines = json(&pc, &["log", "--since", "e1@2"]);
 
             assert_eq!(lines["log_lines"], Value::Array(Vec::new()));
+        }
+    }
+}
+
+mod given_the_pcs_clock_stepped_back_since_it_received_e1s_version_5 {
+    use super::*;
+
+    /// A time after any test runs, to stand for every time the pc stamped
+    /// so far once its clock has stepped back behind them.
+    const LATER: &str = "2099-01-01T00:00:00Z";
+
+    /// The mac edits e1 up to version 5 and the pc receives them; the pc's
+    /// clock then steps back behind every time it stamped, and the mac's
+    /// next line arrives in a later catch-up.
+    fn act() -> (SyncService, Env, Env) {
+        let (service, mac, pc) = setup();
+        for title in ["Parse two", "Parse three", "Parse four", "Parse five"] {
+            json_in(&mac, "s1", &["entry", "edit", "e1", "--title", title]);
+        }
+        mac.ok(&["sync", "now"]);
+        pc.ok(&["sync", "now"]);
+        let later = orcnotes_core::clock::parse_rfc3339(LATER).unwrap();
+        let conn = rusqlite::Connection::open(pc.data.join("orcnotes.db")).unwrap();
+        conn.execute("UPDATE sync_applied SET applied_at = ?1", [&later])
+            .unwrap();
+        conn.execute("UPDATE entry_versions SET applied_at = ?1", [&later])
+            .unwrap();
+        json_in(&mac, "s1", &["log", "add", "Parsed after version 5."]);
+        mac.ok(&["sync", "now"]);
+        pc.ok(&["sync", "now"]);
+        (service, mac, pc)
+    }
+
+    mod when_the_pc_lists_log_lines_since_e1s_version_5 {
+        use super::*;
+
+        #[test]
+        fn then_the_macs_later_line_is_listed() {
+            let (_service, _mac, pc) = act();
+
+            let texts: Vec<Value> = json(&pc, &["log", "--since", "e1@5"])["log_lines"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|line| line["text"].clone())
+                .collect();
+
+            assert_eq!(texts, [Value::from("Parsed after version 5.")]);
         }
     }
 }

@@ -44,8 +44,10 @@ pub(crate) struct Own<'a> {
     rewound: BTreeMap<String, Vec<undo::Unconfirmed>>,
     /// How many operations the open transaction has applied or confirmed.
     ops: usize,
-    /// The time this catch-up stamped its last arrival received, so the
-    /// next is stamped strictly later.
+    /// The time this machine last stamped an arrival received, so the next
+    /// is stamped strictly later: this catch-up's last, or before its first
+    /// the latest stored, so a clock that stepped back between two catch-ups
+    /// doesn't stamp an arrival before one it received earlier.
     stamped: Option<String>,
     /// The workspace, by global ID, that `sync rebuild` takes up: its stop
     /// is kept until the rebuild has caught it up, and cleared in its last
@@ -246,7 +248,16 @@ impl<'a> Own<'a> {
         // This machine receives it now, whenever it was written or reached
         // the service: `changes --since` and `log --since` select by this
         // (sync-service FR-019), so each arrival is stamped strictly later
-        // than the one before, even within one millisecond.
+        // than the one before, even within one millisecond or across a
+        // clock that stepped back since the last catch-up (review of PR
+        // #211).
+        if self.stamped.is_none() {
+            self.stamped = self.store()?.connection().query_row(
+                "SELECT MAX(applied_at) FROM sync_applied",
+                [],
+                |row| row.get(0),
+            )?;
+        }
         let applied_at = orcnotes_core::clock::stamp_after(self.stamped.as_deref());
         self.stamped = Some(applied_at.clone());
         self.count()?;
