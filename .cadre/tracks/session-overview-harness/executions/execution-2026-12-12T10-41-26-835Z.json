@@ -13,7 +13,7 @@
   "executionId": "2026-12-12T10-41-26-835Z",
   "trackId": "session-overview-harness",
   "status": "in_progress",
-  "checkpoint": "T1.2:completed",
+  "checkpoint": "T1.4:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -132,16 +132,44 @@
       "dependencies": [
         "T1.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b5d14b1236c0cd878343607eab9e0b1566ec059c",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "cargo test -p orcnotes --no-fail-fast: every binary passes, including tests/harnesses.rs (32: harness add with no session, list order, start/instructions in a registered harness, no-op repeat added:false, built-in no-op, HARNESS_EXISTS, INVALID_NAME, INVALID_INPUT, HARNESS_UNKNOWN advice run as written registers, skill gate holds harness add) and contract.rs (command pins harness add/list, error codes HARNESS_REQUIRED and HARNESS_EXISTS before STALE_SESSIONS, data shapes for harness add and list). skill_text tests pass with the skill updated. cargo clippy --workspace --all-targets -D warnings clean; cargo fmt; scripts/check-names.sh clean.",
+      "approval": "Orchestrator approval of track-acca5d6ec0b8654abbd7cc95de0d2868; 'Start phase 1 (core, CLI and sync) now'.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "harness add's operation harness.add is a machine-level write like machine.add but not in the scrubbable lists, since it takes no session.",
+          "A repeat harness add rolls back (NO_CHANGE repeat) and the CLI answers {harness, added:false}, so no operation is recorded for it.",
+          "The skill text for harness add/list, HARNESS_REQUIRED, HARNESS_EXISTS, and --harness on resume was brought forward from T4.1 because the skill-text tests require every top-level command and new code to be named."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.5: replay of harness.add into copies, keeping other machines' registrations (kept.rs), MACHINE_TABLES snapshot, and two-machine sync tests.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/harness.rs",
+            "sha256": "a96261e87a33bb940713a21264be364558d8940064dbc1a15b25352ae65c8c15"
+          },
+          {
+            "path": "crates/orcnotes/tests/harnesses.rs",
+            "sha256": "120f51a3eaaa3059a2cbfebb1135ffaea8a9545056d9eabaae49d5f9d6c0bc88"
+          },
+          {
+            "path": "crates/orcnotes/src/cli.rs",
+            "sha256": "e5b087a6405978c8ae1bc3fde0570e40243ebaf37e701f1a79c92785cfa28ff5"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "2b4ea2e0c75832ca7f46417ad408d3f843dcbddc58f98f92e3619ee938676165"
+          }
+        ]
+      }
     },
     "T1.4": {
       "commitGroup": "resume-harness",
@@ -151,16 +179,39 @@
       "dependencies": [
         "T1.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "129a4c2d436f97f994646794a45743d0e0b2ab3c",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "The code and tests landed in b5d14b12 with T1.3 (one commit touched both groups' files); this commit finishes FR-004 in the README and docs/development/cli.md. Core: tests/harnesses.rs given_an_open_session (HARNESS_REQUIRED, advice with the recorded harness, message names the set, details {session, recorded, harnesses}, no resume recorded) and given_a_replay (resume without a harness keeps it). CLI: tests/harnesses.rs given_a_session_in_codex (refusal, details, nothing recorded, advice run as written resumes; SESSION_EXISTS and context check advice name --harness); 43 existing CLI resume calls across 20 test files pass --harness. Core setup_prompt test pins the resume with --harness; desktop setup_prompt fixture regenerated (scripts/test-desktop.sh --no-fail-fast passes). Full cargo test -p orcnotes-core and -p orcnotes pass; prettier --check on the two docs passes.",
+      "approval": "Orchestrator approval of track-acca5d6ec0b8654abbd7cc95de0d2868; 'Start phase 1 (core, CLI and sync) now'.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "HARNESS_REQUIRED is raised in the core, not in the CLI handler, so the clap field stays Option and replay of an old session.resume passes none.",
+          "The context check's text takes the acting session's harness from the session_check closure, leaving SessionCheck's pinned JSON unchanged."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.5 sync: replay harness.add, keep registrations, snapshot table, two-machine tests.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/session.rs",
+            "sha256": "9a7e2c0d7961db1a71821b60dd25366d189fb62ab0ef620338c4127cd818e2e8"
+          },
+          {
+            "path": "crates/orcnotes/tests/harnesses.rs",
+            "sha256": "120f51a3eaaa3059a2cbfebb1135ffaea8a9545056d9eabaae49d5f9d6c0bc88"
+          },
+          {
+            "path": "README.md",
+            "sha256": "094b0519a13d1724e0d90755fd5ba8fde9983b227ead4f1d1c6980d20b8f4181"
+          }
+        ]
+      }
     },
     "T1.5": {
       "commitGroup": "harness-sync",
