@@ -7,7 +7,7 @@ use crate::versions::{self, CliVersion};
 use orcnotes_core::read_only::{self, DatabaseStatus, Opened, ReadOnlyStore};
 use orcnotes_core::renamed::{self, RenamedVariable};
 use orcnotes_core::{data_move, names, skill, store};
-use rusqlite::Transaction;
+use rusqlite::Connection;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -312,7 +312,7 @@ impl AppState {
     /// open, and refusing with the database's state when it isn't ready.
     pub fn read<T>(
         &self,
-        f: impl FnOnce(&Transaction<'_>) -> orcnotes_core::Result<T>,
+        f: impl FnOnce(&Connection) -> orcnotes_core::Result<T>,
     ) -> CommandResult<T> {
         if let Some(blocked) = self.blocked() {
             return Err(CommandError::new(&blocked.code, blocked.message));
@@ -352,7 +352,7 @@ impl AppState {
     pub fn read_on<T>(
         &self,
         machine: Option<&str>,
-        f: impl FnOnce(&Transaction<'_>) -> orcnotes_core::Result<T>,
+        f: impl FnOnce(&Connection) -> orcnotes_core::Result<T>,
     ) -> CommandResult<T> {
         let Some(machine) = machine else {
             return self.read(f);

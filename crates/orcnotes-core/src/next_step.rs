@@ -276,6 +276,11 @@ pub(crate) fn next_command(entry: &str, session: &str) -> String {
 /// (FR-043). The two never meet on one entry, since an entry with no next
 /// step never drifts. Called before the change, which touches neither.
 pub(crate) fn ensure_current(conn: &Connection, rows: &[i64]) -> Result<()> {
+    // Judged once, by the machine that wrote: a replay never refuses over it
+    // (sync-service FR-019).
+    if crate::sync::scope::replaying() {
+        return Ok(());
+    }
     ensure_present(conn, rows)?;
     crate::drift::ensure_none_drifting(conn, rows)
 }

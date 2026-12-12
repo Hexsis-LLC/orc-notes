@@ -134,7 +134,7 @@ mod given_another_machines_share {
     /// A machine that received the share, and the share.
     fn received() -> TestStore {
         let mut other = machine();
-        let share = other.read(|tx| snapshot::take_machine(tx));
+        let share = other.read(snapshot::take_machine);
         let mut test = TestStore::new();
         test.store
             .write(|tx| {

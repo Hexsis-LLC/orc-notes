@@ -56,7 +56,7 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
         if cursor.is_none() || cursor == last {
             continue;
         }
-        let copied = opened.read(|tx| instruction::own_for_others(tx))?;
+        let copied = opened.read(instruction::own_for_others)?;
         // A machine the service no longer lists shows as its own copy names
         // it, not by its global ID; the name is for display only.
         let shown = if copy.listed {
@@ -71,7 +71,7 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
         fresh.push((machine, cursor, copied, shown));
     }
     let this = (writer.this.gid.clone(), writer.this.name.clone());
-    let owning = store.read(|tx| owner_gids(tx))?;
+    let owning = store.read(owner_gids)?;
     let removed = removed_owners(&data, &owning)?;
     let (this_known, said, relisted) = store.read(|tx| {
         Ok((
@@ -231,7 +231,7 @@ pub fn removed_owners(data: &std::path::Path, owners: &[String]) -> Result<Vec<S
 }
 
 /// Whether an owner's judgement changed since this machine last marked it.
-fn listing_changed(tx: &rusqlite::Transaction<'_>, removed: &[String]) -> Result<bool> {
+fn listing_changed(tx: &rusqlite::Connection, removed: &[String]) -> Result<bool> {
     for owner in owner_gids(tx)? {
         let marked = state(tx, &instruction::unlisted_key(&owner))?.is_some();
         if marked != removed.contains(&owner) {
@@ -245,7 +245,7 @@ fn listing_changed(tx: &rusqlite::Transaction<'_>, removed: &[String]) -> Result
 /// instructions kept from it stop applying here and stop being pending, with a notice, since
 /// they can't be changed from here; listed again, they apply again (review
 /// round 1 of #142, L4). Returns the notices.
-fn mark_unlisted(tx: &rusqlite::Transaction<'_>, removed: &[String]) -> Result<Vec<String>> {
+fn mark_unlisted(tx: &rusqlite::Connection, removed: &[String]) -> Result<Vec<String>> {
     let mut notices = Vec::new();
     for owner in owner_gids(tx)? {
         let key = instruction::unlisted_key(&owner);

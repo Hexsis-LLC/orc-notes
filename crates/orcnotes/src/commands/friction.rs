@@ -239,7 +239,7 @@ fn show(key: &str, ctx: &mut Context) -> CommandResult {
 
 /// The effective policy of every kind, with where each comes from.
 fn policies(ctx: &mut Context) -> CommandResult {
-    let policies = ctx.read(|tx, workspace| friction::policies(tx, workspace))?;
+    let policies = ctx.read(friction::policies)?;
     let text = policies
         .iter()
         .map(|policy| {

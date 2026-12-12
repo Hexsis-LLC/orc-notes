@@ -135,8 +135,24 @@ pub fn slugify(text: &str) -> String {
 /// only by a change here (ADR 0006, issue #26).
 pub const HARNESSES: [&str; 3] = ["claude-code", "codex", "t3-code"];
 
-/// Checks that a harness name is one of [`HARNESSES`].
+/// Checks that a harness name is one of [`HARNESSES`]. A replay of another
+/// machine's write checks only that it's well formed ([`harness_well_formed`]),
+/// since that machine may accept a harness this one doesn't (sync-service
+/// FR-019).
 pub fn validate_harness(text: &str) -> Result<()> {
+    if crate::sync::scope::replaying() {
+        return if harness_well_formed(text) {
+            Ok(())
+        } else {
+            Err(Error::new(
+                ErrorCode::HarnessUnknown,
+                format!(
+                    "'{text}' isn't a well-formed harness name: use 1 to 64 lowercase letters, digits, and hyphens, starting with a letter"
+                ),
+            )
+            .with_details(serde_json::json!({ "harness": text })))
+        };
+    }
     if HARNESSES.contains(&text) {
         Ok(())
     } else {
@@ -149,6 +165,16 @@ pub fn validate_harness(text: &str) -> Result<()> {
         )
         .with_details(serde_json::json!({ "harnesses": HARNESSES })))
     }
+}
+
+/// Whether `text` is shaped as a harness name: 1 to 64 lowercase ASCII
+/// letters, digits, and hyphens, starting with a letter.
+pub fn harness_well_formed(text: &str) -> bool {
+    (1..=64).contains(&text.len())
+        && text.starts_with(|c: char| c.is_ascii_lowercase())
+        && text
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 /// A reason or note an agent gives for a change: text that isn't blank,

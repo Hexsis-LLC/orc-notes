@@ -14,7 +14,7 @@
   "executionId": "2026-12-12T12-29-34-186Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "T6.3:completed",
+  "checkpoint": "T6.4:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -1924,16 +1924,65 @@
         "P5",
         "T6.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "570a696c",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 570a696c, all with a temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR: cargo test --no-fail-fast -p orcnotes -p orcnotes-core -p orcnotes-sync-server passed (238 test binaries ok, 0 failed), including the new linked_replay (25) and undo_log (5) suites and replay (22). scripts/test-desktop.sh passed. cargo clippy --all-targets -D warnings passed. cargo fmt --all --check passed. prettier --check on the ADR passed. scripts/check-names.sh passed after git add. Measured (release build, Apple M1 Max, 729 entries): a write is ~0.18 ms, ~0.35-0.41 ms with its undo log, plus 5.1-5.7 ms to install the triggers per connection, so about 5.5 ms added per writing command against NFR-004's 50 ms.",
+      "approval": "Phase approval mode persisted at execution start: regular phase-6 task work runs autonomously; the orchestrator's brief authorized building phase 6 as planned and opening each commit group's PR to main.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The undo log is kept by TEMP triggers installed once per connection on every replayed table, not the SQLite session extension: rusqlite's session feature forces buildtime bindgen and so libclang in CI, the Linux release image and the service image.",
+          "A catch-up is one transaction (Store::begin_catch_up/end_catch_up) with each write as a savepoint; every write closure now takes &Connection instead of &Transaction.",
+          "held_here = received_at IS NULL or the workspace has link rows.",
+          "Replay skips judged-once checks via scope::replaying(); NoChange is noop and a gone hold for instructions.ack, checkpoint.settle or friction.settle is moot; a harness is checked only to be well formed."
+        ],
+        "failedApproaches": [
+          "SQLite session extension for the undo log: worked (~0.1 ms a write) but needs libclang at build time; reverted Cargo.toml and Cargo.lock."
+        ],
+        "openQuestions": [
+          "A rewind fails when a non-rewound write (e.g. a global instruction) depends on a row an unconfirmed op created; T6.9's interleavings decide whether to fall back to the checkpoint."
+        ],
+        "nextAction": "Push sync/p6-replay stacked on sync/p6-link, open its PR, read CI at its head; then T6.5 history.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/undo.rs",
+            "sha256": "2dd88c3daeb973f2bfb0da0aa86de712d74d8a11c38ce82a84144418e464e3a0"
+          },
+          {
+            "path": "crates/orcnotes/src/linked.rs",
+            "sha256": "efe14cf0d3f8ab68f586711f88bb12239a43c4e52e708e6e2e7c6a183dc803e9"
+          },
+          {
+            "path": "crates/orcnotes/tests/linked_replay.rs",
+            "sha256": "d709cf1faf204c5e62db43c0de0ea69ef399754de918694804e6224fa131081e"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/undo_log.rs",
+            "sha256": "d3ba12f3a7d3858a676e0c6d7e81a84370ee0d4c89e6ceb2f1544bee9a82f79c"
+          },
+          {
+            "path": "docs/adr/0028-two-way-replay.md",
+            "sha256": "e357d03107814e14300473b3c6bede108399fa3ab1a48a04e96d4d614ba88922"
+          },
+          {
+            "path": "crates/orcnotes-core/src/store.rs",
+            "sha256": "d7cdde5e0f9e3e830f5ae6e644b9ff87a664f502f66c03ac2ca0b0ef3dbfe2e5"
+          },
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "2cf1808545f49541585bb9703667f69051d78921b18d8c6a4b5bbbcf1b324bec"
+          },
+          {
+            "path": "crates/orcnotes/src/operations/mod.rs",
+            "sha256": "becda90e2afdb2a28ddb554ced0d021dd0b09a2a6143a2333248df69d985263f"
+          }
+        ]
+      }
     },
     "T6.5": {
       "commitGroup": "history",

@@ -23,7 +23,7 @@ use orcnotes_core::staleness;
 use orcnotes_core::types::{HumanNote, Reason};
 use orcnotes_core::workspace::Workspace;
 use orcnotes_core::{Error, ErrorCode};
-use rusqlite::Transaction;
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::io::Read;
 
@@ -700,13 +700,13 @@ fn entry_write(
     options: WriteOptions<'_>,
     id: &str,
     verb: &str,
-    f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<Entry, Error>,
+    f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<Entry, Error>,
 ) -> CommandResult {
     // A check changes nothing the command asked for, so, like a repeat, it
     // carries out no instruction: with `--for` it is refused as a repeat,
     // which rolls it back (review round 2 of PR #146).
     let carrying_out = !ctx.carry_out.is_empty();
-    let write = |tx: &Transaction<'_>, workspace: &Workspace, session: &Session| {
+    let write = |tx: &Connection, workspace: &Workspace, session: &Session| {
         let entry = f(tx, workspace, session)?;
         let checked = entry::only_touched(tx, &entry)?;
         if checked && carrying_out {

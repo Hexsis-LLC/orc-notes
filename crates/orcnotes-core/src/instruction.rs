@@ -1747,6 +1747,11 @@ pub fn pending(conn: &Connection, session: &Session) -> Result<Vec<PendingInstru
 /// its next close (see [`ensure_none_pending_before_close`]), so an agent can
 /// do what they ask before it acknowledges them (spec FR-016, FR-017).
 pub fn ensure_none_pending(conn: &Connection, session: &Session) -> Result<()> {
+    // Judged once, by the machine that wrote: a replay never refuses over it
+    // (sync-service FR-019).
+    if crate::sync::scope::replaying() {
+        return Ok(());
+    }
     let pending: Vec<Instruction> = pending(conn, session)?
         .into_iter()
         .filter(|pending| pending.moment != Moment::Close.as_str())
@@ -1783,6 +1788,11 @@ pub fn ensure_none_pending_to_settle(
     session: &Session,
     settling: Settling,
 ) -> Result<()> {
+    // Judged once, by the machine that wrote: a replay never refuses over it
+    // (sync-service FR-019).
+    if crate::sync::scope::replaying() {
+        return Ok(());
+    }
     let pending: Vec<Instruction> = pending(conn, session)?
         .into_iter()
         .filter(|pending| pending.moment != Moment::Close.as_str())
@@ -1841,6 +1851,11 @@ pub(crate) fn ack_command(session: &Session, instructions: &[Instruction]) -> St
 /// is pending in the session, close instructions an earlier refused close
 /// stored among them, listing each in `details.instructions`.
 pub(crate) fn ensure_none_pending_before_close(conn: &Connection, session: &Session) -> Result<()> {
+    // Judged once, by the machine that wrote: a replay never refuses over it
+    // (sync-service FR-019).
+    if crate::sync::scope::replaying() {
+        return Ok(());
+    }
     let pending = pending(conn, session)?;
     if pending.is_empty() {
         return Ok(());
@@ -2034,6 +2049,33 @@ pub(crate) fn take_carried_out(
     session: &Session,
     ids: &[&str],
 ) -> Result<CarriedOut> {
+    // A replay carries out what's still pending of what its write named,
+    // and is held by nothing else (sync-service FR-019).
+    if crate::sync::scope::replaying() {
+        let mut acks = Vec::new();
+        let this_write: i64 = conn.query_row(
+            "SELECT write_count + 1 FROM sessions WHERE id = ?1",
+            [session.id],
+            |row| row.get(0),
+        )?;
+        for id in ids {
+            let Ok(mut named) = pending_named(conn, workspace, session, &[id]) else {
+                continue;
+            };
+            let Some(pending) = named.pop() else {
+                continue;
+            };
+            remove_pending(conn, session, &pending)?;
+            let due_at_this_write = Named {
+                write_count: this_write,
+                due_at: clock::now(),
+                ..pending
+            };
+            record_ack(conn, session, due_at_this_write, None, None)?;
+            acks.push(conn.last_insert_rowid());
+        }
+        return Ok(CarriedOut { acks });
+    }
     let named = pending_named(conn, workspace, session, ids)?;
     let unnamed: Vec<Instruction> = pending(conn, session)?
         .into_iter()

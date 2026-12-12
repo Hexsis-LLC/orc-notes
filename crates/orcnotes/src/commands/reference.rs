@@ -147,7 +147,7 @@ pub fn show(args: &ShowArgs, ctx: &mut Context) -> CommandResult {
 }
 
 /// What a reference names, read in `tx`.
-fn shown(tx: &rusqlite::Transaction<'_>, parsed: &Reference) -> orcnotes_core::Result<Output> {
+fn shown(tx: &rusqlite::Connection, parsed: &Reference) -> orcnotes_core::Result<Output> {
     if matches!(parsed.target, Target::Instruction(_)) {
         let found = instruction_read::resolve(tx, parsed)?;
         return Ok(instruction_output(&found));
