@@ -14,7 +14,7 @@
   "executionId": "2026-12-12T12-29-34-186Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "T6.1:completed",
+  "checkpoint": "T6.2:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -1817,16 +1817,51 @@
         "P3",
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "3fc398ce",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: crates/orcnotes-sync-client/tests/budget.rs (8 tests) failed against the old send (1.5055 s against a listener that never answers; a send after 1 s of a spent budget took 2.51 s; a spent budget still connected), then passed. Affected tests: cargo test -p orcnotes-sync-client (13 + 8 + 3 pass), cargo test -p orcnotes --test sync_send --test sync_now --test sync_limits (21, 40, 16 pass). cargo fmt --check, clippy -D warnings on orcnotes-sync-client and orcnotes clean; prettier on the two docs; scripts/check-names.sh passes. Headless release-build run (target/release, a loopback orcnotes-sync with a temporary database, one temporary machine connected through the web UI, then its connection pointed at a loopback listener that accepts and never answers; machine add writes 30 s apart against an unconnected temporary machine's baseline): added 1413, 1401, 1414, 1405, 1399, 1428, 1406, 1405, 1406, 1388 ms (T3.10 measured 1510-1530 ms); every write committed and said queued. The service is unchanged, so 0.6.0 machines are unaffected (NFR-011).",
+      "approval": "Phase approval mode, execution 2026-12-12T12-29-34-186Z, under the orchestrator's approval of revise-e80ea5269bfb04e77b29fdb906392a72.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "orcnotes_sync_client::Budget: 1.5 s per command, started by the first network step (OnceCell<Instant>), shared by reference; each request gets remaining less RESERVE 100 ms, connect at most 1 s; under 10 ms left, no request.",
+          "send::after_write(files, &Budget) replaces the AFTER_WRITE constant; main.rs makes one Budget per command (network) before the command runs, for T6.7's catch-up to share.",
+          "A spent budget queues the write with 'this command's 1.5 seconds on the network ran out before its send' and doesn't set send_failed_at, so no 30-second skip starts when the time went to a catch-up that worked.",
+          "sync now and the app keep fixed limits (Limits::Fixed)."
+        ],
+        "failedApproaches": [
+          "The headless run first used log add in a session; checkpoints and start instructions held the writes, so it uses machine add (no session), as sync_send.rs does."
+        ],
+        "openQuestions": [],
+        "nextAction": "T6.3: schema step, workspace link with refusals (#193), and routing, three machines through the in-process service.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-client/src/budget.rs",
+            "sha256": "b5441ee4dec706cdaf0cc776ef1bfa663be8d863b2308326d8ae030619b3e399"
+          },
+          {
+            "path": "crates/orcnotes-sync-client/src/send.rs",
+            "sha256": "d692eb4294554cc18d0dcb6c9413999289f5acb1feba74780114fda73df39350"
+          },
+          {
+            "path": "crates/orcnotes-sync-client/tests/budget.rs",
+            "sha256": "9452e49b0b8221ad649c0af6a99356fa240fcc7fefe050793ae473e5acc0ddc5"
+          },
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "dfb4ea817f03919650d306734e8a133cda269e57237ded1bbd93359cc9f1854c"
+          },
+          {
+            "path": "docs/adr/0016-sync-transport.md",
+            "sha256": "07cb7925e61ab2b937f19b47c08aacf6e5fed9da5175adc1181012520bddbebc"
+          }
+        ]
+      }
     },
     "T6.3": {
       "commitGroup": "link",
