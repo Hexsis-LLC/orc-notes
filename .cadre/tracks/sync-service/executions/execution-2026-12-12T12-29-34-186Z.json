@@ -14,7 +14,7 @@
   "executionId": "2026-12-12T12-29-34-186Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "T6.4:completed",
+  "checkpoint": "T6.5:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -1994,16 +1994,61 @@
         "P5",
         "T6.4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "9765c454",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 9765c454, with a temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR: cargo test --no-fail-fast -p orcnotes -p orcnotes-core -p orcnotes-sync-server passed except contract and replay, which failed on the deliberate additions (the pinned JSON fields final/written_on, and the machine-local settled_applied_at column); both were updated and rerun green (contract 35, replay 22). New suites: crates/orcnotes/tests/linked_history.rs (15) and crates/orcnotes-core/tests/schema_11.rs (9), plus snapshot_migrate schema-10 steps; run against the pre-change tree, 13 of 15 and 8 of 9 failed (the rest are negative or trivial guards). scripts/test-desktop.sh passed. cargo clippy --locked --workspace --all-targets -D warnings passed. cargo fmt --all --check passed; prettier --check on ADRs 0007 and 0028 passed. scripts/check-names.sh passed after git add.",
+      "approval": "Phase approval mode persisted at execution start: regular phase-6 task work runs autonomously; the orchestrator's brief authorized building phase 6 as planned and opening each commit group's PR to main.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Schema 11 adds the time received (applied_at) to log_lines, friction_occurrences, friction_settlements, checkpoints and retros, and settled_applied_at to checkpoint_items, each stamped by a trigger from orcnotes_applied_at(); a new step rather than editing schema 10, which is in PR #209 and may reach main first.",
+          "--since selects by COALESCE(applied_at, time written) everywhere changes and log select; e12@3 stands for the time that version was received here.",
+          "Versions carry written_on (machine name from machines, or this machine's name from sync_state) and final, false while any version of the entry up to it has an unconfirmed operation.",
+          "Linked arrivals are replayed at this machine's clock (system_now), not the service's received_at; an own op applied again after a rewind keeps its first applied_at."
+        ],
+        "failedApproaches": [
+          "Using the service's received_at as applied_at for linked arrivals made --since select by the service's time, not this machine's."
+        ],
+        "openQuestions": [
+          "No CLI test covers friction, checkpoints or retros arriving from another machine; schema_11 covers their stamping."
+        ],
+        "nextAction": "Push sync/p6-history stacked on sync/p6-replay, open its PR, read CI; then T6.6 conflicts.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/schema.rs",
+            "sha256": "fb6131f538a2a9f77a56a9b391e08ee9e9db5476c3164c17661d8969e3442a74"
+          },
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "7f47eaaaaff925c7d7f995760dae39c05954f0c46fdc9e99a6e53b99db5ef184"
+          },
+          {
+            "path": "crates/orcnotes/src/linked.rs",
+            "sha256": "7527fa50ca06adcfdd3e5b1489ed50091b8441bcf288b84e4b112c5a93c55656"
+          },
+          {
+            "path": "crates/orcnotes/tests/linked_history.rs",
+            "sha256": "62b56a80076f78c47fd6e74182323645c36b51aedcbd2977428e6e7dc7830689"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/schema_11.rs",
+            "sha256": "f8b2f089d302b881ac7674869e6ac9a8ae64b1a1a5fed9a1e84d355af52c500a"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "4adcb2b3b727f25277e2ed92e83a1b966e5f51c2192c4b319cc05040bfbc05ac"
+          },
+          {
+            "path": "docs/adr/0028-two-way-replay.md",
+            "sha256": "465b244c054e782cb8fd9c626b56a1dd4f0ff0207504ddd6e7fb340065515040"
+          }
+        ]
+      }
     },
     "T6.6": {
       "commitGroup": "conflicts",
