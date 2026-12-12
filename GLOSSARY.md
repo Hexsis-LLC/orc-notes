@@ -193,7 +193,7 @@ A **Machine**'s copy of another machine's work, in its data folder, which it app
 _Avoid_: Mirror, replica, cache
 
 **Linked workspace**:
-A **Workspace** written on more than one **Machine**: its **Owning machine** and each machine whose checkout joined it with `orcnotes workspace link`, each of which holds it in its own database. Each **Session** in it still belongs to one machine.
+A **Workspace** written on more than one **Machine**: its **Owning machine** and each machine whose checkout joined it with `orcnotes workspace link`, or whose own workspace merged into it with `orcnotes workspace merge`, each of which holds it in its own database until it unlinks. Each **Session** in it still belongs to one machine.
 _Avoid_: Synced workspace, joined workspace
 
 **Unconfirmed operation**:
