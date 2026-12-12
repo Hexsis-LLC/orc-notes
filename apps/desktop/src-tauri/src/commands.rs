@@ -4,7 +4,8 @@
 //! commands, which write only the skill's file, the update-check switch,
 //! which writes only the shared settings file, and `sync_connect` and
 //! `sync_disconnect`, which write only the sync connection's files in the
-//! data folder, through the same code as `orcnotes sync` (ADR 0007). The one
+//! data folder, through the same code as `orcnotes sync`, and the close
+//! behaviour, which writes only the app's own `window.json` (ADR 0007). The one
 //! change to work is `workspace_delete`, a person's delete in Settings ›
 //! Workspaces, through the core's read-write store opened for that write.
 //! `ipc.rs` wraps each as a Tauri command.
@@ -1076,6 +1077,56 @@ pub const PLATFORM: &str = if cfg!(target_os = "macos") {
 /// (release-arch-linux FR-007, FR-008).
 pub fn platform() -> Value {
     json!({ "platform": PLATFORM })
+}
+
+/// The close behaviour, and whether the window can be kept running now
+/// (close-to-menu-bar FR-011). It writes nothing; a damaged file reads as
+/// `ask`.
+pub fn close_behaviour(state: &AppState, can_keep_running: bool) -> CommandResult {
+    Ok(json!({
+        "on_close": crate::close::read(state.dir()),
+        "can_keep_running": can_keep_running,
+    }))
+}
+
+/// Sets the close behaviour from Settings › General, writing only the app's
+/// own `window.json` (close-to-menu-bar FR-009, FR-011). A value that names
+/// no behaviour is refused and writes nothing.
+pub fn set_close_behaviour(
+    state: &AppState,
+    on_close: &str,
+    can_keep_running: bool,
+) -> CommandResult {
+    let behaviour = crate::close::CloseBehaviour::parse(on_close).ok_or_else(|| {
+        CommandError::new(
+            "INVALID_INPUT",
+            format!("`{on_close}` isn't a close behaviour; use ask, keep_running, or quit."),
+        )
+    })?;
+    crate::close::write(state.dir(), behaviour)
+        .map_err(|error| CommandError::new("IO", error.to_string()))?;
+    close_behaviour(state, can_keep_running)
+}
+
+/// Takes the close prompt's answer (close-to-menu-bar FR-005): with
+/// `remember`, it stores the answer as the close behaviour first. A failed
+/// write is logged and the window still closes as chosen, since the person
+/// has answered; an answer that names no choice is refused.
+pub fn answer_close(
+    state: &AppState,
+    choice: &str,
+    remember: bool,
+) -> CommandResult<crate::close::Choice> {
+    let choice = crate::close::Choice::parse(choice).ok_or_else(|| {
+        CommandError::new(
+            "INVALID_INPUT",
+            format!("`{choice}` isn't an answer to the close prompt; use keep_running or quit."),
+        )
+    })?;
+    if remember && let Err(error) = crate::close::write(state.dir(), choice.behaviour()) {
+        crate::applog::line(format!("couldn't remember the close choice: {error}"));
+    }
+    Ok(choice)
 }
 
 /// Shows the data folder in Finder (FR-036).

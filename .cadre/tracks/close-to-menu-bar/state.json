@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "trackId": "close-to-menu-bar",
+  "title": "Ask whether closing the window keeps Orc Notes running",
+  "type": "feature",
+  "status": "ready_for_review",
+  "checkpoint": "ready_for_review",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-19d9a42f7865d585ec553783c979d40a",
+    "plan": "op:track-19d9a42f7865d585ec553783c979d40a",
+    "dependencyContext": "op:track-19d9a42f7865d585ec553783c979d40a"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-11T19-34-24-567Z",
+    "journal": "executions/execution-2026-12-11T19-34-24-567Z.json",
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-11T19-34-24-567Z",
+      "authorizedAt": "2026-12-11T19:34:24.567Z",
+      "authorization": "Default ask policy",
+      "baseline": "bacf434f105b530eda0b7dcf5865634e9d426ea4290bb84c240ee65dede3b7f9"
+    },
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "planRevision": 1,
+    "graphDigest": "9d04eb771dd6029527ba6f6dc9edfad5e0a0dd5bfb3ec3d28b3688a21fe71c0a",
+    "headCommit": "9491540fd6f52503d541250605b68b8c5064c41c",
+    "completedAt": "2026-12-11T20:23:29.245Z"
+  },
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-19d9a42f7865d585ec553783c979d40a"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-045b5f47481c2f2c20b4f9a8f0d67ec3"
+    }
+  ]
+}

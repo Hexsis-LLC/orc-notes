@@ -12,6 +12,7 @@
 	import Toaster from '$lib/components/shell/Toaster.svelte';
 	import DatabaseState from '$lib/components/DatabaseState.svelte';
 	import CopyLink from '$lib/components/CopyLink.svelte';
+	import ClosePrompt from '$lib/components/shell/ClosePrompt.svelte';
 	import AppShell from '$lib/components/shell/AppShell.svelte';
 	import HistoryControls from '$lib/components/shell/HistoryControls.svelte';
 	import MenuButton from '$lib/components/shell/MenuButton.svelte';
@@ -151,8 +152,9 @@
 			event.preventDefault();
 			void goto(resolve('/about'));
 		} else if (shortcut === 'close') {
-			// Where there's no app menu, as on Linux, Ctrl+W closes the window;
-			// the app then hides it to the tray or quits (release-arch-linux FR-019).
+			// Where there's no app menu, as on Linux, Ctrl+W closes the window,
+			// which follows the close behaviour: ask, keep running, or quit
+			// (close-to-menu-bar FR-003, FR-008).
 			event.preventDefault();
 			void getCurrentWindow()
 				.close()
@@ -225,3 +227,5 @@
 
 <Announcer />
 <Toaster />
+<!-- Closing the window with the close behaviour set to ask (close-to-menu-bar FR-004). -->
+<ClosePrompt />
