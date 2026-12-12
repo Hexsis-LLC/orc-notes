@@ -273,6 +273,7 @@ fn change<T>(
     let named = ctx.session_flag.clone();
     let carry_out = ctx.carry_out.clone();
     let command = ctx.command.clone();
+    let replaying = ctx.is_replaying();
     let mut known = None;
     let mut opened = None;
     let result = ctx.store_write(|tx| {
@@ -288,7 +289,7 @@ fn change<T>(
             }
         };
         let workspace = workspace?;
-        let acting = session::acting(tx, &workspace, &name)?;
+        let acting = crate::context::acting_session(tx, &workspace, &name, replaying)?;
         known = Some(acting.name.clone());
         let ids: Vec<&str> = carry_out.iter().map(String::as_str).collect();
         let carry_out = CarryOut::new(&command, &ids);

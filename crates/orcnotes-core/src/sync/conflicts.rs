@@ -236,6 +236,36 @@ pub fn numbered(conn: &Connection, op: &str, seq: i64) -> Result<()> {
     Ok(())
 }
 
+/// Takes back what this machine's operation `op`, judged ahead of the
+/// service's number, did to the conflicts, as a rewind of it does: the
+/// conflict it raised provisionally goes, and a conflict holding it no
+/// longer does, so it's judged again where the service orders it (review
+/// of PR #212, H1).
+pub fn release(conn: &Connection, op: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM sync_conflicts WHERE op = ?1 AND number < 0",
+        [op],
+    )?;
+    for conflict in unsettled(conn)? {
+        if conflict
+            .held
+            .iter()
+            .any(|held| held.op == op && held.seq.is_none())
+        {
+            let held: Vec<Held> = conflict
+                .held
+                .into_iter()
+                .filter(|held| !(held.op == op && held.seq.is_none()))
+                .collect();
+            conn.execute(
+                "UPDATE sync_conflicts SET held_with = ?2 WHERE id = ?1",
+                params![conflict.row, serde_json::to_string(&held)?],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 const SELECT: &str = "SELECT c.id, c.number, c.op, w.gid, w.name, s.gid, s.name, c.code,
                              c.message, c.held_with, c.raised_at, c.settled_at,
                              c.settled_by_op, c.settlement
@@ -277,15 +307,36 @@ fn read(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<
                 .first()
                 .map(|held| Envelope::from_json(&held.envelope))
                 .transpose()?;
+            // The session by its row, or, once a rewind of its start took
+            // that row, by its global ID, which its start applied again
+            // gives a new row (review of PR #212, L).
+            let (session, session_name) = match row.5 {
+                Some(session) => (Some(session), row.6),
+                None => {
+                    let session = first.as_ref().and_then(session_of);
+                    let name: Option<String> = match &session {
+                        Some(session) => conn
+                            .query_row(
+                                "SELECT name FROM sessions WHERE gid = ?1",
+                                [session],
+                                |row| row.get(0),
+                            )
+                            .optional()?,
+                        None => None,
+                    };
+                    (session, name)
+                }
+            };
+            let session_here = session_name.is_some();
             Ok(Conflict {
                 row: row.0,
                 number: row.1,
                 op: row.2,
                 workspace: row.3,
                 workspace_name: row.4,
-                session_here: row.5.is_some(),
-                session: row.5.or_else(|| first.as_ref().and_then(session_of)),
-                session_name: row.6.or_else(|| first.as_ref().and_then(session_name_of)),
+                session_here,
+                session,
+                session_name: session_name.or_else(|| first.as_ref().and_then(session_name_of)),
                 machine: first
                     .as_ref()
                     .map(|envelope| envelope.machine.clone())

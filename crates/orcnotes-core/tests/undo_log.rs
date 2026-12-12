@@ -179,6 +179,57 @@ mod given_a_write_that_also_changes_this_machines_own_tables {
     }
 }
 
+mod given_a_write_that_updates_one_column_of_a_row {
+    use super::*;
+
+    mod when_a_write_never_rewound_changes_another_column_and_the_first_is_taken_back {
+        use super::*;
+
+        /// The session's write count, which the recorded write changed, and
+        /// its last activity, which the later write changed.
+        fn act() -> (i64, String) {
+            let (_dir, mut store) = seeded();
+            let undo_log = recorded(&mut store, |tx| {
+                tx.execute(
+                    "UPDATE sessions SET write_count = write_count + 1 WHERE id = 1",
+                    [],
+                )?;
+                Ok(())
+            });
+            store
+                .connection()
+                .execute(
+                    "UPDATE sessions SET last_activity_at = '2026-12-12T11:00:00.000Z' WHERE id = 1",
+                    [],
+                )
+                .unwrap();
+            apply(&store, &undo_log);
+            store
+                .connection()
+                .query_row(
+                    "SELECT write_count, last_activity_at FROM sessions WHERE id = 1",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap()
+        }
+
+        #[test]
+        fn then_the_column_it_changed_is_put_back() {
+            let (write_count, _last_activity) = act();
+
+            assert_eq!(write_count, 0);
+        }
+
+        #[test]
+        fn then_the_column_the_later_write_changed_keeps_its_value() {
+            let (_write_count, last_activity) = act();
+
+            assert_eq!(last_activity, "2026-12-12T11:00:00.000Z");
+        }
+    }
+}
+
 mod given_two_writes_recorded_one_after_the_other {
     use super::*;
 

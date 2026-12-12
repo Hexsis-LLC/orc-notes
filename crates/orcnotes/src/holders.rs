@@ -282,6 +282,15 @@ impl Holdings {
             })
     }
 
+    /// Whether the sync service lists the machine with global ID `id`, as
+    /// this machine last heard; every machine counts when it has heard no
+    /// list.
+    fn listed(&self, id: &str) -> bool {
+        self.known.is_empty()
+            || self.this.as_ref().is_some_and(|this| this.id == id)
+            || self.known.iter().any(|machine| machine.id == id)
+    }
+
     /// The machines that link the workspace `workspace_id` in the database
     /// `conn` reads, held by `holder`, or `None` for a workspace no other
     /// machine links (sync-service FR-040).
@@ -304,7 +313,9 @@ impl Holdings {
         };
         let mut machines = vec![owner.clone()];
         for link in &links {
-            if link.machine != owner.id {
+            // A machine the sync service no longer lists links nothing
+            // (review of PR #209, L4); the owning machine stays its owner.
+            if link.machine != owner.id && self.listed(&link.machine) {
                 machines.push(self.machine_by_id(&link.machine));
             }
         }

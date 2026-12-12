@@ -10,7 +10,6 @@ use orcnotes_core::friction::{
     self, FrictionKey, FrictionKind, KeyState, KeySummary, Mode, NewInstruction, Occurrence,
     Outcome, OutcomeKind, PolicyEvent, Scope, Settlement,
 };
-use orcnotes_core::session;
 use orcnotes_core::session_work::WriteOptions;
 use orcnotes_core::types::{Reason, UserSaid};
 use orcnotes_core::{Error, ErrorCode};
@@ -293,6 +292,7 @@ fn change_policy(
         }
         Scope::Global => ctx.session_flag.clone(),
     };
+    let replaying = ctx.is_replaying();
     let mut known = None;
     let mut opened = None;
     let result = ctx.store_write(|tx| {
@@ -303,7 +303,7 @@ fn change_policy(
             return Ok((event, Vec::new()));
         };
         let workspace = workspace?;
-        let acting = session::acting(tx, &workspace, &name)?;
+        let acting = crate::context::acting_session(tx, &workspace, &name, replaying)?;
         known = Some(acting.name.clone());
         let ids: Vec<&str> = carry_out.iter().map(String::as_str).collect();
         let carry_out = CarryOut::new(&command, &ids);

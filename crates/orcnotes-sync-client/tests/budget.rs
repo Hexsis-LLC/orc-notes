@@ -6,6 +6,7 @@
 use orcnotes_core::sync::settings::{Connection, Files, Machine, Service, Settings};
 use orcnotes_sync_client::Budget;
 use orcnotes_sync_client::send::{self, State};
+use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,6 +28,33 @@ fn never_answers() -> (String, Arc<AtomicUsize>) {
         }
     });
     (address, taken)
+}
+
+/// A listener on loopback that answers its first request with `status`
+/// after `after`, as a proxy does, and takes every later connection
+/// without answering.
+fn answers_once_then_hangs(status: &str, after: Duration) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let status = status.to_owned();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        let mut first = true;
+        for mut stream in listener.incoming().flatten() {
+            if first {
+                first = false;
+                let mut request = [0u8; 4096];
+                let _ = stream.read(&mut request);
+                std::thread::sleep(after);
+                let _ = stream.write_all(
+                    format!("HTTP/1.1 {status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                        .as_bytes(),
+                );
+            }
+            held.push(stream);
+        }
+    });
+    address
 }
 
 /// A data folder connected to `url`, with one operation queued to send.
@@ -108,6 +136,22 @@ mod given_a_service_that_never_answers {
         std::thread::sleep(Duration::from_millis(1000));
 
         send::after_write(&files, &budget);
+
+        let took = start.elapsed();
+        assert!(took < Duration::from_millis(1500), "{took:?}");
+    }
+}
+
+mod given_a_proxy_that_answers_502_slowly_then_hangs {
+    use super::*;
+
+    #[test]
+    fn when_a_write_sends_then_its_retry_gets_only_what_is_left_of_the_budget() {
+        let url = answers_once_then_hangs("502 Bad Gateway", Duration::from_millis(1200));
+        let (_dir, files) = connected_to(&url);
+        let start = Instant::now();
+
+        send::after_write(&files, &Budget::per_command());
 
         let took = start.elapsed();
         assert!(took < Duration::from_millis(1500), "{took:?}");

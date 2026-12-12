@@ -174,6 +174,16 @@ fn count_here(env: &Env, sql: &str) -> i64 {
     conn.query_row(sql, [], |row| row.get(0)).unwrap()
 }
 
+/// The global ID `env`'s machine is connected as.
+fn machine_id(env: &Env) -> String {
+    orcnotes_core::sync::settings::Files::in_dir(&env.data)
+        .connection()
+        .unwrap()
+        .unwrap()
+        .machine
+        .id
+}
+
 fn titles(listed: &Value) -> Vec<String> {
     listed["data"]["entries"]
         .as_array()
@@ -890,5 +900,377 @@ mod refusals {
             let made = follow(&pc, &advice(&refused, "orcnotes init"), &[]);
             assert_eq!(made["ok"], true, "{made}");
         }
+    }
+
+    /// Review of PR #209, M3: a workspace here with the linked one's name,
+    /// for another checkout.
+    mod given_a_same_named_workspace_here {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Env, std::path::PathBuf, Value) {
+            let (service, mac, pc) = setup();
+            let other = pc.root.path().join("elsewhere").join("repo");
+            std::fs::create_dir_all(other.join(".git")).unwrap();
+            let made = pc.run_with(&other, &["--json", "init"], &[]).json();
+            assert_eq!(made["ok"], true, "{made}");
+            let started = pc
+                .run_with(
+                    &other,
+                    &[
+                        "--json",
+                        "session",
+                        "start",
+                        "o1",
+                        "--harness",
+                        "claude-code",
+                    ],
+                    &[],
+                )
+                .json();
+            assert_eq!(started["ok"], true, "{started}");
+            let refused = link(&pc, &["repo", "--reason", REASON]);
+            (service, mac, pc, other, refused)
+        }
+
+        #[test]
+        fn when_it_links_then_it_is_refused_as_existing() {
+            let (_service, _mac, _pc, _other, refused) = act();
+            assert_eq!(refused["error"]["code"], "WORKSPACE_EXISTS", "{refused}");
+        }
+
+        #[test]
+        fn when_it_follows_the_advice_then_the_link_succeeds() {
+            let (_service, mac, pc, _other, refused) = act();
+            let why = "'The pc has its own repo workspace.'";
+            let renamed = follow(
+                &mac,
+                &advice(&refused, "orcnotes --session"),
+                &[("<session>", "s1"), ("<new-name>", "app"), ("'<why>'", why)],
+            );
+            assert_eq!(renamed["ok"], true, "{renamed}");
+            mac.ok(&["sync", "now"]);
+            follow(&pc, &advice(&refused, "orcnotes sync now"), &[]);
+            let linked = follow(
+                &pc,
+                &advice(&refused, "orcnotes workspace link"),
+                &[("<new-name>", "app"), ("'<why>'", why)],
+            );
+            assert_eq!(linked["ok"], true, "{linked}");
+        }
+    }
+
+    /// Review of PR #209, M1: the copy waits to pull operations again, so
+    /// its cursor is ahead of what it applied.
+    mod given_a_copy_that_waits_to_pull_again {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Env, Value) {
+            let (service, mac, pc) = setup();
+            let dir = copy_of(&pc, "mac").dir;
+            let conn = rusqlite::Connection::open(dir.join("orcnotes.db")).unwrap();
+            conn.execute(
+                "INSERT INTO sync_state (key, value) VALUES ('copy_repull_after', '0')",
+                [],
+            )
+            .unwrap();
+            let refused = link(&pc, &["repo", "--reason", REASON]);
+            (service, mac, pc, refused)
+        }
+
+        #[test]
+        fn when_it_links_then_it_is_refused_as_busy() {
+            let (_service, _mac, _pc, refused) = act();
+            assert_eq!(refused["error"]["code"], "DATABASE_BUSY", "{refused}");
+        }
+
+        #[test]
+        fn when_it_follows_the_advice_then_the_link_succeeds() {
+            let (_service, _mac, pc, refused) = act();
+            let synced = follow(&pc, &advice(&refused, "orcnotes sync now"), &[]);
+            assert_eq!(synced["ok"], true, "{synced}");
+            let linked = link(&pc, &["repo", "--reason", REASON]);
+            assert_eq!(linked["ok"], true, "{linked}");
+        }
+    }
+
+    /// Review of PR #209, M1: the copy holds part of an operation sent in
+    /// parts whose last part hasn't come.
+    mod given_a_copy_holding_part_of_an_operation {
+        use super::*;
+
+        #[test]
+        fn when_it_links_then_it_is_refused_as_busy() {
+            let (_service, _mac, pc) = setup();
+            let dir = copy_of(&pc, "mac").dir;
+            let conn = rusqlite::Connection::open(dir.join("orcnotes.db")).unwrap();
+            conn.execute(
+                "INSERT INTO sync_state (key, value) VALUES ('part:0193b000-0000-7000-8000-0000000000aa:1', '{}')",
+                [],
+            )
+            .unwrap();
+
+            let refused = link(&pc, &["repo", "--reason", REASON]);
+
+            assert_eq!(refused["error"]["code"], "DATABASE_BUSY", "{refused}");
+        }
+    }
+}
+
+/// Review of PR #209, H1: the mac, which first shared `repo`, is removed
+/// from the service, added again, and connects afresh, sending a new
+/// snapshot of `repo`, made before it received the pc's work.
+mod given_the_pc_linked_when_the_mac_connects_again_as_a_new_machine {
+    use super::*;
+
+    fn act() -> (SyncService, Env, Env) {
+        let service = SyncService::start();
+        let (uid, token) = service.add_machine("mac");
+        let mac = Env::new();
+        set_origin(&mac, ORIGIN);
+        mac.ok(&["init"]);
+        mac.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+        mac.ack_pending("s1");
+        mac.write(&[
+            "entry",
+            "add",
+            "Ship the parser",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        connect(&mac, &service, &token);
+        mac.ok(&["sync", "now"]);
+        let pc = other(&service, "pc", Some(ORIGIN));
+        let linked = link(&pc, &["repo", "--reason", REASON]);
+        assert_eq!(linked["ok"], true, "{linked}");
+        pc.ok(&["session", "start", "p1", "--harness", "claude-code"]);
+        pc.ack_pending("p1");
+        write_in(
+            &pc,
+            "p1",
+            &[
+                "entry",
+                "add",
+                "PC work",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ],
+        );
+        pc.ok(&["sync", "now"]);
+        service.remove(&uid);
+        mac.ok(&["sync", "status"]);
+        mac.ok(&["sync", "disconnect", "--reason", "Removed from sync."]);
+        let (_, token) = service.add_machine("mac");
+        connect(&mac, &service, &token);
+        mac.ok(&["sync", "now"]);
+        pc.ok(&["sync", "now"]);
+        (service, mac, pc)
+    }
+
+    #[test]
+    fn when_the_pc_catches_up_then_its_own_entry_stays() {
+        let (_service, _mac, pc) = act();
+
+        let listed = pc.json(&["entry", "list"]);
+
+        assert!(titles(&listed).contains(&"PC work".to_owned()), "{listed}");
+    }
+
+    #[test]
+    fn when_the_pc_catches_up_then_its_session_stays() {
+        let (_service, _mac, pc) = act();
+
+        let sessions = count_here(&pc, "SELECT COUNT(*) FROM sessions WHERE name = 'p1'");
+
+        assert_eq!(sessions, 1);
+    }
+
+    #[test]
+    fn when_the_pc_catches_up_then_its_checkout_stays_linked() {
+        let (_service, _mac, pc) = act();
+
+        let written = pc.run(&[
+            "--json",
+            "--session",
+            "p1",
+            "entry",
+            "add",
+            "More PC work",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+
+        assert_eq!(written.code, 0, "{}{}", written.stdout, written.stderr);
+    }
+}
+
+/// Review of PR #209, M2: a workspace this machine received before copies
+/// (schema 6), which no checkout here links, keeps its owner's copy current.
+mod given_a_received_workspace_no_checkout_here_links {
+    use super::*;
+
+    #[test]
+    fn when_its_owner_writes_then_its_owners_copy_holds_it() {
+        let (service, mac, _pc) = setup();
+        let bx = other(&service, "box", None);
+        let gid: String = rusqlite::Connection::open(mac.data.join("orcnotes.db"))
+            .unwrap()
+            .query_row(
+                "SELECT gid FROM workspaces WHERE name = 'repo'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        bx.sql(&format!(
+            "INSERT INTO workspaces (gid, name, created_at, received_at)
+                 VALUES ('{gid}', 'repo', 't', 't')"
+        ));
+        mac.write(&[
+            "entry",
+            "add",
+            "After the box",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        mac.ok(&["sync", "now"]);
+
+        bx.ok(&["sync", "now"]);
+
+        assert_eq!(
+            count_in_copy(
+                &bx,
+                "mac",
+                "SELECT COUNT(*) FROM entries WHERE title = 'After the box'"
+            ),
+            1
+        );
+    }
+}
+
+/// Review of PR #209, L1: a workspace received before copies (schema 6)
+/// links in place, and records its link like any other.
+mod given_a_received_workspace_linked_in_place {
+    use super::*;
+
+    #[test]
+    fn when_the_checkout_links_it_then_it_records_its_link() {
+        let service = SyncService::start();
+        let pc = other(&service, "pc", Some(ORIGIN));
+        pc.sql(
+            "INSERT INTO workspaces (gid, name, created_at, remote_url, received_at)
+                 VALUES ('0193b000-0000-7000-8000-000000000001', 'shared', 't', 'github.com/acme/app', 't')",
+        );
+
+        pc.ok(&["workspace", "link", "shared", "--reason", REASON]);
+
+        let mut store = orcnotes_core::Store::open(&pc.data).unwrap();
+        let outbox = store.read(orcnotes_core::sync::outbox::all).unwrap();
+        assert!(
+            outbox.iter().any(|envelope| matches!(
+                envelope.operation,
+                orcnotes_core::sync::operation::Operation::WorkspaceLink(_)
+            )),
+            "{outbox:?}"
+        );
+    }
+}
+
+/// Review of PR #209, L4: a machine the service no longer lists drops out
+/// of the machines that link a workspace.
+mod given_the_pc_removed_from_the_service {
+    use super::*;
+
+    #[test]
+    fn when_the_mac_lists_its_workspaces_then_the_pc_no_longer_links_repo() {
+        let service = SyncService::start();
+        let mac = mac(&service);
+        let (pc_uid, token) = service.add_machine("pc");
+        let pc = Env::new();
+        set_origin(&pc, ORIGIN);
+        connect(&pc, &service, &token);
+        pc.ok(&["sync", "now"]);
+        let linked = link(&pc, &["repo", "--reason", REASON]);
+        assert_eq!(linked["ok"], true, "{linked}");
+        pc.ok(&["sync", "now"]);
+        mac.ok(&["sync", "now"]);
+        let pc_id = machine_id(&pc);
+        service.remove(&pc_uid);
+        mac.ok(&["sync", "status"]);
+
+        let listed = mac.json(&["workspace", "list", "--all-machines"]);
+
+        let text = listed.to_string();
+        let repo = listed["data"]["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|workspace| workspace["name"] == "repo")
+            .unwrap_or_else(|| panic!("{text}"))
+            .clone();
+        let machines: Vec<String> = repo["linked"]["machines"]
+            .as_array()
+            .map(|machines| {
+                machines
+                    .iter()
+                    .map(|machine| machine["id"].as_str().unwrap_or_default().to_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert!(!machines.contains(&pc_id), "{text}");
+    }
+}
+
+/// Review of PR #209, L3: an operation of a linked workspace this build
+/// can't read stops the copy it would apply into, the owning machine's,
+/// not only its writer's.
+mod given_an_unreadable_operation_of_a_linked_workspace {
+    use super::*;
+
+    #[test]
+    fn when_the_box_applies_it_then_the_macs_copy_stops() {
+        let (service, mac, pc) = setup();
+        let linked = link(&pc, &["repo", "--reason", REASON]);
+        assert_eq!(linked["ok"], true, "{linked}");
+        pc.ok(&["session", "start", "p1", "--harness", "claude-code"]);
+        pc.ack_pending("p1");
+        pc.ok(&["sync", "now"]);
+        let bx = other(&service, "box", None);
+        drop(mac);
+        let token = std::fs::read_to_string(bx.data.join("sync-token")).unwrap();
+        let client = orcnotes_sync_client::Client::new(
+            &orcnotes_sync_client::ServiceUrl::parse(&service.url()).unwrap(),
+            orcnotes_sync_client::INTERACTIVE,
+        );
+        let ops = client.catch_up(token.trim(), 0).unwrap().ops;
+        let pc_id = machine_id(&pc);
+        let mut raw = ops
+            .iter()
+            .rev()
+            .find(|op| {
+                op["envelope"]["machine"] == pc_id.as_str()
+                    && !op["envelope"]["workspace"].is_null()
+            })
+            .unwrap()
+            .clone();
+        raw["seq"] = serde_json::json!(service.last_seq() + 1);
+        raw["envelope"]["op"] = serde_json::json!("0193b000-0000-7000-8000-0000000000bb");
+        raw["envelope"]["a_field_from_a_later_release"] = serde_json::json!(true);
+        let settings = orcnotes_core::sync::settings::Files::in_dir(&bx.data)
+            .connection()
+            .unwrap()
+            .unwrap();
+        let seen = orcnotes::copies::cursor(&bx.data).unwrap();
+        assert!(copy_of(&bx, "mac").stopped.is_none());
+
+        orcnotes::copies::apply_relayed(&bx.data, &settings.machine.id, &[raw], seen).unwrap();
+
+        assert!(copy_of(&bx, "mac").stopped.is_some());
     }
 }

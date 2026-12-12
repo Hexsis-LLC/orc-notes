@@ -96,7 +96,35 @@ pub fn link(ctx: &mut Context, name: &str, machine: Option<&str>, reason: &str) 
     if let (_, Some(_)) = &here
         && machine.is_none()
     {
-        let linked = ctx.store_write(|tx| workspace::link(tx, &root, name))?;
+        // Recorded like any link, so the other machines count this one as
+        // linking it (review of PR #209, L1).
+        let this = orcnotes_core::sync::settings::Files::in_dir(&data).connection()?;
+        let linked = ctx.store_write(|tx| {
+            let linked = workspace::link(tx, &root, name)?;
+            if let (Some(this), Some(gid)) = (&this, workspace::gid(tx, &linked)?) {
+                let now =
+                    orcnotes_core::sync::scope::time().unwrap_or_else(orcnotes_core::clock::now);
+                let op = orcnotes_core::sync::scope::op();
+                orcnotes_core::sync::links::add(
+                    tx,
+                    linked.id,
+                    &this.machine.id,
+                    false,
+                    Some(reason.as_str()),
+                    &now,
+                    op.as_deref(),
+                )?;
+                orcnotes_core::sync::links::record(
+                    tx,
+                    Ref {
+                        gid,
+                        was: linked.name.clone(),
+                    },
+                    reason.as_str(),
+                )?;
+            }
+            Ok(linked)
+        })?;
         return Ok(Outcome {
             workspace: linked,
             linked: None,
@@ -131,15 +159,15 @@ pub fn link(ctx: &mut Context, name: &str, machine: Option<&str>, reason: &str) 
         let mut store = copy.open()?;
         store.read(|tx| {
             let found = workspace::find_by_name(tx, name)?;
-            let remote: Option<String> = tx.query_row(
-                "SELECT remote_url FROM workspaces WHERE id = ?1",
+            let (remote, gid): (Option<String>, Option<String>) = tx.query_row(
+                "SELECT remote_url, gid FROM workspaces WHERE id = ?1",
                 [found.id],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
-            Ok((found, remote))
+            Ok((found, remote, gid))
         })?
     };
-    let (theirs, stored_remote) = found;
+    let (theirs, stored_remote, their_gid) = found;
     let advice = format!(
         "orcnotes workspace link {} --machine {} --reason {WHY}",
         theirs.name, copy.machine.name
@@ -190,6 +218,31 @@ pub fn link(ctx: &mut Context, name: &str, machine: Option<&str>, reason: &str) 
         )
         .with_details(json!({
             "workspace": own.name,
+            "requested": theirs.name,
+            "machine": copy.machine.name,
+        })));
+    }
+    // Another checkout's workspace here with the same name: names are
+    // unique on a machine (review of PR #209, M3).
+    let clash = ctx.read_db(|tx| match workspace::find_by_name(tx, &theirs.name) {
+        Ok(found) if workspace::gid(tx, &found)? != their_gid => Ok(Some(found)),
+        Ok(_) => Ok(None),
+        Err(error) if error.code == ErrorCode::WorkspaceNotFound => Ok(None),
+        Err(error) if error.code == ErrorCode::WorkspaceRenamed => Ok(None),
+        Err(error) => Err(error),
+    })?;
+    if let Some(clash) = clash {
+        // A name a workspace here was renamed from stays reserved for it,
+        // so the other machine's workspace takes another name instead.
+        return Err(Error::new(
+            ErrorCode::WorkspaceExists,
+            format!(
+                "this machine already has a workspace named '{}', and names are unique on a machine, so {}'s '{}' can't be linked here under that name; if the user agrees, rename {}'s one on {}, in one of its sessions in its checkout, with `orcnotes --session <session> workspace rename <new-name> --reason {WHY}`, then run `orcnotes sync now` here and `orcnotes workspace link <new-name> --reason {WHY}`",
+                clash.name, copy.machine.name, theirs.name, copy.machine.name, copy.machine.name
+            ),
+        )
+        .with_details(json!({
+            "workspace": clash.name,
             "requested": theirs.name,
             "machine": copy.machine.name,
         })));
@@ -303,6 +356,30 @@ fn move_here(
     // workspace leaves it (sync-service FR-018).
     let _lock = copies::lock_copy(&copy.dir)?;
     let mut copy_store = Store::open(&copy.dir)?;
+    // Operations the copy hasn't finished with would never reach this
+    // machine's database once the workspace is here: parts of one whose
+    // last part hasn't come, and ones it waits to pull again (review of PR
+    // #209, M1).
+    let pending: bool = copy_store.read(|tx| {
+        Ok(tx
+            .query_row(
+                "SELECT 1 FROM sync_state WHERE key LIKE 'part:%' OR key = ?1 LIMIT 1",
+                [copies::REPULL],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
+    })?;
+    if pending {
+        return Err(Error::new(
+            ErrorCode::DatabaseBusy,
+            format!(
+                "the copy of {} here is still receiving operations, part of one sent in parts or ones it waits to pull again, which would be lost if '{}' moved here now; run `orcnotes sync now`, then link again",
+                copy.machine.name, theirs.name
+            ),
+        )
+        .with_details(json!({"machine": copy.machine.name, "workspace": theirs.name})));
+    }
     let (snapshot, links, cursor, gid) = copy_store.read(|tx| {
         let snapshot = orcnotes_core::sync::snapshot::take(tx, theirs.id)?;
         let links = orcnotes_core::sync::links::of(tx, theirs.id)?;
