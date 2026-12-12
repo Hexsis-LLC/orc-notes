@@ -127,6 +127,9 @@ fn main() -> ExitCode {
     }
     let mut ctx = context::Context::new(&cli, command.clone());
     let kind = cli.command.kind();
+    // One network budget for the whole command, started by its first
+    // network step and shared by every step after it (sync-service FR-038).
+    let network = orcnotes_sync_client::Budget::per_command();
     // `--machine` reads another machine's read-only copy, and only the
     // reads that name a workspace take it (sync-service FR-028).
     let mut reader = orcnotes::holders::this_machine(&data_dir);
@@ -248,8 +251,9 @@ fn main() -> ExitCode {
             }
         }
     }
-    // A write that committed sends what this machine queued, within 1.5
-    // seconds; a service that doesn't answer leaves it queued, and says so
+    // A write that committed sends what this machine queued, within what's
+    // left of the command's network budget; a service that doesn't answer
+    // leaves it queued, and says so
     // (sync-service FR-017). A person's delete sends too, so the other
     // machines learn of it (workspace-delete FR-004).
     if matches!(kind, cli::Kind::Write | cli::Kind::Person)
@@ -258,7 +262,7 @@ fn main() -> ExitCode {
         drop(ctx);
         output.sync = Some(
             orcnotes_core::sync::settings::Files::default_location()
-                .map(|files| orcnotes_sync_client::send::after_write(&files))
+                .map(|files| orcnotes_sync_client::send::after_write(&files, &network))
                 .unwrap_or_else(|error| {
                     orcnotes_sync_client::send::Report::queued_because(error.message)
                 }),

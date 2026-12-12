@@ -3285,6 +3285,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "tempfile",
  "ureq",
 ]
 

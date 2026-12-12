@@ -1,21 +1,16 @@
 //! Sending the outbox (sync-service FR-017): after each write commits, the
 //! CLI sends this machine's unsent operations, up to 100 in one POST, within
-//! 1.5 seconds, 1 of them to connect. A send that fails is never an error:
+//! what's left of the command's network budget (FR-038), at most 1 second of
+//! it to connect. A send that fails is never an error:
 //! the write stands, its operation stays queued, and the CLI skips the
 //! network for 30 seconds, so a service that doesn't answer slows only one
 //! write in that time.
 
-use crate::{Client, Failure, ServiceUrl, Timeouts};
+use crate::{Budget, Client, Failure, ServiceUrl, Timeouts};
 use orcnotes_core::sync::outbox;
 use orcnotes_core::sync::settings::Files;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
-
-/// A write's time limits for its send.
-pub const AFTER_WRITE: Timeouts = Timeouts {
-    whole: Duration::from_millis(1500),
-    connect: Duration::from_millis(1000),
-};
 
 /// How long the CLI skips the network after a send fails.
 pub const SKIP_AFTER_FAILURE: Duration = Duration::from_secs(30);
@@ -118,10 +113,36 @@ impl Client {
     }
 }
 
-/// Sends after a write: [`send`] within [`AFTER_WRITE`], skipping the
-/// network for [`SKIP_AFTER_FAILURE`] after a failed send.
-pub fn after_write(files: &Files) -> Report {
-    match try_send(files, AFTER_WRITE, false, AFTER_WRITE_BYTES) {
+/// The time limits a send's requests take.
+#[derive(Clone, Copy)]
+enum Limits<'a> {
+    /// The same for every request, as `sync now` and the app keep.
+    Fixed(Timeouts),
+    /// What's left of a command's budget, started by the send if nothing
+    /// before it started it.
+    Budget(&'a Budget),
+}
+
+impl Limits<'_> {
+    fn start(self) {
+        if let Limits::Budget(budget) = self {
+            budget.start();
+        }
+    }
+
+    fn next(self) -> Option<Timeouts> {
+        match self {
+            Limits::Fixed(timeouts) => Some(timeouts),
+            Limits::Budget(budget) => budget.timeouts(),
+        }
+    }
+}
+
+/// Sends after a write: [`send`] within what's left of the command's
+/// network `budget`, which the send starts if no step before it did,
+/// skipping the network for [`SKIP_AFTER_FAILURE`] after a failed send.
+pub fn after_write(files: &Files, budget: &Budget) -> Report {
+    match try_send(files, Limits::Budget(budget), false, AFTER_WRITE_BYTES) {
         Ok(report) => report,
         Err(error) => Report {
             state: State::Queued,
@@ -143,7 +164,7 @@ pub const AFTER_WRITE_BYTES: usize = 256 * 1024 + 4 * 1024;
 /// couldn't be sent stays queued, with the reason. `ignore_skip` sends even
 /// within [`SKIP_AFTER_FAILURE`] of a failed send.
 pub fn send(files: &Files, timeouts: Timeouts, ignore_skip: bool) -> Report {
-    match try_send(files, timeouts, ignore_skip, SEND_BYTES) {
+    match try_send(files, Limits::Fixed(timeouts), ignore_skip, SEND_BYTES) {
         Ok(report) => report,
         Err(error) => Report {
             state: State::Queued,
@@ -177,7 +198,7 @@ fn queued(waiting: u64, reason: String) -> Report {
 
 fn try_send(
     files: &Files,
-    timeouts: Timeouts,
+    limits: Limits<'_>,
     ignore_skip: bool,
     max_bytes: usize,
 ) -> orcnotes_core::Result<Report> {
@@ -197,6 +218,9 @@ fn try_send(
         }
         return Ok(Report::off());
     };
+    // The first network step: reading the outbox and recording a failure
+    // count against the budget too (FR-038).
+    limits.start();
     let mut store = open(files)?;
     let waiting_now = outbox::waiting(store.connection())?;
     if connection.removed_at.is_some() {
@@ -235,7 +259,6 @@ fn try_send(
     })?;
     let url = ServiceUrl::parse(&connection.service.url)
         .map_err(|why| orcnotes_core::Error::new(orcnotes_core::ErrorCode::Storage, why))?;
-    let client = Client::new(&url, timeouts);
     let now = orcnotes_core::clock::system_now();
     let mut cap = PER_SEND;
     let mut resent_after_gap = false;
@@ -256,8 +279,17 @@ fn try_send(
                 failure: None,
             });
         }
+        let Some(timeouts) = limits.next() else {
+            return Ok(queued(
+                waiting_now,
+                format!(
+                    "this command's {} seconds on the network ran out before its send; the next write sends them, or run `orcnotes sync now`",
+                    Budget::PER_COMMAND.as_secs_f64()
+                ),
+            ));
+        };
         let envelopes = batch(&unsent, cap, max_bytes);
-        match client.send_ops(&token, &envelopes) {
+        match Client::new(&url, timeouts).send_ops(&token, &envelopes) {
             Ok(answer) => {
                 let sent: Vec<(String, i64)> =
                     answer.ops.into_iter().map(|op| (op.op, op.seq)).collect();

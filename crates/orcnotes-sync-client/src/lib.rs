@@ -8,10 +8,12 @@
 //! Nothing here runs until a machine connects: with no `sync.json`
 //! connection there is no address to reach.
 
+mod budget;
 pub mod connection;
 pub mod send;
 pub mod stream;
 
+pub use budget::Budget;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
