@@ -298,9 +298,11 @@ pub(crate) fn advance(tx: &rusqlite::Connection, key: &str, seq: i64) -> Result<
 
 /// Applies `ops`, in order: each other machine's into the copy of the
 /// machine that holds its workspace, or, for a workspace held here, into
-/// this machine's own database in one transaction with this machine's
-/// cursor ([`crate::linked::Own`]), where this machine's own operations,
-/// relayed back, are confirmed.
+/// this machine's own database ([`crate::linked::Own`]), where this
+/// machine's own operations, relayed back, are confirmed. That commits as
+/// it goes, at most [`crate::linked::PER_TRANSACTION`] operations a
+/// transaction and before each operation applied into a copy; this
+/// machine's cursor moves at the end.
 pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied> {
     let mut applied = Applied::default();
     let mut own = crate::linked::Own::new(data);
@@ -326,7 +328,12 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
         }
         let outcome = match route(data, &op.envelope) {
             Route::Own => own.arrive(op)?,
-            Route::Copy(copy) => apply_one(data, &copy, op, &mut own)?,
+            // What the catch-up applied here so far commits first, so this
+            // database's write lock isn't held while the copy applies.
+            Route::Copy(copy) => {
+                own.commit_so_far()?;
+                apply_one(data, &copy, op, &mut own)?
+            }
         };
         match outcome {
             Outcome::Applied => applied.applied += 1,
