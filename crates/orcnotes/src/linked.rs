@@ -232,30 +232,6 @@ impl<'a> Own<'a> {
             store.write_unscoped(|tx| copies::advance(tx, &key, op.seq))?;
             return Ok(Outcome::Skipped);
         }
-        // A snapshot never replaces a workspace linked here: what this
-        // machine wrote to it, its sessions, and its checkout would go
-        // (review of PR #209, H1; sync-service FR-041). It applies as
-        // nothing, logged.
-        if matches!(envelope.operation, Operation::WorkspaceSnapshot(_)) {
-            store.write_unscoped(|tx| {
-                copies::advance(tx, &key, op.seq)?;
-                tx.execute(
-                    "INSERT INTO sync_applied (seq, op, workspace, machine, kind, state, applied_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, 'noop', ?6)
-                     ON CONFLICT DO NOTHING",
-                    rusqlite::params![
-                        op.seq,
-                        envelope.op,
-                        gid,
-                        envelope.machine,
-                        envelope.operation.kind(),
-                        orcnotes_core::clock::now()
-                    ],
-                )?;
-                Ok(())
-            })?;
-            return Ok(Outcome::Skipped);
-        }
         // A part is kept until the last arrives, which applies the whole.
         let whole = match &envelope.operation {
             Operation::OperationPart(body) => {
@@ -306,6 +282,41 @@ impl<'a> Own<'a> {
             Some(Err(_)) => None,
             None => Some(envelope.clone()),
         };
+        // A snapshot never replaces a workspace linked here: what this
+        // machine wrote to it, its sessions, and its checkout would go
+        // (review of PR #209, H1; sync-service FR-041). It applies as
+        // nothing, logged, as does one that arrives in parts, once the last
+        // joins them (review round 2 of PR #209, H1).
+        if let Some(snapshot) = applying
+            .as_ref()
+            .filter(|applying| matches!(applying.operation, Operation::WorkspaceSnapshot(_)))
+        {
+            let kind = snapshot.operation.kind();
+            self.store()?.write_unscoped(|tx| {
+                copies::advance(tx, &key, op.seq)?;
+                tx.execute(
+                    "INSERT INTO sync_applied (seq, op, workspace, machine, kind, state, applied_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, 'noop', ?6)
+                     ON CONFLICT DO NOTHING",
+                    rusqlite::params![
+                        op.seq,
+                        envelope.op,
+                        gid,
+                        envelope.machine,
+                        kind,
+                        orcnotes_core::clock::now()
+                    ],
+                )?;
+                if let Operation::OperationPart(body) = &envelope.operation {
+                    tx.execute(
+                        "DELETE FROM sync_state WHERE key LIKE ?1",
+                        [format!("part:{}:%", body.args.of)],
+                    )?;
+                }
+                Ok(())
+            })?;
+            return Ok(Outcome::Skipped);
+        }
         // This machine's unconfirmed operations of the workspace, which the
         // service orders after it, are rewound first, once per transaction.
         // When that can't be done, nothing is taken back, and the arrival is
