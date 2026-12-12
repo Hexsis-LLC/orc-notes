@@ -3,8 +3,8 @@
   "trackId": "session-overview-harness",
   "title": "Session overview and registered harnesses",
   "type": "feature",
-  "status": "planned",
-  "checkpoint": "ready",
+  "status": "in_progress",
+  "checkpoint": "executing",
   "revision": 1,
   "dependencies": [],
   "commits": {
@@ -13,7 +13,33 @@
     "dependencyContext": "op:track-acca5d6ec0b8654abbd7cc95de0d2868"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-12T10-41-26-835Z",
+      "authorizedAt": "2026-12-12T10:41:26.835Z",
+      "authorization": "Explicit implementation invocation",
+      "baseline": "f02021a6b7eaa59e109046f6bdcc81b5ca5725bb50e71c4bbbd1bc2d163bfcc9"
+    },
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "71d9e53ce1286af8154c66e78be3d1515654b9e6",
+    "expectedCommit": "cadre(implement): start session-overview-harness",
+    "approvedArtifacts": [
+      "executions/execution-2026-12-12T10-41-26-835Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-12-12T10:41:26.835Z",
+    "executionId": "2026-12-12T10-41-26-835Z",
+    "journal": "executions/execution-2026-12-12T10-41-26-835Z.json",
+    "mode": "parallel",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "2fde30d754d503f35f34e46d231b539c0a1397b1324f2ebbf3ea5718cd9f2e12",
+    "planRevision": 1
+  },
   "lastExecution": null,
   "reviewCycles": [],
   "history": [
