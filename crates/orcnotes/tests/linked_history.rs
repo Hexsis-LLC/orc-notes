@@ -247,6 +247,185 @@ mod given_the_pc_took_e1_over_before_receiving_the_macs_rename {
     }
 }
 
+mod given_the_pc_took_e1_over_and_wrote_its_body_in_parts_before_receiving_the_macs_rename {
+    use super::*;
+
+    /// Over the 256 KiB past which an operation goes in parts.
+    const BIG: usize = 300 * 1024;
+
+    fn body_length(env: &Env) -> i64 {
+        one(env, "SELECT length(body) FROM entries WHERE number = 1")
+    }
+
+    mod when_both_machines_sync {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Env) {
+            let (service, mac, pc) = setup();
+            json_in(
+                &mac,
+                "s1",
+                &["entry", "edit", "e1", "--title", "Parse every file"],
+            );
+            mac.ok(&["sync", "now"]);
+            json_in(
+                &pc,
+                "p1",
+                &[
+                    "entry",
+                    "move",
+                    "e1",
+                    "--to-session",
+                    "p1",
+                    "--reason",
+                    "Taking the parser over.",
+                ],
+            );
+            let path = pc.root.path().join("big.md");
+            std::fs::write(&path, "x".repeat(BIG)).unwrap();
+            json_in(
+                &pc,
+                "p1",
+                &["entry", "edit", "e1", "--body-file", path.to_str().unwrap()],
+            );
+            pc.ok(&["sync", "now"]);
+            mac.ok(&["sync", "now"]);
+            (service, mac, pc)
+        }
+
+        #[test]
+        fn then_both_machines_hold_the_whole_body() {
+            let (_service, mac, pc) = act();
+
+            assert_eq!(
+                (body_length(&mac), body_length(&pc)),
+                (BIG as i64, BIG as i64)
+            );
+        }
+
+        #[test]
+        fn then_both_machines_hold_four_versions() {
+            let (_service, mac, pc) = act();
+
+            assert_eq!((versions(&mac).len(), versions(&pc).len()), (4, 4));
+        }
+
+        #[test]
+        fn then_every_version_on_the_pc_is_final() {
+            let (_service, _mac, pc) = act();
+
+            assert!(versions(&pc).iter().all(|version| version["final"] == true));
+        }
+    }
+}
+
+mod given_the_mac_edited_e1_many_times_since_the_pc_last_synced {
+    use super::*;
+
+    mod when_the_pc_syncs {
+        use super::*;
+
+        #[test]
+        fn then_each_version_it_receives_is_stamped_later_than_the_one_before() {
+            let (_service, mac, pc) = setup();
+            for number in 0..10 {
+                json_in(
+                    &mac,
+                    "s1",
+                    &[
+                        "entry",
+                        "edit",
+                        "e1",
+                        "--title",
+                        &format!("Parse file {number}"),
+                    ],
+                );
+            }
+            mac.ok(&["sync", "now"]);
+            pc.ok(&["sync", "now"]);
+
+            let conn = rusqlite::Connection::open(pc.data.join("orcnotes.db")).unwrap();
+            let mut stmt = conn
+                .prepare(
+                    "SELECT applied_at FROM entry_versions
+                      WHERE version > 1 ORDER BY version",
+                )
+                .unwrap();
+            let stamps: Vec<String> = stmt
+                .query_map([], |row| row.get(0))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            assert!(
+                stamps.len() == 10 && stamps.windows(2).all(|pair| pair[0] < pair[1]),
+                "{stamps:?}"
+            );
+        }
+    }
+}
+
+mod given_a_workspace_no_other_machine_links_on_a_connected_machine {
+    use super::*;
+
+    /// The mac alone, connected, its workspace linked by no other machine,
+    /// with e1 renamed since its last sync.
+    fn act() -> (SyncService, Env) {
+        let service = SyncService::start();
+        let (_, token) = service.add_machine("mac");
+        let mac = Env::new();
+        set_origin(&mac);
+        mac.ok(&["init"]);
+        mac.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+        mac.ack_pending("s1");
+        mac.write(&[
+            "entry",
+            "add",
+            "Ship the parser",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        connect(&mac, &service, &token);
+        mac.ok(&["sync", "now"]);
+        json_in(
+            &mac,
+            "s1",
+            &["entry", "edit", "e1", "--title", "Parse every file"],
+        );
+        (service, mac)
+    }
+
+    mod when_it_reads_e1s_history {
+        use super::*;
+
+        #[test]
+        fn then_the_text_names_no_machine() {
+            let (_service, mac) = act();
+
+            let text = mac.ok(&["entry", "history", "e1"]).stdout;
+
+            assert!(!text.contains(" on mac"), "{text}");
+        }
+
+        #[test]
+        fn then_the_text_marks_no_version_not_final() {
+            let (_service, mac) = act();
+
+            let text = mac.ok(&["entry", "history", "e1"]).stdout;
+
+            assert!(!text.contains("not final"), "{text}");
+        }
+
+        #[test]
+        fn then_the_json_still_says_its_latest_version_isnt_final() {
+            let (_service, mac) = act();
+
+            assert_eq!(versions(&mac)[1]["final"], false);
+        }
+    }
+}
+
 mod given_the_mac_wrote_long_before_the_pc_received_it {
     use super::*;
 

@@ -235,6 +235,7 @@ struct ErrorFields {
 /// A client for one service.
 pub struct Client {
     url: ServiceUrl,
+    timeouts: Timeouts,
     agent: ureq::Agent,
 }
 
@@ -243,6 +244,7 @@ impl Client {
     pub fn new(url: &ServiceUrl, timeouts: Timeouts) -> Client {
         Client {
             url: url.clone(),
+            timeouts,
             agent: agent(Some(timeouts.whole), timeouts.connect, None),
         }
     }
@@ -319,20 +321,24 @@ impl Client {
 
     /// Sends a request, and sends it once more at once when a proxy answers
     /// 502: the service closes idle connections sooner than Traefik does, so
-    /// a request can rarely land on one it just closed (ADR 0016).
+    /// a request can rarely land on one it just closed (ADR 0016). The two
+    /// share the client's time limit: the second gets only what the first
+    /// left, and isn't sent when too little is left (review of PR #208, M1).
     fn send<T: serde::de::DeserializeOwned>(
         &self,
         request: impl Fn(&ureq::Agent) -> Result<ureq::http::Response<ureq::Body>, ureq::Error>,
     ) -> Result<T, Failure> {
-        let mut retried = false;
-        loop {
-            let response = request(&self.agent).map_err(unreachable)?;
-            if response.status().as_u16() == 502 && !retried {
-                retried = true;
-                continue;
-            }
-            return read(response, retried);
+        let started = std::time::Instant::now();
+        let response = request(&self.agent).map_err(unreachable)?;
+        if response.status().as_u16() != 502 {
+            return read(response, false);
         }
+        let left = self.timeouts.whole.saturating_sub(started.elapsed());
+        if left < Budget::SMALLEST {
+            return read(response, false);
+        }
+        let again = agent(Some(left), self.timeouts.connect.min(left), None);
+        read(request(&again).map_err(unreachable)?, true)
     }
 }
 

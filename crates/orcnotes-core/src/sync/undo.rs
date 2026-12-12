@@ -19,7 +19,7 @@
 //! that are this machine's alone: the sync bookkeeping, the skill's
 //! acknowledgements, the refusal log, and `session check`'s prints.
 
-use crate::error::{Error, ErrorCode, Result};
+use crate::error::{Error, Result};
 use crate::sync::scope;
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -114,8 +114,10 @@ impl Drop for Recording<'_> {
 
 /// Adds the recording triggers to `conn`, once per connection: on every
 /// table but [`LOCAL_TABLES`], an insert logs the delete that takes it back,
-/// an update the update that puts every column back, and a delete the
-/// insert that puts the row back, with an update after it in case one of
+/// an update the update that puts back the columns it changed, and only
+/// those, so a rewind leaves alone a column a write it doesn't rewind
+/// changed since (review of PR #210, L), and a delete the insert that puts
+/// the row back, with an update of every column after it in case one of
 /// the database's own triggers changes the row it inserts.
 fn install(conn: &Connection) -> Result<()> {
     let installed: bool = conn.query_row(
@@ -165,14 +167,29 @@ fn install(conn: &Connection) -> Result<()> {
             .map(|column| format!("quote(OLD.\"{column}\")"))
             .collect::<Vec<_>>()
             .join(" || ', ' || ");
+        let changed = columns
+            .iter()
+            .map(|column| {
+                format!(
+                    "CASE WHEN OLD.\"{column}\" IS NOT NEW.\"{column}\" \
+                     THEN ', \"{column}\" = ' || quote(OLD.\"{column}\") ELSE '' END"
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" || ");
+        let any_changed = columns
+            .iter()
+            .map(|column| format!("OLD.\"{column}\" IS NOT NEW.\"{column}\""))
+            .collect::<Vec<_>>()
+            .join(" OR ");
         let when = format!("WHEN (SELECT recording FROM {ON})");
         sql.push_str(&format!(
             "CREATE TEMP TRIGGER \"orcnotes_undo_insert_{table}\" AFTER INSERT ON main.\"{table}\" {when}
              BEGIN INSERT INTO {LOG} (statement)
                  VALUES ('DELETE FROM main.\"{table}\" WHERE rowid = ' || NEW.rowid); END;
-             CREATE TEMP TRIGGER \"orcnotes_undo_update_{table}\" AFTER UPDATE ON main.\"{table}\" {when}
+             CREATE TEMP TRIGGER \"orcnotes_undo_update_{table}\" AFTER UPDATE ON main.\"{table}\" {when} AND ({any_changed})
              BEGIN INSERT INTO {LOG} (statement)
-                 VALUES ('UPDATE main.\"{table}\" SET ' || {old} || ' WHERE rowid = ' || NEW.rowid); END;
+                 VALUES ('UPDATE main.\"{table}\" SET ' || substr({changed}, 3) || ' WHERE rowid = ' || NEW.rowid); END;
              CREATE TEMP TRIGGER \"orcnotes_undo_delete_{table}\" BEFORE DELETE ON main.\"{table}\" {when}
              BEGIN INSERT INTO {LOG} (statement)
                  VALUES ('INSERT INTO main.\"{table}\" (rowid, {names}) VALUES (' || OLD.rowid || ', ' || {values} || '); '
@@ -285,11 +302,37 @@ pub fn unconfirmed(conn: &Connection, gid: &str) -> Result<Vec<Unconfirmed>> {
 
 /// Takes back this machine's unconfirmed operations of the workspace `gid`
 /// through their undo logs, newest first, dropping each log once applied:
-/// the operations it rewound, oldest first, to apply again. A log that
-/// can't be applied fails the rewind, and with it the catch-up's
-/// transaction.
-pub fn rewind(conn: &Connection, gid: &str) -> Result<Vec<Unconfirmed>> {
+/// the operations it rewound, oldest first, to apply again. A log that's
+/// missing, can't be read, or would break a constraint or a foreign key, as
+/// when a write that's never rewound, such as a global instruction's
+/// pending row, still names a row the log deletes, takes nothing back: the
+/// rewind gives why instead (review of PR #210, M1), and the caller logs
+/// the arrival as a conflict. Any other failure fails the rewind.
+pub fn rewind(
+    conn: &Connection,
+    gid: &str,
+) -> Result<std::result::Result<Vec<Unconfirmed>, String>> {
     let ops = unconfirmed(conn, gid)?;
+    conn.execute_batch("SAVEPOINT orcnotes_rewind")?;
+    match take_back(conn, &ops) {
+        Ok(None) => {
+            conn.execute_batch("RELEASE orcnotes_rewind")?;
+            Ok(Ok(ops))
+        }
+        Ok(Some(why)) => {
+            conn.execute_batch("ROLLBACK TO orcnotes_rewind; RELEASE orcnotes_rewind")?;
+            Ok(Err(why))
+        }
+        Err(error) => {
+            conn.execute_batch("ROLLBACK TO orcnotes_rewind; RELEASE orcnotes_rewind")?;
+            Err(error)
+        }
+    }
+}
+
+/// Applies the undo logs of `ops`, newest first: why one doesn't fit, if
+/// one doesn't.
+fn take_back(conn: &Connection, ops: &[Unconfirmed]) -> Result<Option<String>> {
     for op in ops.iter().rev() {
         let undo: Option<String> = conn
             .query_row(
@@ -299,23 +342,35 @@ pub fn rewind(conn: &Connection, gid: &str) -> Result<Vec<Unconfirmed>> {
             )
             .optional()?;
         let Some(undo) = undo else {
-            return Err(Error::new(
-                ErrorCode::Storage,
-                format!(
-                    "this machine's operation {} has no undo log, so it can't be rewound",
-                    op.op
-                ),
-            ));
+            return Ok(Some(format!(
+                "this machine's operation {} has no undo log, so it can't be rewound",
+                op.op
+            )));
         };
-        apply_undo(conn, &undo).map_err(|error| {
-            Error::new(
-                ErrorCode::Storage,
-                format!(
-                    "this machine's operation {} couldn't be rewound through its undo log: {}",
-                    op.op, error.message
-                ),
-            )
-        })?;
+        let statements: Vec<String> = match serde_json::from_str(&undo) {
+            Ok(statements) => statements,
+            Err(error) => {
+                return Ok(Some(format!(
+                    "this machine's operation {} has an undo log that can't be read: {error}",
+                    op.op
+                )));
+            }
+        };
+        for statement in statements {
+            match run_undo(conn, &statement) {
+                Ok(()) => {}
+                Err(rusqlite::Error::SqliteFailure(failure, message))
+                    if failure.code == rusqlite::ErrorCode::ConstraintViolation =>
+                {
+                    return Ok(Some(format!(
+                        "this machine's operation {} couldn't be rewound through its undo log: {}",
+                        op.op,
+                        message.unwrap_or_else(|| failure.to_string())
+                    )));
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
         conn.execute("DELETE FROM sync_undo WHERE op = ?1", [&op.op])?;
         // A settle's conflict is in this machine's own log, which no undo
         // log records, so rewinding it unsettles the conflict here.
@@ -323,7 +378,7 @@ pub fn rewind(conn: &Connection, gid: &str) -> Result<Vec<Unconfirmed>> {
             crate::sync::conflicts::unsettle(conn, &op.op)?;
         }
     }
-    Ok(ops)
+    Ok(None)
 }
 
 /// Applies an undo log: its statements, in order. A row changed since is
@@ -332,29 +387,34 @@ pub fn rewind(conn: &Connection, gid: &str) -> Result<Vec<Unconfirmed>> {
 pub fn apply_undo(conn: &Connection, undo: &str) -> Result<()> {
     let statements: Vec<String> = serde_json::from_str(undo)?;
     for statement in statements {
-        // A session taken back takes this machine's own records of it with
-        // it, which no undo log records: the context check's prints, and
-        // the conflicts naming its row, which still name it by global ID.
-        if let Some(session) = statement
-            .strip_prefix("DELETE FROM main.\"sessions\" WHERE rowid = ")
-            .and_then(|rowid| rowid.trim().parse::<i64>().ok())
-        {
-            conn.execute(
-                "DELETE FROM session_check_prints WHERE session_id = ?1",
-                [session],
-            )?;
-            conn.execute(
-                "UPDATE sync_conflicts SET session_id = NULL WHERE session_id = ?1",
-                [session],
-            )?;
-        }
-        conn.execute_batch(&statement).map_err(|error| {
+        run_undo(conn, &statement).map_err(|error| {
             let error = Error::from(error);
             let shown: String = statement.chars().take(120).collect();
             Error::new(error.code, format!("{} (at `{shown}`)", error.message))
         })?;
     }
     Ok(())
+}
+
+/// Runs one statement of an undo log. A session taken back takes this
+/// machine's own records of it with it, which no undo log records: the
+/// context check's prints, and the conflicts naming its row, which still
+/// name it by global ID.
+fn run_undo(conn: &Connection, statement: &str) -> rusqlite::Result<()> {
+    if let Some(session) = statement
+        .strip_prefix("DELETE FROM main.\"sessions\" WHERE rowid = ")
+        .and_then(|rowid| rowid.trim().parse::<i64>().ok())
+    {
+        conn.execute(
+            "DELETE FROM session_check_prints WHERE session_id = ?1",
+            [session],
+        )?;
+        conn.execute(
+            "UPDATE sync_conflicts SET session_id = NULL WHERE session_id = ?1",
+            [session],
+        )?;
+    }
+    conn.execute_batch(statement)
 }
 
 /// Confirms this machine's operation `op`: the service numbered it `seq`,

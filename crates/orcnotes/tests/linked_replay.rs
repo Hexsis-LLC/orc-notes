@@ -354,40 +354,35 @@ mod given_a_broken_undo_log_of_the_pcs_write {
     mod when_the_pc_syncs_after_the_macs_earlier_write {
         use super::*;
 
-        fn act() -> (SyncService, Env, i64, support::Run) {
+        fn act() -> (SyncService, Env, String, i64, support::Run) {
             let (service, mac, pc) = setup();
             add_entry(&mac, "s1", "From the mac");
+            let theirs = last_op(&mac);
             mac.ok(&["sync", "now"]);
             add_entry(&pc, "p1", "From the pc");
-            pc.sql("UPDATE sync_undo SET undo = X'00ff00ff'");
+            pc.sql("UPDATE sync_undo SET undo = 'not an undo log'");
             let before = cursor(&pc);
             let run = pc.run(&["--json", "sync", "now"]);
-            (service, pc, before, run)
+            (service, pc, theirs, before, run)
         }
 
         #[test]
-        fn then_the_sync_fails() {
-            let (_service, _pc, _before, run) = act();
+        fn then_the_sync_succeeds() {
+            let (_service, _pc, _theirs, _before, run) = act();
 
-            assert_ne!(run.code, 0, "{}", run.stdout);
+            assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
         }
 
         #[test]
-        fn then_the_macs_entry_isnt_applied() {
-            let (_service, pc, _before, _run) = act();
+        fn then_the_macs_operation_is_logged_as_a_conflict() {
+            let (_service, pc, theirs, _before, _run) = act();
 
-            assert_eq!(
-                one::<i64>(
-                    &pc,
-                    "SELECT COUNT(*) FROM entries WHERE title = 'From the mac'"
-                ),
-                0
-            );
+            assert_eq!(applied(&pc, &theirs).0, "conflict");
         }
 
         #[test]
         fn then_the_pcs_entry_is_still_there() {
-            let (_service, pc, _before, _run) = act();
+            let (_service, pc, _theirs, _before, _run) = act();
 
             assert_eq!(
                 one::<i64>(
@@ -399,10 +394,218 @@ mod given_a_broken_undo_log_of_the_pcs_write {
         }
 
         #[test]
-        fn then_the_cursor_doesnt_move() {
-            let (_service, pc, before, _run) = act();
+        fn then_the_cursor_moves_past_the_macs_operation() {
+            let (_service, pc, _theirs, before, _run) = act();
 
-            assert_eq!(cursor(&pc), before);
+            assert!(cursor(&pc) > before);
+        }
+    }
+}
+
+mod given_a_global_instruction_pending_for_a_session_the_pc_started_offline {
+    use super::*;
+
+    mod when_the_pc_syncs_after_the_macs_earlier_write {
+        use super::*;
+
+        /// The pc's `session start p2` can't be rewound: its undo log
+        /// deletes p2, which the global instruction's pending row, never
+        /// rewound, still names.
+        fn act() -> (SyncService, Env, Env, String, support::Run) {
+            let (service, mac, pc) = setup();
+            add_entry(&mac, "s1", "From the mac");
+            let theirs = last_op(&mac);
+            mac.ok(&["sync", "now"]);
+            pc.ok(&["session", "start", "p2", "--harness", "codex"]);
+            pc.ok(&[
+                "instructions",
+                "add",
+                "Read the plan first.",
+                "--layer",
+                "global",
+                "--cadence",
+                "start",
+            ]);
+            let run = pc.run(&["--json", "sync", "now"]);
+            (service, mac, pc, theirs, run)
+        }
+
+        #[test]
+        fn then_the_sync_succeeds() {
+            let (_service, _mac, _pc, _theirs, run) = act();
+
+            assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+        }
+
+        #[test]
+        fn then_the_macs_operation_is_logged_as_a_conflict() {
+            let (_service, _mac, pc, theirs, _run) = act();
+
+            assert_eq!(applied(&pc, &theirs).0, "conflict");
+        }
+
+        #[test]
+        fn then_the_pc_keeps_its_session() {
+            let (_service, _mac, pc, _theirs, _run) = act();
+
+            assert_eq!(
+                one::<i64>(&pc, "SELECT COUNT(*) FROM sessions WHERE name = 'p2'"),
+                1
+            );
+        }
+
+        #[test]
+        fn then_the_pc_goes_on_receiving_the_macs_later_writes() {
+            let (_service, mac, pc, _theirs, _run) = act();
+            add_entry(&mac, "s1", "Later from the mac");
+            mac.ok(&["sync", "now"]);
+            pc.ok(&["sync", "now"]);
+
+            assert_eq!(
+                one::<i64>(
+                    &pc,
+                    "SELECT COUNT(*) FROM entries WHERE title = 'Later from the mac'"
+                ),
+                1
+            );
+        }
+    }
+}
+
+mod given_the_pcs_write_sent_in_parts {
+    use super::*;
+
+    /// Every entry's title and body length, sorted.
+    fn bodies(env: &Env) -> Vec<(String, i64)> {
+        let conn = connection(env);
+        let mut stmt = conn
+            .prepare("SELECT title, length(body) FROM entries ORDER BY title")
+            .unwrap();
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    /// The `seq` the service gave the last part of the operation `op`.
+    fn last_part_seq(env: &Env, op: &str) -> i64 {
+        connection(env)
+            .query_row(
+                "SELECT seq FROM sync_outbox
+                  WHERE kind = 'operation.part'
+                    AND json_extract(envelope, '$.body.of') = ?1
+                  ORDER BY machine_seq DESC LIMIT 1",
+                [op],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    mod when_the_pc_syncs_after_the_macs_earlier_write {
+        use super::*;
+
+        const BIG: usize = 300 * 1024;
+
+        fn act() -> (SyncService, Env, Env, String) {
+            let (service, mac, pc) = setup();
+            add_entry(&mac, "s1", "From the mac");
+            mac.ok(&["sync", "now"]);
+            let path = pc.root.path().join("big.md");
+            std::fs::write(&path, "x".repeat(BIG)).unwrap();
+            write_in(
+                &pc,
+                "p1",
+                &[
+                    "entry",
+                    "add",
+                    "Big from the pc",
+                    "--workflow",
+                    "work",
+                    "--status",
+                    "todo",
+                    "--body-file",
+                    path.to_str().unwrap(),
+                ],
+            );
+            // The write went out at once, in parts, the first under its op ID.
+            let op = one(
+                &pc,
+                "SELECT op FROM sync_applied WHERE kind = 'entry.add' ORDER BY id DESC LIMIT 1",
+            );
+            pc.ok(&["sync", "now"]);
+            mac.ok(&["sync", "now"]);
+            (service, mac, pc, op)
+        }
+
+        #[test]
+        fn then_the_pc_holds_its_entry_with_the_whole_body() {
+            let (_service, _mac, pc, _op) = act();
+
+            assert_eq!(
+                one::<i64>(
+                    &pc,
+                    "SELECT length(body) FROM entries WHERE title = 'Big from the pc'"
+                ),
+                BIG as i64
+            );
+        }
+
+        #[test]
+        fn then_both_machines_hold_the_same_entries_and_bodies() {
+            let (_service, mac, pc, _op) = act();
+
+            assert_eq!((entries(&mac), bodies(&mac)), (entries(&pc), bodies(&pc)));
+        }
+
+        #[test]
+        fn then_the_pcs_operation_is_confirmed_at_its_last_parts_seq() {
+            let (_service, _mac, pc, op) = act();
+            let seq = last_part_seq(&pc, &op);
+
+            assert_eq!(applied(&pc, &op), ("applied".to_owned(), Some(seq)));
+        }
+    }
+}
+
+mod given_more_of_the_macs_writes_than_one_transaction_applies {
+    use super::*;
+
+    /// More than the 50 operations one transaction of a catch-up applies,
+    /// so the pc commits partway, its own write applied again on top.
+    const MANY: usize = 60;
+
+    mod when_the_pc_wrote_before_catching_up_and_syncs {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Env) {
+            let (service, mac, pc) = setup();
+            mac.relax_context_check();
+            for number in 0..MANY {
+                add_entry(&mac, "s1", &format!("From the mac {number}"));
+            }
+            mac.ok(&["sync", "now"]);
+            add_entry(&pc, "p1", "From the pc");
+            pc.ok(&["sync", "now"]);
+            mac.ok(&["sync", "now"]);
+            (service, mac, pc)
+        }
+
+        #[test]
+        fn then_both_machines_hold_the_same_entries() {
+            let (_service, mac, pc) = act();
+
+            assert_eq!(entries(&mac), entries(&pc));
+        }
+
+        #[test]
+        fn then_the_pcs_entry_is_applied_again_after_every_one_of_the_macs() {
+            let (_service, _mac, pc) = act();
+            let last_of_the_macs: i64 = one(
+                &pc,
+                "SELECT MAX(id) FROM entries WHERE title LIKE 'From the mac %'",
+            );
+
+            assert!(row_of(&pc, "From the pc") > last_of_the_macs);
         }
     }
 }
