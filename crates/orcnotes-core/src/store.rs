@@ -230,7 +230,7 @@ impl Store {
     pub fn write_within<T>(
         &mut self,
         within: Duration,
-        f: impl Fn(&Transaction<'_>) -> Result<T>,
+        f: impl Fn(&Connection) -> Result<T>,
     ) -> Result<T> {
         let deadline = std::time::Instant::now() + within;
         self.conn.busy_timeout(Duration::ZERO)?;
