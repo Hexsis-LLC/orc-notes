@@ -630,7 +630,10 @@ fn work(env: &Env) {
     close(env, "s2");
     ok(env, &["session", "delete", "s2", "--reason", "Done."]);
     ok(env, &["session", "restore", "s2", "--reason", "Keep it."]);
-    ok(env, &["session", "resume", "s1"]);
+    ok(
+        env,
+        &["session", "resume", "s1", "--harness", "claude-code"],
+    );
 }
 
 /// Closes `session` as an agent does: the first close, refused over its

@@ -240,7 +240,7 @@ mod given_a_close_instruction_acknowledged_before_the_session_resumed {
             )?;
             Ok(())
         });
-        test.write(|tx| session::resume(tx, &workspace, "s1", None));
+        test.write(|tx| session::resume(tx, &workspace, "s1", Some("claude-code")));
         ack(&mut test, &workspace, &started, START);
         (test, workspace, started)
     }

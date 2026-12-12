@@ -15,8 +15,12 @@ An agent the **Orchestrator** starts to do part of the work. It never writes to 
 _Avoid_: Worker, child agent
 
 **Harness**:
-The agent tool an **Orchestrator** runs in, named from a closed set that grows on purpose: `claude-code` (Claude Code), `codex` (Codex), and `t3-code` (T3 Code). Each **Session** records its harness.
+The agent tool an **Orchestrator** runs in, named by an ID: a built-in one, `claude-code` (Claude Code), `codex` (Codex), or `t3-code` (T3 Code), or a **Registered harness**. Each **Session** records its harness, which `orcnotes session resume --harness` updates when the agent moves to another.
 _Avoid_: Client, host, agent app
+
+**Registered harness**:
+A **Harness** an agent added with `orcnotes harness add <id> --name <display name>`, so sessions and harness **Instructions** can name it. It syncs to the owner's other **Machines**, and the desktop app shows it by its display name. A harness that is neither built in nor registered is refused.
+_Avoid_: Custom harness, unknown harness
 
 ### Where work lives
 

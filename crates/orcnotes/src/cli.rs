@@ -100,6 +100,10 @@ pub enum Command {
     /// Name a machine that never connects, so a next step can run on it.
     #[command(subcommand)]
     Machine(MachineCommand),
+    /// Register the harness you run in, when Orc Notes doesn't know it, or
+    /// list the harnesses it accepts.
+    #[command(subcommand)]
+    Harness(HarnessCommand),
 }
 
 /// What a command does to Orc Notes, which decides the checks it meets
@@ -256,6 +260,10 @@ impl Command {
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => Kind::Write,
             },
+            Command::Harness(command) => match command {
+                HarnessCommand::Add { .. } => Kind::Write,
+                HarnessCommand::List => Kind::Read,
+            },
         }
     }
 }
@@ -391,6 +399,9 @@ impl Command {
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => uses(false),
+            },
+            Command::Harness(command) => match command {
+                HarnessCommand::Add { .. } | HarnessCommand::List => uses(false),
             },
         }
     }
@@ -572,6 +583,9 @@ impl Command {
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => takes(false),
+            },
+            Command::Harness(command) => match command {
+                HarnessCommand::Add { .. } | HarnessCommand::List => takes(false),
             },
         }
     }
@@ -1897,6 +1911,23 @@ pub enum MachineCommand {
         #[arg(long, value_name = "TEXT")]
         reason: String,
     },
+}
+
+#[derive(Debug, Clone, Subcommand)]
+pub enum HarnessCommand {
+    /// Register a harness Orc Notes doesn't know yet, so `--harness` accepts
+    /// it here and on your other connected machines. It needs no session.
+    Add {
+        /// Its ID: lowercase letters and digits joined by single hyphens,
+        /// at most 64 characters, such as `pi-agent`.
+        id: String,
+        /// The name people read for it, such as "Pi Agent".
+        #[arg(long, value_name = "DISPLAY NAME")]
+        name: String,
+    },
+    /// List the harnesses this machine accepts: the built-in ones, then the
+    /// registered ones.
+    List,
 }
 
 #[derive(Debug, Clone, Subcommand)]

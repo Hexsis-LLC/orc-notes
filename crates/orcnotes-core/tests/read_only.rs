@@ -143,14 +143,16 @@ mod given_a_database_one_schema_behind {
 // only adds `workspace_renames`, which a schema 7 database reads as empty
 // (ADR 0024). Schema 9 only adds `instructions.scope_machine` and
 // `owner_machine`, which an older database reads as NULL: every instruction
-// on every machine, owned by this one (sync-service phase 5). A later
-// schema must revisit which versions the app reads before this pin changes.
+// on every machine, owned by this one (sync-service phase 5). Schema 10
+// only adds `harnesses`, which an older database's copy in memory holds
+// empty: no harness registered (ADR 0026). A later schema must revisit
+// which versions the app reads before this pin changes.
 mod given_the_schemas_the_app_reads {
     use super::*;
 
     #[test]
-    fn then_they_are_3_to_9() {
-        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 9));
+    fn then_they_are_3_to_10() {
+        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 10));
     }
 }
 

@@ -131,26 +131,6 @@ pub fn slugify(text: &str) -> String {
     }
 }
 
-/// The harnesses an orchestrator can run in. The set is closed and grows
-/// only by a change here (ADR 0006, issue #26).
-pub const HARNESSES: [&str; 3] = ["claude-code", "codex", "t3-code"];
-
-/// Checks that a harness name is one of [`HARNESSES`].
-pub fn validate_harness(text: &str) -> Result<()> {
-    if HARNESSES.contains(&text) {
-        Ok(())
-    } else {
-        Err(Error::new(
-            ErrorCode::HarnessUnknown,
-            format!(
-                "'{text}' isn't a harness Orc Notes knows; use one of {}",
-                HARNESSES.join(", ")
-            ),
-        )
-        .with_details(serde_json::json!({ "harnesses": HARNESSES })))
-    }
-}
-
 /// A reason or note an agent gives for a change: text that isn't blank,
 /// kept in history as given.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -129,7 +129,7 @@ mod given_a_session_from_before_its_machine_connected {
     fn when_it_resumes_then_it_still_names_no_machine() {
         let (_service, env) = setup();
 
-        env.ok(&["session", "resume", "s1"]);
+        env.ok(&["session", "resume", "s1", "--harness", "claude-code"]);
 
         assert_eq!(
             query(&env, "SELECT machine_id FROM sessions WHERE name = 's1'"),

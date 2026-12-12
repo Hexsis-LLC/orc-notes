@@ -1,5 +1,7 @@
 # Agent instruction files and compaction, 2026-12-01
 
+> Amended on 2026-12-12: the harness set is no longer closed; agents register other harnesses with `orcnotes harness add` ([decision](../product-decisions.md#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses)).
+
 > Amended on 2026-12-02: the owner removed the instruction block and the harness hooks before any release, so these findings no longer drive a design. Orc Notes recovers an agent's context through the CLI's context check alone, which works the same in every harness ([decision](../product-decisions.md#recover-an-agents-context-after-compaction-in-any-harness), [ADR 0022](../adr/0022-compaction-recovery.md)). The findings stand as observed on 2026-12-01.
 
 Which instruction files each agent harness loads, whether it keeps them after it compacts a conversation, and which hooks can put text back into the context. This research informed where Orc Notes keeps its instruction block and which hooks it installs ([decision](../product-decisions.md#recover-an-agents-context-after-compaction-in-any-harness), [spec](../../.cadre/tracks/retro-findings/spec.md), FR-089).

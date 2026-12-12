@@ -13,6 +13,7 @@ const MIGRATIONS: &[&str] = &[
     MIGRATION_7,
     MIGRATION_8,
     MIGRATION_9,
+    MIGRATION_10,
 ];
 
 /// Builds the schema only up to `target`, on a database that has none, so
@@ -81,6 +82,9 @@ fn after(conn: &Connection, version: i64) -> Result<()> {
     if version == 8 {
         conn.execute_batch(&history_trigger("workspace_renames"))?;
     }
+    if version == 10 {
+        conn.execute_batch(&gid_trigger("harnesses", "orcnotes_gid"))?;
+    }
     Ok(())
 }
 
@@ -104,6 +108,7 @@ pub const GLOBAL_ID_TABLES: &[&str] = &[
     "machines",
     "entry_checklist_items",
     "retros",
+    "harnesses",
 ];
 
 /// The global-ID tables as schema 6 made them, which its migration fills
@@ -995,4 +1000,20 @@ const MIGRATION_9: &str = r#"
 ALTER TABLE instructions ADD COLUMN scope_machine TEXT;
 ALTER TABLE instructions ADD COLUMN owner_machine TEXT;
 CREATE INDEX instructions_owner ON instructions(owner_machine);
+"#;
+
+/// Schema 10 (ADR 0026): the harnesses agents register, this machine's own
+/// with no owner and those kept from other machines' copies owned by the
+/// machine they came from, one per ID and owner. The built-in harnesses
+/// have no row.
+const MIGRATION_10: &str = r#"
+CREATE TABLE harnesses (
+    id            INTEGER PRIMARY KEY,
+    gid           TEXT,
+    slug          TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    added_at      TEXT NOT NULL,
+    owner_machine TEXT
+);
+CREATE UNIQUE INDEX harnesses_owned ON harnesses(slug, IFNULL(owner_machine, ''));
 "#;

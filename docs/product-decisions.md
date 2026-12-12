@@ -217,6 +217,8 @@ Accepted on 2026-11-29. Each **Session** records the **Harness** its agent runs 
 
 Changed on 2026-11-29: due instructions are pending until the agent acknowledges each one ([decision](#have-agents-acknowledge-due-instructions)), and harness names come from a closed set ([decision](#make-every-write-explicit)).
 
+Changed on 2026-12-12: a session's harness is a built-in or registered one, and `session resume` requires `--harness`, so the harness a session records, and the harness instructions it gets, follow the harness it runs in after every resume ([decision](#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses)).
+
 Changed on 2026-11-29: the orchestrator's interim instructions that stand in for the decisions of 2026-11-29 on next steps, drift, follow-ups, checkpoints, and friction (global i12, i13, and i15, and workspace i16, in its own database) can be removed once OR Notes 0.3.0 ships. For each one, the orchestrator names the mechanism that replaces it ([next steps](#give-every-unfinished-entry-a-next-step), [drift](#refuse-writes-to-an-entry-whose-next-step-has-drifted), [follow-ups](#turn-promises-in-the-log-into-follow-up-entries), [checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item), or [friction](#track-friction-and-bring-it-to-the-user)), shows from its own database that the mechanism has done its work at least once, gets the user's agreement, and removes the instruction with a reason naming the mechanism. An instruction that no mechanism replaces stays, and the orchestrator records why.
 
 Changed on 2026-11-29: a cadence can also be `every:<N>/<duration>`, such as `every:10/30m`: due at the first write when at least N writes and at least the duration have passed since it last came due in the session, the same combined cadence checkpoints use ([decision](#run-checkpoints-for-the-agent-and-settle-each-item)). `every:<N>` keeps its meaning ([issue #33](https://github.com/exaby73/or-notes/issues/33)).
@@ -304,6 +306,8 @@ Changed on 2026-12-04: renaming a workspace also requires a reason, kept with th
 ## Make every write explicit
 
 Accepted on 2026-11-29. Nothing an agent writes depends on a default or on the environment. `entry add` requires `--status`. Every session write requires `--session`; the `ORNOTES_SESSION` environment variable is removed, and the output of every write names the session it acted in. Harness names come from a closed set, `claude-code`, `codex`, and `t3-code`, which grows only on purpose ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
+
+Changed on 2026-12-12: the set is no longer closed. `claude-code`, `codex`, and `t3-code` stay built in, and an agent registers any other harness once with `orcnotes harness add <id> --name <display name>`, which syncs to the owner's other machines. An unregistered harness is still refused ([decision](#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses)).
 
 ## Gate writes on a current, acknowledged skill
 
@@ -812,6 +816,30 @@ Accepted on 2026-12-11. The owner said, relayed by the orchestrator: "Stop askin
 - A release doesn't wait on the owner's checks. [release.md](operations/release.md#cut-a-release) says how the agents check a published release.
 
 A part that no agent can reach headless is recorded as not checked, never as passed, as T2.6's were in [Start sync's phase 3 with two parts of phase 2's check not checked](#start-syncs-phase-3-with-two-parts-of-phase-2s-check-not-checked). The open tracks' specs and plans still name the owner for these checks until a Cadre refresh or revise brings them into line; until then, read each as the agents' check.
+
+## Show each session's overview in the app, and let agents register harnesses
+
+Accepted on 2026-12-12. The owner said, relayed by the orchestrator: "I want the Orc Notes app to give the ability to look at different sessions and see the configuration of different sessions. Specifically, I want to see the session harness that's being used, etc. If we don't have the ability for a session to change its harness, then we should be able to do that as well, because sometimes you might use a meta harness like T3 code, for example. Because these meta harnesses sync with the harness underneath, which would be Claude code, if someone moves from Claude code to T3 code, they can continue the same session. But the harness information in this session that was started is no longer accurate, so the agent needs to be able to update that."
+
+Later the same day they added: "Don't we have custom harnesses able to be added? I thought I already told you that we should not assume we know all the harnesses. Seems like we only know about Claude Code, Codex, and T3 Code, but an agent should be able to be adding its own entries."
+
+The owner decided:
+
+1. A session's page shows four groups: its harness and every move between harnesses with when it happened; its machine, whether it's open or closed, and when it started, was last active, and closed; the instructions that apply to it (global, harness, machine, and workspace), which of them are pending, and its context check; and counts with links for its unfinished entries, what waits on you, and its fog, with links to its map and log.
+2. It's an Overview tab beside the session's Log tab, opened from the workspace's Sessions menu and from session names wherever they appear. Other machines' sessions open there too, read-only from their copies, like every other view.
+3. `orcnotes session resume <name>` requires `--harness`. A resume without it is refused with an error naming the flag and the harnesses. `session show` stays as it is.
+
+The orchestrator decided the rest under the owner's standing rules:
+
+4. An agent registers a harness once, and the CLI stays strict: `orcnotes harness add <id> --name <display name>`, with the ID in lowercase kebab-case, and `orcnotes harness list` lists them. `claude-code`, `codex`, and `t3-code` stay built in. Removing or renaming a harness is left out.
+5. Everything that takes a harness accepts a built-in or registered ID. Any other is still refused with `HARNESS_UNKNOWN`, whose advice says how to register it, so a typo never makes a new harness.
+6. Registered harnesses sync to the owner's other machines, like global and harness instructions, so a session or a harness instruction that names one works on every machine.
+7. The app shows a registered harness by its display name everywhere it shows a harness, and its Add a project page can put a custom harness into the copied prompt.
+8. The skill and the docs tell agents to pass `--harness` on every resume and to register their harness when it isn't listed.
+
+Asked whether a session's `orcnotes://` reference should open the Overview, the orchestrator kept it opening the session's filtered list ([ADR 0009](adr/0009-desktop-app-deep-links-and-routes.md)); the Overview's Copy link copies that reference.
+
+This reverses part of [Make every write explicit](#make-every-write-explicit): harness names no longer come from a closed set that grows only on purpose. The Cadre track `session-overview-harness` builds it ([spec](../.cadre/tracks/session-overview-harness/spec.md), [ADR 0026](adr/0026-registered-harnesses.md)).
 
 ## Open
 

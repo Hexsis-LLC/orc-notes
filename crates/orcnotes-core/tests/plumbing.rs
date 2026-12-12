@@ -1,35 +1,9 @@
 mod support;
 
 use orcnotes_core::ErrorCode;
-use orcnotes_core::types::{HARNESSES, Reason, validate_harness};
+use orcnotes_core::types::Reason;
 use orcnotes_core::version::{self, VersionNote};
 use support::{TestWorkspace, add_entry, start_session};
-
-mod given_the_harness_set {
-    use super::*;
-
-    #[test]
-    fn then_each_harness_in_it_is_accepted() {
-        assert!(HARNESSES.iter().all(|name| validate_harness(name).is_ok()));
-    }
-
-    #[test]
-    fn when_an_unknown_harness_is_checked_then_it_is_refused_as_unknown() {
-        assert_eq!(
-            validate_harness("claude").unwrap_err().code,
-            ErrorCode::HarnessUnknown
-        );
-    }
-
-    #[test]
-    fn when_an_unknown_harness_is_checked_then_the_refusal_lists_the_set() {
-        let error = validate_harness("claude").unwrap_err();
-        assert_eq!(
-            error.details.unwrap()["harnesses"],
-            serde_json::json!(HARNESSES)
-        );
-    }
-}
 
 mod given_a_reason {
     use super::*;

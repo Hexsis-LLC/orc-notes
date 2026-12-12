@@ -130,7 +130,7 @@ mod given_a_session_with_its_start_instruction_pending {
 
         fn act() -> (TestWorkspace, Session) {
             let (mut test, workspace, started) = setup();
-            test.write(|tx| session::resume(tx, &workspace, "s1", None));
+            test.write(|tx| session::resume(tx, &workspace, "s1", Some("claude-code")));
             (test, started)
         }
 

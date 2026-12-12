@@ -698,6 +698,9 @@ pub fn setup_prompt(options: &SetupArgs) -> CommandResult {
     let prompt =
         orcnotes_core::setup_prompt::setup_prompt(&orcnotes_core::setup_prompt::SetupOptions {
             harness: options.harness.clone(),
+            // The Add a project page names a harness that isn't built in
+            // from phase 3 on (session-overview-harness FR-028).
+            harness_name: None,
             repository: options.repository.clone(),
             session: options.session.clone(),
             repository_rule: options.repository_rule,

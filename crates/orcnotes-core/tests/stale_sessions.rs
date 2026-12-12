@@ -162,7 +162,8 @@ mod given_old_idle_past_a_three_day_rule {
         fn act() -> (orcnotes_core::Error, i64, i64) {
             let (mut test, workspace) = setup();
             let before = event_count(&mut test, "fresh");
-            let error = test.write_err(|tx| session::resume(tx, &workspace, "fresh", None));
+            let error =
+                test.write_err(|tx| session::resume(tx, &workspace, "fresh", Some("claude-code")));
             (error, before, event_count(&mut test, "fresh"))
         }
 
@@ -183,7 +184,8 @@ mod given_old_idle_past_a_three_day_rule {
     fn when_old_itself_is_resumed_then_it_resumes() {
         let (mut test, workspace) = setup();
 
-        let (resumed, _) = test.write(|tx| session::resume(tx, &workspace, "old", None));
+        let (resumed, _) =
+            test.write(|tx| session::resume(tx, &workspace, "old", Some("claude-code")));
 
         assert_eq!(resumed.name, "old");
     }

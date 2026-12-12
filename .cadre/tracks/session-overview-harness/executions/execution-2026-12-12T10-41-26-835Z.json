@@ -1,0 +1,607 @@
+{
+  "decisionAuthority": {
+    "policyVersion": 1,
+    "policy": "ask",
+    "originExecutionId": "2026-12-12T10-41-26-835Z",
+    "authorizedAt": "2026-12-12T10:41:26.835Z",
+    "authorization": "Explicit implementation invocation",
+    "baseline": "f02021a6b7eaa59e109046f6bdcc81b5ca5725bb50e71c4bbbd1bc2d163bfcc9"
+  },
+  "decisions": [],
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-12T10-41-26-835Z",
+  "trackId": "session-overview-harness",
+  "status": "in_progress",
+  "checkpoint": "P1:completed",
+  "requestedMode": "parallel",
+  "effectiveMode": "parallel",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 1,
+  "planCommit": "17b2783bf91352cd78a92d3fb8cf3d7cda654212",
+  "planSource": ".cadre/tracks/session-overview-harness/plan.md",
+  "graphDigest": "2fde30d754d503f35f34e46d231b539c0a1397b1324f2ebbf3ea5718cd9f2e12",
+  "baseCommit": "71d9e53ce1286af8154c66e78be3d1515654b9e6",
+  "startedAt": "2026-12-12T10:41:26.835Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "421504c3cd23846829c5d8c926a87a44d214c8e3",
+      "mergeCommit": "421504c3cd23846829c5d8c926a87a44d214c8e3",
+      "verification": "T1.1 to T1.6 complete. At 421504c3: cargo clippy --workspace --all-targets -D warnings clean; cargo test -p orcnotes-core -p orcnotes -p orcnotes-sync-server --no-fail-fast and scripts/test-desktop.sh --no-fail-fast passed at 0a5b5dbf, and the tests touched by 421504c3 (core setup_prompt, plumbing, session; desktop setup_prompt) pass. Schema 10 confirmed free on origin/main c1178a60. Phase learning written to learning.md.",
+      "approval": "Orchestrator approval of track-acca5d6ec0b8654abbd7cc95de0d2868 and 'Start phase 1 (core, CLI and sync) now'; UMV run headless by the agent per the plan's rule.",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "decisions",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7430479673aa4b455d8ce66c1c236f17d82c3247",
+      "mergeCommit": null,
+      "verification": "Prettier formatted the touched docs; scripts/check-names.sh passed; every new anchor (#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses, #make-the-cli-as-strict-as-possible-for-agents) and link (ADR 0009, 0015, 0026) resolves. Agreement search: GLOSSARY.md Harness and overview.md amended; research note 2026-12-01 got an Amended note; docs/development/cli.md, README.md and skills/orcnotes/SKILL.md still say the closed set and resume without --harness, deferred to T4.1 by plan; ADR 0019's 'closed set of kinds' is unrelated. Schema 10 is free on origin/main (d4884de9).",
+      "approval": "Track approval mode, under the orchestrator's approval of digest 1d44f912 on the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADR 0026 records the harnesses table (slug, name, added_at, gid, owner_machine), harness.add body v1, replay shape-only check, keeping, and machine snapshot.",
+          "HARNESS_REQUIRED details {session, recorded, harnesses}; HARNESS_EXISTS details {id, name, machine}."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.2: schema 10 and the core harness module, test first.",
+        "sources": [
+          {
+            "path": "docs/adr/0026-registered-harnesses.md",
+            "sha256": "1b5c57fe4f046323f5878ea2b7d2dedfa0a2ce53e1b5bd617e8f2a6b70581bad"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "48d181bf2723cd67d15e933bda138b810ba42229c9d0c12e38c227803872d737"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "harness-core",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "3683d1cff6bd751ec467fb9580a06cf463a5b539",
+      "mergeCommit": null,
+      "verification": "Committed on the track branch itself (no separate worktree to integrate); core suite green at this commit.",
+      "approval": "Orchestrator approval of Cadre operation track-acca5d6ec0b8654abbd7cc95de0d2868 (digest 1d44f912...) and its instruction 'Start phase 1 (core, CLI and sync) now'.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Harness IDs allow up to 64 characters (spec FR-005, ADR 0026), checked by harness::validate_id rather than types::validate_slug's 63.",
+          "HARNESS_REQUIRED is raised in the core's session::resume when not replaying, so every caller is strict and replay of an old session.resume keeps the harness.",
+          "A repeat harness add (built-in ID or same name) is a NO_CHANGE marked as a repeat, so the CLI can report success that changed nothing without recording an operation.",
+          "types::validate_harness stays only for the setup prompt until T3.4 lets it take a custom harness."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.3: CLI harness add/list commands, contract pins, and CLI tests; then T1.4 resume --harness across CLI tests and advice text.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/harness.rs",
+            "sha256": "4bf849bf39eaf494d752a0295b0d83c85fdb820d4641f993998828c731636b19"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/harnesses.rs",
+            "sha256": "9c22921ae7b4233038bc41fdf530aa64cfcbbfdac0ff60eb8bf2914064f94164"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/schema_10.rs",
+            "sha256": "2bb02ceae4cb6f8df0ee050bd6ed1ee8b61469d1a387b5a5438f7560157f4375"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "harness-cli",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b5d14b1236c0cd878343607eab9e0b1566ec059c",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --no-fail-fast: every binary passes, including tests/harnesses.rs (32: harness add with no session, list order, start/instructions in a registered harness, no-op repeat added:false, built-in no-op, HARNESS_EXISTS, INVALID_NAME, INVALID_INPUT, HARNESS_UNKNOWN advice run as written registers, skill gate holds harness add) and contract.rs (command pins harness add/list, error codes HARNESS_REQUIRED and HARNESS_EXISTS before STALE_SESSIONS, data shapes for harness add and list). skill_text tests pass with the skill updated. cargo clippy --workspace --all-targets -D warnings clean; cargo fmt; scripts/check-names.sh clean.",
+      "approval": "Orchestrator approval of track-acca5d6ec0b8654abbd7cc95de0d2868; 'Start phase 1 (core, CLI and sync) now'.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "harness add's operation harness.add is a machine-level write like machine.add but not in the scrubbable lists, since it takes no session.",
+          "A repeat harness add rolls back (NO_CHANGE repeat) and the CLI answers {harness, added:false}, so no operation is recorded for it.",
+          "The skill text for harness add/list, HARNESS_REQUIRED, HARNESS_EXISTS, and --harness on resume was brought forward from T4.1 because the skill-text tests require every top-level command and new code to be named."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.5: replay of harness.add into copies, keeping other machines' registrations (kept.rs), MACHINE_TABLES snapshot, and two-machine sync tests.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/harness.rs",
+            "sha256": "a96261e87a33bb940713a21264be364558d8940064dbc1a15b25352ae65c8c15"
+          },
+          {
+            "path": "crates/orcnotes/tests/harnesses.rs",
+            "sha256": "120f51a3eaaa3059a2cbfebb1135ffaea8a9545056d9eabaae49d5f9d6c0bc88"
+          },
+          {
+            "path": "crates/orcnotes/src/cli.rs",
+            "sha256": "e5b087a6405978c8ae1bc3fde0570e40243ebaf37e701f1a79c92785cfa28ff5"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "2b4ea2e0c75832ca7f46417ad408d3f843dcbddc58f98f92e3619ee938676165"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "resume-harness",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "129a4c2d436f97f994646794a45743d0e0b2ab3c",
+      "mergeCommit": null,
+      "verification": "The code and tests landed in b5d14b12 with T1.3 (one commit touched both groups' files); this commit finishes FR-004 in the README and docs/development/cli.md. Core: tests/harnesses.rs given_an_open_session (HARNESS_REQUIRED, advice with the recorded harness, message names the set, details {session, recorded, harnesses}, no resume recorded) and given_a_replay (resume without a harness keeps it). CLI: tests/harnesses.rs given_a_session_in_codex (refusal, details, nothing recorded, advice run as written resumes; SESSION_EXISTS and context check advice name --harness); 43 existing CLI resume calls across 20 test files pass --harness. Core setup_prompt test pins the resume with --harness; desktop setup_prompt fixture regenerated (scripts/test-desktop.sh --no-fail-fast passes). Full cargo test -p orcnotes-core and -p orcnotes pass; prettier --check on the two docs passes.",
+      "approval": "Orchestrator approval of track-acca5d6ec0b8654abbd7cc95de0d2868; 'Start phase 1 (core, CLI and sync) now'.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "HARNESS_REQUIRED is raised in the core, not in the CLI handler, so the clap field stays Option and replay of an old session.resume passes none.",
+          "The context check's text takes the acting session's harness from the session_check closure, leaving SessionCheck's pinned JSON unchanged."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.5 sync: replay harness.add, keep registrations, snapshot table, two-machine tests.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/session.rs",
+            "sha256": "9a7e2c0d7961db1a71821b60dd25366d189fb62ab0ef620338c4127cd818e2e8"
+          },
+          {
+            "path": "crates/orcnotes/tests/harnesses.rs",
+            "sha256": "120f51a3eaaa3059a2cbfebb1135ffaea8a9545056d9eabaae49d5f9d6c0bc88"
+          },
+          {
+            "path": "README.md",
+            "sha256": "094b0519a13d1724e0d90755fd5ba8fde9983b227ead4f1d1c6980d20b8f4181"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "harness-sync",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.3",
+        "T1.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0a5b5dbfddb910e86f0d84a2074e3ab7f3c36687",
+      "mergeCommit": null,
+      "verification": "crates/orcnotes/tests/harness_sync.rs (10, two machines on the in-process sync service): the PC accepts and lists the Mac's registration by name and machine, starts a session and adds a harness instruction in it, is refused HARNESS_EXISTS for another name; the PC's copy replays the Mac's session start and resume in it; a registration made before connecting arrives in the machine share (AC-005); an older session.resume with no harness replays keeping the session's (AC-002); a session.start naming a harness the copy never received replays (FR-012). crates/orcnotes-core/tests/machine_share.rs adds share-with-only-harnesses, mirror holds only own rows, mirror refuses another machine's row, keep_from accepts/dedupes/doesn't re-share. cargo clippy --workspace --all-targets -D warnings clean; cargo test -p orcnotes-core -p orcnotes -p orcnotes-sync-server --no-fail-fast and scripts/test-desktop.sh --no-fail-fast all pass.",
+      "approval": "Orchestrator approval of track-acca5d6ec0b8654abbd7cc95de0d2868; 'Start phase 1 (core, CLI and sync) now'.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A machine with own registrations sends its machine share once even with no instructions or policies; the share confirmation doesn't list registrations, avoiding a change to MachineShare's pinned shape and the desktop IPC (recorded in ADR 0026).",
+          "Registrations are kept from copies in kept.rs's loop, on the same per-copy cursor as instructions, with INSERT ... ON CONFLICT DO NOTHING, and never removed."
+        ],
+        "failedApproaches": [
+          "Editing stored envelopes at $.body.args.harness: operation arguments are flattened into body, so the path is $.body.harness."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.6 phase verification, record schema 10 learning, complete P1; then push and read CI.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/harness_sync.rs",
+            "sha256": "529dd7974c079473cc6761b9aaea550e43bbb5189874cfeced86f4192b75f7e6"
+          },
+          {
+            "path": "crates/orcnotes/src/kept.rs",
+            "sha256": "188acfc78838e35588c9848ce71612a3aca6922a25febbcb28b912463e0918ae"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "8db82e41755190403dc70884b8c83de4a19b915390fec30bc11b7ef4c26542aa"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "id": "T1.6",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "421504c3cd23846829c5d8c926a87a44d214c8e3",
+      "mergeCommit": null,
+      "verification": "Run headless by the agent with temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR over a scratch repository acme-shop (decision: agents run every check headless). The built CLI: session start --harness pi refused HARNESS_UNKNOWN with the harness add advice; harness add pi --name Pi registered it; a repeat said nothing changed; another name refused HARNESS_EXISTS naming this machine; harness list showed the built-in three then pi (registered on this machine); session start --harness pi started; session resume lead without --harness refused HARNESS_REQUIRED naming the set and the exact command with the recorded harness; resume --harness claude-code resumed and printed 'Harness changed from pi to claude-code'. Two-machine sync was verified by crates/orcnotes/tests/harness_sync.rs against the in-process sync service, not by hand. Not checked: a real sync service or real machines (never pointed at the owner's service, by rule).",
+      "approval": "Plan rule: every User Manual Verification is the agents' to run, headless and with test data (docs/product-decisions.md#let-agents-run-every-check-headless-never-the-owner).",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [],
+      "status": "running",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "prototype",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [],
+      "status": "running",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.2": {
+      "id": "T2.2",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "T2.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "app-commands",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.2": {
+      "commitGroup": "overview-page",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.3": {
+      "commitGroup": "session-links",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.4": {
+      "commitGroup": "harness-names",
+      "id": "T3.4",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.5": {
+      "commitGroup": "overview-layout",
+      "id": "T3.5",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.2",
+        "T3.3",
+        "T3.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.6": {
+      "id": "T3.6",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3",
+        "T3.4",
+        "T3.5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "P3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "skill-docs",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "P3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.2": {
+      "commitGroup": "pull-request",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "P3",
+        "T4.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.3": {
+      "id": "T4.3",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "P3",
+        "T4.1",
+        "T4.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.1": {
+      "id": "T5.1",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}

@@ -1,0 +1,128 @@
+# Incremental Learning: Session overview and registered harnesses
+
+Never overwrite an earlier phase. Each phase begins by reading the learning of every declared dependency phase. A root phase reads the marked Pattern Seed section below. Parallel sibling phases do not assume or consume each other's learning.
+
+<!-- cadre:pattern-seed:start -->
+## Pattern Seed
+
+<!-- cadre:memory:start -->
+{"schemaVersion":1,"specRevision":1,"planRevision":1,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"}]}
+<!-- cadre:memory:end -->
+
+Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
+
+- Spec revision: 1
+- Plan revision: 1
+
+| Pattern | Relevance to this track | Constraints to carry forward |
+| --- | --- | --- |
+| `patterns/actionable-refusals.md` | New and changed refusals: `HARNESS_REQUIRED`, `HARNESS_UNKNOWN`'s new advice, `HARNESS_EXISTS`, and every message that names `orcnotes session resume`. | Each advice is an exact backticked command an agent can run as written: `orcnotes session resume <name> --harness <recorded>` and `orcnotes harness add <id> --name <display name>`. A test extracts each advice and runs it in temporary folders, then checks it succeeds. No refusal blocks the command that clears it: `harness add` needs no session and no registered harness. List the new codes in `ErrorCode::ALL` where the skill test reads them. |
+| `patterns/core-invariant-guards.md` | "A harness is built in or registered" is a core rule that session start, resume, instruction add and list, and the setup prompt can each break. | Put the check in the core, on every agent-run path. The registration check runs only when the command's `Context` isn't replaying (`Context::is_replaying()`); replay checks the ID's shape only, since the writing machine checked. Test that every refused command leaves nothing changed, with only the refusal log's row written. |
+
+The scope-guards pattern doesn't apply: the track adds no rule over many rows or a derived property.
+<!-- cadre:pattern-seed:end -->
+
+## Phase 1: Decisions, the harness registry, and resume requiring a harness
+
+### Inputs read
+
+- The Pattern Seed above: `patterns/actionable-refusals.md` and `patterns/core-invariant-guards.md`, at the hashes in its memory block.
+- Code read before building: `crates/orcnotes-core/src/{types,session,instruction,machine,schema,setup_prompt,error}.rs`, `sync/{scope,operation,snapshot,delete}.rs`; `crates/orcnotes/src/{cli,context,contract,kept}.rs`, `operations/map.rs`, `commands/{machine,session,instructions}.rs`; and the CLI's `tests/support`.
+
+### Task observations
+
+- **T1.1** (`74304796`): the register entry quoting both owner messages, decisions 1 to 8, Changed notes on "Make every write explicit" and "Give each session harness-aware instructions", Harness and Registered harness in the glossary, ADR 0026, and ADR 0004's note. **Schema 10 was free on `main`** at `d4884de9` and still is at `c1178a60` (no `MIGRATION_10` there), so FR-011 takes 10.
+- **T1.2** (`3683d1cf`, finished in `421504c3`): schema 10's `harnesses` table, the core `harness` module, `HARNESS_REQUIRED` and `HARNESS_EXISTS`, and every caller moved to `harness::check`. 40 core harness tests and 6 schema 10 tests. The module was written before its tests in this group. `421504c3` added the setup prompt's custom harness step (FR-009), left out of `3683d1cf`, test first, and removed `types::HARNESSES` and `validate_harness`.
+- **T1.3** (`b5d14b12`): `harness add` and `harness list`, the `harness.add` operation and its mapping both ways, contract pins for the commands, codes, and shapes, and the skill text, brought forward from T4.1 because the skill-text tests need every top-level command and new code named.
+- **T1.4** (`b5d14b12`, `129a4c2d`): `HARNESS_REQUIRED` raised in the core except on replay; `--harness` in every advice that resumes (the context check's text, `SESSION_EXISTS`, the setup prompt, the README, and the 0.3.0 upgrade steps); `--harness claude-code` added to 43 CLI test resumes across 20 files and to 9 core ones across 6 files. T1.3 and T1.4 shared one commit, and Cadre needs a distinct one per group, so `129a4c2d`, the README and docs part of FR-004, is T1.4's.
+- **T1.5** (`0a5b5dbf`): replay into copies, keeping in `kept.rs`'s loop on the copy's cursor, the machine share carrying `harnesses`, schema 9 to 10 steps for both snapshots, and 10 two-machine tests on the in-process service, plus core share and keeping tests.
+- **T1.6:** run headless with temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR` over a scratch repository `acme-shop`: the unknown harness refusal, its advice registering it, the repeat and `HARNESS_EXISTS`, `harness list`, a session in the registered harness, `HARNESS_REQUIRED` with its exact command, and a resume that printed the harness change. A real sync service was not checked, by rule.
+
+### Decisions and corrections
+
+- **Harness IDs allow 64 characters** (FR-005, ADR 0026) through `harness::validate_id`; `types::validate_slug` keeps 63 for workspace names.
+- **`HARNESS_REQUIRED` lives in the core's `session::resume`,** keyed on `scope::replaying()`, rather than in the CLI handler, so every path is strict and replay of an old `session.resume` keeps the harness. The clap field stays `Option<String>`.
+- **A repeat `harness add` is a `NO_CHANGE` marked as a repeat,** so its transaction rolls back and records no operation, and the CLI answers `{harness, added: false}`.
+- **`harness.add` isn't scrubbable:** it takes no session, as `machine add` takes none.
+- **A machine with its own registrations sends its machine share even with no instructions or policies,** and the share's confirmation doesn't list them, so `MachineShare`'s pinned shape and the desktop app's types stay as they are (ADR 0026).
+- **The setup prompt registers a custom harness right after the skill step,** not first as FR-009 words it: `harness add` is a write, which the skill gate holds until the skill is installed and acknowledged. Without a display name a custom harness is refused with `HARNESS_UNKNOWN`.
+- **Operation arguments are flattened into the envelope's `body`,** so a test that edits a stored operation targets `$.body.harness`, not `$.body.args.harness`.
+- **The context check's text names the acting session's harness** from the `session_check` closure, so `SessionCheck`'s pinned JSON is unchanged.
+
+### Reusable pattern candidates
+
+- **Editing a stored envelope on the in-process sync service** (`json_set`/`json_remove` on `operations.envelope`) stands in for an older build's operation, or for a writer's state this machine never receives, without hand-building an envelope.
+
+### Phase completion
+
+- Commit: `421504c3`
+- Human verification: run headless by the agent (T1.6); a real sync service not checked.
+
+## Phase 2: The Overview's prototype
+
+### Inputs read
+
+Pending.
+
+### Task observations
+
+Pending.
+
+### Decisions and corrections
+
+Pending.
+
+### Reusable pattern candidates
+
+Pending.
+
+### Phase completion
+
+- Commit: pending
+- Human verification: pending
+
+## Phase 3: The app
+
+### Inputs read
+
+Pending.
+
+### Task observations
+
+Pending.
+
+### Decisions and corrections
+
+Pending.
+
+### Reusable pattern candidates
+
+Pending.
+
+### Phase completion
+
+- Commit: pending
+- Human verification: pending
+
+## Phase 4: The skill, the docs, and the pull request
+
+### Inputs read
+
+Pending.
+
+### Task observations
+
+Pending.
+
+### Decisions and corrections
+
+Pending.
+
+### Reusable pattern candidates
+
+Pending.
+
+### Phase completion
+
+- Commit: pending
+- Human verification: pending

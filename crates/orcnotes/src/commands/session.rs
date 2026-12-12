@@ -235,14 +235,18 @@ fn check(have_all: bool, missing: &[String], reload: bool, ctx: &mut Context) ->
     };
     // A plain check writes only this machine's record that it printed
     // (FR-130), so it records no operation either way.
+    // The advice to resume names the session's harness, so it runs as
+    // written (session-overview-harness FR-004).
+    let mut harness = String::new();
     let checked = ctx.session_check(|tx, workspace, acting| {
+        harness = acting.harness.clone();
         context_check::check(tx, workspace, acting, answer.map(|kind| (kind, missing)))
     })?;
-    let text = check_text(&checked);
+    let text = check_text(&checked, &harness);
     Ok(Output::new(to_value(&checked), text))
 }
 
-fn check_text(checked: &SessionCheck) -> String {
+fn check_text(checked: &SessionCheck, harness: &str) -> String {
     let name = &checked.session;
     let state = &checked.state;
     let mut lines = vec![
@@ -291,7 +295,7 @@ fn check_text(checked: &SessionCheck) -> String {
     }
     if checked.cleared {
         lines.push(format!(
-            "Cleared the context check; it comes due again after {} writes or {} of writing. If you don't recognise the state above, run `orcnotes session resume {name}`.",
+            "Cleared the context check; it comes due again after {} writes or {} of writing. If you don't recognise the state above, run `orcnotes session resume {name} --harness {harness}`.",
             checked.every,
             context_check::hours_and_minutes(checked.after_secs)
         ));
@@ -300,7 +304,7 @@ fn check_text(checked: &SessionCheck) -> String {
             "If every one is in your context in full, not only these first words, run `orcnotes session check --session {name} --have-all`; if your context was compacted since you last read them, run `orcnotes session check --session {name} --reload`."
         ));
         lines.push(format!(
-            "If only some aren't in your context, run `orcnotes session check --session {name} --missing <ids>` to print those in full. If you don't recognise the state above, run `orcnotes session resume {name}`."
+            "If only some aren't in your context, run `orcnotes session check --session {name} --missing <ids>` to print those in full. If you don't recognise the state above, run `orcnotes session resume {name} --harness {harness}`."
         ));
     }
     lines.join("\n")

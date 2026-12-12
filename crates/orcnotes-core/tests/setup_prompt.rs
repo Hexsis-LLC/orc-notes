@@ -43,6 +43,15 @@ fn headings(text: &str) -> Vec<&str> {
 mod given_claude_code_and_no_other_choice {
     use super::*;
 
+    // A resume names the harness, so it runs as written
+    // (session-overview-harness FR-004).
+    #[test]
+    fn then_it_resumes_an_existing_session_in_claude_code() {
+        assert!(prompt("claude-code").contains(&format!(
+            "`{CLI} session resume orchestrator --harness claude-code`"
+        )));
+    }
+
     #[test]
     fn then_it_starts_the_orchestrator_session_in_claude_code() {
         assert!(prompt("claude-code").contains(&format!(
@@ -292,6 +301,7 @@ mod given_a_repository_path_and_a_session_name {
             repository: Some("~/dev/shop".to_owned()),
             session: Some("lead".to_owned()),
             repository_rule: false,
+            ..Default::default()
         })
         .unwrap()
     }
@@ -378,5 +388,100 @@ mod given_every_harness {
                 "{harness}: {text}"
             );
         }
+    }
+}
+
+/// A harness Orc Notes doesn't build in, with its display name: the prompt
+/// registers it before the agent starts its session
+/// (session-overview-harness FR-009).
+mod given_a_harness_that_isnt_built_in {
+    use super::*;
+
+    fn custom() -> String {
+        setup_prompt(&SetupOptions {
+            harness: "pi-agent".to_owned(),
+            harness_name: Some("Pi Agent".to_owned()),
+            ..Default::default()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn then_it_registers_the_harness() {
+        assert!(custom().contains(&format!("`{CLI} harness add pi-agent --name \"Pi Agent\"`")));
+    }
+
+    #[test]
+    fn then_registering_comes_after_the_skill_and_before_the_session() {
+        assert_eq!(
+            headings(&custom()),
+            [
+                "## 1. Check the CLI",
+                "## 2. Install and read the skill",
+                "## 3. Register your harness",
+                "## 4. Create the workspace",
+                "## 5. Start your session",
+                "## 6. Verify",
+            ]
+        );
+    }
+
+    #[test]
+    fn then_it_starts_the_session_in_that_harness() {
+        assert!(custom().contains(&format!(
+            "`{CLI} session start orchestrator --harness pi-agent`"
+        )));
+    }
+
+    #[test]
+    fn then_it_doesnt_say_claude_code_loads_the_skill_for_it() {
+        assert!(!custom().contains("Claude Code also loads it"));
+    }
+
+    #[test]
+    fn when_it_has_no_display_name_then_it_is_refused_as_an_unknown_harness() {
+        let error = setup_prompt(&SetupOptions {
+            harness: "pi-agent".to_owned(),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::HarnessUnknown);
+    }
+
+    #[test]
+    fn when_its_id_isnt_kebab_case_then_it_is_refused_as_an_invalid_name() {
+        let error = setup_prompt(&SetupOptions {
+            harness: "Pi Agent".to_owned(),
+            harness_name: Some("Pi Agent".to_owned()),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidName);
+    }
+
+    #[test]
+    fn when_its_display_name_has_two_lines_then_it_is_refused_as_invalid_input() {
+        let error = setup_prompt(&SetupOptions {
+            harness: "pi-agent".to_owned(),
+            harness_name: Some("Pi\nAgent".to_owned()),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+    }
+}
+
+mod given_a_built_in_harness_with_a_display_name {
+    use super::*;
+
+    #[test]
+    fn then_it_registers_nothing() {
+        let text = setup_prompt(&SetupOptions {
+            harness: "codex".to_owned(),
+            harness_name: Some("Codex".to_owned()),
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(!text.contains("harness add"));
     }
 }

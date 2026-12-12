@@ -97,7 +97,8 @@ mod given_a_session_with_an_entry_moved_to_doing {
                 "todo",
             ]);
             env.write(&["entry", "status", "e1", "doing"]);
-            env.ok(&["session", "resume", "s1"]).stdout
+            env.ok(&["session", "resume", "s1", "--harness", "claude-code"])
+                .stdout
         }
 
         #[test]
@@ -139,7 +140,7 @@ mod given_a_started_session {
                 "todo",
             ]);
             env.write(&["fog", "add", "Unknown"]);
-            env.json(&["session", "resume", "s1"])
+            env.json(&["session", "resume", "s1", "--harness", "claude-code"])
         }
 
         fn ids(envelope: &serde_json::Value, list: &str, key: &str) -> Vec<String> {
@@ -230,7 +231,7 @@ mod given_a_started_session {
         fn then_resuming_it_exits_1_as_closed() {
             let (env, _) = act();
             assert_eq!(
-                env.json(&["session", "resume", "s1"])["error"]["code"],
+                env.json(&["session", "resume", "s1", "--harness", "claude-code"])["error"]["code"],
                 "SESSION_CLOSED"
             );
         }

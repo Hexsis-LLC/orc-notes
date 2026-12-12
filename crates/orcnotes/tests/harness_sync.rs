@@ -1,0 +1,231 @@
+//! Registered harnesses across machines (ADR 0026; session-overview-harness
+//! FR-002, FR-010 to FR-014, AC-002, AC-005): two data folders as the Mac and
+//! the PC on one in-process sync service, each with a claude-code session
+//! `s1` in its workspace `repo`.
+
+mod support;
+
+use serde_json::Value;
+use support::Env;
+use support::sync_service::SyncService;
+
+/// Connects `env` to `service` as `name`, sharing its workspace.
+fn connect(service: &SyncService, env: &Env, name: &str) {
+    let (_, token) = service.add_machine(name);
+    env.ok(&[
+        "sync",
+        "connect",
+        &service.url(),
+        "--token",
+        &token,
+        "--share-workspaces",
+    ]);
+    env.ok(&["sync", "now"]);
+}
+
+/// A machine named `name` with the session `s1`, connected to `service`.
+fn connected(service: &SyncService, name: &str) -> Env {
+    let env = Env::with_session();
+    connect(service, &env, name);
+    env
+}
+
+/// Sends `from`'s work and brings it into `to`'s copy; `to`'s next command
+/// keeps its registrations.
+fn sync(from: &Env, to: &Env) {
+    from.ok(&["sync", "now"]);
+    to.ok(&["sync", "now"]);
+}
+
+/// `env`'s harness `id`, from `harness list`.
+fn listed(env: &Env, id: &str) -> Value {
+    let list = env.json(&["harness", "list"]);
+    list["data"]["harnesses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|harness| harness["id"] == id)
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// The harness of the session `name` in the Mac's workspace `repo`, as
+/// `env`'s copy of the Mac holds it.
+fn copied_harness(env: &Env, name: &str) -> Value {
+    let shown = env
+        .run_with(
+            &env.outside(),
+            &[
+                "--json",
+                "session",
+                "show",
+                name,
+                "--workspace",
+                "repo",
+                "--machine",
+                "mac",
+            ],
+            &[],
+        )
+        .json();
+    shown["data"]["session"]["harness"].clone()
+}
+
+/// The Mac and the PC, connected in that order, the Mac having registered
+/// `pi` as Pi and synced it to the PC.
+fn registered_on_the_mac() -> (SyncService, Env, Env) {
+    let service = SyncService::start();
+    let mac = connected(&service, "mac");
+    let pc = connected(&service, "pc");
+    mac.ok(&["sync", "status"]);
+    mac.ok(&["harness", "add", "pi", "--name", "Pi"]);
+    sync(&mac, &pc);
+    (service, mac, pc)
+}
+
+mod given_the_mac_registered_a_harness_and_synced {
+    use super::*;
+
+    #[test]
+    fn when_the_pc_lists_harnesses_then_it_names_the_mac_as_where_it_came_from() {
+        let (_service, _mac, pc) = registered_on_the_mac();
+
+        let pi = listed(&pc, "pi");
+
+        assert_eq!(pi["machine"]["name"], "mac", "{pi}");
+    }
+
+    #[test]
+    fn when_the_pc_lists_harnesses_then_it_shows_its_display_name() {
+        let (_service, _mac, pc) = registered_on_the_mac();
+
+        let pi = listed(&pc, "pi");
+
+        assert_eq!(pi["name"], "Pi", "{pi}");
+    }
+
+    #[test]
+    fn when_the_pc_starts_a_session_in_it_then_it_records_that_harness() {
+        let (_service, _mac, pc) = registered_on_the_mac();
+
+        let started = pc.json(&["session", "start", "s2", "--harness", "pi"]);
+
+        assert_eq!(started["data"]["session"]["harness"], "pi", "{started}");
+    }
+
+    #[test]
+    fn when_the_pc_adds_a_harness_instruction_for_it_then_it_is_added() {
+        let (_service, _mac, pc) = registered_on_the_mac();
+
+        let added = pc.json(&[
+            "instructions",
+            "add",
+            "Read the notes.",
+            "--layer",
+            "harness",
+            "--harness",
+            "pi",
+            "--cadence",
+            "start",
+        ]);
+
+        assert_eq!(added["ok"], true, "{added}");
+    }
+
+    #[test]
+    fn when_the_pc_registers_it_with_another_name_then_it_is_refused_as_existing() {
+        let (_service, _mac, pc) = registered_on_the_mac();
+
+        let envelope = pc.json(&["harness", "add", "pi", "--name", "Pi Agent"]);
+
+        assert_eq!(envelope["error"]["code"], "HARNESS_EXISTS");
+    }
+
+    #[test]
+    fn when_the_mac_starts_a_session_in_it_then_the_pcs_copy_replays_it() {
+        let (_service, mac, pc) = registered_on_the_mac();
+        mac.ok(&["session", "start", "s2", "--harness", "pi"]);
+
+        sync(&mac, &pc);
+
+        assert_eq!(copied_harness(&pc, "s2"), "pi");
+    }
+
+    #[test]
+    fn when_the_mac_resumes_a_session_in_it_then_the_pcs_copy_records_the_move() {
+        let (_service, mac, pc) = registered_on_the_mac();
+        mac.ok(&["session", "resume", "s1", "--harness", "pi"]);
+
+        sync(&mac, &pc);
+
+        assert_eq!(copied_harness(&pc, "s1"), "pi");
+    }
+}
+
+mod given_the_mac_registered_a_harness_before_it_connected {
+    use super::*;
+
+    #[test]
+    fn when_the_pc_receives_its_share_then_it_accepts_the_harness() {
+        let service = SyncService::start();
+        let pc = connected(&service, "pc");
+        let mac = Env::with_session();
+        mac.ok(&["harness", "add", "pi", "--name", "Pi"]);
+        connect(&service, &mac, "mac");
+
+        pc.ok(&["sync", "now"]);
+
+        let started = pc.json(&["session", "start", "s2", "--harness", "pi"]);
+        assert_eq!(started["data"]["session"]["harness"], "pi", "{started}");
+    }
+}
+
+/// A `session.resume` an older build recorded carries no harness; its
+/// replay keeps the session's (FR-002, AC-002).
+mod given_the_mac_recorded_a_resume_without_a_harness {
+    use super::*;
+
+    #[test]
+    fn when_the_pcs_copy_replays_it_then_the_session_keeps_its_harness() {
+        let service = SyncService::start();
+        let mac = connected(&service, "mac");
+        let pc = connected(&service, "pc");
+        mac.ok(&["session", "resume", "s1", "--harness", "codex"]);
+        mac.ok(&["sync", "now"]);
+        // As an older build wrote it: no harness in its arguments, so its
+        // replay can't move the session to codex.
+        service.execute(
+            "UPDATE operations SET envelope = json_remove(envelope, '$.body.harness')
+              WHERE kind = 'session.resume'",
+        );
+
+        pc.ok(&["sync", "now"]);
+
+        assert_eq!(copied_harness(&pc, "s1"), "claude-code");
+    }
+}
+
+/// Replay checks only that a harness is well formed (FR-012): the machine
+/// that wrote the operation checked that it was registered there.
+mod given_the_mac_started_a_session_in_a_harness_the_pc_never_received {
+    use super::*;
+
+    #[test]
+    fn when_the_pcs_copy_replays_it_then_it_records_that_harness() {
+        let service = SyncService::start();
+        let mac = connected(&service, "mac");
+        let pc = connected(&service, "pc");
+        mac.ok(&["session", "start", "s2", "--harness", "codex"]);
+        mac.ok(&["sync", "now"]);
+        // As though the Mac kept the harness from a third machine, whose
+        // registration the PC's copy of the Mac never replays.
+        service.execute(
+            "UPDATE operations SET envelope = json_set(envelope, '$.body.harness', 'kept-agent')
+              WHERE kind = 'session.start' AND envelope LIKE '%\"s2\"%'",
+        );
+
+        pc.ok(&["sync", "now"]);
+
+        assert_eq!(copied_harness(&pc, "s2"), "kept-agent");
+    }
+}

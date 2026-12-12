@@ -11,7 +11,7 @@ use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::machine::MachineRef;
 use crate::session::{self, Session};
-use crate::types::{Reason, StalenessRule, validate_harness, validate_slug};
+use crate::types::{Reason, StalenessRule, validate_slug};
 use crate::workflow_reference::{WorkflowReference, workflow_reference};
 use crate::workspace::Workspace;
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
@@ -954,7 +954,7 @@ pub fn add_scoped(
                     "a harness instruction needs a harness; give --harness <harness>",
                 )
             })?;
-            validate_harness(harness)?;
+            crate::harness::check(conn, harness)?;
             (Some(harness), None)
         }
         Layer::Global | Layer::Workspace if harness.is_some() => {
@@ -1386,7 +1386,7 @@ pub fn list(
     removed: bool,
 ) -> Result<Vec<Instruction>> {
     if let Some(harness) = harness {
-        validate_harness(harness)?;
+        crate::harness::check(conn, harness)?;
     }
     query(
         conn,
