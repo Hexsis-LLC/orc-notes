@@ -551,9 +551,10 @@ fn set_aside_naming(
 /// Puts back each row [`set_aside`] set aside whose named rows are back,
 /// naming each by its global ID: called after each operation a rewind took
 /// back is applied again. A row taken out whole goes back in its old row ID
-/// when that's free, replacing one the operation applied again made in its
-/// place; one that no longer fits is left out, as no machine then holds
-/// what it named.
+/// when that's free, and otherwise in a new one, never replacing a row
+/// that's there (review round 2 of PR #210, L); one that no longer fits, as
+/// one whose global ID another row holds, is left out, as no machine then
+/// holds what it named.
 pub fn put_back(conn: &Connection) -> Result<()> {
     install(conn)?;
     let aside: Vec<(i64, String, i64, Option<String>, String)> = {
@@ -608,6 +609,9 @@ pub fn put_back(conn: &Connection) -> Result<()> {
                     [row],
                     |found| found.get(0),
                 )?;
+                if !free && let Some(alias) = rowid_alias(conn, &table)? {
+                    values.remove(&alias);
+                }
                 let mut names: Vec<String> =
                     values.keys().map(|name| format!("\"{name}\"")).collect();
                 let mut slots: Vec<String> =
@@ -621,7 +625,7 @@ pub fn put_back(conn: &Connection) -> Result<()> {
                 }
                 conn.execute(
                     &format!(
-                        "INSERT OR REPLACE INTO main.\"{table}\" ({}) VALUES ({})",
+                        "INSERT INTO main.\"{table}\" ({}) VALUES ({})",
                         names.join(", "),
                         slots.join(", ")
                     ),
@@ -639,6 +643,20 @@ pub fn put_back(conn: &Connection) -> Result<()> {
         conn.execute("DELETE FROM temp.orcnotes_set_aside WHERE id = ?1", [id])?;
     }
     Ok(())
+}
+
+/// The column of `table` that is its row ID's alias, its one `INTEGER
+/// PRIMARY KEY`, if it has one.
+fn rowid_alias(conn: &Connection, table: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT name FROM pragma_table_info(?1)
+              WHERE pk = 1 AND upper(type) = 'INTEGER'
+                AND (SELECT COUNT(*) FROM pragma_table_info(?1) WHERE pk > 0) = 1",
+            [table],
+            |row| row.get(0),
+        )
+        .optional()?)
 }
 
 /// Forgets the rows set aside whose named rows never came back, once every
@@ -763,4 +781,103 @@ pub fn state_of(conn: &Connection, op: &str) -> Result<Option<String>> {
             |row| row.get(0),
         )
         .optional()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A database whose `child` rows name `parent` rows, both with a row ID
+    /// alias, holding the parent `p1` back under row ID 2 and the child
+    /// `c2` in row ID 5; and the child `c1`, set aside whole from row ID 5,
+    /// naming `p1`.
+    fn aside() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE parent (id INTEGER PRIMARY KEY, gid TEXT NOT NULL UNIQUE);
+             CREATE TABLE child (id INTEGER PRIMARY KEY, gid TEXT NOT NULL UNIQUE,
+                                 parent_id INTEGER NOT NULL REFERENCES parent(id), note TEXT);
+             INSERT INTO parent (id, gid) VALUES (2, 'p1');
+             INSERT INTO child (id, gid, parent_id, note) VALUES (5, 'c2', 2, 'made in its place');",
+        )
+        .unwrap();
+        install(&conn).unwrap();
+        let named = serde_json::json!([{"column": "parent_id", "table": "parent", "to": "id", "gid": "p1"}]);
+        let whole = serde_json::json!({"id": 5, "gid": "c1", "parent_id": 1, "note": "set aside"});
+        conn.execute(
+            "INSERT INTO temp.orcnotes_set_aside (tbl, row, whole, refs) VALUES ('child', 5, ?1, ?2)",
+            params![whole.to_string(), named.to_string()],
+        )
+        .unwrap();
+        conn
+    }
+
+    fn notes(conn: &Connection) -> Vec<(String, String)> {
+        let mut stmt = conn
+            .prepare("SELECT gid, note FROM child ORDER BY gid")
+            .unwrap();
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    /// Review round 2 of PR #210, L: the row ID a row set aside whole had
+    /// is taken.
+    mod given_a_row_set_aside_whole_whose_row_id_is_taken {
+        use super::*;
+
+        #[test]
+        fn when_it_is_put_back_then_the_row_holding_that_id_stays() {
+            let conn = aside();
+
+            put_back(&conn).unwrap();
+
+            let held: String = conn
+                .query_row("SELECT gid FROM child WHERE id = 5", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(held, "c2");
+        }
+
+        #[test]
+        fn when_it_is_put_back_then_it_goes_back_under_another_id_naming_its_row() {
+            let conn = aside();
+
+            put_back(&conn).unwrap();
+
+            assert_eq!(
+                notes(&conn),
+                vec![
+                    ("c1".to_owned(), "set aside".to_owned()),
+                    ("c2".to_owned(), "made in its place".to_owned()),
+                ]
+            );
+        }
+    }
+
+    /// Review round 2 of PR #210, L: another row holds the global ID of a
+    /// row set aside whole.
+    mod given_a_row_set_aside_whole_whose_global_id_another_row_holds {
+        use super::*;
+
+        #[test]
+        fn when_it_is_put_back_then_the_other_row_stays() {
+            let conn = aside();
+            conn.execute(
+                "INSERT INTO child (id, gid, parent_id, note) VALUES (9, 'c1', 2, 'already here')",
+                [],
+            )
+            .unwrap();
+
+            put_back(&conn).unwrap();
+
+            assert_eq!(
+                notes(&conn),
+                vec![
+                    ("c1".to_owned(), "already here".to_owned()),
+                    ("c2".to_owned(), "made in its place".to_owned()),
+                ]
+            );
+        }
+    }
 }
