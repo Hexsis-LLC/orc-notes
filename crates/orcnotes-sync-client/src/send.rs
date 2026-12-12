@@ -145,6 +145,17 @@ impl Limits<'_> {
             Limits::Budget(budget) => budget.timeouts(),
         }
     }
+
+    /// How long the send's write before its first request may wait for
+    /// the database, which another process may hold, as the app does while
+    /// it writes: what a request would get, so the reserve is still left
+    /// after it. A fixed limit waits as any write does.
+    fn before_requests(self) -> Duration {
+        match self {
+            Limits::Fixed(_) => orcnotes_core::store::BUSY_TIMEOUT,
+            Limits::Budget(budget) => budget.remaining().saturating_sub(Budget::RESERVE),
+        }
+    }
 }
 
 /// Sends after a write: [`send`] within what's left of the command's
@@ -259,7 +270,7 @@ fn try_send(
     // An operation too large for the service goes in parts, as 0.4.0's
     // connect snapshot must (review B H1 of PR #101).
     let machine = connection.machine.id.clone();
-    store.write(|tx| {
+    store.write_within(limits.before_requests(), |tx| {
         // Before anything reaches the service, this identity's service is
         // recorded, as a connection made before the record existed has none
         // (workspace-rename FR-004, workspace-delete FR-015).
@@ -343,6 +354,7 @@ fn try_send(
                 if resent == 0 {
                     return failed(
                         &mut store,
+                        limits,
                         files,
                         &now,
                         waiting_now,
@@ -366,7 +378,7 @@ fn try_send(
                     details,
                 });
             }
-            Err(failure) => return failed(&mut store, files, &now, waiting_now, failure),
+            Err(failure) => return failed(&mut store, limits, files, &now, waiting_now, failure),
         }
     }
 }
@@ -421,13 +433,14 @@ pub fn permanent(failure: &Failure) -> bool {
 /// such as an unreachable service, also starts the wait.
 fn failed(
     store: &mut orcnotes_core::Store,
+    limits: Limits<'_>,
     files: &Files,
     now: &str,
     waiting: u64,
     failure: Failure,
 ) -> orcnotes_core::Result<Report> {
     if !permanent(&failure) {
-        store.write(|tx| outbox::set_send_failed_at(tx, Some(now)))?;
+        record_failure(store, limits, now)?;
     }
     if let Failure::Refused { code, .. } = &failure
         && code == "MACHINE_REMOVED"
@@ -438,6 +451,31 @@ fn failed(
         failure: Some(failure.clone()),
         ..queued(waiting, reason(&failure))
     })
+}
+
+/// Records that a send failed at `now`, which starts the wait. After a
+/// command's request only the budget's reserve is left, so the record is
+/// tried once, without waiting for the database another process may hold
+/// or for the disk, which can take longer than the reserve on a busy
+/// machine; one that can't be made at once is left out, and the next write
+/// tries the service again (review of PR #210's CI, #202).
+fn record_failure(
+    store: &mut orcnotes_core::Store,
+    limits: Limits<'_>,
+    now: &str,
+) -> orcnotes_core::Result<()> {
+    if let Limits::Fixed(_) = limits {
+        return store.write(|tx| outbox::set_send_failed_at(tx, Some(now)));
+    }
+    store
+        .connection()
+        .pragma_update(None, "synchronous", "NORMAL")?;
+    match store.write_within(Duration::ZERO, |tx| {
+        outbox::set_send_failed_at(tx, Some(now))
+    }) {
+        Err(error) if error.code == orcnotes_core::ErrorCode::DatabaseBusy => Ok(()),
+        other => other,
+    }
 }
 
 /// A send whose budget, `total`, ran out before it could send, keeping
