@@ -242,3 +242,136 @@ mod given_another_machines_share_for_a_copy {
         assert_eq!(global_texts(&mut copy).len(), 2);
     }
 }
+
+/// A machine's own registered harnesses travel in its share; those it keeps
+/// from other machines stay with their own machine's (ADR 0026, FR-014).
+mod given_a_machine_with_registered_harnesses {
+    use super::*;
+
+    /// A machine with no instructions that registered `pi` and keeps `kept`
+    /// from another machine.
+    fn registered() -> TestWorkspace {
+        let mut test = TestWorkspace::with_source(InitSource::Empty);
+        test.write(|tx| orcnotes_core::harness::add(tx, "pi", "Pi"));
+        test.write(|tx| {
+            tx.execute(
+                "INSERT INTO harnesses (gid, slug, name, added_at, owner_machine)
+                     VALUES ('0193a1b2-0000-7000-8000-0000000000aa', 'kept', 'Kept', 't',
+                             '0193a1b2-0000-7000-8000-000000000002')",
+                [],
+            )?;
+            Ok(())
+        });
+        test
+    }
+
+    fn share() -> orcnotes_core::sync::operation::MachineSnapshot {
+        let mut theirs = registered();
+        connect(&mut theirs);
+        match &machine_snapshots(&mut theirs)[0].operation {
+            Operation::MachineSnapshot(body) => body.args.clone(),
+            _ => unreachable!(),
+        }
+    }
+
+    fn slugs(store: &mut TestStore) -> Vec<String> {
+        store
+            .store
+            .read(|tx| {
+                let mut stmt = tx.prepare("SELECT slug FROM harnesses ORDER BY slug")?;
+                let rows = stmt
+                    .query_map([], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                Ok(rows)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn when_it_connects_then_it_shares_though_it_has_no_instructions() {
+        let mut test = registered();
+
+        connect(&mut test);
+
+        assert_eq!(machine_snapshots(&mut test).len(), 1);
+    }
+
+    #[test]
+    fn when_a_copy_mirrors_its_share_then_the_copy_holds_only_its_own_registration() {
+        let share = share();
+        let mut copy = TestStore::new();
+
+        copy.store
+            .write(|tx| snapshot::mirror_machine(tx, &share))
+            .unwrap();
+
+        assert_eq!(slugs(&mut copy), ["pi"]);
+    }
+
+    #[test]
+    fn when_a_share_carries_a_registration_another_machine_owns_then_mirroring_it_is_refused() {
+        let mut share = share();
+        let table = share
+            .tables
+            .iter_mut()
+            .find(|table| table.table == "harnesses")
+            .unwrap();
+        let owner = table
+            .columns
+            .iter()
+            .position(|column| column == "owner_machine")
+            .unwrap();
+        table.rows[0][owner] = serde_json::json!("0193a1b2-0000-7000-8000-000000000002");
+        let mut copy = TestStore::new();
+
+        let mirrored = copy.store.write(|tx| snapshot::mirror_machine(tx, &share));
+
+        assert!(mirrored.is_err());
+    }
+}
+
+/// Keeping registrations from another machine's copy (ADR 0026, FR-013).
+mod given_registrations_from_another_machines_copy {
+    use super::*;
+    use orcnotes_core::harness::{self, Registration};
+
+    const OWNER: &str = "0193a1b2-0000-7000-8000-000000000002";
+
+    fn pi() -> Registration {
+        Registration {
+            gid: "0193a1b2-0000-7000-8000-0000000000bb".to_owned(),
+            id: "pi".to_owned(),
+            name: "Pi".to_owned(),
+            added_at: "t".to_owned(),
+        }
+    }
+
+    #[test]
+    fn when_they_are_kept_then_this_machine_accepts_them() {
+        let mut test = TestWorkspace::with_source(InitSource::Empty);
+
+        test.write(|tx| harness::keep_from(tx, OWNER, &[pi()]));
+
+        let accepted = test.read(|tx| harness::accepted_ids(tx));
+        assert!(accepted.contains(&"pi".to_owned()), "{accepted:?}");
+    }
+
+    #[test]
+    fn when_they_are_kept_twice_then_each_is_held_once() {
+        let mut test = TestWorkspace::with_source(InitSource::Empty);
+        test.write(|tx| harness::keep_from(tx, OWNER, &[pi()]));
+
+        let added = test.write(|tx| harness::keep_from(tx, OWNER, &[pi()]));
+
+        assert_eq!(added, 0);
+    }
+
+    #[test]
+    fn when_they_are_kept_then_they_are_not_shared_as_this_machines_own() {
+        let mut test = TestWorkspace::with_source(InitSource::Empty);
+
+        test.write(|tx| harness::keep_from(tx, OWNER, &[pi()]));
+
+        assert!(test.read(|tx| harness::own_for_others(tx)).is_empty());
+    }
+}

@@ -246,3 +246,54 @@ fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Harness> {
         }),
     })
 }
+
+/// A registration as a machine holds it: what another machine keeps from
+/// that machine's copy (ADR 0026).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Registration {
+    pub gid: String,
+    pub id: String,
+    pub name: String,
+    pub added_at: String,
+}
+
+/// This machine's own registrations, which the others keep from its copy.
+pub fn own_for_others(conn: &Connection) -> Result<Vec<Registration>> {
+    let mut stmt = conn.prepare(
+        "SELECT gid, slug, name, added_at FROM harnesses
+          WHERE owner_machine IS NULL AND gid IS NOT NULL ORDER BY id",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok(Registration {
+            gid: row.get(0)?,
+            id: row.get(1)?,
+            name: row.get(2)?,
+            added_at: row.get(3)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Keeps `registrations` from the machine `owner`'s copy, owned by it: a new
+/// one is added, and one kept already, or one with an ID `owner` already
+/// has here, is left as it is. Registrations are never removed, so a
+/// machine the sync service no longer lists keeps its own. Returns how many
+/// were added.
+pub fn keep_from(conn: &Connection, owner: &str, registrations: &[Registration]) -> Result<usize> {
+    let mut added = 0;
+    for registration in registrations {
+        added += conn.execute(
+            "INSERT INTO harnesses (gid, slug, name, added_at, owner_machine)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT DO NOTHING",
+            params![
+                registration.gid,
+                registration.id,
+                registration.name,
+                registration.added_at,
+                owner
+            ],
+        )?;
+    }
+    Ok(added)
+}

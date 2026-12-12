@@ -308,6 +308,12 @@ const MACHINE_TABLES: &[(&str, &str)] = &[
         "friction_policy_events",
         "SELECT * FROM friction_policy_events WHERE scope = 'global'",
     ),
+    // Its own registered harnesses, so a machine that connects after they
+    // were registered, or rebuilds its copy, gets them (ADR 0026).
+    (
+        "harnesses",
+        "SELECT * FROM harnesses WHERE owner_machine IS NULL",
+    ),
 ];
 
 /// This machine's own global, harness, and machine instructions and global
@@ -879,6 +885,14 @@ pub fn mirror_machine(conn: &Connection, share: &MachineSnapshot) -> Result<()> 
         let fits = match table.table.as_str() {
             "instructions" => all("layer", &["global", "harness"]),
             "friction_policies" | "friction_policy_events" => all("scope", &["global"]),
+            // A machine shares only its own registrations.
+            "harnesses" => {
+                let index = table.columns.iter().position(|c| c == "owner_machine");
+                table
+                    .rows
+                    .iter()
+                    .all(|row| index.is_none_or(|index| row[index].is_null()))
+            }
             _ => true,
         };
         if !fits {
@@ -1269,7 +1283,12 @@ pub fn share_all_with(
             .collect();
         // This machine's own instructions and policies, once, for other
         // machines to show read-only; numbered as the renumbering left them.
-        if !machine.is_empty() {
+        // Its own registered harnesses go with them, and are reason enough
+        // to share on their own (ADR 0026), though the confirmation doesn't
+        // list them: they name only harnesses.
+        let registered = !machine_shared(tx, Some(service))?
+            && !crate::harness::own_for_others(tx)?.is_empty();
+        if !machine.is_empty() || registered {
             let body = Body {
                 scrubbed: None,
                 v: operation::BODY_VERSION,
