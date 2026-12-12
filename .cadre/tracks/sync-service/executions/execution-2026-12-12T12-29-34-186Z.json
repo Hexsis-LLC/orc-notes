@@ -14,7 +14,7 @@
   "executionId": "2026-12-12T12-29-34-186Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "T6.2:completed",
+  "checkpoint": "T6.3:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -1872,16 +1872,47 @@
         "P3",
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "7e885cb9",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: crates/orcnotes/tests/workspace_link.rs (49 tests, three machines through the in-process service) and crates/orcnotes-core/tests/schema_10.rs (15) plus snapshot_migrate's schema 9 steps were red before the change (46 of 49 and 12 of 15 failing), green after. cargo test --no-fail-fast -p orcnotes -p orcnotes-core -p orcnotes-sync-server: every target green except four that the change itself had to update (contract code pin, identity legacy WORKSPACE_EXISTS, rename_operation legacy former name, core workspace_delete table map); each was fixed and rerun green, with the delete suites rerun after deletion.rs changed. scripts/test-desktop.sh green. cargo clippy --all-targets -D warnings and cargo fmt --check clean on orcnotes, orcnotes-core, orcnotes-sync-server; scripts/check-names.sh passes.",
+      "approval": "Phase approval mode under the orchestrator's approval of revision 10 (baaaf4ed): regular phase 6 work runs autonomously; the commit group's PR goes to main unmerged.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Schema 10 tables: workspace_links (machine global ID, first flag for the owning machine on a linking machine), sync_applied (seq nullable until confirmed, op unique, state check), sync_undo, sync_conflicts (number unique for sc<N>, settlement redo|drop). Whether a version is final is derived from sync_applied, not stored.",
+          "workspace link records its own workspace.link inside its write (map::records still excludes Link); the legacy schema-6 received row links in place as before.",
+          "Routing (copies::route): own DB holds the gid -> apply_linked into the own DB with Holds::Recorded, a per-workspace cursor linked_cursor:<gid> started at the copy's cursor, and a sync_applied row; else another copy that holds the gid; else the writer's copy. Deletes and machine shares always go to the writer's copy. Rebuild and repull filter by routes_to; apply_locked_with skips ops of a workspace linked here.",
+          "A failed operation in a linked workspace is logged in sync_applied as 'conflict' and reported as ignored, until T6.6 makes sync_conflicts rows."
+        ],
+        "failedApproaches": [
+          "A stopped copy marked with this build's version (0.6.0) is never restarted by sync now, so the SYNC_COPY_STOPPED test models a copy an earlier version stopped."
+        ],
+        "openQuestions": [],
+        "nextAction": "T6.4: replay linked workspaces in service order with own writes as unconfirmed operations and the undo log, replacing apply_linked's apply-as-received with rewinding; one transaction per catch-up with the cursor.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/link.rs",
+            "sha256": "a1bb01b504b353b64a70d26e25df5842c8ca1f0580cd5f0f7200f1b5cd3af643"
+          },
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "6f8cd35fb5a04dfe4436ef572c1ed7cb2ef3734255d52865bc3a14c3474d2078"
+          },
+          {
+            "path": "crates/orcnotes-core/src/schema.rs",
+            "sha256": "6f5d58fa847fca9931d26879d82ac2a7a24711fe54f6a60497290176cf739bdb"
+          },
+          {
+            "path": "crates/orcnotes/tests/workspace_link.rs",
+            "sha256": "811f07fbd642008a76ad84bd178597df3c7379c2accb32217421e938e7dd46f5"
+          }
+        ]
+      }
     },
     "T6.4": {
       "commitGroup": "replay",
