@@ -601,8 +601,8 @@ pub fn history(conn: &Connection, workspace: &Workspace, id: &str) -> Result<Vec
 }
 
 /// Lists the fog events since a point, in the workspace or for the fog items
-/// of one session, oldest first. A version point counts from the time that
-/// version was written.
+/// of one session, oldest first, by the time this machine received each. A
+/// version point counts from the time this machine received that version.
 pub fn events_since(
     conn: &Connection,
     workspace: &Workspace,
@@ -612,7 +612,8 @@ pub fn events_since(
     let session_row = session::filter_row(conn, workspace, session)?;
     let after = entry::since_time(conn, workspace, since)?;
     let mut stmt = conn.prepare(&format!(
-        "{EVENT_SELECT} WHERE f.workspace_id = ?1 AND s.deleted_at IS NULL AND ev.at > ?2
+        "{EVENT_SELECT} WHERE f.workspace_id = ?1 AND s.deleted_at IS NULL
+           AND COALESCE(ev.applied_at, ev.at) > ?2
            AND (?3 IS NULL OR s.id = ?3)
          ORDER BY ev.id"
     ))?;

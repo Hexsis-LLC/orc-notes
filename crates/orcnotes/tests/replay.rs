@@ -30,8 +30,14 @@ fn replayed_tables(conn: &rusqlite::Connection) -> Vec<String> {
 }
 
 /// The columns only the machine that applied a row keeps: its checkout,
-/// when it applied each row, and when it received a workspace.
-const LOCAL_COLUMNS: &[&str] = &["repo_root", "applied_at", "received_at"];
+/// when it applied each row or settled a checkpoint item, and when it
+/// received a workspace.
+const LOCAL_COLUMNS: &[&str] = &[
+    "repo_root",
+    "applied_at",
+    "settled_applied_at",
+    "received_at",
+];
 
 /// Every row of every replayed table, as text, without the local columns.
 fn rows(conn: &rusqlite::Connection) -> Vec<(String, Vec<String>)> {

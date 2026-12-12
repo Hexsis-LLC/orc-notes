@@ -981,7 +981,8 @@ impl CheckpointChanges {
 
 /// The checkpoints the workspace's live sessions, or the session
 /// `session_row`, opened after the stored time `after`, and the items
-/// settled after it, in the order they were settled.
+/// settled after it, in the order they were settled, each by the time this
+/// machine received it.
 pub fn changes_since(
     conn: &Connection,
     workspace: &Workspace,
@@ -990,22 +991,30 @@ pub fn changes_since(
 ) -> Result<CheckpointChanges> {
     let opened = summaries(
         conn,
-        "s.workspace_id = ?1 AND s.deleted_at IS NULL AND c.opened_at > ?2
+        "s.workspace_id = ?1 AND s.deleted_at IS NULL
+         AND COALESCE(c.applied_at, c.opened_at) > ?2
          AND (?3 IS NULL OR c.session_id = ?3)",
         params![workspace.id, after, session_row],
     )?;
-    let rows: Vec<i64> = {
+    // Each item this machine received the settling of after `after`, by
+    // its ID, with the checkpoints that hold them.
+    let received: Vec<(i64, String)> = {
         let mut stmt = conn.prepare(
-            "SELECT DISTINCT c.id FROM checkpoints c
+            "SELECT c.id, 'c' || c.number || '.' || i.number FROM checkpoints c
                JOIN sessions s ON s.id = c.session_id
                JOIN checkpoint_items i ON i.checkpoint_id = c.id
-              WHERE s.workspace_id = ?1 AND s.deleted_at IS NULL AND i.settled_at > ?2
+              WHERE s.workspace_id = ?1 AND s.deleted_at IS NULL
+                AND COALESCE(i.settled_applied_at, i.settled_at) > ?2
                 AND (?3 IS NULL OR c.session_id = ?3)
               ORDER BY c.id",
         )?;
-        stmt.query_map(params![workspace.id, after, session_row], |row| row.get(0))?
-            .collect::<rusqlite::Result<_>>()?
+        stmt.query_map(params![workspace.id, after, session_row], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?
     };
+    let mut rows: Vec<i64> = received.iter().map(|(row, _)| *row).collect();
+    rows.dedup();
     let mut settled = Vec::new();
     for row in rows {
         let checkpoint = load(conn, row)?;
@@ -1013,7 +1022,11 @@ pub fn changes_since(
             checkpoint
                 .items
                 .into_iter()
-                .filter(|item| item.settled_at.as_deref().is_some_and(|at| at > after))
+                .filter(|item| {
+                    received
+                        .iter()
+                        .any(|(checkpoint, id)| *checkpoint == row && *id == item.id)
+                })
                 .map(|item| SettledItem {
                     session: checkpoint.session.clone(),
                     item,

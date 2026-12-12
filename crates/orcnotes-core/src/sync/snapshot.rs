@@ -1391,6 +1391,7 @@ pub fn migrate(snapshot: &mut WorkspaceSnapshot, schema: i64) -> Result<()> {
             7 => step_7_to_8(snapshot)?,
             8 => step_8_to_9(snapshot)?,
             9 => step_9_to_10(snapshot)?,
+            10 => step_10_to_11(snapshot)?,
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -1425,6 +1426,8 @@ pub fn migrate_machine(share: &mut MachineSnapshot, schema: i64) -> Result<()> {
             8 => refuse_new_columns(&share.tables, 8)?,
             // Schema 10 adds only tables no share carries.
             9 => {}
+            // Schema 11 adds only columns of tables no share carries.
+            10 => {}
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -1486,6 +1489,33 @@ fn step_9_to_10(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
                 table.table
             ),
         ));
+    }
+    Ok(())
+}
+
+/// Schema 11 only adds the time this machine received a row, which each
+/// machine stamps for itself: a schema 10 snapshot carries none, and its
+/// rows get this machine's time received as they are written.
+fn step_10_to_11(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
+    let new = [
+        ("log_lines", "applied_at"),
+        ("friction_occurrences", "applied_at"),
+        ("friction_settlements", "applied_at"),
+        ("checkpoints", "applied_at"),
+        ("retros", "applied_at"),
+        ("checkpoint_items", "settled_applied_at"),
+    ];
+    for table in &snapshot.tables {
+        if let Some((name, column)) = new.iter().find(|(name, column)| {
+            table.table == *name && table.columns.iter().any(|c| c == column)
+        }) {
+            return Err(Error::new(
+                ErrorCode::Storage,
+                format!(
+                    "a snapshot at schema 10 carries {name}.{column}, which schema 10 doesn't have"
+                ),
+            ));
+        }
     }
     Ok(())
 }

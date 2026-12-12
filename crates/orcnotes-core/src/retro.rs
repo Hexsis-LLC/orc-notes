@@ -828,7 +828,7 @@ pub fn recorded_since(
     let rows: Vec<i64> = {
         let mut stmt = conn.prepare(
             "SELECT r.id FROM retros r JOIN sessions s ON s.id = r.session_id
-              WHERE s.workspace_id = ?1 AND r.recorded_at > ?2 AND (?3 IS NULL OR s.id = ?3)
+              WHERE s.workspace_id = ?1 AND COALESCE(r.applied_at, r.recorded_at) > ?2 AND (?3 IS NULL OR s.id = ?3)
               ORDER BY r.recorded_at, r.id",
         )?;
         stmt.query_map(params![workspace.id, after, session_row], |row| row.get(0))?
