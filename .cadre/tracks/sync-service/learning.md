@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":7,"planRevision":9,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":8,"planRevision":10,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 7
-- Plan revision: 9
+- Spec revision: 8
+- Plan revision: 10
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -29,6 +29,7 @@ Reassessed in revision 6: phases 4 and 5 add `REFERENCE_AMBIGUOUS`, `INSTRUCTION
 Reassessed in revision 7: phase 5 moves into 0.5.1 on schema 9; the patterns, their hashes, and their applicability are unchanged.
 Reassessed in revision 8: phase 5's dependency moves to P2; the patterns, their hashes, and their applicability are unchanged.
 Reassessed in revision 9: FR-030, FR-033, and FR-034 are reworded and FR-034 gains the rule for a machine the sync service no longer lists; `scope-guards-to-the-change` applies to it (only that machine's kept instructions stop applying, and only their pending state goes). The patterns, their hashes, and their applicability are unchanged.
+Reassessed in revision 10: phases 6 and 7 are rewritten under the owner's decisions of 2026-12-12. `actionable-refusals` applies to the new codes (`WORKSPACE_AMBIGUOUS`, `SYNC_COPY_STOPPED`, `SYNC_LINKED_UNSENT`, `WORKSPACE_MERGE_CLASH`, `WORKSPACE_MERGED`, `WORKSPACE_UNLINK_UNCONFIRMED`) and to `workspace link`'s reworded refusals (#193): each names the exact command or flag, `--machine`, `--rename-session`, `sync now`, or `workspace merge`, and a test follows it; `sync settle`, `sync show`, and the `sync` commands never wait on the conflict they clear. `core-invariant-guards` applies to replay into the main database and to `workspace.merge`: every rule checked again runs in the core, in the operation's transaction, on every path, merge and rewind included. `scope-guards-to-the-change` applies to replay's checked-again split, to rewinding only the own operations the service ordered after an arriving one, to a merge checking only what its plan relies on, and to an unlink closing only this machine's sessions in the shared workspace. The patterns and their hashes are unchanged.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: The decisions and the sync service

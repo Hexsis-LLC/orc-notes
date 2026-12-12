@@ -85,6 +85,8 @@ Changed on 2026-12-04: a workspace's name can now change, through `orcnotes work
 
 Changed on 2026-12-04: a workspace for work outside any repository now keeps the folder it was made in, in its own machine's database, never in the folder, so the app can show where it lives ([decision](#show-where-each-workspace-lives-on-every-machine)).
 
+Changed on 2026-12-12: a checkout can join another machine's workspace for the same repository with `orcnotes workspace link`, and leave it with `orcnotes workspace unlink` ([decision](#share-a-workspace-per-checkout-with-workspace-link)); and two workspaces for one repository, one made on each machine, can merge into one, with the owner's words ([decision](#merge-two-workspaces-for-one-repository-with-the-owners-words)). There is still no team sharing: only the owner's own machines link a workspace.
+
 ## Let agents define and evolve their own workflows
 
 Accepted on 2026-11-28. Agents define each **Workflow**, its statuses, and the transitions between them, and reshape them as they learn how the user, their subagents, and the project work; the CLI moves existing entries to match. OR Notes enforces the transitions agents define and maps every status to a **Status group**. A new workspace starts from the CLI's baseline, from nothing, or from another workspace's workflows and instructions, and CLI updates never change an existing workspace. The agent's own instructions live in the database beside a reference generated from the live workflows, so an agent always reads how the workspace works today, not what the skill's examples said. OR Notes has no built-in threshold for stale work: the skill tells agents to check often and lets each decide what stale means.
@@ -602,6 +604,8 @@ Changed on 2026-12-04: decision 4 no longer holds for instructions. Global and h
 
 Changed on 2026-12-04: a workspace's location on its machine, its repository's root or its folder, now goes to the other machines in `workspace.locate`, so they can show where it lives; the rest of what belongs to a machine still stays on it ([decision](#show-where-each-workspace-lives-on-every-machine)).
 
+Changed on 2026-12-12: decision 2's "merging is later" is reversed: the owner chose to build merging now, by agents with the owner's words, backed up on every machine ([decision](#merge-two-workspaces-for-one-repository-with-the-owners-words)). A checkout still joins another machine's workspace only with `orcnotes workspace link`, which now requires `--reason`, and can leave it again with `orcnotes workspace unlink` ([decision](#share-a-workspace-per-checkout-with-workspace-link)). Decision 14's measurement is done, and two-way sync follows it ([decision](#accept-syncs-measurements-and-keep-each-commands-network-time-in-one-budget)). Decision 10 narrows: the catch-up before a command and the send after it now share one 1.5 seconds, timed from the command's first network step, rather than the catch-up having 1.5 seconds of its own ([decision](#accept-syncs-measurements-and-keep-each-commands-network-time-in-one-budget), the `sync-service` spec's FR-038). Decision 19 widens: agents settle every other sync conflict, and only a conflict over the owner's words needs them, for dropping it as for applying it again: `sync settle --drop` needs fresh `--user-said` too, where decision 19 asked for the owner's words only on a redo ([decision](#let-agents-settle-sync-conflicts-except-over-the-owners-words), FR-044).
+
 ## Run task check in CI on every pull request
 
 Accepted on 2026-11-30. The owner said, relayed by the orchestrator: "Move all the CI runs on labels to the following label: `egr-ubuntu-24.04` … This is a self-hosted runner. It's a Linux machine with 2 vCPUs and 8 GB of RAM each. Currently, 5 runners run in parallel." Asked whether to add a workflow that runs `task check` on every pull request there, the owner chose "Yes, task check on PRs (Recommended)". So `.github/workflows/check.yml` runs `task check` on every pull request and on each push to `main`, on runners labelled `egr-ubuntu-24.04`, with no secrets and read-only access to the repository. Every CI job runs on that label, not on GitHub's hosted runners ([pull request #70](https://github.com/Hexsis-LLC/orc-notes/pull/70)).
@@ -635,6 +639,8 @@ Changed on 2026-12-03: a shared workspace can be deleted, by a person, and delet
 
 Changed on 2026-12-04: global and harness instructions no longer apply only on their own machine. They apply on all the owner's machines, and the shared copy is what the other machines apply, from 0.5.1 ([Apply global and harness instructions on all the owner's machines](#apply-global-and-harness-instructions-on-all-the-owners-machines)). Global friction policies still apply only on their own machine.
 
+Changed on 2026-12-12: a machine connecting again under a new identity doesn't send a snapshot of a linked workspace, whether it first shared the workspace or links it; it records its link again, and the workspace keeps its owning machine, the identity that first shared it ([decision](#share-a-workspace-per-checkout-with-workspace-link), the `sync-service` spec's FR-041). Connecting to another service shares each workspace there as a snapshot only from its owning machine, linked or not; a machine that links a workspace another machine first shared waits for that snapshot, then records its link there.
+
 ## Accept the sync service's deploy check with two parts waived
 
 Accepted on 2026-12-01. The deploy check of the sync service's phase 1 (the Cadre track `sync-service`, T1.8, AC-011) checked the service on Dokploy at `https://orc.ex3.dev`, but not a five-minute hold of the live stream or the refusal of a removed machine. Asked whether to accept it, the owner chose "Accept as passed": "Record the deploy check as passed with those two parts waived on your say; the automated tests cover the removal refusal." So T1.8 counts as passed, with those two parts waived rather than checked; the refusal after removal is covered by tests that start the service in process. The track's learning records the waiver, since Cadre's execution record of a completed task can't be amended ([PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
@@ -659,6 +665,8 @@ Changed on 2026-12-03: a removed machine leaves rather than pauses, as the orche
 Changed on 2026-12-03: connecting to another service also forgets what this machine shared with every service, as the orchestrator decided for [issue #84](https://github.com/Hexsis-LLC/orc-notes/issues/84). Before, a machine that went from one service to another and back kept counting the first service as shared with, so the return shared nothing, and the writes the other connect had dropped never reached it. Now every connect but the same machine's return to the same service is a fresh first connect: it drops the unsent writes, forgets every service's shares, and shares everything again. Each machine's count of its operations goes back to the last one it sent, so a return as the same machine follows on with no gap and no repeat. The first service's other machines then receive a newer snapshot of a workspace they already hold a copy of; it replaces their copy (built with phase 3's read-only copies, which a machine keeps per other machine).
 
 Changed on 2026-12-03: "Refuse the switch" narrows this. While a `workspace.delete` waits unsent, connecting to another service, leaving a removed connection, and connecting again under a new identity are refused with `SYNC_DELETE_UNSENT`, unless the person abandons the deletes with `--abandon-deletes` ([decision](#let-only-a-person-delete-a-workspace)).
+
+Changed on 2026-12-12: a fresh connect, under a new identity or to another service, is also refused with `SYNC_LINKED_UNSENT` while a write to a linked workspace waits unsent, the machine's own linked workspaces included, unless a person abandons those writes with `--abandon-unsent` at a terminal; an agent is refused with `HUMAN_ONLY` ([decision](#share-a-workspace-per-checkout-with-workspace-link), the `sync-service` spec's FR-041).
 
 ## Release .deb and .rpm packages as downloads from each GitHub Release
 
@@ -751,6 +759,8 @@ The orchestrator decided the rest under the owner's standing rules:
 
 Changed on 2026-12-11: the owner doesn't check deleting everywhere before the merge. The agents ran that check, AC-018, headless and with test data, against a sync service on loopback ([decision](#let-agents-run-every-check-headless-never-the-owner)).
 
+Changed on 2026-12-12: a person on any machine that links a shared workspace can delete it, not only on the machine it belongs to, and the delete still erases it everywhere, from every linking machine's database too ([decision](#let-any-linked-machine-rename-and-delete-a-shared-workspace)). A machine that doesn't link it is still refused with `WORKSPACE_ON_OTHER_MACHINE`.
+
 ## Show where each workspace lives, on every machine
 
 Accepted on 2026-12-04. Looking at the app's Workspaces page in 0.5.0, the owner said: "The no repository does not make sense. If it has a repository, then it's a path, so I would expect that you would have a path for the QuantiFire Security Pack thing as well. … I would also want to know where the workspace lives, on which machines, if it's on one machine or multiple machines. Maybe it's collapsible so that you're not listing down a hundred machines, theoretically. Finally, make sure that the actual notes, human-needed notes, the entries are tied to a specific machine, since that's how it should work. I believe that's already in, but just verify it." ([issue #113](https://github.com/Hexsis-LLC/orc-notes/issues/113)).
@@ -785,6 +795,8 @@ The orchestrator decided the rest under the owner's standing rules:
 
 The Cadre track `workspace-rename` carries it out ([spec](../.cadre/tracks/workspace-rename/spec.md), [ADR 0024](adr/0024-rename-a-workspace-with-former-names.md), [issue #106](https://github.com/Hexsis-LLC/orc-notes/issues/106)).
 
+Changed on 2026-12-12: an agent on any machine that links a shared workspace can rename it, not only on its owning machine, and the sync service takes the name from any of them ([decision](#let-any-linked-machine-rename-and-delete-a-shared-workspace)). "Whose workspace it is" above now refuses only a machine that doesn't link it.
+
 ## Show every machine's work in the main views, read-only
 
 Accepted on 2026-12-04. The owner said, relayed by the orchestrator ([#115](https://github.com/Hexsis-LLC/orc-notes/issues/115)): "I also want to see all workspaces from all machines in the Workspaces tab and be able to use that workspace and copy links and everything from any machine. It should tell me which workspace or which agent is working on here, and it should have a sync between them. Other agents should be able to see the synced workspace, know which session from which machine owns an entry, etc. Right now, it's difficult for me to work with you. I'm right now working on the AI Share workspace, but from my Mac while the agent is running on my Linux. I'm using T3 code, so I want to look at Orc Notes on my Mac, copy references, and look at the map from AI Share, which is Glasspage, and send it to the agent that's running on my Linux (but I'm copying it from my Mac app)."
@@ -794,6 +806,8 @@ So, from 0.5.1 (the Cadre track `sync-service`, phase 4, [spec](../.cadre/tracks
 - The app shows every machine's workspaces in its Workspaces tab and opens another machine's workspace in the same views as one of its own: entries, human notes, maps, sessions, logs, activity, Waiting on you. Each is labelled with its machine and read-only, from this machine's read-only copy of that machine.
 - A reference may name the machine that owns its workspace, `orcnotes://<machine>@<workspace>/…`, so one copied on any machine opens the same thing on every machine, the owning one included ([ADR 0025](adr/0025-read-other-machines-work-and-qualify-references.md)). Every reference from before keeps its meaning.
 - Agents read other machines' work with `--machine`, and every entry names the session, harness, and machine that own it. Agents still write only to their own machine's work, until two-way sync.
+
+Changed on 2026-12-12: "Agents still write only to their own machine's work, until two-way sync" ends with 0.7.0. A workspace linked on this machine is written here too, by agents on every machine that links it, and the app shows it as this machine's, labelled with the machines it's shared with; a workspace not linked here stays read-only, from its owning machine's copy ([decision](#share-a-workspace-per-checkout-with-workspace-link), [decision](#ship-shared-workspaces-as-070-upgrading-the-service-and-every-machine-together)).
 
 ## Apply global and harness instructions on all the owner's machines
 
@@ -830,6 +844,49 @@ The orchestrator decided the rest under the owner's standing rules:
 - **Settings › General comes first,** above Updates, with this one row.
 
 The Cadre track `close-to-menu-bar` carries this out ([spec](../.cadre/tracks/close-to-menu-bar/spec.md), [ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [ADR 0014](adr/0014-linux-release.md)). Writing `window.json` is Orc Notes managing itself, like its update switch, not a change to work, so it keeps to [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work). This changes [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur), where closing the window always hid it to the tray icon.
+
+## Share a workspace per checkout with workspace link
+
+Accepted on 2026-12-12. Asked how the owner's machines should share a workspace both write, the owner decided, relayed by the orchestrator: "**Sharing is per checkout:** a checkout joins another machine's workspace with `orcnotes workspace link` (the original plan). Fix #193 accordingly. Unlinked workspaces stay exactly as today: read-only copies and `WORKSPACE_ON_OTHER_MACHINE`." Asked whether a checkout can leave a shared workspace, the owner answered: "Build unlink now."
+
+So `orcnotes workspace link <workspace> [--machine <name>] --reason <text>`, in a checkout on a connected machine, joins it to another machine's workspace for the same Git remote ([issue #193](https://github.com/Hexsis-LLC/orc-notes/issues/193)). The workspace moves from that machine's read-only copy into this machine's database, and from then on agents on every machine that links it write it, a **Linked workspace**. Every other machine reads it in its owning machine's read-only copy, as today, and a workspace nobody links stays exactly as it is in 0.6.0. `orcnotes workspace unlink --reason <text> [--name <new-name>]` takes a linked checkout back to a separate workspace of its own, a fork, holding what the shared workspace held at the unlink, and leaves the shared workspace to the machines that still link it.
+
+The orchestrator decided the rest under the owner's standing rules: `workspace link` requires `--reason`, since the command has never worked and the CLI stays strict; and `--abandon-unsent`, which drops a linked workspace's unsent writes when a machine connects again under a new identity, is a person's, at a terminal, like `--abandon-deletes`, so an agent is refused with `HUMAN_ONLY`. The Cadre track `sync-service` builds it in phases 6 and 7 ([spec](../.cadre/tracks/sync-service/spec.md), [ADR 0027](adr/0027-shared-workspaces.md)). This changes [Scope workspaces to repositories and keep data out of them](#scope-workspaces-to-repositories-and-keep-data-out-of-them) and [Show every machine's work in the main views, read-only](#show-every-machines-work-in-the-main-views-read-only).
+
+## Merge two workspaces for one repository, with the owner's words
+
+Accepted on 2026-12-12. The owner decided, relayed by the orchestrator: "**Build merging now:** merging two existing workspaces for the same repository, one made on each machine, is in scope for phases 6–7." The orchestrator had recommended "later", and asked for a careful design: what merges, how clashes are settled, and that a merge is explicit and reversible, or at least backed up. Asked who may merge, the owner answered: "Agents, with your words." Asked whether a merge backed up on every machine, with no command to undo it, is enough, the owner answered: "Backups are enough."
+
+So `orcnotes workspace merge <workspace> --machine <name> --session <s> --reason <text> --user-said <the owner's words>` merges the checkout's own workspace into another machine's workspace for the same Git remote, which is then linked here. An agent runs it, only with the owner's words, kept with the merge; `--dry-run` shows everything it would do and writes nothing; any clash refuses the whole merge, naming the flag that settles it. Every machine backs its database up before it applies a merge, and no command undoes one. This reverses "merging is later" in decision 2 of [Build sync to the approved plan](#build-sync-to-the-approved-plan). The Cadre track `sync-service` builds it in phase 7 ([spec](../.cadre/tracks/sync-service/spec.md)).
+
+## Let any linked machine rename and delete a shared workspace
+
+Accepted on 2026-12-12. The owner decided, relayed by the orchestrator: "**Rename and delete:** any linked machine can rename a shared workspace (agents) and delete it (a person only, as today). A delete erases it everywhere."
+
+So an agent on any machine that links a workspace renames it with `orcnotes workspace rename`, as on its owning machine, and a person on any of them deletes it, at a terminal or from Settings › Workspaces, and the delete erases it from every machine's database and copy and from the sync service. A machine that doesn't link it is still refused with `WORKSPACE_ON_OTHER_MACHINE`. The sync service learns which machines link a workspace from the operations it stores. This widens [Let agents rename a workspace](#let-agents-rename-a-workspace) and [Let only a person delete a workspace](#let-only-a-person-delete-a-workspace) to every linked machine. The Cadre track `sync-service` builds it in phase 7 ([spec](../.cadre/tracks/sync-service/spec.md), [ADR 0027](adr/0027-shared-workspaces.md)).
+
+## Let agents settle sync conflicts, except over the owner's words
+
+Accepted on 2026-12-12. The owner decided, relayed by the orchestrator: "**Conflicts:** agents settle ordinary sync conflicts. Only a conflict over something the owner said, such as a threshold or a friction policy, needs the owner's words, and only those reach Waiting on you."
+
+So an agent settles a sync conflict with `orcnotes sync settle <id> --redo … | --drop --reason <text>`, and the conflict ends on every machine. A conflict over an operation recorded with the owner's words (`--user-said`), such as a threshold, a workspace friction policy, or a merge, needs fresh `--user-said` to settle, and only those conflicts show in Waiting on you. This follows decision 19 of [Build sync to the approved plan](#build-sync-to-the-approved-plan). The Cadre track `sync-service` builds it in phases 6 and 7 ([spec](../.cadre/tracks/sync-service/spec.md), [ADR 0028](adr/0028-two-way-replay.md)).
+
+## Accept sync's measurements, and keep each command's network time in one budget
+
+Accepted on 2026-12-12. The measurements phase 3 of the Cadre track `sync-service` waited on were run headless with test data on the owner's behalf (T3.10, [PR #203](https://github.com/Hexsis-LLC/orc-notes/pull/203)), and the orchestrator judged them acceptable:
+
+- a write shows on the other machine's app within 128 to 169 ms (the spec's NFR-004 asks for one second);
+- a day of 729 operations catches up in 5.4 s through the app, or 2.3 s through `sync now`;
+- a refused connection adds about 9 ms to a write;
+- a service that accepts the connection and never answers adds 1.51 to 1.53 s, 9 to 26 ms over NFR-004's 1.5 s ([issue #202](https://github.com/Hexsis-LLC/orc-notes/issues/202)).
+
+The owner then said, relayed by the orchestrator: "**Measure first:** done." So decision 14 of [Build sync to the approved plan](#build-sync-to-the-approved-plan) has its measurement, and two-way sync is built. To fix the overshoot, every network step a command takes, the catch-up before it and the send after it, counts against one budget of 1.5 seconds per command ([spec](../.cadre/tracks/sync-service/spec.md), FR-038).
+
+## Ship shared workspaces as 0.7.0, upgrading the service and every machine together
+
+Accepted on 2026-12-12. The owner decided, relayed by the orchestrator: "**Release:** phases 6 and 7 ship together as 0.7.0. The service and both machines upgrade together, and copies of other machines fold into one database where linked."
+
+So neither phase of two-way sync reaches a release alone. Only a 0.7.0 machine records the new operations; the release notes say to upgrade the sync service first, then every machine, and a 0.6.0 machine stops at the first operation it can't read, saying to update. Because the service deploys from `main`, every change to it before 0.7.0 keeps answering 0.6.0 machines as before. A workspace linked on a machine leaves its read-only copy for that machine's database; every other workspace stays in its copy. The orchestrator added, after review round 1 of [PR #206](https://github.com/Hexsis-LLC/orc-notes/pull/206) found that a 0.6.0 machine owning a linked workspace keeps no undo log and so can't rewind its own writes after it upgrades: `workspace link` and `workspace merge` refuse with `MACHINE_UPDATE_REQUIRED` unless the sync service lists the workspace's owning machine and every machine that links it on 0.7.0 or later ([spec](../.cadre/tracks/sync-service/spec.md), FR-050, NFR-011).
 
 ## Open
 

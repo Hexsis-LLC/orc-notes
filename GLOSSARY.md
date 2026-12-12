@@ -189,11 +189,19 @@ The **Operations** a **Machine** has recorded, kept in its database: those not y
 _Avoid_: Queue (alone), pending changes
 
 **Read-only copy**:
-A **Machine**'s copy of another machine's work, in its data folder, which it applies that machine's **Operations** into and never changes otherwise; the app shows it in its main views and the CLI reads it with `--machine`, labelled with its machine. Two-way sync folds the copies into the machine's own database. Only the machine a **Workspace** belongs to deletes it.
+A **Machine**'s copy of another machine's work, in its data folder, which it applies that machine's **Operations** into and never changes otherwise; the app shows it in its main views and the CLI reads it with `--machine`, labelled with its machine. A **Linked workspace** leaves the copy for the database of each machine that links it; on every other machine it stays in its **Owning machine**'s copy, with the work of every machine that links it.
 _Avoid_: Mirror, replica, cache
 
+**Linked workspace**:
+A **Workspace** written on more than one **Machine**: its **Owning machine** and each machine whose checkout joined it with `orcnotes workspace link`, or whose own workspace merged into it with `orcnotes workspace merge`, each of which holds it in its own database until it unlinks. Each **Session** in it still belongs to one machine.
+_Avoid_: Synced workspace, joined workspace
+
+**Unconfirmed operation**:
+An **Operation** a **Machine** has applied to its own database before the **Sync service** has placed it in its order, which the machine undoes and applies again when an earlier operation arrives. Its **Versions** aren't final until it's confirmed.
+_Avoid_: Pending operation, optimistic write, local change
+
 **Owning machine**:
-The **Machine** a **Workspace**'s work belongs to and changes on: the machine that first shared it, whose **Read-only copy** the other machines hold. An **Entry**'s owner is its **Session**, that session's harness, and the session's machine. A global, harness, or machine instruction's owner is the machine that made it, the only one where it changes.
+The **Machine** that first shared a **Workspace**, which **Machine-qualified references** to it name and whose **Read-only copy** machines that don't link it hold. A **Linked workspace** also changes on each machine that links it. An **Entry**'s owner is its **Session**, that session's harness, and the session's machine. A global, harness, or machine instruction's owner is the machine that made it, the only one where it changes.
 _Avoid_: Home machine, source machine, origin
 
 **Cursor**:
@@ -213,7 +221,7 @@ The `workspace.delete` **Operation** the **Sync service** keeps for good once it
 _Avoid_: Deletion marker, grave
 
 **Sync conflict**:
-An **Operation** that no longer fits once the operations ahead of it in the **Sync service**'s order are applied. It holds the **Session** that wrote it until its agent settles it.
+An **Operation** that no longer fits once the operations ahead of it in the **Sync service**'s order are applied, held with its **Session**'s later operations that depend on it. It holds that session on every **Machine**, under the same short ID, until an agent settles it by redoing or dropping it; one over the owner's words needs the owner's words to settle.
 _Avoid_: Merge conflict, clash (in code), collision
 
 ### Referencing
