@@ -30,7 +30,7 @@ impl Budget {
     pub const CONNECT: Duration = Duration::from_millis(1000);
 
     /// Less than this left isn't worth a request.
-    const SMALLEST: Duration = Duration::from_millis(10);
+    pub(crate) const SMALLEST: Duration = Duration::from_millis(10);
 
     /// A command's budget, [`Budget::PER_COMMAND`], not started yet.
     pub fn per_command() -> Budget {
@@ -43,6 +43,11 @@ impl Budget {
             total,
             started: OnceCell::new(),
         }
+    }
+
+    /// The whole budget, spent or not.
+    pub fn total(&self) -> Duration {
+        self.total
     }
 
     /// Starts the budget, at a command's first network step; later calls
