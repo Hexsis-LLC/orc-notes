@@ -13,7 +13,7 @@
   "executionId": "2026-12-12T10-41-26-835Z",
   "trackId": "session-overview-harness",
   "status": "in_progress",
-  "checkpoint": "T1.4:completed",
+  "checkpoint": "P1:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -33,15 +33,15 @@
       "kind": "phase",
       "phaseId": "P1",
       "dependencies": [],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "421504c3cd23846829c5d8c926a87a44d214c8e3",
+      "mergeCommit": "421504c3cd23846829c5d8c926a87a44d214c8e3",
+      "verification": "T1.1 to T1.6 complete. At 421504c3: cargo clippy --workspace --all-targets -D warnings clean; cargo test -p orcnotes-core -p orcnotes -p orcnotes-sync-server --no-fail-fast and scripts/test-desktop.sh --no-fail-fast passed at 0a5b5dbf, and the tests touched by 421504c3 (core setup_prompt, plumbing, session; desktop setup_prompt) pass. Schema 10 confirmed free on origin/main c1178a60. Phase learning written to learning.md.",
+      "approval": "Orchestrator approval of track-acca5d6ec0b8654abbd7cc95de0d2868 and 'Start phase 1 (core, CLI and sync) now'; UMV run headless by the agent per the plan's rule.",
       "blocker": null
     },
     "T1.1": {
@@ -222,16 +222,41 @@
         "T1.3",
         "T1.4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "0a5b5dbfddb910e86f0d84a2074e3ab7f3c36687",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "crates/orcnotes/tests/harness_sync.rs (10, two machines on the in-process sync service): the PC accepts and lists the Mac's registration by name and machine, starts a session and adds a harness instruction in it, is refused HARNESS_EXISTS for another name; the PC's copy replays the Mac's session start and resume in it; a registration made before connecting arrives in the machine share (AC-005); an older session.resume with no harness replays keeping the session's (AC-002); a session.start naming a harness the copy never received replays (FR-012). crates/orcnotes-core/tests/machine_share.rs adds share-with-only-harnesses, mirror holds only own rows, mirror refuses another machine's row, keep_from accepts/dedupes/doesn't re-share. cargo clippy --workspace --all-targets -D warnings clean; cargo test -p orcnotes-core -p orcnotes -p orcnotes-sync-server --no-fail-fast and scripts/test-desktop.sh --no-fail-fast all pass.",
+      "approval": "Orchestrator approval of track-acca5d6ec0b8654abbd7cc95de0d2868; 'Start phase 1 (core, CLI and sync) now'.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A machine with own registrations sends its machine share once even with no instructions or policies; the share confirmation doesn't list registrations, avoiding a change to MachineShare's pinned shape and the desktop IPC (recorded in ADR 0026).",
+          "Registrations are kept from copies in kept.rs's loop, on the same per-copy cursor as instructions, with INSERT ... ON CONFLICT DO NOTHING, and never removed."
+        ],
+        "failedApproaches": [
+          "Editing stored envelopes at $.body.args.harness: operation arguments are flattened into body, so the path is $.body.harness."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.6 phase verification, record schema 10 learning, complete P1; then push and read CI.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/harness_sync.rs",
+            "sha256": "529dd7974c079473cc6761b9aaea550e43bbb5189874cfeced86f4192b75f7e6"
+          },
+          {
+            "path": "crates/orcnotes/src/kept.rs",
+            "sha256": "188acfc78838e35588c9848ce71612a3aca6922a25febbcb28b912463e0918ae"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "8db82e41755190403dc70884b8c83de4a19b915390fec30bc11b7ef4c26542aa"
+          }
+        ]
+      }
     },
     "T1.6": {
       "id": "T1.6",
@@ -244,15 +269,15 @@
         "T1.4",
         "T1.5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "421504c3cd23846829c5d8c926a87a44d214c8e3",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Run headless by the agent with temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR over a scratch repository acme-shop (decision: agents run every check headless). The built CLI: session start --harness pi refused HARNESS_UNKNOWN with the harness add advice; harness add pi --name Pi registered it; a repeat said nothing changed; another name refused HARNESS_EXISTS naming this machine; harness list showed the built-in three then pi (registered on this machine); session start --harness pi started; session resume lead without --harness refused HARNESS_REQUIRED naming the set and the exact command with the recorded harness; resume --harness claude-code resumed and printed 'Harness changed from pi to claude-code'. Two-machine sync was verified by crates/orcnotes/tests/harness_sync.rs against the in-process sync service, not by hand. Not checked: a real sync service or real machines (never pointed at the owner's service, by rule).",
+      "approval": "Plan rule: every User Manual Verification is the agents' to run, headless and with test data (docs/product-decisions.md#let-agents-run-every-check-headless-never-the-owner).",
       "blocker": null
     },
     "P2": {
