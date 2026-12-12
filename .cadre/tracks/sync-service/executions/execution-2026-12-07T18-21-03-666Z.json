@@ -4,7 +4,7 @@
   "executionId": "2026-12-07T18-21-03-666Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "approved",
+  "checkpoint": "P5:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -671,15 +671,15 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "d4884de93051ba03c54c2e8b5069f0257b93ee2d",
+      "mergeCommit": "d4884de93051ba03c54c2e8b5069f0257b93ee2d",
+      "verification": "Every P3 task completed: T3.1-T3.9 product commits merged to main and released in 0.5.0, carried through 0.5.1 and 0.6.0. T3.10 recorded on 2026-12-12, run headless with test data on main at d4884de9 (Omarchy side on the owner's real machines in e421): write latency 128-169 ms to the app's read, 42-80 ms to B's CLI read; a day of 729 operations caught up in 5.4 s (app) and 2.3 s (sync now); Sync now, Settings › Sync Connect and Disconnect, the web UI's Machines page, the schema 6 backup and the replay test passed. One deviation: a write against a service that never answers adds 1.51-1.53 s, 9-26 ms over NFR-004's 1.5 s; filed #202 (low). Not run, accepted risks: the deployed service, the real app window, a black-holed connect, separate physical clocks.",
+      "approval": "Phase approval mode: the phase barrier T3.10 recorded on the owner's behalf under the owner's standing rule 'Let agents run every check headless, never the owner' (2026-12-11), by the orchestrator's test sub-agent with the orchestrator's approval to record these checks under the owner's standing rules (2026-12-12). No human approval is claimed.",
       "blocker": null
     },
     "T3.1": {
@@ -1191,15 +1191,15 @@
         "T3.8",
         "T3.9"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d4884de93051ba03c54c2e8b5069f0257b93ee2d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "T3.10, run headless on 2026-12-12 on the owner's behalf by the orchestrator's test sub-agent, on main at d4884de9 (0.6.0 plus PR #201's advice fix; no sync code differs from v0.6.0), release builds on one Mac. The Omarchy side passed earlier on the owner's real machines (Orc Notes entry e421). Setup: the repo's service (orcnotes-sync serve) on 127.0.0.1 with a temporary database; two temporary machines, Omarchy-test (A, slot 1) and Mac-test (B, slot 2), each with its own HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, added in the web UI and connected with `orcnotes sync connect`. B's app backend ran in process: AppState, the real sync worker and watcher, and ipc::handler in Tauri's mock runtime (no window). RESULTS. (1) Write latency, 20 runs, A's `entry add` start to visible on B: app path (worker applies, watcher's data-changed, the entries read the view does) 127.8-169.0 ms, mean ~152 ms (watcher's 250 ms poll included); B's CLI read (`--machine Omarchy-test`, worker live) 42-80 ms. A's write itself 32-80 ms. PASS (< 1 s). (2) Catch-up: B offline while A recorded a day of 729 operations (100 rounds of entry add, status, touch, log, fog add, fog dismiss, done, plus context checks; service seq 57 to 786); B's app worker started and caught up in 5.41 s (stream Live at 27 ms); a second day of 729 ops caught up by `orcnotes sync now` on B in 2.29 s. PASS (seconds). (3) Service down, `log add` on A: unconnected baseline 18.8-22.5 ms; service up 29.6-40.5 ms; port refused 29.2 ms (then ~25 ms, skipping the network for 30 s); a listener that accepts and never answers: 1529.1, 1537.0, 1534.9, 1529.8, 1532.4, 1545.7 ms (each 30 s apart), later writes within 30 s ~25 ms. Every write committed and said it was queued. DEVIATION: 1.51-1.53 s longer than the unconnected write, over NFR-004's 1.5 s by 9-26 ms; filed #202 (bug, low). (4) Sync now: CLI after recovery sent 12 queued and B received 17, counts in text and JSON; against the hung listener it refused SYNC_SERVICE_UNREACHABLE after ~10 s and kept everything queued; the app's sync_now (IPC) returned its counts and summary. PASS. (5) T2.6 carry-over: Settings › Sync's Disconnect and Connect through the app's own commands over IPC (sync_disconnect with a reason; then a new connect token from the web UI and sync_connect with exactly what sync_status showed to share): disconnected (stream off, paused), web UI showed Mac-test no longer Live within 4 s; reconnected as the same machine, Live within 2 s, its copy of Omarchy-test kept. PASS. Web UI Machines page read headless over HTTP after signing in with the secret: both machines with slot, status (Live / Seen), version 0.6.0 and operations behind; no <script>; unauthenticated /machines redirects to /sign-in. PASS. Schema 6 migration backup: a database written by v0.3.2 (schema 5, one entry) opened by this build left orcnotes.db.backup-v5-<stamp> at user_version 5 holding the entry, and the migrated database (schema 9) gave it a global ID; crates/orcnotes-core/tests/schema_6.rs (16) pass. Replay test crates/orcnotes/tests/replay.rs (22) pass, including the day-of-work catch-up and copy-equals-writer tests. NOT RUN, accepted risks: the deployed service at orc.ex3.dev behind its proxy and real network latency (loopback only; Omarchy's real catch-up of 969 ops in 25.3 s is in e421); the real Tauri window and WKWebView repaint (latency measured to data-changed plus the view's read, not pixels); a connect that black-holes (SYN unanswered, the 1 s connect budget) as opposed to a hung listener; two physical machines with separate clocks (both temp machines share one Mac's clock).",
+      "approval": "Recorded headless on the owner's behalf under the owner's standing rule 'Let agents run every check headless, never the owner' (docs/product-decisions.md, 2026-12-11); the orchestrator approved recording these checks under the owner's standing rules in its delegation of 2026-12-12. No human approval is claimed. #202 is open for the NFR-004 deviation.",
       "blocker": null
     },
     "P4": {
@@ -1209,15 +1209,15 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "d4884de93051ba03c54c2e8b5069f0257b93ee2d",
+      "mergeCommit": "d4884de93051ba03c54c2e8b5069f0257b93ee2d",
+      "verification": "Every P4 task completed: T4.1-T4.5 merged to main through PRs #132-#134 and #137 and released in 0.5.1, carried through 0.6.0. T4.6 (AC-028) recorded on 2026-12-12: the Omarchy side on the owner's real machines (e421), the Mac side headless on main at d4884de9 with two temporary machines and a loopback service: the built front end in headless Chromium over the real backend showed the other machine's workspace labelled with its machine, session and harness, its map, an entry with its human note, a session's log and Waiting on you, read-only, calling only read commands; Copy link gave orcnotes://Omarchy-test@ai-share/entry/e2311, which `orcnotes show` opened on the owning machine; `entry show --machine` read it, and writes were refused naming the machine. Not run, accepted risks: the real app window and WKWebView, the OS link handler, the deployed service.",
+      "approval": "Phase approval mode: the phase barrier T4.6 recorded on the owner's behalf under the owner's standing rule 'Let agents run every check headless, never the owner' (2026-12-11), by the orchestrator's test sub-agent with the orchestrator's approval to record these checks under the owner's standing rules (2026-12-12). No human approval is claimed.",
       "blocker": null
     },
     "T4.1": {
@@ -1475,15 +1475,15 @@
         "T4.4",
         "T4.5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d4884de93051ba03c54c2e8b5069f0257b93ee2d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "T4.6 (AC-028, the Mac side), run headless on 2026-12-12 on the owner's behalf by the orchestrator's test sub-agent, on main at d4884de9 with the same two temporary machines and loopback service as T3.10: Omarchy-test (A, owns workspace ai-share, session orch-a in t3-code) and Mac-test (B, the owner's machine in AC-028). The Omarchy side of AC-028 passed on the owner's real machines (e421). On A: parent e2301, question e2311 (asked, next by human, with a six-heading human note, part of e2301), child e2321 (blocked by e2311), and a log line. B's app backend ran in process (AppState, real sync worker, ipc::handler in Tauri's mock runtime, no window); the built front end (pnpm build, vite preview on 127.0.0.1) ran in headless Chromium with Tauri's IPC carried over loopback HTTP to that backend, so every view got the backend's real responses. RESULTS, all PASS: Workspaces tab shows ai-share labelled Read-only, \"Omarchy-test's workspace\", session orch-a t3-code, On Omarchy-test only, Waiting on you 1 (IPC workspaces: machine Omarchy-test, read_only true, sessions [{orch-a, t3-code, Omarchy-test}], reference orcnotes://Omarchy-test@ai-share). Map scoped to e2301 shows e2301, e2311, e2321, under the Omarchy-test Read-only band. Entry e2311 shows its human note in full, session orch-a, 'Answer in the agent's chat for session orch-a in T3 Code', the band 'Omarchy-test Read-only Copy as of 1m ago. Changes happen on Omarchy-test.'; IPC entry gives owner {session orch-a, harness t3-code, machine Omarchy-test}. Human-note view, session orch-a's log (the log line), and Waiting on you (ai-share · Omarchy-test e2311) open read-only. Commands the front end called across these views: build_reference, data_move_record, database_status, entries, entry, history, human_note, map, other_machines, platform, session_log, update_status, waiting_on_you, workspace, workspaces, and the deep-link plugin's get_current: reads only; no page errors. Copy link on the entry wrote orcnotes://Omarchy-test@ai-share/entry/e2311 to the (stand-in) clipboard; build_reference over IPC gives the same, and resolve_reference routes it to /m/<Omarchy-test id>/w/ai-share/entry/e2311. On A (the owning machine) `orcnotes show orcnotes://Omarchy-test@ai-share/entry/e2311` opens e2311. On B `orcnotes entry show e2311 --workspace ai-share --machine Omarchy-test` reads it ('From Omarchy-test's read-only copy, as of …', Owner: orch-a (t3-code) on Omarchy-test), and `show` of the reference does too. Writes on B are refused naming the machine: `entry status`/`entry add` in ai-share give WORKSPACE_ON_OTHER_MACHINE ('the workspace 'ai-share' belongs to Omarchy-test … run this there'), and a write with --machine is refused as a read-only flag naming Omarchy-test. STAND-INS (what wasn't real): the Tauri window and WKWebView (headless Chromium instead), Tauri's IPC transport (a loopback HTTP bridge into the real ipc::handler), the system clipboard (captured in page), and the deep-link plugin (stubbed); the CLI's `show` ran on temp machine A, not pasted to an agent on the real Omarchy (that part passed in e421). NOT RUN, accepted risks: the real app window and WKWebView rendering on the owner's Mac; macOS handing an orcnotes:// link to the installed app; the deployed service.",
+      "approval": "Recorded headless on the owner's behalf under the owner's standing rule 'Let agents run every check headless, never the owner' (docs/product-decisions.md, 2026-12-11); the orchestrator approved recording these checks under the owner's standing rules in its delegation of 2026-12-12. No human approval is claimed.",
       "blocker": null
     },
     "P5": {
@@ -1493,15 +1493,15 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "d4884de93051ba03c54c2e8b5069f0257b93ee2d",
+      "mergeCommit": "d4884de93051ba03c54c2e8b5069f0257b93ee2d",
+      "verification": "Every P5 task completed: T5.1-T5.4 merged to main through PR #142 and released in 0.5.1, carried through 0.6.0. T5.5 (AC-031) recorded on 2026-12-12: the renumbering part on the owner's real machines (e421, i50 as i510), the machine-scoped part headless on main at d4884de9 with two temporary machines and a loopback service: a machine instruction for Mac-test isn't due on Omarchy-test, a harness instruction for t3-code on Omarchy-test isn't due on Mac-test, global ones are due on both, and `orcnotes instructions` on each shows every scope and owner. Not run, accepted risks: real T3 Code sessions on the owner's machines, the deployed service, the app's Instructions screen in a real window.",
+      "approval": "Phase approval mode: the phase barrier T5.5 recorded on the owner's behalf under the owner's standing rule 'Let agents run every check headless, never the owner' (2026-12-11), by the orchestrator's test sub-agent with the orchestrator's approval to record these checks under the owner's standing rules (2026-12-12). No human approval is claimed.",
       "blocker": null
     },
     "T5.1": {
@@ -1713,15 +1713,15 @@
         "T5.3",
         "T5.4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d4884de93051ba03c54c2e8b5069f0257b93ee2d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "T5.5 (AC-031), run headless on 2026-12-12 on the owner's behalf by the orchestrator's test sub-agent, on main at d4884de9 with the same two temporary machines and loopback service as T3.10 (Omarchy-test, slot 1; Mac-test, slot 2). The renumbering part (i50 on the Mac as i510, due on Omarchy, 21 instructions every machine, none unapplied) passed on the owner's real machines (e421). This run covers the machine-scoped part. Added: on Omarchy-test `instructions add --layer machine --machine Mac-test` (i10) and a global one (i110); on Mac-test `--layer machine --machine Mac-test` (i20) and `--layer harness --harness t3-code --machine Omarchy-test` (i120); synced. RESULTS, all PASS: a new t3-code session on Omarchy-test is due i110 [global · every machine], i120 [harness t3-code · on Omarchy-test · from Mac-test] and i1, and NOT i10 or i20 (machine instructions for Mac-test). A new t3-code session on Mac-test is due i10 [machine Mac-test · from Omarchy-test], i20 [machine Mac-test], i110 [global · every machine · from Omarchy-test] and i1, and NOT i120 (t3-code on Omarchy-test only). `orcnotes instructions --session` on each groups them as Global, Harness, Machine and Workspace with each scope, and marks every instruction another machine owns 'from <machine>'; `instructions list` on each shows the same scopes and owners (i10 has no 'from' on Omarchy-test, which owns it, and 'from Omarchy-test' on Mac-test). The app's machine_instructions command on Mac-test returns each with its scope (layer, machine, harness) and owner machine. Numbers follow each machine's slot (i10/i110 from slot 1, i20/i120 from slot 2). NOT RUN, accepted risks: real T3 Code sessions on the owner's two machines (sessions were started with --harness t3-code on temp machines); the deployed service; the app's Instructions screen in a real window (its data checked through the backend command only).",
+      "approval": "Recorded headless on the owner's behalf under the owner's standing rule 'Let agents run every check headless, never the owner' (docs/product-decisions.md, 2026-12-11); the orchestrator approved recording these checks under the owner's standing rules in its delegation of 2026-12-12. No human approval is claimed.",
       "blocker": null
     },
     "P6": {
