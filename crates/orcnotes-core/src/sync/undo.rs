@@ -317,6 +317,11 @@ pub fn rewind(conn: &Connection, gid: &str) -> Result<Vec<Unconfirmed>> {
             )
         })?;
         conn.execute("DELETE FROM sync_undo WHERE op = ?1", [&op.op])?;
+        // A settle's conflict is in this machine's own log, which no undo
+        // log records, so rewinding it unsettles the conflict here.
+        if op.kind == "sync.settle" {
+            crate::sync::conflicts::unsettle(conn, &op.op)?;
+        }
     }
     Ok(ops)
 }
@@ -327,7 +332,27 @@ pub fn rewind(conn: &Connection, gid: &str) -> Result<Vec<Unconfirmed>> {
 pub fn apply_undo(conn: &Connection, undo: &str) -> Result<()> {
     let statements: Vec<String> = serde_json::from_str(undo)?;
     for statement in statements {
-        conn.execute_batch(&statement)?;
+        // A session taken back takes this machine's own records of it with
+        // it, which no undo log records: the context check's prints, and
+        // the conflicts naming its row, which still name it by global ID.
+        if let Some(session) = statement
+            .strip_prefix("DELETE FROM main.\"sessions\" WHERE rowid = ")
+            .and_then(|rowid| rowid.trim().parse::<i64>().ok())
+        {
+            conn.execute(
+                "DELETE FROM session_check_prints WHERE session_id = ?1",
+                [session],
+            )?;
+            conn.execute(
+                "UPDATE sync_conflicts SET session_id = NULL WHERE session_id = ?1",
+                [session],
+            )?;
+        }
+        conn.execute_batch(&statement).map_err(|error| {
+            let error = Error::from(error);
+            let shown: String = statement.chars().take(120).collect();
+            Error::new(error.code, format!("{} (at `{shown}`)", error.message))
+        })?;
     }
     Ok(())
 }

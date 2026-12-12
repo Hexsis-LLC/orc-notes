@@ -797,7 +797,20 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
     // the holds, acknowledgements, and carried-out instructions naming it
     // replay (review round 1 of #142, H2).
     import_instructions(&mut store, dir, applying)?;
-    let (mut store, result) = orcnotes_core::sync::scope::with_cursor(COPY_CURSOR, op.seq, || {
+    // A workspace other machines link records a conflict rather than stop,
+    // as every machine that links it does (sync-service FR-020).
+    let kind = applying.operation.kind();
+    if crate::conflicts::applies_with_conflicts(&kind) && linked_in(&store, applying)? {
+        let (back, applied) = orcnotes_core::sync::scope::with_cursor(COPY_CURSOR, op.seq, || {
+            crate::conflicts::apply(store, applying, Some(op.seq), &op.received_at)
+        });
+        store = back;
+        if let Err(error) = applied {
+            return stop_copy(store, envelope, op.seq, error.message);
+        }
+        return applied_in_copy(store, dir, envelope, applying, op);
+    }
+    let (store, result) = orcnotes_core::sync::scope::with_cursor(COPY_CURSOR, op.seq, || {
         match &applying.operation {
             // A machine's own instructions and policies, mirrored as rows, so
             // its later changes to them replay in its copy.
@@ -828,47 +841,72 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
         _ => Ok(()),
     };
     match result {
-        Ok(()) => {
-            // An operation that wrote nothing here, as one already so,
-            // still moves the copy's cursor; a whole sent in parts lets its
-            // parts go.
-            store.write_unscoped(|tx| {
-                advance(tx, COPY_CURSOR, op.seq)?;
-                tx.execute(
-                    "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
-                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    rusqlite::params![COPY_AS_OF, op.received_at],
-                )?;
-                // The machine's name as it wrote it, so the copy names it once
-                // the service no longer lists it (review round 3 of PR #142);
-                // another machine's operation of a workspace it holds, linked
-                // there, names that machine (FR-040).
-                let own = dir
-                    .file_name()
-                    .is_some_and(|machine| machine.to_str() == Some(applying.machine.as_str()));
-                if let Some(name) = own
-                    .then(|| serde_json::to_value(applying).ok())
-                    .flatten()
-                    .and_then(|value| value["body"]["writer"]["name"].as_str().map(str::to_owned))
-                {
-                    tx.execute(
-                        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
-                         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                        rusqlite::params![COPY_MACHINE_NAME, name],
-                    )?;
-                }
-                if let Operation::OperationPart(body) = &envelope.operation {
-                    tx.execute(
-                        "DELETE FROM sync_state WHERE key LIKE ?1",
-                        [format!("part:{}:%", body.args.of)],
-                    )?;
-                }
-                Ok(())
-            })?;
-            Ok(Outcome::Applied)
-        }
+        Ok(()) => applied_in_copy(store, dir, envelope, applying, op),
         Err(error) => stop_copy(store, envelope, op.seq, error.message),
     }
+}
+
+/// After `applying`, the operation `op` or the whole its parts make, applied
+/// in the copy in `dir`, as written or as nothing: moves the copy's cursor,
+/// keeps the time it's as of and its machine's name, and lets the parts go.
+fn applied_in_copy(
+    mut store: Store,
+    dir: &Path,
+    envelope: &Envelope,
+    applying: &Envelope,
+    op: &Relayed,
+) -> Result<Outcome> {
+    // An operation that wrote nothing here, as one already so,
+    // still moves the copy's cursor; a whole sent in parts lets its
+    // parts go.
+    store.write_unscoped(|tx| {
+        advance(tx, COPY_CURSOR, op.seq)?;
+        tx.execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params![COPY_AS_OF, op.received_at],
+        )?;
+        // The machine's name as it wrote it, so the copy names it once
+        // the service no longer lists it (review round 3 of PR #142);
+        // another machine's operation of a workspace it holds, linked
+        // there, names that machine (FR-040).
+        let own = dir
+            .file_name()
+            .is_some_and(|machine| machine.to_str() == Some(applying.machine.as_str()));
+        if let Some(name) = own
+            .then(|| serde_json::to_value(applying).ok())
+            .flatten()
+            .and_then(|value| value["body"]["writer"]["name"].as_str().map(str::to_owned))
+        {
+            tx.execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![COPY_MACHINE_NAME, name],
+            )?;
+        }
+        if let Operation::OperationPart(body) = &envelope.operation {
+            tx.execute(
+                "DELETE FROM sync_state WHERE key LIKE ?1",
+                [format!("part:{}:%", body.args.of)],
+            )?;
+        }
+        Ok(())
+    })?;
+    Ok(Outcome::Applied)
+}
+
+/// Whether the copy holds the workspace `envelope` acts in as one other
+/// machines link (sync-service FR-040).
+fn linked_in(store: &Store, envelope: &Envelope) -> Result<bool> {
+    let Some(gid) = &envelope.workspace else {
+        return Ok(false);
+    };
+    Ok(store.connection().query_row(
+        "SELECT EXISTS (SELECT 1 FROM workspace_links l JOIN workspaces w ON w.id = l.workspace_id
+                         WHERE w.gid = ?1)",
+        [gid],
+        |row| row.get(0),
+    )?)
 }
 
 /// A part a copy holds of an unfinished operation: its number, the `seq` it

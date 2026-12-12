@@ -1,0 +1,332 @@
+//! `orcnotes sync show` and `orcnotes sync settle` (sync-service FR-020):
+//! the sync conflicts this machine holds, its copies' included, and
+//! settling one that holds a session of this machine.
+
+use crate::context::Context;
+use crate::holders::{Holdings, Machine};
+use crate::output::{CommandResult, Output};
+use orcnotes_core::sync::conflicts::{self, Conflict};
+use orcnotes_core::types::Reason;
+use orcnotes_core::{Error, ErrorCode, Result, clock};
+use serde_json::{Value, json};
+
+/// A conflict, and the copy it's in, when it's in one.
+struct Listed {
+    conflict: Conflict,
+    copy: Option<Machine>,
+}
+
+/// `orcnotes sync show [<id>]`: every unsettled conflict here, or the one
+/// `id` names, settled or not.
+pub fn show(id: Option<&str>, ctx: &mut Context) -> CommandResult {
+    let data = ctx.store()?.data_dir();
+    let holdings = Holdings::read(&data)?;
+    let listed = match id {
+        Some(id) => {
+            let number = conflicts::parse_id(id)?;
+            let found = everywhere(ctx, &holdings, |conn| {
+                Ok(conflicts::find(conn, number)?.into_iter().collect())
+            })?;
+            if found.is_empty() {
+                return Err(conflicts::not_found(id).into());
+            }
+            found
+        }
+        None => everywhere(ctx, &holdings, conflicts::unsettled)?,
+    };
+    let shown: Vec<Value> = listed
+        .iter()
+        .map(|listed| to_json(listed, &holdings))
+        .collect();
+    let text = if listed.is_empty() {
+        "No sync conflicts.".to_owned()
+    } else {
+        listed
+            .iter()
+            .zip(&shown)
+            .map(|(listed, shown)| to_text(listed, shown))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let data = match id {
+        Some(_) => json!({ "conflict": shown.into_iter().next() }),
+        None => json!({ "conflicts": shown }),
+    };
+    Ok(Output::new(data, text))
+}
+
+/// The conflicts `read` finds in this machine's database, then in each
+/// copy here.
+fn everywhere(
+    ctx: &mut Context,
+    holdings: &Holdings,
+    read: impl Fn(&rusqlite::Connection) -> Result<Vec<Conflict>>,
+) -> Result<Vec<Listed>> {
+    let mut listed: Vec<Listed> = ctx
+        .read_db(&read)?
+        .into_iter()
+        .map(|conflict| Listed {
+            conflict,
+            copy: None,
+        })
+        .collect();
+    for copy in &holdings.copies {
+        // A copy that can't be read now is left out, as reads leave it.
+        let Ok(found) = copy.open().and_then(|mut store| store.read(&read)) else {
+            continue;
+        };
+        listed.extend(found.into_iter().map(|conflict| Listed {
+            conflict,
+            copy: Some(copy.machine.clone()),
+        }));
+    }
+    Ok(listed)
+}
+
+/// A machine's name, from its global ID.
+fn name_of(holdings: &Holdings, id: &str) -> String {
+    holdings
+        .this
+        .iter()
+        .chain(holdings.copies.iter().map(|copy| &copy.machine))
+        .chain(&holdings.known)
+        .find(|machine| machine.id == id)
+        .map_or_else(|| id.to_owned(), |machine| machine.name.clone())
+}
+
+/// The commands that settle `conflict`, when this machine settles it: one
+/// in this machine's database, of its own session, numbered.
+fn commands(listed: &Listed, holdings: &Holdings) -> Vec<String> {
+    let conflict = &listed.conflict;
+    let mine = holdings
+        .this
+        .as_ref()
+        .is_some_and(|this| this.id == conflict.machine);
+    match conflict.id() {
+        Some(id) if listed.copy.is_none() && mine && conflict.settled_at.is_none() => vec![
+            format!("orcnotes sync settle {id} --redo --reason <why>"),
+            format!("orcnotes sync settle {id} --drop --reason <why>"),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+fn to_json(listed: &Listed, holdings: &Holdings) -> Value {
+    let conflict = &listed.conflict;
+    json!({
+        "id": conflict.id(),
+        "workspace": conflict.workspace_name,
+        "session": conflict.session_name,
+        "machine": name_of(holdings, &conflict.machine),
+        "kind": conflict.kind,
+        "code": conflict.code,
+        "message": conflict.message,
+        "held": conflict.held.iter().map(|held| json!({"op": held.op, "kind": held.kind})).collect::<Vec<_>>(),
+        "raised_at": conflict.raised_at,
+        "settled": conflict.settled_at.as_ref().map(|at| json!({
+            "at": at,
+            "settlement": conflict.settlement,
+        })),
+        "copy": listed.copy.as_ref().map(|copy| copy.name.clone()),
+        "commands": commands(listed, holdings),
+    })
+}
+
+fn to_text(listed: &Listed, shown: &Value) -> String {
+    let conflict = &listed.conflict;
+    let id = conflict
+        .id()
+        .unwrap_or_else(|| "(not numbered yet: run `orcnotes sync now`)".to_owned());
+    let session = conflict.session_name.as_deref().unwrap_or("?");
+    let machine = shown["machine"].as_str().unwrap_or("?");
+    let place = match &listed.copy {
+        Some(copy) => format!(" in the copy of {}", copy.name),
+        None => String::new(),
+    };
+    let held: Vec<&str> = conflict
+        .held
+        .iter()
+        .map(|held| held.kind.as_str())
+        .collect();
+    let mut lines = vec![
+        format!(
+            "{id}  session {session} on {machine}, workspace '{}'{place}",
+            conflict.workspace_name
+        ),
+        format!(
+            "  its {} was refused where the sync service ordered it: {}: {}",
+            conflict.kind, conflict.code, conflict.message
+        ),
+        format!("  holds {}: {}", held.len(), held.join(", ")),
+    ];
+    if let Some(at) = &conflict.settled_at {
+        lines.push(format!(
+            "  settled ({}) at {at}",
+            conflict.settlement.as_deref().unwrap_or("?")
+        ));
+    }
+    let commands: Vec<String> = shown["commands"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|command| command.as_str().map(|command| format!("`{command}`")))
+        .collect();
+    if commands.is_empty() && conflict.settled_at.is_none() {
+        lines.push(format!("  settled on {machine}, by the session's agent"));
+    } else if !commands.is_empty() {
+        lines.push(format!("  settle: {}", commands.join(" or ")));
+    }
+    lines.join("\n")
+}
+
+/// `orcnotes sync settle <id> --redo|--drop --reason <text>`: settles a
+/// conflict holding a session of this machine, in that session, recording
+/// a `sync.settle` operation. With `--redo`, the held operations apply
+/// again here, in order, in the same transaction, and a refusal of any of
+/// them refuses the settle. Replayed on another machine, it marks the
+/// conflict settled, and the replay applies the held operations after it.
+pub fn settle(id: &str, redo: bool, reason: &str, ctx: &mut Context) -> CommandResult {
+    let settlement = if redo { "redo" } else { "drop" };
+    let number = conflicts::parse_id(id)?;
+    if ctx.is_replaying() {
+        ctx.store_write(|tx| {
+            let by = orcnotes_core::sync::scope::op();
+            conflicts::settle(tx, number, settlement, by.as_deref(), &clock::now()).map(|_| ())
+        })?;
+        return Ok(Output::new(json!({}), String::new()));
+    }
+    Reason::new(reason, "reason")?;
+    let data = ctx.store()?.data_dir();
+    let holdings = Holdings::read(&data)?;
+    let Some(this) = holdings.this.clone() else {
+        return Err(Error::new(
+            ErrorCode::SyncNotConnected,
+            "this machine isn't connected to a sync service, so it holds no sync conflicts to settle; connect it with `orcnotes sync connect`",
+        )
+        .into());
+    };
+    let found = ctx.read_db(|tx| conflicts::find(tx, number))?;
+    let Some(conflict) = found else {
+        let in_copy = everywhere(ctx, &holdings, |conn| {
+            Ok(conflicts::find(conn, number)?.into_iter().collect())
+        })?
+        .into_iter()
+        .find(|listed| listed.copy.is_some());
+        return Err(match in_copy {
+            Some(listed) => on_other_machine(id, &listed.conflict, &holdings),
+            None => conflicts::not_found(id),
+        }
+        .into());
+    };
+    if conflict.machine != this.id {
+        return Err(on_other_machine(id, &conflict, &holdings).into());
+    }
+    if let Some(at) = &conflict.settled_at {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "{id} was already settled ({}) at {at}",
+                conflict.settlement.as_deref().unwrap_or("?")
+            ),
+        )
+        .into());
+    }
+    // The settle acts in the conflict's workspace, and in the session it
+    // holds when that session is here: its operation names them.
+    ctx.workspace_flag = Some(conflict.workspace_name.clone());
+    ctx.session_flag = conflict
+        .session_here
+        .then(|| conflict.session_name.clone())
+        .flatten();
+    ctx.store()?.begin_catch_up()?;
+    let settled = settle_here(ctx, number, settlement, redo);
+    ctx.store()?.end_catch_up(settled.is_ok())?;
+    let conflict = settled?;
+    if let Some(session) = &ctx.session_flag.clone() {
+        ctx.act_in(session.clone());
+    }
+    let held = conflict.held.len();
+    let text = if redo {
+        format!(
+            "Settled {id} by doing it again: its {held} held {} applied again, in order.",
+            if held == 1 { "operation" } else { "operations" }
+        )
+    } else {
+        format!(
+            "Settled {id} by dropping it: its {held} held {} never apply.",
+            if held == 1 { "operation" } else { "operations" }
+        )
+    };
+    Ok(Output::new(
+        json!({
+            "conflict": id,
+            "settlement": settlement,
+            "session": conflict.session_name,
+            "held": held,
+        }),
+        text,
+    ))
+}
+
+/// Settles `sc<number>` in the catch-up's transaction, recording the
+/// settle's operation, and with `redo` applies the held operations again,
+/// keeping what they changed in the settle's undo log, so rewinding the
+/// settle takes them back too.
+fn settle_here(ctx: &mut Context, number: i64, settlement: &str, redo: bool) -> Result<Conflict> {
+    let conflict = ctx.store_write(|tx| {
+        let by = orcnotes_core::sync::scope::op();
+        conflicts::settle(tx, number, settlement, by.as_deref(), &clock::now())
+    })?;
+    if !redo {
+        return Ok(conflict);
+    }
+    let op: Option<String> = ctx.read_db(|tx| {
+        Ok(tx
+            .query_row(
+                "SELECT settled_by_op FROM sync_conflicts WHERE number = ?1",
+                [number],
+                |row| row.get(0),
+            )
+            .unwrap_or(None))
+    })?;
+    let mut store = ctx.take_store()?;
+    store.capture_undo();
+    let (mut store, redone) = crate::conflicts::redo(store, &conflict, &clock::system_now());
+    let undo = store.take_undo();
+    ctx.put_store(store);
+    redone?;
+    let undo = undo?;
+    if let Some(op) = op {
+        ctx.store()?.write_unscoped(|tx| {
+            use rusqlite::OptionalExtension;
+            let kept: Option<String> = tx
+                .query_row("SELECT undo FROM sync_undo WHERE op = ?1", [&op], |row| {
+                    row.get(0)
+                })
+                .optional()?;
+            if let Some(kept) = kept {
+                let mut statements: Vec<String> = serde_json::from_str(&undo)?;
+                statements.extend(serde_json::from_str::<Vec<String>>(&kept)?);
+                tx.execute(
+                    "UPDATE sync_undo SET undo = ?2 WHERE op = ?1",
+                    rusqlite::params![op, serde_json::to_string(&statements)?],
+                )?;
+            }
+            Ok(())
+        })?;
+    }
+    Ok(conflict)
+}
+
+/// The refusal for settling a conflict of another machine's session here.
+fn on_other_machine(id: &str, conflict: &Conflict, holdings: &Holdings) -> Error {
+    let machine = name_of(holdings, &conflict.machine);
+    let session = conflict.session_name.as_deref().unwrap_or("?");
+    Error::new(
+        ErrorCode::InvalidInput,
+        format!(
+            "{id} holds the session '{session}' on {machine}, and only that session's agent settles it: run `orcnotes sync settle {id} --redo --reason <why>` or `--drop --reason <why>` on {machine}"
+        ),
+    )
+    .with_details(json!({ "conflict": id, "machine": machine, "session": session }))
+}

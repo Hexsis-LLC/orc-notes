@@ -157,6 +157,19 @@ impl Context {
         }
     }
 
+    /// Takes the store out, opening it first, for work that holds it
+    /// whole, as replaying an operation does; [`Context::put_store`] gives
+    /// it back.
+    pub fn take_store(&mut self) -> Result<Store> {
+        self.store()?;
+        Ok(self.store.take().expect("opened above"))
+    }
+
+    /// Gives back the store [`Context::take_store`] took.
+    pub fn put_store(&mut self, store: Store) {
+        self.store = Some(store);
+    }
+
     /// The store, given back after a replay.
     pub fn into_store(self) -> Store {
         self.store.expect("a replaying context holds its store")
@@ -630,11 +643,17 @@ impl Context {
     ) -> Result<T> {
         let name = self.acting_name()?;
         let locator = self.locator()?;
+        let replaying = self.is_replaying();
         let mut known = None;
         let result = self.store_write(|tx| {
             let workspace = workspace::find(tx, &locator)?;
             let acting = session::acting(tx, &workspace, &name)?;
             known = Some(acting.name.clone());
+            // A sync conflict holds the session's writes until it's settled
+            // (sync-service FR-020); a replay applies what was written.
+            if !replaying {
+                ensure_no_conflict(tx, &acting)?;
+            }
             f(tx, &workspace, &acting)
         });
         if let Some(name) = known {
@@ -662,12 +681,15 @@ impl Context {
         f: impl FnOnce(&Connection, &Workspace) -> Result<T>,
     ) -> Result<T> {
         let locator = self.locator()?;
+        let replaying = self.is_replaying();
         let mut known = None;
         let result = self.store_write(|tx| {
             let workspace = workspace::find(tx, &locator)?;
-            known = session::find(tx, &workspace, name)
-                .ok()
-                .map(|found| found.name);
+            let found = session::find(tx, &workspace, name).ok();
+            known = found.as_ref().map(|found| found.name.clone());
+            if !replaying && let Some(found) = &found {
+                ensure_no_conflict(tx, found)?;
+            }
             f(tx, &workspace)
         });
         if let Some(name) = known {
@@ -675,4 +697,40 @@ impl Context {
         }
         result
     }
+}
+
+/// Refuses a write in `session` while a sync conflict holds it, with
+/// `SYNC_CONFLICT_PENDING` and the exact commands that settle it
+/// (sync-service FR-020): reads, `sync show`, `sync settle`, and the other
+/// `sync` commands still run (ADR 0006).
+fn ensure_no_conflict(tx: &Connection, session: &Session) -> Result<()> {
+    let Some(conflict) = orcnotes_core::sync::conflicts::pending_in(tx, session.id)? else {
+        return Ok(());
+    };
+    let held = conflict.held.len();
+    let together = match held {
+        1 => String::new(),
+        n => format!(
+            ", with the session's {} later operations held together",
+            n - 1
+        ),
+    };
+    let message = match conflict.id() {
+        Some(id) => format!(
+            "the session '{}' is held by the sync conflict {id}: its {} was refused where the sync service ordered it ({}: {}){together}; read it with `orcnotes sync show {id}`, then put right what refused it and run `orcnotes sync settle {id} --redo --reason <why>`, or let the held operations go with `orcnotes sync settle {id} --drop --reason <why>` (reads and the sync commands still work)",
+            session.name, conflict.kind, conflict.code, conflict.message
+        ),
+        None => format!(
+            "the session '{}' is held by a sync conflict: its {} was refused when this machine applied it again after another machine's work ({}: {}){together}; run `orcnotes sync now`, which gives the conflict its ID, then `orcnotes sync show` for the commands that settle it (reads and the sync commands still work)",
+            session.name, conflict.kind, conflict.code, conflict.message
+        ),
+    };
+    Err(
+        Error::new(ErrorCode::SyncConflictPending, message).with_details(serde_json::json!({
+            "conflict": conflict.id(),
+            "session": session.name,
+            "code": conflict.code,
+            "held": held,
+        })),
+    )
 }

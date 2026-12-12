@@ -252,6 +252,8 @@ impl Command {
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
                 | SyncCommand::Now => Kind::Skills,
+                SyncCommand::Show { .. } => Kind::Read,
+                SyncCommand::Settle { .. } => Kind::Write,
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => Kind::Write,
@@ -264,6 +266,8 @@ impl Command {
 const NO_SESSION: &str = "it neither acts in a session nor filters by one";
 const NAMES_ITS_SESSION: &str =
     "a `session` subcommand acts in the session it names as its argument";
+const SETTLES_IN_ITS_SESSION: &str =
+    "`sync settle` acts in the session the conflict holds, which it names";
 const MAPS_AN_ENTRY: &str =
     "`map --entry` maps the entry wherever it is, so it can't be limited to a session";
 
@@ -387,7 +391,9 @@ impl Command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
-                | SyncCommand::Now => uses(false),
+                | SyncCommand::Now
+                | SyncCommand::Show { .. } => uses(false),
+                SyncCommand::Settle { .. } => Some(SETTLES_IN_ITS_SESSION),
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => uses(false),
@@ -451,6 +457,9 @@ impl Command {
             // instructions due in a session belong to this machine's
             // sessions.
             Command::Show(_) | Command::Session(SessionCommand::Check { .. }) => false,
+            // `sync show` lists the conflicts in this machine's database and
+            // every copy here.
+            Command::Sync(_) => false,
             Command::Instructions(args) => {
                 matches!(args.command, Some(InstructionsCommand::List { .. }))
             }
@@ -572,7 +581,9 @@ impl Command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
-                | SyncCommand::Now => takes(false),
+                | SyncCommand::Now
+                | SyncCommand::Show { .. }
+                | SyncCommand::Settle { .. } => takes(false),
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => takes(false),
@@ -1957,6 +1968,30 @@ pub enum SyncCommand {
     /// Send everything this machine queued and fetch the other machines'
     /// work now, without waiting after a failed send.
     Now,
+    /// Show the sync conflicts this machine holds, its copies' included:
+    /// each with the refusal, the session it holds, the operations held with
+    /// it, and the exact commands that settle it.
+    Show {
+        /// One conflict, such as sc12.
+        id: Option<String>,
+    },
+    /// Settle a sync conflict holding a session of this machine, in that
+    /// session: --redo applies the operations it holds again, in order,
+    /// once what refused them is put right; --drop lets them go. Every
+    /// machine settles it the same way.
+    Settle {
+        /// The conflict, such as sc12.
+        id: String,
+        /// Apply the held operations again, in order.
+        #[arg(long, conflicts_with = "drop", required_unless_present = "drop")]
+        redo: bool,
+        /// Let the held operations go: they never apply anywhere.
+        #[arg(long)]
+        drop: bool,
+        /// Why, kept with the conflict on every machine.
+        #[arg(long, value_name = "TEXT")]
+        reason: String,
+    },
 }
 
 /// An on-or-off switch.
