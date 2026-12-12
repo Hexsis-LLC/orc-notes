@@ -134,6 +134,30 @@ impl<'a> Own<'a> {
             store.write_unscoped(|tx| copies::advance(tx, &key, op.seq))?;
             return Ok(Outcome::Skipped);
         }
+        // A snapshot never replaces a workspace linked here: what this
+        // machine wrote to it, its sessions, and its checkout would go
+        // (review of PR #209, H1; sync-service FR-041). It applies as
+        // nothing, logged.
+        if matches!(envelope.operation, Operation::WorkspaceSnapshot(_)) {
+            store.write_unscoped(|tx| {
+                copies::advance(tx, &key, op.seq)?;
+                tx.execute(
+                    "INSERT INTO sync_applied (seq, op, workspace, machine, kind, state, applied_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, 'noop', ?6)
+                     ON CONFLICT DO NOTHING",
+                    rusqlite::params![
+                        op.seq,
+                        envelope.op,
+                        gid,
+                        envelope.machine,
+                        envelope.operation.kind(),
+                        orcnotes_core::clock::now()
+                    ],
+                )?;
+                Ok(())
+            })?;
+            return Ok(Outcome::Skipped);
+        }
         if !self.rewound.contains_key(&gid) {
             let rewound = self.store()?.write_unscoped(|tx| undo::rewind(tx, &gid))?;
             self.rewound.insert(gid.clone(), rewound);
