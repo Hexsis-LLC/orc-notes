@@ -149,6 +149,35 @@ pub struct Holdings {
     /// Whether a rebuild can resume now: this machine is connected and not
     /// removed, so `sync now` runs (review of #132, L-b).
     pub resumable: bool,
+    /// Every machine the service last listed, for naming a machine that
+    /// links a workspace by its global ID (sync-service FR-040).
+    pub known: Vec<Machine>,
+}
+
+/// The machines that link a workspace (sync-service FR-040): its owning
+/// machine, the one that first shared it, and every machine that links it,
+/// the owning machine first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Linked {
+    pub owning_machine: Machine,
+    pub machines: Vec<Machine>,
+}
+
+impl Linked {
+    /// The machines it's shared with but `this`, for text: "mac and pc".
+    pub fn others(&self, this: Option<&Machine>) -> String {
+        let names: Vec<&str> = self
+            .machines
+            .iter()
+            .filter(|machine| this.is_none_or(|this| this.id != machine.id))
+            .map(|machine| machine.name.as_str())
+            .collect();
+        match names.as_slice() {
+            [] => String::new(),
+            [one] => (*one).to_owned(),
+            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        }
+    }
 }
 
 impl Holdings {
@@ -216,13 +245,115 @@ impl Holdings {
             }
         }
         found.sort_by_key(|copy| copy.machine.name.to_lowercase());
+        let known = connection
+            .map(|connection| {
+                connection
+                    .machines
+                    .iter()
+                    .map(|machine| Machine {
+                        id: machine.id.clone(),
+                        name: machine.name.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         Ok(Holdings {
             data: data.to_owned(),
             this,
             copies: found,
             rebuilding,
             resumable,
+            known,
         })
+    }
+
+    /// The machine with global ID `id`, named as the service last listed
+    /// it, or by its copy here, or else by its ID.
+    pub fn machine_by_id(&self, id: &str) -> Machine {
+        self.this
+            .iter()
+            .chain(self.known.iter())
+            .chain(self.copies.iter().map(|copy| &copy.machine))
+            .find(|machine| machine.id == id)
+            .cloned()
+            .unwrap_or_else(|| Machine {
+                id: id.to_owned(),
+                name: id.to_owned(),
+            })
+    }
+
+    /// The machines that link the workspace `workspace_id` in the database
+    /// `conn` reads, held by `holder`, or `None` for a workspace no other
+    /// machine links (sync-service FR-040).
+    pub fn linked(
+        &self,
+        conn: &rusqlite::Connection,
+        holder: &Holder,
+        workspace_id: i64,
+    ) -> Result<Option<Linked>> {
+        let links = orcnotes_core::sync::links::of(conn, workspace_id)?;
+        if links.is_empty() {
+            return Ok(None);
+        }
+        let owner = match links.iter().find(|link| link.first) {
+            Some(first) => self.machine_by_id(&first.machine),
+            None => match self.machine_of(holder) {
+                Some(owner) => owner,
+                None => return Ok(None),
+            },
+        };
+        let mut machines = vec![owner.clone()];
+        for link in &links {
+            if link.machine != owner.id {
+                machines.push(self.machine_by_id(&link.machine));
+            }
+        }
+        Ok(Some(Linked {
+            owning_machine: owner,
+            machines,
+        }))
+    }
+
+    /// The workspace named `name` in this machine's own database with the
+    /// machines that link it, when other machines do: a linked workspace,
+    /// whose references name its owning machine and resolve here
+    /// (sync-service FR-040).
+    pub fn linked_here(&self, name: &str) -> Result<Option<(Workspace, Linked)>> {
+        let Opened::Ready(mut store) = read_only::open(&self.data)? else {
+            return Ok(None);
+        };
+        let found = store.read(|tx| {
+            let Some(found) = find_named(tx, name)? else {
+                return Ok(None);
+            };
+            let linked = self.linked(tx, &Holder::Here, found.id)?;
+            Ok(linked.map(|linked| (found, linked)))
+        })?;
+        Ok(found)
+    }
+
+    /// Every other machine's workspace for the Git remote `remote`, by its
+    /// copy here: for an unlinked checkout of it (sync-service FR-039).
+    pub fn for_remote(&self, remote: &str) -> Vec<(Copy, String)> {
+        let mut found = Vec::new();
+        for copy in &self.copies {
+            let Ok(mut store) = copy.open() else {
+                continue;
+            };
+            let names: Vec<String> = store
+                .read(|tx| {
+                    let mut stmt = tx.prepare(
+                        "SELECT name FROM workspaces WHERE remote_url = ?1 ORDER BY name",
+                    )?;
+                    let names = stmt
+                        .query_map([remote], |row| row.get(0))?
+                        .collect::<rusqlite::Result<_>>()?;
+                    Ok(names)
+                })
+                .unwrap_or_default();
+            found.extend(names.into_iter().map(|name| (copy.clone(), name)));
+        }
+        found
     }
 
     /// The data folder these holdings are in.
@@ -333,6 +464,17 @@ impl Holdings {
     pub fn locate(&self, name: &str, machine: Option<&str>) -> Result<Located> {
         if let Some(machine) = machine {
             let holder = self.machine(machine)?;
+            // A linked workspace, qualified with its owning machine,
+            // resolves here on every machine that links it (FR-040).
+            if let Holder::Copy(copy) = &holder
+                && let Some((_, linked)) = self.linked_here(name)?
+                && linked.owning_machine.id == copy.machine.id
+            {
+                return Ok(Located {
+                    holder: Holder::Here,
+                    elsewhere: Vec::new(),
+                });
+            }
             if let Holder::Copy(copy) = &holder
                 && find_in(copy, name)?.is_none()
             {
@@ -452,6 +594,11 @@ impl Holdings {
         match holder {
             Holder::Copy(copy) => Ok(Some(copy.machine.name.clone())),
             Holder::Here => {
+                // A linked workspace's references name its owning machine
+                // on every machine that links it (FR-040).
+                if let Some((_, linked)) = self.linked_here(name)? {
+                    return Ok(Some(linked.owning_machine.name));
+                }
                 let Some(this) = &self.this else {
                     return Ok(None);
                 };

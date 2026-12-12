@@ -523,6 +523,14 @@ const REMOVE: &[&str] = &[
     "DELETE FROM transitions WHERE workflow_id IN (SELECT id FROM workflows WHERE workspace_id = ?1)",
     "DELETE FROM statuses WHERE workflow_id IN (SELECT id FROM workflows WHERE workspace_id = ?1)",
     "DELETE FROM workflows WHERE workspace_id = ?1",
+    // The machines that link it and its sync conflicts (sync-service
+    // phase 6), which name its sessions.
+    "DELETE FROM sync_conflicts WHERE workspace_id = ?1",
+    "DELETE FROM workspace_links WHERE workspace_id = ?1",
+    // The log of its operations applied here, and what undoes them.
+    "DELETE FROM sync_undo WHERE op IN (SELECT a.op FROM sync_applied a
+        JOIN workspaces w ON w.gid = a.workspace WHERE w.id = ?1)",
+    "DELETE FROM sync_applied WHERE workspace IN (SELECT gid FROM workspaces WHERE id = ?1)",
     "DELETE FROM sessions WHERE workspace_id = ?1",
     // SQLite may give a later workspace this one's id.
     "DELETE FROM refusals WHERE workspace_id = ?1",
@@ -530,7 +538,8 @@ const REMOVE: &[&str] = &[
     // its sending machine said it lives, by its global ID (revision 16).
     "DELETE FROM sync_state WHERE key IN (
         SELECT prefix || gid FROM workspaces,
-               (SELECT 'folder:' AS prefix UNION ALL SELECT 'located:' UNION ALL SELECT 'location:')
+               (SELECT 'folder:' AS prefix UNION ALL SELECT 'located:' UNION ALL SELECT 'location:'
+                UNION ALL SELECT 'linked_cursor:')
          WHERE id = ?1 AND gid IS NOT NULL)",
     "DELETE FROM workspaces WHERE id = ?1",
 ];

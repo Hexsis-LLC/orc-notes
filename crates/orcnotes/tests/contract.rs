@@ -706,8 +706,19 @@ fn shapes() -> Vec<(String, String)> {
     std::fs::create_dir_all(checkout.join(".git")).unwrap();
     record(
         "workspace link",
-        env.run_with(&checkout, &["--json", "workspace", "link", "received"], &[])
-            .json(),
+        env.run_with(
+            &checkout,
+            &[
+                "--json",
+                "workspace",
+                "link",
+                "received",
+                "--reason",
+                "Shared",
+            ],
+            &[],
+        )
+        .json(),
     );
     record("sync status", env.json(&["sync", "status"]));
     // A copy waiting to apply its machine's delete again, as one whose
@@ -1648,6 +1659,8 @@ mod given_the_error_codes {
                 "SYNC_NOT_CONNECTED",
                 "SYNC_OPERATION_REFUSED",
                 "WORKSPACE_NOT_LINKED",
+                "WORKSPACE_AMBIGUOUS",
+                "SYNC_COPY_STOPPED",
                 "MACHINE_UNKNOWN",
                 "INSTRUCTION_RENUMBERED",
                 "INSTRUCTION_ON_OTHER_MACHINE",
@@ -2067,7 +2080,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workspace link",
-        "{workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{already_linked:_,linked:_,workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "sync status",

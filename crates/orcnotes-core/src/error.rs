@@ -88,6 +88,12 @@ pub enum ErrorCode {
     SyncNotConnected,
     SyncOperationRefused,
     WorkspaceNotLinked,
+    /// A name several other machines' copies hold, given to `workspace link`
+    /// without `--machine` (sync-service FR-039).
+    WorkspaceAmbiguous,
+    /// The copy `workspace link` would move the workspace from stopped
+    /// (sync-service FR-039).
+    SyncCopyStopped,
     MachineUnknown,
     InstructionRenumbered,
     /// The instruction belongs to another machine, kept here from its copy
@@ -225,6 +231,8 @@ impl ErrorCode {
         ErrorCode::SyncNotConnected,
         ErrorCode::SyncOperationRefused,
         ErrorCode::WorkspaceNotLinked,
+        ErrorCode::WorkspaceAmbiguous,
+        ErrorCode::SyncCopyStopped,
         ErrorCode::MachineUnknown,
         ErrorCode::InstructionRenumbered,
         ErrorCode::InstructionOnOtherMachine,
@@ -335,6 +343,8 @@ impl ErrorCode {
             ErrorCode::SyncNotConnected => "SYNC_NOT_CONNECTED",
             ErrorCode::SyncOperationRefused => "SYNC_OPERATION_REFUSED",
             ErrorCode::WorkspaceNotLinked => "WORKSPACE_NOT_LINKED",
+            ErrorCode::WorkspaceAmbiguous => "WORKSPACE_AMBIGUOUS",
+            ErrorCode::SyncCopyStopped => "SYNC_COPY_STOPPED",
             ErrorCode::MachineUnknown => "MACHINE_UNKNOWN",
             ErrorCode::InstructionRenumbered => "INSTRUCTION_RENUMBERED",
             ErrorCode::InstructionOnOtherMachine => "INSTRUCTION_ON_OTHER_MACHINE",

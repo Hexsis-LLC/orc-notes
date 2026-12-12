@@ -234,7 +234,7 @@ fn given_a_connected_machine_with_a_synced_workspace_when_a_checkout_is_linked_t
 
     let before = outbox(&env).len();
 
-    env.ok(&["workspace", "link", "shared"]);
+    env.ok(&["workspace", "link", "shared", "--reason", "Shared"]);
 
     assert_eq!(outbox(&env).len(), before);
 }

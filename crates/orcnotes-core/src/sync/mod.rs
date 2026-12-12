@@ -8,6 +8,7 @@
 
 pub mod delete;
 pub mod identity;
+pub mod links;
 pub mod locate;
 pub mod operation;
 pub mod outbox;

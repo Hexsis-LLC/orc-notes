@@ -2205,6 +2205,26 @@ const MAP: &[Group] = &[
         rows: "workspace_id = ?1",
     },
     Group {
+        table: "workspace_links",
+        kind: Kind::Owned,
+        rows: "workspace_id = ?1",
+    },
+    Group {
+        table: "sync_conflicts",
+        kind: Kind::Owned,
+        rows: "workspace_id = ?1",
+    },
+    Group {
+        table: "sync_applied",
+        kind: Kind::Owned,
+        rows: "workspace = ?2",
+    },
+    Group {
+        table: "sync_undo",
+        kind: Kind::Owned,
+        rows: "op IN (SELECT op FROM sync_applied WHERE workspace = ?2)",
+    },
+    Group {
         table: "refusals",
         kind: Kind::MachineLocal,
         rows: "workspace_id IS NULL",
@@ -2227,13 +2247,14 @@ const MAP: &[Group] = &[
     Group {
         table: "sync_state",
         kind: Kind::Owned,
-        rows: "key IN ('folder:' || ?2, 'located:' || ?2, 'location:' || ?2)",
+        rows: "key IN ('folder:' || ?2, 'located:' || ?2, 'location:' || ?2, 'linked_cursor:' || ?2)",
     },
     Group {
         table: "sync_state",
         kind: Kind::MachineLocal,
         rows: "key NOT LIKE 'shared:%' AND key NOT LIKE 'folder:%'
-           AND key NOT LIKE 'located:%' AND key NOT LIKE 'location:%'",
+           AND key NOT LIKE 'located:%' AND key NOT LIKE 'location:%'
+           AND key NOT LIKE 'linked_cursor:%'",
     },
     Group {
         table: "machines",
@@ -2623,6 +2644,33 @@ fn seed_workspace(tx: &Transaction<'_>, name: &str) -> orcnotes_core::Result<i64
     id(
         "INSERT INTO workspace_renames (workspace_id, from_name, to_name, reason, session_id, renamed_at) VALUES (?1, ?2, ?3, 'a clearer name', ?4, ?5)",
         &[&w, &format!("{name}-before"), &name, &s1, &AT],
+    )?;
+    // The machines that link it, its operations applied here with what
+    // undoes them, and a sync conflict (sync-service phase 6).
+    id(
+        "INSERT INTO workspace_links (workspace_id, machine, first, reason, linked_at, op) VALUES (?1, 'gid-machine-other', 1, NULL, ?2, NULL)",
+        &[&w, &AT],
+    )?;
+    id(
+        "INSERT INTO sync_applied (seq, op, workspace, machine, kind, state, applied_at) VALUES (?1, ?2, ?3, 'gid-machine-other', 'entry.add', 'applied', ?4)",
+        &[
+            &w,
+            &format!("op-applied-{name}"),
+            &format!("gid-ws-{name}"),
+            &AT,
+        ],
+    )?;
+    id(
+        "INSERT INTO sync_undo (op, undo) VALUES (?1, '[]')",
+        &[&format!("op-applied-{name}")],
+    )?;
+    id(
+        "INSERT INTO sync_conflicts (number, seq, op, workspace_id, session_id, code, message, raised_at) VALUES (?1, ?1, ?2, ?1, ?3, 'ENTRY_NOT_FOUND', 'gone', ?4)",
+        &[&w, &format!("op-conflict-{name}"), &s1, &AT],
+    )?;
+    id(
+        "INSERT INTO sync_state (key, value) VALUES (?1, '1')",
+        &[&format!("linked_cursor:gid-ws-{name}")],
     )?;
     // Where it lives here, where this machine last said it lives, and where
     // its sending machine said it lives (workspace-locations).

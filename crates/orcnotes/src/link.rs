@@ -1,0 +1,459 @@
+//! `orcnotes workspace link`: joining this checkout to another machine's
+//! workspace for the same repository (sync-service FR-039, ADR 0027).
+//!
+//! The workspace moves, by global ID, from that machine's read-only copy
+//! into this machine's database, with every row and its history; other
+//! machines' sessions keep their machine. The copy no longer holds it, and
+//! its checkout here is this one. The link records a `workspace.link`
+//! operation in the same write, sent as every write is.
+
+use crate::context::Context;
+use crate::copies;
+use crate::holders::{Copy, Holder, Holdings, Linked, Machine};
+use orcnotes_core::sync::operation::Ref;
+use orcnotes_core::types::Reason;
+use orcnotes_core::workspace::{self, Workspace};
+use orcnotes_core::{Error, ErrorCode, Result, Store};
+use rusqlite::OptionalExtension;
+use serde_json::json;
+use std::path::{Path, PathBuf};
+
+/// The `sync_state` key holding the last service `seq` applied to the
+/// workspace with global ID `gid` in this machine's own database, which
+/// starts at its copy's cursor when it's linked.
+pub fn linked_cursor_key(gid: &str) -> String {
+    format!("linked_cursor:{gid}")
+}
+
+/// What linking did.
+pub struct Outcome {
+    pub workspace: Workspace,
+    pub linked: Option<Linked>,
+    /// Whether this checkout was already linked to it, so nothing changed.
+    pub already: bool,
+}
+
+impl Outcome {
+    pub fn data(&self) -> serde_json::Value {
+        json!({
+            "workspace": crate::output::to_value(&self.workspace),
+            "linked": self.linked,
+            "already_linked": self.already,
+        })
+    }
+}
+
+/// The advice placeholder for a reason, which the agent fills.
+const WHY: &str = "'<why>'";
+
+/// Links the checkout `ctx` runs in to the workspace `name`, in the copy of
+/// `machine` when it's given.
+pub fn link(ctx: &mut Context, name: &str, machine: Option<&str>, reason: &str) -> Result<Outcome> {
+    let reason = Reason::new(reason, "reason")?;
+    let cwd = ctx.cwd()?;
+    let Some(root) = orcnotes_core::detect::main_worktree_root(&cwd)? else {
+        return Err(Error::new(
+            ErrorCode::NotInWorkspace,
+            format!(
+                "this folder isn't inside a Git repository; run `orcnotes workspace link {name} --reason {WHY}` in the checkout to link"
+            ),
+        ));
+    };
+    let data = ctx.store()?.data_dir();
+    let held = Holdings::read(&data)?;
+    // Already linked, or a workspace received before copies (schema 6),
+    // which links in place as it always did (AC-034).
+    let here = ctx.read_db(|tx| {
+        let by_root = workspace::find_by_root(tx, &root)?;
+        let legacy: Option<Workspace> = match workspace::find_by_name(tx, name) {
+            Ok(found) if found.repo_root.is_none() => {
+                let received: Option<String> = tx.query_row(
+                    "SELECT received_at FROM workspaces WHERE id = ?1",
+                    [found.id],
+                    |row| row.get(0),
+                )?;
+                received.map(|_| found)
+            }
+            // A former name of a workspace here is refused with its new
+            // name, which the advice links.
+            Err(error) if error.code == ErrorCode::WorkspaceRenamed => return Err(error),
+            _ => None,
+        };
+        Ok((by_root, legacy))
+    })?;
+    if let (Some(own), _) = &here
+        && let Some((linked_ws, linked)) = held.linked_here(name)?
+        && linked_ws.id == own.id
+        && machine.is_none_or(|machine| named(&linked.owning_machine, machine))
+    {
+        return Ok(Outcome {
+            workspace: own.clone(),
+            linked: Some(linked),
+            already: true,
+        });
+    }
+    // `workspace::link` refuses a checkout with its own workspace here.
+    if let (_, Some(_)) = &here
+        && machine.is_none()
+    {
+        let linked = ctx.store_write(|tx| workspace::link(tx, &root, name))?;
+        return Ok(Outcome {
+            workspace: linked,
+            linked: None,
+            already: false,
+        });
+    }
+    let files = orcnotes_core::sync::settings::Files::in_dir(&data);
+    let Some(connection) = files.connection()? else {
+        return Err(Error::new(
+            ErrorCode::SyncNotConnected,
+            format!(
+                "this machine isn't connected to a sync service, so it holds no other machine's workspace to link; connect it with `orcnotes sync connect <url> --token <token>`, fetch the other machines' work with `orcnotes sync now`, then run `orcnotes workspace link {name} --reason {WHY}` again"
+            ),
+        ));
+    };
+    let this = Machine {
+        id: connection.machine.id.clone(),
+        name: connection.machine.name.clone(),
+    };
+    let copy = choose(&held, name, machine)?;
+    if let Some(stopped) = &copy.stopped {
+        return Err(Error::new(
+            ErrorCode::SyncCopyStopped,
+            format!(
+                "the copy of {} here stopped at the service's operation {}: {}; it may not hold the workspace's latest work, so it isn't linked; run `orcnotes sync now`, which starts the copy again where it can, then link again",
+                copy.machine.name, stopped.seq, stopped.why
+            ),
+        )
+        .with_details(json!({"machine": copy.machine.name, "stopped": stopped})));
+    }
+    let found = {
+        let mut store = copy.open()?;
+        store.read(|tx| {
+            let found = workspace::find_by_name(tx, name)?;
+            let remote: Option<String> = tx.query_row(
+                "SELECT remote_url FROM workspaces WHERE id = ?1",
+                [found.id],
+                |row| row.get(0),
+            )?;
+            Ok((found, remote))
+        })?
+    };
+    let (theirs, stored_remote) = found;
+    let advice = format!(
+        "orcnotes workspace link {} --machine {} --reason {WHY}",
+        theirs.name, copy.machine.name
+    );
+    let remote = orcnotes_core::detect::git_remote(&root);
+    match (&stored_remote, &remote) {
+        (Some(stored), Some(here)) if stored == here => {}
+        (Some(stored), Some(here)) => {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "{}'s workspace '{}' is for the Git remote {stored}, but this checkout's is {here}; run `{advice}` in a checkout of {stored}",
+                    copy.machine.name, theirs.name
+                ),
+            ));
+        }
+        (Some(stored), None) => {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "{}'s workspace '{}' is for the Git remote {stored}, but this checkout has no `origin`; run `{advice}` in a checkout of {stored}",
+                    copy.machine.name, theirs.name
+                ),
+            ));
+        }
+        (None, _) => {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "{}'s workspace '{}' isn't for a Git repository, so no checkout links to it; read it with `--workspace {} --machine {}`",
+                    copy.machine.name, theirs.name, theirs.name, copy.machine.name
+                ),
+            ));
+        }
+    }
+    if let (Some(own), _) = &here {
+        return Err(Error::new(
+            ErrorCode::WorkspaceExists,
+            format!(
+                "the repository at {} already has the workspace '{}' on this machine, which stays separate from {}'s '{}'; merging the two is the owner's choice, so ask them, and once they say so, merge them with `orcnotes workspace merge {} --machine {}`, which takes the owner's words",
+                root.display(),
+                own.name,
+                copy.machine.name,
+                theirs.name,
+                theirs.name,
+                copy.machine.name
+            ),
+        )
+        .with_details(json!({
+            "workspace": own.name,
+            "requested": theirs.name,
+            "machine": copy.machine.name,
+        })));
+    }
+    move_here(ctx, &held, &copy, &theirs, &root, &this, &reason)
+}
+
+/// Whether `machine`, as `--machine` gives it, names `known`.
+fn named(known: &Machine, machine: &str) -> bool {
+    known.name.eq_ignore_ascii_case(machine) || known.id == machine
+}
+
+/// The one copy that holds `name`, in the copy of `machine` when it's
+/// given.
+fn choose(held: &Holdings, name: &str, machine: Option<&str>) -> Result<Copy> {
+    let holding = match machine {
+        Some(machine) => match held.machine(machine)? {
+            Holder::Here => {
+                return Err(Error::new(
+                    ErrorCode::InvalidInput,
+                    format!(
+                        "{machine} is this machine, whose workspaces need no link; run Orc Notes in the workspace's own checkout"
+                    ),
+                ));
+            }
+            Holder::Copy(copy) => {
+                let holds = held
+                    .copies_holding(name)?
+                    .into_iter()
+                    .any(|holding| holding.machine.id == copy.machine.id);
+                if holds { vec![copy] } else { Vec::new() }
+            }
+        },
+        None => held.copies_holding(name)?,
+    };
+    match holding.as_slice() {
+        [copy] => Ok(copy.clone()),
+        [] => {
+            let searched: Vec<&Copy> = match machine {
+                Some(machine) => held
+                    .copies
+                    .iter()
+                    .filter(|copy| named(&copy.machine, machine))
+                    .collect(),
+                None => held.copies.iter().collect(),
+            };
+            for copy in searched {
+                if let Some(deleted) = crate::holders::deleted_in(copy, name) {
+                    let details = deleted.details.clone();
+                    let mut error = Error::new(
+                        ErrorCode::WorkspaceDeleted,
+                        format!(
+                            "{}; there's nothing to link, so make a new workspace for this checkout with `orcnotes init` if the user wants one",
+                            deleted
+                                .message
+                                .trim_end_matches(" Nothing on this machine needs doing.")
+                                .trim_end_matches('.')
+                        ),
+                    );
+                    if let Some(details) = details {
+                        error = error.with_details(details);
+                    }
+                    return Err(error);
+                }
+            }
+            Err(Error::new(
+                ErrorCode::WorkspaceNotFound,
+                format!(
+                    "no other machine's copy here holds a workspace named '{name}'; list every machine's workspaces with `orcnotes workspace list --all-machines`, then link one by its name"
+                ),
+            )
+            .with_details(json!({"workspace": name, "machine": machine})))
+        }
+        several => {
+            let mut machines: Vec<String> = several
+                .iter()
+                .map(|copy| copy.machine.name.clone())
+                .collect();
+            machines.sort_by_key(|machine| machine.to_lowercase());
+            let commands: Vec<String> = machines
+                .iter()
+                .map(|machine| {
+                    format!("`orcnotes workspace link {name} --machine {machine} --reason {WHY}`")
+                })
+                .collect();
+            Err(Error::new(
+                ErrorCode::WorkspaceAmbiguous,
+                format!(
+                    "{} each have a workspace named '{name}'; name the machine whose workspace this checkout joins: {}",
+                    machines.join(" and "),
+                    commands.join(", or ")
+                ),
+            )
+            .with_details(json!({"workspace": name, "machines": machines})))
+        }
+    }
+}
+
+/// Moves `theirs` from `copy` into this machine's database as the
+/// workspace of the checkout at `root`, linked by `this`.
+fn move_here(
+    ctx: &mut Context,
+    held: &Holdings,
+    copy: &Copy,
+    theirs: &Workspace,
+    root: &Path,
+    this: &Machine,
+    reason: &Reason,
+) -> Result<Outcome> {
+    // One applier at a time per copy: nothing applies into it while the
+    // workspace leaves it (sync-service FR-018).
+    let _lock = copies::lock_copy(&copy.dir)?;
+    let mut copy_store = Store::open(&copy.dir)?;
+    let (snapshot, links, cursor, gid) = copy_store.read(|tx| {
+        let snapshot = orcnotes_core::sync::snapshot::take(tx, theirs.id)?;
+        let links = orcnotes_core::sync::links::of(tx, theirs.id)?;
+        let cursor = copies::read_key(tx, copies::COPY_CURSOR)?.unwrap_or(0);
+        let gid = workspace::gid(tx, theirs)?.ok_or_else(|| {
+            Error::new(
+                ErrorCode::Storage,
+                format!(
+                    "the workspace '{}' in the copy has no global ID",
+                    theirs.name
+                ),
+            )
+        })?;
+        Ok((snapshot, links, cursor, gid))
+    })?;
+    let owner = copy.machine.clone();
+    let root_text = root.to_string_lossy().into_owned();
+    let workspace = ctx.store_write(|tx| {
+        let taken: Option<String> = tx
+            .query_row(
+                "SELECT repo_root FROM workspaces WHERE gid = ?1",
+                [&gid],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        if let Some(taken) = taken {
+            return Err(Error::new(
+                ErrorCode::WorkspaceExists,
+                format!(
+                    "{}'s workspace '{}' is already linked to the checkout at {taken} on this machine; run Orc Notes there",
+                    owner.name, theirs.name
+                ),
+            ));
+        }
+        orcnotes_core::sync::snapshot::apply(tx, &snapshot)?;
+        let id: i64 = tx.query_row("SELECT id FROM workspaces WHERE gid = ?1", [&gid], |row| {
+            row.get(0)
+        })?;
+        tx.execute(
+            "UPDATE workspaces SET repo_root = ?2 WHERE id = ?1",
+            rusqlite::params![id, root_text],
+        )?;
+        // A session the copy's machine ran before it connected names no
+        // machine, since it ran on the machine that held it: here it's
+        // that machine's, not this one's.
+        let owner_row = orcnotes_core::machine::remember(
+            tx,
+            &orcnotes_core::sync::scope::Machine {
+                gid: owner.id.clone(),
+                name: owner.name.clone(),
+                slot: 0,
+            },
+        )?;
+        tx.execute(
+            "UPDATE sessions SET machine_id = ?2 WHERE workspace_id = ?1 AND machine_id IS NULL",
+            rusqlite::params![id, owner_row],
+        )?;
+        let now = orcnotes_core::sync::scope::time().unwrap_or_else(orcnotes_core::clock::now);
+        orcnotes_core::sync::links::add(tx, id, &owner.id, true, None, &now, None)?;
+        for link in &links {
+            orcnotes_core::sync::links::add(
+                tx,
+                id,
+                &link.machine,
+                false,
+                link.reason.as_deref(),
+                &link.linked_at,
+                None,
+            )?;
+        }
+        let op = orcnotes_core::sync::scope::op();
+        orcnotes_core::sync::links::add(
+            tx,
+            id,
+            &this.id,
+            false,
+            Some(reason.as_str()),
+            &now,
+            op.as_deref(),
+        )?;
+        orcnotes_core::sync::links::record(
+            tx,
+            Ref {
+                gid: gid.clone(),
+                was: theirs.name.clone(),
+            },
+            reason.as_str(),
+        )?;
+        tx.execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params![linked_cursor_key(&gid), cursor.to_string()],
+        )?;
+        workspace::find_by_root(tx, root)?.ok_or_else(|| {
+            Error::new(ErrorCode::Storage, "the linked workspace didn't arrive here")
+        })
+    })?;
+    // The copy no longer holds it: from now on its operations apply here
+    // (FR-040).
+    copy_store.write_unscoped(|tx| orcnotes_core::sync::snapshot::remove_received(tx, &gid))?;
+    let linked = {
+        let conn = rusqlite::Connection::open(ctx.store()?.path())?;
+        held.linked(&conn, &Holder::Here, workspace.id)?
+    };
+    Ok(Outcome {
+        workspace,
+        linked,
+        already: false,
+    })
+}
+
+/// This checkout's root, for the advice of an unlinked checkout.
+pub fn checkout_root(cwd: &Path) -> Option<PathBuf> {
+    orcnotes_core::detect::main_worktree_root(cwd)
+        .ok()
+        .flatten()
+}
+
+/// The refusal for a checkout with no workspace here whose Git remote
+/// another machine's workspace is for (FR-039), or none.
+pub fn not_linked(held: &Holdings, root: &Path) -> Option<Error> {
+    let remote = orcnotes_core::detect::git_remote(root)?;
+    let found = held.for_remote(&remote);
+    let (copy, name) = found.first()?;
+    Some(
+        Error::new(
+            ErrorCode::WorkspaceNotLinked,
+            format!(
+                "the repository at {} isn't linked to a workspace here, but {}'s workspace '{name}' is for the same Git remote; join it with `orcnotes workspace link {name} --machine {} --reason {WHY}`, or make a separate workspace for this checkout with `orcnotes init`",
+                root.display(),
+                copy.machine.name,
+                copy.machine.name
+            ),
+        )
+        .with_details(json!({
+            "workspace": name,
+            "machine": copy.machine.name,
+            "repo_root": root.to_string_lossy(),
+        })),
+    )
+}
+
+/// The notice `init` gives in a checkout another machine's workspace is
+/// for (FR-039), or none.
+pub fn init_notice(held: &Holdings, root: &Path) -> Option<String> {
+    let remote = orcnotes_core::detect::git_remote(root)?;
+    let found = held.for_remote(&remote);
+    let (copy, name) = found.first()?;
+    Some(format!(
+        "{}'s workspace '{name}' is for this repository too, and stays separate from this one; to work in it instead, the owner can merge the two, and another checkout joins it with `orcnotes workspace link {name} --machine {} --reason {WHY}`",
+        copy.machine.name, copy.machine.name
+    ))
+}

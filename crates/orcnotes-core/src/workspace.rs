@@ -653,7 +653,7 @@ fn find_live(conn: &Connection, locator: &Locator) -> Result<Workspace> {
                 Some(name) => Error::new(
                     ErrorCode::WorkspaceNotLinked,
                     format!(
-                        "the repository at {} isn't linked to a workspace here, but the synced workspace '{name}' is for the same Git remote; link this checkout to it with `orcnotes workspace link {name}`",
+                        "the repository at {} isn't linked to a workspace here, but the synced workspace '{name}' is for the same Git remote; link this checkout to it with `orcnotes workspace link {name} --reason '<why>'`",
                         root.display()
                     ),
                 )
@@ -746,7 +746,7 @@ pub fn link(conn: &Connection, root: &Path, name: &str) -> Result<Workspace> {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
-                    "the workspace '{name}' is for the Git remote {stored}, but this checkout's is {here}; run `orcnotes workspace link {name}` in a checkout of {stored}"
+                    "the workspace '{name}' is for the Git remote {stored}, but this checkout's is {here}; run `orcnotes workspace link {name} --reason '<why>'` in a checkout of {stored}"
                 ),
             ));
         }
@@ -754,7 +754,7 @@ pub fn link(conn: &Connection, root: &Path, name: &str) -> Result<Workspace> {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
-                    "the workspace '{name}' is for the Git remote {stored}, but this checkout has no `origin`; run `orcnotes workspace link {name}` in a checkout of {stored}"
+                    "the workspace '{name}' is for the Git remote {stored}, but this checkout has no `origin`; run `orcnotes workspace link {name} --reason '<why>'` in a checkout of {stored}"
                 ),
             ));
         }
@@ -769,7 +769,8 @@ pub fn link(conn: &Connection, root: &Path, name: &str) -> Result<Workspace> {
     reread(conn, &target)
 }
 
-fn find_by_root(conn: &Connection, root: &Path) -> Result<Option<Workspace>> {
+/// The workspace whose checkout on this machine is `root`, if one is.
+pub fn find_by_root(conn: &Connection, root: &Path) -> Result<Option<Workspace>> {
     Ok(conn
         .query_row(
             &format!("{SELECT} WHERE w.repo_root = ?1"),
