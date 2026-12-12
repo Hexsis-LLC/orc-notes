@@ -232,11 +232,11 @@ fn given_a_connected_machine_with_a_synced_workspace_when_a_checkout_is_linked_t
              VALUES ('0193b000-0000-7000-8000-000000000001', 'shared', 't', 'github.com/acme/app', 't')",
     );
 
-    let before = outbox(&env).len();
+    let before = located(&outbox(&env)).len();
 
     env.ok(&["workspace", "link", "shared", "--reason", "Shared"]);
 
-    assert_eq!(outbox(&env).len(), before);
+    assert_eq!(located(&outbox(&env)).len(), before);
 }
 
 /// Machine A, connected, with its repository's workspace and a named one,

@@ -4,8 +4,9 @@
 //!
 //! This machine applies its own write at once, as an unconfirmed operation
 //! with an undo log ([`orcnotes_core::sync::undo`]). A catch-up of this
-//! machine's own database runs in one transaction, its cursor included
-//! ([`Own`]): when another machine's operation of a workspace held here
+//! machine's own database commits as it goes, at most [`PER_TRANSACTION`]
+//! operations a transaction, its cursor moved at the end ([`Own`]): when
+//! another machine's operation of a workspace held here
 //! arrives, this machine rewinds its unconfirmed operations of that
 //! workspace, applies the arrival, and applies them again on top, each
 //! where the service ordered it. Its own operation, relayed back, is
@@ -27,9 +28,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 /// A catch-up of this machine's own database: opened at its first
-/// operation, it holds the `apply.lock` of the workspaces linked here and
-/// one transaction, which [`Own::finish`] commits with the cursor. Dropped
-/// unfinished, as when applying fails, it rolls everything back.
+/// operation, it holds the `apply.lock` of the workspaces linked here and a
+/// transaction, which commits after [`PER_TRANSACTION`] operations, before
+/// an operation applied into a copy ([`Own::commit_so_far`]), and at
+/// [`Own::finish`] with the cursor. Dropped unfinished, as when applying
+/// fails, it rolls back the open transaction.
 pub(crate) struct Own<'a> {
     data: &'a Path,
     lock: Option<std::fs::File>,
@@ -37,7 +40,15 @@ pub(crate) struct Own<'a> {
     /// Per workspace, by global ID, this machine's unconfirmed operations
     /// rewound in this catch-up, oldest first, still to apply again.
     rewound: BTreeMap<String, Vec<undo::Unconfirmed>>,
+    /// How many operations the open transaction has applied or confirmed.
+    ops: usize,
 }
+
+/// The most operations one transaction of a catch-up applies or confirms
+/// here: it commits after them, and before an operation applied into a
+/// copy, so an agent's write in another process never waits on a whole
+/// page of them (sync-service FR-019, NFR-004; review of PR #210, M2).
+pub(crate) const PER_TRANSACTION: usize = 50;
 
 impl<'a> Own<'a> {
     pub(crate) fn new(data: &'a Path) -> Own<'a> {
@@ -46,7 +57,18 @@ impl<'a> Own<'a> {
             lock: None,
             store: None,
             rewound: BTreeMap::new(),
+            ops: 0,
         }
+    }
+
+    /// Counts one more operation into the open transaction, committing
+    /// what it applied first when it already holds [`PER_TRANSACTION`].
+    fn count(&mut self) -> Result<()> {
+        if self.ops >= PER_TRANSACTION {
+            self.commit_so_far()?;
+        }
+        self.ops += 1;
+        Ok(())
     }
 
     fn store(&mut self) -> Result<&mut Store> {
@@ -73,11 +95,22 @@ impl<'a> Own<'a> {
     /// This machine's own operation, relayed back with the `seq` the service
     /// gave it: confirmed, once every operation before it is applied, and
     /// applied again first when this catch-up rewound it.
+    ///
+    /// One sent in parts is confirmed at its last part's `seq`, where every
+    /// other machine applies it, and applied again whole (review of PR
+    /// #210, H).
     pub(crate) fn echo(&mut self, op: &Relayed) -> Result<()> {
         let Some(gid) = op.envelope.workspace.clone() else {
             return Ok(());
         };
-        let id = op.envelope.op.clone();
+        let (id, whole) = match &op.envelope.operation {
+            Operation::OperationPart(body) if body.args.part < body.args.parts => {
+                return Ok(());
+            }
+            Operation::OperationPart(body) => (body.args.of.clone(), None),
+            _ => (op.envelope.op.clone(), Some(op.envelope.clone())),
+        };
+        self.count()?;
         let logged: Option<(String, Option<i64>, String)> = self
             .store()?
             .connection()
@@ -99,8 +132,12 @@ impl<'a> Own<'a> {
                     // Applied again at the time this machine first applied
                     // it, which `--since` selects by (FR-019).
                     Some(_) => {
-                        let result = self.replay(&op.envelope, &applied_at)?;
-                        operations::verdict(&op.envelope.operation.kind(), result)
+                        let whole = match whole {
+                            Some(whole) => whole,
+                            None => own_whole(self.store()?.connection(), &id)?,
+                        };
+                        let result = self.replay(&whole, &applied_at)?;
+                        operations::verdict(&whole.operation.kind(), result)
                             .state()
                             .to_owned()
                     }
@@ -132,6 +169,7 @@ impl<'a> Own<'a> {
         // the service: `changes --since` and `log --since` select by this
         // (sync-service FR-019).
         let applied_at = orcnotes_core::clock::system_now();
+        self.count()?;
         let store = self.store()?;
         if copies::read_key(store.connection(), &key)?.is_some_and(|seq| op.seq <= seq) {
             return Ok(Outcome::Skipped);
@@ -140,9 +178,29 @@ impl<'a> Own<'a> {
             store.write_unscoped(|tx| copies::advance(tx, &key, op.seq))?;
             return Ok(Outcome::Skipped);
         }
-        if !self.rewound.contains_key(&gid) {
-            let rewound = self.store()?.write_unscoped(|tx| undo::rewind(tx, &gid))?;
-            self.rewound.insert(gid.clone(), rewound);
+        // A snapshot never replaces a workspace linked here: what this
+        // machine wrote to it, its sessions, and its checkout would go
+        // (review of PR #209, H1; sync-service FR-041). It applies as
+        // nothing, logged.
+        if matches!(envelope.operation, Operation::WorkspaceSnapshot(_)) {
+            store.write_unscoped(|tx| {
+                copies::advance(tx, &key, op.seq)?;
+                tx.execute(
+                    "INSERT INTO sync_applied (seq, op, workspace, machine, kind, state, applied_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, 'noop', ?6)
+                     ON CONFLICT DO NOTHING",
+                    rusqlite::params![
+                        op.seq,
+                        envelope.op,
+                        gid,
+                        envelope.machine,
+                        envelope.operation.kind(),
+                        orcnotes_core::clock::now()
+                    ],
+                )?;
+                Ok(())
+            })?;
+            return Ok(Outcome::Skipped);
         }
         // A part is kept until the last arrives, which applies the whole.
         let whole = match &envelope.operation {
@@ -194,12 +252,33 @@ impl<'a> Own<'a> {
             Some(Err(_)) => None,
             None => Some(envelope.clone()),
         };
-        let result = match (&applying, &whole) {
-            (Some(applying), _) => orcnotes_core::sync::scope::with_cursor(&key, op.seq, || {
-                self.replay(applying, &applied_at)
-            })?,
-            (None, Some(Err(why))) => Err(Error::new(ErrorCode::Storage, why.clone())),
-            (None, _) => Ok(()),
+        // This machine's unconfirmed operations of the workspace, which the
+        // service orders after it, are rewound first, once per transaction.
+        // When one can't be, nothing is: the arrival is a conflict here, and
+        // the catch-up goes on (review of PR #210, M1).
+        let mut unrewound = None;
+        if applying.is_some() && !self.rewound.contains_key(&gid) {
+            match self.store()?.write_unscoped(|tx| undo::rewind(tx, &gid))? {
+                Ok(rewound) => {
+                    self.rewound.insert(gid.clone(), rewound);
+                }
+                Err(why) => unrewound = Some(why),
+            }
+        }
+        let result = match (&applying, &whole, unrewound) {
+            (Some(_), _, Some(why)) => Err(Error::new(
+                ErrorCode::Storage,
+                format!(
+                    "this machine's own operations of the workspace, which the service ordered after it, couldn't be rewound: {why}"
+                ),
+            )),
+            (Some(applying), _, None) => {
+                orcnotes_core::sync::scope::with_cursor(&key, op.seq, || {
+                    self.replay(applying, &applied_at)
+                })?
+            }
+            (None, Some(Err(why)), _) => Err(Error::new(ErrorCode::Storage, why.clone())),
+            (None, _, _) => Ok(()),
         };
         let kind = applying.as_ref().map_or_else(
             || envelope.operation.kind(),
@@ -285,6 +364,7 @@ impl<'a> Own<'a> {
         };
         let committed = store.end_catch_up(true);
         self.lock = None;
+        self.ops = 0;
         committed
     }
 
@@ -293,15 +373,12 @@ impl<'a> Own<'a> {
     /// log: one that no longer applies as it did is logged as nothing,
     /// moot, or a conflict, and keeps no undo log.
     fn apply_again(&mut self, gid: &str, unconfirmed: &undo::Unconfirmed) -> Result<()> {
-        let (text, machine, applied_at): (String, String, String) =
-            self.store()?.connection().query_row(
-                "SELECT o.envelope, a.machine, a.applied_at
-                   FROM sync_outbox o JOIN sync_applied a ON a.op = o.op
-                  WHERE o.op = ?1",
-                [&unconfirmed.op],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )?;
-        let envelope = Envelope::from_json(&text)?;
+        let (machine, applied_at): (String, String) = self.store()?.connection().query_row(
+            "SELECT machine, applied_at FROM sync_applied WHERE op = ?1",
+            [&unconfirmed.op],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let envelope = own_whole(self.store()?.connection(), &unconfirmed.op)?;
         self.store()?.capture_undo();
         let result = self.replay(&envelope, &applied_at)?;
         let undo = self.store()?.take_undo()?;
@@ -327,10 +404,81 @@ impl<'a> Own<'a> {
     }
 }
 
+/// This machine's own operation `op`, whole, from its outbox: one split into
+/// parts to send is put back together from them, since its row under `op`
+/// then holds only its first part (review of PR #210, H).
+fn own_whole(conn: &rusqlite::Connection, op: &str) -> Result<Envelope> {
+    let text: String = conn.query_row(
+        "SELECT envelope FROM sync_outbox WHERE op = ?1",
+        [op],
+        |row| row.get(0),
+    )?;
+    let envelope = Envelope::from_json(&text)?;
+    if !matches!(envelope.operation, Operation::OperationPart(_)) {
+        return Ok(envelope);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT envelope FROM sync_outbox
+          WHERE kind = 'operation.part' AND json_extract(envelope, '$.body.of') = ?1
+          ORDER BY machine_seq",
+    )?;
+    let parts = stmt
+        .query_map([op], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut whole = String::new();
+    for text in parts {
+        if let Operation::OperationPart(body) = Envelope::from_json(&text)?.operation {
+            whole.push_str(&body.args.text);
+        }
+    }
+    Envelope::from_json(&whole)
+}
+
 impl Drop for Own<'_> {
     fn drop(&mut self) {
         if let Some(store) = self.store.as_mut() {
             let _ = store.end_catch_up(false);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A catch-up whose transaction is open, holding `ops` operations.
+    fn open_with(data: &Path, ops: usize) -> Own<'_> {
+        let mut own = Own::new(data);
+        own.store().unwrap();
+        own.ops = ops;
+        own
+    }
+
+    mod given_a_transaction_holding_as_many_operations_as_one_applies {
+        use super::*;
+
+        #[test]
+        fn when_one_more_is_counted_then_the_transaction_commits_first() {
+            let data = tempfile::tempdir().unwrap();
+            let mut own = open_with(data.path(), PER_TRANSACTION);
+
+            own.count().unwrap();
+
+            assert!(own.store.is_none());
+        }
+    }
+
+    mod given_a_transaction_holding_fewer_operations_than_one_applies {
+        use super::*;
+
+        #[test]
+        fn when_one_more_is_counted_then_the_transaction_stays_open() {
+            let data = tempfile::tempdir().unwrap();
+            let mut own = open_with(data.path(), PER_TRANSACTION - 1);
+
+            own.count().unwrap();
+
+            assert!(own.store.is_some());
         }
     }
 }
