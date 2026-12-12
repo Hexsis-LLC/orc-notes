@@ -78,7 +78,7 @@ mod given_three_workspaces_with_different_activity {
 
         fn act() -> Vec<overview::WorkspaceCard> {
             let mut test = setup();
-            test.read(|tx| overview::workspace_cards(tx))
+            test.read(overview::workspace_cards)
         }
 
         #[test]
@@ -125,7 +125,7 @@ mod given_entries_needing_the_human_in_two_workspaces {
 
         fn act() -> overview::Waiting {
             let mut test = setup();
-            test.read(|tx| overview::waiting_on_you(tx))
+            test.read(overview::waiting_on_you)
         }
 
         #[test]

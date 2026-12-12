@@ -1065,6 +1065,11 @@ pub(crate) fn ensure_none_pending(
     what: &str,
     retry: crate::session_work::Retry<'_>,
 ) -> Result<()> {
+    // Judged once, by the machine that wrote: a replay never refuses over it
+    // (sync-service FR-019).
+    if crate::sync::scope::replaying() {
+        return Ok(());
+    }
     let pending = pending(conn, workspace, session)?;
     if pending.is_empty() {
         return Ok(());

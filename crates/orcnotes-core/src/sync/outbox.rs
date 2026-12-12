@@ -5,10 +5,10 @@
 //! service gave it.
 
 use crate::error::Result;
-use rusqlite::{Connection, OptionalExtension, Transaction};
+use rusqlite::{Connection, OptionalExtension};
 
 /// How many operations wait in the outbox, unsent.
-pub fn queued(tx: &Transaction<'_>) -> Result<u64> {
+pub fn queued(tx: &Connection) -> Result<u64> {
     let exists: bool = tx.query_row(
         "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sync_outbox')",
         [],
@@ -31,7 +31,7 @@ pub fn queued(tx: &Transaction<'_>) -> Result<u64> {
 /// machine, and time, and the machine's next `machine_seq`. Outside a
 /// connected machine's write it records nothing and returns `None`.
 pub fn record(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     workspace: Option<String>,
     operation: crate::sync::operation::Operation,
 ) -> Result<Option<crate::sync::operation::Envelope>> {
@@ -44,7 +44,7 @@ pub fn record(
 /// [`record`] with the operation ID `op`, for a write that records several
 /// operations, as connecting records one snapshot per workspace.
 pub fn record_with_op(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     workspace: Option<String>,
     operation: crate::sync::operation::Operation,
     op: String,
@@ -101,7 +101,7 @@ pub fn record_with_op(
 /// The next `machine_seq` of the machine `machine`, counted per machine, so
 /// a machine with a new identity, as one removed and added again, starts
 /// at 1 with no gap.
-fn next_seq(tx: &Transaction<'_>, machine: &str) -> Result<i64> {
+fn next_seq(tx: &Connection, machine: &str) -> Result<i64> {
     use rusqlite::OptionalExtension;
     let key = format!("machine_seq:{machine}");
     let next = tx
@@ -139,7 +139,7 @@ pub enum Backlog {
 }
 
 /// Applies `backlog` to the outbox's unsent operations, in `tx`.
-pub fn settle_backlog(tx: &Transaction<'_>, backlog: &Backlog) -> Result<()> {
+pub fn settle_backlog(tx: &Connection, backlog: &Backlog) -> Result<()> {
     match backlog {
         Backlog::Keep => Ok(()),
         Backlog::Fresh => {
@@ -165,7 +165,7 @@ pub fn settle_backlog(tx: &Transaction<'_>, backlog: &Backlog) -> Result<()> {
 }
 
 /// Every operation in the outbox, oldest first.
-pub fn all(tx: &Transaction<'_>) -> Result<Vec<crate::sync::operation::Envelope>> {
+pub fn all(tx: &Connection) -> Result<Vec<crate::sync::operation::Envelope>> {
     let mut stmt = tx.prepare("SELECT envelope FROM sync_outbox ORDER BY id")?;
     let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
     rows.map(|row| crate::sync::operation::Envelope::from_json(&row?))
@@ -215,7 +215,7 @@ pub fn waiting(conn: &Connection) -> Result<u64> {
 }
 
 /// Marks each `(op, seq)` sent at `at`, with the `seq` the service gave it.
-pub fn mark_sent(tx: &Transaction<'_>, sent: &[(String, i64)], at: &str) -> Result<()> {
+pub fn mark_sent(tx: &Connection, sent: &[(String, i64)], at: &str) -> Result<()> {
     for (op, seq) in sent {
         tx.execute(
             "UPDATE sync_outbox SET sent_at = ?2, seq = ?3 WHERE op = ?1 AND sent_at IS NULL",
@@ -242,7 +242,7 @@ pub fn send_failed_at(conn: &Connection) -> Result<Option<String>> {
 }
 
 /// Records that a send failed at `at`, or, with `None`, that one succeeded.
-pub fn set_send_failed_at(tx: &Transaction<'_>, at: Option<&str>) -> Result<()> {
+pub fn set_send_failed_at(tx: &Connection, at: Option<&str>) -> Result<()> {
     match at {
         Some(at) => tx.execute(
             "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
@@ -272,7 +272,7 @@ pub const PART_TEXT: usize = 192 * 1024;
 /// moves up past them, and the machine's count with them; nothing sent ever
 /// moves. A receiver applies the whole once it holds every part. Returns how
 /// many operations it split.
-pub fn split_oversized(tx: &Transaction<'_>, machine: &str) -> Result<usize> {
+pub fn split_oversized(tx: &Connection, machine: &str) -> Result<usize> {
     split_over(tx, machine, SPLIT_OVER, None)
 }
 
@@ -286,7 +286,7 @@ pub fn split_oversized(tx: &Transaction<'_>, machine: &str) -> Result<usize> {
 /// its own op ID, which the service accepts for an operation marked
 /// scrubbed (workspace-delete revision 10).
 pub fn split_over(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     machine: &str,
     over: usize,
     only: Option<&[String]>,
@@ -442,7 +442,7 @@ pub(crate) fn chunks(text: &str, limit: usize) -> Vec<String> {
 /// unsent again, so they're sent again: the service lost them, as when it
 /// was restored from an earlier backup, and answered that it expects `from`
 /// next (review B M2 of PR #101). Returns how many it marked.
-pub fn resend_from(tx: &Transaction<'_>, machine: &str, from: i64) -> Result<usize> {
+pub fn resend_from(tx: &Connection, machine: &str, from: i64) -> Result<usize> {
     Ok(tx.execute(
         "UPDATE sync_outbox SET sent_at = NULL, seq = NULL
           WHERE machine = ?1 AND machine_seq >= ?2 AND sent_at IS NOT NULL",

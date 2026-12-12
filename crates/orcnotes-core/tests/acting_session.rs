@@ -6,7 +6,7 @@ use orcnotes_core::session::Session;
 use orcnotes_core::types::Reason;
 use orcnotes_core::workspace::Workspace;
 use orcnotes_core::{Error, ErrorCode, Result, fog};
-use rusqlite::Transaction;
+use rusqlite::Connection;
 use support::{TestWorkspace, mark_deleted, reason_of, start_session};
 
 /// Sessions a, b, and c. Session a owns e1 (blocked by e2), e2, and the
@@ -53,7 +53,7 @@ fn setup() -> Scenario {
 /// Runs a write as session b that must fail, returning the scenario after it
 /// and the error.
 fn refused_for_b(
-    write: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<()>,
+    write: impl FnOnce(&Connection, &Workspace, &Session) -> Result<()>,
 ) -> (Scenario, Error) {
     let mut scenario = setup();
     let workspace = scenario.workspace.clone();

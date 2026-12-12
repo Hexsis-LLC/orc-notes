@@ -158,6 +158,11 @@ pub fn ensure_none_overdue(
     acting: &Session,
     resolving: Option<&str>,
 ) -> Result<()> {
+    // Judged once, by the machine that wrote: a replay never refuses over it
+    // (sync-service FR-019).
+    if crate::sync::scope::replaying() {
+        return Ok(());
+    }
     let overdue = overdue(conn, workspace.id, Some(acting.id))?;
     if overdue.is_empty() {
         return Ok(());
@@ -292,6 +297,11 @@ pub fn ensure_no_stale_sessions(
     workspace: &Workspace,
     except: Option<i64>,
 ) -> Result<()> {
+    // Judged once, by the machine that wrote: a replay never refuses over it
+    // (sync-service FR-019).
+    if crate::sync::scope::replaying() {
+        return Ok(());
+    }
     let stale = stale_sessions(conn, workspace, except)?;
     let Some(rule) = idle_after(conn, workspace)?.filter(|_| !stale.is_empty()) else {
         return Ok(());

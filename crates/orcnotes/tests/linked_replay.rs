@@ -1,0 +1,603 @@
+//! Replaying a linked workspace in the service's order (sync-service
+//! FR-019, NFR-005; ADR 0028), through the in-process sync service: the
+//! mac, whose workspace `repo` is, with the session s1; and the pc, a
+//! checkout of the same repository that links it, with the session p1.
+//!
+//! A machine applies its own write at once, as an unconfirmed operation,
+//! keeping an undo log of it. When an operation arrives that the service
+//! ordered before own operations already applied, the machine rewinds them,
+//! applies it, and applies them again on top, all in one transaction with
+//! the cursor. Holds are facts the writer recorded, never judged again.
+
+mod support;
+
+use serde_json::Value;
+use support::Env;
+use support::sync_service::SyncService;
+
+const ORIGIN: &str = "git@github.com:Acme/App.git";
+
+fn set_origin(env: &Env) {
+    std::fs::write(
+        env.repo.join(".git/config"),
+        format!("[core]\n\tbare = false\n[remote \"origin\"]\n\turl = {ORIGIN}\n"),
+    )
+    .unwrap();
+}
+
+fn connect(env: &Env, service: &SyncService, token: &str) {
+    env.ok(&[
+        "sync",
+        "connect",
+        &service.url(),
+        "--token",
+        token,
+        "--share-workspaces",
+    ]);
+}
+
+/// The mac, with the workspace `repo`, its session s1 and the entry e1;
+/// and the pc, linked to it, with its session p1; both caught up.
+fn setup() -> (SyncService, Env, Env) {
+    let service = SyncService::start();
+    let (_, token) = service.add_machine("mac");
+    let mac = Env::new();
+    set_origin(&mac);
+    mac.ok(&["init"]);
+    mac.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+    mac.ack_pending("s1");
+    mac.write(&[
+        "entry",
+        "add",
+        "Ship the parser",
+        "--workflow",
+        "work",
+        "--status",
+        "todo",
+    ]);
+    connect(&mac, &service, &token);
+    mac.ok(&["sync", "now"]);
+    let (_, token) = service.add_machine("pc");
+    let pc = Env::new();
+    set_origin(&pc);
+    connect(&pc, &service, &token);
+    pc.ok(&["sync", "now"]);
+    pc.ok(&[
+        "workspace",
+        "link",
+        "repo",
+        "--reason",
+        "Work on the parser from the pc too.",
+    ]);
+    pc.ok(&["session", "start", "p1", "--harness", "codex"]);
+    pc.ack_pending("p1");
+    pc.ok(&["sync", "now"]);
+    mac.ok(&["sync", "now"]);
+    (service, mac, pc)
+}
+
+/// Runs a write in `session` with `--json`, requiring success.
+fn write_in(env: &Env, session: &str, args: &[&str]) -> Value {
+    let mut all = vec!["--json", "--session", session];
+    all.extend_from_slice(args);
+    let run = env.run(&all);
+    assert_eq!(run.code, 0, "{all:?} failed: {}{}", run.stdout, run.stderr);
+    run.json()
+}
+
+fn add_entry(env: &Env, session: &str, title: &str) {
+    write_in(
+        env,
+        session,
+        &[
+            "entry",
+            "add",
+            title,
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ],
+    );
+}
+
+fn connection(env: &Env) -> rusqlite::Connection {
+    rusqlite::Connection::open(env.data.join("orcnotes.db")).unwrap()
+}
+
+fn one<T: rusqlite::types::FromSql>(env: &Env, sql: &str) -> T {
+    connection(env)
+        .query_row(sql, [], |row| row.get(0))
+        .unwrap()
+}
+
+/// The ID of `env`'s latest operation in its outbox.
+fn last_op(env: &Env) -> String {
+    one(env, "SELECT op FROM sync_outbox ORDER BY id DESC LIMIT 1")
+}
+
+/// The state `env` logs the operation `op` as applied with, and its `seq`.
+fn applied(env: &Env, op: &str) -> (String, Option<i64>) {
+    connection(env)
+        .query_row(
+            "SELECT state, seq FROM sync_applied WHERE op = ?1",
+            [op],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap_or_else(|_| panic!("{op} isn't logged"))
+}
+
+fn undo_logs(env: &Env, op: &str) -> i64 {
+    connection(env)
+        .query_row(
+            "SELECT COUNT(*) FROM sync_undo WHERE op = ?1",
+            [op],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// Every entry of the workspace, by global ID, with its number, title,
+/// status, and session's global ID, sorted: what two machines hold alike,
+/// local IDs aside.
+fn entries(env: &Env) -> Vec<(String, i64, String, String, String)> {
+    let conn = connection(env);
+    let mut stmt = conn
+        .prepare(
+            "SELECT e.gid, e.number, e.title, st.name, s.gid FROM entries e
+               JOIN statuses st ON st.id = e.status_id
+               JOIN sessions s ON s.id = e.session_id
+              ORDER BY e.gid",
+        )
+        .unwrap();
+    stmt.query_map([], |row| {
+        Ok((
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+        ))
+    })
+    .unwrap()
+    .collect::<rusqlite::Result<_>>()
+    .unwrap()
+}
+
+/// The local row ID of the entry titled `title`.
+fn row_of(env: &Env, title: &str) -> i64 {
+    connection(env)
+        .query_row("SELECT id FROM entries WHERE title = ?1", [title], |row| {
+            row.get(0)
+        })
+        .unwrap()
+}
+
+fn cursor(env: &Env) -> i64 {
+    one(
+        env,
+        "SELECT CAST(value AS INTEGER) FROM sync_state WHERE key = 'cursor'",
+    )
+}
+
+mod given_the_pcs_own_write_to_the_linked_workspace {
+    use super::*;
+
+    mod when_it_writes {
+        use super::*;
+
+        fn act() -> (SyncService, Env, String) {
+            let (service, _mac, pc) = setup();
+            add_entry(&pc, "p1", "From the pc");
+            let op = last_op(&pc);
+            (service, pc, op)
+        }
+
+        #[test]
+        fn then_its_operation_is_logged_unconfirmed_with_no_seq() {
+            let (_service, pc, op) = act();
+
+            assert_eq!(applied(&pc, &op), ("unconfirmed".to_owned(), None));
+        }
+
+        #[test]
+        fn then_it_keeps_an_undo_log_of_it() {
+            let (_service, pc, op) = act();
+
+            assert_eq!(undo_logs(&pc, &op), 1);
+        }
+    }
+
+    mod when_it_syncs_with_nothing_ordered_before_it {
+        use super::*;
+
+        fn act() -> (SyncService, Env, String) {
+            let (service, _mac, pc) = setup();
+            add_entry(&pc, "p1", "From the pc");
+            let op = last_op(&pc);
+            pc.ok(&["sync", "now"]);
+            (service, pc, op)
+        }
+
+        #[test]
+        fn then_its_operation_is_confirmed_with_the_seq_the_service_gave_it() {
+            let (_service, pc, op) = act();
+            let seq: i64 = connection(&pc)
+                .query_row("SELECT seq FROM sync_outbox WHERE op = ?1", [&op], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+
+            assert_eq!(applied(&pc, &op), ("applied".to_owned(), Some(seq)));
+        }
+
+        #[test]
+        fn then_its_undo_log_is_dropped() {
+            let (_service, pc, op) = act();
+
+            assert_eq!(undo_logs(&pc, &op), 0);
+        }
+    }
+}
+
+mod given_the_mac_wrote_first_and_the_pc_wrote_before_catching_up {
+    use super::*;
+
+    mod when_the_pc_syncs {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Env, String) {
+            let (service, mac, pc) = setup();
+            add_entry(&mac, "s1", "From the mac");
+            mac.ok(&["sync", "now"]);
+            add_entry(&pc, "p1", "From the pc");
+            let op = last_op(&pc);
+            pc.ok(&["sync", "now"]);
+            (service, mac, pc, op)
+        }
+
+        #[test]
+        fn then_the_pc_holds_the_macs_entry() {
+            let (_service, _mac, pc, _op) = act();
+
+            assert_eq!(
+                one::<i64>(
+                    &pc,
+                    "SELECT COUNT(*) FROM entries WHERE title = 'From the mac'"
+                ),
+                1
+            );
+        }
+
+        #[test]
+        fn then_the_pcs_entry_is_applied_again_after_the_macs() {
+            let (_service, _mac, pc, _op) = act();
+
+            assert!(row_of(&pc, "From the pc") > row_of(&pc, "From the mac"));
+        }
+
+        #[test]
+        fn then_the_pcs_operation_is_confirmed() {
+            let (_service, _mac, pc, op) = act();
+
+            assert_eq!(applied(&pc, &op).0, "applied");
+        }
+
+        #[test]
+        fn then_no_undo_log_is_left() {
+            let (_service, _mac, pc, _op) = act();
+
+            assert_eq!(one::<i64>(&pc, "SELECT COUNT(*) FROM sync_undo"), 0);
+        }
+
+        #[test]
+        fn then_both_machines_hold_the_same_entries_once_the_mac_syncs() {
+            let (_service, mac, pc, _op) = act();
+            mac.ok(&["sync", "now"]);
+
+            assert_eq!(entries(&mac), entries(&pc));
+        }
+    }
+
+    mod when_the_pc_wrote_twice_and_syncs {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Env) {
+            let (service, mac, pc) = setup();
+            add_entry(&mac, "s1", "From the mac");
+            mac.ok(&["sync", "now"]);
+            add_entry(&pc, "p1", "First from the pc");
+            write_in(&pc, "p1", &["log", "add", "Parsed the first file."]);
+            pc.ok(&["sync", "now"]);
+            mac.ok(&["sync", "now"]);
+            (service, mac, pc)
+        }
+
+        #[test]
+        fn then_both_machines_hold_the_same_entries() {
+            let (_service, mac, pc) = act();
+
+            assert_eq!(entries(&mac), entries(&pc));
+        }
+
+        #[test]
+        fn then_the_pc_holds_its_log_line_once() {
+            let (_service, _mac, pc) = act();
+
+            assert_eq!(
+                one::<i64>(
+                    &pc,
+                    "SELECT COUNT(*) FROM log_lines WHERE text = 'Parsed the first file.'"
+                ),
+                1
+            );
+        }
+
+        #[test]
+        fn then_every_operation_of_the_pc_is_confirmed() {
+            let (_service, _mac, pc) = act();
+
+            assert_eq!(
+                one::<i64>(
+                    &pc,
+                    "SELECT COUNT(*) FROM sync_applied WHERE state = 'unconfirmed'"
+                ),
+                0
+            );
+        }
+    }
+}
+
+mod given_a_broken_undo_log_of_the_pcs_write {
+    use super::*;
+
+    mod when_the_pc_syncs_after_the_macs_earlier_write {
+        use super::*;
+
+        fn act() -> (SyncService, Env, i64, support::Run) {
+            let (service, mac, pc) = setup();
+            add_entry(&mac, "s1", "From the mac");
+            mac.ok(&["sync", "now"]);
+            add_entry(&pc, "p1", "From the pc");
+            pc.sql("UPDATE sync_undo SET undo = X'00ff00ff'");
+            let before = cursor(&pc);
+            let run = pc.run(&["--json", "sync", "now"]);
+            (service, pc, before, run)
+        }
+
+        #[test]
+        fn then_the_sync_fails() {
+            let (_service, _pc, _before, run) = act();
+
+            assert_ne!(run.code, 0, "{}", run.stdout);
+        }
+
+        #[test]
+        fn then_the_macs_entry_isnt_applied() {
+            let (_service, pc, _before, _run) = act();
+
+            assert_eq!(
+                one::<i64>(
+                    &pc,
+                    "SELECT COUNT(*) FROM entries WHERE title = 'From the mac'"
+                ),
+                0
+            );
+        }
+
+        #[test]
+        fn then_the_pcs_entry_is_still_there() {
+            let (_service, pc, _before, _run) = act();
+
+            assert_eq!(
+                one::<i64>(
+                    &pc,
+                    "SELECT COUNT(*) FROM entries WHERE title = 'From the pc'"
+                ),
+                1
+            );
+        }
+
+        #[test]
+        fn then_the_cursor_doesnt_move() {
+            let (_service, pc, before, _run) = act();
+
+            assert_eq!(cursor(&pc), before);
+        }
+    }
+}
+
+mod given_a_session_the_pcs_clock_finds_stale {
+    use super::*;
+
+    mod when_the_mac_starts_another_session_and_the_pc_syncs {
+        use super::*;
+
+        fn act() -> (SyncService, Env, String) {
+            let (service, mac, pc) = setup();
+            pc.sql(
+                "UPDATE workspaces SET session_idle_after_secs = 3600;
+                 UPDATE sessions SET last_activity_at = '2026-01-01T00:00:00Z' WHERE name = 's1';",
+            );
+            mac.ok(&["session", "start", "s2", "--harness", "claude-code"]);
+            let op = last_op(&mac);
+            mac.ok(&["sync", "now"]);
+            pc.ok(&["sync", "now"]);
+            (service, pc, op)
+        }
+
+        #[test]
+        fn then_the_pc_applies_it() {
+            let (_service, pc, op) = act();
+
+            assert_eq!(applied(&pc, &op).0, "applied");
+        }
+
+        #[test]
+        fn then_the_pc_holds_the_session() {
+            let (_service, pc, _op) = act();
+
+            assert_eq!(
+                one::<i64>(&pc, "SELECT COUNT(*) FROM sessions WHERE name = 's2'"),
+                1
+            );
+        }
+    }
+}
+
+mod given_both_machines_move_the_entry_to_the_pcs_session {
+    use super::*;
+
+    mod when_the_pc_moved_it_before_catching_up_and_syncs {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Env, String) {
+            let (service, mac, pc) = setup();
+            write_in(
+                &mac,
+                "s1",
+                &[
+                    "entry",
+                    "move",
+                    "e1",
+                    "--to-session",
+                    "p1",
+                    "--reason",
+                    "The pc works on it now.",
+                ],
+            );
+            mac.ok(&["sync", "now"]);
+            write_in(
+                &pc,
+                "p1",
+                &[
+                    "entry",
+                    "move",
+                    "e1",
+                    "--to-session",
+                    "p1",
+                    "--reason",
+                    "Taking the parser over.",
+                ],
+            );
+            let op = last_op(&pc);
+            pc.ok(&["sync", "now"]);
+            (service, mac, pc, op)
+        }
+
+        #[test]
+        fn then_the_pcs_move_is_logged_as_already_so() {
+            let (_service, _mac, pc, op) = act();
+
+            assert_eq!(applied(&pc, &op).0, "noop");
+        }
+
+        #[test]
+        fn then_the_mac_logs_it_as_already_so_too() {
+            let (_service, mac, _pc, op) = act();
+            mac.ok(&["sync", "now"]);
+
+            assert_eq!(applied(&mac, &op).0, "noop");
+        }
+
+        #[test]
+        fn then_both_machines_hold_the_same_entries() {
+            let (_service, mac, pc, _op) = act();
+            mac.ok(&["sync", "now"]);
+
+            assert_eq!(entries(&mac), entries(&pc));
+        }
+    }
+}
+
+mod given_the_instruction_an_ack_clears_is_no_longer_pending_on_the_pc {
+    use super::*;
+
+    mod when_the_macs_ack_arrives {
+        use super::*;
+
+        fn act() -> (SyncService, Env, String) {
+            let (service, mac, pc) = setup();
+            mac.ok(&[
+                "--session",
+                "s1",
+                "instructions",
+                "add",
+                "Read the parser notes.",
+                "--layer",
+                "workspace",
+                "--cadence",
+                "every:1",
+            ]);
+            write_in(&mac, "s1", &["log", "add", "Read the grammar."]);
+            mac.ok(&["sync", "now"]);
+            pc.ok(&["sync", "now"]);
+            pc.sql(
+                "DELETE FROM pending_instructions
+                  WHERE session_id = (SELECT id FROM sessions WHERE name = 's1')",
+            );
+            mac.ack_pending("s1");
+            let op = last_op(&mac);
+            mac.ok(&["sync", "now"]);
+            pc.ok(&["sync", "now"]);
+            (service, pc, op)
+        }
+
+        #[test]
+        fn then_the_pc_logs_it_as_moot() {
+            let (_service, pc, op) = act();
+
+            assert_eq!(applied(&pc, &op).0, "moot");
+        }
+    }
+}
+
+mod given_another_machines_session_with_a_harness_this_build_doesnt_know {
+    use super::*;
+
+    fn act(harness: &str) -> (SyncService, Env, String) {
+        let (service, mac, pc) = setup();
+        mac.ok(&["session", "start", "s2", "--harness", "claude-code"]);
+        let op = last_op(&mac);
+        mac.ok(&["sync", "now"]);
+        // As a newer build that knows the harness would have written it.
+        service.execute(&format!(
+            "UPDATE operations SET envelope = replace(envelope, '\"claude-code\"', '\"{harness}\"')
+              WHERE op = '{op}'"
+        ));
+        pc.ok(&["sync", "now"]);
+        (service, pc, op)
+    }
+
+    mod when_its_name_is_well_formed {
+        use super::*;
+
+        #[test]
+        fn then_the_pc_applies_its_start() {
+            let (_service, pc, op) = act("zed-agent");
+
+            assert_eq!(applied(&pc, &op).0, "applied");
+        }
+
+        #[test]
+        fn then_the_pc_holds_the_session_with_that_harness() {
+            let (_service, pc, _op) = act("zed-agent");
+
+            assert_eq!(
+                one::<String>(&pc, "SELECT harness FROM sessions WHERE name = 's2'"),
+                "zed-agent"
+            );
+        }
+    }
+
+    mod when_its_name_isnt_well_formed {
+        use super::*;
+
+        #[test]
+        fn then_the_pc_doesnt_apply_its_start() {
+            let (_service, pc, op) = act("Not A Harness");
+
+            assert_ne!(applied(&pc, &op).0, "applied");
+        }
+    }
+}

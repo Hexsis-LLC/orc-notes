@@ -525,7 +525,7 @@ mod given_entries_in_waiting {
     fn mark(
         options: ChangeOptions<'_>,
     ) -> impl FnOnce(
-        &rusqlite::Transaction<'_>,
+        &rusqlite::Connection,
         &Workspace,
         &Session,
     ) -> orcnotes_core::Result<workflow::Workflow> {
@@ -694,11 +694,7 @@ mod given_entries_in_doing {
     /// Runs a refused workflow change and returns its error with the
     /// statuses of e1 to e3 and the version count after it.
     fn refused(
-        change: impl FnOnce(
-            &rusqlite::Transaction<'_>,
-            &Workspace,
-            &Session,
-        ) -> orcnotes_core::Result<()>,
+        change: impl FnOnce(&rusqlite::Connection, &Workspace, &Session) -> orcnotes_core::Result<()>,
     ) -> (Error, Vec<String>, i64) {
         let (mut test, workspace, session) = setup_doing();
         let error = test.write_err(|tx| change(tx, &workspace, &session));

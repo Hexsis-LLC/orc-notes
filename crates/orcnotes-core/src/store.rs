@@ -60,6 +60,12 @@ pub struct Store {
     /// The connected machine its writes are by, if this machine is
     /// connected to a sync service.
     writer: Option<crate::sync::scope::Writer>,
+    /// Whether a catch-up's transaction is open ([`Store::begin_catch_up`]),
+    /// so each write runs in a savepoint of it.
+    catching_up: bool,
+    /// The changesets of the writes made since [`Store::capture_undo`], when
+    /// they're kept for an undo log.
+    captured: Option<Vec<Vec<String>>>,
 }
 
 impl Store {
@@ -108,6 +114,8 @@ impl Store {
             conn,
             path,
             writer: None,
+            catching_up: false,
+            captured: None,
         })
     }
 
@@ -159,11 +167,13 @@ impl Store {
         &self.conn
     }
 
-    /// Runs `f` in one read transaction.
-    pub fn read<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Deferred)?;
+    /// Runs `f` in one read transaction, or, during a catch-up, in its
+    /// transaction.
+    pub fn read<T>(&mut self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        if self.catching_up {
+            return f(&self.conn);
+        }
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Deferred)?;
         let value = f(&tx)?;
         tx.commit()?;
         Ok(value)
@@ -172,39 +182,136 @@ impl Store {
     /// Runs `f` in one `BEGIN IMMEDIATE` transaction, committing only when it
     /// succeeds, so a failed command leaves the database as it was. The
     /// write takes one time, this machine's clock when it begins, which
-    /// every row it writes carries ([`crate::sync::scope`]).
-    pub fn write<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+    /// every row it writes carries ([`crate::sync::scope`]). During a
+    /// catch-up it runs in a savepoint of the catch-up's transaction
+    /// instead. A connected machine's own write to a workspace held here
+    /// keeps an undo log of what it changed (sync-service FR-019).
+    pub fn write<T>(&mut self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let writer = self.writer.clone();
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        // A replay sets its own scope, the operation's, around its writes.
-        if crate::sync::scope::time().is_some() {
-            let value = f(&tx)?;
-            crate::sync::scope::store_cursor(&tx)?;
-            tx.commit()?;
-            return Ok(value);
+        let replaying = crate::sync::scope::time().is_some();
+        let own = writer.is_some() && !replaying;
+        let mut session = if own || self.captured.is_some() {
+            Some(crate::sync::undo::record(&self.conn)?)
+        } else {
+            None
+        };
+        let value = self.in_transaction(|tx| {
+            // A replay sets its own scope, the operation's, around its writes.
+            if replaying {
+                let value = f(tx)?;
+                crate::sync::scope::store_cursor(tx)?;
+                return Ok(value);
+            }
+            let (value, _) = crate::sync::scope::record(clock::system_now(), writer, || {
+                let value = f(tx)?;
+                if let Some(session) = session.as_mut() {
+                    crate::sync::undo::keep_own(tx, session)?;
+                }
+                Ok(value)
+            });
+            let value = value?;
+            crate::sync::scope::store_cursor(tx)?;
+            Ok(value)
+        })?;
+        let changes = captured_changes(session, self.captured.is_some())?;
+        if let (Some(changes), Some(captured)) = (changes, self.captured.as_mut()) {
+            captured.push(changes);
         }
-        let (value, _) = crate::sync::scope::record(clock::system_now(), writer, || f(&tx));
-        let value = value?;
-        crate::sync::scope::store_cursor(&tx)?;
-        tx.commit()?;
         Ok(value)
     }
 
     /// Runs `f` in one `BEGIN IMMEDIATE` transaction with no write scope of
-    /// its own, for a replay that sets its own ([`crate::sync::replay`]).
-    pub fn write_unscoped<T>(
-        &mut self,
-        f: impl FnOnce(&Transaction<'_>) -> Result<T>,
-    ) -> Result<T> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    /// its own, for a replay that sets its own ([`crate::sync::replay`]),
+    /// or in a savepoint during a catch-up.
+    pub fn write_unscoped<T>(&mut self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let session = if self.captured.is_some() {
+            Some(crate::sync::undo::record(&self.conn)?)
+        } else {
+            None
+        };
+        let value = self.in_transaction(|tx| {
+            let value = f(tx)?;
+            crate::sync::scope::store_cursor(tx)?;
+            Ok(value)
+        })?;
+        let changes = captured_changes(session, self.captured.is_some())?;
+        if let (Some(changes), Some(captured)) = (changes, self.captured.as_mut()) {
+            captured.push(changes);
+        }
+        Ok(value)
+    }
+
+    /// Runs `f` in a write transaction of its own, or, during a catch-up, in
+    /// a savepoint that a failure rolls back alone.
+    fn in_transaction<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        if self.catching_up {
+            self.conn.execute_batch("SAVEPOINT orcnotes_write")?;
+            return match f(&self.conn) {
+                Ok(value) => {
+                    self.conn.execute_batch("RELEASE orcnotes_write")?;
+                    Ok(value)
+                }
+                Err(error) => {
+                    self.conn
+                        .execute_batch("ROLLBACK TO orcnotes_write; RELEASE orcnotes_write")?;
+                    Err(error)
+                }
+            };
+        }
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let value = f(&tx)?;
-        crate::sync::scope::store_cursor(&tx)?;
         tx.commit()?;
         Ok(value)
+    }
+
+    /// Opens a catch-up's transaction: until [`Store::end_catch_up`], every
+    /// write runs in a savepoint of it, so the whole catch-up, the rewinding,
+    /// the arrivals, the own operations applied again, and the cursor,
+    /// commits as one, or not at all (sync-service FR-019).
+    pub fn begin_catch_up(&mut self) -> Result<()> {
+        self.conn.execute_batch("BEGIN IMMEDIATE")?;
+        self.catching_up = true;
+        Ok(())
+    }
+
+    /// Commits the catch-up's transaction when `commit`, and otherwise rolls
+    /// it back.
+    pub fn end_catch_up(&mut self, commit: bool) -> Result<()> {
+        if !self.catching_up {
+            return Ok(());
+        }
+        self.catching_up = false;
+        self.conn
+            .execute_batch(if commit { "COMMIT" } else { "ROLLBACK" })?;
+        Ok(())
+    }
+
+    /// Whether a catch-up's transaction is open.
+    pub fn catching_up(&self) -> bool {
+        self.catching_up
+    }
+
+    /// Keeps what every later write changes, until [`Store::take_undo`].
+    pub fn capture_undo(&mut self) {
+        self.captured = Some(Vec::new());
+    }
+
+    /// The undo log of the writes made since [`Store::capture_undo`]: the
+    /// changeset that takes them all back.
+    pub fn take_undo(&mut self) -> Result<String> {
+        let captured = self.captured.take().unwrap_or_default();
+        crate::sync::undo::undo_of(&captured)
+    }
+}
+
+/// What `session` recorded of a write that succeeded, when `capturing`.
+fn captured_changes(
+    recording: Option<crate::sync::undo::Recording<'_>>,
+    capturing: bool,
+) -> Result<Option<Vec<String>>> {
+    match (recording, capturing) {
+        (Some(mut recording), true) => Ok(Some(recording.changes()?)),
+        _ => Ok(None),
     }
 }
 

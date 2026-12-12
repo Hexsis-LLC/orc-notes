@@ -6,7 +6,7 @@ pub mod git;
 use orcnotes_core::detect::Locator;
 use orcnotes_core::workspace::{self, InitSource, Workspace};
 use orcnotes_core::{Error, Result, Store};
-use rusqlite::Transaction;
+use rusqlite::Connection;
 use tempfile::TempDir;
 
 /// A store in its own temporary data folder, removed when dropped.
@@ -51,20 +51,20 @@ impl TestWorkspace {
     }
 
     /// Runs a write that must succeed.
-    pub fn write<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> T {
+    pub fn write<T>(&mut self, f: impl FnOnce(&Connection) -> Result<T>) -> T {
         self.test.store.write(f).unwrap()
     }
 
     /// Runs a write that must fail, returning its error.
     pub fn write_err<T: std::fmt::Debug>(
         &mut self,
-        f: impl FnOnce(&Transaction<'_>) -> Result<T>,
+        f: impl FnOnce(&Connection) -> Result<T>,
     ) -> Error {
         self.test.store.write(f).unwrap_err()
     }
 
     /// Runs a read that must succeed.
-    pub fn read<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> T {
+    pub fn read<T>(&mut self, f: impl FnOnce(&Connection) -> Result<T>) -> T {
         self.test.store.read(f).unwrap()
     }
 }
@@ -163,7 +163,7 @@ fn ack_pending(test: &mut TestWorkspace, name: &str) {
 /// Inserts an entry directly into the tables, with its first version, and
 /// returns its row ID. For tests that predate the entry API.
 pub fn insert_entry(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     workspace: &Workspace,
     session: &orcnotes_core::session::Session,
     workflow: &str,
@@ -209,7 +209,7 @@ pub fn next_step() -> orcnotes_core::next_step::NextStep {
 
 /// Whether `status` is in the done group of the workflow of entry `id`.
 fn finishes(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     workspace: &Workspace,
     id: &str,
     workflow: Option<&str>,
@@ -229,7 +229,7 @@ fn finishes(
 /// unfinished `status` of `workflow` (its own when `None`), which needs one,
 /// and as they are when it finishes, which takes none.
 pub fn with_next_step<'a>(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     workspace: &Workspace,
     id: &str,
     workflow: Option<&str>,
@@ -247,7 +247,7 @@ pub fn with_next_step<'a>(
 /// Moves an entry to `status`, giving it the next step [`next_step`] when
 /// `status` is unfinished, as a move there needs.
 pub fn set_status(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     workspace: &Workspace,
     session: &orcnotes_core::session::Session,
     id: &str,
@@ -258,7 +258,7 @@ pub fn set_status(
 
 /// [`set_status`] with `notes`.
 pub fn set_status_with(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     workspace: &Workspace,
     session: &orcnotes_core::session::Session,
     id: &str,
@@ -273,7 +273,7 @@ pub fn set_status_with(
 /// Moves an entry to `status` of `workflow` with `notes` and the next step
 /// [`next_step`], which a move to another workflow always needs.
 pub fn set_workflow_with(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     workspace: &Workspace,
     session: &orcnotes_core::session::Session,
     id: &str,
@@ -297,7 +297,7 @@ pub fn set_workflow_with(
 /// [`next_step`] when it comes back unfinished, as only data from before
 /// deletion was guarded can.
 pub fn restore(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     workspace: &Workspace,
     session: &orcnotes_core::session::Session,
     id: &str,
@@ -312,7 +312,7 @@ pub fn restore(
 
 /// [`set_workflow_with`] with no other notes.
 pub fn set_workflow(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     workspace: &Workspace,
     session: &orcnotes_core::session::Session,
     id: &str,
@@ -386,7 +386,7 @@ pub fn reason_of(text: &str) -> orcnotes_core::types::Reason {
 /// Moves an entry to `status` with the reason `why`, for a move that needs
 /// one, such as into `dropped` or reopening `done`.
 pub fn set_status_because(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     workspace: &Workspace,
     session: &orcnotes_core::session::Session,
     id: &str,
@@ -439,7 +439,7 @@ pub fn noted_json(json: &str) -> String {
 /// Moves an entry to `status` writing the human note `note`, for a move into
 /// a status that needs the human.
 pub fn set_status_noted(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     workspace: &Workspace,
     session: &orcnotes_core::session::Session,
     id: &str,
@@ -487,7 +487,7 @@ pub fn add_entry_noted(
 /// transitions, then the statuses moved into order and the from-any
 /// transition removed unless `transitions` holds it.
 pub fn build_workflow(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     workspace: &Workspace,
     session: &orcnotes_core::session::Session,
     name: &str,
@@ -539,7 +539,7 @@ pub const MOVE_REASON: &str = "reshaping the workflow";
 /// Removes the status `status` of `workflow`, moving its entries to `to`
 /// with the reason [`MOVE_REASON`].
 pub fn remove_status_moving(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     workspace: &Workspace,
     session: &orcnotes_core::session::Session,
     workflow: &str,
@@ -562,7 +562,7 @@ pub fn remove_status_moving(
 /// Deletes the workflow `workflow`, moving its entries to `to` with the
 /// reason [`MOVE_REASON`].
 pub fn delete_moving(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     workspace: &Workspace,
     session: &orcnotes_core::session::Session,
     workflow: &str,

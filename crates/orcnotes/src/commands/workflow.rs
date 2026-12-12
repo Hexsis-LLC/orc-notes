@@ -17,7 +17,7 @@ use serde_json::json;
 pub fn run(command: &WorkflowCommand, ctx: &mut Context) -> CommandResult {
     match command {
         WorkflowCommand::List => {
-            let workflows = ctx.read(|tx, workspace| workflow::list(tx, workspace))?;
+            let workflows = ctx.read(workflow::list)?;
             let text = if workflows.is_empty() {
                 "No workflows; create one with `orcnotes workflow create <name>`.".to_owned()
             } else {
@@ -373,7 +373,7 @@ pub fn split_target(text: &str) -> Result<(String, String), Error> {
 fn change(
     ctx: &mut Context,
     f: impl FnOnce(
-        &rusqlite::Transaction<'_>,
+        &rusqlite::Connection,
         &orcnotes_core::workspace::Workspace,
         &orcnotes_core::session::Session,
     ) -> orcnotes_core::Result<Workflow>,
@@ -392,7 +392,7 @@ fn change(
 fn entries_change(
     ctx: &mut Context,
     f: impl FnOnce(
-        &rusqlite::Transaction<'_>,
+        &rusqlite::Connection,
         &orcnotes_core::workspace::Workspace,
         &orcnotes_core::session::Session,
     ) -> orcnotes_core::Result<EntryChange>,

@@ -14,7 +14,7 @@ use orcnotes_core::types::{self, Reason};
 use orcnotes_core::workflow_reference::WorkflowReference;
 use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{Error, ErrorCode};
-use rusqlite::Transaction;
+use rusqlite::Connection;
 use serde_json::json;
 
 pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
@@ -179,7 +179,7 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
 /// the write, whose writer is this machine's, or, in a replay, the
 /// operation's. On a machine that isn't connected it's refused with
 /// `SYNC_NOT_CONNECTED`, and an unknown name with `MACHINE_UNKNOWN`.
-fn scope_machine(tx: &Transaction<'_>, name: &str) -> orcnotes_core::Result<String> {
+fn scope_machine(tx: &Connection, name: &str) -> orcnotes_core::Result<String> {
     let Some(writer) = orcnotes_core::sync::scope::writer() else {
         return Err(Error::new(
             ErrorCode::SyncNotConnected,
@@ -221,7 +221,7 @@ fn scope_machine(tx: &Transaction<'_>, name: &str) -> orcnotes_core::Result<Stri
 /// repository, or not initialised), which only workspace-layer changes need.
 /// Global and harness instructions work without a workspace.
 pub(crate) fn optional_workspace(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     locator: &Result<Locator, Error>,
 ) -> Result<Result<Workspace, Error>, Error> {
     let locator = match locator {
@@ -265,8 +265,8 @@ fn listed_line(instruction: &Instruction) -> String {
 /// is a session write, so it needs `--session`.
 fn change<T>(
     ctx: &mut Context,
-    layer_of: impl FnOnce(&Transaction<'_>, Option<&Workspace>) -> orcnotes_core::Result<Layer>,
-    f: impl FnOnce(&Transaction<'_>, Option<&Workspace>, Option<&Session>) -> orcnotes_core::Result<T>,
+    layer_of: impl FnOnce(&Connection, Option<&Workspace>) -> orcnotes_core::Result<Layer>,
+    f: impl FnOnce(&Connection, Option<&Workspace>, Option<&Session>) -> orcnotes_core::Result<T>,
 ) -> Result<(T, Vec<Instruction>), Error> {
     let locator = ctx.locator();
     let acting = ctx.acting_name();

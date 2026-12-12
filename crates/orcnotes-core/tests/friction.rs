@@ -363,7 +363,7 @@ fn record_err(
 }
 
 fn add(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &rusqlite::Connection,
     workspace: &orcnotes_core::workspace::Workspace,
     session: &Session,
     kind: &str,

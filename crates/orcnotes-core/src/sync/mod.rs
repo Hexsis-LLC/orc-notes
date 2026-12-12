@@ -16,5 +16,6 @@ pub mod receive;
 pub mod scope;
 pub mod settings;
 pub mod snapshot;
+pub mod undo;
 
 pub use receive::apply_workspace_delete;

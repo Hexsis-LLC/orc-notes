@@ -1,0 +1,265 @@
+//! The undo log of an unconfirmed operation (sync-service FR-019, NFR-004;
+//! ADR 0028): what a write changed, recorded by the connection's temporary
+//! triggers as the statements that take it back, takes the write back, its
+//! triggers' changes included, and leaves this machine's own tables alone.
+
+use orcnotes_core::Store;
+use orcnotes_core::sync::undo;
+use rusqlite::{Connection, params};
+
+const AT: &str = "2026-12-12T10:00:00.000Z";
+
+/// A store with the workspace `bench` and its workflow, status, and
+/// session, all with global IDs.
+fn seeded() -> (tempfile::TempDir, Store) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    store
+        .write(|tx| {
+            tx.execute_batch(&format!(
+                "INSERT INTO workspaces (name, repo_root, created_at, gid)
+                     VALUES ('bench', '/repos/bench', '{AT}', 'gid-w');
+                 INSERT INTO workflows (workspace_id, name, created_at, gid)
+                     VALUES (1, 'work', '{AT}', 'gid-wf');
+                 INSERT INTO statuses (workflow_id, name, status_group, position, gid)
+                     VALUES (1, 'todo', 'todo', 1, 'gid-todo');
+                 INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at, gid)
+                     VALUES (1, 's1', 'claude-code', '{AT}', '{AT}', 'gid-s1');"
+            ))?;
+            Ok(())
+        })
+        .unwrap();
+    (dir, store)
+}
+
+/// A session write: an entry added, its first version, and the session's
+/// write counted.
+fn add_entry(tx: &Connection, number: i64) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO entries (workspace_id, number, session_id, workflow_id, status_id, title,
+                              version, created_at, updated_at)
+         VALUES (1, ?1, 1, 1, 1, ?2, 1, ?3, ?3)",
+        params![number, format!("entry {number}"), AT],
+    )?;
+    tx.execute(
+        "INSERT INTO entry_versions (entry_id, version, session_id, written_at, changed, snapshot)
+         VALUES (?1, 1, 1, ?2, '[]', '{}')",
+        params![tx.last_insert_rowid(), AT],
+    )?;
+    tx.execute(
+        "UPDATE sessions SET write_count = write_count + 1 WHERE id = 1",
+        [],
+    )?;
+    Ok(())
+}
+
+/// Every row an entry write touches, as text, for comparing states.
+fn state(conn: &Connection) -> Vec<String> {
+    let mut rows = Vec::new();
+    for sql in [
+        "SELECT id || ':' || gid || ':' || title FROM entries ORDER BY id",
+        "SELECT id || ':' || entry_id || ':' || version FROM entry_versions ORDER BY id",
+        "SELECT name || ':' || write_count FROM sessions ORDER BY id",
+    ] {
+        let mut stmt = conn.prepare(sql).unwrap();
+        rows.extend(
+            stmt.query_map([], |row| row.get::<_, String>(0))
+                .unwrap()
+                .map(Result::unwrap),
+        );
+    }
+    rows
+}
+
+/// Runs `write` in `store`, recording it, and returns its undo log.
+fn recorded(store: &mut Store, write: impl FnOnce(&Connection) -> rusqlite::Result<()>) -> String {
+    let conn = store.connection();
+    let mut recording = undo::record(conn).unwrap();
+    write(conn).unwrap();
+    let changes = recording.changes().unwrap();
+    undo::undo_of(&[changes]).unwrap()
+}
+
+fn apply(store: &Store, undo_log: &str) {
+    undo::apply_undo(store.connection(), undo_log).unwrap();
+}
+
+mod given_an_entry_write_recorded {
+    use super::*;
+
+    mod when_its_undo_log_is_applied {
+        use super::*;
+
+        fn act() -> (Vec<String>, Vec<String>) {
+            let (_dir, mut store) = seeded();
+            let before = state(store.connection());
+            let undo_log = recorded(&mut store, |tx| add_entry(tx, 1));
+            apply(&store, &undo_log);
+            (before, state(store.connection()))
+        }
+
+        #[test]
+        fn then_every_row_it_touched_is_as_before() {
+            let (before, after) = act();
+
+            assert_eq!(after, before);
+        }
+    }
+
+    mod when_a_trigger_gave_its_entry_a_global_id {
+        use super::*;
+
+        #[test]
+        fn then_its_undo_log_takes_the_entry_back_with_it() {
+            let (_dir, mut store) = seeded();
+            let undo_log = recorded(&mut store, |tx| add_entry(tx, 1));
+            apply(&store, &undo_log);
+
+            let entries: i64 = store
+                .connection()
+                .query_row("SELECT COUNT(*) FROM entries", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(entries, 0);
+        }
+    }
+}
+
+mod given_a_write_that_deletes_a_row {
+    use super::*;
+
+    mod when_its_undo_log_is_applied {
+        use super::*;
+
+        #[test]
+        fn then_the_row_is_back_with_every_column() {
+            let (_dir, mut store) = seeded();
+            store.write(|tx| Ok(add_entry(tx, 1)?)).unwrap();
+            let before = state(store.connection());
+            let undo_log = recorded(&mut store, |tx| {
+                tx.execute("DELETE FROM entry_versions", [])?;
+                tx.execute("DELETE FROM entries", [])?;
+                Ok(())
+            });
+            apply(&store, &undo_log);
+
+            assert_eq!(state(store.connection()), before);
+        }
+    }
+}
+
+mod given_a_write_that_also_changes_this_machines_own_tables {
+    use super::*;
+
+    mod when_its_undo_log_is_applied {
+        use super::*;
+
+        #[test]
+        fn then_the_own_tables_keep_what_it_wrote() {
+            let (_dir, mut store) = seeded();
+            let undo_log = recorded(&mut store, |tx| {
+                add_entry(tx, 1)?;
+                tx.execute(
+                    "INSERT INTO sync_state (key, value) VALUES ('cursor', '7')",
+                    [],
+                )?;
+                Ok(())
+            });
+            apply(&store, &undo_log);
+
+            let cursor: String = store
+                .connection()
+                .query_row(
+                    "SELECT value FROM sync_state WHERE key = 'cursor'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(cursor, "7");
+        }
+    }
+}
+
+mod given_two_writes_recorded_one_after_the_other {
+    use super::*;
+
+    mod when_their_undo_logs_are_applied_newest_first {
+        use super::*;
+
+        fn act() -> (Vec<String>, Vec<String>) {
+            let (_dir, mut store) = seeded();
+            let before = state(store.connection());
+            let first = recorded(&mut store, |tx| add_entry(tx, 1));
+            let second = recorded(&mut store, |tx| {
+                tx.execute("UPDATE entries SET title = 'renamed' WHERE number = 1", [])?;
+                add_entry(tx, 2)
+            });
+            apply(&store, &second);
+            apply(&store, &first);
+            (before, state(store.connection()))
+        }
+
+        #[test]
+        fn then_every_row_is_as_before_both() {
+            let (before, after) = act();
+
+            assert_eq!(after, before);
+        }
+    }
+}
+
+mod given_a_workspace_the_size_of_the_recorded_day {
+    use super::*;
+
+    /// NFR-004: an own write to a linked workspace adds at most 50 ms for its
+    /// undo log, on a workspace the size of the recorded day (729
+    /// operations, T3.10): here 729 entries with a version each. The added
+    /// time is recording the write, inverting its changes, and logging them.
+    /// A timing, so it runs by hand:
+    /// `cargo test --release -p orcnotes-core --test undo_log -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "timing: run by hand and record the result"]
+    fn when_a_write_keeps_an_undo_log_then_it_adds_under_fifty_milliseconds() {
+        let (dir, mut store) = seeded();
+        store
+            .write(|tx| {
+                for number in 1..=729 {
+                    add_entry(tx, number)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+        const WRITES: i64 = 100;
+        let plain = std::time::Instant::now();
+        for number in 0..WRITES {
+            store.write(|tx| Ok(add_entry(tx, 1000 + number)?)).unwrap();
+        }
+        let plain = plain.elapsed() / WRITES as u32;
+        let logged = std::time::Instant::now();
+        for number in 0..WRITES {
+            store
+                .write(|tx| {
+                    let mut recording = undo::record(tx)?;
+                    add_entry(tx, 2000 + number)?;
+                    let undo_log = undo::undo_of(&[recording.changes()?])?;
+                    let op = format!("op-{number}");
+                    undo::log_unconfirmed(tx, &op, "gid-w", "machine", "entry.add", AT, &undo_log)
+                })
+                .unwrap();
+        }
+        let logged = logged.elapsed() / WRITES as u32;
+        // A command opens its own connection, which adds the recording
+        // triggers at its first write.
+        let fresh = Store::open(dir.path()).unwrap();
+        let installing = std::time::Instant::now();
+        drop(undo::record(fresh.connection()).unwrap());
+        let installing = installing.elapsed();
+        let added = logged.saturating_sub(plain) + installing;
+        eprintln!(
+            "a write takes {plain:?}, {logged:?} with its undo log, plus {installing:?} for a new connection's triggers: {added:?} added"
+        );
+        assert!(
+            added < std::time::Duration::from_millis(50),
+            "{added:?} added"
+        );
+    }
+}

@@ -1396,6 +1396,11 @@ pub(crate) fn ensure_none_pending(
     what: &str,
     retry: Retry<'_>,
 ) -> Result<()> {
+    // Judged once, by the machine that wrote: a replay never refuses over it
+    // (sync-service FR-019).
+    if crate::sync::scope::replaying() {
+        return Ok(());
+    }
     let Some(open) = open_checkpoint(conn, acting)? else {
         return Ok(());
     };

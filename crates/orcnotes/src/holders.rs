@@ -663,7 +663,7 @@ impl Holdings {
                 continue;
             };
             let mut found = store
-                .read(|tx| instruction_read::machine_instructions(tx))?
+                .read(instruction_read::machine_instructions)?
                 .own_only();
             let views = found.global.iter_mut().chain(
                 found
@@ -769,7 +769,7 @@ fn ambiguous(what: &str, references: Vec<Reference>) -> Error {
     .with_details(json!({"references": texts}))
 }
 
-fn find_named(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<Option<Workspace>> {
+fn find_named(tx: &rusqlite::Connection, name: &str) -> Result<Option<Workspace>> {
     match workspace::find_by_name(tx, name) {
         Ok(found) => Ok(Some(found)),
         Err(error) if error.code == ErrorCode::WorkspaceNotFound => Ok(None),
@@ -780,7 +780,7 @@ fn find_named(tx: &rusqlite::Transaction<'_>, name: &str) -> Result<Option<Works
 /// Whether the database `tx` reads holds a workspace named `name`, now or,
 /// once `workspace-rename` lands, as a former name (`WORKSPACE_RENAMED`), so
 /// a renamed workspace is still found where it is (review round 1, L1).
-fn holds_name(tx: &rusqlite::Transaction<'_>, name: &str) -> bool {
+fn holds_name(tx: &rusqlite::Connection, name: &str) -> bool {
     match workspace::find_by_name(tx, name) {
         Ok(_) => true,
         Err(error) => error.code.as_str() == "WORKSPACE_RENAMED",

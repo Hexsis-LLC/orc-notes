@@ -10,7 +10,7 @@ use orcnotes_core::session::{self, Session};
 use orcnotes_core::session_work::{self, WriteOptions};
 use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{Error, ErrorCode, Result, Store};
-use rusqlite::Transaction;
+use rusqlite::Connection;
 use std::path::PathBuf;
 
 /// The environment variable that once named the acting session. It is never
@@ -177,7 +177,7 @@ impl Context {
     /// Runs `f` in one write transaction of the store, recording the
     /// command's operation in it, or, when the command replays one,
     /// checking the holds it raised against the operation's.
-    pub fn store_write<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+    pub fn store_write<T>(&mut self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let recording = self.recording.clone();
         let replaying = self.replaying.clone();
         let located = self.locator().ok();
@@ -437,7 +437,7 @@ impl Context {
 
     /// Runs a read against the database: this machine's, or, with
     /// `--machine`, the other machine's read-only copy.
-    pub fn read_db<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+    pub fn read_db<T>(&mut self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         if let Some(copy) = &self.reading {
             return copy.open()?.read(f);
         }
@@ -445,10 +445,7 @@ impl Context {
     }
 
     /// Runs a read against the current workspace.
-    pub fn read<T>(
-        &mut self,
-        f: impl FnOnce(&Transaction<'_>, &Workspace) -> Result<T>,
-    ) -> Result<T> {
+    pub fn read<T>(&mut self, f: impl FnOnce(&Connection, &Workspace) -> Result<T>) -> Result<T> {
         if let Some(copy) = &self.reading {
             let name = self.workspace_flag.clone().ok_or_else(|| {
                 Error::new(
@@ -476,10 +473,7 @@ impl Context {
     }
 
     /// Runs a write against the current workspace that names no session.
-    pub fn write<T>(
-        &mut self,
-        f: impl FnOnce(&Transaction<'_>, &Workspace) -> Result<T>,
-    ) -> Result<T> {
+    pub fn write<T>(&mut self, f: impl FnOnce(&Connection, &Workspace) -> Result<T>) -> Result<T> {
         let locator = self.locator()?;
         self.store_write(|tx| {
             let workspace = workspace::find(tx, &locator)?;
@@ -496,7 +490,7 @@ impl Context {
     /// refused.
     pub fn session_write<T>(
         &mut self,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
         self.write_in_session(WriteOptions::default(), f)
     }
@@ -511,7 +505,7 @@ impl Context {
     pub fn session_write_resolving<T>(
         &mut self,
         entry: &str,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
         self.write_in_session(WriteOptions::resolving(entry), f)
     }
@@ -523,7 +517,7 @@ impl Context {
     pub fn session_write_with<T>(
         &mut self,
         options: WriteOptions<'_>,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
         self.write_in_session(options, f)
     }
@@ -539,7 +533,7 @@ impl Context {
     pub fn session_write_or_repeat<T>(
         &mut self,
         options: WriteOptions<'_>,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<Outcome<T>> {
         match self.write_in_session(options, f) {
             Ok((value, due)) => Ok(Outcome::Changed(value, due)),
@@ -567,7 +561,7 @@ impl Context {
     fn write_in_session<T>(
         &mut self,
         options: WriteOptions<'_>,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
         let carry_out = self.carry_out.clone();
         let command = self.command.clone();
@@ -588,7 +582,7 @@ impl Context {
     /// instruction due (ADR 0006).
     pub fn session_ack<T>(
         &mut self,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<T> {
         self.in_acting_session(f)
     }
@@ -599,7 +593,7 @@ impl Context {
     /// write (ADR 0006).
     pub fn session_settle_friction<T>(
         &mut self,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<T> {
         self.in_acting_session(|tx, workspace, acting| {
             session_work::settle_friction(tx, acting, || f(tx, workspace, acting))
@@ -611,7 +605,7 @@ impl Context {
     /// settles or overdue entries, and not counted as a write (ADR 0006).
     pub fn session_settle_checkpoint<T>(
         &mut self,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<T> {
         self.in_acting_session(|tx, workspace, acting| {
             session_work::settle_checkpoint(tx, workspace, acting, || f(tx, workspace, acting))
@@ -632,7 +626,7 @@ impl Context {
     /// command is refused.
     fn in_acting_session<T>(
         &mut self,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<T> {
         let name = self.acting_name()?;
         let locator = self.locator()?;
@@ -654,7 +648,7 @@ impl Context {
     /// machine's record that it printed (retro-findings FR-123, FR-130).
     pub fn session_check<T>(
         &mut self,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<T> {
         self.in_acting_session(f)
     }
@@ -665,7 +659,7 @@ impl Context {
     pub fn session_command<T>(
         &mut self,
         name: &str,
-        f: impl FnOnce(&Transaction<'_>, &Workspace) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace) -> Result<T>,
     ) -> Result<T> {
         let locator = self.locator()?;
         let mut known = None;

@@ -12,6 +12,7 @@ pub mod expect;
 pub mod holders;
 pub mod kept;
 pub mod link;
+pub mod linked;
 pub mod operations;
 pub mod output;
 pub mod render;

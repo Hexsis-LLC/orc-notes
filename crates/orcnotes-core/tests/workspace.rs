@@ -85,7 +85,7 @@ mod given_a_new_repository {
         #[test]
         fn then_only_one_workspace_exists() {
             let (mut test, _) = act();
-            assert_eq!(test.store.read(|tx| workspace::list(tx)).unwrap().len(), 1);
+            assert_eq!(test.store.read(workspace::list).unwrap().len(), 1);
         }
     }
 
@@ -255,12 +255,7 @@ mod given_a_repository_with_no_workspace {
         #[test]
         fn then_no_workspace_is_created() {
             let (mut test, _) = act();
-            assert!(
-                test.store
-                    .read(|tx| workspace::list(tx))
-                    .unwrap()
-                    .is_empty()
-            );
+            assert!(test.store.read(workspace::list).unwrap().is_empty());
         }
     }
 }

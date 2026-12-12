@@ -80,10 +80,7 @@ mod given_instructions_in_every_layer_and_one_removed {
 
         fn act() -> (Ids, instruction_read::MachineInstructions) {
             let (mut test, ids) = setup();
-            (
-                ids,
-                test.read(|tx| instruction_read::machine_instructions(tx)),
-            )
+            (ids, test.read(instruction_read::machine_instructions))
         }
 
         #[test]
@@ -362,7 +359,7 @@ mod given_an_instruction_kept_from_a_machine_the_service_no_longer_lists {
     fn when_the_machines_instructions_are_read_then_it_says_it_was_removed() {
         let (mut test, id) = kept_from_removed_mac();
 
-        let machine = test.read(|tx| instruction_read::machine_instructions(tx));
+        let machine = test.read(instruction_read::machine_instructions);
 
         let json = serde_json::to_value(&machine.global).unwrap();
         let kept = json

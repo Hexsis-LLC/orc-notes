@@ -4,6 +4,8 @@ status: accepted
 
 # Replay a linked workspace in the service's order, rewinding own writes through an undo log
 
+> Amended on 2026-12-12: records how the undo log is kept, what it costs an own write, and the gap it leaves (sync-service T6.4).
+
 A **Linked workspace** is written on several machines at once ([ADR 0027](0027-shared-workspaces.md)). The approved plan says every machine replays every operation in the sync service's order through the same rules, holds are judged once by the machine that wrote, history is rebuilt by replay, and a change that no longer fits holds its session until its agent settles it ([decision](../product-decisions.md#build-sync-to-the-approved-plan)). The owner decided on 2026-12-12 that agents settle those conflicts, except one over the owner's words ([decision](../product-decisions.md#let-agents-settle-sync-conflicts-except-over-the-owners-words)). The Cadre track `sync-service` builds it in phases 6 and 7.
 
 ## One order, and own writes applied at once
@@ -11,6 +13,16 @@ A **Linked workspace** is written on several machines at once ([ADR 0027](0027-s
 The service numbers every operation (`seq`, [ADR 0015](0015-sync-operations-and-ids.md)), and every machine applies a linked workspace's operations in its own database in that order. A command never waits for the network: a machine applies its own write at once, as an **Unconfirmed operation**, and sends it after.
 
 When an operation arrives that the service ordered before own operations already applied, the machine rewinds those own operations, applies the arrival, and applies them again on top. Each own operation applied ahead of the service's order keeps an undo log of the rows it changed, local to the machine and never sent; the whole rewind, the arrivals, the reapplying, and the cursor move are one transaction per catch-up, so a failure leaves the database as it was. An own operation is confirmed once the service has numbered it and every operation before it is applied, and its undo log is then dropped.
+
+## The undo log
+
+SQLite's `TEMP` triggers keep the undo log. Each connection installs them once on every replayed table, and they record only while an own write or a reapplied operation runs: an insert logs the delete that takes it back, an update logs the full row as it was, and a delete logs the insert that restores it with its `rowid`. The machine's local tables are left out, since they are never replayed: the outbox, the sync state, the applied and undo logs, the conflicts, skill acknowledgements, refusals and check prints. Operations that create, snapshot, locate, link or delete a workspace, the machine snapshot, and parts and erasures are never rewound, so they keep no undo log.
+
+A catch-up is one SQLite transaction, and each write inside it is a savepoint, so a failed rewind, arrival or reapply leaves the database as it was before the catch-up began. A workspace's unconfirmed operations are rewound once per catch-up, before the first operation another machine wrote, and the ones still rewound are applied again, with fresh undo logs, before the cursor moves.
+
+Measured on 2026-12-12 with a release build on an Apple M1 Max, over a workspace of 729 entries: a write takes about 0.18 ms, and 0.35–0.41 ms with its undo log. Installing the triggers adds 5.1–5.7 ms the first time a command writes, so an own write costs about 5.5 ms more, well inside NFR-004's 50 ms.
+
+A rewind takes back only own unconfirmed operations, so it fails, and the catch-up with it, when a later write it doesn't rewind depends on a row it takes back: an operation of a workspace not held here, such as a global instruction, that names a session an unconfirmed operation created. The interleaving tests of phase 6 decide whether that case falls back to the checkpoint below.
 
 ## Holds are facts; the rules are checked again
 
@@ -29,6 +41,7 @@ Versions are rebuilt by replay, with `written_on` and `applied_at`. Version numb
 - **Wait for the service's number before applying an own write.** Rejected: every write would wait on the network, and an unreachable service would block work, against "an unreachable service never fails or refuses a command".
 - **Last writer wins per field, or a CRDT.** Rejected: the rules span rows, such as a workflow's graph or an entry blocked by another, and no per-field merge keeps them; replaying through the CLI's own rules does.
 - **Let the service run the rules and refuse what doesn't fit.** Rejected by [ADR 0017](0017-sync-service-stores-and-relays.md): the service stores and relays.
+- **Keep the undo log with SQLite's session extension.** Rejected: it records changes at about 0.1 ms a write, but building it needs rusqlite's `session` feature, which generates SQLite's bindings at build time and so needs libclang in CI, the Linux release image and the service image.
 - **Rewind by restoring a checkpoint of the whole workspace taken before the first unconfirmed operation.** Kept as the fallback for the undo log: simpler, but it copies the workspace's rows on every own write while any is unconfirmed, against NFR-004's 50 ms.
 - **Rewind by rebuilding the workspace from its snapshot.** Rejected: a catch-up would cost a whole replay of the workspace's history.
 - **Judge holds again on replay.** Rejected: a write a machine already made and reported would be refused later, elsewhere, for a reason its agent never saw.
