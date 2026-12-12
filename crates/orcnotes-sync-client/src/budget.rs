@@ -4,7 +4,8 @@
 //! command on a connected machine takes at most that much longer than on an
 //! unconnected one, even when the service accepts the connection and never
 //! answers. Reading the outbox and recording a failure fall inside it: each
-//! request gets what's left less [`Budget::RESERVE`].
+//! request gets what's left less [`Budget::RESERVE`], and a write of the send
+//! waits for a database another process holds only within the budget.
 
 use crate::Timeouts;
 use std::cell::OnceCell;
@@ -23,8 +24,10 @@ impl Budget {
     pub const PER_COMMAND: Duration = Duration::from_millis(1500);
 
     /// What a request leaves of the budget for the local work after it, such
-    /// as recording that a send failed.
-    pub const RESERVE: Duration = Duration::from_millis(100);
+    /// as recording that a send failed, and for a machine slow to wake the
+    /// command when the request's time is up: 100 ms wasn't enough on the CI
+    /// runner (review of PR #210's CI, #202).
+    pub const RESERVE: Duration = Duration::from_millis(200);
 
     /// The most a request waits to connect, TLS included.
     pub const CONNECT: Duration = Duration::from_millis(1000);
