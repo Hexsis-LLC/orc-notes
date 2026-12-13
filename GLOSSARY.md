@@ -201,7 +201,7 @@ An **Operation** a **Machine** has applied to its own database before the **Sync
 _Avoid_: Pending operation, optimistic write, local change
 
 **Owning machine**:
-The **Machine** that first shared a **Workspace**, which **Machine-qualified references** to it name and whose **Read-only copy** machines that don't link it hold. A **Linked workspace** also changes on each machine that links it. An **Entry**'s owner is its **Session**, that session's harness, and the session's machine. A global, harness, or machine instruction's owner is the machine that made it, the only one where it changes.
+The **Machine** that first shared a **Workspace**, which **Machine-qualified references** to it name and whose **Read-only copy** machines that don't link it hold. It changes at most when the machines move to another sync service after the old one stopped listing it: then the machine whose share the new service numbered first owns the workspace, and references naming the former owning machine still resolve to it. A **Linked workspace** also changes on each machine that links it. An **Entry**'s owner is its **Session**, that session's harness, and the session's machine. A global, harness, or machine instruction's owner is the machine that made it, the only one where it changes.
 _Avoid_: Home machine, source machine, origin
 
 **Cursor**:

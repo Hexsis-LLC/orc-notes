@@ -32,9 +32,10 @@ use std::path::Path;
 /// A catch-up of this machine's own database: opened at its first
 /// operation, it holds the `apply.lock` of the workspaces linked here and a
 /// transaction, which commits after [`PER_TRANSACTION`] operations, or as
-/// many as it rewound when that's more ([`Own::count`]), before
-/// an operation applied into a copy ([`Own::commit_so_far`]), and at
-/// [`Own::finish`] with the cursor. Dropped unfinished, as when applying
+/// many as it rewound when that's more ([`Own::count`]), operations applied
+/// into copies meanwhile counted too ([`Own::alongside`]); before an
+/// operation applied into a copy another applier holds
+/// ([`Own::commit_so_far`]); and at [`Own::finish`] with the cursor. Dropped unfinished, as when applying
 /// fails, it rolls back the open transaction.
 pub(crate) struct Own<'a> {
     data: &'a Path,
@@ -68,10 +69,11 @@ pub(crate) struct Own<'a> {
 }
 
 /// The most operations one transaction of a catch-up applies or confirms
-/// here, unless it rewound more of this machine's own: it commits after
-/// them, and before an operation applied into a copy, so an agent's write
+/// here, those applied into copies meanwhile included, unless it rewound
+/// more of this machine's own: it commits after them, and before an
+/// operation applied into a copy another applier holds, so an agent's write
 /// in another process never waits on a whole page of them (sync-service
-/// FR-019, NFR-004; review of PR #210, M2). One that rewound more takes as
+/// FR-019, NFR-004; review of PR #210, M2, and round 3, M). One that rewound more takes as
 /// many arrivals as it rewound ([`Own::count`]).
 pub(crate) const PER_TRANSACTION: usize = 50;
 
@@ -478,6 +480,22 @@ impl<'a> Own<'a> {
         }
         self.apply_rewound()?;
         self.commit()
+    }
+
+    /// Counts an operation applied into a copy while the open transaction
+    /// stays open, committing that first when it holds as many as
+    /// [`Own::count`] lets it: so a transaction holds this database's write
+    /// lock for at most that many operations, those applied into copies
+    /// meanwhile included (round 3 of PR #210's review, M).
+    pub(crate) fn alongside(&mut self) -> Result<()> {
+        if self.store.is_none() {
+            return Ok(());
+        }
+        if self.ops >= PER_TRANSACTION.max(self.taken) {
+            return self.commit_so_far();
+        }
+        self.ops += 1;
+        Ok(())
     }
 
     /// How many operations this catch-up has applied or taken back here.

@@ -465,6 +465,19 @@ fn move_here(
             "UPDATE workspaces SET repo_root = ?2 WHERE id = ?1",
             rusqlite::params![id, root_text],
         )?;
+        // A name a workspace here has, or was renamed from, stays its own:
+        // a former name of theirs that clashes with one isn't moved in, so
+        // the name keeps opening the workspace that had it here, as when
+        // the link follows `WORKSPACE_EXISTS`'s advice to rename theirs
+        // (round 3 of PR #209's review, M).
+        tx.execute(
+            "DELETE FROM workspace_renames
+              WHERE workspace_id = ?1
+                AND (from_name COLLATE NOCASE IN (SELECT name FROM workspaces WHERE id <> ?1)
+                  OR from_name COLLATE NOCASE IN
+                     (SELECT from_name FROM workspace_renames WHERE workspace_id <> ?1))",
+            [id],
+        )?;
         // A session the copy's machine ran before it connected names no
         // machine, since it ran on the machine that held it: here it's
         // that machine's, not this one's.

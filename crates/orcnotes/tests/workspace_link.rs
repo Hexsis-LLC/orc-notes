@@ -590,6 +590,150 @@ mod given_the_pc_linked_to_the_macs_workspace {
         }
     }
 
+    /// Makes the copy in `dir` unreadable, its database files moved aside
+    /// into `aside` and "not a database" written in their place.
+    fn unreadable(dir: &std::path::Path, aside: &std::path::Path) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::create_dir_all(aside).unwrap();
+        for suffix in ["", "-wal", "-shm"] {
+            let name = format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE);
+            let _ = std::fs::rename(dir.join(&name), aside.join(&name));
+        }
+        std::fs::write(
+            dir.join(orcnotes_core::store::DATABASE_FILE),
+            "not a database",
+        )
+        .unwrap();
+    }
+
+    /// Puts back the database files [`unreadable`] moved aside.
+    fn readable_again(dir: &std::path::Path, aside: &std::path::Path) {
+        std::fs::remove_file(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+        for suffix in ["", "-wal", "-shm"] {
+            let name = format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE);
+            let _ = std::fs::rename(aside.join(&name), dir.join(&name));
+        }
+    }
+
+    /// The pc adds the entry "From the pc" in `repo`.
+    fn pc_adds_an_entry(pc: &Env) {
+        write_in(
+            pc,
+            "p1",
+            &[
+                "entry",
+                "add",
+                "From the pc",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ],
+        );
+    }
+
+    /// Round 3 of PR #209's review, L (#213): the box's copy of the pc
+    /// can't be read, and another process rebuilds its copy of the mac, so
+    /// neither can say whether it holds `repo` when the pc writes.
+    mod when_the_box_syncs_while_neither_of_its_copies_can_say_what_it_holds {
+        use super::*;
+
+        /// The box syncs while the test holds its copy of the mac's lock,
+        /// with the rebuilding marker, as a rebuild would; the rebuild ends
+        /// only once the box's sync says it waits for that lock, so the
+        /// operation meets both copies unable to say (round 1 of PR #215's
+        /// review, L3).
+        fn act() -> Env {
+            let (_service, _mac, pc, bx) = three();
+            let pcs = bx.data.join("sync").join("machines").join(machine_id(&pc));
+            unreadable(&pcs, &bx.root.path().join("aside"));
+            let macs = copy_of(&bx, "mac").dir;
+            let lock = std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(macs.join("apply.lock"))
+                .unwrap();
+            lock.lock().unwrap();
+            std::fs::write(macs.join(orcnotes::copies::REBUILDING), "").unwrap();
+            pc_adds_an_entry(&pc);
+            let waiting = bx.root.path().join("settle-waiting");
+            let signal = waiting.display().to_string();
+            std::thread::scope(|scope| {
+                let syncing = scope.spawn(|| {
+                    bx.run_with(
+                        &bx.repo,
+                        &["--json", "sync", "now"],
+                        &[("ORCNOTES_TEST_SETTLE_WAITING", &signal)],
+                    )
+                });
+                while !waiting.exists() && !syncing.is_finished() {
+                    std::thread::yield_now();
+                }
+                std::fs::remove_file(macs.join(orcnotes::copies::REBUILDING)).unwrap();
+                drop(lock);
+                syncing.join().unwrap();
+            });
+            bx
+        }
+
+        #[test]
+        fn then_its_copy_of_the_mac_holds_the_pcs_entry() {
+            let bx = act();
+
+            let held = count_in_copy(
+                &bx,
+                "mac",
+                "SELECT COUNT(*) FROM entries WHERE title = 'From the pc'",
+            );
+
+            assert_eq!(held, 1);
+        }
+    }
+
+    /// Round 1 of PR #215's review, L1: neither of the box's copies can be
+    /// read, and neither is being rebuilt, so nothing will rebuild them.
+    mod when_the_box_syncs_while_neither_of_its_copies_can_be_read {
+        use super::*;
+
+        /// The box syncs with both copies unreadable, then its copy of the
+        /// mac reads again and it syncs once more. Returns the box and the
+        /// first sync.
+        fn act() -> (Env, crate::support::Run) {
+            let (_service, _mac, pc, bx) = three();
+            let pcs = bx.data.join("sync").join("machines").join(machine_id(&pc));
+            unreadable(&pcs, &bx.root.path().join("aside-pc"));
+            let macs = copy_of(&bx, "mac").dir;
+            let aside = bx.root.path().join("aside-mac");
+            unreadable(&macs, &aside);
+            pc_adds_an_entry(&pc);
+            let first = bx.run(&["--json", "sync", "now"]);
+            readable_again(&macs, &aside);
+            bx.run(&["--json", "sync", "now"]);
+            (bx, first)
+        }
+
+        #[test]
+        fn then_the_first_sync_fails() {
+            let (_bx, first) = act();
+
+            assert_ne!(first.code, 0, "{}", first.stdout);
+        }
+
+        #[test]
+        fn then_its_copy_of_the_mac_holds_the_pcs_entry_once_it_reads_again() {
+            let (bx, _first) = act();
+
+            let held = count_in_copy(
+                &bx,
+                "mac",
+                "SELECT COUNT(*) FROM entries WHERE title = 'From the pc'",
+            );
+
+            assert_eq!(held, 1);
+        }
+    }
+
     /// Review round 2 of PR #209, H2: while the box rebuilds its copy of
     /// the pc, which holds no workspace of the mac's, the mac's operations
     /// of `repo` still apply into the box's copy of the mac.
@@ -1128,6 +1272,163 @@ mod refusals {
             );
 
             assert_eq!(linked["ok"], true, "{linked}");
+        }
+    }
+
+    /// Round 3 of PR #209's review, M (#213): the pc followed the advice,
+    /// so the mac's `app`, renamed from `repo`, is linked here beside the
+    /// pc's `tools`, which was `repo` here first.
+    mod given_the_pc_linked_the_macs_workspace_by_following_the_reserved_name_advice {
+        use super::*;
+
+        fn linked() -> (SyncService, Env, Env) {
+            let (service, mac, pc) = setup();
+            let other = pc.root.path().join("elsewhere").join("repo");
+            std::fs::create_dir_all(other.join(".git")).unwrap();
+            let run = |args: &[&str]| {
+                let mut all = vec!["--json"];
+                all.extend_from_slice(args);
+                let done = pc.run_with(&other, &all, &[]).json();
+                assert_eq!(done["ok"], true, "{args:?}: {done}");
+            };
+            run(&["init"]);
+            run(&["session", "start", "o1", "--harness", "claude-code"]);
+            let pending = pc
+                .run_with(
+                    &other,
+                    &["--json", "--session", "o1", "instructions", "pending"],
+                    &[],
+                )
+                .json();
+            for instruction in pending["data"]["pending_instructions"].as_array().unwrap() {
+                run(&[
+                    "--session",
+                    "o1",
+                    "instructions",
+                    "ack",
+                    instruction["id"].as_str().unwrap(),
+                ]);
+            }
+            run(&[
+                "--session",
+                "o1",
+                "workspace",
+                "rename",
+                "tools",
+                "--reason",
+                "The other checkout is the tools.",
+            ]);
+            let refused = link(&pc, &["repo", "--reason", REASON]);
+            let why = "'The pc has its own repo workspace.'";
+            follow(
+                &mac,
+                &advice(&refused, "orcnotes --session"),
+                &[("<session>", "s1"), ("<new-name>", "app"), ("'<why>'", why)],
+            );
+            mac.ok(&["sync", "now"]);
+            follow(&pc, &advice(&refused, "orcnotes sync now"), &[]);
+            let done = follow(
+                &pc,
+                &advice(&refused, "orcnotes workspace link"),
+                &[("<new-name>", "app"), ("'<why>'", why)],
+            );
+            assert_eq!(done["ok"], true, "{done}");
+            (service, mac, pc)
+        }
+
+        #[test]
+        fn when_repo_is_named_with_workspace_then_it_is_refused_naming_tools() {
+            let (_service, _mac, pc) = linked();
+
+            let refused = json_outside(&pc, &["--workspace", "repo", "workspace", "show"]);
+
+            assert_eq!(
+                (
+                    refused["error"]["code"].as_str(),
+                    refused["error"]["details"]["now"].as_str()
+                ),
+                (Some("WORKSPACE_RENAMED"), Some("tools")),
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn when_a_reference_to_repo_is_shown_then_it_is_refused_naming_tools() {
+            let (_service, _mac, pc) = linked();
+
+            let refused = json_outside(&pc, &["show", "orcnotes://repo/entry/e1"]);
+
+            assert_eq!(
+                (
+                    refused["error"]["code"].as_str(),
+                    refused["error"]["details"]["now"].as_str()
+                ),
+                (Some("WORKSPACE_RENAMED"), Some("tools")),
+                "{refused}"
+            );
+        }
+    }
+
+    /// Round 3 of PR #209's review, M (#213): the pc links the mac's
+    /// `app`, renamed from `repo`, while the pc's own workspace is still
+    /// named `repo`, and only then renames its own to `tools`. Without the
+    /// link dropping the mac's clashing row, the newest row wins and this
+    /// passes too; it pins the case that preferring the row here first, the
+    /// review's other fix, would get wrong (round 1 of PR #215's review,
+    /// M2). The module before it fails without the drop.
+    mod given_the_pc_renamed_its_repo_after_linking_the_macs_former_repo {
+        use super::*;
+
+        #[test]
+        fn when_repo_is_named_with_workspace_then_it_is_refused_naming_tools() {
+            let (_service, mac, pc) = setup();
+            let why = "The pc has its own repo workspace.";
+            mac.write(&["workspace", "rename", "app", "--reason", why]);
+            mac.ok(&["sync", "now"]);
+            pc.ok(&["sync", "now"]);
+            let other = pc.root.path().join("elsewhere").join("repo");
+            std::fs::create_dir_all(other.join(".git")).unwrap();
+            let run = |args: &[&str]| {
+                let mut all = vec!["--json"];
+                all.extend_from_slice(args);
+                let done = pc.run_with(&other, &all, &[]).json();
+                assert_eq!(done["ok"], true, "{args:?}: {done}");
+                done
+            };
+            run(&["init"]);
+            let linked = link(&pc, &["app", "--reason", REASON]);
+            assert_eq!(linked["ok"], true, "{linked}");
+            run(&["session", "start", "o1", "--harness", "claude-code"]);
+            let pending = run(&["--session", "o1", "instructions", "pending"]);
+            for instruction in pending["data"]["pending_instructions"].as_array().unwrap() {
+                run(&[
+                    "--session",
+                    "o1",
+                    "instructions",
+                    "ack",
+                    instruction["id"].as_str().unwrap(),
+                ]);
+            }
+            run(&[
+                "--session",
+                "o1",
+                "workspace",
+                "rename",
+                "tools",
+                "--reason",
+                "The other checkout is the tools.",
+            ]);
+
+            let refused = json_outside(&pc, &["--workspace", "repo", "workspace", "show"]);
+
+            assert_eq!(
+                (
+                    refused["error"]["code"].as_str(),
+                    refused["error"]["details"]["now"].as_str()
+                ),
+                (Some("WORKSPACE_RENAMED"), Some("tools")),
+                "{refused}"
+            );
         }
     }
 

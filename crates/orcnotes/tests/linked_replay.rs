@@ -85,6 +85,26 @@ fn write_in(env: &Env, session: &str, args: &[&str]) -> Value {
     run.json()
 }
 
+/// Writes `lines` log lines in `session`, `prefix` and a number each,
+/// queued rather than sent one by one: `env`'s last send is marked failed
+/// just now, every 100 lines, so each write skips the network for its 30
+/// seconds, as an offline machine's does. Sent one a write, hundreds of
+/// writes go past the 20 requests a second the service lets each machine
+/// make, and it refuses them with `RATE_LIMITED` (#213).
+fn log_queued(env: &Env, session: &str, prefix: &str, lines: usize) {
+    for number in 0..lines {
+        if number % 100 == 0 {
+            env.sql(&format!(
+                "INSERT INTO sync_state (key, value) VALUES ('{}', '{}')
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                orcnotes_core::sync::outbox::SEND_FAILED_KEY,
+                orcnotes_core::clock::now()
+            ));
+        }
+        write_in(env, session, &["log", "add", &format!("{prefix} {number}")]);
+    }
+}
+
 fn add_entry(env: &Env, session: &str, title: &str) {
     write_in(
         env,
@@ -1147,22 +1167,15 @@ mod given_the_macs_writes_arriving_over_a_backlog_of_the_pcs_unconfirmed_ones {
     const BACKLOG: usize = 300;
 
     /// The mac logs [`ARRIVALS`] lines and sends them; the pc then logs
-    /// [`BACKLOG`] lines of its own, unconfirmed, and catches up.
+    /// [`BACKLOG`] lines of its own, unsent and so unconfirmed, and catches
+    /// up.
     fn act() -> orcnotes::copies::CaughtUp {
         let (_service, mac, pc) = setup();
         mac.relax_context_check();
         pc.relax_context_check();
-        for number in 0..ARRIVALS {
-            write_in(
-                &mac,
-                "s1",
-                &["log", "add", &format!("From the mac {number}")],
-            );
-        }
+        log_queued(&mac, "s1", "From the mac", ARRIVALS);
         mac.ok(&["sync", "now"]);
-        for number in 0..BACKLOG {
-            write_in(&pc, "p1", &["log", "add", &format!("From the pc {number}")]);
-        }
+        log_queued(&pc, "p1", "From the pc", BACKLOG);
         let files = orcnotes_core::sync::settings::Files::in_dir(&pc.data);
         orcnotes::copies::catch_up(&files, orcnotes_sync_client::INTERACTIVE).unwrap()
     }
@@ -1173,6 +1186,68 @@ mod given_the_macs_writes_arriving_over_a_backlog_of_the_pcs_unconfirmed_ones {
         /// Each transaction takes at least as many arrivals as the
         /// operations it rewound, so what it applies again stays in
         /// proportion (review round 2 of PR #210, M).
+        #[test]
+        fn then_it_replays_at_most_three_times_the_arrivals_and_its_backlog() {
+            let caught = act();
+
+            assert!(
+                caught.replays <= 3 * (ARRIVALS + BACKLOG),
+                "{} replays",
+                caught.replays
+            );
+        }
+    }
+}
+
+mod given_the_macs_lines_alternating_with_a_copys_over_the_pcs_backlog {
+    use super::*;
+
+    /// How many lines the mac and the box each log, in turn, so the pc
+    /// receives twice as many arrivals, alternating between the workspace
+    /// linked here and the box's, which the pc holds in a copy.
+    const TURNS: usize = 40;
+    const ARRIVALS: usize = 2 * TURNS;
+    const BACKLOG: usize = 100;
+
+    /// The mac and the box log [`TURNS`] lines each, in turn, each sent as
+    /// it's written; the pc then logs [`BACKLOG`] lines of its own, unsent
+    /// and so unconfirmed, and catches up.
+    fn act() -> orcnotes::copies::CaughtUp {
+        let (service, mac, pc) = setup();
+        let (_, token) = service.add_machine("box");
+        let boxed = Env::new();
+        boxed.ok(&["init"]);
+        boxed.ok(&["session", "start", "b1", "--harness", "codex"]);
+        boxed.ack_pending("b1");
+        connect(&boxed, &service, &token);
+        boxed.ok(&["sync", "now"]);
+        pc.ok(&["sync", "now"]);
+        for env in [&mac, &pc, &boxed] {
+            env.relax_context_check();
+        }
+        for number in 0..TURNS {
+            write_in(
+                &mac,
+                "s1",
+                &["log", "add", &format!("From the mac {number}")],
+            );
+            write_in(
+                &boxed,
+                "b1",
+                &["log", "add", &format!("From the box {number}")],
+            );
+        }
+        log_queued(&pc, "p1", "From the pc", BACKLOG);
+        let files = orcnotes_core::sync::settings::Files::in_dir(&pc.data);
+        orcnotes::copies::catch_up(&files, orcnotes_sync_client::INTERACTIVE).unwrap()
+    }
+
+    mod when_the_pc_catches_up {
+        use super::*;
+
+        /// An operation applied into a copy whose lock is free commits
+        /// nothing first, so the next arrival here doesn't rewind the
+        /// backlog again (round 3 of PR #210's review, M).
         #[test]
         fn then_it_replays_at_most_three_times_the_arrivals_and_its_backlog() {
             let caught = act();
