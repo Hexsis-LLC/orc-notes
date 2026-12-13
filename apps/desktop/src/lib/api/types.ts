@@ -11,6 +11,20 @@ export type Workspace = {
 	last_activity_at: string | null;
 };
 
+/** A machine, by its global ID and name (sync-service FR-029). */
+export type MachineRef = { id: string; name: string };
+
+/** Where a read of another machine's work came from (sync-service FR-030). */
+export type HeldOn = {
+	machine: MachineRef;
+	/** When the service received the last operation its copy applied. */
+	as_of: string | null;
+	stopped: { machine: string; seq: number; why: string } | null;
+};
+
+/** Who owns an entry: its session, that session's harness, and its machine. */
+export type Owner = { session: string; harness: string; machine: MachineRef | null };
+
 /** Where a workspace lives on a machine: its repository's root, or the
  * folder a workspace outside any repository was made in. */
 export type Location = { path: string; kind: 'repository' | 'folder' };
@@ -32,6 +46,13 @@ export type MachinePlace = {
 	location: Location | null;
 };
 
+/**
+ * A workspace the record of deletions names, with the machine whose
+ * read-only copy held it, or null for this machine's, and when it was last
+ * deleted (workspace-delete FR-020).
+ */
+export type DeletedName = { workspace: string; machine: string | null; deleted_at: string };
+
 export type WorkspaceCard = Workspace & {
 	open_sessions: number;
 	waiting_on_human: number;
@@ -42,6 +63,14 @@ export type WorkspaceCard = Workspace & {
 	machines: MachinePlace[];
 	/** The names it had before a rename, oldest first. */
 	former_names: string[];
+	/** Its open sessions, with their harnesses and machines. */
+	sessions?: { name: string; harness: string; machine: MachineRef | null }[];
+	/** The machine that owns it, or null for this machine when it isn't connected. */
+	machine?: MachineRef | null;
+	/** Whether it's another machine's, read from its read-only copy. */
+	read_only?: boolean;
+	as_of?: string | null;
+	stopped?: HeldOn['stopped'];
 };
 
 export type Session = {
@@ -54,6 +83,8 @@ export type Session = {
 	unfinished_count: number;
 	/** Open fog only. */
 	fog_count: number;
+	/** The machine it runs on (sync-service FR-029). */
+	machine?: MachineRef | null;
 };
 
 export type Status = { name: string; group: Group; needs_human: boolean };
@@ -81,6 +112,8 @@ export type EntrySummary = {
 	has_human_note: boolean;
 	/** What's inside it, or null when nothing is (FR-040). */
 	rollup?: Rollup | null;
+	/** Who owns it (sync-service FR-029). */
+	owner?: Owner;
 };
 
 export type EntryDetail = EntrySummary & {
@@ -107,12 +140,26 @@ export type FogItem = {
 
 export type Instruction = {
 	id: string;
-	layer: 'global' | 'harness' | 'workspace';
+	layer: 'global' | 'harness' | 'machine' | 'workspace';
 	harness: string | null;
 	/** As the core prints it: "start", "close", or "every:<N>". */
 	cadence: string;
 	text: string;
 	reference: string;
+	/** Which sessions it applies to, and the one machine it's kept to, if any (sync-service FR-036). */
+	scope?: {
+		layer: 'global' | 'harness' | 'machine' | 'workspace';
+		harness: string | null;
+		machine: MachineRef | null;
+	};
+	/** The machine that owns it; null for a workspace instruction, or before this machine connects. */
+	owner?: MachineRef | null;
+	/**
+	 * Why another machine's instruction kept here doesn't apply here, as the
+	 * CLI says it: `removed` when the sync service no longer lists its
+	 * machine, or `held back`. Absent when it applies or nothing has judged it.
+	 */
+	not_applied?: string;
 };
 
 /** ADR 0003's filters, in its order. */
@@ -195,6 +242,60 @@ export type ActivityItem = {
 	changed: string[];
 };
 
+/** A harness the app can name (session-overview-harness FR-026). */
+export type Harness = {
+	id: string;
+	name: string;
+	built_in: boolean;
+	/** The machine that registered it; null for a built-in one or this machine's own. */
+	machine: MachineRef | null;
+};
+
+/** An instruction that applies to a session, with its pending mark (FR-020). */
+export type OverviewInstruction = Omit<Instruction, 'reference'> & {
+	pending: { moment: 'start' | 'write' | 'close'; due_at: string } | null;
+};
+
+/** Where a session's context check stands (FR-021). */
+export type ContextCheckView =
+	| {
+			state: 'due';
+			writes_since: number;
+			every: number;
+			active_secs: number;
+			after_secs: number;
+	  }
+	| {
+			state: 'not_due';
+			writes_since: number;
+			every: number;
+			active_secs: number;
+			after_secs: number;
+			writes_left: number;
+			active_secs_left: number;
+	  }
+	| { state: 'closed' }
+	/** Another machine's copy doesn't hold what this needs. */
+	| { state: 'unknown' };
+
+/** Everything a session's Overview tab shows (FR-017 to FR-022). */
+export type SessionOverview = {
+	session: Session;
+	/** The harness it started in. */
+	started_in: string;
+	/** Every move between harnesses, newest first. */
+	moves: { from: string; to: string; at: string }[];
+	waiting_count: number;
+	instructions: {
+		global: OverviewInstruction[];
+		harness: OverviewInstruction[];
+		machine: OverviewInstruction[];
+		workspace: OverviewInstruction[];
+	};
+	check: ContextCheckView;
+	held_on?: HeldOn;
+};
+
 export type LogLine = { row: number; text: string; written_at: string; entries: string[] };
 
 /** How a copy of the skill compares with the app's. */
@@ -253,6 +354,22 @@ export type Install =
 /** The platform the app runs on (release-arch-linux FR-007, FR-008). */
 export type Platform = 'macos' | 'linux' | 'other';
 
+/** What closing the main window does (close-to-menu-bar FR-001). */
+export type CloseBehaviour = 'ask' | 'keep_running' | 'quit';
+
+/** An answer to the close prompt (close-to-menu-bar FR-005). */
+export type CloseChoice = 'keep_running' | 'quit';
+
+/** `close_behaviour`'s object (close-to-menu-bar FR-011). */
+export type CloseSettings = {
+	on_close: CloseBehaviour;
+	/**
+	 * Whether the window can be kept running now: always on macOS, and on
+	 * Linux only while a bar shows the tray icon. Without one, closing quits.
+	 */
+	can_keep_running: boolean;
+};
+
 /** How this platform gets each release: the app's updater, or the system's package manager. */
 export type UpdateDelivery = 'app_updater' | 'package_manager';
 
@@ -269,13 +386,17 @@ export type UpdateStatus = {
 	availability: Availability;
 	repository: string;
 	install: Install;
+	/** Whether a check, by hand or automatic, is asking for the newest release now. */
+	checking: boolean;
 };
 
 export type UpdateCheck =
 	| { outcome: 'disabled'; reason: string }
 	| { outcome: 'off' }
 	| { outcome: 'not_due' }
-	| { outcome: 'checked'; availability: Availability };
+	| { outcome: 'checked'; availability: Availability }
+	/** Another check was already asking; its end comes as `update-check-finished`. */
+	| { outcome: 'checking' };
 
 /** What a reference can name, for build_reference. */
 export type ReferenceTarget =
@@ -303,6 +424,8 @@ export type DatabaseStatus = {
  * repository's path, the session's name, and the repository rule. */
 export type SetupOptions = {
 	harness: string;
+	/** A harness that isn't built in: its display name, which the prompt registers. */
+	harness_name?: string | null;
 	repository: string | null;
 	session: string | null;
 	repository_rule: boolean;
@@ -385,7 +508,6 @@ export type OtherMachine = {
 	stopped: StoppedCopyInfo | null;
 	/** Whether the copy is being rebuilt; nothing is read from it until it's whole. */
 	rebuilding?: boolean;
-	workspaces: { workspace: Workspace; sessions: Session[]; entries: EntrySummary[] }[];
 	/** Its global and harness instructions, as `machine_instructions` gives them here. */
 	instructions: {
 		global: Instruction[];
@@ -415,10 +537,56 @@ export type SyncedNow = {
 	waiting: number;
 	seq: number;
 	stopped: StoppedCopyInfo[];
+	/** The copies waiting to apply their machine's delete again, as writing this machine's own database failed (workspace-delete FR-011). */
+	retrying: { machine: string; seq: number; tries: number; why: string }[];
+	/** The deletes this run ignored, each saying which: another machine's delete of a workspace its copy doesn't hold (workspace-delete FR-011). */
+	ignored: string[];
 	/** Whether it fetched the other machines' work again, as the service no longer held what this machine had seen. */
 	rebuilt: boolean;
 	/** How many of this machine's operations it sent again, as the service had lost them. */
 	resent: number;
 	/** What it did, as a sentence. */
 	summary: string;
+};
+
+/** What deleting a workspace would remove, as the CLI shows before the name is typed (workspace-delete FR-017). */
+export type DeletePreview = {
+	workspace: string;
+	repo_root: string | null;
+	/** Every session, open, closed, or deleted. */
+	sessions: number;
+	/** The open sessions' names. */
+	open_sessions: string[];
+	/** Every live entry. */
+	entries: number;
+	/** Live entries outside the done group. */
+	unfinished_entries: number;
+	fog_items: number;
+	log_lines: number;
+	workspace_instructions: number;
+	/** For a shared workspace, the service it's erased from (null when on none) and the other machines; null when never shared. */
+	shared: { service: string | null; machines: string[] } | null;
+};
+
+/** A workspace deleted in the app: what the delete did, and whether it still waits for the sync worker to send it. */
+/** Why the record of deletions wasn't written, as the core says it. */
+export type RecordFailure = {
+	kind: 'unreadable' | 'unwritable';
+	path: string;
+	reason: string;
+};
+
+export type WorkspaceDeleted = {
+	deleted: {
+		workspace: string;
+		repo_root: string | null;
+		/** Whether the record of deletions holds it, so a checkout of it is told it was deleted. */
+		record_written: boolean;
+		record_failure: RecordFailure | null;
+		checkpointed: boolean;
+		/** Why the checkpoint failed, when it failed other than for a reader. */
+		checkpoint_failure: string | null;
+		left_service: boolean;
+	};
+	erasing: boolean;
 };

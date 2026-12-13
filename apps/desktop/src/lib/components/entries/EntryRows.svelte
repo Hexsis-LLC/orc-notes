@@ -4,7 +4,7 @@
 	entry, and its copy link copies the entry's reference.
 -->
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import type { EntrySummary } from '$lib/api';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { placeKey } from '$lib/nav/places';

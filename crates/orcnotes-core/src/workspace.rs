@@ -626,8 +626,26 @@ fn path_text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// Finds the workspace a locator names, without creating it.
+/// Deletes a workspace: see [`crate::deletion::delete`].
+pub use crate::deletion::delete;
+
+/// Finds the workspace a locator names, without creating it. A repository or
+/// name the record of deletions names is refused with `WORKSPACE_DELETED`
+/// (workspace-delete FR-008).
 pub fn find(conn: &Connection, locator: &Locator) -> Result<Workspace> {
+    find_live(conn, locator).map_err(|error| match locator {
+        Locator::Repository(root) => {
+            let root = path_text(root);
+            crate::deletion::explain(conn, error, crate::deletion::Lookup::Repository(&root))
+        }
+        Locator::Named(name) => {
+            crate::deletion::explain(conn, error, crate::deletion::Lookup::Name(name))
+        }
+        Locator::RepositoryNamed { .. } => error,
+    })
+}
+
+fn find_live(conn: &Connection, locator: &Locator) -> Result<Workspace> {
     match locator {
         Locator::Repository(root) => match find_by_root(conn, root)? {
             Some(found) => Ok(found),
@@ -807,6 +825,41 @@ pub fn find_by_name(conn: &Connection, name: &str) -> Result<Workspace> {
     // The CLI turns it into WORKSPACE_ON_OTHER_MACHINE when only another
     // machine's copy holds the name (sync-service FR-028).
     .with_details(serde_json::json!({"workspace": name})))
+}
+
+/// Refuses `orcnotes init --from <name>` when `name` is another machine's
+/// workspace linked here, with `WORKSPACE_ON_OTHER_MACHINE`: a copy made
+/// from it names a source the other machines' copies of this one don't
+/// hold, and deleting it couldn't find the copy, since only this machine's
+/// outbox says what it copied (workspace-delete FR-010, review of #184).
+/// A name no workspace here has is left for `init` to refuse.
+pub fn refuse_received_source(conn: &Connection, name: &str) -> Result<()> {
+    let received: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM workspaces WHERE name = ?1 AND received_at IS NOT NULL",
+            [name],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(id) = received else {
+        return Ok(());
+    };
+    let machine: Option<String> = conn
+        .query_row(
+            "SELECT m.name FROM sessions s JOIN machines m ON m.id = s.machine_id
+              WHERE s.workspace_id = ?1 ORDER BY s.id LIMIT 1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let owner = machine.as_deref().unwrap_or("another machine");
+    Err(Error::new(
+        ErrorCode::WorkspaceOnOtherMachine,
+        format!(
+            "the workspace '{name}' belongs to {owner}, linked here from it, so it can't be copied from on this machine; run `orcnotes init --from {name}` on {owner}, or copy from a workspace this machine made"
+        ),
+    )
+    .with_details(serde_json::json!({"workspace": name, "machine": machine})))
 }
 
 /// What a workspace's location is: its repository's root, or the folder a

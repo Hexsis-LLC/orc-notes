@@ -3,6 +3,7 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { OtherMachine } from '$lib/api';
 import { clearMocks, mockBackend } from '$lib/api/testing';
+import { setHarnesses } from '$lib/format/harness.svelte';
 import { settle } from '$lib/testing/entries';
 import Page from './+page.svelte';
 
@@ -12,50 +13,27 @@ async function show() {
 	flushSync();
 }
 
+/** Omarchy's orc-notes, as the workspaces command gives its card. */
+const omarchyCard = {
+	name: 'orc-notes',
+	repo_root: null,
+	created_at: '2026-12-03T10:00:00.000Z',
+	last_activity_at: null,
+	open_sessions: 1,
+	waiting_on_human: 0,
+	reference: 'orcnotes://omarchy@orc-notes',
+	location: null,
+	machines: [],
+	machine: { id: 'm2', name: 'omarchy' },
+	read_only: true
+};
+
 const omarchy: OtherMachine = {
 	id: 'm2',
 	name: 'omarchy',
 	slot: 2,
 	status: 'live',
 	stopped: null,
-	workspaces: [
-		{
-			workspace: {
-				name: 'orc-notes',
-				repo_root: null,
-				created_at: '2026-12-03T10:00:00.000Z',
-				last_activity_at: null
-			},
-			sessions: [
-				{
-					name: 'orchestrator',
-					harness: 'claude-code',
-					state: 'open',
-					created_at: '2026-12-03T10:00:00.000Z',
-					last_activity_at: null,
-					closed_at: null,
-					unfinished_count: 1,
-					fog_count: 0
-				}
-			],
-			entries: [
-				{
-					id: 'e12',
-					title: 'Ship the parser',
-					workflow: 'work',
-					status: 'doing',
-					status_group: 'in_progress',
-					needs_human: false,
-					session: 'orchestrator',
-					parent: null,
-					version: 1,
-					updated_at: '2026-12-03T10:00:00.000Z',
-					deleted: false,
-					has_human_note: false
-				}
-			]
-		}
-	],
 	instructions: {
 		global: [
 			{
@@ -88,7 +66,10 @@ const omarchy: OtherMachine = {
 
 describe('Given another machine whose copy holds a workspace', () => {
 	beforeEach(async () => {
-		mockBackend({ other_machines: () => ({ machines: [omarchy] }) });
+		mockBackend({
+			other_machines: () => ({ machines: [omarchy] }),
+			workspaces: () => ({ workspaces: [omarchyCard] })
+		});
 		await show();
 	});
 
@@ -98,12 +79,10 @@ describe('Given another machine whose copy holds a workspace', () => {
 		expect(screen.getByRole('heading', { level: 2, name: /omarchy/ })).toBeTruthy();
 	});
 
-	it('Then it lists the workspace', () => {
-		expect(screen.getByRole('heading', { name: /orc-notes/ })).toBeTruthy();
-	});
-
-	it("Then it lists the machine's entry", () => {
-		expect(screen.getByText('Ship the parser')).toBeTruthy();
+	it("Then its workspace opens Omarchy's copy in the main views", () => {
+		expect(screen.getByRole('link', { name: 'orc-notes' }).getAttribute('href')).toBe(
+			'/m/m2/w/orc-notes'
+		);
 	});
 
 	it("Then it lists the machine's own instructions", () => {
@@ -193,7 +172,6 @@ describe('Given another machine whose copy holds nothing yet', () => {
 				machines: [
 					{
 						...omarchy,
-						workspaces: [],
 						instructions: { global: [], harness: [] },
 						friction_policies: []
 					}
@@ -210,19 +188,102 @@ describe('Given another machine whose copy holds nothing yet', () => {
 	});
 });
 
-describe('Given a workspace with no sessions on another machine', () => {
+/** This machine, connected as the MacBook Pro. */
+const mbp = { id: 'm1', name: 'MacBook Pro' };
+
+/** Omarchy with a global instruction and a codex one kept to this machine. */
+const omarchyScoped: OtherMachine = {
+	...omarchy,
+	instructions: {
+		global: [
+			{
+				id: 'i120',
+				layer: 'global',
+				harness: null,
+				cadence: 'start',
+				text: 'Pull before you start.',
+				reference: 'orcnotes://omarchy@/instruction/i120',
+				scope: { layer: 'global', harness: null, machine: null },
+				owner: { id: 'm2', name: 'omarchy' }
+			}
+		],
+		harness: [
+			{
+				harness: 'codex',
+				instructions: [
+					{
+						id: 'i220',
+						layer: 'harness',
+						harness: 'codex',
+						cadence: 'start',
+						text: 'Review before you push.',
+						reference: 'orcnotes://omarchy@/instruction/i220',
+						scope: { layer: 'harness', harness: 'codex', machine: mbp },
+						owner: { id: 'm2', name: 'omarchy' }
+					}
+				]
+			}
+		]
+	},
+	friction_policies: []
+};
+
+describe('Given another machine with a global instruction and a codex one kept to this machine', () => {
 	beforeEach(async () => {
 		mockBackend({
-			other_machines: () => ({
-				machines: [{ ...omarchy, workspaces: [{ ...omarchy.workspaces[0], sessions: [] }] }]
-			})
+			other_machines: () => ({ machines: [omarchyScoped], this_machine: mbp }),
+			workspaces: () => ({ workspaces: [] })
 		});
 		await show();
 	});
 
 	afterEach(() => clearMocks());
 
-	it('Then it says the workspace has no sessions', () => {
-		expect(screen.getByText('No sessions.')).toBeTruthy();
+	it('Then the global one says it applies on every machine', () => {
+		const row = screen.getByText('Pull before you start.').closest('li')!;
+		expect(row.textContent).toContain('Every machine');
+	});
+
+	it('Then the one kept to this machine says so', () => {
+		const row = screen.getByText('Review before you push.').closest('li')!;
+		expect(row.textContent).toContain('Only on this machine');
+	});
+});
+
+describe('Given another machine with an instruction for its registered harness Pi', () => {
+	beforeEach(async () => {
+		setHarnesses([
+			{ id: 'pi', name: 'Pi', built_in: false, machine: { id: 'm2', name: 'omarchy' } }
+		]);
+		const [codex] = omarchy.instructions.harness;
+		mockBackend({
+			other_machines: () => ({
+				machines: [
+					{
+						...omarchy,
+						instructions: {
+							...omarchy.instructions,
+							harness: [
+								{
+									harness: 'pi',
+									instructions: [{ ...codex.instructions[0], harness: 'pi' }]
+								}
+							]
+						}
+					}
+				]
+			}),
+			workspaces: () => ({ workspaces: [omarchyCard] })
+		});
+		await show();
+	});
+
+	afterEach(() => {
+		clearMocks();
+		setHarnesses([]);
+	});
+
+	it('When Other machines renders, then its harness group is named by its display name', () => {
+		expect(screen.getByRole('region', { name: 'Pi instructions on omarchy' })).toBeTruthy();
 	});
 });

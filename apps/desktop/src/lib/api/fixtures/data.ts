@@ -63,7 +63,7 @@ export const workspaces: WorkspaceCard[] = [
 				relation: 'same_repository',
 				status: 'live',
 				last_seen: minutesAgo(0),
-				workspace: 'orc-notes-arch',
+				workspace: 'orc-notes',
 				location: repository('~/code/orc-notes')
 			}
 		],
@@ -116,8 +116,43 @@ export const workspaces: WorkspaceCard[] = [
 		location: null,
 		machines: [here('security-pack', null)],
 		former_names: []
+	},
+	// Omarchy's orc-notes, read from its copy here (sync-service FR-030): the
+	// same name as this machine's, so its key and reference name Omarchy.
+	{
+		name: 'orc-notes',
+		repo_root: null,
+		created_at: minutesAgo(3500),
+		last_activity_at: minutesAgo(4),
+		open_sessions: 1,
+		waiting_on_human: 1,
+		reference: 'orcnotes://Omarchy@orc-notes',
+		former_names: [],
+		location: repository('~/code/orc-notes'),
+		machines: [
+			{
+				machine: omarchy,
+				this: false,
+				home: true,
+				relation: 'home',
+				status: 'live',
+				last_seen: minutesAgo(0),
+				workspace: 'orc-notes',
+				location: repository('~/code/orc-notes')
+			}
+		],
+		sessions: [
+			{ name: 'orchestrator', harness: 'pi', machine: { id: omarchy.id, name: omarchy.name } }
+		],
+		machine: { id: omarchy.id, name: omarchy.name },
+		read_only: true,
+		as_of: minutesAgo(1),
+		stopped: null
 	}
 ];
+
+/** Omarchy, whose read-only copy the fixtures hold (sync-service FR-030). */
+export const omarchyMachine = { id: omarchy.id, name: omarchy.name };
 
 export const sessions: Session[] = [
 	{
@@ -649,8 +684,21 @@ export const entries: Record<string, FixtureEntry[]> = {
 		})
 	],
 	'reading-list': [],
-	'hexsis-site': []
+	'hexsis-site': [],
+	'security-pack': []
 };
+
+/**
+ * Omarchy's own orc-notes, which its copy here holds (sync-service FR-030):
+ * the same work as this machine's, but its question about session logs is
+ * still open, so exactly one entry, e30, waits on you there, as its card
+ * counts.
+ */
+export const omarchyEntries: FixtureEntry[] = entries['orc-notes'].map((e) =>
+	e.id === 'e23'
+		? { ...structuredClone(e), status: 'open', versions: structuredClone(e.versions.slice(0, 1)) }
+		: structuredClone(e)
+);
 
 export const fog: Record<string, FogItem[]> = {
 	'orc-notes': [
@@ -725,38 +773,116 @@ export const logLines: Record<string, LogLine[]> = {
 	})
 };
 
+/** This machine, connected as the MacBook Pro (sync-service FR-036). */
+export const thisMachine = { id: mac.id, name: mac.name };
+
+const scope = (
+	layer: Instruction['layer'],
+	harness: string | null,
+	machine: { id: string; name: string } | null = null
+): Instruction['scope'] => ({ layer, harness, machine });
+
+const omarchyRef = { id: omarchy.id, name: omarchy.name };
+
+/** A machine the sync service no longer lists, once in slot 4. */
+const macMini = { id: '0193a1b2-0000-7000-8000-00000000000d', name: 'Mac mini' };
+
+// This machine's own, which apply on every machine unless kept to one, one
+// kept to this machine and one to Omarchy, Omarchy's kept here from its copy,
+// one of them kept to this machine, and the workspace's own (sync-service
+// FR-032 to FR-036). A connected machine's global, harness, and machine
+// instructions end in its slot followed by 0, as phase 5 numbers them: this
+// machine's in 10, Omarchy's in 20.
 export const instructions: Instruction[] = [
 	{
-		id: 'i1',
+		id: 'i10',
 		layer: 'global',
 		harness: null,
 		cadence: 'start',
 		text: 'Say which session you are in when you resume one.',
-		reference: 'orcnotes:///instruction/i1'
+		reference: 'orcnotes:///instruction/i10',
+		scope: scope('global', null),
+		owner: thisMachine
 	},
 	{
-		id: 'i2',
+		id: 'i110',
 		layer: 'global',
 		harness: null,
 		cadence: 'close',
 		text: 'Before you close a session, write one log line that says where it ended.',
-		reference: 'orcnotes:///instruction/i2'
+		reference: 'orcnotes:///instruction/i110',
+		scope: scope('global', null),
+		owner: thisMachine
 	},
 	{
-		id: 'i3',
+		id: 'i210',
+		layer: 'machine',
+		harness: null,
+		cadence: 'start',
+		text: 'Keep the Mac awake while a build runs.',
+		reference: 'orcnotes:///instruction/i210',
+		scope: scope('machine', null, thisMachine),
+		owner: thisMachine
+	},
+	{
+		id: 'i120',
+		layer: 'global',
+		harness: null,
+		cadence: 'start',
+		text: 'Pull before you start work in a checkout.',
+		reference: 'orcnotes:///instruction/i120',
+		scope: scope('global', null),
+		owner: omarchyRef
+	},
+	{
+		id: 'i310',
 		layer: 'harness',
 		harness: 't3-code',
 		cadence: 'every:10',
 		text: 'Unlink merged pull requests from the thread.',
-		reference: 'orcnotes:///instruction/i3'
+		reference: 'orcnotes:///instruction/i310',
+		scope: scope('harness', 't3-code'),
+		owner: thisMachine
 	},
 	{
-		id: 'i4',
+		id: 'i20',
+		layer: 'harness',
+		harness: 't3-code',
+		cadence: 'start',
+		text: 'Read the plan before you start.',
+		reference: 'orcnotes:///instruction/i20',
+		scope: scope('harness', 't3-code'),
+		owner: omarchyRef
+	},
+	{
+		id: 'i410',
 		layer: 'harness',
 		harness: 'claude-code',
 		cadence: 'start',
 		text: 'Run task setup before you start work in a checkout.',
-		reference: 'orcnotes:///instruction/i4'
+		reference: 'orcnotes:///instruction/i410',
+		scope: scope('harness', 'claude-code'),
+		owner: thisMachine
+	},
+	{
+		id: 'i510',
+		layer: 'harness',
+		harness: 'claude-code',
+		cadence: 'start',
+		text: 'Use the Arch package names when you install a tool.',
+		reference: 'orcnotes:///instruction/i510',
+		scope: scope('harness', 'claude-code', omarchyRef),
+		owner: thisMachine
+	},
+	{
+		id: 'i220',
+		layer: 'harness',
+		harness: 'codex',
+		cadence: 'every:5',
+		text: 'Run the Codex review before you push from this Mac.',
+		reference: 'orcnotes:///instruction/i220',
+		scope: scope('harness', 'codex', thisMachine),
+		owner: omarchyRef
 	},
 	{
 		id: 'i6',
@@ -764,7 +890,9 @@ export const instructions: Instruction[] = [
 		harness: null,
 		cadence: 'start',
 		text: 'Deliver every change through Cadre, and read .cadre/workflow.md first.',
-		reference: 'orcnotes://orc-notes/instruction/i6'
+		reference: 'orcnotes://orc-notes/instruction/i6',
+		scope: scope('workspace', null),
+		owner: null
 	},
 	{
 		id: 'i7',
@@ -772,6 +900,38 @@ export const instructions: Instruction[] = [
 		harness: null,
 		cadence: 'every:20',
 		text: 'Run task check before you push.',
-		reference: 'orcnotes://orc-notes/instruction/i7'
+		reference: 'orcnotes://orc-notes/instruction/i7',
+		scope: scope('workspace', null),
+		owner: null
+	}
+];
+
+/**
+ * The Mac mini's instructions, kept here before the sync service stopped
+ * listing it, so they don't apply here: only when a layout test or a dev URL
+ * asks, with `?instructions=removed`.
+ */
+export const removedMachineInstructions: Instruction[] = [
+	{
+		id: 'i40',
+		layer: 'global',
+		harness: null,
+		cadence: 'start',
+		text: 'Close the lid only after the build ends.',
+		reference: 'orcnotes:///instruction/i40',
+		scope: scope('global', null),
+		owner: macMini,
+		not_applied: 'removed'
+	},
+	{
+		id: 'i140',
+		layer: 'harness',
+		harness: 't3-code',
+		cadence: 'start',
+		text: 'Post the build log in the thread.',
+		reference: 'orcnotes:///instruction/i140',
+		scope: scope('harness', 't3-code'),
+		owner: macMini,
+		not_applied: 'removed'
 	}
 ];

@@ -177,6 +177,7 @@ pub struct AppState {
     blocked: Mutex<Option<Blocked>>,
     resolver: Option<Resolver>,
     install: crate::updater::Installs,
+    checks: crate::updater::Checks,
     sync: crate::sync::SyncWorker,
 }
 
@@ -190,6 +191,7 @@ impl AppState {
             blocked: Mutex::new(None),
             resolver: None,
             install: crate::updater::Installs::default(),
+            checks: crate::updater::Checks::default(),
             sync: crate::sync::SyncWorker::default(),
         }
     }
@@ -203,6 +205,12 @@ impl AppState {
     /// restart.
     pub fn install(&self) -> &crate::updater::Installs {
         &self.install
+    }
+
+    /// The app's update check: whether one is asking for the newest release
+    /// now, by hand or automatically.
+    pub fn checks(&self) -> &crate::updater::Checks {
+        &self.checks
     }
 
     /// The state for the default data folder under the OS app-data folder
@@ -228,6 +236,7 @@ impl AppState {
             blocked: Mutex::new(blocked),
             resolver: Some(resolver),
             install: crate::updater::Installs::default(),
+            checks: crate::updater::Checks::default(),
             sync: crate::sync::SyncWorker::default(),
         }
     }
@@ -335,6 +344,47 @@ impl AppState {
         }
         let store = guard.as_mut().expect("opened above");
         Ok(store.read(f)?)
+    }
+
+    /// Reads this machine's database, or, with `machine`, another machine's
+    /// read-only copy by its global ID (sync-service FR-030), opened
+    /// read-only for this read only.
+    pub fn read_on<T>(
+        &self,
+        machine: Option<&str>,
+        f: impl FnOnce(&Transaction<'_>) -> orcnotes_core::Result<T>,
+    ) -> CommandResult<T> {
+        let Some(machine) = machine else {
+            return self.read(f);
+        };
+        if let Some(blocked) = self.blocked() {
+            return Err(CommandError::new(&blocked.code, blocked.message));
+        }
+        let copy = self.copy(machine)?;
+        Ok(copy.open()?.read(f)?)
+    }
+
+    /// Another machine's read-only copy, by its global ID.
+    pub fn copy(&self, machine: &str) -> CommandResult<orcnotes::holders::Copy> {
+        let held = orcnotes::holders::Holdings::read(&self.dir)?;
+        held.copies
+            .into_iter()
+            .find(|copy| copy.machine.id == machine)
+            .ok_or_else(|| {
+                CommandError::new(
+                    "MACHINE_UNKNOWN",
+                    format!("this machine holds no copy of the machine {machine}"),
+                )
+            })
+    }
+
+    /// The machine whose work a read with `machine` reads: that machine, or
+    /// this one when it's connected.
+    pub fn reading(&self, machine: Option<&str>) -> Option<orcnotes::holders::Machine> {
+        match machine {
+            Some(machine) => self.copy(machine).ok().map(|copy| copy.machine),
+            None => orcnotes::holders::this_machine(&self.dir),
+        }
     }
 
     /// The store's `data_version`, or `None` when the database isn't ready,

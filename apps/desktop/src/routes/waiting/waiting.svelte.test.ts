@@ -218,3 +218,71 @@ describe("Given entries needing the human, one of which can't be read", () => {
 		});
 	});
 });
+
+// orc-notes here and Omarchy's own orc-notes, each with an entry e1 waiting
+// on the human (sync-service FR-030, AC-026).
+describe('Given an entry waiting on you here and one in a workspace of the same name on Omarchy', () => {
+	const omarchy = { id: 'id-omarchy', name: 'Omarchy' };
+	const both = {
+		total: 2,
+		workspaces: [
+			{
+				workspace: 'orc-notes',
+				entries: [summary('e1', { ...asked, title: 'Ask here', updated_at: hours(2) })],
+				machine: null,
+				read_only: false
+			},
+			{
+				workspace: 'orc-notes',
+				entries: [summary('e1', { ...asked, title: 'Ask on Omarchy', updated_at: hours(1) })],
+				machine: omarchy,
+				read_only: true
+			}
+		]
+	};
+	let reads: Record<string, unknown>[];
+
+	afterEach(() => clearMocks());
+
+	describe('When Waiting on you opens', () => {
+		beforeEach(async () => {
+			reads = [];
+			mockBackend({
+				waiting_on_you: () => both,
+				workspace,
+				entry: (args) => {
+					reads.push(args);
+					return entry(args);
+				},
+				human_note: humanNote
+			});
+			render(Page);
+			await settle();
+			flushSync();
+		});
+
+		it("Then Omarchy's group is labelled with its machine", () => {
+			const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+			expect(headings.some((h) => h?.includes('On Omarchy, read-only'))).toBe(true);
+		});
+
+		it('Then both entries show', () => {
+			expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
+				'Ask here',
+				'Ask on Omarchy'
+			]);
+		});
+
+		it("Then Omarchy's entry is read from its copy", () => {
+			expect(reads.map((args) => args.machine ?? null)).toEqual([null, omarchy.id]);
+		});
+
+		it("Then Omarchy's item opens its entry under Omarchy's routes", () => {
+			const link = within(screen.getByRole('article', { name: 'Ask on Omarchy' })).getByRole(
+				'link',
+				{ name: 'Ask on Omarchy' }
+			);
+			expect(link.getAttribute('href')).toBe(`/m/${omarchy.id}/w/orc-notes/entry/e1`);
+		});
+	});
+});

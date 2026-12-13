@@ -36,6 +36,7 @@ fn start_following(state: &AppState) {
         move |held| {
             sync.settings_files_changed(&dir, held);
         },
+        || {},
     );
 }
 
@@ -80,6 +81,7 @@ fn connected() -> Connected {
         Vec::new(),
         Default::default(),
         Vec::new(),
+        &[],
     )
     .unwrap();
     Connected {
@@ -235,7 +237,7 @@ mod given_a_connected_machine {
             let connected = connected();
             start_worker(&connected.state);
             wait_for(&connected.state, is_live);
-            commands::sync_disconnect(&connected.state, "Moving machines.").unwrap();
+            commands::sync_disconnect(&connected.state, "Moving machines.", &[]).unwrap();
             let live = wait_for(&connected.state, |live| live.stream == Stream::Off);
             (connected, live)
         }
@@ -275,11 +277,40 @@ mod given_a_connected_machine {
             Vec::new(),
             Default::default(),
             Vec::new(),
+            &[],
         )
         .unwrap_err();
 
         assert_eq!(refused.code, "SYNC_ALREADY_CONNECTED");
     }
+}
+
+/// Issue #173: connecting records which machine this is, so nothing waits
+/// for a later command to know this machine's own instructions as its own.
+#[test]
+fn given_a_machine_with_a_database_when_it_connects_then_other_machines_names_this_machine() {
+    let service = SyncService::start();
+    let (uid, token) = service.add_machine("mac");
+    let (_dir, _home, state) = app();
+    orcnotes_core::Store::open(state.dir()).unwrap();
+    commands::sync_connect(
+        &state,
+        &service.url(),
+        &token,
+        Vec::new(),
+        Default::default(),
+        Vec::new(),
+        &[],
+    )
+    .unwrap();
+
+    let others = commands::other_machines(&state).unwrap();
+
+    assert_eq!(
+        others["this_machine"],
+        serde_json::json!({ "id": uid, "name": "mac" }),
+        "{others}"
+    );
 }
 
 mod given_the_app_following_a_machine_that_isnt_connected {
@@ -298,6 +329,7 @@ mod given_the_app_following_a_machine_that_isnt_connected {
             &service.url(),
             &token,
             orcnotes_sync_client::connection::Share::Everything,
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
         )
         .unwrap();
 
@@ -320,8 +352,12 @@ mod given_the_app_following_a_connected_machine {
     fn when_the_cli_disconnects_it_then_the_apps_stream_shows_off() {
         let connected = setup();
 
-        orcnotes_sync_client::connection::disconnect(&cli_files(&connected.state), "From the CLI.")
-            .unwrap();
+        orcnotes_sync_client::connection::disconnect(
+            &cli_files(&connected.state),
+            "From the CLI.",
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+        )
+        .unwrap();
 
         let live = wait_for(&connected.state, |live| live.stream == Stream::Off);
         assert_eq!(live.stream, Stream::Off);
@@ -331,8 +367,12 @@ mod given_the_app_following_a_connected_machine {
     fn when_the_cli_disconnects_it_then_the_service_no_longer_holds_its_stream() {
         let connected = setup();
 
-        orcnotes_sync_client::connection::disconnect(&cli_files(&connected.state), "From the CLI.")
-            .unwrap();
+        orcnotes_sync_client::connection::disconnect(
+            &cli_files(&connected.state),
+            "From the CLI.",
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+        )
+        .unwrap();
 
         let deadline = Instant::now() + Duration::from_secs(10);
         while connected.service.is_live(&connected.uid) && Instant::now() < deadline {
@@ -347,7 +387,12 @@ mod given_the_app_following_a_connected_machine {
         connected.service.remove_and_close(&connected.uid);
         wait_for(&connected.state, |live| live.stream == Stream::Removed);
         let files = cli_files(&connected.state);
-        orcnotes_sync_client::connection::disconnect(&files, "Removed on the service.").unwrap();
+        orcnotes_sync_client::connection::disconnect(
+            &files,
+            "Removed on the service.",
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+        )
+        .unwrap();
         let (_uid, token) = connected.service.add_machine("mac-again");
 
         orcnotes_sync_client::connection::connect(
@@ -355,6 +400,7 @@ mod given_the_app_following_a_connected_machine {
             &connected.service.url(),
             &token,
             orcnotes_sync_client::connection::Share::Everything,
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
         )
         .unwrap();
 
@@ -535,6 +581,7 @@ mod given_a_machine_with_a_workspace_that_isnt_connected {
             Vec::new(),
             Default::default(),
             Vec::new(),
+            &[],
         )
         .unwrap_err();
 
@@ -552,6 +599,7 @@ mod given_a_machine_with_a_workspace_that_isnt_connected {
             vec!["orc-notes".to_owned()],
             Default::default(),
             Vec::new(),
+            &[],
         )
         .unwrap();
 
@@ -576,9 +624,10 @@ fn given_a_paused_machine_the_admin_removed_and_added_again_when_it_connects_lis
         vec!["orc-notes".to_owned()],
         Default::default(),
         Vec::new(),
+        &[],
     )
     .unwrap();
-    commands::sync_disconnect(&state, "Travelling.").unwrap();
+    commands::sync_disconnect(&state, "Travelling.", &[]).unwrap();
     service.remove(&uid);
     let (_again, token) = service.add_machine("mac");
     let shown = commands::sync_status(&state).unwrap();
@@ -591,6 +640,7 @@ fn given_a_paused_machine_the_admin_removed_and_added_again_when_it_connects_lis
         listed,
         Default::default(),
         Vec::new(),
+        &[],
     )
     .unwrap();
 
@@ -621,8 +671,12 @@ mod given_a_live_worker_whose_machine_the_cli_disconnects {
         let connected = connected();
         start_worker(&connected.state);
         wait_for(&connected.state, is_live);
-        orcnotes_sync_client::connection::disconnect(&cli_files(&connected.state), "From the CLI.")
-            .unwrap();
+        orcnotes_sync_client::connection::disconnect(
+            &cli_files(&connected.state),
+            "From the CLI.",
+            orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+        )
+        .unwrap();
         let dir = connected.state.dir().to_path_buf();
         let changed = connected
             .state
@@ -742,15 +796,19 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
     }
 
     #[test]
-    fn when_other_machines_are_read_then_its_workspace_is_listed() {
+    fn when_the_workspaces_are_read_then_its_workspace_is_listed_read_only() {
         let (connected, omarchy) = setup();
         eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
 
-        let others = commands::other_machines(&connected.state).unwrap();
+        let cards = commands::workspaces(&connected.state).unwrap();
 
-        assert_eq!(
-            others["machines"][0]["workspaces"][0]["workspace"]["name"], "theirs",
-            "{others}"
+        assert!(
+            cards["workspaces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|card| card["name"] == "theirs" && card["read_only"] == true),
+            "{cards}"
         );
     }
 
@@ -779,6 +837,26 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
                 &others["machines"][0]["friction_policies"][0]["mode"]
             ),
             (&serde_json::json!("all"), &serde_json::json!("fix")),
+            "{others}"
+        );
+    }
+
+    /// Review of the phase 5 screenshots: the Other machines page says an
+    /// instruction is kept to this machine, so it learns which one that is.
+    #[test]
+    fn when_this_machine_has_recorded_itself_then_other_machines_names_it() {
+        let (connected, omarchy) = setup();
+        eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
+        orcnotes_core::Store::open(connected.state.dir())
+            .unwrap()
+            .write(|tx| orcnotes_core::instruction::record_this_machine(tx, "mac-gid", "mac"))
+            .unwrap();
+
+        let others = commands::other_machines(&connected.state).unwrap();
+
+        assert_eq!(
+            others["this_machine"],
+            serde_json::json!({ "id": "mac-gid", "name": "mac" }),
             "{others}"
         );
     }
@@ -824,6 +902,45 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
                 .any(|copy| copy.machine == omarchy)
         });
         assert!(stopped);
+    }
+
+    /// Issue #173: an earlier version wrote this machine's own instruction
+    /// into its copy of another machine with no owner, as that machine's
+    /// own; the worker gives it its owner when its stream opens.
+    #[test]
+    fn when_its_copy_holds_its_own_instruction_without_its_owner_then_the_worker_gives_it_one() {
+        let connected = connected();
+        let (omarchy, _) = connected.service.add_machine("omarchy");
+        let own = "INSERT INTO instructions (gid, number, layer, cadence, text, created_at, updated_at)
+                   VALUES ('01a25564-0000-7000-8000-000000000173', 10, 'global', 'start',
+                           'Commit often.', '2026-12-08T00:00:00.000Z', '2026-12-08T00:00:00.000Z')";
+        let dir = orcnotes::copies::copy_dir(connected.state.dir(), &omarchy);
+        std::fs::create_dir_all(&dir).unwrap();
+        for data in [connected.state.dir(), dir.as_path()] {
+            orcnotes_core::Store::open(data)
+                .unwrap()
+                .write_unscoped(|tx| {
+                    tx.execute(own, [])?;
+                    Ok(())
+                })
+                .unwrap();
+        }
+        let owner = || {
+            orcnotes_core::Store::open(&dir)
+                .unwrap()
+                .connection()
+                .query_row(
+                    "SELECT owner_machine FROM instructions WHERE text = 'Commit often.'",
+                    [],
+                    |row| row.get::<_, Option<String>>(0),
+                )
+                .unwrap()
+        };
+
+        start_worker(&connected.state);
+
+        let owned = eventually(|| owner().as_deref() == Some(connected.uid.as_str()));
+        assert!(owned, "{:?}", owner());
     }
 
     /// Issue #114: a copy 0.5.0 stopped over an operation's recorded holds
@@ -907,6 +1024,7 @@ fn given_a_machine_that_connected_sharing_a_workspace_when_its_worker_goes_live_
         vec!["orc-notes".to_owned()],
         Default::default(),
         Vec::new(),
+        &[],
     )
     .unwrap();
 
@@ -963,10 +1081,14 @@ mod given_a_connected_app_whose_worker_isnt_running_and_another_machines_workspa
 
         commands::sync_now(&connected.state).unwrap();
 
-        let others = commands::other_machines(&connected.state).unwrap();
-        assert_eq!(
-            others["machines"][0]["workspaces"][0]["workspace"]["name"], "theirs",
-            "{others}"
+        let cards = commands::workspaces(&connected.state).unwrap();
+        assert!(
+            cards["workspaces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|card| card["name"] == "theirs" && card["read_only"] == true),
+            "{cards}"
         );
     }
 }
@@ -979,4 +1101,109 @@ fn given_a_machine_that_isnt_connected_when_it_syncs_now_then_it_is_refused_as_n
     let refused = commands::sync_now(&state).unwrap_err();
 
     assert_eq!(refused.code, "SYNC_NOT_CONNECTED");
+}
+
+/// Review of PR #142, M1: the app goes live, so its hello's seq comes
+/// first; Omarchy then sends three operations the stream applies, and the
+/// admin removes Omarchy. The stream's list of machines alone, with no
+/// hello after, judges Omarchy removed.
+mod given_the_app_live_when_another_machine_sends_work_and_is_removed {
+    use super::*;
+
+    fn act() -> (Connected, String, Vec<String>) {
+        let connected = connected();
+        start_worker(&connected.state);
+        wait_for(&connected.state, is_live);
+        let (omarchy, _) = connected.service.add_machine("omarchy");
+        for (machine_seq, name) in [(1, "notes"), (2, "drafts"), (3, "ideas")] {
+            connected
+                .service
+                .send_snapshot_as_next(&omarchy, name, machine_seq);
+        }
+        let last = connected.service.last_seq();
+        let dir = connected.state.dir().to_path_buf();
+        let applied = || {
+            let copy = orcnotes::copies::copy_dir(&dir, &omarchy);
+            let Ok(orcnotes_core::read_only::Opened::Ready(mut store)) =
+                orcnotes_core::read_only::open(&copy)
+            else {
+                return false;
+            };
+            let cursor = store
+                .read(|tx| {
+                    Ok(tx
+                        .query_row(
+                            "SELECT CAST(value AS INTEGER) FROM sync_state WHERE key = 'copy_cursor'",
+                            [],
+                            |row| row.get::<_, i64>(0),
+                        )
+                        .unwrap_or(0))
+                })
+                .unwrap_or(0);
+            cursor >= last
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !applied() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // As the web UI removes it, which wakes every stream.
+        connected.service.remove_and_close(&omarchy);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut removed = Vec::new();
+        while Instant::now() < deadline {
+            removed = orcnotes::kept::removed_owners(&dir, std::slice::from_ref(&omarchy)).unwrap();
+            if !removed.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        (connected, omarchy, removed)
+    }
+
+    #[test]
+    fn then_omarchy_is_judged_removed() {
+        let (_connected, omarchy, removed) = act();
+
+        assert_eq!(removed, vec![omarchy]);
+    }
+}
+
+/// Review of PR #142, M1: a list of machines in `machines_at` is saved with
+/// the seq the service read it at, even ahead of anything the stream has
+/// relayed: here, Omarchy's operation is stored without waking the stream,
+/// then a machine joins, which lists the machines again.
+mod given_the_app_live_when_the_services_seq_runs_ahead_of_the_stream {
+    use super::*;
+
+    #[test]
+    fn then_sync_json_keeps_the_services_last_seq() {
+        let connected = connected();
+        start_worker(&connected.state);
+        wait_for(&connected.state, is_live);
+        let (omarchy, _) = connected.service.add_machine("omarchy");
+        wait_for(&connected.state, |live| {
+            live.machines
+                .iter()
+                .any(|machine| machine.name == "omarchy")
+        });
+        connected
+            .service
+            .store_snapshot_quietly(&omarchy, "notes", 1);
+        let last = connected.service.last_seq();
+
+        connected.service.add_machine("later");
+        let saved = || {
+            cli_files(&connected.state)
+                .connection()
+                .ok()
+                .flatten()
+                .and_then(|connection| connection.machines_seq)
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while saved() != Some(last) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        assert_eq!(saved(), Some(last));
+    }
 }

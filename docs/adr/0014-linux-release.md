@@ -8,6 +8,8 @@ status: accepted
 
 > Amended on 2026-12-02: a release is published only once its Linux files are attached: `publish-release.sh --publish` requires all four Linux files, and attaching to a published release is only for releases from before this rule ([decision](../product-decisions.md#publish-each-release-only-with-its-linux-files)).
 
+> Amended on 2026-12-12: while a bar hosts the tray icon, closing the window no longer always hides it there. It follows the close behaviour the person chooses in Settings › General: by default it asks whether to keep Orc Notes running in the tray or quit, and it can be set to do either without asking. Where no StatusNotifierItem host is registered, closing still quits whatever the setting, checked at each close as before. macOS now shows the same menu, Show Orc Notes and Quit Orc Notes, from a menu bar item ([decision](../product-decisions.md#ask-whether-closing-the-window-keeps-orc-notes-running), [ADR 0007](0007-desktop-app-read-only-boundary.md)).
+
 On 2026-11-30 the owner decided that Orc Notes ships for Arch Linux (x86_64) as the AUR package `orc-notes-bin`, with the app, the CLI, and the skill at one version. The package is built from a tarball attached to the same GitHub Release as the macOS build, made on the owner's Arch machine and uploaded with `gh`. On Linux the system package manager updates Orc Notes, and the app's updater is off. On Linux the app shows a tray icon, and closing its window hides it there ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur)). Installed copies and published releases depend on the choices below, so they are hard to reverse. The Cadre track `release-arch-linux` builds them.
 
 ## The tarball
@@ -20,6 +22,7 @@ On 2026-11-30 the owner decided that Orc Notes ships for Arch Linux (x86_64) as 
   - `LICENSE`.
 
   The skill is inside both binaries, as on macOS.
+
 - **The release mark on Linux.** As on macOS, only a build the release script marks (`ORCNOTES_RELEASE_BUILD=1`, read at build time through `release_mark!()`) may move the data folder from before the rename. On Linux the app must also not be a debug build and must run as `/usr/bin/orc-notes`, the path the package installs, in place of macOS's `.app/Contents/MacOS/` ([ADR 0012](0012-rename-to-orc-notes.md#the-data-folder-move)). A dry run is never marked.
 - **`depends` proved from the binaries.** The PKGBUILD's `depends` is reviewed in its template. The build checks it against the packages that own every library both binaries link directly, by reading their `NEEDED` entries and asking `pacman -Qo`. It fails on a missing or extra package. A short list of reviewed extras covers what is used at runtime rather than linked: `xdg-utils`, which opens links and folders, and `hicolor-icon-theme`, which holds the icon folders. The tray speaks StatusNotifierItem over the session bus itself, so it needs no tray library.
 
@@ -38,6 +41,7 @@ On 2026-11-30 the owner decided that Orc Notes ships for Arch Linux (x86_64) as 
   - the licence.
 
   Its `options=('!strip' '!debug')` installs the binaries byte for byte as built. It has no install script and writes nothing into a home folder. Until the owner has an AUR account, the owner installs with `makepkg -si`, and no maintainer line is set.
+
 - **A reverse-DNS desktop file and icon.** Both are named `com.hexsis.orcnotes`, so on Wayland the compositor and the launcher match the window's app ID to its name and icon. GTK 3 takes the app ID from the program name, which is the binary's name unless the app sets it, so on Linux `main` sets the program name to `com.hexsis.orcnotes` before GTK starts. Tauri's `enableGTKAppId` was tried: it registers the identifier on the session bus, but leaves the window's app ID at the binary's name, so the app doesn't use it. The desktop file registers `x-scheme-handler/orcnotes` and `x-scheme-handler/ornotes`, the two schemes the app opens. The app never registers a scheme at runtime.
 
 ## The app on Linux

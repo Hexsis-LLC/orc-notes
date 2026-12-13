@@ -1,13 +1,16 @@
 <!--
 	The app's frame: the sidebar beside the main column, which holds the
-	toolbar and the current screen. Below 720 px of window width the sidebar
-	leaves the layout and becomes a drawer over the main column, opened from
-	the toolbar's Menu button (desktop-layout-linux FR-004, FR-005); while it's
-	open the main column is inert, so Tab stays in the drawer.
+	toolbar and the current screen. Beside the main column, the sidebar is as
+	wide as the person made it with its handle (SidebarResizer). Below 720 px
+	of window width the sidebar leaves the layout and becomes a drawer over
+	the main column, opened from the toolbar's Menu button
+	(desktop-layout-linux FR-004, FR-005); while it's open the main column is
+	inert, so Tab stays in the drawer.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { drawer } from '$lib/nav/drawer.svelte';
+	import { shownSidebarWidth } from './sidebar-width.svelte';
 
 	let { sidebar, toolbar, children }: { sidebar: Snippet; toolbar: Snippet; children: Snippet } =
 		$props();
@@ -35,7 +38,7 @@
 	}
 </script>
 
-<div class={['app', { open: drawer.open }]}>
+<div class={['app', { open: drawer.open }]} style:--sidebar-width="{shownSidebarWidth()}px">
 	<!-- While it's open, the drawer is a modal dialog named Sidebar, and it
 	     keeps Tab inside itself; beside the main column it's just the
 	     sidebar's frame. -->
@@ -66,8 +69,10 @@
 		/* Where the toolbar's first control starts: the gutter, or on macOS,
 		   with the sidebar away, past the traffic lights. */
 		--toolbar-start: var(--gutter);
+		/* The sidebar's resize handle sits on its edge, from the app's corner. */
+		position: relative;
 		display: grid;
-		grid-template-columns: var(--sidebar) minmax(0, 1fr);
+		grid-template-columns: var(--sidebar-width, var(--sidebar)) minmax(0, 1fr);
 		height: 100vh;
 		overflow: hidden;
 	}

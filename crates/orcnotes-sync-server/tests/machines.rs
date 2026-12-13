@@ -454,7 +454,6 @@ mod given_two_machines_one_holding_a_stream {
 
             assert!(event.is_some());
         }
-
         #[tokio::test]
         async fn then_the_first_machine_is_still_live() {
             let (service, mac_token, _mac_stream) = act().await;
@@ -469,6 +468,85 @@ mod given_two_machines_one_holding_a_stream {
             let seen = service.machine_seen_by(&mac_token, &id).await;
 
             assert_eq!(seen["status"], "live");
+        }
+    }
+
+    // Review of PR #142, M1: each list of machines carries the last
+    // operation's seq, in an event a 0.5.0 client doesn't read.
+    mod when_the_first_has_sent_work_and_the_other_reconnects {
+        use super::*;
+
+        /// The Mac sends two operations, then omarchy reconnects, which
+        /// lists the machines again on the Mac's stream.
+        async fn act() -> (TestService, String, support::Stream) {
+            let service = TestService::start().await;
+            let session = service.sign_in().await;
+            let (mac_id, mac_token) = service.connected_machine(&session, "MacBook").await;
+            let (arch_id, _arch_token) = service.connected_machine(&session, "omarchy").await;
+            let mut mac_stream = service.open_stream(&mac_token).await;
+            mac_stream
+                .next_event("hello", std::time::Duration::from_secs(5))
+                .await
+                .expect("the stream opens");
+            let ops = [
+                support::machine_add(&mac_id, 1, "box"),
+                support::machine_add(&mac_id, 2, "box"),
+            ];
+            service.send_ops(&mac_token, &ops).await;
+            let reply = service
+                .post_form(
+                    &format!("/machines/{arch_id}/token"),
+                    Some(&session.cookie),
+                    &[("csrf", &session.csrf)],
+                )
+                .await;
+            let connect = support::connect_token_in(&reply.body).expect("a token");
+            service.connect(&connect).await;
+            (service, mac_token, mac_stream)
+        }
+
+        #[tokio::test]
+        async fn then_a_machines_at_event_carries_the_services_last_seq() {
+            let (service, mac_token, mut mac_stream) = act().await;
+            let last_seq = service
+                .machine_get("/v1/hello", &mac_token, None)
+                .await
+                .json()["service"]["last_seq"]
+                .clone();
+
+            // Events from before the operations come first; the reconnect's
+            // follows them.
+            let mut seqs = Vec::new();
+            while let Some(at) = mac_stream
+                .next_event("machines_at", std::time::Duration::from_millis(500))
+                .await
+            {
+                let at: serde_json::Value = serde_json::from_str(&at).unwrap();
+                seqs.push(at["last_seq"].clone());
+            }
+
+            assert_eq!(
+                (seqs.last().cloned(), last_seq),
+                (Some(serde_json::json!(2)), serde_json::json!(2))
+            );
+        }
+
+        #[tokio::test]
+        async fn then_a_machines_at_event_carries_the_same_list_as_machines() {
+            let (_service, _mac_token, mut mac_stream) = act().await;
+            let listed = mac_stream
+                .next_event("machines", std::time::Duration::from_secs(5))
+                .await
+                .expect("a machines event");
+
+            let at = mac_stream
+                .next_event("machines_at", std::time::Duration::from_secs(5))
+                .await
+                .expect("a machines_at event");
+
+            let at: serde_json::Value = serde_json::from_str(&at).unwrap();
+            let listed: serde_json::Value = serde_json::from_str(&listed).unwrap();
+            assert_eq!(at["machines"], listed);
         }
     }
 }

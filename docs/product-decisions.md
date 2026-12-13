@@ -69,6 +69,8 @@ Changed on 2026-11-29: standing rule 5 also covers strictness. The orchestrator 
 
 Accepted on 2026-11-28. OR Notes exists so an orchestrator agent never loses track of what it has committed to: the work, the questions it owes the user, and what it must check, test, research, or prototype. An orchestrator running 7 or 8 pieces of work at once let some slip and forgot them; with every commitment in OR Notes it sees one has slipped and picks it back up. OR Notes is not a place for documentation, which stays with Cadre and docs-governance. Only the orchestrator writes to it, recording what its subagents did. [overview.md](product/overview.md) describes the product.
 
+Changed on 2026-12-03: "Only the orchestrator writes to it" holds for work. A person may delete a whole workspace, from the CLI at a terminal or from the app, and no agent can ([decision](#let-only-a-person-delete-a-workspace)).
+
 ## Scope workspaces to repositories and keep data out of them
 
 Accepted on 2026-11-28. A **Workspace** belongs to one Git repository and is shared by all of its worktrees, with an override for work outside any repository. All workspaces share one SQLite database in the user's app-data folder. OR Notes writes no files into a repository, isn't Git-based, adds no rule to a repository's `AGENTS.md`, and has no team sharing, so nobody working in a repository is pushed into using it. The OR Notes skill, not a repository rule, tells agents to use it, and installing the skill per project stays supported ([decision](#install-and-update-the-skill-from-the-cli)).
@@ -153,6 +155,8 @@ Changed on 2026-11-30: on a connected machine, the app applies other machines' c
 
 Changed on 2026-12-01: connecting from Settings › Sync may renumber instructions, once, after listing each one: a one-time exception tied to connecting ([decision](#let-the-app-renumber-instructions-when-it-connects)).
 
+Changed on 2026-12-03: the app may delete a whole workspace, from Settings › Workspaces after the person types its name, a second exception after connecting; it still changes no session, entry, or instruction ([decision](#let-only-a-person-delete-a-workspace)).
+
 ## Install and update the skill from the CLI
 
 Accepted on 2026-11-28. The CLI writes the OR Notes skill into the global skill folders of Claude Code and Codex, refreshes it after the CLI is upgraded, and warns when a copy installed inside a project is older. The skill is also published from this repository, for anyone who installs it per project.
@@ -179,6 +183,8 @@ Changed on 2026-11-30: the bundle also ships for Linux x86_64, for Arch Linux, a
 
 Changed on 2026-11-30: the Linux build also ships as a `.deb` for Debian and Ubuntu and an `.rpm` for Fedora and RHEL, attached to the same GitHub Release ([decision](#release-deb-and-rpm-packages-as-downloads-from-each-github-release)).
 
+Changed on 2026-12-11: the owner no longer tests Homebrew releases, or any other; agents check each release headless ([decision](#let-agents-run-every-check-headless-never-the-owner)).
+
 ## License OR Notes under MIT
 
 Accepted on 2026-11-28. OR Notes is released under the MIT licence, whose text is in [LICENSE](../LICENSE).
@@ -204,6 +210,7 @@ Changed on 2026-11-30: the owner made the repository public on 2026-11-30, befor
 Accepted on 2026-11-29. Issues live in GitHub Issues at [exaby73/or-notes](https://github.com/exaby73/or-notes/issues), not in local markdown under `.scratch/`. Agents file, triage, and close them with the `gh` CLI, using the triage labels in [triage-labels.md](agents/triage-labels.md). [issue-tracker.md](agents/issue-tracker.md) says how.
 
 Changed on 2026-11-29: the issues move with the repository to `Hexsis-LLC/orc-notes` when the rename lands ([decision](#rename-or-notes-to-orc-notes)).
+
 ## Give each session harness-aware instructions
 
 Accepted on 2026-11-29. Each **Session** records the **Harness** its agent runs in, such as T3 Code, Claude Code, or Codex. Besides each workspace's instructions, the user's machine holds **global instructions**, for every session, and **harness instructions**, for every session in one harness, in the same local SQLite database. Each instruction has a cadence: on session start or resume, every N writes, or on session close. The CLI adds the instructions that are due to its normal output, so the agent can't miss them. They hold chores that don't belong in a repository rule; the owner's example is unlinking merged pull requests from the thread in T3 Code. This extends the workspace instructions in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows) and keeps OR Notes out of repositories ([decision](#scope-workspaces-to-repositories-and-keep-data-out-of-them)). [overview.md](product/overview.md#instructions) describes them.
@@ -217,6 +224,8 @@ Changed on 2026-11-29: a cadence can also be `every:<N>/<duration>`, such as `ev
 Changed on 2026-11-29: an `every:<N>/<duration>` instruction's duration now counts from its latest acknowledgement in the session, whether by `instructions ack` or by a write carrying it out with `--for`, and its writes from when it last came due. Before it first comes due in a session, both count from the later of the session's latest start and the instruction's addition or latest cadence edit, so an instruction added or edited mid-session waits its full cadence. The orchestrator decided it under standing rule 5, from review of [PR #38](https://github.com/Hexsis-LLC/or-notes/pull/38) and [issue #43](https://github.com/Hexsis-LLC/or-notes/issues/43).
 
 Changed on 2026-12-01: `every:<N>` now counts N session writes from the instruction's latest acknowledgement in the session, not from multiples of the session's write count; the owner chose "Count from the ack" ([decision](#have-agents-acknowledge-due-instructions)).
+
+Changed on 2026-12-12: a session's harness is a built-in or registered one, and `session resume` requires `--harness`, so the harness a session records, and the harness instructions it gets, follow the harness it runs in after every resume ([decision](#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses)).
 
 ## Build a CLI proof of concept and dogfood it
 
@@ -256,6 +265,10 @@ Changed on 2026-11-30: not reversed by sync. The CLI gains the sync-conflict hol
 
 Changed on 2026-12-01: a refused command still changes no work, but it now writes one row to a machine-local refusal log, which `orcnotes retro` reads. Asked whether to allow that, the owner chose "Allow the refusal log", relayed by the orchestrator. The log keeps the code, the command's name without its arguments, the session named, and the time, keeps its newest 10,000 rows, never syncs, and never refuses ([decision](#run-retros-on-sessions-continuously-and-build-what-they-find)).
 
+Changed on 2026-12-03: one command is for people only. `orcnotes workspace delete` goes ahead only at a terminal with the workspace's name typed, and refuses an agent with `HUMAN_ONLY`, telling it to ask the user ([decision](#let-only-a-person-delete-a-workspace)).
+
+Changed on 2026-12-05: an exact repeat of a write succeeds and changes nothing, instead of being refused. When a checkpoint or the context check refused part of a batch, re-running the batch failed on the writes that had already applied, so the agent had to work out by hand which had landed ([issue #141](https://github.com/Hexsis-LLC/orc-notes/issues/141)). The owner called it a bug and left the approach to the agents, and the orchestrator chose this one. `entry edit`, `entry next`, `entry status`, `entry workflow`, `entry move`, `entry human-note set`, `fog edit`, and `fog move` given exactly the state their entry or fog item is already in exit 0, say nothing changed, and give `changed: false`. Such a repeat writes nothing: no version, no write counted, no staleness clock restarted, no checkpoint item settled, no instruction acknowledged, and no drift cleared. The exception is an overdue entry: there a repeat that would resolve it counts as a check, as `entry touch` does, writing a version that changes only `touched` and restarting the clock, so it never exits 0 and leaves the entry overdue. A repeat is judged on the subject's state, so a reason isn't compared: a repeat with a different reason writes nothing and keeps the old one, while a check on an overdue entry records the new reason on its version. A check, too, carries out no instruction, so with `--for` it is refused with `NO_CHANGE`. A write with any other value changes things as before. `entry touch` is never a repeat, since each touch says the agent checked the entry and restarts its clock. A repeat stays refused with `NO_CHANGE` where it would hide a mistake: with `--for`, since it carries out no instruction; for a settings change made on the user's word, a reopen, a `session keep`, and an acknowledgement. This narrows "A command that would do nothing is refused" above.
+
 ## Have agents acknowledge due instructions
 
 Accepted on 2026-11-29. An instruction that comes due is pending for the session until the agent acknowledges it with `ornotes instructions ack <id>`, optionally with a note. While any is pending, the session's writes are refused and the refusal lists them; reads still work. Closing a session is refused until every close instruction that applies to it is acknowledged, so no instruction appears after the session has closed. Reopening a session counts as a start. This changes how the CLI delivers instructions in [Give each session harness-aware instructions](#give-each-session-harness-aware-instructions) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
@@ -286,11 +299,15 @@ Accepted on 2026-11-29. A status or a transition can require a reason, and the b
 
 Changed on 2026-11-29: restoring a deleted entry also requires a reason, kept on the version the restore writes, so history records why an entry came back as well as why it left. The orchestrator decided it under standing rule 5, from review of [PR #27](https://github.com/exaby73/or-notes/pull/27).
 
+Changed on 2026-12-03: deleting a workspace takes no `--reason`, because the person's typed name is its confirmation, and nothing of the workspace is kept to hold one ([decision](#let-only-a-person-delete-a-workspace)).
+
 Changed on 2026-12-04: renaming a workspace also requires a reason, kept with the rename in the workspace's history ([decision](#let-agents-rename-a-workspace)).
 
 ## Make every write explicit
 
 Accepted on 2026-11-29. Nothing an agent writes depends on a default or on the environment. `entry add` requires `--status`. Every session write requires `--session`; the `ORNOTES_SESSION` environment variable is removed, and the output of every write names the session it acted in. Harness names come from a closed set, `claude-code`, `codex`, and `t3-code`, which grows only on purpose ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
+
+Changed on 2026-12-12: the set is no longer closed. `claude-code`, `codex`, and `t3-code` stay built in, and an agent registers any other harness once with `orcnotes harness add <id> --name <display name>`, which syncs to the owner's other machines. An unregistered harness is still refused ([decision](#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses)).
 
 ## Gate writes on a current, acknowledged skill
 
@@ -372,7 +389,6 @@ Accepted on 2026-11-29. After trying the app, the owner said: "There's an item c
 
 So the sidebar item is Settings. Settings shows updates, with the update-check switch the CLI shares; the app's, the CLI's, and the skill's versions with their update actions; and About. The update code is built in the core and the app, behind one release switch that's off: while it's off, nothing reaches the network, and every action that needs a release is disabled with the reason. The release track turns it on, and the CLI's `ornotes update` follows on the same core module ([design](design/desktop-app.md#settings), [ADR 0011](adr/0011-desktop-app-updater.md), [track](https://github.com/exaby73/or-notes/issues/17)).
 
-
 Changed on 2026-11-30: the CLI this decision names is now `orcnotes`, and the repository the updates read follows the rename to `Hexsis-LLC/orc-notes` ([decision](#rename-or-notes-to-orc-notes)).
 
 Changed on 2026-11-30: the updates are switched on, with the updater key the owner made: the app checks at most once a day while update checks are on, Update app installs the newest release and asks the person to restart, the CLI inside the app updates with it, and `orcnotes update` hands the update to the app. Settings gives a reason only while update checks are turned off ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap), [ADR 0011](adr/0011-desktop-app-updater.md)).
@@ -453,14 +469,14 @@ Changed on 2026-11-29: the owner picked concept C, Lookout ([decision](#use-conc
 
 Accepted on 2026-11-29. The project moves to the Hexsis-LLC GitHub organisation, at `github.com/Hexsis-LLC/or-notes`, and its copyright holder becomes Hexsis Limited, the UK entity. The owner said: "Let's do the copyright to Hexsis Limited." `LICENSE` reads "Copyright (c) 2026 Hexsis Limited" and the app bundle's copyright "© 2026 Hexsis Limited. MIT License."; the licence stays MIT ([decision](#license-or-notes-under-mit)). The old repository address redirects; the references that still name `exaby73/or-notes` change with the rename track.
 
-
 Changed on 2026-11-30: the rename track changes the references that still name `exaby73/or-notes` or `Hexsis-LLC/or-notes` once the owner renames the repository to `Hexsis-LLC/orc-notes` ([decision](#rename-or-notes-to-orc-notes)).
+
 ## Use concept C, Lookout, as the Orc Notes mascot and app icon
 
 Accepted on 2026-11-29. Of three branding concepts for Orc Notes, the owner picked concept C, Lookout: "Oh, definitely this one." Its mark, an orc peering over the note it holds with one vermilion dot on it, is the mascot and the macOS app icon, with the "Orc Notes" wordmark in Hanken Grotesk ([brand](design/brand/README.md)). It replaces the blank placeholder icon. The app keeps the name "OR Notes" until the rename track.
 
-
 Changed on 2026-11-30: the app now carries the name Orc Notes, with the bundle identifier `com.hexsis.orcnotes` ([decision](#rename-or-notes-to-orc-notes)).
+
 ## Add a project by copying a setup prompt to an agent
 
 Accepted on 2026-11-29. The owner said: "I want the app to have a section where I can add a new project. Essentially, what that is is literally just a prompt I can copy-paste to any agent. That prompt will have all the information that the agent needs in order to set up Orc Notes in that repository for that machine." So an Add a project page, from a `+` beside the sidebar's Workspaces heading, a button on the Workspaces page, and the empty state, shows that prompt with Copy prompt. Its choices (the harness, the repository, the session, and whether the agent adds a short rule to the repository's `AGENTS.md` or `CLAUDE.md`) only tailor the text, which the core writes so the CLI can print the same one later. The app stays read-only for work: it writes nothing and runs nothing ([ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [design](design/desktop-app.md#routes)).
@@ -470,6 +486,8 @@ Accepted on 2026-11-29. The owner said: "I want the app to have a section where 
 Accepted on 2026-11-29. The owner said: "I will use the app once the brew install version comes in. … After that, all testing will be done through a release in brew. I will not be testing the local dev versions." Asked how OR Notes is distributed, the owner answered "Brew only, app self-updates" ([decision](#ship-one-bundle-from-github-releases-macos-first)). So the desktop app's track-level check, AC-030, which runs the app against the owner's real dogfood workspace, and NFR-005's three hand-timed targets, none of which was met on a local build, run on the first Homebrew release, not on a local build ([issue #46](https://github.com/Hexsis-LLC/or-notes/issues/46)). No agent installs a local build into `/Applications` or registers one with Launch Services for the owner to test.
 
 Changed on 2026-11-30: on Linux, the owner tests the installed `orc-notes-bin` package, built from the repository's PKGBUILD with `makepkg -si` until the package is on the AUR ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
+Changed on 2026-12-11: the owner tests no release, on macOS or on Linux, and no check waits for them to. AC-030's run against the dogfood workspace and NFR-005's hand-timed targets are the agents' to run, headless and with test data ([decision](#let-agents-run-every-check-headless-never-the-owner)).
 
 ## Rename OR Notes to Orc Notes
 
@@ -484,6 +502,7 @@ Accepted on 2026-11-29. The product becomes **Orc Notes**, as in the orc from Th
 The existing data folder moves once, automatically, from the old identifier's folder (`com.exaby73.ornotes`) to the new one's, keeping a backup and saying clearly that it moved; the tests of that move never touch real data. An old `ornotes://` link, an old `ornotes` binary, or an old `ornotes` skill left on a machine is handled in strict style: the CLI refuses with advice that works. The Cadre track `rename-orc-notes` carries this out after pull requests #22 (the desktop app) and #38 (tracking health) merge, and holds the compatibility details for the owner's approval. Until it lands, the code, the CLI, and the docs still say OR Notes and `ornotes`, and the decisions above keep their titles; each gets a dated Changed note, not a rewrite. The first release, 0.3.0, ships as Orc Notes ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
 
 Changed on 2026-11-29: the owner approved the rename's compatibility details as the track `rename-orc-notes` designed them. The CLI refuses, with advice that works: any old `ORNOTES_*` environment variable, on every command, before it finds the data folder (`ENV_VAR_RENAMED`); an `ornotes://` reference, giving the same command with `orcnotes://` (`REFERENCE_SCHEME_RENAMED`); and, for writes, an `ornotes` executable on the PATH or an `ornotes` skill copy that OR Notes wrote, naming the exact command that removes each (`LEGACY_INSTALL_FOUND`). The desktop app, being for people, still opens an `ornotes://` link and says quietly that links now start `orcnotes://`. The data folder's move keeps the old folder, renamed, as the backup, and leaves a plain file at the old path so an old `ornotes` binary stops instead of starting a second, empty database. Text agents stored, such as entry bodies and log lines, keeps whatever names it was written with.
+
 ## Release Orc Notes unsigned through our own Homebrew tap
 
 Accepted on 2026-11-29. Orc Notes installs only through Homebrew, from the Hexsis tap `Hexsis-LLC/homebrew-tap`: `brew install --cask hexsis-llc/tap/orc-notes`. The cask installs the app into `/Applications` and links the `orcnotes` CLI from inside the app bundle (its `binary` stanza), and is marked `auto_updates true`, because the app updates itself, and the CLI inside it, with Tauri's updater, which this release switches on. `orcnotes update` hands off to the app's updater, which delivers the CLI inside the bundle; this replaces the separate CLI-side updater the desktop-app track left for later.
@@ -527,6 +546,8 @@ Changed on 2026-11-30: the owner answered two questions from building the app on
 Changed on 2026-11-30: Linux isn't Arch only any more. The same Linux build also ships as a `.deb` for Debian and Ubuntu and an `.rpm` for Fedora and RHEL, attached to each release, and `orcnotes update` gives the update commands of the system it runs on ([decision](#release-deb-and-rpm-packages-as-downloads-from-each-github-release)).
 
 Changed on 2026-12-02: a release is published only once its Linux files are attached; the Mac no longer publishes first and lets the Linux build attach afterwards ([decision](#publish-each-release-only-with-its-linux-files)).
+
+Changed on 2026-12-12: closing the window no longer always hides it to the tray icon. By default it asks whether to keep Orc Notes running in the tray or quit, and a setting in Settings › General can make either the answer. Where no bar shows the icon, closing still quits ([decision](#ask-whether-closing-the-window-keeps-orc-notes-running)).
 
 ## Sync only between the owner's own machines, opt-in
 
@@ -579,6 +600,8 @@ Accepted on 2026-11-30. The owner said of the sync plan, version 4: "Audit any o
 
 Every kind of data follows five rules: shared configuration syncs and is checked again on replay; a session's work syncs and belongs to its session; holds are judged once, by the machine that wrote; history and counts are rebuilt by replay, never sent; and what belongs to a machine stays on it. The Cadre track `sync-service` carries it out in phases ([spec](../.cadre/tracks/sync-service/spec.md), ADRs [0015](adr/0015-sync-operations-and-ids.md), [0016](adr/0016-sync-transport.md), [0017](adr/0017-sync-service-stores-and-relays.md), and [0018](adr/0018-sync-machine-tokens-and-admin-secret.md)).
 
+Changed on 2026-12-03: decision 13, "the service keeps every operation for now", has one exception. When a workspace is deleted, the service erases every operation it stores for it, as the owner chose ("Erase it there too"), keeping in place only erased operations, which hold IDs and sequence numbers, and scrubbed operations, which keep their change to a machine's global rows, along with a tombstone, so every machine learns of the delete. Its nightly backups age out ("Let them age out") ([decision](#let-only-a-person-delete-a-workspace)).
+
 Changed on 2026-12-04: decision 4 no longer holds for instructions. Global and harness instructions apply on all the owner's machines, and an instruction may be scoped to one machine ([Apply global and harness instructions on all the owner's machines](#apply-global-and-harness-instructions-on-all-the-owners-machines)). Global friction policies still stay per machine. Other machines' work also shows in the app's main views, read-only ([Show every machine's work in the main views, read-only](#show-every-machines-work-in-the-main-views-read-only)).
 
 Changed on 2026-12-04: a workspace's location on its machine, its repository's root or its folder, now goes to the other machines in `workspace.locate`, so they can show where it lives; the rest of what belongs to a machine still stays on it ([decision](#show-where-each-workspace-lives-on-every-machine)).
@@ -612,6 +635,8 @@ The Cadre track `desktop-layout-linux` carries this out ([spec](../.cadre/tracks
 
 Accepted on 2026-12-01. Asked how a workspace made before a machine connects should join sync, the owner chose "Share all on connect": "Connecting a machine sends a snapshot of every workspace it has." So connecting records a snapshot of each workspace on the machine, once per sync service (across a pause, [decision](#treat-disconnecting-as-a-pause)), with its entries, sessions, log, and history, to send ahead of the operations that follow, which then have a starting point on the owner's other machines. A workspace made while the machine is connected records its own creation instead. Because this sends every workspace's work, `orcnotes sync connect` is refused with `SYNC_SHARE_UNCONFIRMED`, naming the workspaces, until `--share-workspaces` says the user agreed, and Settings › Sync names them before its Connect and share. Global and harness instructions and global friction policies apply only on their own machine; connecting shares them too, once, under the same confirmation, for other machines to show read-only, labelled (decision 4 of [Build sync to the approved plan](#build-sync-to-the-approved-plan)). This narrows [Sync only between the owner's own machines, opt-in](#sync-only-between-the-owners-own-machines-opt-in) ([ADR 0019](adr/0019-typed-sync-operations.md), [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
 
+Changed on 2026-12-03: a shared workspace can be deleted, by a person, and deleting it deletes it everywhere ([decision](#let-only-a-person-delete-a-workspace)).
+
 Changed on 2026-12-04: global and harness instructions no longer apply only on their own machine. They apply on all the owner's machines, and the shared copy is what the other machines apply, from 0.5.1 ([Apply global and harness instructions on all the owner's machines](#apply-global-and-harness-instructions-on-all-the-owners-machines)). Global friction policies still apply only on their own machine.
 
 ## Accept the sync service's deploy check with two parts waived
@@ -636,6 +661,8 @@ This narrows [Share every workspace when a machine connects](#share-every-worksp
 Changed on 2026-12-03: a removed machine leaves rather than pauses, as the orchestrator ruled under decision 12 of [Build sync to the approved plan](#build-sync-to-the-approved-plan), that a removed machine's CLI refuses writes: "Disconnecting a removed connection means leaving, not a pause, and re-adding it is a fresh first connect, with a full snapshot and a new identity." The service frees a removed machine's slot, so a removed machine that kept numbering in it could take the same short IDs as the next machine given that slot ([issue #83](https://github.com/Hexsis-LLC/orc-notes/issues/83)). So disconnecting a connection the service removed keeps no paused connection: the machine records nothing and numbers as one that never connected. Connecting after that, or connecting a paused machine the admin removed and added again, is a fresh first connect: it drops every unsent write, forgets what it shared and its counts, shares every workspace and its own instructions again with full snapshots, and its new identity counts from 1. This replaces the bullet "Removed and added again" above; what the service already had needs no new say before it's shared again.
 
 Changed on 2026-12-03: connecting to another service also forgets what this machine shared with every service, as the orchestrator decided for [issue #84](https://github.com/Hexsis-LLC/orc-notes/issues/84). Before, a machine that went from one service to another and back kept counting the first service as shared with, so the return shared nothing, and the writes the other connect had dropped never reached it. Now every connect but the same machine's return to the same service is a fresh first connect: it drops the unsent writes, forgets every service's shares, and shares everything again. Each machine's count of its operations goes back to the last one it sent, so a return as the same machine follows on with no gap and no repeat. The first service's other machines then receive a newer snapshot of a workspace they already hold a copy of; it replaces their copy (built with phase 3's read-only copies, which a machine keeps per other machine).
+
+Changed on 2026-12-03: "Refuse the switch" narrows this. While a `workspace.delete` waits unsent, connecting to another service, leaving a removed connection, and connecting again under a new identity are refused with `SYNC_DELETE_UNSENT`, unless the person abandons the deletes with `--abandon-deletes` ([decision](#let-only-a-person-delete-a-workspace)).
 
 ## Release .deb and .rpm packages as downloads from each GitHub Release
 
@@ -697,6 +724,37 @@ Changed on 2026-12-02: print first, then answer. `--have-all` is refused until a
 
 Accepted on 2026-12-03. Phase 2's manual check of sync (the Cadre track `sync-service`, T2.6, AC-013) found both of the owner's machines, the MacBook Pro in slot 1 and Omarchy in slot 2, Live on 0.4.0 through the service at `https://orc.ex3.dev`, itself on 0.4.0: `orcnotes sync status` showed it on both machines, and the Mac app's Settings › Sync showed both Live. Both were connected from the CLI, after the owner approved each one's share lists. Two parts the owner checks weren't checked: connecting and disconnecting from Settings › Sync, and the web UI's Machines page. A third, the orchestrator's to read, wasn't in the evidence either: the schema 6 migration's backup and the replay test. Told the owner's two were left, the owner said: "Well, start that. What are we waiting for?", relayed by the orchestrator. So T2.6 is recorded as passed on what was checked, with those parts not checked, deferred on the owner's instruction to start phase 3; they are never counted as checked. Phase 3's manual check, T3.10, carries them: the owner's two, and the orchestrator reading the migration's backup and the replay test. Until a person checks them, the in-process tests of the app's sync worker (`apps/desktop/src-tauri/tests/sync.rs`) and of the web UI (`crates/orcnotes-sync-server/tests/web.rs`) are what covers them. The track's learning records the deferral, as it did [T1.8's waiver](#accept-the-sync-services-deploy-check-with-two-parts-waived).
 
+Changed on 2026-12-11: the owner checks neither part. T3.10 and every later manual check of sync are the agents' to run, headless and with test data, through the sync service started in process ([decision](#let-agents-run-every-check-headless-never-the-owner)).
+
+## Let only a person delete a workspace
+
+Accepted on 2026-12-03. No command deleted a workspace, so a leftover one was shared when a machine connected: on the owner's Omarchy laptop a test workspace, probably made by an agent that ran `orcnotes init` in a temporary repository against the real data folder, had to be shared with the real work ([issue #96](https://github.com/Hexsis-LLC/orc-notes/issues/96)). The owner said, relayed by the orchestrator: "Connect, then work on deletion (human only via CLI or App; agent can still create". Asked the questions the Cadre track `workspace-delete` raised, the owner chose:
+
+1. How the CLI tells a person from an agent: "Terminal + typed name".
+2. A workspace already on the sync service: "Wait for sync phase 3". Asked "should deleting a workspace also erase it from the sync service?": "Erase it there too".
+3. Backup and undo: "No backup".
+4. Where the app offers it: "Settings › Workspaces".
+5. Connecting to another service while a delete waits unsent for the old one: "Refuse the switch".
+6. The sync service's nightly backups after an erase: "Let them age out".
+
+Reviewing the track's plan, the owner chose "Fix, then one more review" after its third round and "Fix, light check, merge" after its fourth.
+
+So only a person deletes a workspace: `orcnotes workspace delete <name>` goes ahead only at a terminal, where the person types the workspace's name, and refuses an agent with `HUMAN_ONLY`; the desktop app offers Delete… in Settings › Workspaces, with the same typed name. Agents can still create workspaces with `orcnotes init`. Orc Notes makes no backup first, and there is no undo. Deleting a shared workspace deletes it everywhere: the machine it belongs to records a `workspace.delete`, the sync service erases every operation it stores for the workspace, keeping only erased operations and a tombstone, and every other machine removes its read-only copy. The nightly backups of the service age out. Deleting everywhere waits for phase 3 of `sync-service`, and no release carries the delete until it is built.
+
+The orchestrator decided the rest under the owner's standing rules:
+
+- A checkout of a deleted workspace is refused with `WORKSPACE_DELETED`, which tells the agent to ask the user before `orcnotes init`; `init` itself is unchanged.
+- The track gates on `sync-service` phase 3 in its plan, rather than with a Cadre dependency.
+- A delete queued on a machine the admin then removes is kept: leaving the removed connection, or connecting again under a new identity, is refused with `SYNC_DELETE_UNSENT` until the person abandons it with `--abandon-deletes`, which, like the delete, only a person at a terminal can do.
+- Operations that change the machine's global rows, written in one of the workspace's sessions, are kept in a scrubbed form as the machine's global history, holding only the acting session's ID and name.
+- A shared workspace that a live workspace was copied from is refused with `WORKSPACE_COPY_SOURCE`, and the service erases a workspace only for the machine that first sent it, until `sync-service` phase 4 settles copies and ownership.
+- A machine refuses to delete a workspace it first shared under an earlier identity, one the admin removed before re-adding the machine, with `WORKSPACE_ON_OTHER_MACHINE`, since the service still holds that identity as the owner. A `sync_state` key per identity, `identity:<machine id>`, names the service each of the machine's identities belongs to, so a switch of service never trips the check.
+- Before the merge, the owner checks deleting everywhere on this Mac: the app and a second CLI, each with its own temporary folders, against a sync service on loopback.
+
+[ADR 0023](adr/0023-let-only-a-person-delete-a-workspace.md) records the design, and the track's [spec](../.cadre/tracks/workspace-delete/spec.md) the rest.
+
+Changed on 2026-12-11: the owner doesn't check deleting everywhere before the merge. The agents ran that check, AC-018, headless and with test data, against a sync service on loopback ([decision](#let-agents-run-every-check-headless-never-the-owner)).
+
 ## Show where each workspace lives, on every machine
 
 Accepted on 2026-12-04. Looking at the app's Workspaces page in 0.5.0, the owner said: "The no repository does not make sense. If it has a repository, then it's a path, so I would expect that you would have a path for the QuantiFire Security Pack thing as well. … I would also want to know where the workspace lives, on which machines, if it's on one machine or multiple machines. Maybe it's collapsible so that you're not listing down a hundred machines, theoretically. Finally, make sure that the actual notes, human-needed notes, the entries are tied to a specific machine, since that's how it should work. I believe that's already in, but just verify it." ([issue #113](https://github.com/Hexsis-LLC/orc-notes/issues/113)).
@@ -751,7 +809,62 @@ Asked how instruction numbers stay unique across machines, the owner chose "Numb
 
 This reverses part of decision 4 of [Build sync to the approved plan](#build-sync-to-the-approved-plan). It's built in phase 5 of the Cadre track `sync-service` ([spec](../.cadre/tracks/sync-service/spec.md)); until it ships, other machines' instructions are only read.
 
+## Let agents run every check headless, never the owner
+
+Accepted on 2026-12-11. The owner said, relayed by the orchestrator: "Stop asking me to do handoff checks from now on. Release it." So:
+
+- The owner runs no hands-on, manual, or post-release check. That covers Cadre's User Manual Verification tasks, each phase's and the track-level one, and every acceptance criterion a spec marks "(manual, the owner…)", as in the open tracks `sync-service`, `workspace-delete`, `workspace-rename`, `desktop-layout-linux`, and `release-deb-rpm`.
+- Agents run each of those checks themselves, headless and with test data: through the CLI, the sync service started in process, headless Playwright, or a delegate on one of the owner's linked machines that opens nothing on the desktop. They record each check's evidence where the check lives: the track's execution record, the pull request, the session log, or a dated record in `docs/qualification/`.
+- A release doesn't wait on the owner's checks. [release.md](operations/release.md#cut-a-release) says how the agents check a published release.
+
+A part that no agent can reach headless is recorded as not checked, never as passed, as T2.6's were in [Start sync's phase 3 with two parts of phase 2's check not checked](#start-syncs-phase-3-with-two-parts-of-phase-2s-check-not-checked). The open tracks' specs and plans still name the owner for these checks until a Cadre refresh or revise brings them into line; until then, read each as the agents' check.
+
+## Ask whether closing the window keeps Orc Notes running
+
+Accepted on 2026-12-12. The owner said, relayed by the orchestrator: "I want a setting on Linux and Mac since they have a menu bar controller. When the window is closed, it will ask me whether I want to exit the app completely or just exit the window and leave it open in the menu bar. Do that, and also add a setting for it in the settings that I can go and change." ([issue #192](https://github.com/Hexsis-LLC/orc-notes/issues/192))
+
+So closing the window follows a close behaviour set on each machine: **Ask every time**, **Keep running in the menu bar** (the tray on Linux), or **Quit**. Asking shows the app's own prompt, Keep running or Quit, with Don't ask again, which makes the answer the setting. Settings › General changes it. Quitting itself (⌘Q, Ctrl+Q, Quit Orc Notes in the menu bar item's or the tray's menu, and the restart after an update) always quits without asking.
+
+The orchestrator decided the rest under the owner's standing rules:
+
+- **Ask is the default.** The setting lives in `window.json` in the data folder, which only the desktop app reads and writes. A missing or damaged file reads as asking, so a bad file never hides the window or quits the app unasked.
+- **Never stranded.** The window is kept running only where something brings it back: on macOS while the menu bar item exists, and on Linux only while a bar shows the tray icon, checked at each close. Elsewhere closing quits, whatever the setting, as before.
+- **A menu bar item on macOS.** macOS gets the Linux tray's item, with Show Orc Notes and Quit Orc Notes, drawn as a template image of the mark (`docs/design/brand/menu-bar.svg`), so macOS colours it for light and dark menu bars.
+- **No Dock icon while the window is hidden.** Keeping Orc Notes running hides its Dock icon, so it lives in the menu bar alone, as the owner asked; showing the window again from anywhere brings the Dock icon back.
+- **Settings › General comes first,** above Updates, with this one row.
+
+The Cadre track `close-to-menu-bar` carries this out ([spec](../.cadre/tracks/close-to-menu-bar/spec.md), [ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [ADR 0014](adr/0014-linux-release.md)). Writing `window.json` is Orc Notes managing itself, like its update switch, not a change to work, so it keeps to [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work). This changes [Release Orc Notes for Arch Linux through the AUR](#release-orc-notes-for-arch-linux-through-the-aur), where closing the window always hid it to the tray icon.
+
+## Present Orc Notes in the README as a new product
+
+Accepted on 2026-12-12. The owner said, relayed by the orchestrator: "The "Coming from OR Notes" section can be removed from the README. I was the only user, and I still am. You can write the README from the point of view of this being a completely brand-new product, not assuming that anyone has migrated from it before or anything like that." So the root `README.md` presents Orc Notes as a new product, because the owner was its only user. It doesn't mention OR Notes, the move of the data folder from before the rename, or which earlier version of Orc Notes works with which. It keeps what a new user needs today: deploying the sync service from the release tag `v0.6.0` or a later one, upgrading the service before the machines when a new release comes out, and every install, update, and uninstall command. The docs in `docs/` keep the rename's runbook, [operations/rename-from-or-notes.md](operations/rename-from-or-notes.md), for a machine that still runs OR Notes.
+
+## Show each session's overview in the app, and let agents register harnesses
+
+Accepted on 2026-12-12. The owner said, relayed by the orchestrator: "I want the Orc Notes app to give the ability to look at different sessions and see the configuration of different sessions. Specifically, I want to see the session harness that's being used, etc. If we don't have the ability for a session to change its harness, then we should be able to do that as well, because sometimes you might use a meta harness like T3 code, for example. Because these meta harnesses sync with the harness underneath, which would be Claude code, if someone moves from Claude code to T3 code, they can continue the same session. But the harness information in this session that was started is no longer accurate, so the agent needs to be able to update that."
+
+Later the same day they added: "Don't we have custom harnesses able to be added? I thought I already told you that we should not assume we know all the harnesses. Seems like we only know about Claude Code, Codex, and T3 Code, but an agent should be able to be adding its own entries."
+
+The owner decided:
+
+1. A session's page shows four groups: its harness and every move between harnesses with when it happened; its machine, whether it's open or closed, and when it started, was last active, and closed; the instructions that apply to it (global, harness, machine, and workspace), which of them are pending, and its context check; and counts with links for its unfinished entries, what waits on you, and its fog, with links to its map and log.
+2. It's an Overview tab, first in the workspace's tab row whenever a session is chosen, before List, opened from the workspace's Sessions menu and from session names wherever they appear. Other machines' sessions open there too, read-only from their copies, like every other view.
+3. `orcnotes session resume <name>` requires `--harness`. A resume without it is refused with an error naming the flag and the harnesses. `session show` stays as it is.
+
+The orchestrator decided the rest under the owner's standing rules:
+
+4. An agent registers a harness once, and the CLI stays strict: `orcnotes harness add <id> --name <display name>`, with the ID in lowercase kebab-case, and `orcnotes harness list` lists them. `claude-code`, `codex`, and `t3-code` stay built in. Removing or renaming a harness is left out.
+5. Everything that takes a harness accepts a built-in or registered ID. Any other is still refused with `HARNESS_UNKNOWN`, whose advice says how to register it, so a typo never makes a new harness.
+6. Registered harnesses sync to the owner's other machines, like global and harness instructions, so a session or a harness instruction that names one works on every machine.
+7. The app shows a registered harness by its display name everywhere it shows a harness, and its Add a project page can put a custom harness into the copied prompt.
+8. The skill and the docs tell agents to pass `--harness` on every resume and to register their harness when it isn't listed.
+
+Asked whether a session's `orcnotes://` reference should open the Overview, the orchestrator kept it opening the session's filtered list ([ADR 0009](adr/0009-desktop-app-deep-links-and-routes.md)); the Overview's Copy link copies that reference.
+
+This reverses part of [Make every write explicit](#make-every-write-explicit): harness names no longer come from a closed set that grows only on purpose. The Cadre track `session-overview-harness` builds it ([spec](../.cadre/tracks/session-overview-harness/spec.md), [ADR 0026](adr/0026-registered-harnesses.md)).
+
+Changed on 2026-12-13: the owner approved the Overview's prototype (Pane v3) with Overview first in the tab row, then List, Map, Kanban, Activity, Instructions, and Log, where decision 2 first put it beside the Log tab. Relayed by the orchestrator; revision 2 of the track's spec says the same.
+
 ## Open
 
 Nothing is open.
-

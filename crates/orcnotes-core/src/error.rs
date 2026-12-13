@@ -90,6 +90,9 @@ pub enum ErrorCode {
     WorkspaceNotLinked,
     MachineUnknown,
     InstructionRenumbered,
+    /// The instruction belongs to another machine, kept here from its copy
+    /// (sync-service phase 5, FR-033): it changes only on that machine.
+    InstructionOnOtherMachine,
     /// A reference without a machine names a workspace or instruction that
     /// several other machines hold (sync-service FR-027).
     ReferenceAmbiguous,
@@ -114,8 +117,25 @@ pub enum ErrorCode {
     WorkspaceRenamed,
     /// The workspace belongs to another machine, held here only as its
     /// read-only copy (sync-service FR-028), or this machine first shared it
-    /// under an earlier identity, so only its owner may change it.
+    /// under an earlier identity, so only its owner may change or delete it.
     WorkspaceOnOtherMachine,
+    /// A command only a person completes ran off a terminal, or with
+    /// `--json` (workspace-delete FR-002).
+    HumanOnly,
+    /// The name typed to confirm a delete isn't the workspace's.
+    DeleteNotConfirmed,
+    /// The record of deletions names the workspace this repository or name
+    /// pointed at: the user deleted it (workspace-delete FR-008).
+    WorkspaceDeleted,
+    /// A shared workspace a live workspace was copied from.
+    WorkspaceCopySource,
+    /// A step would drop a workspace's delete that hasn't reached its sync
+    /// service yet.
+    SyncDeleteUnsent,
+    /// `session resume` without `--harness` (ADR 0026).
+    HarnessRequired,
+    /// `harness add` for an ID registered with another name (ADR 0026).
+    HarnessExists,
     StaleSessions,
     InvalidInput,
     InvalidReference,
@@ -211,6 +231,7 @@ impl ErrorCode {
         ErrorCode::WorkspaceNotLinked,
         ErrorCode::MachineUnknown,
         ErrorCode::InstructionRenumbered,
+        ErrorCode::InstructionOnOtherMachine,
         ErrorCode::ReferenceAmbiguous,
         ErrorCode::ChecklistOpen,
         ErrorCode::ChecklistItemNotFound,
@@ -220,6 +241,13 @@ impl ErrorCode {
         ErrorCode::ContextCheck,
         ErrorCode::WorkspaceRenamed,
         ErrorCode::WorkspaceOnOtherMachine,
+        ErrorCode::HumanOnly,
+        ErrorCode::DeleteNotConfirmed,
+        ErrorCode::WorkspaceDeleted,
+        ErrorCode::WorkspaceCopySource,
+        ErrorCode::SyncDeleteUnsent,
+        ErrorCode::HarnessRequired,
+        ErrorCode::HarnessExists,
         ErrorCode::StaleSessions,
         ErrorCode::InvalidInput,
         ErrorCode::InvalidReference,
@@ -315,6 +343,7 @@ impl ErrorCode {
             ErrorCode::WorkspaceNotLinked => "WORKSPACE_NOT_LINKED",
             ErrorCode::MachineUnknown => "MACHINE_UNKNOWN",
             ErrorCode::InstructionRenumbered => "INSTRUCTION_RENUMBERED",
+            ErrorCode::InstructionOnOtherMachine => "INSTRUCTION_ON_OTHER_MACHINE",
             ErrorCode::ReferenceAmbiguous => "REFERENCE_AMBIGUOUS",
             ErrorCode::ChecklistOpen => "CHECKLIST_OPEN",
             ErrorCode::ChecklistItemNotFound => "CHECKLIST_ITEM_NOT_FOUND",
@@ -324,6 +353,13 @@ impl ErrorCode {
             ErrorCode::ContextCheck => "CONTEXT_CHECK",
             ErrorCode::WorkspaceRenamed => "WORKSPACE_RENAMED",
             ErrorCode::WorkspaceOnOtherMachine => "WORKSPACE_ON_OTHER_MACHINE",
+            ErrorCode::HumanOnly => "HUMAN_ONLY",
+            ErrorCode::DeleteNotConfirmed => "DELETE_NOT_CONFIRMED",
+            ErrorCode::WorkspaceDeleted => "WORKSPACE_DELETED",
+            ErrorCode::WorkspaceCopySource => "WORKSPACE_COPY_SOURCE",
+            ErrorCode::SyncDeleteUnsent => "SYNC_DELETE_UNSENT",
+            ErrorCode::HarnessRequired => "HARNESS_REQUIRED",
+            ErrorCode::HarnessExists => "HARNESS_EXISTS",
             ErrorCode::StaleSessions => "STALE_SESSIONS",
             ErrorCode::InvalidInput => "INVALID_INPUT",
             ErrorCode::InvalidReference => "INVALID_REFERENCE",
@@ -352,6 +388,12 @@ pub struct Error {
     /// repeat of it, and the one line a repeat prints (retro-findings
     /// FR-041, FR-042). Never part of the output itself.
     pub hold: Option<Box<Hold>>,
+    /// For a `NO_CHANGE` refusal, whether the command asked for exactly the
+    /// state its subject is already in, so running it again is harmless: the
+    /// CLI reports it as a success that changed nothing, after the refusal
+    /// rolled its transaction back, so it writes, counts, settles, and
+    /// acknowledges nothing (issue #141). Never part of the output itself.
+    pub repeat: bool,
 }
 
 /// The hold a refusal is about: its fingerprint, the same for every
@@ -370,6 +412,7 @@ impl Error {
             message: message.into(),
             details: None,
             hold: None,
+            repeat: false,
         }
     }
 
@@ -385,6 +428,13 @@ impl Error {
             fingerprint: fingerprint.into(),
             line: line.into(),
         }));
+        self
+    }
+
+    /// Marks a `NO_CHANGE` refusal as a repeat: the command asked for
+    /// exactly the state its subject is already in (issue #141).
+    pub fn as_repeat(mut self) -> Self {
+        self.repeat = true;
         self
     }
 }

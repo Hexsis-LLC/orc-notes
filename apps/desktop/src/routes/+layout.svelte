@@ -6,12 +6,13 @@
 	import { onMount, tick } from 'svelte';
 	import { afterNavigate, goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import { api, live } from '$lib/api';
 	import Announcer from '$lib/components/Announcer.svelte';
 	import Toaster from '$lib/components/shell/Toaster.svelte';
 	import DatabaseState from '$lib/components/DatabaseState.svelte';
 	import CopyLink from '$lib/components/CopyLink.svelte';
+	import ClosePrompt from '$lib/components/shell/ClosePrompt.svelte';
 	import AppShell from '$lib/components/shell/AppShell.svelte';
 	import HistoryControls from '$lib/components/shell/HistoryControls.svelte';
 	import MenuButton from '$lib/components/shell/MenuButton.svelte';
@@ -19,6 +20,7 @@
 	import OpenReference from '$lib/components/shell/OpenReference.svelte';
 	import RefreshControl from '$lib/components/shell/RefreshControl.svelte';
 	import Sidebar from '$lib/components/shell/Sidebar.svelte';
+	import { keyFor } from '$lib/nav/machine';
 	import Toolbar from '$lib/components/shell/Toolbar.svelte';
 	import { announceCountChanges } from '$lib/nav/announce.svelte';
 	import { copyReference } from '$lib/nav/copy';
@@ -29,11 +31,14 @@
 	import { followModality } from '$lib/nav/modality.svelte';
 	import { listenForMenuRefresh } from '$lib/api';
 	import { listenForDeepLinks } from '$lib/nav/deep-links';
-	import { setRenameFollower } from '$lib/api/commands';
+	import { setDeleteFollower, setRenameFollower } from '$lib/api/commands';
+	import { followDelete } from '$lib/nav/deleted';
+	import { followHarnesses } from '$lib/format/harness.svelte';
 	import { followRename } from '$lib/nav/renamed';
 	import { listenForMenu } from '$lib/nav/menu';
 	import { manualRefresh } from '$lib/nav/refresh.svelte';
 	import { shortcutFor } from '$lib/nav/shortcuts';
+	import { updateOffer } from '$lib/nav/update-offer.svelte';
 
 	let { children } = $props();
 
@@ -63,6 +68,10 @@
 	const waiting = live(() => api.waitingOnYou());
 	// The other machines' work this machine holds, so the sidebar offers it only then.
 	const others = live(() => api.otherMachines());
+	// The harnesses' display names, which every screen shows (FR-026).
+	followHarnesses();
+	// The newer release the last check found, which the sidebar offers above Settings.
+	const update = updateOffer();
 
 	// The sidebar's count is announced politely when it changes (FR-015).
 	announceCountChanges(
@@ -71,15 +80,27 @@
 	);
 
 	let ready = $derived(database.value?.state === 'ready');
-	let sidebarWorkspaces = $derived(
-		(cards.value?.workspaces ?? []).map((w) => ({ name: w.name, count: w.waiting_on_human }))
-	);
+	// Each row names its machine while other machines' are listed too:
+	// another machine's by name, this machine's as This machine (FR-030).
+	let sidebarWorkspaces = $derived.by(() => {
+		const all = cards.value?.workspaces ?? [];
+		const othersListed = all.some((w) => w.read_only);
+		return all.map((w) => ({
+			name: keyFor(w),
+			label: w.name,
+			machine: w.read_only ? (w.machine?.name ?? null) : othersListed ? 'This machine' : null,
+			count: w.waiting_on_human
+		}));
+	});
 
 	// macOS opened an orcnotes:// reference: route it like the field does (ADR 0009).
 	onMount(listenForDeepLinks);
 	// Every command's refusal of a workspace's former name goes to one
 	// handler, which follows the rename (workspace-rename FR-018).
 	setRenameFollower(followRename);
+	// And a deleted workspace's goes to one that leaves it for the workspace
+	// list (workspace-delete FR-020).
+	setDeleteFollower(followDelete);
 	// Containers that take focus ring only after keyboard input.
 	onMount(followModality);
 	// The sidebar is a drawer in a narrow window, and closes when it widens.
@@ -134,8 +155,9 @@
 			event.preventDefault();
 			void goto(resolve('/about'));
 		} else if (shortcut === 'close') {
-			// Where there's no app menu, as on Linux, Ctrl+W closes the window;
-			// the app then hides it to the tray or quits (release-arch-linux FR-019).
+			// Where there's no app menu, as on Linux, Ctrl+W closes the window,
+			// which follows the close behaviour: ask, keep running, or quit
+			// (close-to-menu-bar FR-003, FR-008).
 			event.preventDefault();
 			void getCurrentWindow()
 				.close()
@@ -169,6 +191,7 @@
 			waitingError={waiting.error?.message ?? null}
 			workspaces={sidebarWorkspaces}
 			otherMachines={others.value?.machines.length ?? 0}
+			update={update.version}
 		>
 			<OpenReference focusRequest={focusOpenReference} />
 		</Sidebar>
@@ -207,3 +230,5 @@
 
 <Announcer />
 <Toaster />
+<!-- Closing the window with the close behaviour set to ask (close-to-menu-bar FR-004). -->
+<ClosePrompt />

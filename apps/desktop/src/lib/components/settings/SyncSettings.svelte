@@ -19,11 +19,13 @@
 		type SyncMachine,
 		type SyncStream
 	} from '$lib/api';
+	import AbandonDeletesDialog from '$lib/components/settings/AbandonDeletesDialog.svelte';
 	import ActionButton from '$lib/components/settings/ActionButton.svelte';
 	import RenumberedList from '$lib/components/settings/RenumberedList.svelte';
 	import StoppedCopy from '$lib/components/sync/StoppedCopy.svelte';
 	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
+	import { unsentDetails, unsentParts, type UnsentPart } from '$lib/components/settings/unsent';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { toasts } from '$lib/nav/toasts.svelte';
 
@@ -39,6 +41,52 @@
 	let token = $state('');
 	let busy = $state(false);
 	let error = $state<string | null>(null);
+	/**
+	 * A Connect or Disconnect refused because it would drop a workspace's
+	 * unsent delete (`SYNC_DELETE_UNSENT`, workspace-delete FR-014, FR-015):
+	 * the refusal, the workspaces and service it names, and the step to retry
+	 * once the person abandons them.
+	 */
+	let unsent = $state<{
+		message: UnsentPart[];
+		workspaces: string[];
+		/** The service that keeps them, or null when the refusal doesn't name it. */
+		service: string | null;
+		action: 'connect' | 'disconnect';
+		/** Whether the refused connect used up its token, so abandoning needs a new one. */
+		tokenUsed: boolean;
+	} | null>(null);
+	let abandoning = $state(false);
+	/** The Abandon the delete… that opened the dialog, which gets focus back on Keep. */
+	let abandonOpener: HTMLElement | null = null;
+	/** Whether the dialog went ahead, so focus waits for the retry. */
+	let abandoned = false;
+
+	/**
+	 * Shows `reason`, keeping an unsent delete's refusal apart, with its
+	 * choice. Any other error shows beside a refusal already showing, so a
+	 * failed retry still offers to abandon, never a plain Connect that would
+	 * use up another token.
+	 */
+	function refused(reason: unknown, action: 'connect' | 'disconnect') {
+		const refusal = ApiError.from(reason);
+		if (refusal.code === 'SYNC_DELETE_UNSENT') {
+			// The app's own words for the person, from the refusal's details;
+			// the CLI's message is written for agents (workspace-delete FR-014).
+			const details = unsentDetails(refusal.details);
+			// The service took the form's token, so it can't connect again.
+			if (details.token_used) token = '';
+			unsent = {
+				message: unsentParts(details),
+				workspaces: details.workspaces,
+				service: details.service,
+				action,
+				tokenUsed: details.token_used
+			};
+		} else {
+			error = refusal.message;
+		}
+	}
 	// What the last Sync now did, or why it couldn't (sync-service FR-024).
 	let syncing = $state(false);
 	let synced = $state<{ text: string; failed: boolean } | null>(null);
@@ -104,23 +152,36 @@
 	async function connect(event: SubmitEvent) {
 		event.preventDefault();
 		if (!canConnect) return;
+		await connectAbandoning([]);
+	}
+
+	/**
+	 * Connects, abandoning the unsent deletes of `abandon`, which the person
+	 * typed, with `fresh`, a new connect token, when the refused connect used
+	 * the form's up.
+	 */
+	async function connectAbandoning(abandon: string[], fresh: string | null = null) {
 		busy = true;
 		error = null;
+		// A retry keeps its refusal until it goes through.
+		if (abandon.length === 0) unsent = null;
 		try {
 			// The form lists what connecting shares and renumbers before it's
 			// pressed, and the connect is refused if that has changed since.
 			const connected = await api.syncConnect(
 				url.trim(),
-				token.trim(),
+				fresh ?? token.trim(),
 				toShare,
 				toShareMachine,
-				toRenumber
+				toRenumber,
+				abandon
 			);
 			token = '';
+			unsent = null;
 			toasts.show(`Connected as ${connected.connection?.machine.name ?? 'this machine'}`);
 			void status.refetch();
 		} catch (reason) {
-			error = ApiError.from(reason).message;
+			refused(reason, 'connect');
 		} finally {
 			busy = false;
 		}
@@ -192,18 +253,51 @@
 		}
 	}
 
-	async function disconnect() {
+	async function disconnect(abandon: string[] = []) {
 		busy = true;
 		error = null;
+		// A retry keeps its refusal until it goes through.
+		if (abandon.length === 0) unsent = null;
 		try {
-			await api.syncDisconnect('Disconnected in the app’s Settings.');
+			await api.syncDisconnect('Disconnected in the app’s Settings.', abandon);
+			unsent = null;
 			toasts.show('Disconnected from the sync service');
 			void status.refetch();
 		} catch (reason) {
-			error = ApiError.from(reason).message;
+			refused(reason, 'disconnect');
 		} finally {
 			busy = false;
 		}
+	}
+
+	/**
+	 * Retries the refused step, abandoning the deletes its refusal named,
+	 * then puts focus on the Sync heading, since the refusal and its buttons
+	 * have gone.
+	 */
+	async function abandon(fresh: string | null) {
+		if (!unsent) return;
+		abandoned = true;
+		abandoning = false;
+		const { action, workspaces } = unsent;
+		if (action === 'connect') await connectAbandoning(workspaces, fresh);
+		else await disconnect(workspaces);
+		abandoned = false;
+		document.getElementById('sync-title')?.focus();
+	}
+
+	/** Back to Abandon the delete… on Keep; a retry moves focus itself. */
+	function abandonClosed() {
+		abandoning = false;
+		if (!abandoned) abandonOpener?.focus();
+		abandoned = false;
+		abandonOpener = null;
+	}
+
+	/** Puts the refusal away, with focus on the Sync heading. */
+	function dismissUnsent() {
+		unsent = null;
+		document.getElementById('sync-title')?.focus();
 	}
 </script>
 
@@ -326,7 +420,7 @@
 				<span>Connected <RelativeTime iso={connection.connected_at} />.</span>
 			{/snippet}
 			{#snippet control()}
-				<ActionButton disabled={busy || syncing} onclick={() => void disconnect()}>
+				<ActionButton disabled={busy || syncing} onclick={() => void disconnect([])}>
 					Disconnect
 				</ActionButton>
 			{/snippet}
@@ -447,7 +541,59 @@
 	{/if}
 </SettingsGroup>
 
+{#if unsent}
+	<div class="unsent" role="alert">
+		{#each unsent.message as part, at (at)}{#if typeof part === 'string'}{part}{:else}<code>
+					{part.code}
+				</code>{/if}{/each}
+		<div class="buttons">
+			<ActionButton onclick={dismissUnsent}>Cancel</ActionButton>
+			<ActionButton
+				disabled={busy}
+				onclick={(event) => {
+					abandonOpener = event.currentTarget;
+					abandoning = true;
+				}}
+			>
+				Abandon the {unsent.workspaces.length > 1 ? 'deletes' : 'delete'}…
+			</ActionButton>
+		</div>
+	</div>
+	{#if abandoning}
+		<AbandonDeletesDialog
+			workspaces={unsent.workspaces}
+			service={unsent.service}
+			action={unsent.action}
+			needsToken={unsent.action === 'connect' && unsent.tokenUsed}
+			onconfirm={(fresh) => void abandon(fresh)}
+			onclose={abandonClosed}
+		/>
+	{/if}
+{/if}
+
 <style>
+	/* The prototype's refusal: a neutral surface under the group, in the CLI's words. */
+	.unsent {
+		/* Under the group, as the prototype has it, inside Settings' column gap. */
+		margin-top: calc(var(--space-3) - var(--space-6));
+		padding: var(--space-2) var(--space-3);
+		border: 1px solid var(--line-2);
+		border-radius: var(--radius-control);
+		background: var(--side);
+		color: var(--text);
+		text-wrap: pretty;
+		overflow-wrap: anywhere;
+	}
+	.unsent code {
+		font: var(--type-id);
+	}
+	.unsent .buttons {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: var(--space-2);
+		margin-top: var(--space-3);
+	}
 	.v {
 		color: var(--text);
 		font-weight: 500;

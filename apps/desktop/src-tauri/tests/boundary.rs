@@ -44,9 +44,13 @@ mod given_the_registered_commands {
     // three sync commands manage the sync connection, Orc Notes' own
     // management (ADR 0007's 2026-12-01 note); `other_machines` only reads
     // the other machines' read-only copies, and `sync_now` sends and fetches
-    // at once, as the worker does (its 2026-12-03 note).
+    // at once, as the worker does (its 2026-12-03 note). The two workspace
+    // delete commands are the one place the app changes work, a person's
+    // delete in Settings › Workspaces (workspace-delete FR-017). The three
+    // close commands read and write only the app's own `window.json`, and
+    // hide the window or quit (close-to-menu-bar FR-011).
     #[test]
-    fn then_they_are_exactly_the_contracts_36() {
+    fn then_they_are_exactly_the_contracts_43() {
         assert_eq!(
             COMMANDS,
             [
@@ -63,6 +67,8 @@ mod given_the_registered_commands {
                 "compare",
                 "activity",
                 "session_log",
+                "session_overview",
+                "harnesses",
                 "machine_instructions",
                 "workspace_instructions",
                 "build_reference",
@@ -86,6 +92,11 @@ mod given_the_registered_commands {
                 "sync_disconnect",
                 "other_machines",
                 "sync_now",
+                "workspace_delete_preview",
+                "workspace_delete",
+                "close_behaviour",
+                "set_close_behaviour",
+                "answer_close",
             ]
         );
     }
@@ -225,21 +236,23 @@ fn run_every_read(state: &AppState) {
     let _ = commands::database_status(state);
     let _ = commands::workspaces(state);
     let _ = commands::waiting_on_you(state);
-    let _ = commands::workspace(state, "ws");
-    let _ = commands::entries(state, "ws", &FilterArgs::default());
-    let _ = commands::map(state, "ws", &ScopeArgs::default());
-    let _ = commands::entry(state, "ws", "e2");
-    let _ = commands::human_note(state, "ws", "e1", Some(1));
-    let _ = commands::history(state, "ws", "e1");
-    let _ = commands::version(state, "ws", "e1", 1);
-    let _ = commands::compare(state, "ws", "e1", 1, 2);
-    let _ = commands::activity(state, "ws", None, None);
-    let _ = commands::session_log(state, "ws", "s1", None);
+    let _ = commands::workspace(state, None, "ws");
+    let _ = commands::entries(state, None, "ws", &FilterArgs::default());
+    let _ = commands::map(state, None, "ws", &ScopeArgs::default());
+    let _ = commands::entry(state, None, "ws", "e2");
+    let _ = commands::human_note(state, None, "ws", "e1", Some(1));
+    let _ = commands::history(state, None, "ws", "e1");
+    let _ = commands::version(state, None, "ws", "e1", 1);
+    let _ = commands::compare(state, None, "ws", "e1", 1, 2);
+    let _ = commands::activity(state, None, "ws", None, None);
+    let _ = commands::session_log(state, None, "ws", "s1", None);
+    let _ = commands::session_overview(state, None, "ws", "s1");
+    let _ = commands::harnesses(state);
     let _ = commands::machine_instructions(state);
-    let _ = commands::workspace_instructions(state, "ws");
+    let _ = commands::workspace_instructions(state, None, "ws");
     let target: TargetArgs =
         serde_json::from_value(json!({"kind": "workspace", "workspace": "ws"})).unwrap();
-    let _ = commands::build_reference(&target);
+    let _ = commands::build_reference(state, None, &target);
     let _ = commands::resolve_reference(state, "orcnotes://ws/entry/e1");
     let _ = commands::setup_prompt(&SetupArgs {
         harness: "claude-code".to_owned(),
@@ -247,6 +260,8 @@ fn run_every_read(state: &AppState) {
     });
     let _ = commands::app_versions(state);
     let _ = commands::update_status(state);
+    let _ = commands::workspace_delete_preview(state, None, "ws");
+    let _ = commands::close_behaviour(state, true);
 }
 
 /// Every file the reads may leave in the data folder: the database, and the

@@ -38,6 +38,30 @@ describe('Given the typed client (workspace-rename FR-018, FR-019)', () => {
 		});
 	});
 
+	// sync-service FR-030: the follower learns whose workspace was renamed.
+	describe("When a read of another machine's workspace answers a former name", () => {
+		let machines: (string | null)[];
+
+		beforeEach(async () => {
+			machines = [];
+			setRenameFollower((_, machine) => machines.push(machine));
+			mockBackend({
+				entries: () => {
+					throw {
+						code: 'WORKSPACE_RENAMED',
+						message: "the workspace 'ws' is now named 'renamed'",
+						details: { workspace: 'ws', now: 'renamed', renamed_at: 't' }
+					};
+				}
+			});
+			await api.entries('ws@id-omarchy', {}).catch(() => null);
+		});
+
+		it('Then the follower gets that machine', () => {
+			expect(machines).toEqual(['id-omarchy']);
+		});
+	});
+
 	describe('When the workspaces read gives a card with former names', () => {
 		beforeEach(async () => {
 			localStorage.setItem('orcnotes.view.ws', 'kanban');

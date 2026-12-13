@@ -30,19 +30,19 @@ On 2026-11-29 the owner renamed OR Notes to Orc Notes: the CLI `orcnotes`, refer
 
 Whichever run completes the move reports it: the `notice:` line and `data_moved`, from the journal. A run killed at each point leaves this, and the next run does this:
 
-| Killed after | The file system shows | The next run |
-| --- | --- | --- |
-| 2, the claim | the old folder; the new folder, perhaps empty; no journal | moves from the start |
-| 3, the journal | the journal; no `orcnotes.db` | deletes the temporary names, then moves from the start |
-| part of 4 | the journal, the scratch folder or a partial copy; no `orcnotes.db` | the same |
-| 5, before the commit | the journal and a whole copy under its temporary name; no `orcnotes.db` | the same |
-| 6, the commit | the journal and `orcnotes.db`; the old folder unchanged | finishes from step 7 |
-| part of 7 | as above, some files at their names, perhaps one cut short under its temporary name | finishes: copies the rest, overwriting the temporary name and filling part-copied folders |
-| 7 | as above, every file | finishes from step 8 |
-| 8 | as above, the record | finishes from step 9 |
-| 9, the rename | no old folder; the backup, the journal, `orcnotes.db`, the record | copies from the backup any file not yet in place, writes the marker, removes the journal |
-| 10, the marker | the marker and the journal | removes the journal |
-| 11 | the marker; no journal | nothing: the move is done |
+| Killed after         | The file system shows                                                               | The next run                                                                              |
+| -------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| 2, the claim         | the old folder; the new folder, perhaps empty; no journal                           | moves from the start                                                                      |
+| 3, the journal       | the journal; no `orcnotes.db`                                                       | deletes the temporary names, then moves from the start                                    |
+| part of 4            | the journal, the scratch folder or a partial copy; no `orcnotes.db`                 | the same                                                                                  |
+| 5, before the commit | the journal and a whole copy under its temporary name; no `orcnotes.db`             | the same                                                                                  |
+| 6, the commit        | the journal and `orcnotes.db`; the old folder unchanged                             | finishes from step 7                                                                      |
+| part of 7            | as above, some files at their names, perhaps one cut short under its temporary name | finishes: copies the rest, overwriting the temporary name and filling part-copied folders |
+| 7                    | as above, every file                                                                | finishes from step 8                                                                      |
+| 8                    | as above, the record                                                                | finishes from step 9                                                                      |
+| 9, the rename        | no old folder; the backup, the journal, `orcnotes.db`, the record                   | copies from the backup any file not yet in place, writes the marker, removes the journal  |
+| 10, the marker       | the marker and the journal                                                          | removes the journal                                                                       |
+| 11                   | the marker; no journal                                                              | nothing: the move is done                                                                 |
 
 Between runs, an old binary or process can change things. If the old database changed after the commit, or the old path holds a database again while a journal or the backup exists, the move refuses with `DATA_FOLDERS_CONFLICT`. Keeping the new database moves the old folder to the journal's backup name when that's free, so the next run finishes there, copying from the backup the other files an interrupted run hadn't copied. If the backup changed in the moment between step 9's check and its rename, the move puts it back at the old path and refuses with the conflict. If that rename back fails, it says where each folder is and how to set the stranger aside, never that nothing changed. A failure before the commit is refused as `DATA_MOVE_FAILED` saying nothing changed. A failure after it, such as a full disk, is refused as `DATA_MOVE_FAILED` saying the data is in place and nothing was lost, and the next command finishes the move. `crates/orcnotes-core/tests/data_move.rs` kills a move at each point and runs it again, and injects each of these failures and changes.
 

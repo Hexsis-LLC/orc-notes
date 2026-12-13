@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="5 5.5 22 22" width="22" height="22">
+  <title>Orc Notes menu bar template, from the mark hand-tuned for 32 px</title>
+  <!-- A template image: only its alpha counts, and macOS fills it with the
+       menu bar's own colour. The mask paints icon-32.svg's mark in its own
+       order, its ink white and its cut-outs black. -->
+  <defs>
+    <mask id="mark" maskUnits="userSpaceOnUse" x="5" y="5.5" width="22" height="22">
+      <path d="M5.5 7 L11 10 L10 14 Z M26.5 7 L21 10 L22 14 Z" fill="#fff"/>
+      <path d="M10 9 Q16 4.6 22 9 V17 H10 Z" fill="#fff"/>
+      <rect x="12" y="10.5" width="2" height="3" rx="1" fill="#000"/>
+      <rect x="18" y="10.5" width="2" height="3" rx="1" fill="#000"/>
+      <rect x="6" y="16" width="20" height="11" rx="2.5" fill="#fff"/>
+      <rect x="8" y="18" width="16" height="7" rx="1" fill="#000"/>
+      <circle cx="11" cy="21.5" r="1.6" fill="#fff"/>
+      <rect x="14" y="20.5" width="8" height="2" rx="1" fill="#fff"/>
+      <rect x="7" y="13.5" width="4" height="5" rx="1.5" fill="#fff" stroke="#000" stroke-width="0.75"/>
+      <rect x="21" y="13.5" width="4" height="5" rx="1.5" fill="#fff" stroke="#000" stroke-width="0.75"/>
+    </mask>
+  </defs>
+  <rect x="5" y="5.5" width="22" height="22" fill="#000" mask="url(#mark)"/>
+</svg>

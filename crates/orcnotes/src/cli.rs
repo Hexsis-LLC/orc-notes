@@ -100,6 +100,10 @@ pub enum Command {
     /// Name a machine that never connects, so a next step can run on it.
     #[command(subcommand)]
     Machine(MachineCommand),
+    /// Register the harness you run in, when Orc Notes doesn't know it, or
+    /// list the harnesses it accepts.
+    #[command(subcommand)]
+    Harness(HarnessCommand),
 }
 
 /// What a command does to Orc Notes, which decides the checks it meets
@@ -118,6 +122,11 @@ pub enum Kind {
     /// which touch no workspace, so neither the skill gate nor
     /// `SYNC_MACHINE_REMOVED` blocks them.
     Skills,
+    /// Only a person completes it, at a terminal (`workspace delete`;
+    /// workspace-delete FR-001, FR-002): it refuses an agent with
+    /// `HUMAN_ONLY`, and skips the skill gate, the session protocol, and the
+    /// context check, which concern agents.
+    Person,
 }
 
 impl Command {
@@ -131,6 +140,7 @@ impl Command {
                 WorkspaceCommand::Set { .. }
                 | WorkspaceCommand::Rename { .. }
                 | WorkspaceCommand::Link { .. } => Kind::Write,
+                WorkspaceCommand::Delete { .. } => Kind::Person,
             },
             Command::Session(command) => match command {
                 SessionCommand::List { .. } | SessionCommand::Show { .. } => Kind::Read,
@@ -250,6 +260,10 @@ impl Command {
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => Kind::Write,
             },
+            Command::Harness(command) => match command {
+                HarnessCommand::Add { .. } => Kind::Write,
+                HarnessCommand::List => Kind::Read,
+            },
         }
     }
 }
@@ -273,7 +287,7 @@ impl Command {
             Command::Workspace(command) => match command {
                 WorkspaceCommand::List { .. } | WorkspaceCommand::Show => uses(false),
                 WorkspaceCommand::Set { .. } | WorkspaceCommand::Rename { .. } => uses(true),
-                WorkspaceCommand::Link { .. } => uses(false),
+                WorkspaceCommand::Link { .. } | WorkspaceCommand::Delete { .. } => uses(false),
             },
             Command::Session(command) => match command {
                 SessionCommand::List { .. } => uses(false),
@@ -386,6 +400,9 @@ impl Command {
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => uses(false),
             },
+            Command::Harness(command) => match command {
+                HarnessCommand::Add { .. } | HarnessCommand::List => uses(false),
+            },
         }
     }
 }
@@ -406,6 +423,35 @@ impl Command {
     /// Whether the command takes `--machine`: the reads that name a
     /// workspace, which read another machine's read-only copy with it
     /// (sync-service FR-028). The list is pinned by a test.
+    /// Whether `--machine` scopes the command's instruction to a machine,
+    /// rather than reading a copy: `instructions add` and `instructions
+    /// edit` (sync-service FR-032).
+    pub fn scopes_machine(&self) -> bool {
+        matches!(
+            self,
+            Command::Instructions(InstructionsArgs {
+                command: Some(InstructionsCommand::Add { .. } | InstructionsCommand::Edit { .. }),
+                ..
+            })
+        )
+    }
+
+    /// Moves `machine`, the global `--machine`, into the instruction change
+    /// it scopes; see [`Command::scopes_machine`].
+    pub fn take_scope_machine(&mut self, machine: Option<String>) {
+        if let Command::Instructions(InstructionsArgs {
+            command:
+                Some(
+                    InstructionsCommand::Add { machine: scope, .. }
+                    | InstructionsCommand::Edit { machine: scope, .. },
+                ),
+            ..
+        }) = self
+        {
+            *scope = machine;
+        }
+    }
+
     pub fn takes_machine(&self) -> bool {
         match self {
             // A reference names its own machine; a context check and the
@@ -432,7 +478,7 @@ impl Command {
             Command::Workspace(command) => match command {
                 WorkspaceCommand::List { .. } | WorkspaceCommand::Show => takes(false),
                 WorkspaceCommand::Set { .. } | WorkspaceCommand::Rename { .. } => takes(true),
-                WorkspaceCommand::Link { .. } => takes(false),
+                WorkspaceCommand::Link { .. } | WorkspaceCommand::Delete { .. } => takes(false),
             },
             Command::Session(command) => match command {
                 SessionCommand::Start { .. }
@@ -538,6 +584,9 @@ impl Command {
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => takes(false),
             },
+            Command::Harness(command) => match command {
+                HarnessCommand::Add { .. } | HarnessCommand::List => takes(false),
+            },
         }
     }
 }
@@ -566,6 +615,13 @@ pub enum WorkspaceCommand {
     },
     /// Show the current workspace.
     Show,
+    /// Delete a workspace and everything in it, for good. Only a person can,
+    /// at a terminal, by typing its name; an agent is refused and asks the
+    /// user. It makes no backup and can't be undone.
+    Delete {
+        /// The workspace's name.
+        name: String,
+    },
     /// Link this checkout to a synced workspace another machine made for
     /// the same repository.
     Link {
@@ -823,10 +879,14 @@ pub struct InstructionsArgs {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum InstructionsCommand {
-    /// Add an instruction.
+    /// Add an instruction. On a connected machine, global and harness
+    /// instructions apply on every machine; `--machine <name>` scopes one to
+    /// one machine: `--layer machine --machine <name>` for every session
+    /// there, or `--layer harness --harness <harness> --machine <name>` for
+    /// one harness there.
     Add {
         text: String,
-        /// global, harness, or workspace.
+        /// global, harness, machine, or workspace.
         #[arg(long, value_parser = parse_layer)]
         layer: Layer,
         /// The harness, for the harness layer.
@@ -835,14 +895,27 @@ pub enum InstructionsCommand {
         /// start, close, every:<N>, or every:<N>/<duration> (such as every:10/30m).
         #[arg(long, value_parser = parse_cadence)]
         cadence: Cadence,
+        /// The one machine it applies on, from the global `--machine`
+        /// (sync-service FR-032).
+        #[arg(skip)]
+        machine: Option<String>,
     },
-    /// Change an instruction's text or cadence.
+    /// Change an instruction's text or cadence, or with `--machine <name>`
+    /// keep a global or harness one to one machine, and with
+    /// `--any-machine` let it apply on every machine again.
     Edit {
         id: String,
         #[arg(long)]
         text: Option<String>,
         #[arg(long, value_parser = parse_cadence)]
         cadence: Option<Cadence>,
+        /// The one machine it applies on from now, from the global
+        /// `--machine` (sync-service FR-032).
+        #[arg(skip)]
+        machine: Option<String>,
+        /// Apply it on every machine again.
+        #[arg(long)]
+        any_machine: bool,
     },
     /// Remove an instruction, keeping it in history: it is never due again.
     Remove {
@@ -861,8 +934,7 @@ pub enum InstructionsCommand {
         #[arg(long)]
         removed: bool,
         /// Also list every other machine's global and harness instructions,
-        /// from their read-only copies here, each with its machine. They
-        /// apply only on their own machine.
+        /// from their read-only copies here, each with its machine.
         #[arg(long)]
         all_machines: bool,
     },
@@ -1842,6 +1914,23 @@ pub enum MachineCommand {
 }
 
 #[derive(Debug, Clone, Subcommand)]
+pub enum HarnessCommand {
+    /// Register a harness Orc Notes doesn't know yet, so `--harness` accepts
+    /// it here and on your other connected machines. It needs no session.
+    Add {
+        /// Its ID: lowercase letters and digits joined by single hyphens,
+        /// at most 64 characters, such as `pi-agent`.
+        id: String,
+        /// The name people read for it, such as "Pi Agent".
+        #[arg(long, value_name = "DISPLAY NAME")]
+        name: String,
+    },
+    /// List the harnesses this machine accepts: the built-in ones, then the
+    /// registered ones.
+    List,
+}
+
+#[derive(Debug, Clone, Subcommand)]
 pub enum SyncCommand {
     /// Connect this machine to your sync service with the connect token its
     /// web UI gave for this machine.
@@ -1855,6 +1944,11 @@ pub enum SyncCommand {
         /// connecting does; required when this machine has any.
         #[arg(long)]
         share_workspaces: bool,
+        /// Connect even though a workspace deleted here hasn't reached the
+        /// service this machine was on, which then keeps it for good. Only a
+        /// person can, at a terminal, by typing each workspace's name.
+        #[arg(long)]
+        abandon_deletes: bool,
     },
     /// Show the sync service, this machine, and every other machine's
     /// status.
@@ -1866,6 +1960,12 @@ pub enum SyncCommand {
         /// sync status`.
         #[arg(long, value_name = "TEXT")]
         reason: String,
+        /// Disconnect a connection the service removed even though a
+        /// workspace deleted here hasn't reached it, which then keeps it for
+        /// good. Only a person can, at a terminal, by typing each
+        /// workspace's name.
+        #[arg(long)]
+        abandon_deletes: bool,
     },
     /// Send everything this machine queued and fetch the other machines'
     /// work now, without waiting after a failed send.

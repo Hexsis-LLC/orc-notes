@@ -3,7 +3,9 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MachinePlace, WorkspaceCard } from '$lib/api';
 import { clearMocks, mockBackend } from '$lib/api/testing';
+import { setHarnesses } from '$lib/format/harness.svelte';
 import { movedNotice } from '$lib/prefs/preferences.svelte';
+import { summary } from '$lib/testing/entries';
 import Page from './+page.svelte';
 
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
@@ -250,6 +252,22 @@ describe('Given a connected machine whose workspace is on two other machines', (
 
 			expect(rows[2].textContent).toContain('Live');
 		});
+
+		// sync-service FR-030: the row opens that machine's workspace, not the
+		// Other machines page.
+		it("Then another machine's row opens its workspace there", () => {
+			const rows = within(cardFor('orc-notes')).getAllByRole('listitem');
+
+			expect(within(rows[2]).getByRole('link', { name: 'Omarchy' }).getAttribute('href')).toBe(
+				'/m/id-Omarchy/w/orc-notes-arch'
+			);
+		});
+
+		it("Then the card's own machine's row isn't a link", () => {
+			const rows = within(cardFor('orc-notes')).getAllByRole('listitem');
+
+			expect(within(rows[0]).queryByRole('link')).toBeNull();
+		});
 	});
 });
 
@@ -400,5 +418,248 @@ describe('Given data the move from OR Notes brought into a new folder', () => {
 		it('Then the workspace list shows no notice', () => {
 			expect(screen.queryByRole('region', { name: /OR Notes data/ })).toBeNull();
 		});
+	});
+});
+
+describe("Given this machine's ai-share and the Mac's, read from its copy", () => {
+	const mac = { id: 'id-mac', name: 'mac' };
+	// One moment for both, so the queue's order rests on its tie-break, never
+	// on the clock ticking between two fixtures.
+	const at = minutesAgo(5);
+	const asked = (title: string) =>
+		summary('e1', {
+			title,
+			status: 'needs-human',
+			status_group: 'waiting',
+			needs_human: true,
+			session: 'lead',
+			updated_at: at
+		});
+
+	beforeEach(async () => {
+		mockBackend({
+			workspaces: () => ({
+				workspaces: [
+					card('ai-share', { machine: { id: 'id-pc', name: 'pc' }, read_only: false }),
+					card('ai-share', {
+						machine: mac,
+						read_only: true,
+						open_sessions: 1,
+						sessions: [{ name: 'lead', harness: 't3-code', machine: mac }]
+					})
+				]
+			}),
+			// Each has an e1 waiting on you (sync-service FR-030).
+			waiting_on_you: () => ({
+				total: 2,
+				workspaces: [
+					{
+						workspace: 'ai-share',
+						entries: [asked('Ask here')],
+						machine: { id: 'id-pc', name: 'pc' },
+						read_only: false
+					},
+					{
+						workspace: 'ai-share',
+						entries: [asked('Ask on the Mac')],
+						machine: mac,
+						read_only: true
+					}
+				]
+			}),
+			data_move_record: () => null
+		});
+		render(Page);
+		await settle();
+	});
+
+	afterEach(() => {
+		cleanup();
+		clearMocks();
+	});
+
+	const links = () =>
+		screen.getAllByRole('link', { name: 'ai-share' }).map((link) => link.getAttribute('href'));
+
+	it("Then this machine's card opens its own workspace", () => {
+		expect(links()).toContain('/w/ai-share');
+	});
+
+	it("Then the Mac's card opens the Mac's copy", () => {
+		expect(links()).toContain('/m/id-mac/w/ai-share');
+	});
+
+	it("Then the Mac's card says it's the Mac's, read-only", () => {
+		expect(screen.getByText("mac's workspace", { exact: false })).toBeTruthy();
+	});
+
+	it("Then the Mac's card's session links to its Overview on the Mac's copy", () => {
+		expect(screen.getByRole('link', { name: 'lead' }).getAttribute('href')).toBe(
+			'/m/id-mac/w/ai-share/session/lead/overview'
+		);
+	});
+
+	it("Then the session's link sits inside no other link", () => {
+		expect(screen.getByRole('link', { name: 'lead' }).parentElement?.closest('a')).toBeNull();
+	});
+
+	it("Then the Mac's card names its open session's harness by its display name", () => {
+		expect(screen.getByRole('link', { name: 'lead' }).closest('.session')?.textContent).toContain(
+			'T3 Code'
+		);
+	});
+
+	// sync-service FR-030: both are identified, this machine's as This machine.
+	it("Then this machine's card says it's this machine's", () => {
+		const cards = screen.getAllByRole('heading', { level: 2, name: 'ai-share' });
+		const own = cards
+			.map((h) => h.closest('article')!)
+			.find((c) => !c.textContent!.includes('Read-only'))!;
+
+		expect(own.textContent).toContain('This machine');
+	});
+
+	it("Then the queue lists both entries, each opening its own machine's", () => {
+		const queue = screen.getByRole('region', { name: /Waiting on you/ });
+		const hrefs = within(queue)
+			.getAllByRole('link')
+			.map((link) => link.getAttribute('href'))
+			.filter((href) => href?.includes('/entry/'));
+
+		expect(hrefs).toEqual(['/w/ai-share/entry/e1', '/m/id-mac/w/ai-share/entry/e1']);
+	});
+
+	it("Then the Mac's entry in the queue names the Mac", () => {
+		const queue = screen.getByRole('region', { name: /Waiting on you/ });
+
+		expect(within(queue).getByRole('link', { name: /Ask on the Mac/ }).textContent).toContain(
+			'mac'
+		);
+	});
+});
+
+describe("Given entries waiting on you from the Mac and from this machine, at the same moment, the Mac's first", () => {
+	const mac = { id: 'id-mac', name: 'mac' };
+	const at = minutesAgo(5);
+	const asked = (id: string, title: string) =>
+		summary(id, {
+			title,
+			status: 'needs-human',
+			status_group: 'waiting',
+			needs_human: true,
+			session: 'lead',
+			updated_at: at
+		});
+
+	beforeEach(async () => {
+		mockBackend({
+			workspaces: () => ({
+				workspaces: [
+					card('ai-share', { machine: { id: 'id-pc', name: 'pc' }, read_only: false }),
+					card('ai-share', { machine: mac, read_only: true })
+				]
+			}),
+			waiting_on_you: () => ({
+				total: 2,
+				workspaces: [
+					{
+						workspace: 'ai-share',
+						entries: [asked('e1', 'Ask on the Mac')],
+						machine: mac,
+						read_only: true
+					},
+					{
+						workspace: 'ai-share',
+						entries: [asked('e2', 'Ask here')],
+						machine: { id: 'id-pc', name: 'pc' },
+						read_only: false
+					}
+				]
+			}),
+			data_move_record: () => null
+		});
+		render(Page);
+		await settle();
+	});
+
+	afterEach(() => {
+		cleanup();
+		clearMocks();
+	});
+
+	it("Then the queue lists this machine's entry first", () => {
+		const queue = screen.getByRole('region', { name: /Waiting on you/ });
+		const hrefs = within(queue)
+			.getAllByRole('link')
+			.map((link) => link.getAttribute('href'))
+			.filter((href) => href?.includes('/entry/'));
+
+		expect(hrefs[0]).toBe('/w/ai-share/entry/e2');
+	});
+});
+
+describe("Given another machine's workspace from a paused connection, with no places", () => {
+	beforeEach(async () => {
+		mockBackend({
+			workspaces: () => ({
+				workspaces: [
+					card('ai-share', {
+						machine: { id: 'id-mac', name: 'mac' },
+						read_only: true,
+						location: null,
+						machines: []
+					})
+				]
+			}),
+			waiting_on_you: () => ({ total: 0, workspaces: [] }),
+			data_move_record: () => null
+		});
+		render(Page);
+		await settle();
+	});
+
+	afterEach(() => {
+		cleanup();
+		clearMocks();
+	});
+
+	it('Then its card shows, naming its machine', () => {
+		expect(cardFor('ai-share').textContent).toContain("mac's workspace");
+	});
+
+	it('Then its card names no machines it is on', () => {
+		expect(within(cardFor('ai-share')).queryByRole('button', { name: /On \d/ })).toBeNull();
+	});
+});
+
+describe('Given a workspace with an open session in the registered harness Pi', () => {
+	beforeEach(async () => {
+		setHarnesses([{ id: 'pi', name: 'Pi', built_in: false, machine: null }]);
+		mockBackend({
+			workspaces: () => ({
+				workspaces: [
+					card('ai-share', {
+						open_sessions: 1,
+						sessions: [{ name: 'lead', harness: 'pi', machine: null }]
+					})
+				]
+			}),
+			waiting_on_you: () => ({ total: 0, workspaces: [] }),
+			data_move_record: () => null
+		});
+		render(Page);
+		await settle();
+	});
+
+	afterEach(() => {
+		cleanup();
+		clearMocks();
+		setHarnesses([]);
+	});
+
+	it('When the workspaces show, then its card names the harness by its display name', () => {
+		expect(screen.getByRole('link', { name: 'lead' }).closest('.session')?.textContent).toContain(
+			'Pi'
+		);
 	});
 });

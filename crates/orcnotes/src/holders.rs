@@ -336,6 +336,12 @@ impl Holdings {
             if let Holder::Copy(copy) = &holder
                 && find_in(copy, name)?.is_none()
             {
+                // A workspace that machine deleted is explained through the
+                // record of deletions, as any read of the copy is
+                // (workspace-delete FR-008, FR-020).
+                if let Some(deleted) = deleted_in(copy, name) {
+                    return Err(deleted);
+                }
                 return Err(Error::new(
                     ErrorCode::WorkspaceNotFound,
                     format!(
@@ -406,9 +412,15 @@ impl Holdings {
             }
         }
         let here = match read_only::open(&self.data)? {
-            Opened::Ready(mut store) => store
-                .read(|tx| instruction_read::resolve(tx, reference))
-                .is_ok(),
+            Opened::Ready(mut store) => {
+                match store.read(|tx| instruction_read::resolve(tx, reference)) {
+                    Ok(_) => true,
+                    // Two of this machine's instructions could be meant: never
+                    // pick a copy's in their place (review round 1 of #142, H1).
+                    Err(error) if error.code == ErrorCode::ReferenceAmbiguous => return Err(error),
+                    Err(_) => false,
+                }
+            }
             Opened::Unavailable(_) => false,
         };
         if here || holding.is_empty() {
@@ -455,6 +467,16 @@ impl Holdings {
         match holder {
             Holder::Copy(copy) => Ok(Some(copy.machine.name.clone())),
             Holder::Here => {
+                // Another machine's instruction kept here names its machine
+                // (sync-service phase 5, review round 1 of #142, H1).
+                if let Opened::Ready(mut store) = read_only::open(&self.data)?
+                    && let Ok(found) =
+                        store.read(|tx| orcnotes_core::instruction::get(tx, id, None))
+                    && !found.owned_here
+                    && let Some(owner) = found.owner
+                {
+                    return Ok(Some(owner.name));
+                }
                 let Some(this) = &self.this else {
                     return Ok(None);
                 };
@@ -493,7 +515,9 @@ impl Holdings {
             let Ok(mut store) = copy.open() else {
                 continue;
             };
-            let mut found = store.read(|tx| instruction_read::machine_instructions(tx))?;
+            let mut found = store
+                .read(|tx| instruction_read::machine_instructions(tx))?
+                .own_only();
             let views = found.global.iter_mut().chain(
                 found
                     .harness
@@ -510,20 +534,6 @@ impl Holdings {
         }
         Ok(all)
     }
-}
-
-/// The refusal for a reference only another machine's read-only copy
-/// holds, where the reader can't open a copy yet: it never opens this
-/// machine's item of the same name instead (review round 1, M3).
-pub fn not_readable_here(reference: &Reference, copy: &Copy) -> Error {
-    Error::new(
-        ErrorCode::WorkspaceOnOtherMachine,
-        format!(
-            "{reference} names {}'s work, which this machine holds only as a read-only copy, and this command can't open a copy yet",
-            copy.machine.name
-        ),
-    )
-    .with_details(json!({"workspace": reference.workspace, "machine": copy.machine.name}))
 }
 
 /// The refusal for a copy being rebuilt: never a missing workspace, which
@@ -633,6 +643,35 @@ fn holds_name(tx: &rusqlite::Transaction<'_>, name: &str) -> bool {
 fn find_in(copy: &Copy, name: &str) -> Result<Option<Workspace>> {
     let mut store = copy.open()?;
     store.read(|tx| find_named(tx, name))
+}
+
+/// The `WORKSPACE_DELETED` refusal for `name` in `copy`, when the record of
+/// deletions says its machine deleted a workspace of that name, or none.
+/// Its details are the core's; its message says the delete was that
+/// machine's, so an agent isn't sent to `orcnotes init` here, which would
+/// make a workspace on this machine.
+pub(crate) fn deleted_in(copy: &Copy, name: &str) -> Option<Error> {
+    let mut store = copy.open().ok()?;
+    let located = orcnotes_core::detect::Locator::Named(name.to_owned());
+    let error = match store.read(|tx| workspace::find(tx, &located)) {
+        Err(error) if error.code == ErrorCode::WorkspaceDeleted => error,
+        _ => return None,
+    };
+    let at = error
+        .details
+        .as_ref()
+        .and_then(|details| details["deleted_at"].as_str())
+        .unwrap_or_default();
+    let date = at.get(..10).unwrap_or(at);
+    let message = format!(
+        "The user deleted the workspace '{name}' on {}, on {date}, and its copy here went with it. Nothing on this machine needs doing.",
+        copy.machine.name
+    );
+    let deleted = Error::new(ErrorCode::WorkspaceDeleted, message);
+    Some(match error.details {
+        Some(details) => deleted.with_details(details),
+        None => deleted,
+    })
 }
 
 /// When the service received the last operation a copy applied, and why

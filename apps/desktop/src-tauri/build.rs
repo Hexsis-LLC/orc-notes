@@ -17,6 +17,8 @@ const COMMANDS: &[&str] = &[
     "compare",
     "activity",
     "session_log",
+    "session_overview",
+    "harnesses",
     "machine_instructions",
     "workspace_instructions",
     "build_reference",
@@ -40,6 +42,11 @@ const COMMANDS: &[&str] = &[
     "sync_disconnect",
     "other_machines",
     "sync_now",
+    "workspace_delete_preview",
+    "workspace_delete",
+    "close_behaviour",
+    "set_close_behaviour",
+    "answer_close",
 ];
 
 fn main() {

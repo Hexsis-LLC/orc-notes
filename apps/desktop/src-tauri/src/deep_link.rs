@@ -27,8 +27,11 @@ pub fn references(urls: &[Url]) -> Vec<String> {
         .collect()
 }
 
-/// Shows and focuses the main window.
+/// Shows and focuses the main window, with the Dock icon back on macOS
+/// first, after closing it kept the app running in the menu bar alone
+/// (close-to-menu-bar FR-007).
 pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
+    crate::close::set_dock_icon(app, true);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();

@@ -1,5 +1,6 @@
 //! Nightly backups: `VACUUM INTO backups/orcnotes-sync-<date>.db` in the data
-//! folder at 03:00 UTC, keeping the newest few.
+//! folder at 03:00 UTC, keeping the newest few, with the backups taken
+//! before an upgrade, which age out with them.
 
 use crate::store::{Store, StoreError};
 use std::path::{Path, PathBuf};
@@ -44,12 +45,19 @@ pub fn run(
     store.backup_into(&partial)?;
     std::fs::rename(&partial, &target)
         .map_err(|error| StoreError(format!("couldn't move the backup into place: {error}")))?;
-    prune(&folder, keep)?;
+    prune(&folder, keep, &target)?;
     Ok(target)
 }
 
-/// The nightly backups in `folder`, oldest first. Their names hold their
-/// dates, so name order is date order.
+/// The name of the backup written before an upgrade from schema
+/// `version`, at `stamp` (`YYYY-MM-DDTHHMMSSZ`): among the nightly backups,
+/// in date order, so it is pruned with them.
+pub fn before_upgrade_name(stamp: &str, version: i64) -> String {
+    format!("{PREFIX}{stamp}-before-v{version}{SUFFIX}")
+}
+
+/// The backups in `folder`, nightly and before upgrades, oldest first by
+/// when each was taken.
 pub fn list(folder: &Path) -> Result<Vec<PathBuf>, StoreError> {
     let entries = match std::fs::read_dir(folder) {
         Ok(entries) => entries,
@@ -69,13 +77,36 @@ pub fn list(folder: &Path) -> Result<Vec<PathBuf>, StoreError> {
                 .is_some_and(|name| name.starts_with(PREFIX) && name.ends_with(SUFFIX))
         })
         .collect();
-    backups.sort();
+    backups.sort_by_key(|path| (taken_at(path), path.clone()));
     Ok(backups)
 }
 
-fn prune(folder: &Path, keep: usize) -> Result<(), StoreError> {
-    let backups = list(folder)?;
-    let extra = backups.len().saturating_sub(keep);
+/// When the backup at `path` was taken, as `YYYY-MM-DDTHHMMSSZ`, from its
+/// name: a nightly one at 03:00 UTC on its date, and one before an upgrade
+/// at the time its name holds.
+fn taken_at(path: &Path) -> String {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    let stamp = name
+        .strip_prefix(PREFIX)
+        .and_then(|rest| rest.strip_suffix(SUFFIX))
+        .unwrap_or_default();
+    match stamp.split_once("-before-v") {
+        Some((at, _)) => at.to_owned(),
+        None => format!("{stamp}T030000Z"),
+    }
+}
+
+/// Deletes the oldest backups past the newest `keep`, never `written`, the
+/// one just taken.
+fn prune(folder: &Path, keep: usize, written: &Path) -> Result<(), StoreError> {
+    let backups: Vec<PathBuf> = list(folder)?
+        .into_iter()
+        .filter(|path| path != written)
+        .collect();
+    let extra = backups.len().saturating_sub(keep.saturating_sub(1));
     for old in &backups[..extra] {
         std::fs::remove_file(old)
             .map_err(|error| StoreError(format!("couldn't delete {}: {error}", old.display())))?;

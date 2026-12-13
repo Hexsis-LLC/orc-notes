@@ -18,6 +18,7 @@ Most of it happens by itself: the first `orcnotes` command, or the first start o
    If it is refused:
    - `DATA_MOVE_FAILED`: nothing was lost; the message says whether anything changed. Before the database is copied into place, nothing has; after, the data is in the new folder and the next command finishes the move. Fix what the message names (usually free space, an `ornotes` command or OR Notes app still using the old database, or another Orc Notes process holding the move), then run the command again.
    - `DATA_FOLDERS_CONFLICT`: both folders hold a database, for example because an old `ornotes` ran after an earlier move. Nothing is merged. Decide which to keep, then run the command the message gives for it, and run the command again.
+
 4. **Remove what OR Notes left.** While an `ornotes` binary is on your `PATH`, or an `ornotes` skill copy that OR Notes wrote is in `~/.claude/skills/` or a repository, every write is refused with `LEGACY_INSTALL_FOUND`, which names the command that removes each. Typically:
    - `cargo uninstall --root ~/.local ornotes`, for the CLI `task install` put there;
    - `asdf exec cargo uninstall --root <asdf Rust folder> ornotes`, then `asdf reshim rust`, for one installed under asdf's Rust before `task install` existed;
@@ -25,6 +26,7 @@ Most of it happens by itself: the first `orcnotes` command, or the first start o
    - `rm -r <repository>/.claude/skills/ornotes` for a repository's own copy, then commit the removal there.
 
    Reads and the `skills` commands keep working meanwhile.
+
 5. **Install and acknowledge the skill.** If the skill isn't installed yet, writes are refused with `SKILL_MISSING`: run `orcnotes skills install`, read `~/.claude/skills/orcnotes/SKILL.md`, then `orcnotes skills ack`.
 6. **Rename your environment variables.** Orc Notes refuses every command while a variable starting `ORNOTES_` is set (`ENV_VAR_RENAMED`), giving the `export` and `unset` lines. Change them in shell profiles and harness settings too: `ORNOTES_DATA_DIR` is now `ORCNOTES_DATA_DIR`, and `ORNOTES_SESSION` has had no meaning since 0.2.0.
 7. **Update the orchestrator's instructions.** What agents stored (entry bodies, log lines, reasons, and instructions) keeps the names it was written with; nothing rewrites it. Instructions are read and followed at every start, so update each that names an `ornotes` command or an `ornotes://` reference. List them with `orcnotes instructions list --layer global`, `--layer harness --harness <harness>`, and `--layer workspace`, then change each with `orcnotes instructions edit <id> --text <new text> --session <name>`. An `ornotes://` link pasted into `orcnotes show` is refused with the rewritten command; the app opens old links as they are.
@@ -47,5 +49,6 @@ To return a machine to OR Notes 0.2.x:
    ```
 
    The backup holds the database exactly as OR Notes left it; nothing written with Orc Notes since is in it.
+
 3. Reinstall OR Notes 0.2.x from a checkout of that version with `task install`.
 4. Keep or delete `com.hexsis.orcnotes`. If you move to Orc Notes again later while it still holds a database, the move is refused with `DATA_FOLDERS_CONFLICT` until you choose one.

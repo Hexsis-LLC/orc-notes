@@ -13,6 +13,7 @@ On 2026-11-30 the owner decided that Orc Notes ships for Debian and Ubuntu as a 
   - The `.rpm` is written with the `rpm` crate (Apache-2.0 OR MIT), a pure Rust library for building and reading RPMs.
 
   So the Arch machine needs no `dpkg`, `rpmbuild`, or other new tool to build them, and `task check` tests both writers by reading their output back.
+
 - **Reproducible.** Every file is owned by root and timed at the commit's time, in a fixed order, so the same commit gives the same bytes. The binaries must carry no build time either: SvelteKit's version, which defaulted to the build's time and landed in every front-end chunk, is a fixed name (`apps/desktop/svelte.config.js`), so two builds of one commit give the same app, tarball, and packages.
 - **As built.** The binaries aren't stripped, as on Arch. Neither package runs a maintainer script: Debian's and Fedora's own triggers refresh the desktop, MIME, and icon caches, as pacman's hooks do on Arch.
 - **What they install.** Both are named `orc-notes`, at the workspace version with release `1`, for x86_64, with the maintainer `Hexsis Limited <no-reply@hexsis.com>`. Each installs `/usr/bin/orc-notes`, `/usr/bin/orcnotes`, `com.hexsis.orcnotes.desktop`, the `com.hexsis.orcnotes` icon at 32, 128, 256, and 512 pixels, and the licence, where each distribution keeps it: `/usr/share/doc/orc-notes/copyright` in the `.deb`, and `/usr/share/licenses/orc-notes/LICENSE` in the `.rpm`.

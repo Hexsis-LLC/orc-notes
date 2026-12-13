@@ -87,8 +87,8 @@ describe('Given the app launched from an old OR Notes link, ornotes://ws/entry/e
 
 	describe("When the toast's Copy new link is chosen", () => {
 		it('Then the rewritten link is copied', async () => {
-			const toast = toasts.items.find((item) => item.action);
-			await toast?.action?.run();
+			const toast = toasts.items.find((item) => item.actions.length > 0);
+			await toast?.actions[0].run();
 			expect(copied).toEqual(['orcnotes://ws/entry/e1']);
 		});
 	});

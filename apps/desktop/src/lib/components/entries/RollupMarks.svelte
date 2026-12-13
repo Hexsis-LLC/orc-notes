@@ -6,7 +6,7 @@
 	never hides that something inside it waits on you.
 -->
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import type { Rollup } from '$lib/api';
 	import { placeHref } from '$lib/nav/map-place';
 	import { placeKey } from '$lib/nav/places';

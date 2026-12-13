@@ -1,0 +1,300 @@
+{
+  "schemaVersion": 1,
+  "quickId": "copy-own-instruction-owner",
+  "title": "Know this machine's own instructions as its own in every copy (issue #173)",
+  "intent": "Fix issue #173: a read-only copy can hold this machine's own global or harness instruction with no owner, because this machine's global ID is recorded only by a CLI command's kept::keep, so import_instructions finds no owner after a machine ran only sync connect, sync now, or the app's worker. Record this machine's ID and name where the connection becomes known (sync connect's share, sync now, and the app's worker when its stream opens), repair rows a copy already holds without an owner whose global ID is one of this machine's own, and test that the other machine's next share doesn't stop the copy.",
+  "outcome": "Connecting (snapshot::share_all, which the CLI's and the app's connect share), sync now (sync_now::sync_now, which the CLI's and the app's Sync now share), and the app's worker when its stream opens now record which machine this is, from the connection. So copies::import_instructions always finds this machine's own instructions as its own and writes them into a copy with their owner. Before, only a CLI command's kept::keep recorded it, so a machine that had run only sync connect, sync now, or the app wrote its own instruction into its copy of another machine with no owner: that copy listed it as the other machine's, and the other machine's next share deleted the row, leaving the acknowledgements replayed under it naming no instruction, which stopped the copy with 'FOREIGN KEY constraint failed'. copies::know_this_machine also gives the owner back to every such row a copy already holds, matched by global ID to this machine's own instructions; a copy being applied or rebuilt at that moment, or one that can't be opened or written, is left for the next time and never fails the sync.",
+  "acceptance": [
+    "A Mac that had a global instruction before connecting and has run only sync connect and sync now: after the PC keeps it, comes due under it, acknowledges it and syncs, the Mac's copy of the PC holds none of the Mac's own instructions without their owner.",
+    "The PC's next share, after it moves its own instruction to its slot, doesn't stop the Mac's copy of the PC.",
+    "A copy that already holds this machine's own instruction with no owner, as an earlier version left it, gets its owner at the next sync now, and when the app's worker opens its stream.",
+    "Connecting through the app records which machine this is, so Other machines names it with no other command.",
+    "Each new test fails without its part of the fix: on main the three CLI tests fail (owner NULL; the copy stops with 'FOREIGN KEY constraint failed'; the owner stays NULL), the worker test fails without the worker's call, and the connect test fails without share_all's record."
+  ],
+  "affectedPaths": [
+    "apps/desktop/src-tauri/src/sync.rs",
+    "apps/desktop/src-tauri/tests/sync.rs",
+    "crates/orcnotes-core/src/sync/snapshot.rs",
+    "crates/orcnotes/src/copies.rs",
+    "crates/orcnotes/src/sync_now.rs",
+    "crates/orcnotes/tests/instruction_scopes.rs"
+  ],
+  "verification": [
+    {
+      "check": "cargo test --locked -p orcnotes --test instruction_scopes --test copies --test copies_rename --test sync_now --test sync_connect --test sync_local --test sync_send --test instruction_slots --test replay --test contract (temporary HOME, ORCNOTES_DATA_DIR, CLAUDE_CONFIG_DIR)",
+      "result": "passed",
+      "evidence": "macOS: instruction_scopes 73, copies 33, copies_rename 12, sync_now 39, sync_connect 71, sync_local 5, sync_send 16, instruction_slots 11, replay 22, contract 34 passed; instruction_scopes and sync_now passed again after the last change."
+    },
+    {
+      "check": "cargo test --locked -p orcnotes-core --lib --test instruction --test instruction_acks --test instruction_read --test instruction_slots --test machine_share --test snapshot_apply --test snapshot_migrate",
+      "result": "passed",
+      "evidence": "macOS: lib 97, instruction 44, instruction_acks 26, instruction_read 13, instruction_slots 27, machine_share 11, snapshot_apply 22, snapshot_migrate 13 passed."
+    },
+    {
+      "check": "scripts/test-desktop.sh --test sync --test commands --test other_machines_views",
+      "result": "passed",
+      "evidence": "macOS: sync 53, commands 29, other_machines_views 18 passed; sync 53 passed again after the last change."
+    },
+    {
+      "check": "cargo fmt --all --check; cargo clippy --locked -p orcnotes -p orcnotes-core -p orcnotes-desktop --all-targets -- -D warnings; scripts/check-names.sh after git add",
+      "result": "passed",
+      "evidence": "fmt clean; clippy clean; check-names exit 0."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/quick/copy-mirror-keeps-instruction-rows.json",
+      "sha256": "378c4a30e62d96ae19119e49d6a577fb96925b4f0cc4f6b9ab3a1f64b8dca677"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/executions/execution-2026-12-01T13-09-45-451Z.json",
+      "sha256": "2a21374f173601cb4206038062b4ab805207dedb8b42d79ab26a46eb8b5866eb"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/plan.md",
+      "sha256": "913fea04bd9437de002391d06de665f6fb6642179440a072250dea77c2c752fd"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/spec.md",
+      "sha256": "d0088fd485a94b2656759ab46095a5196b9f46795b0db76624b7d17018d7a18b"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "984a4c60556e450f2c5ada61d6a2f9bca3d0e686876bd103c17eb422df1c15b2"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/executions/execution-2026-12-02T06-28-02-904Z.json",
+      "sha256": "75fd6b83a7c5869d477d655e9e2c952f63964522f466d97456d8126f878ef1c0"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/plan.md",
+      "sha256": "0726cb79c55f36ddc283084f2f402f1b0f049a7e4dd7b87cc3414aeaca124cbd"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/spec.md",
+      "sha256": "fffee36a53b9000402ea22a2da89dfe3b2f991cf2ebea2becd2c6625605b3038"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "ae181c3de30b1b7895452374fae12b3227ebd65df2dae18e7c272ad9953aba71"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "eb2cb3c19d2a5472f589612279de76bdb17706d075615fc52734ae77dd59a2e7"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-07T18-21-03-666Z.json",
+      "sha256": "85c50d68276bc7502eaaafd84d0ec86451adc3f197267377c464bd38749cbd1b"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "56dd9d98785d688a653d054b57ed85f6ab9e2087597e7b12e4adec9484113632"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "ca1a3f817309512b1dd5a1f8ba94e6e245347f51f7eb1c891a53d5e9980caa04"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "13e8f1bee075f6cb7ce6cabdc7c64c61d8a1f72d6f6f9267a680a746d0418e60"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/plan.md",
+      "sha256": "7da03a472a7c2fe151240c2bef3e70f7e7421474e8c5472d5e687711ec286c78"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/spec.md",
+      "sha256": "1b64879a41370cc5de3832530bd5408095dd9c7ee61a3a96113aaa722d36b098"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "749018f4044b55e0b774cd5b088f209359b58cefc717939f646aa3ef1f052986"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/executions/execution-2026-12-04T13-49-51-750Z.json",
+      "sha256": "b97908f9cec7b860c573668a0e38d0c751d162065042be7cce72f6ae0f50012f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/plan.md",
+      "sha256": "3423d413a8dbef03bf26009dec0a676bd42a6c4c41642e783f6f28ce6dee346f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/spec.md",
+      "sha256": "47f2e57a80c09fa1215cfee5c6ba03810f629ce6cf1362c084ad43fcaa0adf8c"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/state.json",
+      "sha256": "14ea422e5a400dbbe631686e51feb7457a78ab05974b6e35a5aec531e24baf1e"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/executions/execution-2026-12-04T05-03-58-759Z.json",
+      "sha256": "a79ec5ea8bfc3e9b02f79d4fe2dc4f58ef6e072f6559d2e9a0a6c66bde52d17d"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/plan.md",
+      "sha256": "dbf8c84d233329477b54afbd335772a8751dfd0247eec79349cc41e1cf78f0c0"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/spec.md",
+      "sha256": "568cf6e886ec8ca537f54218603640b3bea52a72a39555f267a08dc78414f612"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": "f214ffe8740311649855c7ad926c180f809d445ea4f34f3d2922d02e87cbc7fe"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "copy-mirror-keeps-instruction-rows"
+  ],
+  "operation": "op:quick-84b08eadc44fb816bb33342522008691",
+  "product": {
+    "baseCommit": "25040e07e568019aed369a66de227a82f7c879b3",
+    "verificationDigest": "a170181b1c435012a59fc1632491539df3e545e5ebb08d5a7b6dc15aa93b4453",
+    "changes": [
+      {
+        "path": "apps/desktop/src-tauri/src/sync.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "41b1248619d14b8ab39b6dff755a02a9286f847e8f28262c7340b9d41ed3ad20"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "494e528a29562dbe6f652656e259359cbda769f9aaaf8404047a9921e493d9d8"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/sync.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "7b5e7c080af1640892f7c847211ea255a64db78eb26b3dd3f80bb0d92c06207e"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "cdfd9bda421f9d1554cefadc3c3b5f6f3d4d9dc9f98ef8c5cf9df2cccbcc29e4"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "656647eef3b77940efda1bb8a474a89b354dae7d25bc3cb6736f230eef2fa77a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "bf3755d66ec3a3d93960fdca096fbd45eee198c8087d7a16bd6dedf574fa1c5f"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/copies.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "dccec725d679a5f5e36bd48775a389a91976f348d4ddd411d90f3e0c6ab03713"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "1021e9b9e0317bb7e66cf47a2cc1c9a31c7043aae3bd7b00b4a5e231a3e8f26e"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/sync_now.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "29f74f3c44682058ab3085555f25d883f69e68692df8370567117e568bf056ca"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "62f17094b6fcecd6bf339e061ce64efc8f4d336566fdb9e288b4f0c179e9beb0"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/instruction_scopes.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "ae5414dd3f9c645069e9d34cd6567faac20cab83e4ef972aedc8ecf17d386444"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "6beeb1607cf2914c6f714c0bc423ea7221904c6d364f02c80fb87fa9659611d6"
+        }
+      }
+    ]
+  }
+}

@@ -169,6 +169,18 @@ describe('Given a toast that offers an action', () => {
 		});
 	});
 
+	// Review round 3 of #139: used is done.
+	describe('When its action is chosen', () => {
+		beforeEach(async () => {
+			await fireEvent.click(screen.getByRole('button', { name: 'Copy new link' }));
+			flushSync();
+		});
+
+		it('Then the toast goes', () => {
+			expect(shown()).toEqual([]);
+		});
+	});
+
 	describe('When its time passes', () => {
 		beforeEach(async () => {
 			await vi.advanceTimersByTimeAsync(TOAST_FOR * 2);
@@ -201,6 +213,37 @@ describe('Given the toaster', () => {
 
 		it('Then the toasts are a landmark named Notifications', () => {
 			expect(screen.getByRole('region', { name: 'Notifications' })).toBeTruthy();
+		});
+	});
+});
+
+/** Shows a toast with one action labelled `label`. */
+async function showWithAction(text: string, label: string) {
+	toasts.show(text, { action: { label, run: () => {} } });
+	await vi.advanceTimersByTimeAsync(0);
+	flushSync();
+}
+
+// Review round 3 of #139: toasts with actions never pile up.
+describe('Given a toast with an action showing', () => {
+	beforeEach(() => showWithAction('Omarchy has one too.', "Open Omarchy's"));
+
+	describe('When the same toast shows again', () => {
+		beforeEach(() => showWithAction('Omarchy has one too.', "Open Omarchy's"));
+
+		it('Then one shows', () => {
+			expect(shown()).toEqual(['Omarchy has one too.']);
+		});
+	});
+
+	describe('When two other toasts with actions show', () => {
+		beforeEach(async () => {
+			await showWithAction('The Pi has one too.', "Open the Pi's");
+			await showWithAction('That was an old OR Notes link.', 'Copy new link');
+		});
+
+		it('Then the oldest has gone, leaving two', () => {
+			expect(shown()).toEqual(['The Pi has one too.', 'That was an old OR Notes link.']);
 		});
 	});
 });

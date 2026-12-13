@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-84b08eadc44fb816bb33342522008691",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "d687af86c3953ee96fbb375614ebc7f96c410be8fc083318415cce2dd5356af8",
+  "baseCommit": "25040e07e568019aed369a66de227a82f7c879b3",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/copy-own-instruction-owner.json",
+      "sha256": "ccfe3754578fe6bdf21b1a50108e3477309ace415aec5c23f0ecccd80ee00c4f"
+    }
+  ]
+}

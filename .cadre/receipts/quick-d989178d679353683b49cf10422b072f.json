@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-d989178d679353683b49cf10422b072f",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "fab8223ec8465258325d8b163c77254f591ad24676361633e950986596496ab0",
+  "baseCommit": "af856f5079420f16c17eceaff6b06b6a4dc3d197",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/docs-sync-deploy-from-0-5-1.json",
+      "sha256": "afdda21d9a5ba420096052776f780eba70b304e775bcbeefa5b8002636916614"
+    }
+  ]
+}

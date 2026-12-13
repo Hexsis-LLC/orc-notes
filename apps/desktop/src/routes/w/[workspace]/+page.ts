@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { resolve } from '$app/paths';
+import { resolve } from '$lib/nav/route';
 import { lastView } from '$lib/prefs/preferences.svelte';
 
 // A workspace opens in the view last used in it, or the list (FR-008).

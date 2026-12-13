@@ -1,7 +1,7 @@
 <!--
 	The toasts (FR-042), in the window's bottom right corner, clear of the
-	map's zoom control on the left. Quiet: one line each, with a glyph, an
-	optional action such as Copy new link, and a dismiss button; an error in
+	map's zoom control on the left. Quiet: one line each, with a glyph, any
+	actions such as Copy new link, and a dismiss button; an error in
 	the accent. They wait while the pointer rests on them. With reduced motion
 	they appear and go with no fade.
 -->
@@ -23,12 +23,11 @@
 			<div class={['toast', toast.tone]} data-toast={toast.tone}>
 				<span class="glyph"><Icon name={toast.glyph} /></span>
 				<span class="text">{toast.text}</span>
-				{#if toast.action}
-					{@const action = toast.action}
-					<button class="action" type="button" onclick={() => void action.run()}>
+				{#each toast.actions as action (action.label)}
+					<button class="action" type="button" onclick={() => void toasts.act(toast.id, action)}>
 						{action.label}
 					</button>
-				{/if}
+				{/each}
 				<button
 					class="dismiss"
 					type="button"
@@ -53,6 +52,11 @@
 		align-items: flex-end;
 		gap: var(--space-2);
 		max-width: min(420px, calc(100vw - 2 * var(--gutter)));
+		/* However many show, every one stays in reach on a short window
+		   (review round 3 of #139). */
+		max-height: calc(100vh - 2 * var(--gutter));
+		overflow-y: auto;
+		overscroll-behavior: contain;
 	}
 	.toast {
 		display: flex;

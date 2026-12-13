@@ -334,7 +334,7 @@ mod given_e1_overdue_and_a_start_instruction_pending_in_s1 {
 
     fn setup_pending() -> Env {
         let env = setup();
-        env.ok(&["session", "resume", "s1"]);
+        env.ok(&["session", "resume", "s1", "--harness", "claude-code"]);
         env
     }
 

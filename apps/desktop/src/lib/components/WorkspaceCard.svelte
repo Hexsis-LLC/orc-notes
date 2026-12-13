@@ -3,18 +3,33 @@
 	last activity, open sessions, and entries waiting on you, with copy link.
 	On a connected machine it also names the machines the workspace is on,
 	collapsed behind their count, each with its location there
-	(workspace-locations FR-006). The whole card opens the workspace. Its
-	columns line up with every other card's.
+	(workspace-locations FR-006). Another machine's workspace names its
+	machine and says it's read-only here, and this machine's says "This
+	machine" while the list holds other machines' too. The card names every
+	open session with its harness, and each machine's row opens that
+	machine's workspace (sync-service FR-030). The whole card opens the
+	workspace. Its columns line up with every other card's.
 -->
 <script lang="ts">
-	import { resolve } from '$app/paths';
-	import type { Location, MachinePlace, WorkspaceCard } from '$lib/api';
+	import { resolve } from '$lib/nav/route';
+	import type { MachinePlace, WorkspaceCard } from '$lib/api';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import { harnessName } from '$lib/format/harness.svelte';
+	import { locationKind as kindLabel, NO_LOCATION, NO_LOCATION_WHY } from '$lib/format/location';
 	import CopyLink from './CopyLink.svelte';
 	import Icon from './Icon.svelte';
+	import SessionLink from './SessionLink.svelte';
 	import StatusGlyph from './StatusGlyph.svelte';
+	import { keyFor, workspaceKey } from '$lib/nav/machine';
 
-	let { workspace }: { workspace: WorkspaceCard } = $props();
+	let {
+		workspace,
+		labelled = false
+	}: {
+		workspace: WorkspaceCard;
+		/** Whether other machines' cards are listed too, so this machine's is labelled. */
+		labelled?: boolean;
+	} = $props();
 
 	const listId = $props.id();
 	let open = $state(false);
@@ -29,32 +44,51 @@
 		)
 	);
 	let names = $derived(machines.map(machineName).join(', '));
+	/** Its key: another machine's names the machine, so it opens that copy. */
+	let key = $derived(keyFor(workspace));
+	let sessions = $derived(workspace.sessions ?? []);
+
+	/** The key that opens a row's workspace: this machine's, or the machine's copy's. */
+	function placeKey(place: MachinePlace): string {
+		return workspaceKey(place.workspace, place.this ? null : place.machine.id);
+	}
 
 	function machineName(place: MachinePlace): string {
 		return place.machine.name ?? 'Unnamed machine';
-	}
-
-	function kindLabel(location: Location): string {
-		return location.kind === 'repository' ? 'Repository at' : 'Folder at';
 	}
 </script>
 
 <article class="card">
 	<div class="name">
 		<h2>
-			<a href={resolve('/w/[workspace]', { workspace: workspace.name })}>{workspace.name}</a>
+			<a href={resolve('/w/[workspace]', { workspace: key })}>{workspace.name}</a>
 		</h2>
+		{#if workspace.read_only && workspace.machine}
+			<span class="owner">
+				<span class="badge">Read-only</span>
+				{workspace.machine.name}'s workspace
+			</span>
+		{:else if labelled}
+			<span class="owner">This machine</span>
+		{/if}
 		{#if workspace.location}
 			<span class="path" title={workspace.location.path}>
 				<span class="visually-hidden">{kindLabel(workspace.location)}</span>
 				{workspace.location.path}
 			</span>
 		{:else}
-			<span
-				class="path none"
-				title="Recorded the next time an agent starts or resumes a session in it."
-			>
-				Folder not recorded yet
+			<span class="path none" title={NO_LOCATION_WHY}>{NO_LOCATION}</span>
+		{/if}
+		{#if sessions.length > 0}
+			<span class="sessions">
+				<span class="visually-hidden">Open sessions:</span>
+				{#each sessions as open, index (`${open.machine?.id}/${open.name}`)}
+					{#if index > 0},{/if}
+					<span class="session">
+						<SessionLink workspace={key} session={open.name} />
+						<span class="harness">{harnessName(open.harness)}</span>
+					</span>
+				{/each}
 			</span>
 		{/if}
 		{#if connected && workspace.machines.length === 1}
@@ -104,7 +138,7 @@
 		<CopyLink
 			compact
 			label={`Copy link to ${workspace.name}`}
-			target={{ kind: 'workspace', workspace: workspace.name }}
+			target={{ kind: 'workspace', workspace: key }}
 		/>
 	</div>
 	<!-- After the metrics and Copy link, in reading order: the toggle above
@@ -114,13 +148,19 @@
 			{#each workspace.machines as place (`${place.machine.id}/${place.workspace}`)}
 				<li class="place">
 					<span class="machine">
-						{#if place.this}
+						{#if place.home}
 							<span class="machine-name" title={machineName(place)}>{machineName(place)}</span>
-							<span class="this">This machine</span>
 						{:else}
-							<a class="machine-name" href={resolve('/machines')} title={machineName(place)}>
+							<a
+								class="machine-name"
+								href={resolve('/w/[workspace]', { workspace: placeKey(place) })}
+								title={machineName(place)}
+							>
 								{machineName(place)}
 							</a>
+						{/if}
+						{#if place.this}
+							<span class="this">This machine</span>
 						{/if}
 					</span>
 					<span class="status">
@@ -211,6 +251,30 @@
 	.none {
 		font: var(--type-meta);
 		color: var(--text-3);
+	}
+	.owner,
+	.sessions {
+		font: var(--type-meta);
+		color: var(--text-2);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.badge {
+		margin-right: var(--space-1);
+		padding: 0 var(--space-2);
+		border: 1px solid var(--accent-line);
+		border-radius: 999px;
+		color: var(--accent);
+	}
+	.harness {
+		color: var(--text-3);
+	}
+	/* A session's link sits above the layer that opens the workspace, as the
+	   machines' toggle does (FR-023). */
+	.session :global(.session-link) {
+		position: relative;
+		z-index: 1;
 	}
 	.on {
 		font: var(--type-meta);

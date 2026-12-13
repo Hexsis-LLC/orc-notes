@@ -5,6 +5,11 @@
 export class ApiError extends Error {
 	readonly code: string;
 	readonly details: Record<string, unknown> | null;
+	/**
+	 * Whether a follower left the route this refusal was for, so a view of
+	 * it stays loading in place of showing it (workspace-delete FR-020).
+	 */
+	followed = false;
 
 	constructor(code: string, message: string, details: Record<string, unknown> | null = null) {
 		super(message);

@@ -334,3 +334,43 @@ mod given_the_instruction_reference_forms {
         }
     }
 }
+
+/// Review of the phase 5 screenshots: a global instruction kept here from
+/// the machine `mac`, which the sync service no longer lists, so the CLI
+/// marked it unlisted.
+mod given_an_instruction_kept_from_a_machine_the_service_no_longer_lists {
+    use super::*;
+
+    fn kept_from_removed_mac() -> (TestWorkspace, String) {
+        let (mut test, ids) = setup();
+        let id = ids.global.clone();
+        test.write(|tx| {
+            tx.execute(
+                "UPDATE instructions SET owner_machine = 'mac-gid' WHERE number = ?1",
+                [id.trim_start_matches('i').parse::<i64>().unwrap()],
+            )?;
+            tx.execute(
+                "INSERT INTO sync_state (key, value) VALUES ('machine_name:mac-gid', 'mac'), (?1, '1')",
+                [instruction::unlisted_key("mac-gid")],
+            )?;
+            Ok(())
+        });
+        (test, id)
+    }
+
+    #[test]
+    fn when_the_machines_instructions_are_read_then_it_says_it_was_removed() {
+        let (mut test, id) = kept_from_removed_mac();
+
+        let machine = test.read(|tx| instruction_read::machine_instructions(tx));
+
+        let json = serde_json::to_value(&machine.global).unwrap();
+        let kept = json
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|found| found["id"] == id.as_str())
+            .unwrap();
+        assert_eq!(kept["not_applied"], "removed");
+    }
+}

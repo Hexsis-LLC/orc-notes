@@ -55,7 +55,7 @@ describe('Given the workspace ws renamed to renamed (workspace-rename FR-018)', 
 
 		it('Then the toast still explains the old link, with its Copy new link', () => {
 			const explained = toasts.items.find((toast) => toast.text.includes('old OR Notes link'));
-			expect(explained?.action?.label).toBe('Copy new link');
+			expect(explained?.actions[0]?.label).toBe('Copy new link');
 		});
 	});
 

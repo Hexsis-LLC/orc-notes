@@ -1,0 +1,723 @@
+{
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-04T00-14-50-680Z",
+  "trackId": "workspace-delete",
+  "status": "superseded",
+  "checkpoint": "superseded-by-revision",
+  "requestedMode": "parallel",
+  "effectiveMode": "parallel",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 5,
+  "planCommit": "987ba8114cb39f4f8fc188ff68e67ea41e8dbbe3",
+  "planSource": ".cadre/tracks/workspace-delete/plan.md",
+  "graphDigest": "fce981bd6b5a0ff5135598b06b62e485f5d366d47ecb592099cbe33a47fb3a80",
+  "baseCommit": "1ba150b57516cf59bf7d84fdc77f9419bcdeb810",
+  "startedAt": "2026-12-04T00:14:50.680Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a20731925f24515af56c53313b3562c5001f44b3",
+      "mergeCommit": "a20731925f24515af56c53313b3562c5001f44b3",
+      "verification": "Every phase 1 task completed with its commit; T1.6 verified; task check passed on a2073192.",
+      "approval": "Track approval mode (persisted policy v2).",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "decisions",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a9fe4011ebd674ac1e71e29c2e360666f251dbea",
+      "mergeCommit": null,
+      "verification": "Wisp passed and recorded in learning (AC-016). Register entry with the owner's six answers and seven Changed notes, ADR 0023 listed in docs/adr/README.md, ADR 0004 and 0005 notes, glossary terms, overview amended; agreement search recorded in learning; scripts/check-names.sh passes on the staged tree; relative links resolve to existing files and headings.",
+      "approval": "Track approval mode (persisted policy v2); the orchestrator's standing approval relayed 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADR 0023 is the track's ADR number.",
+          "The agreement search found 'Track an orchestrator's commitments' as a seventh Changed note.",
+          "README.md's 'read-only desktop app' is amended straight to main when a release ships the delete."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.2: the core delete, test first.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "bb2080b61a2ae0bf6adf6f3a772a3c5765069549fcaa085c634c6a420c151836"
+          },
+          {
+            "path": "docs/adr/0023-let-only-a-person-delete-a-workspace.md",
+            "sha256": "7a3ad77e5892034ad814358aebc70d1982dee0cc23befece8b4a4540b4005c78"
+          },
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "fd36b6d85d4552a1a671480d9af1863f0ad72ebbf487322bf9fa1aad8f3e2380"
+          },
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "51be617e1e815ad3009d2f96167247d050c1f0baa95fa39802bc9eee726250b1"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "core-delete",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5babf48505d6ad037c4629e3c70bfe4749bbb4c3",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes-core: every test passes, including tests/workspace_delete.rs (32 tests): the FR-006 map over every table (sqlite_% left out, row groups for instructions, instruction_events, friction_policies, friction_policy_events, instruction_renumbers, refusals, sync_outbox, sync_state); two workspaces seeded across every table; no owned row left, the four session references NULL, global rows otherwise unchanged, the other workspace and the machine's rows unchanged; no backup; the record of deletions (0600) naming it; WORKSPACE_ON_OTHER_MACHINE and the temporary WORKSPACE_SHARED changing nothing; WORKSPACE_DELETED for a recorded repository and name, with a live workspace winning and both old codes elsewhere; an unwritable record leaving the delete standing; the checkpoint owed while a reader holds the log and finished on the next open. Clippy on orcnotes-core with -D warnings is clean. Timing (NFR-005, ignored test run by hand): the reference workspace deletes in 48 ms (release) and 69 ms (debug).",
+      "approval": "Track approval mode (persisted policy v2); the orchestrator's go for T1.2 to T1.5, 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The core module is orcnotes_core::deletion, re-exported as workspace::delete; it takes &mut Store, since it sets secure_delete and checkpoints around the transaction.",
+          "workspace::find turns WORKSPACE_NOT_INITIALISED and WORKSPACE_NOT_FOUND into WORKSPACE_DELETED through the record next to the connection's database (conn.path()).",
+          "Store::open finishes an owed checkpoint without waiting (busy timeout 0), so a CLI command never waits on the app's reads.",
+          "The machine named in WORKSPACE_ON_OTHER_MACHINE comes from the received workspace's first session's machine, or 'another machine'.",
+          "The six codes sit before STALE_SESSIONS; WORKSPACE_SHARED after it, outside the skill test's range."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.3: the CLI command, its Person kind, HUMAN_ONLY, and the pseudo-terminal tests; the skill text test fails on the six codes until T1.4 adds their rows.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/deletion.rs",
+            "sha256": "48d4cefb84eb0c4ae5613108a0b60e9ec2a9ccce7faf1aa8d8fcc623d928862d"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/workspace_delete.rs",
+            "sha256": "d943105b117fb1ab7c2b4de6882c3454a82c8e457e013590bcc1ea6999b6b477"
+          },
+          {
+            "path": "crates/orcnotes-core/src/workspace.rs",
+            "sha256": "0e1235198acfd02cc74ea7a48df513addc4f0e83ba5f979bf295cd657fe7443d"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "cli-delete",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7801e16db6f732ce5df27c7f55e3690ec97b1dfc",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --test workspace_delete: 20 tests pass, driving the built CLI with temporary HOME, ORCNOTES_DATA_DIR, CLAUDE_CONFIG_DIR, and PATH: HUMAN_ONLY with the exact pinned advice (not run, since only the user may follow it), exit 1, and details {workspace, needs: terminal} with standard input closed, piped, standard output piped at a pseudo-terminal, and --json at one; one refusal-log row naming no session or workspace; at a pseudo-terminal, the summary before the prompt, 'no backup' and 'can't be undone', the typed name deleting it, another name and end of input refused with DELETE_NOT_CONFIRMED and changing nothing; no skill installed doesn't block it; WORKSPACE_DELETED in the checkout, and running its backticked advice (`orcnotes init`) makes the checkout work again. The command tree contract (src/contract.rs) and the code list (tests/contract.rs) are pinned. Every other orcnotes test passes but the skill text test, which needs T1.4's rows for the six codes. Clippy on orcnotes with -D warnings is clean. The pseudo-terminal comes from nix 0.32.0 (MIT, already in Cargo.lock through the core) with its term feature, as a unix-only dev-dependency.",
+      "approval": "Track approval mode (persisted policy v2); the orchestrator's go for T1.2 to T1.5, 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Kind::Person skips the skill refresh and gate, the session protocol, and the context check, and records no operation; the command checks the terminal and --json itself, before opening the store.",
+          "main.rs logs a Person command's refusals with no locator (log_refusal's new locate flag).",
+          "The prompt and summary are written straight to the terminal; the final text goes through output::emit as usual.",
+          "The pseudo-terminal helper is shared in tests/support/terminal.rs, for plan phase 2's --abandon-deletes tests too."
+        ],
+        "failedApproaches": [
+          "The first helper hung: std::process::Command keeps its copies of the slave end until dropped, so the master never read EOF. Dropping the command after spawn fixed it."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.4: the skill's rule and the six codes' rows, and cli.md's Delete a workspace.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/workspace.rs",
+            "sha256": "9511e4ed42d7695a30a780623e8ed7a4fc3f2ec9ed209e6229ff5081dd50245a"
+          },
+          {
+            "path": "crates/orcnotes/tests/workspace_delete.rs",
+            "sha256": "ee7e3bf0e25f0692877d36bea5678fc2a0336894d707977edfdfbdc37427db97"
+          },
+          {
+            "path": "crates/orcnotes/tests/support/terminal.rs",
+            "sha256": "788e0ce0c6587c7f1a7d2ca251933c42e3e3e1bc535df0927fc48f272bb049c5"
+          },
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "673c3380c5d1ae9d8a5a7774703518faecd912a7ba287252c8df0f371966050d"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "cli-docs",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ffe2a8ee7824b543b39c9ee8b276b4bad89a0ecb",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --test skill_text passes (12 tests), reading the six codes from ErrorCode::ALL between NOT_INSTALLED_CLI and STALE_SESSIONS. The skill's start step 2 and Sessions and workspaces say only the user deletes a workspace and agents ask; six rows in Error codes. docs/development/cli.md gains Delete a workspace: who, the confirmation, what goes, afterwards (WORKSPACE_DELETED and init), other machines (and the temporary WORKSPACE_SHARED), and what still holds the data: orcnotes.db.backup-v<N>-* and -<label>-*, the old data folder the rename kept (<old identifier>.backup-<stamp>), deleted-workspaces.json, and the service's nightly backups. scripts/check-names.sh passes.",
+      "approval": "Track approval mode (persisted policy v2); the orchestrator's go for T1.2 to T1.5, 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The skill's rule sits in step 2 of the start, for WORKSPACE_DELETED, and in Sessions and workspaces, for HUMAN_ONLY.",
+          "cli.md describes the finished behaviour, saying WORKSPACE_SHARED is temporary and never ships."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.5: the release check in the build scripts' preflight.",
+        "sources": [
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "32edde99c590b4a01e3b04f5a95d356bf98694e5b71b400a226420fea30af218"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "adbaeca01dd068d81f810dc2dfe2d8c191ccac8374ca3afb3f02f26709e02081"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "release-gate",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a20731925f24515af56c53313b3562c5001f44b3",
+      "mergeCommit": null,
+      "verification": "cargo test -p release-tools passes in full, including tests/release_gate.rs (10 tests, stand-in trees: no command passes; the command alone names all three missing; all four markers pass; each one missing is named alone; a Delete in another enum doesn't count) and the new script tests in build_macos.rs and build_linux.rs (the build stops at the release gate, naming it, before anything is built; both run on any platform, since the gate comes first in the preflight). Clippy on release-tools with -D warnings is clean. On this tree, `cargo run -p release-tools -- release-gate` refuses, naming the operation, the erase, and the receiver. release.md's What the scripts refuse lists it.",
+      "approval": "Track approval mode (persisted policy v2); the orchestrator's go for T1.2 to T1.5, 2026-12-04.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The check is a release-tools subcommand, release-gate, run first in both build scripts' preflight, so it refuses before any platform check and tests run everywhere.",
+          "The macOS stand-in cargo answers it from STAND_IN_DIR/release-gate-refuses; the Linux stand-in runs the real release-tools."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.6: phase 1's manual verification, then the phase's pull request into track/workspace-delete.",
+        "sources": [
+          {
+            "path": "crates/release-tools/src/release_gate.rs",
+            "sha256": "9fefe516dda728568107fcece987c2999c901c78439307ecad88f94fb28213ee"
+          },
+          {
+            "path": "crates/release-tools/tests/release_gate.rs",
+            "sha256": "b56cbb569feb3e27f3cebfec79887b2c506376ce00397e0b73ca3a568c129952"
+          },
+          {
+            "path": "docs/operations/release.md",
+            "sha256": "093cfd2461742662e99850225f058fe6b0cc12c1c330db3f804574a96e76d4a7"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "id": "T1.6",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a20731925f24515af56c53313b3562c5001f44b3",
+      "mergeCommit": null,
+      "verification": "Phase 1's checks: the wisp's result is in the phase learning; the CLI tests, with temporary HOME, ORCNOTES_DATA_DIR, CLAUDE_CONFIG_DIR, and PATH, show HUMAN_ONLY from a pipe, with standard input closed, and with --json, the typed name deleting at a pseudo-terminal, and WORKSPACE_DELETED followed by `orcnotes init` making a new workspace; `release-tools release-gate` refuses this tree, and the build scripts' tests show a dry run stops at it (scripts/release/dry-run.sh itself wasn't run, since it reads the owner's updater key in ~/.orcnotes-release); task check passed in full on a2073192 with the Cadre bookkeeping on disk.",
+      "approval": "Track approval mode (persisted policy v2): the orchestrator's go for phase 1 on 2026-12-04 authorizes its phase verification.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "sync-operations",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.2": {
+      "commitGroup": "service-erase",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.3": {
+      "commitGroup": "receive-delete",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.4": {
+      "commitGroup": "sync-round-trip",
+      "id": "T2.4",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.2",
+        "T2.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.5": {
+      "commitGroup": "abandon-follow-up",
+      "id": "T2.5",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.6": {
+      "id": "T2.6",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3",
+        "T2.4",
+        "T2.5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4103030729e484fdccdbe8f09679594c69f9d5f9",
+      "mergeCommit": "4103030729e484fdccdbe8f09679594c69f9d5f9",
+      "verification": "T3.1 committed; T3.2 passed with the owner's review.",
+      "approval": "The owner's approval of the prototype, relayed by the orchestrator: \"Looks good, build it\".",
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "prototype",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4103030729e484fdccdbe8f09679594c69f9d5f9",
+      "mergeCommit": null,
+      "verification": "shoot.mjs rendered all 7 states in headless Chromium (light and dark, 360 and 1200 px) to 28 PNGs; screenshots inspected for layout at both widths in both themes; fixes made for the summary's column alignment, the toast's wrapping, and non-path labels; nothing served or opened on the desktop.",
+      "approval": "Track approval mode (persisted policy v2); the owner's review is T3.2's manual verification, relayed by the orchestrator.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Static HTML prototype on the app's tokens and copied Settings, dialog, and toast rules, not app components, so phase 4 builds the real ones.",
+          "The destructive button uses the existing danger style (text colour), never the accent.",
+          "The prototype also covers Settings › Sync's SYNC_DELETE_UNSENT refusal and abandon dialog."
+        ],
+        "failedApproaches": [
+          "A fixed 120 px label column in the summary wasted width at 360 px; per-row max-content misaligned values. A subgrid fixed both."
+        ],
+        "openQuestions": [
+          "The owner's review (T3.2)."
+        ],
+        "nextAction": "Owner reviews the screens in the PR; record comments in the learning for phase 4.",
+        "sources": [
+          {
+            "path": "docs/design/prototypes/workspace-delete/index.html",
+            "sha256": "638b6a000e5b5ada0dfdf93e0e22b9838521f0cb7d8e6d1a1edd00e4b1f06e39"
+          },
+          {
+            "path": "docs/design/prototypes/workspace-delete/README.md",
+            "sha256": "49078007c3e36fee1b9babb1c5884494659f823a38bdba1fa215c35ab0c89c4a"
+          }
+        ]
+      }
+    },
+    "T3.2": {
+      "id": "T3.2",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4103030729e484fdccdbe8f09679594c69f9d5f9",
+      "mergeCommit": null,
+      "verification": "The owner reviewed the prototype (PR #104) on 2026-12-04, shown the list, the matched dialog, the toasts, and the sync refusal, and answered: \"Looks good, build it\". No change comments.",
+      "approval": "The owner's approval, relayed by the orchestrator on 2026-12-04: \"Looks good, build it\".",
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "P3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "app-commands",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "P3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.2": {
+      "commitGroup": "app-settings",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "P3",
+        "T4.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.3": {
+      "commitGroup": "app-deleted-view",
+      "id": "T4.3",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "P3",
+        "T4.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.4": {
+      "commitGroup": "integrate",
+      "id": "T4.4",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "P3",
+        "T4.2",
+        "T4.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.5": {
+      "id": "T4.5",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "P3",
+        "T4.1",
+        "T4.2",
+        "T4.3",
+        "T4.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "remove-release-gate",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.2": {
+      "id": "T5.2",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.1": {
+      "id": "T6.1",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}

@@ -180,6 +180,10 @@ fn shapes() -> Vec<(String, String)> {
         env.write(&["fog", "edit", "f1", "--title", "Known unknown"]),
     );
     record(
+        "fog edit (unchanged)",
+        env.write(&["fog", "edit", "f1", "--title", "Known unknown"]),
+    );
+    record(
         "fog promote",
         env.write(&[
             "fog",
@@ -227,7 +231,10 @@ fn shapes() -> Vec<(String, String)> {
         ]),
     );
     record("log", env.json(&["log"]));
-    record("session resume", env.json(&["session", "resume", "s1"]));
+    record(
+        "session resume",
+        env.json(&["session", "resume", "s1", "--harness", "claude-code"]),
+    );
     record(
         "session resume --harness",
         env.json(&["session", "resume", "s1", "--harness", "t3-code"]),
@@ -470,6 +477,18 @@ fn shapes() -> Vec<(String, String)> {
         ]),
     );
     record(
+        "entry next (unchanged)",
+        in_s2(&[
+            "entry",
+            "next",
+            &stale_id,
+            "--next-step",
+            "Ship it.",
+            "--next-by",
+            "agent",
+        ]),
+    );
+    record(
         "workspace set",
         in_s2(&["workspace", "set", "--idle-after", "3d"]),
     );
@@ -680,6 +699,11 @@ fn shapes() -> Vec<(String, String)> {
         "machine add",
         env.json(&["machine", "add", "buildbox", "--reason", "The build box."]),
     );
+    record(
+        "harness add",
+        env.json(&["harness", "add", "pi-agent", "--name", "Pi Agent"]),
+    );
+    record("harness list", env.json(&["harness", "list"]));
     // A workspace another machine made, as replay leaves it, linked from a
     // checkout of its own.
     env.sql(
@@ -694,6 +718,30 @@ fn shapes() -> Vec<(String, String)> {
             .json(),
     );
     record("sync status", env.json(&["sync", "status"]));
+    // A copy waiting to apply its machine's delete again, as one whose
+    // write to this machine's own database failed holds it
+    // (workspace-delete FR-011).
+    let copy = orcnotes::copies::copy_dir(&env.data, "0193b000-0000-7000-8000-000000000009");
+    std::fs::create_dir_all(&copy).unwrap();
+    let retrying = orcnotes::copies::Retrying {
+        machine: "0193b000-0000-7000-8000-000000000009".to_owned(),
+        seq: 7,
+        tries: 1,
+        why: "the database refused".to_owned(),
+    };
+    orcnotes_core::Store::open(&copy)
+        .unwrap()
+        .connection()
+        .execute(
+            "INSERT INTO sync_state (key, value) VALUES ('copy_delete_retrying', ?1)",
+            [serde_json::to_string(&retrying).unwrap()],
+        )
+        .unwrap();
+    record(
+        "sync status (a copy retrying a delete)",
+        env.json(&["sync", "status"]),
+    );
+    std::fs::remove_dir_all(&copy).unwrap();
     record(
         "sync disconnect",
         env.json(&["sync", "disconnect", "--reason", "Done."]),
@@ -730,7 +778,7 @@ mod given_the_envelopes {
      {
         let env = Env::with_session();
 
-        let envelope = env.json(&["session", "resume", "s1"]);
+        let envelope = env.json(&["session", "resume", "s1", "--harness", "claude-code"]);
 
         let mut keys: Vec<&String> = envelope.as_object().unwrap().keys().collect();
         keys.sort();
@@ -770,7 +818,7 @@ mod given_the_envelopes {
     fn then_an_error_envelope_has_exactly_the_contract_fields() {
         let env = Env::with_session();
 
-        let envelope = env.json(&["session", "resume", "missing"]);
+        let envelope = env.json(&["session", "resume", "missing", "--harness", "claude-code"]);
 
         assert_eq!(
             shape(&envelope),
@@ -780,14 +828,14 @@ mod given_the_envelopes {
 
     // A due instruction's fields are part of the envelope contract.
     #[test]
-    fn then_a_due_instruction_has_exactly_id_layer_harness_cadence_and_text() {
+    fn then_a_due_instruction_has_exactly_id_layer_harness_cadence_text_scope_and_owner() {
         let env = Env::with_session();
 
-        let envelope = env.json(&["session", "resume", "s1"]);
+        let envelope = env.json(&["session", "resume", "s1", "--harness", "claude-code"]);
 
         assert_eq!(
             shape(&envelope["instructions"][0]),
-            "{cadence:_,harness:_,id:_,layer:_,text:_}"
+            "{cadence:_,harness:_,id:_,layer:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_}"
         );
     }
 }
@@ -1312,7 +1360,7 @@ mod given_the_tracking_health_settlements {
 
         assert_eq!(
             shape(&settled["data"]["instruction"]),
-            "{cadence:_,harness:_,id:_,layer:_,text:_}"
+            "{cadence:_,harness:_,id:_,layer:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_}"
         );
     }
 }
@@ -1518,7 +1566,9 @@ mod given_the_error_codes {
     // from ENV_VAR_RENAMED to REFERENCE_SCHEME_RENAMED (ADR 0012), and the
     // release track's UPDATES_OFF and NOT_BUNDLED_CLI, and the Linux release
     // track's UPDATES_FROM_PACKAGE_MANAGER (ADR 0004's 2026-11-30 notes),
-    // and the sync-service track's SYNC_ codes (ADR 0004's 2026-12-01 note).
+    // and the sync-service track's SYNC_ codes (ADR 0004's 2026-12-01 note),
+    // and the workspace-delete track's six codes from HUMAN_ONLY to
+    // SYNC_DELETE_UNSENT (ADR 0004's 2026-12-03 note).
     #[test]
     fn then_they_are_exactly_the_contract_codes() {
         let codes: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
@@ -1608,6 +1658,7 @@ mod given_the_error_codes {
                 "WORKSPACE_NOT_LINKED",
                 "MACHINE_UNKNOWN",
                 "INSTRUCTION_RENUMBERED",
+                "INSTRUCTION_ON_OTHER_MACHINE",
                 "REFERENCE_AMBIGUOUS",
                 "CHECKLIST_OPEN",
                 "CHECKLIST_ITEM_NOT_FOUND",
@@ -1617,6 +1668,13 @@ mod given_the_error_codes {
                 "CONTEXT_CHECK",
                 "WORKSPACE_RENAMED",
                 "WORKSPACE_ON_OTHER_MACHINE",
+                "HUMAN_ONLY",
+                "DELETE_NOT_CONFIRMED",
+                "WORKSPACE_DELETED",
+                "WORKSPACE_COPY_SOURCE",
+                "SYNC_DELETE_UNSENT",
+                "HARNESS_REQUIRED",
+                "HARNESS_EXISTS",
                 "STALE_SESSIONS",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",
@@ -1640,11 +1698,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "instructions pending",
-        "{pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}]}",
+        "{pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_,write_count:_}]}",
     ),
     (
         "instructions ack",
-        "{acknowledgement:{acked_at:_,due_at:_,instruction:{cadence:_,harness:_,id:_,layer:_,text:_},moment:_,note:_,session:_},acknowledgements:[{acked_at:_,due_at:_,instruction:{cadence:_,harness:_,id:_,layer:_,text:_},moment:_,note:_,session:_}],pending_instructions:[]}",
+        "{acknowledgement:{acked_at:_,due_at:_,instruction:{cadence:_,harness:_,id:_,layer:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_},moment:_,note:_,session:_},acknowledgements:[{acked_at:_,due_at:_,instruction:{cadence:_,harness:_,id:_,layer:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_},moment:_,note:_,session:_}],pending_instructions:[]}",
     ),
     (
         "workspace list",
@@ -1664,11 +1722,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry edit",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry status",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry transitions",
@@ -1676,7 +1734,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry workflow",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry show",
@@ -1700,7 +1758,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry human-note set",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     ("entry human-note", "{entry:_,human_note:_,version:_}"),
     (
@@ -1733,7 +1791,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "fog edit",
-        "{fog_item:{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}}",
+        "{changed:_,fog_item:{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}}",
+    ),
+    (
+        "fog edit (unchanged)",
+        "{changed:_,fog_item:{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}}",
     ),
     (
         "fog promote",
@@ -1769,15 +1831,15 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "session resume",
-        "{checkpoint:_,context_check:{active_secs:_,after_secs:_,every:_,writes_since:_},events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:_,log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,machine:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{checkpoint:_,context_check:{active_secs:_,after_secs:_,every:_,writes_since:_},events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:_,log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,machine:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "session resume --harness",
-        "{checkpoint:_,context_check:{active_secs:_,after_secs:_,every:_,writes_since:_},events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:{from:_,to:_},log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,machine:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{checkpoint:_,context_check:{active_secs:_,after_secs:_,every:_,writes_since:_},events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:{from:_,to:_},log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,machine:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "session show",
-        "{checkpoint:_,context_check:{active_secs:_,after_secs:_,every:_,writes_since:_},events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,machine:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{checkpoint:_,context_check:{active_secs:_,after_secs:_,every:_,writes_since:_},events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,machine:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "session list",
@@ -1785,27 +1847,27 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "instructions",
-        "{global:[],harness:[],workflows:[{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],stranded:[],transitions:[{from:_,requires_reason:_,to:_}]}],workspace:[{cadence:_,harness:_,id:_,layer:_,text:_}]}",
+        "{global:[],harness:[],machine:[],not_applied:[],workflows:[{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],stranded:[],transitions:[{from:_,requires_reason:_,to:_}]}],workspace:[{cadence:_,harness:_,id:_,layer:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_}]}",
     ),
     (
         "instructions add",
-        "{instruction:{cadence:_,harness:_,id:_,layer:_,text:_}}",
+        "{instruction:{cadence:_,harness:_,id:_,layer:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_}}",
     ),
     (
         "instructions edit",
-        "{instruction:{cadence:_,harness:_,id:_,layer:_,text:_}}",
+        "{instruction:{cadence:_,harness:_,id:_,layer:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_}}",
     ),
     (
         "instructions list",
-        "{instructions:[{cadence:_,harness:_,id:_,layer:_,text:_}]}",
+        "{instructions:[{cadence:_,harness:_,id:_,layer:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_}]}",
     ),
     (
         "instructions remove",
-        "{instruction:{cadence:_,harness:_,id:_,layer:_,removed_at:_,removed_reason:_,removed_session:_,text:_}}",
+        "{instruction:{cadence:_,harness:_,id:_,layer:_,owner:_,removed_at:_,removed_reason:_,removed_session:_,scope:{harness:_,layer:_,machine:_},text:_}}",
     ),
     (
         "instructions list --removed",
-        "{instructions:[{cadence:_,harness:_,id:_,layer:_,removed_at:_,removed_reason:_,removed_session:_,text:_}]}",
+        "{instructions:[{cadence:_,harness:_,id:_,layer:_,owner:_,removed_at:_,removed_reason:_,removed_session:_,scope:{harness:_,layer:_,machine:_},text:_}]}",
     ),
     (
         "workflow list",
@@ -1860,11 +1922,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry move",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "fog move",
-        "{fog_item:{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}}",
+        "{changed:_,fog_item:{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}}",
     ),
     (
         "fog dismiss",
@@ -1892,7 +1954,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry next",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "entry next (unchanged)",
+        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "workspace set",
@@ -2010,12 +2076,24 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "{machine:{added_at:_,id:_,kind:_,name:_,reason:_,slot:_}}",
     ),
     (
+        "harness add",
+        "{added:_,harness:{built_in:_,id:_,machine:_,name:_}}",
+    ),
+    (
+        "harness list",
+        "{harnesses:[{built_in:_,id:_,machine:_,name:_}]}",
+    ),
+    (
         "workspace link",
         "{workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "sync status",
-        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},rebuilding:[],service:{id:_,skew_seconds:_,time:_,version:_},stopped:[]}",
+        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},held_instructions:[],last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},rebuilding:[],retrying:[],service:{id:_,skew_seconds:_,time:_,version:_},stopped:[],unlisted_instructions:[]}",
+    ),
+    (
+        "sync status (a copy retrying a delete)",
+        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},held_instructions:[],last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},rebuilding:[],retrying:[{machine:_,seq:_,tries:_,why:_}],service:{id:_,skew_seconds:_,time:_,version:_},stopped:[],unlisted_instructions:[]}",
     ),
     (
         "sync disconnect",
@@ -2023,7 +2101,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "sync status (not connected)",
-        "{connected:_,connection:_,last_disconnect:{at:_,machine_name:_,paused:_,reason:_,service_url:_},machines:[],queued:_,reach:_,rebuilding:[],service:_,stopped:[]}",
+        "{connected:_,connection:_,held_instructions:[],last_disconnect:{at:_,machine_name:_,paused:_,reason:_,service_url:_},machines:[],queued:_,reach:_,rebuilding:[],retrying:[],service:_,stopped:[],unlisted_instructions:[]}",
     ),
 ];
 
@@ -2148,6 +2226,51 @@ mod given_the_sync_refusals {
         assert_eq!(
             shape(&refused["error"]["details"]),
             "{repo_root:_,workspace:_}"
+        );
+    }
+}
+
+/// A machine paused with its delete of `doomed` unsent, connecting to
+/// another service (workspace-delete FR-014): the app reads the refusal's
+/// details to say it in its own words, so their shape is pinned.
+mod given_a_paused_machine_with_a_delete_unsent {
+    use super::*;
+    use support::sync_service::SyncService;
+    use support::terminal::{Stdout, run_at_terminal};
+
+    #[test]
+    fn when_it_connects_to_another_service_then_the_refusals_details_have_exactly_the_contract_fields()
+     {
+        let first = SyncService::start();
+        let (_, token) = first.add_machine("mac");
+        let env = Env::new();
+        env.ok(&["init", "--name", "doomed"]);
+        env.ok(&[
+            "sync",
+            "connect",
+            &first.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        env.ok(&["sync", "now"]);
+        env.ok(&["sync", "disconnect", "--reason", "Moving."]);
+        let deleted = run_at_terminal(
+            &env,
+            &env.repo,
+            &["workspace", "delete", "doomed"],
+            b"doomed\n",
+            Stdout::Terminal,
+        );
+        assert_eq!(deleted.code, 0, "{deleted:?}");
+        let second = SyncService::start();
+        let (_, token) = second.add_machine("mac");
+
+        let envelope = env.json(&["sync", "connect", &second.url(), "--token", &token]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{can_send:_,service:_,step:_,to:_,token_used:_,workspaces:[_]}"
         );
     }
 }

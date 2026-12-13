@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import type { Component } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { installFixtures, setFixturePlatform } from '$lib/api/fixtures/index';
+import { installFixtures, requestClose, setFixturePlatform } from '$lib/api/fixtures/index';
 import { setPlatform } from '$lib/platform';
 import { clearMocks } from '$lib/api/testing';
 import { settle } from '$lib/testing/entries';
@@ -142,7 +142,8 @@ describe.each(views)('Given $name with the sample data', (view) => {
 			expect(
 				names.filter(
 					(name) =>
-						CHANGES_WORK.test(name) && !(view.name === 'Settings' && SKILL_ACTIONS.test(name))
+						CHANGES_WORK.test(name) &&
+						!(view.name === 'Settings' && (SKILL_ACTIONS.test(name) || DELETE_WORKSPACE.test(name)))
 				)
 			).toEqual([]);
 		});
@@ -176,12 +177,19 @@ describe.each(views)('Given $name with the sample data', (view) => {
 			expect(controls.filter((c) => !reached.has(c)).map(describeElement)).toEqual([]);
 		});
 
-		it("Then every control but the map's canvas and a scrolling region is native, so Enter or Space uses it", () => {
+		it("Then every control but the map's canvas, a scrolling region, and the sidebar's width handle is native, so Enter or Space uses it", () => {
 			// The canvas pans with the arrow keys and zooms with Cmd+= and Cmd+-,
-			// which MapView's canvas tests cover; a region takes focus only to scroll.
+			// which MapView's canvas tests cover; a region takes focus only to scroll;
+			// the sidebar's handle resizes with the arrow keys, Home, End, and
+			// Enter, which SidebarResizer's tests cover.
 			expect(
 				controls
-					.filter((c) => !c.matches(`${NATIVE}, [aria-roledescription="canvas"], [role="region"]`))
+					.filter(
+						(c) =>
+							!c.matches(
+								`${NATIVE}, [aria-roledescription="canvas"], [role="region"], [role="separator"][aria-controls="sidebar"]`
+							)
+					)
 					.map(describeElement)
 			).toEqual([]);
 		});
@@ -210,6 +218,8 @@ const ALLOWED_COMMANDS = new Set([
 	'compare',
 	'activity',
 	'session_log',
+	'session_overview',
+	'harnesses',
 	'machine_instructions',
 	'workspace_instructions',
 	'build_reference',
@@ -231,6 +241,12 @@ const ALLOWED_COMMANDS = new Set([
 	'sync_disconnect',
 	'other_machines',
 	'sync_now',
+	// Settings › Workspaces reads what a delete would remove; the delete
+	// itself waits for the name typed, which no press here does.
+	'workspace_delete_preview',
+	// Settings › General reads what closing the window does, the app's own
+	// setting (close-to-menu-bar FR-011).
+	'close_behaviour',
 	'plugin:clipboard-manager|write_text',
 	'plugin:opener|open_url',
 	'plugin:deep-link|get_current',
@@ -241,6 +257,14 @@ const ALLOWED_COMMANDS = new Set([
 /** Names that would change work, as a control's first word. */
 const CHANGES_WORK =
 	/^(add|create|new|edit|rename|delete|move|set|mark|dismiss|resolve|restore|archive|close|reopen|assign|save|change|write|answer|approve|reject)\b/i;
+
+/**
+ * The one control that changes work: Settings › Workspaces' Delete…, named
+ * "Delete <workspace>…" for each row, a person's delete, which opens a
+ * dialog that needs the name typed (workspace-delete FR-018). Only Settings
+ * may have it.
+ */
+const DELETE_WORKSPACE = /^Delete .+…$/;
 
 /** Settings' controls for the app's own skill copy, which isn't work. */
 const SKILL_ACTIONS = /^(Install|Update to .+|Remove…|Remove|Keep it)$/;
@@ -289,8 +313,38 @@ describe('Given the list with the sample data', () => {
 	});
 });
 
+// close-to-menu-bar AC-006: the close prompt shows over every view.
+describe('Given the list with the sample data and the close behaviour set to ask', () => {
+	afterEach(() => clearMocks());
+
+	describe('When the window is closed', () => {
+		beforeEach(async () => {
+			await open('the list');
+			await requestClose();
+			await settle();
+			if (!document.querySelector('dialog[open]')) throw new Error("The prompt didn't open.");
+		});
+
+		it('Then axe-core reports no violations with the prompt open', async () => {
+			expect(await axeViolations()).toEqual([]);
+		});
+	});
+});
+
 describe('Given Settings with the sample data', () => {
 	afterEach(() => clearMocks());
+
+	describe("When a workspace's delete dialog is opened", () => {
+		beforeEach(async () => {
+			await open('Settings');
+			await userEvent.click(screen.getAllByRole('button', { name: DELETE_WORKSPACE })[0]);
+			if (!document.querySelector('dialog[open]')) throw new Error("The dialog didn't open.");
+		});
+
+		it('Then axe-core reports no violations with the dialog open', async () => {
+			expect(await axeViolations()).toEqual([]);
+		});
+	});
 
 	describe("When the skill's Remove dialog is opened", () => {
 		beforeEach(async () => {
@@ -340,6 +394,41 @@ describe('Given Settings with the sample data on Linux', () => {
 
 		it('Then the commands that update the package are shown', () => {
 			expect(screen.getByText(/makepkg -si/)).toBeTruthy();
+		});
+	});
+});
+
+// Another machine's views read its copy, and say so (sync-service AC-026).
+describe.each(views.filter((view) => view.machine))('Given $name', (view) => {
+	let reads: { command: string; args: Record<string, unknown> }[];
+
+	beforeEach(async () => {
+		reads = [];
+		installFixtures((command, args) => reads.push({ command, args }));
+		state.route = view.route;
+		state.url = new URL(`http://app${view.url}`);
+		state.params = view.params;
+		await show((await view.load()).default);
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When it shows', () => {
+		it("Then every read of the workspace names the machine's copy", () => {
+			const named = reads.filter(({ args }) => args.workspace === 'orc-notes');
+			expect(
+				named.filter(({ args }) => args.machine !== view.machine!.id).map((r) => r.command)
+			).toEqual([]);
+		});
+
+		it('Then it reads the workspace at least once', () => {
+			expect(reads.some(({ args }) => args.workspace === 'orc-notes')).toBe(true);
+		});
+
+		it('Then the read-only bar names the machine', () => {
+			expect(
+				screen.getByRole('note', { name: `${view.machine!.name}'s workspace, read-only` })
+			).toBeTruthy();
 		});
 	});
 });

@@ -85,12 +85,28 @@ impl Refusal {
 pub fn read(value: &Value, machine: &str) -> Result<Incoming, Refusal> {
     let text = value.to_string();
     let op = value["op"].as_str().unwrap_or("?").to_string();
-    if text.len() > MAX_OP_BYTES {
+    // A `workspace.delete` holding one scrubbed envelope and nothing else
+    // may pass the limit by its own envelope: the one inside is no larger
+    // than an operation this service already stored (workspace-delete
+    // revision 9). Read from the kind and the lists' lengths.
+    let lone_delete = is_lone_delete(value);
+    // An operation kept scrubbed after a delete, sent again whole after a
+    // restore, may pass the limit the same way, from its own machine only:
+    // a sent one near the limit gains the marker's bytes (workspace-delete
+    // revision 10).
+    let resent_scrubbed =
+        value["body"]["scrubbed"].is_object() && value["machine"].as_str() == Some(machine);
+    let limit = if lone_delete || resent_scrubbed {
+        orcnotes_core::sync::delete::LONE_DELETE_OVER
+    } else {
+        MAX_OP_BYTES
+    };
+    if text.len() > limit {
         return Err(Refusal::new(
             StatusCode::PAYLOAD_TOO_LARGE,
             "OP_TOO_LARGE",
             format!(
-                "The operation {op} is {} bytes, over the {MAX_OP_BYTES} an operation may be; nothing in this send was stored.",
+                "The operation {op} is {} bytes, over the {limit} an operation may be; nothing in this send was stored.",
                 text.len()
             ),
         ));
@@ -136,7 +152,7 @@ pub fn read(value: &Value, machine: &str) -> Result<Incoming, Refusal> {
         }
     })?;
     let body_version = envelope.operation.common(|common| common.v);
-    if body_version == 0 || body_version > envelope.operation.body_version() {
+    if body_version == 0 || body_version > envelope.operation.readable_body_version() {
         return Err(Refusal::unsupported(format!(
             "The operation {op}'s body is at version {body_version}, which this service doesn't read; upgrade the sync service first, then send again."
         )));
@@ -156,6 +172,23 @@ pub fn read(value: &Value, machine: &str) -> Result<Incoming, Refusal> {
         envelope: text,
         workspace_name,
     })
+}
+
+/// Whether the envelope `value` is a `workspace.delete` holding one
+/// scrubbed form and nothing else: the one shape of delete that may pass
+/// the limit (workspace-delete revision 9).
+fn is_lone_delete(value: &Value) -> bool {
+    value["kind"] == "workspace.delete"
+        && value["body"]["scrubbed_operations"]
+            .as_array()
+            .is_some_and(|scrubbed| scrubbed.len() == 1)
+        && value["body"]["erased"].as_array().is_none_or(Vec::is_empty)
+        && value["body"]["parted"].as_array().is_none_or(Vec::is_empty)
+}
+
+/// [`is_lone_delete`] for an envelope's JSON text.
+pub fn lone_delete(envelope: &str) -> bool {
+    serde_json::from_str::<Value>(envelope).is_ok_and(|value| is_lone_delete(&value))
 }
 
 /// Reads a send's body, `{"ops": [...]}`, refusing one that isn't, or that

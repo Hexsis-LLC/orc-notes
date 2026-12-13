@@ -3,6 +3,7 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Instruction } from '$lib/api';
 import { clearMocks, mockBackend } from '$lib/api/testing';
+import { setHarnesses } from '$lib/format/harness.svelte';
 import { settle } from '$lib/testing/entries';
 import Page from './+page.svelte';
 
@@ -38,6 +39,17 @@ async function show(search = '') {
 	await settle();
 	flushSync();
 }
+
+/**
+ * The list item holding `text`, found by its role: the row a focus test
+ * expects to have focus, which the body never is (review rounds 2 and 3 of
+ * #139).
+ */
+const rowHolding = (text: string) => {
+	const rows = screen.getAllByRole('listitem').filter((row) => row.textContent?.includes(text));
+	expect(rows).toHaveLength(1);
+	return rows[0];
+};
 
 const section = (name: RegExp) =>
 	screen.getByRole('heading', { level: 2, name }).closest('section')!;
@@ -104,7 +116,185 @@ describe('Given global instructions i1 and i2, a claude-code i3, and a codex i4'
 		beforeEach(() => show('?focus=i3'));
 
 		it('Then i3 takes focus', () => {
-			expect(document.activeElement?.textContent).toContain('Instruction i3');
+			expect(document.activeElement).toBe(rowHolding('Instruction i3'));
 		});
+	});
+});
+
+// On a connected machine (sync-service FR-036): this machine's own, one it
+// keeps to itself, one it keeps to Omarchy, and Omarchy's, kept here from its
+// copy. Each row says which machines it applies on and whose it is.
+describe("Given the MacBook Pro's instructions and Omarchy's kept here", () => {
+	const mac = { id: 'id-mac', name: 'MacBook Pro' };
+	const omarchy = { id: 'id-omarchy', name: 'Omarchy' };
+	const scoped = (
+		id: string,
+		layer: Instruction['layer'],
+		harness: string | null,
+		machine: { id: string; name: string } | null,
+		owner: { id: string; name: string }
+	): Instruction => ({
+		...instruction(id, layer, harness, 'start'),
+		scope: { layer, harness, machine },
+		owner
+	});
+
+	beforeEach(() => {
+		mockBackend({
+			machine_instructions: () => ({
+				global: [
+					scoped('i10', 'global', null, null, mac),
+					scoped('i110', 'machine', null, mac, mac),
+					scoped('i210', 'machine', null, omarchy, mac)
+				],
+				harness: [
+					{
+						harness: 't3-code',
+						instructions: [scoped('i20', 'harness', 't3-code', null, omarchy)]
+					}
+				],
+				this_machine: mac
+			})
+		});
+	});
+
+	afterEach(() => clearMocks());
+
+	const rowOf = (id: string) => screen.getByText(`Instruction ${id}`).closest('li')!;
+
+	describe('When the Instructions screen renders', () => {
+		beforeEach(() => show());
+
+		it("Then this machine's global instruction applies on every machine", () => {
+			expect(rowOf('i10').textContent).toContain('Every machine');
+		});
+
+		it('Then the one kept to this machine says so', () => {
+			expect(rowOf('i110').textContent).toContain('Only on this machine');
+		});
+
+		it('Then the one kept to Omarchy names Omarchy', () => {
+			expect(rowOf('i210').textContent).toContain('Only on Omarchy');
+		});
+
+		it("Then Omarchy's instruction applies on every machine and names Omarchy as its owner", () => {
+			expect(rowOf('i20').textContent).toContain('Every machine · from Omarchy');
+		});
+
+		it("Then this machine's own names no owner", () => {
+			expect(rowOf('i10').textContent).not.toContain('from');
+		});
+	});
+
+	// The reference Omarchy's Copy link gives opens here focused by machine
+	// and ID (round 1 of #139, M2).
+	describe("When the screen opens on Omarchy's i20 by machine and ID", () => {
+		beforeEach(() => show('?focus=id-omarchy:i20'));
+
+		it("Then Omarchy's i20 takes focus", () => {
+			expect(document.activeElement).toBe(rowHolding('Instruction i20'));
+		});
+	});
+
+	describe('When the screen opens on i20 by its ID alone', () => {
+		beforeEach(() => show('?focus=i20'));
+
+		it('Then i20 takes focus', () => {
+			expect(document.activeElement).toBe(rowHolding('Instruction i20'));
+		});
+	});
+});
+
+describe('Given a global instruction on a machine that never connected', () => {
+	beforeEach(() => {
+		mockBackend({
+			machine_instructions: () => ({
+				global: [
+					{
+						...instruction('i1', 'global', null, 'start'),
+						scope: { layer: 'global', harness: null, machine: null },
+						owner: null
+					}
+				],
+				harness: [],
+				this_machine: null
+			})
+		});
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When the Instructions screen renders', () => {
+		beforeEach(() => show());
+
+		it('Then its row says nothing of machines', () => {
+			const row = screen.getByText('Instruction i1').closest('li')!;
+			expect(row.textContent).not.toMatch(/machine/i);
+		});
+	});
+});
+
+/** This machine, connected as the MacBook Pro. */
+const mbp = { id: 'm1', name: 'MacBook Pro' };
+/** A machine the sync service no longer lists. */
+const mac = { id: 'm9', name: 'mac' };
+
+describe("Given this machine's global i110, and the global i90 kept from mac, which the sync service no longer lists", () => {
+	beforeEach(() => {
+		mockBackend({
+			machine_instructions: () => ({
+				global: [
+					{
+						...instruction('i110', 'global', null, 'start'),
+						scope: { layer: 'global', harness: null, machine: null },
+						owner: mbp
+					},
+					{
+						...instruction('i90', 'global', null, 'start'),
+						scope: { layer: 'global', harness: null, machine: null },
+						owner: mac,
+						not_applied: 'removed'
+					}
+				],
+				harness: [],
+				this_machine: mbp
+			})
+		});
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When the Instructions screen renders', () => {
+		beforeEach(() => show());
+
+		it("Then i90's row says it's from mac, removed, and not applied", () => {
+			expect(rowHolding('Instruction i90').textContent).toContain('from mac, removed; not applied');
+		});
+
+		it("Then i90 isn't listed under Global, where the applying ones are", () => {
+			expect(within(section(/^Global/)).queryByText('Instruction i90')).toBeNull();
+		});
+	});
+});
+
+describe('Given an instruction for the registered harness Pi', () => {
+	beforeEach(async () => {
+		setHarnesses([{ id: 'pi', name: 'Pi', built_in: false, machine: null }]);
+		mockBackend({
+			machine_instructions: () => ({
+				global: [],
+				harness: [{ harness: 'pi', instructions: [instruction('i7', 'harness', 'pi', 'start')] }]
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => {
+		clearMocks();
+		setHarnesses([]);
+	});
+
+	it('When the Instructions screen renders, then its group is headed by its display name', () => {
+		expect(within(section(/^Pi/)).getByText('Instruction i7')).toBeTruthy();
 	});
 });

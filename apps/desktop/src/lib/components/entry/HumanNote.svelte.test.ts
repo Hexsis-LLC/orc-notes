@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { setHarnesses } from '$lib/format/harness.svelte';
 import HumanNote from './HumanNote.svelte';
 
 const note = [
@@ -51,6 +52,24 @@ describe('Given a human note in the six-section shape', () => {
 		});
 	});
 
+	describe('When it shows where it was written', () => {
+		beforeEach(() => {
+			render(HumanNote, {
+				note,
+				workspace: 'orc-notes',
+				entry: 'e30',
+				session: 'orchestrator',
+				written: { version: 2, at: '2026-12-12T10:00:00.000Z' }
+			});
+		});
+
+		it("Then its session links to the session's Overview", () => {
+			expect(screen.getByRole('link', { name: 'orchestrator' }).getAttribute('href')).toBe(
+				'/w/orc-notes/session/orchestrator/overview'
+			);
+		});
+	});
+
 	describe('When it shows under a level-4 "Note for you", as on Waiting on you', () => {
 		beforeEach(() => {
 			render(HumanNote, {
@@ -67,5 +86,26 @@ describe('Given a human note in the six-section shape', () => {
 				screen.getAllByRole('heading', { level: 5 }).map((h) => h.textContent?.trim())
 			).toEqual(sections);
 		});
+	});
+});
+
+describe('Given a human note written in a session in the registered harness Pi', () => {
+	beforeEach(() => {
+		setHarnesses([{ id: 'pi', name: 'Pi', built_in: false, machine: null }]);
+		render(HumanNote, {
+			note,
+			workspace: 'orc-notes',
+			entry: 'e30',
+			session: 'orchestrator',
+			harness: 'pi'
+		});
+	});
+
+	afterEach(() => setHarnesses([]));
+
+	it("When it shows, then it says to answer in Pi's chat by its display name", () => {
+		expect(screen.getByText(/Answer in the agent's chat/).textContent).toContain(
+			'for session orchestrator in Pi.'
+		);
 	});
 });

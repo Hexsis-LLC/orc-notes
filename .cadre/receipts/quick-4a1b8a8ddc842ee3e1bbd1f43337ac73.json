@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-4a1b8a8ddc842ee3e1bbd1f43337ac73",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "2bb1c5fd5fbabb4d3520716fde9f41543293a7a4b725507d51b0347675f47226",
+  "baseCommit": "39d901ba3e2d2834ab2b6bc674d3e6520d39ccdf",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/sidebar-update-notice.json",
+      "sha256": "c52b26f480eeafeff26e95bdf685e8f5d5e79781050f407892db6ec8e31829f8"
+    }
+  ]
+}

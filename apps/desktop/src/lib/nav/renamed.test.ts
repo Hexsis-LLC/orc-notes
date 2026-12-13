@@ -152,3 +152,56 @@ describe('Given the workspace ws renamed to renamed (workspace-rename FR-018, FR
 		});
 	});
 });
+
+// Omarchy's ws, read from its copy, renamed there; this machine has a ws of
+// its own (sync-service FR-030).
+describe("Given Omarchy's ws renamed to renamed while this machine has its own ws", () => {
+	const omarchy = 'id-omarchy';
+
+	beforeEach(() => {
+		goto.mockReset();
+		localStorage.clear();
+		forgetFollowedRenames();
+		localStorage.setItem('orcnotes.view.ws', 'kanban');
+		localStorage.setItem(`orcnotes.view.ws@${omarchy}`, 'map');
+	});
+
+	afterEach(() => {
+		toasts.clear();
+		at('/');
+	});
+
+	describe("When a read of Omarchy's ws is refused while it is on screen", () => {
+		beforeEach(() => {
+			at(`/m/${omarchy}/w/ws/list?session=s1`);
+			followRename(renamedError(), omarchy);
+		});
+
+		it("Then the app opens the same place under Omarchy's new name", () => {
+			expect(goto).toHaveBeenCalledWith(`/m/${omarchy}/w/renamed/list?session=s1`, {
+				replaceState: true,
+				keepFocus: true,
+				noScroll: true
+			});
+		});
+
+		it("Then Omarchy's remembered view moves to its new name", () => {
+			expect(localStorage.getItem(`orcnotes.view.renamed@${omarchy}`)).toBe('map');
+		});
+
+		it("Then this machine's ws keeps its own remembered view", () => {
+			expect(localStorage.getItem('orcnotes.view.ws')).toBe('kanban');
+		});
+	});
+
+	describe("When a read of Omarchy's ws is refused while this machine's ws is on screen", () => {
+		beforeEach(() => {
+			at('/w/ws/list');
+			followRename(renamedError(), omarchy);
+		});
+
+		it('Then the app stays where it is', () => {
+			expect(goto).not.toHaveBeenCalled();
+		});
+	});
+});

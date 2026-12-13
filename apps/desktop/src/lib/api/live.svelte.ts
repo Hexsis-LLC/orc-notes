@@ -84,9 +84,10 @@ export class LiveQuery<T> {
 			if (request !== this.#request) return;
 			const error = ApiError.from(reason);
 			// The follower replaces a route that names a workspace's former
-			// name, so the read is still loading: no error line, and no failure
-			// counted (workspace-rename FR-018).
-			if (error.code === 'WORKSPACE_RENAMED') {
+			// name, or, when it left it, a deleted workspace's, so the read is
+			// still loading: no error line, and no failure counted
+			// (workspace-rename FR-018, workspace-delete FR-020).
+			if (error.code === 'WORKSPACE_RENAMED' || error.followed) {
 				following = true;
 				this.fetching = false;
 				return;

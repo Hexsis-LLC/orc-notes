@@ -4,8 +4,7 @@
 //! deep-link plugin routes any link through `deep_link::open`, and the
 //! running app shows its window. The app never registers a scheme at
 //! runtime: the package's desktop file does. A second launch needs a
-//! session bus and a second process, so these tests pin the wiring, and the
-//! owner's manual checks run it.
+//! session bus and a second process, so these tests pin the wiring.
 
 const CARGO: &str = include_str!("../Cargo.toml");
 const LIB: &str = include_str!("../src/lib.rs");

@@ -2,6 +2,8 @@ import { goto } from '$app/navigation';
 import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { toasts } from './toasts.svelte';
 import { api, ApiError } from '$lib/api';
+import { resolve } from '$app/paths';
+import { sayDeleted } from './deleted';
 import { openingReference, renameOf } from './renamed';
 
 /**
@@ -48,10 +50,14 @@ async function open(
 	const rewritten = rewriteOldReference(reference) ?? explained;
 	const resolving = rewriteOldReference(reference) ?? reference;
 	try {
-		const { route } = await api.resolveReference(resolving);
+		const { route, notice, elsewhere = [] } = await api.resolveReference(resolving);
 		// The route is an app path the backend built from a parsed reference.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		await goto(route);
+		// This machine's workspace opened, and another machine has one of the
+		// same name: say which reference opens theirs (sync-service FR-027),
+		// and offer to open it (FR-030), one toast for each machine.
+		if (notice) sayElsewhere(notice, elsewhere);
 		if (rewritten && !oldLinkExplained) {
 			oldLinkExplained = true;
 			toasts.show('That was an old OR Notes link. Links now start orcnotes://.', {
@@ -81,10 +87,40 @@ async function open(
 			// An old link stays explained, its new link naming the new name.
 			if (now) return open(now, rewritten ? now : null);
 		}
+		// A deleted workspace's reference opens the workspace list, with the
+		// toast that says it was deleted every time it's opened, since the
+		// list may already show (workspace-delete FR-020). The toast is
+		// recorded under the machine the reference names.
+		if (error.code === 'WORKSPACE_DELETED') {
+			sayDeleted(error, referenceMachine(resolving), true);
+			await goto(resolve('/'));
+			return { ok: true };
+		}
 		// The field shows it inline too; a link from macOS or a note has only this.
 		toasts.error(`Couldn't open ${reference}: ${error.message}`);
 		return { ok: false, error };
 	}
+}
+
+/**
+ * The notice that another machine has a workspace of the same name, giving
+ * every such machine's reference, with an action to open each one there
+ * (sync-service FR-027, FR-030): one toast, which stays until it's used or
+ * dismissed (review round 2 of #139, L1).
+ */
+function sayElsewhere(
+	notice: string,
+	elsewhere: { machine: { id: string; name: string }; reference: string }[]
+): void {
+	toasts.show(notice, {
+		glyph: 'link',
+		actions: elsewhere.map((other) => ({
+			label: `Open ${other.machine.name}'s`,
+			run: async () => {
+				await openReference(other.reference);
+			}
+		}))
+	});
 }
 
 /**
@@ -95,6 +131,16 @@ export function rewriteOldReference(reference: string): string | null {
 	return reference.startsWith('ornotes://')
 		? `orcnotes://${reference.slice('ornotes://'.length)}`
 		: null;
+}
+
+/**
+ * The machine a reference names, as in `orcnotes://<machine>@<name>/…`, or
+ * null for this machine's.
+ */
+export function referenceMachine(reference: string): string | null {
+	const holder = reference.replace(/^orcnotes:\/\//, '').split(/[/?#]/, 1)[0];
+	const at = holder.indexOf('@');
+	return at > 0 ? holder.slice(0, at) : null;
 }
 
 /**

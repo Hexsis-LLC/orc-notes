@@ -1,13 +1,17 @@
 <!--
-	Settings (FR-036, FR-037): updates, with the update-check switch the CLI
+	Settings (FR-036, FR-037): General, with what closing the window does
+	(close-to-menu-bar FR-009); updates, with the update-check switch the CLI
 	shares; Sync, this machine's connection to the sync service its owner
-	hosts (sync-service FR-013); the app's, the CLI's, and the skill's
+	hosts (sync-service FR-013); Workspaces, where a person deletes one, the
+	one change to work the app makes (workspace-delete FR-018); the app's, the CLI's, and the skill's
 	versions with their update actions; and About. Update app downloads, verifies, and installs the newest
 	release, then asks the person to restart (release-homebrew FR-010); the
 	CLI inside the app updates with it. `orcnotes update` opens Settings with
 	`orcnotes://app/update`, which starts the install (FR-011). While update checks
-	are off, every update action is disabled and says why. Changing anything
-	here touches only Orc Notes itself (ADR 0007).
+	are off, every update action is disabled and says why. While a check runs,
+	by hand from any window or automatically, Check now shows it working and
+	waits for it rather than starting another. Changing anything else here
+	touches only Orc Notes itself (ADR 0007).
 -->
 <script lang="ts">
 	import { writeText } from '@tauri-apps/plugin-clipboard-manager';
@@ -19,19 +23,24 @@
 		api,
 		ApiError,
 		live,
+		onUpdateCheckFinished,
+		onUpdateCheckStarted,
 		onUpdateFinished,
 		onUpdateProgress,
+		onUpdateSettingsChanged,
 		onUpdateStarted,
 		type Availability
 	} from '$lib/api';
 	import SkillManager from '$lib/components/about/SkillManager.svelte';
 	import { mismatchMessage } from '$lib/components/about/versions';
 	import ActionButton from '$lib/components/settings/ActionButton.svelte';
+	import GeneralSettings from '$lib/components/settings/GeneralSettings.svelte';
 	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
 	import Switch from '$lib/components/settings/Switch.svelte';
 	import SyncSettings from '$lib/components/settings/SyncSettings.svelte';
-	import { harnessName } from '$lib/format/harness';
+	import WorkspaceSettings from '$lib/components/settings/WorkspaceSettings.svelte';
+	import { harnessName } from '$lib/format/harness.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { toasts } from '$lib/nav/toasts.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
@@ -76,6 +85,12 @@
 
 	let skillMessage = $state<{ kind: 'ack' | 'error'; text: string } | null>(null);
 	let updateError = $state<string | null>(null);
+	/** Whether this page's Check now is waiting for its answer. */
+	let asking = $state(false);
+	/** Whether this page's Check now found another check asking, and waits for its end to say how it went. */
+	let joined = $state(false);
+	/** Whether a check runs: this page's, another window's, or the automatic one. */
+	let checking = $derived(asking || updates.value?.checking === true);
 	/** Whether this page asked for the install that's running. */
 	let asked = $state(false);
 	/** The download's progress, as the app reports it while it runs. */
@@ -126,6 +141,23 @@
 				void updates.refetch();
 			}),
 			onUpdateProgress((reported) => (progress = reported)),
+			// Any window's check, or the automatic one, shows here as it runs.
+			onUpdateCheckStarted(() => void updates.refetch()),
+			// The switch changed in another Settings, or with `orcnotes update checks`.
+			onUpdateSettingsChanged(() => void updates.refetch()),
+			onUpdateCheckFinished((finished) => {
+				// The check that Check now waited for says how it went here.
+				if (joined) {
+					joined = false;
+					if (finished.error) {
+						updateError = finished.error;
+						toasts.error(`Couldn't check for updates: ${finished.error}`);
+					} else {
+						toasts.show('Checked for updates');
+					}
+				}
+				void updates.refetch();
+			}),
 			// Any window's install ending reloads the status here too, so a
 			// reopened Settings leaves Installing… for Restart or Update.
 			onUpdateFinished((finished) => {
@@ -173,13 +205,21 @@
 
 	async function checkNow() {
 		updateError = null;
+		asking = true;
 		try {
 			const { check } = await api.checkForUpdates();
-			toasts.show(check.outcome === 'disabled' ? check.reason : 'Checked for updates');
-			void updates.refetch();
+			// Another check is asking already: its end says how it went.
+			if (check.outcome === 'checking') joined = true;
+			else toasts.show(check.outcome === 'disabled' ? check.reason : 'Checked for updates');
 		} catch (reason) {
 			updateError = ApiError.from(reason).message;
 			toasts.error(`Couldn't check for updates: ${updateError}`);
+		} finally {
+			// The button comes back only once the status shows what was found.
+			await updates.refetch();
+			asking = false;
+			// The check waited for may have ended before its answer came back.
+			if (joined && updates.value?.checking !== true) joined = false;
 		}
 	}
 
@@ -254,6 +294,8 @@
 			<p class="sub">Couldn't read the versions: {versions.error.message}</p>
 		{/if}
 
+		<GeneralSettings />
+
 		<div class="updates" {@attach scrollToUpdates}>
 			<SettingsGroup id="updates-title" title="Updates">
 				{#if linux}
@@ -303,6 +345,10 @@
 					</SettingsRow>
 					<SettingsRow label="Last checked">
 						{#snippet value()}
+							<!-- Check now shows the check working; this says it to assistive technology. -->
+							<span class="visually-hidden" role="status">
+								{checking ? 'Checking for updates…' : ''}
+							</span>
 							{#if updates.value?.settings.last_checked_at}
 								<RelativeTime iso={updates.value.settings.last_checked_at} />
 							{:else}
@@ -312,10 +358,11 @@
 						{#snippet control()}
 							<ActionButton
 								disabled={!updates.value || releaseReason !== null}
+								busy={checking}
 								describedby={releaseReason ? 'update-reason' : undefined}
 								onclick={() => void checkNow()}
 							>
-								Check now
+								{checking ? 'Checking…' : 'Check now'}
 							</ActionButton>
 						{/snippet}
 						{#snippet note()}
@@ -362,6 +409,8 @@
 		</div>
 
 		<SyncSettings />
+
+		<WorkspaceSettings />
 
 		{#if versions.value}
 			{@const v = versions.value}

@@ -342,7 +342,7 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
         use super::*;
 
         fn act() -> serde_json::Value {
-            setup_session().json(&["session", "resume", "s1"])
+            setup_session().json(&["session", "resume", "s1", "--harness", "claude-code"])
         }
 
         #[test]

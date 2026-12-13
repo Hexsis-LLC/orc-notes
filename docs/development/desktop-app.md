@@ -14,19 +14,15 @@ Every front-end tool, including Tauri's CLI, comes from the app's pnpm devDepend
 
 ## Run it
 
-```sh
-task app:dev
-```
-
-`task app:dev` installs the front end from the frozen lockfile and runs `pnpm tauri dev`, which starts the Vite dev server and opens the app. It doesn't set `ORCNOTES_DATA_DIR`, so it opens **your real Orc Notes database**. That's safe because the app opens the database read-only and never creates, migrates, or backs it up ([ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)), and a development build never moves the data folder from before the rename to Orc Notes: when that folder still holds a database, it says so and asks you to run any `orcnotes` command, which moves it. Only an installed release build marked by `scripts/release/build-macos.sh` moves it itself ([ADR 0012](../adr/0012-rename-to-orc-notes.md)).
-
-To run it against other data, set the data folder for the app and for the CLI that seeds it:
+Run it on a temporary data folder, set for the app and for the CLI that seeds it:
 
 ```sh
 export ORCNOTES_DATA_DIR="$(mktemp -d)" CLAUDE_CONFIG_DIR="$(mktemp -d)"
 orcnotes init   # then add sessions and entries with the same variables set
 task app:dev
 ```
+
+`task app:dev` installs the front end from the frozen lockfile and runs `pnpm tauri dev`, which starts the Vite dev server and opens the app. It refuses to start unless `ORCNOTES_DATA_DIR` is set, naming these commands, so a development build never reaches **your real Orc Notes database**: the app can delete a workspace in Settings › Workspaces ([workspace-delete](../../.cadre/tracks/workspace-delete/spec.md) FR-024). It still opens the database read-only for every view and never creates, migrates, or backs it up ([ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)), and a development build never moves the data folder from before the rename to Orc Notes: when that folder still holds a database, it says so and asks you to run any `orcnotes` command, which moves it. Only an installed release build marked by `scripts/release/build-macos.sh` moves it itself ([ADR 0012](../adr/0012-rename-to-orc-notes.md)).
 
 `CLAUDE_CONFIG_DIR` keeps Settings' skill install and removal away from your real skill copy, and `ORCNOTES_DATA_DIR` keeps its update-check switch away from your real settings file.
 
@@ -47,14 +43,16 @@ From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`.
 `task check` runs the front end's checks before the Rust checks, because the `orcnotes-desktop` crate embeds the built front end:
 
 1. `pnpm install --frozen-lockfile`;
-2. Prettier's check and ESLint, which bans `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, and `{@html}`;
+2. Prettier's check and ESLint, which bans `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, and `{@html}`, then Prettier's check of the Markdown in `docs/` (`pnpm lint:docs`);
 3. `svelte-check`;
 4. Vitest;
 5. the layout tests, in headless Chromium ([Check every layout](#check-every-layout));
 6. the front-end build;
 7. `cargo fmt --check`, then clippy with warnings denied and every Rust test, both with `--locked` so a stale `Cargo.lock` fails rather than being rewritten. `orcnotes-desktop`'s tests run through `scripts/test-desktop.sh`, with `HOME`, `CLAUDE_CONFIG_DIR`, `ORCNOTES_DATA_DIR`, and `SHELL` pointing inside a file, so a test that still reaches the real machine fails.
 
-`task fmt` formats the Rust code and the front end. From `apps/desktop`, `pnpm test`, `pnpm lint`, and `pnpm check` run one step on its own.
+`task fmt` formats the Rust code, the front end, and the Markdown in `docs/`. From `apps/desktop`, `pnpm test`, `pnpm lint`, `pnpm lint:docs`, and `pnpm check` run one step on its own.
+
+The docs use Prettier's defaults, with the app's pinned Prettier, except that `docs/.prettierrc.json` turns off formatting of the code inside code blocks, so an example stays exactly as written. Markdown outside `docs/`, such as the root `README.md`, `AGENTS.md`, `GLOSSARY.md`, and `skills/`, isn't checked.
 
 ### What the tests check across every view
 
@@ -76,9 +74,9 @@ The app works from a 360 px window up ([decision](../product-decisions.md#make-t
 
 - `tests/layout/views.spec.ts` opens every view in `src/lib/testing/views.ts`, and each database screen, on macOS and on Linux, and resizes it through 360, 480, 640, 720, 756, 768, 1000, 1024, 1200, 1280, and 1512 px. At each width `support/checks.ts` reads the page's geometry, never pixels: nothing scrolls the window; nothing a person reads or presses sticks out of the window or a box that clips it, apart from the boxes meant to scroll (Kanban's board, code and command blocks, Markdown tables, diffs, and the map's canvas) and text an ellipsis truncates; no two of them overlap, line by line; and an empty field's placeholder fits. A new view in `views.ts` is checked with no other change.
 - `support/baseline.ts` lists views known to break, which the suite expects to fail; a listed view that passes fails the run, so the list can only shrink. It's empty: keep it so.
-- `shell.spec.ts`, `home.spec.ts`, `workspace.spec.ts`, `settings.spec.ts`, `overlays.spec.ts`, and `settle.spec.ts` check what one width or one action shows: the top band on each platform, the drawer and its keys, the toolbar, home's columns, the workspace header, Settings' rows and commands, the map's key and toasts, and that nothing keeps moving after a view switch.
+- `shell.spec.ts`, `sidebar.spec.ts`, `home.spec.ts`, `workspace.spec.ts`, `settings.spec.ts`, `overlays.spec.ts`, and `settle.spec.ts` check what one width or one action shows: the top band on each platform, the drawer and its keys, the sidebar's width handle and the main column's 480 px beside the widest and the narrowest sidebar, the toolbar, home's columns, the workspace header, Settings' rows and commands, the map's key and toasts, and that nothing keeps moving after a view switch.
 
-Playwright's WebKit is closer to the app's webviews but doesn't run on Arch, so `task check` uses Chromium, whose grid, flex, and container-query geometry agree. On a Mac, run the suite in WebKit too after changing layout: `pnpm exec playwright install webkit` once, then `LAYOUT_WEBKIT=1 pnpm test:layout`. The owner's check of the app by hand covers WKWebView and WebKitGTK themselves.
+Playwright's WebKit is closer to the app's webviews but doesn't run on Arch, so `task check` uses Chromium, whose grid, flex, and container-query geometry agree. On a Mac, run the suite in WebKit too after changing layout: `pnpm exec playwright install webkit` once, then `LAYOUT_WEBKIT=1 pnpm test:layout`. Nobody checks the app by hand in WKWebView or WebKitGTK themselves: agents run every check headless ([decision](../product-decisions.md#let-agents-run-every-check-headless-never-the-owner)), and on a Mac the WebKit run is the closest to the app's webview.
 
 Screenshots for review come from the same headless browser, offscreen, never from the screen of the machine it runs on.
 

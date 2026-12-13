@@ -137,7 +137,7 @@ mod given_an_entry_whose_note_is_set_twice {
     }
 
     #[test]
-    fn when_the_second_is_set_again_then_it_exits_1_as_no_change() {
+    fn when_the_second_is_set_again_then_it_exits_0_unchanged() {
         let env = setup_notes();
 
         let run = attempt(
@@ -152,7 +152,10 @@ mod given_an_entry_whose_note_is_set_twice {
             ],
         );
 
-        assert_eq!(refusal(&run), (1, "NO_CHANGE".to_owned()));
+        assert_eq!(
+            (run.code, run.json()["data"]["changed"].clone()),
+            (0, false.into())
+        );
     }
 }
 
@@ -279,7 +282,7 @@ mod given_an_entry_with_a_secret_note {
         vec![
             vec!["entry", "show", "e1"],
             vec!["entry", "list"],
-            vec!["session", "resume", "s1"],
+            vec!["session", "resume", "s1", "--harness", "claude-code"],
             vec!["changes", "--since", "1h"],
             vec!["entry", "history", "e1"],
             vec!["entry", "show", "e1", "--version", "3"],

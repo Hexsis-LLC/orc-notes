@@ -10,7 +10,7 @@ use tempfile::TempDir;
 pub struct SyncService {
     runtime: tokio::runtime::Runtime,
     running: Option<Running>,
-    _data: TempDir,
+    data: TempDir,
 }
 
 impl SyncService {
@@ -50,7 +50,7 @@ impl SyncService {
         SyncService {
             runtime,
             running: Some(running),
-            _data: data,
+            data,
         }
     }
 
@@ -136,6 +136,11 @@ impl SyncService {
     /// operations does.
     pub fn execute(&self, sql: &str) {
         self.running().state.store.execute_for_tests(sql).unwrap();
+    }
+
+    /// The service's database file, for a test that reads every table.
+    pub fn database(&self) -> std::path::PathBuf {
+        self.data.path().join(orcnotes_sync_server::store::DB_FILE)
     }
 
     /// Stops the service, so it no longer answers.

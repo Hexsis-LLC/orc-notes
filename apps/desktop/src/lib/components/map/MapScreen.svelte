@@ -7,7 +7,7 @@
 	each map remembers where it was panned and zoomed (FR-032).
 -->
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import { api, live, type Filter, type MapScope } from '$lib/api';
 	import FilterBar from '$lib/components/entries/FilterBar.svelte';
 	import { getWorkspace } from '$lib/components/workspace/context';
@@ -128,6 +128,20 @@
 		<h2>{root.title}</h2>
 		<a href={resolve('/w/[workspace]/entry/[entry]', { workspace, entry: root.id })}>
 			Open detail<Icon name="arrowRight" />
+		</a>
+	</div>
+{:else if scope.session}
+	<!-- Whose map this is: a session's, which opens its Overview (FR-023). -->
+	<div class="root">
+		<span class="glyph" title="{scope.session}'s map"><Icon name="session" /></span>
+		<h2>{scope.session}</h2>
+		<a
+			href={resolve('/w/[workspace]/session/[session]/overview', {
+				workspace,
+				session: scope.session
+			})}
+		>
+			Open overview<Icon name="arrowRight" />
 		</a>
 	</div>
 {/if}

@@ -62,8 +62,11 @@ fn main() -> ExitCode {
         Err(error) => return output::emit(Err(error.into()), cli.json, &[], None),
     };
     let data_moved = data_moved.as_ref();
-    // Every refusal from here on is kept in the refusal log (FR-058).
+    // Every refusal from here on is kept in the refusal log (FR-058). A
+    // command only a person completes logs its refusals with no locator, so
+    // the row names no workspace (workspace-delete FR-002).
     let command = cli::command_name(&matches);
+    let locate = cli.command.kind() != cli::Kind::Person;
     let log = |code: orcnotes_core::ErrorCode| {
         log_refusal(
             &data_dir,
@@ -72,6 +75,7 @@ fn main() -> ExitCode {
             cli.session.as_deref(),
             cli.workspace.as_deref(),
             None,
+            locate,
         )
     };
     // An argument passed and ignored is refused (FR-011).
@@ -111,9 +115,16 @@ fn main() -> ExitCode {
             session.as_deref(),
             workspace.as_deref(),
             None,
+            locate,
         )
     };
     let mut cli = cli;
+    // `--machine` on `instructions add` and `edit` names the machine the
+    // instruction applies on, not a copy to read (sync-service FR-032).
+    if cli.command.scopes_machine() {
+        let machine = cli.machine.take();
+        cli.command.take_scope_machine(machine);
+    }
     let mut ctx = context::Context::new(&cli, command.clone());
     let kind = cli.command.kind();
     // `--machine` reads another machine's read-only copy, and only the
@@ -156,9 +167,10 @@ fn main() -> ExitCode {
             }
         }
     }
-    // The `skills` commands handle the installed copy themselves.
+    // The `skills` commands handle the installed copy themselves, and a
+    // command only a person completes needs no skill.
     let refresh = match kind {
-        cli::Kind::Skills => skill::Refresh::Nothing,
+        cli::Kind::Skills | cli::Kind::Person => skill::Refresh::Nothing,
         cli::Kind::Read | cli::Kind::Write => skill::refresh(),
     };
     if kind == cli::Kind::Write
@@ -186,6 +198,7 @@ fn main() -> ExitCode {
         && commands::skills::acknowledged(&mut ctx).unwrap_or(false);
     notices.extend(refresh.notice(acknowledged));
     let mut result = commands::run(&cli.command, &mut ctx);
+    notices.extend(ctx.take_notices());
     if let Ok(output) = &mut result {
         if let Some(machine) = &reader {
             orcnotes::holders::fill_owners(&mut output.data, machine);
@@ -237,8 +250,9 @@ fn main() -> ExitCode {
     }
     // A write that committed sends what this machine queued, within 1.5
     // seconds; a service that doesn't answer leaves it queued, and says so
-    // (sync-service FR-017).
-    if kind == cli::Kind::Write
+    // (sync-service FR-017). A person's delete sends too, so the other
+    // machines learn of it (workspace-delete FR-004).
+    if matches!(kind, cli::Kind::Write | cli::Kind::Person)
         && let Ok(output) = &mut result
     {
         drop(ctx);
@@ -291,6 +305,7 @@ fn main() -> ExitCode {
             workspace.as_deref(),
             now.as_deref(),
             hold.as_ref().map(|hold| hold.fingerprint.as_str()),
+            locate,
         );
     }
     output::emit(result, cli.json, &notices, data_moved)
@@ -399,8 +414,8 @@ fn mark_repeat(
 }
 
 /// Records a refusal in the refusal log of the database in `data_dir`,
-/// finding the workspace from the folder the command ran in. It never fails
-/// and never changes the refusal (FR-059).
+/// finding the workspace from the folder the command ran in when `locate`
+/// is set. It never fails and never changes the refusal (FR-059).
 fn log_refusal(
     data_dir: &Path,
     code: &str,
@@ -408,13 +423,18 @@ fn log_refusal(
     session: Option<&str>,
     workspace: Option<&str>,
     hold: Option<&str>,
+    locate: bool,
 ) {
-    log_refusal_in(data_dir, code, command, session, workspace, None, hold);
+    log_refusal_in(
+        data_dir, code, command, session, workspace, None, hold, locate,
+    );
 }
 
 /// [`log_refusal`], naming the workspace `renamed` by its name now, for a
 /// refusal of one of its former names, which the folder's lookup can't
-/// find.
+/// find. A command only a person completes, with `locate` unset, names no
+/// workspace (workspace-delete FR-002).
+#[allow(clippy::too_many_arguments)]
 fn log_refusal_in(
     data_dir: &Path,
     code: &str,
@@ -423,8 +443,10 @@ fn log_refusal_in(
     workspace: Option<&str>,
     renamed: Option<&str>,
     hold: Option<&str>,
+    locate: bool,
 ) {
     let locator = match renamed {
+        _ if !locate => None,
         Some(now) => Some(orcnotes_core::detect::Locator::Named(now.to_owned())),
         None => std::env::current_dir()
             .ok()
@@ -468,6 +490,7 @@ fn log_usage_error(args: &[std::ffi::OsString]) {
         flag_value(&words, "--session"),
         flag_value(&words, "--workspace"),
         None,
+        true,
     );
 }
 
@@ -518,9 +541,10 @@ fn renamed_reference_advice(args: &[std::ffi::OsString], message: &str) -> Strin
 /// The exact advice for a former name's refusal, `WORKSPACE_RENAMED`
 /// (workspace-rename FR-008): the command as it was run, with the former
 /// name changed to the current one wherever it named the workspace (as
-/// `--workspace`, `--from`, `workspace link`'s name, or a reference's host),
-/// or, inside the repository whose workspace had the name, without
-/// `--workspace`, which that repository doesn't need.
+/// `--workspace`, `--from`, `workspace link`'s name, or a reference's
+/// workspace, with or without a machine before it), or, inside the
+/// repository whose workspace had the name, without `--workspace`, which
+/// that repository doesn't need.
 fn renamed_workspace_advice(args: &[std::ffi::OsString], error: &orcnotes_core::Error) -> String {
     let Some(details) = &error.details else {
         return error.message.clone();
@@ -575,10 +599,8 @@ fn renamed_workspace_advice(args: &[std::ffi::OsString], error: &orcnotes_core::
             && words[..index - 1].ends_with(&["workspace".to_owned(), "link".to_owned()])
         {
             now.to_owned()
-        } else if let Some(rest) = after(orcnotes_core::reference::PREFIX)
-            && (rest.is_empty() || rest.starts_with('/') || rest.starts_with('?'))
-        {
-            format!("{}{now}{rest}", orcnotes_core::reference::PREFIX)
+        } else if let Some(reference) = reference_renamed(word, old, now) {
+            reference
         } else {
             word.clone()
         };
@@ -604,6 +626,28 @@ fn renamed_workspace_advice(args: &[std::ffi::OsString], error: &orcnotes_core::
     format!("{base}; run `{}`", quoted.join(" "))
 }
 
+/// `word` as a reference whose workspace is `old`, ignoring case, naming
+/// `now` in its place, or none when `word` names no such reference. The host
+/// is split as the reference parser splits it: a machine before the first
+/// `@`, kept as written, then the workspace, up to the path or the query
+/// (#190).
+fn reference_renamed(word: &str, old: &str, now: &str) -> Option<String> {
+    let prefix = orcnotes_core::reference::PREFIX;
+    let rest = word.strip_prefix(prefix)?;
+    let (host, path) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
+    let (machine, workspace) = match host.split_once('@') {
+        Some((machine, workspace)) => (Some(machine), workspace),
+        None => (None, host),
+    };
+    if !workspace.eq_ignore_ascii_case(old) {
+        return None;
+    }
+    let machine = machine
+        .map(|machine| format!("{machine}@"))
+        .unwrap_or_default();
+    Some(format!("{prefix}{machine}{now}{path}"))
+}
+
 #[cfg(test)]
 mod tests {
     // The binary's name comes from the Cargo manifest, which can't read
@@ -611,5 +655,131 @@ mod tests {
     #[test]
     fn given_the_cli_binary_then_its_name_is_the_named_cli() {
         assert_eq!(env!("CARGO_BIN_NAME"), orcnotes_core::names::CLI);
+    }
+
+    /// The advice of `WORKSPACE_RENAMED` (workspace-rename FR-008) for every
+    /// reference form `show` accepts, with and without a machine (#190).
+    mod given_repo_renamed_to_renamed {
+        use super::super::renamed_workspace_advice;
+
+        /// Every path a reference takes after its host (ADR 0003, ADR 0009).
+        const PATHS: [&str; 10] = [
+            "",
+            "/",
+            "/session/s1",
+            "/entry/e1",
+            "/entry/e1/version/2",
+            "/entry/e1/human-note",
+            "/entry/e1/compare/1..2",
+            "/entries?session=s1&status=doing",
+            "/entries",
+            "/instruction/i1",
+        ];
+
+        fn refusal() -> orcnotes_core::Error {
+            orcnotes_core::Error::new(
+                orcnotes_core::ErrorCode::WorkspaceRenamed,
+                "the workspace 'repo' is now named 'renamed': it was renamed on 2026-12-12 (moved); run the command with the new name",
+            )
+            .with_details(serde_json::json!({"workspace": "repo", "now": "renamed"}))
+        }
+
+        /// The command `orcnotes show <reference>` that the advice gives.
+        fn advice_for(reference: &str) -> String {
+            let args = ["orcnotes", "--json", "show", reference].map(std::ffi::OsString::from);
+            let message = renamed_workspace_advice(&args, &refusal());
+            message
+                .split('`')
+                .nth(1)
+                .unwrap()
+                .trim_start_matches("orcnotes show ")
+                .to_owned()
+        }
+
+        /// Each path after `host`, refused, against the advice expected for it
+        /// after `expected_host`.
+        fn advised_for_every_path(host: &str, expected_host: &str) -> Vec<(String, String)> {
+            PATHS
+                .iter()
+                .map(|path| {
+                    (
+                        advice_for(&format!("orcnotes://{host}{path}")),
+                        format!("orcnotes://{expected_host}{path}"),
+                    )
+                })
+                .collect()
+        }
+
+        fn mismatched(pairs: Vec<(String, String)>) -> Vec<(String, String)> {
+            pairs
+                .into_iter()
+                .filter(|(advised, expected)| advised != expected)
+                .collect()
+        }
+
+        #[test]
+        fn when_a_reference_without_a_machine_is_refused_then_every_path_names_the_new_name() {
+            assert_eq!(
+                mismatched(advised_for_every_path("repo", "renamed")),
+                Vec::new()
+            );
+        }
+
+        #[test]
+        fn when_a_reference_naming_a_machine_is_refused_then_every_path_keeps_the_machine_and_names_the_new_name()
+         {
+            assert_eq!(
+                mismatched(advised_for_every_path("mac@repo", "mac@renamed")),
+                Vec::new()
+            );
+        }
+
+        #[test]
+        fn when_a_reference_naming_an_encoded_machine_is_refused_then_the_machine_is_kept_as_written()
+         {
+            assert_eq!(
+                mismatched(advised_for_every_path("My%20Mac@repo", "My%20Mac@renamed")),
+                Vec::new()
+            );
+        }
+
+        #[test]
+        fn when_a_reference_naming_a_machine_names_repo_in_other_capitals_then_it_names_the_new_name()
+         {
+            assert_eq!(
+                advice_for("orcnotes://mac@Repo/entry/e1"),
+                "orcnotes://mac@renamed/entry/e1"
+            );
+        }
+
+        #[test]
+        fn when_a_reference_names_a_workspace_starting_with_repo_then_it_is_left_as_it_was() {
+            assert_eq!(
+                (
+                    advice_for("orcnotes://repo-two/entry/e1"),
+                    advice_for("orcnotes://mac@repo-two/entry/e1"),
+                ),
+                (
+                    "orcnotes://repo-two/entry/e1".to_owned(),
+                    "orcnotes://mac@repo-two/entry/e1".to_owned(),
+                )
+            );
+        }
+
+        #[test]
+        fn when_a_reference_names_a_machine_called_repo_then_the_machine_is_left_as_it_was() {
+            assert_eq!(
+                advice_for("orcnotes://repo@other/entry/e1"),
+                "orcnotes://repo@other/entry/e1"
+            );
+        }
+
+        #[test]
+        fn when_a_reference_names_a_machines_global_instruction_then_it_is_left_as_it_was() {
+            assert_eq!(
+                advice_for("orcnotes://mac@/instruction/i1"),
+                "orcnotes://mac@/instruction/i1"
+            );
+        }
     }
 }

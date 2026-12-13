@@ -9,11 +9,12 @@
 <script lang="ts">
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import { arrival } from '$lib/nav/arrival';
 	import { followModality, modality } from '$lib/nav/modality.svelte';
 	import { rememberCamera, rememberedCamera } from '$lib/prefs/preferences.svelte';
 	import Icon from '../Icon.svelte';
+	import SessionLink from '../SessionLink.svelte';
 	import StatusGlyph from '../StatusGlyph.svelte';
 	import {
 		ARROW_STEP,
@@ -422,7 +423,9 @@
 		<div class="list" role="region" aria-label={label}>
 			{#each layout.lanes as lane, i (lane.session ?? i)}
 				<section aria-label={lane.session ? `Session ${lane.session}` : undefined}>
-					{#if lane.session}<h2 class="lane-head">{lane.session}</h2>{/if}
+					{#if lane.session}<h2 class="lane-head">
+							<SessionLink {workspace} session={lane.session} />
+						</h2>{/if}
 					<ol>
 						{#each lane.cards as card (card.id)}
 							<li class={[card.state, { dimmed: matches && !matches.has(card.id) }]}>
@@ -531,14 +534,7 @@
 				{#each layout.lanes as lane, i (lane.session ?? i)}
 					{#if lane.session}
 						<h2 class="lane-label" style:top="{lane.y + pad.y}px">
-							<a
-								href={resolve('/w/[workspace]/map/session/[session]', {
-									workspace,
-									session: lane.session
-								})}
-							>
-								{lane.session}
-							</a>
+							<SessionLink {workspace} session={lane.session} />
 						</h2>
 					{/if}
 					{#each lane.cards as card (card.id)}
@@ -705,13 +701,6 @@
 		border-bottom: 1px solid var(--line);
 		font: 600 12px/16px var(--font-ui);
 		color: var(--text-2);
-	}
-	.lane-label a {
-		text-decoration: none;
-	}
-	.lane-label a:hover {
-		text-decoration: underline;
-		text-underline-offset: 3px;
 	}
 	.fog-card {
 		position: absolute;

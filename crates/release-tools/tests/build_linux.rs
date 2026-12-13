@@ -853,3 +853,29 @@ fn path_without_docker(sandbox: &Sandbox) -> PathBuf {
     }
     bin
 }
+
+// Deleting everywhere is on `main`, so the workspace-delete track's release
+// gate is gone (workspace-delete T5.1, FR-025): a tree whose CLI deletes a
+// workspace builds.
+#[cfg(target_os = "linux")]
+mod given_a_tree_whose_cli_deletes_a_workspace {
+    use super::*;
+
+    fn act() -> Run {
+        let (sandbox, repo) = repository();
+        let cli = repo.join("crates/orcnotes/src/cli.rs");
+        std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+        std::fs::write(
+            &cli,
+            "pub enum WorkspaceCommand {\n    Delete {\n        name: String,\n    },\n}\n",
+        )
+        .unwrap();
+        build(&sandbox, &repo, DRY_RUN)
+    }
+
+    #[test]
+    fn when_it_is_built_then_it_builds() {
+        let run = act();
+        assert!(run.success, "{}", run.stderr);
+    }
+}

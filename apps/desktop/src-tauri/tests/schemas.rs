@@ -92,13 +92,13 @@ macro_rules! older_schema {
             #[test]
             fn when_another_process_commits_then_the_next_read_sees_it() {
                 let seeded = at_schema($version);
-                commands::entry(&seeded.state, "ws", "e2").unwrap();
+                commands::entry(&seeded.state, None, "ws", "e2").unwrap();
                 let conn =
                     rusqlite::Connection::open(seeded.dir.path().join("orcnotes.db")).unwrap();
                 conn.execute("UPDATE entries SET title = 'Renamed' WHERE number = 2", [])
                     .unwrap();
                 drop(conn);
-                let entry = commands::entry(&seeded.state, "ws", "e2").unwrap();
+                let entry = commands::entry(&seeded.state, None, "ws", "e2").unwrap();
                 assert_eq!(entry["entry"]["title"], json!("Renamed"));
             }
         }

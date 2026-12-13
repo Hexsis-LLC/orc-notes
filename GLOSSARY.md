@@ -7,7 +7,7 @@ Orc Notes is a local desktop app and CLI where orchestrator agents keep track of
 ### Agents
 
 **Orchestrator**:
-The agent that coordinates the work in a **Session** and the only one that writes to Orc Notes. "Orc" in Orc Notes abbreviates orchestrator, and the orc is its mascot.
+The agent that coordinates the work in a **Session** and the only one that writes work to Orc Notes; the one change a person makes is deleting a whole **Workspace**. "Orc" in Orc Notes abbreviates orchestrator, and the orc is its mascot.
 _Avoid_: Manager, lead agent
 
 **Subagent**:
@@ -15,18 +15,26 @@ An agent the **Orchestrator** starts to do part of the work. It never writes to 
 _Avoid_: Worker, child agent
 
 **Harness**:
-The agent tool an **Orchestrator** runs in, named from a closed set that grows on purpose: `claude-code` (Claude Code), `codex` (Codex), and `t3-code` (T3 Code). Each **Session** records its harness.
+The agent tool an **Orchestrator** runs in, named by an ID: a built-in one, `claude-code` (Claude Code), `codex` (Codex), or `t3-code` (T3 Code), or a **Registered harness**. Each **Session** records its harness, which `orcnotes session resume --harness` updates when the agent moves to another.
 _Avoid_: Client, host, agent app
+
+**Registered harness**:
+A **Harness** an agent added with `orcnotes harness add <id> --name <display name>`, so sessions and harness **Instructions** can name it. It syncs to the owner's other **Machines**, and the desktop app shows it by its display name. A harness that is neither built in nor registered is refused.
+_Avoid_: Custom harness, unknown harness
 
 ### Where work lives
 
 **Workspace**:
-Everything Orc Notes holds for one Git repository, shared by all of its worktrees, or for work outside any repository under a name the agent gives it: its **Workflows**, its workspace **Instructions**, and its **Sessions**. An agent can rename one, giving a reason, and its **Former names** then answer with a pointer to the new name. Its location on the **Machine** that holds it is the repository's root, or the folder a workspace outside any repository was made in.
+Everything Orc Notes holds for one Git repository, shared by all of its worktrees, or for work outside any repository under a name the agent gives it: its **Workflows**, its workspace **Instructions**, and its **Sessions**. An agent can rename one, giving a reason, and its **Former names** then answer with a pointer to the new name. Its location on the **Machine** that holds it is the repository's root, or the folder a workspace outside any repository was made in. Agents create one; only a person deletes one, from the CLI at a terminal by typing its name, or from the desktop app. Deleting a shared one deletes it on the **Sync service** and every other **Machine** too, and the **Record of deletions** remembers it.
 _Avoid_: Board, project
 
 **Former name**:
-A name a **Workspace** had before a rename. The CLI refuses it, naming the current name; the desktop app follows it to the workspace; and no other workspace on the **Machine** can take it.
+A name a **Workspace** had before a rename. The CLI refuses it, naming the current name; the desktop app follows it to the workspace; and no other workspace on the **Machine** can take it while its workspace lives. Deleting the workspace removes its former names, so a new workspace can take them.
 _Avoid_: Alias, old name
+
+**Record of deletions**:
+`deleted-workspaces.json` in the data folder: each **Workspace** deleted on this **Machine**, or by another machine's delete, with its name, repository path, and **Global ID**, so a checkout of it is told the user deleted it. It belongs to the machine and never syncs.
+_Avoid_: Trash, tombstone (on a machine), deletion log
 
 **Session**:
 One **Orchestrator**'s body of work within a **Workspace**, owning its **Entries**, **Fog items**, and **Session log** and recording its **Harness**. It is not an agent conversation: one session can span many. Its **Context check** holds its writes after a while of writing until the agent confirms its **Instructions** are still in its context.
@@ -177,19 +185,19 @@ The **Operation** connecting records for each workspace a **Machine** already ha
 _Avoid_: Snapshot (alone), dump, export
 
 **Machine share**:
-The **Operation** connecting records, once per **Sync service** and again after a fresh connect, carrying a **Machine**'s own global and harness instructions and global friction policies, for other machines to show read-only, labelled. They apply only on the machine that shared them.
+The **Operation** connecting records, once per **Sync service** and again after a fresh connect, carrying a **Machine**'s own global, harness, and machine instructions and global friction policies. The other machines keep its instructions and apply them as each one's scope says; its friction policies apply only on the machine that shared them.
 _Avoid_: Machine snapshot (outside code), global sync
 
 **Outbox**:
-The **Operations** a **Machine** has recorded and not yet sent to the **Sync service**, kept in its database. A paused machine keeps adding to it, to send when it connects again to the same service; a machine that left sync, after the admin removed it, adds nothing, and a fresh connect drops what's unsent, since its snapshots carry it.
+The **Operations** a **Machine** has recorded, kept in its database: those not yet sent to the **Sync service**, and those sent, which it keeps. A paused machine keeps adding to it, to send when it connects again to the same service; a machine that left sync, after the admin removed it, adds nothing, and a fresh connect drops what's unsent, since its snapshots carry it. Deleting a shared **Workspace** turns its rows there into **Erased operations**.
 _Avoid_: Queue (alone), pending changes
 
 **Read-only copy**:
-A **Machine**'s copy of another machine's work, in its data folder, which it applies that machine's **Operations** into and never changes otherwise; the app shows it on Other machines and the CLI reads it with `--machine`, labelled with its machine. Two-way sync folds the copies into the machine's own database.
+A **Machine**'s copy of another machine's work, in its data folder, which it applies that machine's **Operations** into and never changes otherwise; the app shows it in its main views and the CLI reads it with `--machine`, labelled with its machine. Two-way sync folds the copies into the machine's own database. Only the machine a **Workspace** belongs to deletes it.
 _Avoid_: Mirror, replica, cache
 
 **Owning machine**:
-The **Machine** a **Workspace**'s work belongs to and changes on: the machine that first shared it, whose **Read-only copy** the other machines hold. An **Entry**'s owner is its **Session**, that session's harness, and the session's machine.
+The **Machine** a **Workspace**'s work belongs to and changes on: the machine that first shared it, whose **Read-only copy** the other machines hold. An **Entry**'s owner is its **Session**, that session's harness, and the session's machine. A global, harness, or machine instruction's owner is the machine that made it, the only one where it changes.
 _Avoid_: Home machine, source machine, origin
 
 **Cursor**:
@@ -199,6 +207,14 @@ _Avoid_: Offset, position, watermark
 **Sync now**:
 Sending everything a **Machine** queued and fetching the other machines' **Operations** at once, from Settings › Sync or `orcnotes sync now`, without the wait after a failed send that writes keep.
 _Avoid_: Force sync, refresh (for sync)
+
+**Erased operation**:
+An **Operation** kept as its IDs and sequence numbers, with its content erased, when its **Workspace** is deleted, so every **Machine**'s and the **Sync service**'s sequence still has no gap. Every machine applies one as nothing. An operation that changed the machine's global rows is kept scrubbed instead: it keeps that change, and of the acting **Session** only its ID and name.
+_Avoid_: Placeholder, stub, redacted operation
+
+**Tombstone**:
+The `workspace.delete` **Operation** the **Sync service** keeps for good once it has erased a **Workspace**, holding its **Global ID** and the scrubbed operations, so a **Machine** that missed the delete still learns of it.
+_Avoid_: Deletion marker, grave
 
 **Sync conflict**:
 An **Operation** that no longer fits once the operations ahead of it in the **Sync service**'s order are applied. It holds the **Session** that wrote it until its agent settles it.

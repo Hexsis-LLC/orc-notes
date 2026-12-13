@@ -131,6 +131,18 @@ mod given_update_checks_off {
     }
 
     #[test]
+    fn when_the_automatic_check_runs_then_it_answers_that_checks_are_off() {
+        let seeded = setup();
+        let source = Counting {
+            asked: Cell::new(0),
+        };
+        let answer =
+            commands::automatic_check_with(&seeded.state, &source, time::OffsetDateTime::now_utc())
+                .unwrap();
+        assert_eq!(answer, json!({ "outcome": "off" }));
+    }
+
+    #[test]
     fn when_the_update_status_is_read_then_it_says_checks_are_off() {
         let seeded = setup();
         assert_eq!(
@@ -165,6 +177,214 @@ mod given_update_checks_on {
             commands::set_update_check(&seeded.state, false).unwrap();
             assert_eq!(std::fs::read(&database).unwrap(), before);
         }
+    }
+}
+
+// One check asks at a time, so Check now pressed while the automatic check
+// asks waits for that one; and every window hears each check start and end,
+// so the sidebar and Settings follow it.
+#[cfg(target_os = "macos")]
+mod given_a_check_already_asking {
+    use super::*;
+
+    mod when_check_now_is_pressed {
+        use super::*;
+
+        fn act() -> (serde_json::Value, usize) {
+            let seeded = support::seeded();
+            let source = Counting {
+                asked: Cell::new(0),
+            };
+            let _asking = seeded.state.checks().begin().unwrap();
+            let result = commands::check_for_updates_with(&seeded.state, &source).unwrap();
+            (result, source.asked.get())
+        }
+
+        #[test]
+        fn then_no_second_check_asks() {
+            assert_eq!(act().1, 0);
+        }
+
+        #[test]
+        fn then_it_answers_that_a_check_is_running() {
+            assert_eq!(act().0["check"], json!({ "outcome": "checking" }));
+        }
+    }
+
+    #[test]
+    fn when_the_update_status_is_read_then_it_says_a_check_is_running() {
+        let seeded = support::seeded();
+        let _asking = seeded.state.checks().begin().unwrap();
+        assert_eq!(
+            commands::update_status(&seeded.state).unwrap()["checking"],
+            json!(true)
+        );
+    }
+
+    #[test]
+    fn when_the_automatic_check_comes_due_then_it_leaves_the_asking_to_the_running_one() {
+        let seeded = support::seeded();
+        let source = Counting {
+            asked: Cell::new(0),
+        };
+        let _asking = seeded.state.checks().begin().unwrap();
+        commands::automatic_check_with(&seeded.state, &source, time::OffsetDateTime::now_utc())
+            .unwrap();
+        assert_eq!(source.asked.get(), 0);
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod given_windows_listening_for_checks {
+    use super::*;
+    use orcnotes_desktop::updater::CheckEvent;
+    use std::cell::RefCell;
+
+    /// A release source that fails, as an unreachable GitHub does.
+    struct Offline;
+
+    impl ReleaseSource for Offline {
+        fn latest(&self) -> orcnotes_core::Result<Release> {
+            Err(orcnotes_core::Error::new(
+                orcnotes_core::ErrorCode::Io,
+                "offline",
+            ))
+        }
+    }
+
+    /// A release source that notes whether the status said a check was
+    /// running while it was asked.
+    struct Peeking<'a> {
+        state: &'a AppState,
+        saw: Cell<Option<serde_json::Value>>,
+    }
+
+    impl ReleaseSource for Peeking<'_> {
+        fn latest(&self) -> orcnotes_core::Result<Release> {
+            let status = commands::update_status(self.state).unwrap();
+            self.saw.set(Some(status["checking"].clone()));
+            Ok(Release {
+                version: "9.9.9".to_owned(),
+            })
+        }
+    }
+
+    #[test]
+    fn when_check_now_is_pressed_then_they_hear_it_start_then_end() {
+        let seeded = support::seeded();
+        let source = Counting {
+            asked: Cell::new(0),
+        };
+        let heard = RefCell::new(Vec::new());
+        commands::check_for_updates_telling(&seeded.state, &source, &|event| {
+            heard.borrow_mut().push(event)
+        })
+        .unwrap();
+        assert_eq!(
+            heard.into_inner(),
+            vec![CheckEvent::Started, CheckEvent::Finished { error: None }]
+        );
+    }
+
+    #[test]
+    fn when_check_now_fails_then_its_end_carries_the_reason() {
+        let seeded = support::seeded();
+        let heard = RefCell::new(Vec::new());
+        let _ = commands::check_for_updates_telling(&seeded.state, &Offline, &|event| {
+            heard.borrow_mut().push(event)
+        });
+        assert_eq!(
+            heard.into_inner().last(),
+            Some(&CheckEvent::Finished {
+                error: Some("offline".to_owned())
+            })
+        );
+    }
+
+    /// A release source that panics, as a bug in the updater would.
+    struct Panicking;
+
+    impl ReleaseSource for Panicking {
+        fn latest(&self) -> orcnotes_core::Result<Release> {
+            panic!("the updater broke");
+        }
+    }
+
+    // A check that never returns still says it ended, so no window keeps
+    // showing it running (PR #170 review, Low).
+    #[test]
+    fn when_check_now_panics_then_they_hear_it_end_with_a_reason() {
+        let seeded = support::seeded();
+        let heard = RefCell::new(Vec::new());
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            commands::check_for_updates_telling(&seeded.state, &Panicking, &|event| {
+                heard.borrow_mut().push(event)
+            })
+        }));
+        assert!(matches!(
+            heard.into_inner().last(),
+            Some(CheckEvent::Finished { error: Some(_) })
+        ));
+    }
+
+    #[test]
+    fn when_check_now_asks_then_the_status_says_a_check_is_running() {
+        let seeded = support::seeded();
+        let source = Peeking {
+            state: &seeded.state,
+            saw: Cell::new(None),
+        };
+        commands::check_for_updates_with(&seeded.state, &source).unwrap();
+        assert_eq!(source.saw.take(), Some(json!(true)));
+    }
+
+    #[test]
+    fn when_check_now_ends_then_the_status_no_longer_says_a_check_is_running() {
+        let seeded = support::seeded();
+        let _ = commands::check_for_updates_with(&seeded.state, &Offline);
+        assert_eq!(
+            commands::update_status(&seeded.state).unwrap()["checking"],
+            json!(false)
+        );
+    }
+
+    #[test]
+    fn when_the_automatic_check_comes_due_then_they_hear_it_start_then_end() {
+        let seeded = support::seeded();
+        let source = Counting {
+            asked: Cell::new(0),
+        };
+        let heard = RefCell::new(Vec::new());
+        commands::automatic_check_telling(
+            &seeded.state,
+            &source,
+            time::OffsetDateTime::now_utc(),
+            &|event| heard.borrow_mut().push(event),
+        )
+        .unwrap();
+        assert_eq!(
+            heard.into_inner(),
+            vec![CheckEvent::Started, CheckEvent::Finished { error: None }]
+        );
+    }
+
+    #[test]
+    fn when_the_automatic_check_isnt_due_then_they_hear_nothing() {
+        let seeded = support::seeded();
+        let source = Counting {
+            asked: Cell::new(0),
+        };
+        let now = time::OffsetDateTime::now_utc();
+        commands::automatic_check_with(&seeded.state, &source, now).unwrap();
+        let heard = RefCell::new(Vec::new());
+        commands::automatic_check_telling(
+            &seeded.state,
+            &source,
+            now + time::Duration::hours(1),
+            &|event| heard.borrow_mut().push(event),
+        )
+        .unwrap();
+        assert!(heard.into_inner().is_empty());
     }
 }
 

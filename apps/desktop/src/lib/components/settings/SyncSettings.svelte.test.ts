@@ -110,7 +110,8 @@ describe('Given a machine that isn’t connected', () => {
 				token: 'ocs_connect_abc',
 				workspaces: [],
 				machine: { instructions: [], friction_policies: [] },
-				renumber: []
+				renumber: [],
+				abandon_deletes: []
 			});
 		});
 	});
@@ -653,6 +654,8 @@ describe('Given a connected machine', () => {
 					waiting: 0,
 					seq: 3,
 					stopped: [],
+					retrying: [],
+					ignored: [],
 					rebuilt: false,
 					resent: 0,
 					summary: 'Sent 1 and received 2 operations.'
@@ -778,6 +781,8 @@ describe('Given a Sync now that found a copy of another machine stopped', () => 
 				waiting: 0,
 				seq: 3,
 				stopped: [{ machine: 'm2', seq: 3, why: 'its body is version 9' }],
+				retrying: [],
+				ignored: [],
 				rebuilt: false,
 				resent: 0,
 				summary: 'unused'
@@ -810,6 +815,8 @@ function syncedNow(changes: Record<string, unknown> = {}) {
 		waiting: 0,
 		seq: 3,
 		stopped: [],
+		retrying: [],
+		ignored: [],
 		rebuilt: false,
 		resent: 0,
 		summary: 'unused',
@@ -919,5 +926,200 @@ describe('Given a Sync now the service refused because the admin removed this ma
 
 	it('Then it reads the sync status again', () => {
 		expect(statusReads).toBeGreaterThan(0);
+	});
+});
+
+/** `SYNC_DELETE_UNSENT`, as the core refuses a step that drops an unsent delete. */
+const unsentRefusal = {
+	code: 'SYNC_DELETE_UNSENT',
+	message:
+		"the user deleted the workspaces 'tmp-scratch' here, but their deletes haven't reached https://old.example.com yet",
+	details: {
+		workspaces: ['tmp-scratch'],
+		service: 'https://old.example.com',
+		step: 'switch',
+		to: 'https://new.example.com',
+		can_send: true,
+		token_used: true
+	}
+};
+
+/** The same refusal for disconnecting a connection the service removed, before any token. */
+const leaveRefusal = {
+	...unsentRefusal,
+	details: {
+		workspaces: ['tmp-scratch'],
+		service: 'https://old.example.com',
+		step: 'leave',
+		to: null,
+		can_send: false,
+		token_used: false
+	}
+};
+
+describe('Given a connect refused because a delete waits unsent for the old service', () => {
+	let backend: Backend;
+	const user = userEvent.setup();
+
+	beforeEach(async () => {
+		// The service takes each connect token once, as the real one does.
+		const used = new Set<string>();
+		backend = mockBackend({
+			sync_status: () => notConnected,
+			sync_connect: ({ token, abandon_deletes }) => {
+				if (used.has(String(token)))
+					throw { code: 'SYNC_TOKEN_INVALID', message: 'Used already.', details: null };
+				used.add(String(token));
+				if ((abandon_deletes as string[]).length === 0) throw unsentRefusal;
+				return live();
+			}
+		});
+		await show();
+		await user.type(
+			screen.getByRole('textbox', { name: 'Service address' }),
+			'https://new.example.com'
+		);
+		await user.type(screen.getByLabelText('Connect token'), 'ocs_connect_abc');
+		await user.click(screen.getByRole('button', { name: 'Connect' }));
+		await settle();
+	});
+
+	afterEach(() => clearMocks());
+
+	it("Then it shows the refusal in the app's own words", () => {
+		expect(screen.getByRole('alert').textContent).toMatch(/^\s*You deleted tmp-scratch here/);
+	});
+
+	it('Then it shows the old service in the mono face', () => {
+		expect(
+			screen.getAllByText('https://old.example.com', { selector: 'code' }).length
+		).toBeGreaterThan(0);
+	});
+
+	it('Then it says the refused connect used up the connect token', () => {
+		expect(screen.getByRole('alert').textContent).toContain('This used up the connect token.');
+	});
+
+	it('Then it offers to abandon the delete', () => {
+		expect(screen.getByRole('button', { name: 'Abandon the delete…' })).toBeTruthy();
+	});
+
+	describe('When Abandon the delete… is pressed', () => {
+		beforeEach(async () => {
+			await user.click(screen.getByRole('button', { name: 'Abandon the delete…' }));
+			await settle();
+		});
+
+		it('Then the dialog says the old service keeps the workspace for good', () => {
+			expect(screen.getByRole('dialog').textContent).toContain('for good');
+		});
+
+		it('Then Abandon and connect waits for the name', () => {
+			expect(
+				(screen.getByRole('button', { name: 'Abandon and connect' }) as HTMLButtonElement).disabled
+			).toBe(true);
+		});
+
+		describe("When only the workspace's name is typed", () => {
+			beforeEach(async () => {
+				await user.type(screen.getByRole('textbox', { name: /Type tmp-scratch/ }), 'tmp-scratch');
+			});
+
+			it('Then Abandon and connect waits for a new connect token', () => {
+				expect(
+					(screen.getByRole('button', { name: 'Abandon and connect' }) as HTMLButtonElement)
+						.disabled
+				).toBe(true);
+			});
+		});
+
+		describe('When the retry is refused another way, with the used-up token typed again', () => {
+			beforeEach(async () => {
+				await user.type(screen.getByRole('textbox', { name: /Type tmp-scratch/ }), 'tmp-scratch');
+				await user.type(screen.getByLabelText(/New connect token/), 'ocs_connect_abc');
+				await user.click(screen.getByRole('button', { name: 'Abandon and connect' }));
+				await settle();
+			});
+
+			it('Then Abandon the delete… is still offered', () => {
+				expect(screen.getByRole('button', { name: 'Abandon the delete…' })).toBeTruthy();
+			});
+
+			it('Then the error shows', () => {
+				expect(screen.getByText('Used already.')).toBeTruthy();
+			});
+		});
+
+		describe("When the workspace's name and a new connect token are typed and Abandon and connect is pressed", () => {
+			beforeEach(async () => {
+				await user.type(screen.getByRole('textbox', { name: /Type tmp-scratch/ }), 'tmp-scratch');
+				await user.type(screen.getByLabelText(/New connect token/), 'ocs_connect_fresh');
+				await user.click(screen.getByRole('button', { name: 'Abandon and connect' }));
+				await settle();
+			});
+
+			it("Then it connects abandoning that workspace's delete", () => {
+				const calls = backend.calls.filter((made) => made.command === 'sync_connect');
+				expect(calls.at(-1)?.args.abandon_deletes).toEqual(['tmp-scratch']);
+			});
+
+			it('Then it connects with the new connect token', () => {
+				const calls = backend.calls.filter((made) => made.command === 'sync_connect');
+				expect(calls.at(-1)?.args.token).toBe('ocs_connect_fresh');
+			});
+
+			it('Then the service takes it', () => {
+				expect(screen.queryByRole('alert')).toBeNull();
+			});
+
+			it('Then focus is on the Sync heading', () => {
+				expect(document.activeElement?.id).toBe('sync-title');
+			});
+		});
+	});
+
+	describe('When Cancel is pressed', () => {
+		beforeEach(async () => {
+			await user.click(screen.getByRole('button', { name: 'Cancel' }));
+			await settle();
+		});
+
+		it('Then the refusal goes', () => {
+			expect(screen.queryByRole('button', { name: 'Abandon the delete…' })).toBeNull();
+		});
+
+		it('Then the connect token field is empty, since the service took the token', () => {
+			expect((screen.getByLabelText('Connect token') as HTMLInputElement).value).toBe('');
+		});
+	});
+});
+
+describe('Given a disconnect refused because a delete waits unsent', () => {
+	let backend: Backend;
+	const user = userEvent.setup();
+
+	beforeEach(async () => {
+		backend = mockBackend({
+			sync_status: () => live(),
+			sync_disconnect: ({ abandon_deletes }) => {
+				if ((abandon_deletes as string[]).length === 0) throw leaveRefusal;
+				return notConnected;
+			}
+		});
+		await show();
+		await user.click(screen.getByRole('button', { name: 'Disconnect' }));
+		await settle();
+		await user.click(screen.getByRole('button', { name: 'Abandon the delete…' }));
+		await settle();
+		await user.type(screen.getByRole('textbox', { name: /Type tmp-scratch/ }), 'tmp-scratch');
+		await user.click(screen.getByRole('button', { name: 'Abandon and disconnect' }));
+		await settle();
+	});
+
+	afterEach(() => clearMocks());
+
+	it("Then it disconnects abandoning that workspace's delete", () => {
+		const calls = backend.calls.filter((made) => made.command === 'sync_disconnect');
+		expect(calls.at(-1)?.args.abandon_deletes).toEqual(['tmp-scratch']);
 	});
 });

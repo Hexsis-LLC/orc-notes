@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import { api, live } from '$lib/api';
 	import CopyLink from '$lib/components/CopyLink.svelte';
 	import DataMovedNotice from '$lib/components/DataMovedNotice.svelte';
@@ -9,6 +9,7 @@
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { placeHref } from '$lib/nav/map-place';
 	import { placeKey } from '$lib/nav/places';
+	import { keyFor, nameOf } from '$lib/nav/machine';
 	import type { Attachment } from 'svelte/attachments';
 
 	setCrumbs(() => [{ label: 'Workspaces' }]);
@@ -28,10 +29,27 @@
 	};
 
 	let count = $derived(cards.value?.workspaces.length ?? 0);
+	/** Whether other machines' cards are listed, so this machine's are labelled (FR-030). */
+	let othersListed = $derived((cards.value?.workspaces ?? []).some((w) => w.read_only));
 	let queue = $derived(
 		(waiting.value?.workspaces ?? [])
-			.flatMap((group) => group.entries.map((entry) => ({ workspace: group.workspace, entry })))
-			.sort((a, b) => Date.parse(b.entry.updated_at) - Date.parse(a.entry.updated_at))
+			.flatMap((group) =>
+				group.entries.map((entry) => ({
+					workspace: keyFor(group),
+					machine: group.read_only ? (group.machine?.name ?? null) : null,
+					entry
+				}))
+			)
+			.sort(
+				(a, b) =>
+					Date.parse(b.entry.updated_at) - Date.parse(a.entry.updated_at) ||
+					// A tie lists this machine's entry first, then by machine, workspace, and
+					// entry, so the order never depends on the order they arrived in.
+					Number(a.machine !== null) - Number(b.machine !== null) ||
+					(a.machine ?? '').localeCompare(b.machine ?? '') ||
+					a.workspace.localeCompare(b.workspace) ||
+					a.entry.id.localeCompare(b.entry.id)
+			)
 	);
 </script>
 
@@ -71,8 +89,8 @@
 					</div>
 				{:else if cards.value}
 					<ol>
-						{#each cards.value.workspaces as workspace (workspace.name)}
-							<li><WorkspaceCard {workspace} /></li>
+						{#each cards.value.workspaces as workspace (keyFor(workspace))}
+							<li><WorkspaceCard {workspace} labelled={othersListed} /></li>
 						{/each}
 					</ol>
 				{/if}
@@ -90,7 +108,7 @@
 				<p class="hint">Nothing needs you right now.</p>
 			{:else}
 				<ol>
-					{#each queue as { workspace, entry } (`${workspace}/${entry.id}`)}
+					{#each queue as { workspace, machine, entry } (`${workspace}/${entry.id}`)}
 						<!-- Each opens the entry over its place on the map, so Back shows where it is. -->
 						<li
 							data-place={placeKey(workspace, entry.id)}
@@ -102,7 +120,9 @@
 								data-via={placeHref(workspace, entry.id, entry.parent)}
 							>
 								<span class="meta">
-									<span class="ws">{workspace}</span>
+									<span class="ws">
+										{nameOf(workspace)}{#if machine}&nbsp;· {machine}{/if}
+									</span>
 									<span class="id">{entry.id}</span>
 									<RelativeTime iso={entry.updated_at} />
 								</span>

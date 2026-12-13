@@ -62,7 +62,7 @@ mod given_a_deleted_entrys_dismissed_fog {
                 session: Some("s1".to_owned()),
                 entry: None,
             };
-            let map = commands::map(&seeded.state, "ws", &scope).unwrap();
+            let map = commands::map(&seeded.state, None, "ws", &scope).unwrap();
             assert_eq!(
                 lane_fog(&map),
                 [

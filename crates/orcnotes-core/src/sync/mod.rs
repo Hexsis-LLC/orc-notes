@@ -6,10 +6,14 @@
 //! reaches the network: requests are made by the `orcnotes-sync-client`
 //! crate, which the CLI and the app share.
 
+pub mod delete;
 pub mod identity;
 pub mod locate;
 pub mod operation;
 pub mod outbox;
+pub mod receive;
 pub mod scope;
 pub mod settings;
 pub mod snapshot;
+
+pub use receive::apply_workspace_delete;

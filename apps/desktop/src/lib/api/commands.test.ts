@@ -22,6 +22,8 @@ describe('Given the command list', () => {
 			'compare',
 			'activity',
 			'session_log',
+			'session_overview',
+			'harnesses',
 			'machine_instructions',
 			'workspace_instructions',
 			'build_reference',
@@ -44,7 +46,12 @@ describe('Given the command list', () => {
 			'sync_connect',
 			'sync_disconnect',
 			'other_machines',
-			'sync_now'
+			'sync_now',
+			'workspace_delete_preview',
+			'workspace_delete',
+			'close_behaviour',
+			'set_close_behaviour',
+			'answer_close'
 		]);
 	});
 });
@@ -64,6 +71,37 @@ describe('Given a backend', () => {
 			expect(backend.calls[0]).toEqual({
 				command: 'session_log',
 				args: { workspace: 'orc-notes', session: 'orchestrator', before: 42 }
+			});
+		});
+	});
+
+	describe("When another machine's entry is read by its key", () => {
+		beforeEach(async () => {
+			backend = mockBackend({ entry: () => ({}) });
+			await api.entry('ai-share@mac-id', 'e12');
+		});
+
+		it('Then the command gets the workspace and the machine apart', () => {
+			expect(backend.calls[0]).toEqual({
+				command: 'entry',
+				args: { workspace: 'ai-share', machine: 'mac-id', entry: 'e12' }
+			});
+		});
+	});
+
+	describe("When a reference to another machine's entry is built", () => {
+		beforeEach(async () => {
+			backend = mockBackend({ build_reference: () => ({ reference: '' }) });
+			await api.buildReference({ kind: 'entry', workspace: 'ai-share@mac-id', entry: 'e12' });
+		});
+
+		it('Then the command gets the target by name and the machine', () => {
+			expect(backend.calls[0]).toEqual({
+				command: 'build_reference',
+				args: {
+					target: { kind: 'entry', workspace: 'ai-share', entry: 'e12' },
+					machine: 'mac-id'
+				}
 			});
 		});
 	});
@@ -90,6 +128,66 @@ describe('Given a backend', () => {
 
 		it('Then the error keeps the details', () => {
 			expect((failure as ApiError).details).toEqual({ entry: 'e9' });
+		});
+	});
+});
+
+describe('Given a backend for the delete commands', () => {
+	let backend: Backend;
+
+	beforeEach(() => {
+		backend = mockBackend({
+			workspace_delete_preview: () => null,
+			workspace_delete: () => null,
+			sync_disconnect: () => null
+		});
+	});
+
+	afterEach(() => clearMocks());
+
+	describe("When a workspace's delete is previewed", () => {
+		beforeEach(async () => {
+			await api.workspaceDeletePreview('scratch');
+		});
+
+		it('Then the command gets the workspace', () => {
+			expect(backend.calls[0]).toEqual({
+				command: 'workspace_delete_preview',
+				args: { workspace: 'scratch' }
+			});
+		});
+	});
+
+	describe('When a workspace is deleted with the name typed', () => {
+		beforeEach(async () => {
+			await api.workspaceDelete('scratch', 'scratch');
+		});
+
+		it('Then the command gets the workspace and the confirmation', () => {
+			expect(backend.calls[0]).toEqual({
+				command: 'workspace_delete',
+				args: { workspace: 'scratch', confirm: 'scratch' }
+			});
+		});
+	});
+
+	describe('When the machine disconnects abandoning a delete', () => {
+		beforeEach(async () => {
+			await api.syncDisconnect('Leaving.', ['scratch']);
+		});
+
+		it('Then the command gets the workspaces abandoned', () => {
+			expect(backend.calls[0].args).toEqual({ reason: 'Leaving.', abandon_deletes: ['scratch'] });
+		});
+	});
+
+	describe('When the machine disconnects abandoning nothing', () => {
+		beforeEach(async () => {
+			await api.syncDisconnect('Leaving.');
+		});
+
+		it('Then the command abandons no delete', () => {
+			expect(backend.calls[0].args.abandon_deletes).toEqual([]);
 		});
 	});
 });

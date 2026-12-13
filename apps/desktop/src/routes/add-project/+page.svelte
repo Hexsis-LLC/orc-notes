@@ -10,30 +10,50 @@
 	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
 	import Switch from '$lib/components/settings/Switch.svelte';
-	import { harnessName } from '$lib/format/harness';
+	import { harnessName } from '$lib/format/harness.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { toasts } from '$lib/nav/toasts.svelte';
 
 	const harnesses = ['claude-code', 'codex', 't3-code'];
+	/** The choice for a harness that isn't built in (session-overview-harness FR-028). */
+	const OTHER = 'other';
 
 	let harness = $state('claude-code');
+	let otherId = $state('');
+	let otherName = $state('');
 	let repository = $state('');
 	let session = $state('');
 	let rule = $state(false);
 
 	setCrumbs(() => [{ label: 'Add a project' }]);
 
-	// The prompt follows the choices as they change; the core writes it.
+	let other = $derived(harness === OTHER);
+	// Another harness needs its ID and display name before the core can write its prompt.
+	let incomplete = $derived(other && (!otherId.trim() || !otherName.trim()));
+
+	// The prompt follows the choices as they change; the core writes it. An ID
+	// alone goes to the core too, so a refused one shows before the name is typed.
 	const result = live(() =>
-		api.setupPrompt({
-			harness,
-			repository: repository.trim() || null,
-			session: session.trim() || null,
-			repository_rule: rule
-		})
+		other && !otherId.trim()
+			? Promise.resolve(null)
+			: api.setupPrompt({
+					harness: other ? otherId.trim() : harness,
+					harness_name: other ? otherName.trim() || null : null,
+					repository: repository.trim() || null,
+					session: session.trim() || null,
+					repository_rule: rule
+				})
 	);
-	let prompt = $derived(result.value?.prompt ?? null);
-	let error = $derived(result.error?.message ?? null);
+	// The core's refusal names the option it refuses in `details.field`.
+	let field = $derived(result.error?.details?.field ?? null);
+	// Until both are given, only a refused ID shows.
+	let shown = $derived(!incomplete || field === 'harness');
+	let prompt = $derived(incomplete ? null : (result.value?.prompt ?? null));
+	let error = $derived(shown ? (result.error?.message ?? null) : null);
+	let refused = $derived(shown ? field : null);
+	let idRefused = $derived(other && refused === 'harness');
+	let nameRefused = $derived(other && refused === 'harness_name');
+	let sessionRefused = $derived(refused === 'session');
 
 	async function copy() {
 		if (!prompt || error) return;
@@ -66,9 +86,53 @@
 							<span>{harnessName(id)}</span>
 						</label>
 					{/each}
+					<label class={['segment', { on: other }]}>
+						<input type="radio" name="harness" value={OTHER} bind:group={harness} />
+						<span>Other harness</span>
+					</label>
 				</div>
 			{/snippet}
 		</SettingsRow>
+		{#if other}
+			<SettingsRow id="harness-id-label" label="Harness ID">
+				{#snippet value()}
+					<span class="stack">
+						<input
+							class="field mono"
+							type="text"
+							aria-labelledby="harness-id-label"
+							aria-describedby={idRefused ? 'prompt-error' : 'harness-id-note'}
+							aria-invalid={idRefused ? 'true' : undefined}
+							maxlength="64"
+							placeholder="pi-agent"
+							spellcheck="false"
+							autocomplete="off"
+							bind:value={otherId}
+						/>
+						<span class="note" id="harness-id-note">
+							Lowercase letters and digits joined by hyphens. The agent passes it to
+							<code>--harness</code>.
+						</span>
+					</span>
+				{/snippet}
+			</SettingsRow>
+			<SettingsRow id="harness-name-label" label="Display name">
+				{#snippet value()}
+					<input
+						class="field"
+						type="text"
+						aria-labelledby="harness-name-label"
+						aria-describedby={nameRefused ? 'prompt-error' : undefined}
+						aria-invalid={nameRefused ? 'true' : undefined}
+						maxlength="64"
+						placeholder="Pi Agent"
+						spellcheck="false"
+						autocomplete="off"
+						bind:value={otherName}
+					/>
+				{/snippet}
+			</SettingsRow>
+		{/if}
 		<SettingsRow id="repository-label" label="Repository">
 			{#snippet value()}
 				<input
@@ -88,8 +152,8 @@
 					class="field"
 					type="text"
 					aria-labelledby="session-label"
-					aria-describedby={error ? 'prompt-error' : undefined}
-					aria-invalid={error ? 'true' : undefined}
+					aria-describedby={sessionRefused ? 'prompt-error' : undefined}
+					aria-invalid={sessionRefused ? 'true' : undefined}
 					placeholder="orchestrator"
 					spellcheck="false"
 					autocomplete="off"
@@ -119,6 +183,8 @@
 		</div>
 		{#if error}
 			<p class="error" id="prompt-error" role="alert">{error}</p>
+		{:else if incomplete}
+			<p class="note">Give the harness's ID and display name, and the prompt registers it.</p>
 		{/if}
 		<!-- Read-only text: a code block in a region that takes focus, so it scrolls by keyboard. -->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -162,6 +228,7 @@
 	}
 	.segments {
 		display: inline-flex;
+		flex-wrap: wrap;
 		padding: 2px;
 		gap: 2px;
 		border: 1px solid var(--line);
@@ -204,6 +271,22 @@
 		background: transparent;
 		color: var(--text);
 		font: inherit;
+	}
+	.field.mono {
+		font: var(--type-id);
+	}
+	.stack {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
+	}
+	.note {
+		color: var(--text-3);
+		text-wrap: pretty;
+	}
+	.prompt > .note {
+		margin: 0 0 var(--space-2);
+		padding: 0 var(--space-4);
 	}
 	.field::placeholder {
 		color: var(--text-3);

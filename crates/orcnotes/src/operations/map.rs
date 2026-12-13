@@ -8,11 +8,11 @@
 
 use crate::cli::{
     BodyArgs, ChecklistCommand, CheckpointCommand, Command, EntryChangeArgs, EntryCommand,
-    FogCommand, FollowUpFlags, FrictionCommand, HumanNoteArgs, HumanNoteCommand, HumanNoteFlags,
-    HumanNotesArgs, InitArgs, InstructionsArgs, InstructionsCommand, LinkArgs, LinkTarget, LogArgs,
-    LogCommand, MachineCommand, NextStepFlags, PolicyArgs, PolicyCommand, RequiredNextStep,
-    RetroArgs, RetroCommand, SessionCommand, StatusCommand, TransitionCommand, UnlinkArgs,
-    WorkflowCommand, WorkspaceCommand,
+    FogCommand, FollowUpFlags, FrictionCommand, HarnessCommand, HumanNoteArgs, HumanNoteCommand,
+    HumanNoteFlags, HumanNotesArgs, InitArgs, InstructionsArgs, InstructionsCommand, LinkArgs,
+    LinkTarget, LogArgs, LogCommand, MachineCommand, NextStepFlags, PolicyArgs, PolicyCommand,
+    RequiredNextStep, RetroArgs, RetroCommand, SessionCommand, StatusCommand, TransitionCommand,
+    UnlinkArgs, WorkflowCommand, WorkspaceCommand,
 };
 use orcnotes_core::sync::operation::{self as op, Body, Operation, Ref, StatusRef};
 use orcnotes_core::sync::scope;
@@ -170,6 +170,23 @@ impl Naming<'_> {
         .ok_or_else(|| missing("machine", name))
     }
 
+    /// The machine an instruction is scoped to, by its name or global ID,
+    /// among the machines the writer knows (sync-service FR-032).
+    fn scope_machine(&self, name: &str) -> Result<Ref> {
+        scope::writer()
+            .and_then(|writer| {
+                writer
+                    .known
+                    .into_iter()
+                    .find(|machine| machine.gid == name || machine.name.eq_ignore_ascii_case(name))
+            })
+            .map(|machine| Ref {
+                gid: machine.gid,
+                was: machine.name,
+            })
+            .ok_or_else(|| missing("machine", name))
+    }
+
     /// The name the acting workspace has now, before the write changes it.
     fn workspace_name(&self) -> Result<String> {
         Ok(self.conn.query_row(
@@ -263,6 +280,7 @@ impl Naming<'_> {
 
     fn body<T>(&self, args: T) -> Result<Body<T>> {
         Ok(Body {
+            scrubbed: None,
             v: op::BODY_VERSION,
             session: self.session.map(|name| self.session(name)).transpose()?,
             carry_out: self
@@ -291,10 +309,11 @@ pub fn records(command: &Command) -> bool {
 }
 
 /// Whether the write acts in a workspace, so its envelope names one: every
-/// write but `machine add` and a global or harness instruction's change.
+/// write but `machine add`, `harness add`, and a global or harness
+/// instruction's change.
 pub fn in_workspace(command: &Command) -> bool {
     match command {
-        Command::Machine(_) => false,
+        Command::Machine(_) | Command::Harness(_) => false,
         Command::Instructions(InstructionsArgs {
             command: Some(InstructionsCommand::Add { layer, .. }),
             ..
@@ -398,6 +417,12 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                 reason: reason.clone(),
             })?)
         }
+        Command::Harness(HarnessCommand::Add { id, name }) => {
+            Operation::HarnessAdd(n.body(op::HarnessAdd {
+                id: id.clone(),
+                name: name.clone(),
+            })?)
+        }
         Command::Session(session) => match session {
             SessionCommand::Start { name, harness } => {
                 Operation::SessionStart(n.body(op::SessionStart {
@@ -475,19 +500,35 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                 layer,
                 harness,
                 cadence,
-            } => Operation::InstructionAdd(n.body(op::InstructionAdd {
-                text: text.clone(),
-                layer: layer.to_string(),
-                harness: harness.clone(),
-                cadence: cadence.to_string(),
-            })?),
-            InstructionsCommand::Edit { id, text, cadence } => {
-                Operation::InstructionEdit(n.body(op::InstructionEdit {
-                    instruction: n.instruction(id)?,
+                machine,
+            } => Operation::InstructionAdd(
+                n.body(op::InstructionAdd {
                     text: text.clone(),
-                    cadence: cadence.as_ref().map(ToString::to_string),
-                })?)
-            }
+                    layer: layer.to_string(),
+                    harness: harness.clone(),
+                    cadence: cadence.to_string(),
+                    machine: machine
+                        .as_deref()
+                        .map(|name| n.scope_machine(name))
+                        .transpose()?,
+                })?,
+            ),
+            InstructionsCommand::Edit {
+                id,
+                text,
+                cadence,
+                machine,
+                any_machine,
+            } => Operation::InstructionEdit(n.body(op::InstructionEdit {
+                instruction: n.instruction(id)?,
+                text: text.clone(),
+                cadence: cadence.as_ref().map(ToString::to_string),
+                scope: match (machine, any_machine) {
+                    (Some(name), _) => Some(op::ScopeChange::Machine(n.scope_machine(name)?)),
+                    (None, true) => Some(op::ScopeChange::AnyMachine),
+                    (None, false) => None,
+                },
+            })?),
             InstructionsCommand::Remove { id, reason } => {
                 Operation::InstructionRemove(n.body(op::InstructionRemove {
                     instruction: n.instruction(id)?,
@@ -1356,7 +1397,12 @@ pub fn command_of(
         Operation::WorkspaceSnapshot(_)
         | Operation::MachineSnapshot(_)
         | Operation::WorkspaceLocate(_)
-        | Operation::OperationPart(_) => return Ok(None),
+        | Operation::OperationPart(_)
+        // An erased operation applies as nothing; a delete is applied by
+        // `orcnotes_core::sync::apply_workspace_delete`, not as a command
+        // (workspace-delete FR-009, FR-011).
+        | Operation::OperationErased(_)
+        | Operation::WorkspaceDelete(_) => return Ok(None),
         Operation::WorkspaceCreate(b) => Command::Init(InitArgs {
             empty: matches!(b.args.source, op::InitSource::Empty),
             from: match &b.args.source {
@@ -1392,6 +1438,10 @@ pub fn command_of(
         Operation::MachineAdd(b) => Command::Machine(MachineCommand::Add {
             name: b.args.name.clone(),
             reason: b.args.reason.clone(),
+        }),
+        Operation::HarnessAdd(b) => Command::Harness(HarnessCommand::Add {
+            id: b.args.id.clone(),
+            name: b.args.name.clone(),
         }),
         Operation::SessionStart(b) => Command::Session(SessionCommand::Start {
             name: b.args.name.clone(),
@@ -1431,16 +1481,24 @@ pub fn command_of(
                 .collect::<Result<_>>()?,
             reload: b.args.answer == op::CheckAnswer::Reload,
         }),
+        // A machine scope replays by its global ID, which the command
+        // takes as readily as a name (sync-service FR-032).
         Operation::InstructionAdd(b) => instructions(InstructionsCommand::Add {
             text: b.args.text.clone(),
             layer: parse(&b.args.layer)?,
             harness: b.args.harness.clone(),
             cadence: parse(&b.args.cadence)?,
+            machine: b.args.machine.as_ref().map(|r| r.gid.clone()),
         }),
         Operation::InstructionEdit(b) => instructions(InstructionsCommand::Edit {
             id: n.instruction(&b.args.instruction)?,
             text: b.args.text.clone(),
             cadence: b.args.cadence.as_deref().map(parse).transpose()?,
+            machine: match &b.args.scope {
+                Some(op::ScopeChange::Machine(r)) => Some(r.gid.clone()),
+                _ => None,
+            },
+            any_machine: b.args.scope == Some(op::ScopeChange::AnyMachine),
         }),
         Operation::InstructionRemove(b) => instructions(InstructionsCommand::Remove {
             id: n.instruction(&b.args.instruction)?,
@@ -1765,8 +1823,13 @@ pub fn command_of(
             follow_ups: n.follow_ups(&b.args.follow_ups)?,
         }),
     };
-    let (session, carry_out) =
-        operation.common(|common| (common.session.clone(), common.carry_out.clone()));
+    // A scrubbed operation's session no longer exists anywhere, so it
+    // replays with none and carries nothing out (workspace-delete FR-010).
+    let (session, carry_out) = if operation.is_scrubbed() {
+        (None, Vec::new())
+    } else {
+        operation.common(|common| (common.session.clone(), common.carry_out.clone()))
+    };
     let kind = operation.kind();
     Ok(Some(Replayed {
         command,

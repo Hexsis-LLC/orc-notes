@@ -300,7 +300,7 @@ mod given_an_unfinished_entry {
     }
 
     #[test]
-    fn when_entry_next_gives_the_next_step_it_has_then_it_is_refused_as_no_change() {
+    fn when_entry_next_gives_the_next_step_it_has_then_it_exits_0_unchanged() {
         let env = setup();
 
         let run = s1(
@@ -316,7 +316,10 @@ mod given_an_unfinished_entry {
             ],
         );
 
-        assert_eq!(refusal(&run), (1, "NO_CHANGE".to_owned()));
+        assert_eq!(
+            (run.code, run.json()["data"]["changed"].clone()),
+            (0, false.into())
+        );
     }
 
     #[test]
@@ -627,7 +630,8 @@ mod given_unfinished_and_waiting_entries {
 
         fn act() -> String {
             let env = setup_waiting();
-            env.ok(&["session", "resume", "s1"]).stdout
+            env.ok(&["session", "resume", "s1", "--harness", "claude-code"])
+                .stdout
         }
 
         #[test]
@@ -650,7 +654,7 @@ mod given_unfinished_and_waiting_entries {
     fn when_the_session_is_resumed_as_json_then_its_waiting_entries_carry_the_next_step() {
         let env = setup_waiting();
 
-        let resumed = env.json(&["session", "resume", "s1"]);
+        let resumed = env.json(&["session", "resume", "s1", "--harness", "claude-code"]);
 
         assert_eq!(
             resumed["data"]["waiting_on_human"][0]["next_step"],

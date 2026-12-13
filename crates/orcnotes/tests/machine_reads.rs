@@ -693,7 +693,9 @@ fn given_a_workspace_only_the_mac_holds_when_init_copies_from_it_then_the_advice
 }
 
 /// Two other machines each hold a global instruction with the same number,
-/// and this machine has none (AC-027).
+/// and this machine has none (AC-027). Machines number by slot from phase 5
+/// (FR-035), so only a machine not yet updated still clashes: Arch's copy
+/// takes the Mac's number, as an older build would have given it.
 #[test]
 fn given_two_machines_global_instructions_with_one_number_when_its_reference_is_shown_then_it_is_ambiguous()
  {
@@ -720,19 +722,28 @@ fn given_two_machines_global_instructions_with_one_number_when_its_reference_is_
     ]);
     arch.ok(&["sync", "now"]);
     let pc = pc(&service);
-    let id = |env: &Env| {
-        json_outside(env, &["instructions", "list", "--layer", "global"])["data"]["instructions"][0]
-            ["id"]
+    let id =
+        json_outside(&mac, &["instructions", "list", "--layer", "global"])["data"]["instructions"]
+            [0]["id"]
             .as_str()
             .unwrap()
-            .to_owned()
-    };
-    assert_eq!(id(&mac), id(&arch));
+            .to_owned();
+    let held = orcnotes::holders::Holdings::read(&pc.data).unwrap();
+    let arch_copy = held
+        .copies
+        .iter()
+        .find(|copy| copy.machine.name == "arch")
+        .unwrap();
+    let conn = rusqlite::Connection::open(arch_copy.dir.join("orcnotes.db")).unwrap();
+    orcnotes_core::sync::scope::register(&conn).unwrap();
+    conn.execute(
+        "UPDATE instructions SET number = ?1 WHERE workspace_id IS NULL",
+        [id[1..].parse::<i64>().unwrap()],
+    )
+    .unwrap();
+    drop(conn);
 
-    let refused = json_outside(
-        &pc,
-        &["show", &format!("orcnotes:///instruction/{}", id(&mac))],
-    );
+    let refused = json_outside(&pc, &["show", &format!("orcnotes:///instruction/{id}")]);
 
     assert_eq!(refused["error"]["code"], "REFERENCE_AMBIGUOUS");
 }
@@ -844,6 +855,68 @@ mod given_a_copy_being_rebuilt_on_a_machine_that_disconnected {
                 .as_str()
                 .unwrap()
                 .contains("sync now"),
+            "{refused}"
+        );
+    }
+}
+
+/// The Mac deleted its `repo`, and the PC's copy received the delete
+/// (workspace-delete FR-008, FR-011): a read of the Mac's `repo` on the PC
+/// is refused as deleted there, and says nothing on the PC needs doing.
+mod given_the_mac_deleted_its_workspace_held_on_the_pc {
+    use super::*;
+    use support::terminal::{Stdout, run_at_terminal};
+
+    fn act() -> (SyncService, Env, Env) {
+        let (service, mac, pc) = setup();
+        let deleted = run_at_terminal(
+            &mac,
+            &mac.repo,
+            &["workspace", "delete", "repo"],
+            b"repo\n",
+            Stdout::Terminal,
+        );
+        assert_eq!(deleted.code, 0, "{deleted:?}");
+        mac.ok(&["sync", "now"]);
+        pc.ok(&["sync", "now"]);
+        (service, mac, pc)
+    }
+
+    #[test]
+    fn when_it_is_read_with_machine_then_it_is_refused_as_deleted() {
+        let (_service, _mac, pc) = act();
+
+        let refused = json_outside(
+            &pc,
+            &["entry", "list", "--machine", "mac", "--workspace", "repo"],
+        );
+
+        assert_eq!(refused["error"]["code"], "WORKSPACE_DELETED");
+    }
+
+    #[test]
+    fn when_its_reference_is_shown_then_it_is_refused_as_deleted() {
+        let (_service, _mac, pc) = act();
+
+        let refused = json_outside(&pc, &["show", "orcnotes://mac@repo"]);
+
+        assert_eq!(refused["error"]["code"], "WORKSPACE_DELETED");
+    }
+
+    #[test]
+    fn when_it_is_read_with_machine_then_the_message_says_nothing_here_needs_doing() {
+        let (_service, _mac, pc) = act();
+
+        let refused = json_outside(
+            &pc,
+            &["entry", "list", "--machine", "mac", "--workspace", "repo"],
+        );
+
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .unwrap()
+                .ends_with("Nothing on this machine needs doing."),
             "{refused}"
         );
     }

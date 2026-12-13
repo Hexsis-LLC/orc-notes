@@ -19,6 +19,9 @@ const REMOVED_SESSION_ENV: &str = "ORCNOTES_SESSION";
 
 pub struct Context {
     pub verbose: bool,
+    /// Whether `--json` was given: a command only a person completes
+    /// refuses it (workspace-delete FR-002).
+    pub json: bool,
     pub workspace_flag: Option<String>,
     pub session_flag: Option<String>,
     /// The pending instructions `--for` names, which the session write
@@ -42,15 +45,46 @@ pub struct Context {
     replaying: Option<crate::operations::Replaying>,
     /// Whether a write of the command committed.
     committed: bool,
+    /// The folder the command runs in, when not the process's.
+    cwd: Option<PathBuf>,
     /// The other machine's read-only copy a read reads, with `--machine`
     /// (sync-service FR-028).
     reading: Option<crate::holders::Copy>,
+    /// Notices opening the store gave, such as instructions it moved to this
+    /// machine's slot's numbers (sync-service phase 5, FR-035).
+    notices: Vec<String>,
+}
+
+/// What a session write whose repeat is harmless did (issue #141).
+#[derive(Debug)]
+pub enum Outcome<T> {
+    /// It changed its subject: the work's value and the instructions due.
+    Changed(T, Vec<Instruction>),
+    /// It asked for exactly the state its subject is already in, so it
+    /// wrote nothing: the core's `NO_CHANGE` refusal, saying why.
+    Unchanged(Error),
 }
 
 impl Context {
+    /// The context with `store` as its database, for a command run in
+    /// process against a data folder of its own, as tests do; give the
+    /// store its writer first on a connected machine.
+    pub fn with_store(mut self, store: Store) -> Context {
+        self.store = Some(store);
+        self
+    }
+
+    /// The context running in the folder `cwd` rather than the process's,
+    /// for a command run in process, as tests do.
+    pub fn with_cwd(mut self, cwd: PathBuf) -> Context {
+        self.cwd = Some(cwd);
+        self
+    }
+
     pub fn new(cli: &Cli, command: String) -> Context {
         Context {
             verbose: cli.verbose,
+            json: cli.json,
             workspace_flag: cli.workspace.clone(),
             session_flag: cli.session.clone(),
             carry_out: cli.carry_out.clone(),
@@ -61,7 +95,9 @@ impl Context {
             recording: None,
             replaying: None,
             committed: false,
+            cwd: None,
             reading: None,
+            notices: Vec::new(),
         }
     }
 
@@ -69,6 +105,11 @@ impl Context {
     /// copy, instead of this machine's database.
     pub fn read_from(&mut self, copy: crate::holders::Copy) {
         self.reading = Some(copy);
+    }
+
+    /// The notices opening the store gave, once.
+    pub fn take_notices(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notices)
     }
 
     /// The other machine's copy the command reads, if any.
@@ -99,6 +140,7 @@ impl Context {
     ) -> Context {
         Context {
             verbose: false,
+            json: false,
             workspace_flag: None,
             session_flag: session,
             carry_out,
@@ -109,7 +151,9 @@ impl Context {
             recording: None,
             replaying: Some(replaying),
             committed: false,
+            cwd: None,
             reading: None,
+            notices: Vec::new(),
         }
     }
 
@@ -139,7 +183,11 @@ impl Context {
         let located = self.locator().ok();
         let session = self.session_flag.clone();
         let carry_out = self.carry_out.clone();
+        let files = orcnotes_core::sync::settings::Files::in_dir(&self.store()?.data_dir());
         let result = self.store()?.write(|tx| {
+            // A machine connected before identities were recorded records
+            // its current one in its first write (workspace-delete FR-015).
+            orcnotes_core::sync::identity::record_current(tx, &files)?;
             let located = located
                 .as_ref()
                 .and_then(|locator| workspace::find(tx, locator).ok());
@@ -227,14 +275,40 @@ impl Context {
             // On a connected machine, its writes are by it (sync-service
             // FR-014): they take short IDs in its slot and record it.
             let files = orcnotes_core::sync::settings::Files::default_location()?;
-            store.set_writer(orcnotes_core::sync::settings::writer(&files)?);
+            let writer = orcnotes_core::sync::settings::writer(&files)?;
+            // A connected machine's own global, harness, and machine
+            // instructions take its slot's numbers, once, after a backup
+            // (sync-service phase 5, FR-035).
+            store.set_writer(writer.clone());
+            if let Some(writer) = &writer {
+                let moved =
+                    orcnotes_core::sync::snapshot::move_to_slot_numbers(&mut store, writer)?;
+                if !moved.is_empty() {
+                    let moves: Vec<String> = moved
+                        .iter()
+                        .map(|moved| format!("{} is now {}", moved.from, moved.to))
+                        .collect();
+                    self.notices.push(format!(
+                        "this machine's global, harness, and machine instructions now take numbers ending in its slot, {}, followed by 0, so no other machine's share them: {}; an old number answers INSTRUCTION_RENUMBERED with its new one",
+                        writer.this.slot,
+                        moves.join(", ")
+                    ));
+                }
+                // Other machines' instructions, kept here from their copies,
+                // before the command works out what's due (FR-033).
+                let kept = crate::kept::keep(&mut store, writer)?;
+                self.notices.extend(kept);
+            }
             self.store = Some(store);
         }
         Ok(self.store.as_mut().expect("opened above"))
     }
 
     pub fn cwd(&self) -> Result<PathBuf> {
-        Ok(std::env::current_dir()?)
+        match &self.cwd {
+            Some(cwd) => Ok(cwd.clone()),
+            None => Ok(std::env::current_dir()?),
+        }
     }
 
     /// The canonical folder the command runs in, when it names a workspace
@@ -264,6 +338,18 @@ impl Context {
     /// found by its name here, or the one the operation creates; for a
     /// machine-level write, which names none, its acting session's.
     fn replay_locator(&self, replaying: &crate::operations::Replaying) -> Result<Locator> {
+        // A machine-level write with no acting session, such as a global
+        // instruction's change, acts in no workspace, as it did where it
+        // was written outside any (sync-service phase 5).
+        if replaying.workspace_gid.is_none()
+            && replaying.session_gid.is_none()
+            && replaying.created.is_none()
+        {
+            return Err(Error::new(
+                ErrorCode::NotInWorkspace,
+                "the operation acts in no workspace",
+            ));
+        }
         let found = match (
             &replaying.workspace_gid,
             &replaying.session_gid,
@@ -286,14 +372,27 @@ impl Context {
                 .ok(),
             _ => None,
         };
+        // A machine-level write with no acting session, as a scrubbed one
+        // whose session no longer exists anywhere, acts in no workspace
+        // (workspace-delete FR-010).
+        let machine_level = replaying.workspace_gid.is_none()
+            && replaying.session_gid.is_none()
+            && replaying.created.is_none();
         found
             .or_else(|| replaying.created.as_ref().map(|(name, _)| name.clone()))
             .map(Locator::Named)
             .ok_or_else(|| {
-                Error::new(
-                    ErrorCode::WorkspaceNotFound,
-                    "the operation names a workspace this machine hasn't received",
-                )
+                if machine_level {
+                    Error::new(
+                        ErrorCode::NotInWorkspace,
+                        "the operation is a machine-level write with no acting session, so it acts in no workspace",
+                    )
+                } else {
+                    Error::new(
+                        ErrorCode::WorkspaceNotFound,
+                        "the operation names a workspace this machine hasn't received",
+                    )
+                }
             })
     }
 
@@ -345,6 +444,20 @@ impl Context {
         self.store()?.read(f)
     }
 
+    /// Runs a read against this machine's database even when the command
+    /// reads another machine's copy: only for checks this machine makes,
+    /// such as whether it accepts a harness, never to read its work in the
+    /// copy's place (sync-service FR-028).
+    pub fn read_this_machine<T>(
+        &mut self,
+        f: impl FnOnce(&Transaction<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let reading = self.reading.take();
+        let read = self.store().and_then(|store| store.read(f));
+        self.reading = reading;
+        read
+    }
+
     /// Runs a read against the current workspace.
     pub fn read<T>(
         &mut self,
@@ -357,9 +470,17 @@ impl Context {
                     "--machine reads another machine's copy, which has no checkout here; name the workspace with --workspace <name>",
                 )
             })?;
-            return copy
+            let read = copy
                 .open()?
                 .read(|tx| f(tx, &workspace::find_by_name(tx, &name)?));
+            // A name that machine deleted is refused as deleted there, as
+            // a reference to it is (workspace-delete FR-008).
+            return match read {
+                Err(error) if error.code == ErrorCode::WorkspaceNotFound => {
+                    Err(crate::holders::deleted_in(copy, &name).unwrap_or(error))
+                }
+                read => read,
+            };
         }
         let locator = self.locator()?;
         self.store()?.read(|tx| {
@@ -419,6 +540,42 @@ impl Context {
         f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
         self.write_in_session(options, f)
+    }
+
+    /// [`Context::session_write_with`] for a write whose repeat is harmless
+    /// (issue #141). When it asks for exactly the state its subject is
+    /// already in, the core refuses it with a `NO_CHANGE` marked as a
+    /// repeat, which rolls the transaction back, so it wrote, counted,
+    /// settled, and acknowledged nothing: it comes back as
+    /// [`Outcome::Unchanged`] with that refusal. The refusal stands for a
+    /// write with `--for`, since a write that changes nothing carries out no
+    /// instruction, and for a replay, whose operation recorded a change.
+    pub fn session_write_or_repeat<T>(
+        &mut self,
+        options: WriteOptions<'_>,
+        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+    ) -> Result<Outcome<T>> {
+        match self.write_in_session(options, f) {
+            Ok((value, due)) => Ok(Outcome::Changed(value, due)),
+            Err(error) if error.code == ErrorCode::NoChange && error.repeat => {
+                if self.is_replaying() {
+                    return Err(error);
+                }
+                if !self.carry_out.is_empty() {
+                    let ids = self.carry_out.join(" ");
+                    let session = self.acting_session().unwrap_or_default();
+                    return Err(Error {
+                        message: format!(
+                            "{}, so this write carries out no instruction; acknowledge what it names with `orcnotes instructions ack {ids} --session {session}` instead",
+                            error.message
+                        ),
+                        ..error
+                    });
+                }
+                Ok(Outcome::Unchanged(error))
+            }
+            Err(error) => Err(error),
+        }
     }
 
     fn write_in_session<T>(

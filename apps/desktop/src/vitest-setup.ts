@@ -18,7 +18,11 @@ if (typeof window !== 'undefined') {
 	HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
 		this.open = true;
 	};
+	// A browser fires `close` when an open dialog closes, which a component may
+	// listen for to return focus.
 	HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+		if (!this.open) return;
 		this.open = false;
+		this.dispatchEvent(new Event('close'));
 	};
 }

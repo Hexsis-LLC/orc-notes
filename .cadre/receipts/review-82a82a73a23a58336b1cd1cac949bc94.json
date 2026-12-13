@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "operationId": "review-82a82a73a23a58336b1cd1cac949bc94",
+  "kind": "review",
+  "status": "completed",
+  "approvalDigest": "30e6e6729cc5dd154ef389c2985edf2e353de2b78e7ef00f4597b18880c82fda",
+  "baseCommit": "84cd6cf09266b8966e1bcb50f085ada43681c031",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "f325805b5df0290f2b579130c43fa84b016ebee79cbef08b21e64335174a19a1"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "7d63f566d6927d07dec94d506a3b7de75280c22fc6d1afaca2a53a220aa74590"
+    }
+  ]
+}

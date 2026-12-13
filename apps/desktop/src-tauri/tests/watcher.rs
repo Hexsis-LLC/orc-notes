@@ -41,6 +41,7 @@ mod given_the_watcher_on_a_database {
                     let _ = tx.send(());
                 },
                 |_| {},
+                || {},
             );
             std::thread::sleep(watcher::INTERVAL * 2);
 
@@ -220,5 +221,38 @@ mod given_the_watcher_on_a_data_folder_with_sync_settings {
         std::fs::remove_file(dir.path().join("sync.json")).unwrap();
 
         assert!(watcher.poll_settings().is_some());
+    }
+}
+
+// The sidebar's update offer and Settings follow `orcnotes update checks`
+// run from the CLI, which writes the data folder's `settings.json` (PR #170
+// review, Medium).
+mod given_the_watcher_on_a_data_folder_with_update_settings {
+    use super::*;
+
+    fn setup() -> (tempfile::TempDir, watcher::Watcher) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = orcnotes_core::updates::settings_path(dir.path());
+        orcnotes_core::updates::set_check_for_updates(&path, true).unwrap();
+        let mut watcher = watcher::Watcher::new(dir.path());
+        watcher.poll_update_settings();
+        (dir, watcher)
+    }
+
+    #[test]
+    fn when_nothing_changes_then_nothing_is_reported() {
+        let (_dir, mut watcher) = setup();
+
+        assert!(!watcher.poll_update_settings());
+    }
+
+    #[test]
+    fn when_update_checks_are_turned_off_from_outside_then_the_change_is_reported() {
+        let (dir, mut watcher) = setup();
+        let path = orcnotes_core::updates::settings_path(dir.path());
+
+        orcnotes_core::updates::set_check_for_updates(&path, false).unwrap();
+
+        assert!(watcher.poll_update_settings());
     }
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
+	import { resolve } from '$lib/nav/route';
 	import { page } from '$app/state';
 	import { api, live } from '$lib/api';
 	import { fieldName, fieldValue } from '$lib/components/entry/diff';

@@ -16,13 +16,13 @@ Until two-way sync, a machine keeps every other machine's work in a **Read-only 
 
 A reference may name the owning machine before its workspace, `orcnotes://<machine>@<workspace>/…`, in every form of [ADR 0003](0003-references-and-ids.md) and ADR 0009, and before the empty host of a global or harness instruction, `orcnotes://<machine>@/instruction/<i>`. The machine's name is percent-encoded by ADR 0003's rule and matched ignoring case, since the service keeps names unique ignoring case.
 
-| The reference | Resolves to |
-| --- | --- |
-| Names this machine | This machine's database. |
-| Names another machine | That machine's copy only; an unknown name is `MACHINE_UNKNOWN`. |
-| Names none, and this machine holds the name | This machine's, as before, with a notice giving every other machine's reference to a workspace of that name. |
-| Names none, and one other machine holds it | That machine's copy. |
-| Names none, and several other machines hold it | Refused with `REFERENCE_AMBIGUOUS`, listing each machine's reference. |
+| The reference                                  | Resolves to                                                                                                  |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Names this machine                             | This machine's database.                                                                                     |
+| Names another machine                          | That machine's copy only; an unknown name is `MACHINE_UNKNOWN`.                                              |
+| Names none, and this machine holds the name    | This machine's, as before, with a notice giving every other machine's reference to a workspace of that name. |
+| Names none, and one other machine holds it     | That machine's copy.                                                                                         |
+| Names none, and several other machines hold it | Refused with `REFERENCE_AMBIGUOUS`, listing each machine's reference.                                        |
 
 Every reference from before keeps its meaning. A reference is built with the machine when the workspace is another machine's, or when another machine holds a workspace with the same name, so a reference copied on the Mac from the Linux machine's workspace opens the same entry on the Linux machine, where the qualifier names itself. Otherwise it's built as before.
 

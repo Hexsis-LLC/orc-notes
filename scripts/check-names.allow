@@ -58,6 +58,7 @@ apps/desktop/src-tauri/tauri.conf.json :: ^[[:space:]]*"ornotes"$ # the app regi
 crates/orcnotes/tests/support/mod.rs :: starts_with\("ORNOTES_"\) # the harness clears any inherited ORNOTES_ variable
 scripts/install-cli.sh :: was `ornotes` before the rename|\$bin/ornotes|every OR Notes build|'<!-- ornotes-skill-version: '|'"ornotes '|closed_quote\}' ornotes # refuses while the old CLI is in ~/.local/bin, by the CLI's rules
 apps/desktop/src/lib/nav/open.ts :: an old OR Notes link|before the rename, ornotes://|'ornotes://' # the router rewrites old links
+apps/desktop/tests/layout/overlays.spec.ts :: 'ornotes://skills' # a layout test opens an old link to show its toast
 apps/desktop/src/lib/nav/deep-links.ts :: an old ornotes:// one|'ornotes://' # the app opens old links
 apps/desktop/src/lib/markdown/parse.ts :: An old ornotes:// link|'ornotes' # old links in Markdown route in the app
 apps/desktop/src/lib/components/DataMovedNotice.svelte :: from OR Notes|Your OR Notes data # says the data moved from OR Notes

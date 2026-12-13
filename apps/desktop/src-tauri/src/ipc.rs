@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 /// Every command the app registers, in the contract's order. The front end
 /// pins the same list (ADR 0007): adding one needs review against the
 /// read-only boundary.
-pub const COMMANDS: [&str; 36] = [
+pub const COMMANDS: [&str; 43] = [
     "database_status",
     "workspaces",
     "waiting_on_you",
@@ -26,6 +26,8 @@ pub const COMMANDS: [&str; 36] = [
     "compare",
     "activity",
     "session_log",
+    "session_overview",
+    "harnesses",
     "machine_instructions",
     "workspace_instructions",
     "build_reference",
@@ -49,6 +51,11 @@ pub const COMMANDS: [&str; 36] = [
     "sync_disconnect",
     "other_machines",
     "sync_now",
+    "workspace_delete_preview",
+    "workspace_delete",
+    "close_behaviour",
+    "set_close_behaviour",
+    "answer_close",
 ];
 
 #[tauri::command(rename_all = "snake_case")]
@@ -67,91 +74,183 @@ pub async fn waiting_on_you(state: State<'_, AppState>) -> CommandResult {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn workspace(state: State<'_, AppState>, workspace: String) -> CommandResult {
-    commands::workspace(&state, &workspace)
+pub async fn workspace(
+    state: State<'_, AppState>,
+    machine: Option<String>,
+    workspace: String,
+) -> CommandResult {
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::workspace(&state, machine.as_deref(), &workspace),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn entries(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
     filter: Option<FilterArgs>,
 ) -> CommandResult {
-    commands::entries(&state, &workspace, &filter.unwrap_or_default())
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::entries(
+            &state,
+            machine.as_deref(),
+            &workspace,
+            &filter.unwrap_or_default(),
+        ),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn map(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
     scope: Option<ScopeArgs>,
 ) -> CommandResult {
-    commands::map(&state, &workspace, &scope.unwrap_or_default())
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::map(
+            &state,
+            machine.as_deref(),
+            &workspace,
+            &scope.unwrap_or_default(),
+        ),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn entry(state: State<'_, AppState>, workspace: String, entry: String) -> CommandResult {
-    commands::entry(&state, &workspace, &entry)
+pub async fn entry(
+    state: State<'_, AppState>,
+    machine: Option<String>,
+    workspace: String,
+    entry: String,
+) -> CommandResult {
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::entry(&state, machine.as_deref(), &workspace, &entry),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn human_note(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
     entry: String,
     version: Option<i64>,
 ) -> CommandResult {
-    commands::human_note(&state, &workspace, &entry, version)
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::human_note(&state, machine.as_deref(), &workspace, &entry, version),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn history(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
     entry: String,
 ) -> CommandResult {
-    commands::history(&state, &workspace, &entry)
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::history(&state, machine.as_deref(), &workspace, &entry),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn version(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
     entry: String,
     version: i64,
 ) -> CommandResult {
-    commands::version(&state, &workspace, &entry, version)
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::version(&state, machine.as_deref(), &workspace, &entry, version),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn compare(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
     entry: String,
     from: i64,
     to: i64,
 ) -> CommandResult {
-    commands::compare(&state, &workspace, &entry, from, to)
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::compare(&state, machine.as_deref(), &workspace, &entry, from, to),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn activity(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
     session: Option<String>,
     before: Option<i64>,
 ) -> CommandResult {
-    commands::activity(&state, &workspace, session.as_deref(), before)
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::activity(
+            &state,
+            machine.as_deref(),
+            &workspace,
+            session.as_deref(),
+            before,
+        ),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn session_log(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
     session: String,
     before: Option<i64>,
 ) -> CommandResult {
-    commands::session_log(&state, &workspace, &session, before)
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::session_log(&state, machine.as_deref(), &workspace, &session, before),
+    )
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn session_overview(
+    state: State<'_, AppState>,
+    machine: Option<String>,
+    workspace: String,
+    session: String,
+) -> CommandResult {
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::session_overview(&state, machine.as_deref(), &workspace, &session),
+    )
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn harnesses(state: State<'_, AppState>) -> CommandResult {
+    commands::harnesses(&state)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -162,14 +261,23 @@ pub async fn machine_instructions(state: State<'_, AppState>) -> CommandResult {
 #[tauri::command(rename_all = "snake_case")]
 pub async fn workspace_instructions(
     state: State<'_, AppState>,
+    machine: Option<String>,
     workspace: String,
 ) -> CommandResult {
-    commands::workspace_instructions(&state, &workspace)
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::workspace_instructions(&state, machine.as_deref(), &workspace),
+    )
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn build_reference(target: TargetArgs) -> CommandResult {
-    commands::build_reference(&target)
+pub async fn build_reference(
+    state: State<'_, AppState>,
+    machine: Option<String>,
+    target: TargetArgs,
+) -> CommandResult {
+    commands::build_reference(&state, machine.as_deref(), &target)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -220,9 +328,11 @@ pub async fn update_status(state: State<'_, AppState>) -> CommandResult {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn set_update_check(state: State<'_, AppState>, enabled: bool) -> CommandResult {
-    let result = commands::set_update_check(&state, enabled);
+pub async fn set_update_check<R: Runtime>(app: AppHandle<R>, enabled: bool) -> CommandResult {
+    let result = commands::set_update_check(&app.state::<AppState>(), enabled);
     if result.is_ok() {
+        // The sidebar's offer, and every other Settings, follow the switch.
+        let _ = app.emit(updater::SETTINGS_CHANGED_EVENT, ());
         crate::applog::line(format!(
             "turned update checks {}",
             if enabled { "on" } else { "off" }
@@ -232,7 +342,8 @@ pub async fn set_update_check(state: State<'_, AppState>, enabled: bool) -> Comm
 }
 
 /// Checks for a newer release through the updater plugin, on a blocking
-/// thread, since the check waits on the network.
+/// thread, since the check waits on the network. While another check is
+/// asking, it asks nothing and answers `{outcome: "checking"}`.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn check_for_updates<R: Runtime>(app: AppHandle<R>) -> CommandResult {
     tauri::async_runtime::spawn_blocking(move || {
@@ -240,7 +351,12 @@ pub async fn check_for_updates<R: Runtime>(app: AppHandle<R>) -> CommandResult {
         let source = updater::AppReleaseSource::new(app.clone());
         #[cfg(not(target_os = "macos"))]
         let source = updater::NoReleaseSource;
-        commands::check_for_updates_with(&app.state::<AppState>(), &source)
+        // Every window, not only the one that asked, shows the check running,
+        // then reloads what it found.
+        let tell = |event: updater::CheckEvent| {
+            let _ = app.emit(event.name(), event.payload());
+        };
+        commands::check_for_updates_telling(&app.state::<AppState>(), &source, &tell)
     })
     .await
     .map_err(|error| CommandError::new("IO", error.to_string()))?
@@ -312,6 +428,72 @@ pub fn quit_app<R: Runtime>(app: AppHandle<R>) {
     app.exit(0);
 }
 
+/// The close behaviour and whether the window can be kept running now. On
+/// Linux that asks the session bus for a tray host, so it runs on a
+/// blocking thread (close-to-menu-bar FR-011).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn close_behaviour<R: Runtime>(app: AppHandle<R>) -> CommandResult {
+    let can_keep_running = keep_running_check(&app).await;
+    commands::close_behaviour(&app.state::<AppState>(), can_keep_running)
+}
+
+/// Sets the close behaviour from Settings › General, and tells every open
+/// Settings (close-to-menu-bar FR-009, FR-010).
+#[tauri::command(rename_all = "snake_case")]
+pub async fn set_close_behaviour<R: Runtime>(app: AppHandle<R>, on_close: String) -> CommandResult {
+    let can_keep_running = keep_running_check(&app).await;
+    let result =
+        commands::set_close_behaviour(&app.state::<AppState>(), &on_close, can_keep_running);
+    if result.is_ok() {
+        let _ = app.emit(crate::close::CHANGED_EVENT, ());
+        crate::applog::line(format!("close behaviour set to {on_close}"));
+    }
+    result
+}
+
+/// The close prompt's answer: remembers it when asked, then hides the
+/// window to keep running, or quits (close-to-menu-bar FR-005). Keep running
+/// checks again that something brings the window back, since a bar may have
+/// gone while the prompt was open, and quits if nothing does, as a close
+/// does then.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn answer_close<R: Runtime>(
+    app: AppHandle<R>,
+    choice: String,
+    remember: bool,
+) -> CommandResult {
+    let chosen = commands::answer_close(&app.state::<AppState>(), &choice, remember)?;
+    crate::applog::line(format!(
+        "close prompt answered {choice}{}",
+        if remember { ", remembered" } else { "" }
+    ));
+    if remember {
+        let _ = app.emit(crate::close::CHANGED_EVENT, ());
+    }
+    let can_keep_running = match chosen {
+        crate::close::Choice::KeepRunning => keep_running_check(&app).await,
+        crate::close::Choice::Quit => false,
+    };
+    match crate::close::answer(chosen, || can_keep_running) {
+        crate::close::CloseAction::Hide => crate::close::keep_running(&app),
+        _ => {
+            if chosen == crate::close::Choice::KeepRunning {
+                crate::applog::line("nothing brings the window back, so keep running quits");
+            }
+            app.exit(0);
+        }
+    }
+    Ok(json!(null))
+}
+
+/// Whether the window can be kept running now, asked on a blocking thread.
+async fn keep_running_check<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::close::can_keep_running_here(&app))
+        .await
+        .unwrap_or(false)
+}
+
 #[tauri::command(rename_all = "snake_case")]
 pub async fn sync_status(state: State<'_, AppState>) -> CommandResult {
     commands::sync_status(&state)
@@ -347,6 +529,7 @@ pub async fn sync_connect<R: Runtime>(
     workspaces: Vec<String>,
     machine: orcnotes_core::sync::snapshot::MachineShare,
     renumber: Vec<orcnotes_core::instruction::Renumbered>,
+    abandon_deletes: Option<Vec<String>>,
 ) -> CommandResult {
     tauri::async_runtime::spawn_blocking(move || {
         let result = commands::sync_connect(
@@ -356,6 +539,7 @@ pub async fn sync_connect<R: Runtime>(
             workspaces,
             machine,
             renumber,
+            &abandon_deletes.unwrap_or_default(),
         );
         if result.is_ok() {
             crate::applog::line(format!("connected to the sync service at {url}"));
@@ -367,12 +551,45 @@ pub async fn sync_connect<R: Runtime>(
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn sync_disconnect(state: State<'_, AppState>, reason: String) -> CommandResult {
-    let result = commands::sync_disconnect(&state, &reason);
+pub async fn sync_disconnect(
+    state: State<'_, AppState>,
+    reason: String,
+    abandon_deletes: Option<Vec<String>>,
+) -> CommandResult {
+    let result = commands::sync_disconnect(&state, &reason, &abandon_deletes.unwrap_or_default());
     if result.is_ok() {
         crate::applog::line("disconnected from the sync service");
     }
     result
+}
+
+/// What deleting a workspace would remove, through the read-only store.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn workspace_delete_preview(
+    state: State<'_, AppState>,
+    workspace: String,
+    machine: Option<String>,
+) -> CommandResult {
+    commands::workspace_delete_preview(&state, machine.as_deref(), &workspace)
+}
+
+/// Deletes a workspace once `confirm` is its name, on a blocking thread,
+/// since the delete's checkpoint may wait for readers.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn workspace_delete<R: Runtime>(
+    app: AppHandle<R>,
+    workspace: String,
+    confirm: String,
+) -> CommandResult {
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = commands::workspace_delete(&app.state::<AppState>(), &workspace, &confirm);
+        if result.is_ok() {
+            crate::applog::line(format!("deleted the workspace {workspace}"));
+        }
+        result
+    })
+    .await
+    .map_err(|error| CommandError::new("IO", error.to_string()))?
 }
 
 /// The invoke handler for every command in [`COMMANDS`].
@@ -392,6 +609,8 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         compare,
         activity,
         session_log,
+        session_overview,
+        harnesses,
         machine_instructions,
         workspace_instructions,
         build_reference,
@@ -415,5 +634,10 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         sync_disconnect,
         other_machines,
         sync_now,
+        workspace_delete_preview,
+        workspace_delete,
+        close_behaviour,
+        set_close_behaviour,
+        answer_close,
     ]
 }

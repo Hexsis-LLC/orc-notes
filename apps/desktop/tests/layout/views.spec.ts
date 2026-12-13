@@ -25,6 +25,22 @@ for (const view of views) {
 	}
 }
 
+// Another machine's views open under /m/<id>/w/… through the reroute hook,
+// and show its read-only bar, not a 404 (sync-service AC-026).
+for (const view of views.filter((v) => v.machine)) {
+	test.describe(`Given ${view.name}`, () => {
+		test(`When it opens at ${view.url}, then the read-only bar names ${view.machine!.name}`, async ({
+			page
+		}) => {
+			await openView(page, view.url, 'macos', 1200);
+
+			await expect(
+				page.getByRole('note', { name: `${view.machine!.name}'s workspace, read-only` })
+			).toBeVisible();
+		});
+	});
+}
+
 for (const database of databaseScreens) {
 	test.describe(`Given the ${database} database screen`, () => {
 		test(`When the window is resized from ${widths[0]} to ${widths.at(-1)} px, then at no width does anything scroll the page, stick out, or overlap`, async ({
