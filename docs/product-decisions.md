@@ -339,6 +339,8 @@ Accepted on 2026-11-29. The owner said: "I do want the desktop app to be live…
 
 Changed on 2026-11-30: on Linux the refresh shortcut is Ctrl+R in place of ⌘R, and it still never reloads the webview ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
 
+Changed on 2026-12-13: the toolbar's time of the last update, and its exact time on hover, show in the person's local time zone, as every time in the app does ([decision](#show-every-time-in-the-persons-local-time-zone)).
+
 ## Design the desktop app functionally, with strict alignment
 
 Accepted on 2026-11-29. The owner said: "for the desktop app, we really should use the impeccable scale… I do not want fancy design. I want functional design that looks good, and I'm very, very pedantic on good alignment and good UI principles… minimal but not minimal in the extremities… Maybe some nice gradients, or I don't know if I want really neon colors or not. Probably want more prototypes… I don't want you to go through impeccable like 'give the user a design direction'…" So the desktop app is functional, clean, and uncluttered: minimal, but not stark. The owner is pedantic about alignment and UI principles, so the design keeps one spacing scale, shared edges and baselines, columns that line up across rows, and tabular numerals. The `impeccable` skill's design rules and craft floor guide the work, without its direction interview. Prototypes come first: the owner reviews prototype treatments, and the one the owner picks, with the owner's comments, becomes the design brief. The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
@@ -923,6 +925,15 @@ Asked whether a session's `orcnotes://` reference should open the Overview, the 
 This reverses part of [Make every write explicit](#make-every-write-explicit): harness names no longer come from a closed set that grows only on purpose. The Cadre track `session-overview-harness` builds it ([spec](../.cadre/tracks/session-overview-harness/spec.md), [ADR 0026](adr/0026-registered-harnesses.md)).
 
 Changed on 2026-12-13: the owner approved the Overview's prototype (Pane v3) with Overview first in the tab row, then List, Map, Kanban, Activity, Instructions, and Log, where decision 2 first put it beside the Log tab. Relayed by the orchestrator; revision 2 of the track's spec says the same.
+
+## Show every time in the person's local time zone
+
+Accepted on 2026-12-13. The owner said, relayed by the orchestrator: "Frontend should show time (wherever we are showing date and/or time) in local time, not UTC. We can save time in UTC." The owner saw UTC times in the review screenshots of the Session Overview tab ([PR #205](https://github.com/Hexsis-LLC/orc-notes/pull/205)), which ran in a headless browser set to UTC. So:
+
+- Every date and time the desktop app shows a person, on screen, in a tooltip, or in an accessible name, is in the time zone of the machine it runs on, with the offset wherever it shows an exact time. That covers the relative times and the exact time on hover ([desktop-app FR-004](../.cadre/archive/desktop-app/spec.md)), the toolbar's last update, the revisit time on an entry's Compare page, and the date in a refusal that says a workspace was renamed or deleted.
+- Times stay stored and sent in UTC, as RFC 3339 ([ADR 0002](adr/0002-storage-location-and-schema-shape.md), [ADR 0004](adr/0004-cli-output-contract.md)). The front end formats each one into the person's zone, and the core doesn't format times for the app. Where a refusal's message names a date, the front end rewrites it from the refusal's time in its details. What the CLI prints for agents doesn't change, and neither does what the app copies or shows for agents and tools: references, commands, and file paths stay machine-readable.
+- The sync service's web UI shows no UTC time either. It is rendered on the server with no JavaScript ([tech stack](../.cadre/tech-stack.md)), so it can't learn the reader's time zone: the Connect token page says how long the token works, "for the next hour", in place of the UTC time it stops, and the other pages say how long ago a machine was seen. The orchestrator chose this under the owner's standing rules, since a script would change the stack.
+- The front-end tests run in Asia/Kolkata, UTC+5:30, so a time shown in UTC fails them, on CI's UTC runners too, and review screenshots use the time zone of the machine that takes them, never UTC ([desktop-app.md](development/desktop-app.md#check-every-layout)). The desktop crate's tests pin the wording of the two refusals' dates that the front end rewrites.
 
 ## Open
 

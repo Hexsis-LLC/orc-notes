@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-fa35a843a02bd614590aa899461c6386",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "cb72ca3af6d982b75318705c0be8c6e673d6bbcd6e9e604df3222a51365e3a5e",
+  "baseCommit": "4e2e688d2c4b96391a8002aafbec9ebe3fa0c98e",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/replay-builtin-harness-add-review.json",
+      "sha256": "d58d1749dc0c1bafddafb66b340e8e30d61e94ecae7efdbf25ee44fba40e0a0f"
+    }
+  ]
+}

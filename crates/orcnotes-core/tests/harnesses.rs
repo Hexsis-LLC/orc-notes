@@ -599,6 +599,46 @@ mod given_a_replay {
         assert!(added.is_ok(), "{added:?}");
     }
 
+    // A later release may build in an ID an earlier one let a machine
+    // register: the writer registered it, so the replay writes its row with
+    // the recorded gid, or the copy would stop for good (issue #217).
+    mod when_a_harness_add_for_a_built_in_id_is_replayed {
+        use super::*;
+
+        fn act() -> TestWorkspace {
+            let mut test = TestWorkspace::new();
+            test.test
+                .store
+                .write(|tx| replaying_one_row(|| harness::add(tx, "t3-code", "T3 Code")))
+                .expect("the replayed registration is accepted");
+            test
+        }
+
+        #[test]
+        fn then_its_registration_is_written_with_the_recorded_gid() {
+            let mut test = act();
+
+            let registrations = test.read(harness::own_for_others);
+
+            assert!(
+                registrations
+                    .iter()
+                    .any(|registration| registration.id == "t3-code"
+                        && registration.gid == "0193a1b2-0000-7000-8000-0000000000d1"),
+                "{registrations:?}"
+            );
+        }
+
+        #[test]
+        fn then_the_built_in_harness_still_answers_for_the_id() {
+            let mut test = act();
+
+            let found = test.read(|tx| harness::find(tx, "t3-code"));
+
+            assert!(found.is_some_and(|harness| harness.built_in));
+        }
+    }
+
     #[test]
     fn when_a_session_resumes_without_a_harness_then_it_keeps_its_harness() {
         let mut test = TestWorkspace::new();
