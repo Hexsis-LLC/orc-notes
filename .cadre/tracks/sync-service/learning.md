@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":12,"planRevision":14,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":13,"planRevision":15,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 12
-- Plan revision: 14
+- Spec revision: 13
+- Plan revision: 15
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -34,6 +34,7 @@ Reassessed in revision 11: the round-1 review fixes add `MACHINE_UPDATE_REQUIRED
 Reassessed in revision 12: FR-019's and FR-039's wording follows the review fixes and the orchestrator's answer on a rewind that can't be made; `actionable-refusals` applies to the reworded `WORKSPACE_EXISTS` advice, which a test follows, and to `SYNC_WORKSPACE_STOPPED` (new), which names why and `orcnotes sync rebuild` once a rebuild has failed. The new T6.10 follows the same patterns. The patterns, their hashes, and their applicability are unchanged.
 Reassessed in revision 13: `actionable-refusals` applies to `MACHINE_UPDATE_REQUIRED` counting only the machines the sync service lists, so its advice to update a machine always names one that can be, and to `WORKSPACE_NOT_LINKED` on another service naming the machine whose snapshot it waits for. `scope-guards-to-the-change` applies to the first linking machine sharing a linked workspace only when the old service no longer listed its owning machine. The patterns, their hashes, and their applicability are unchanged.
 Reassessed in revision 14: `scope-guards-to-the-change` applies to the new service's order deciding a linked workspace's owning machine: a later snapshot of a workspace already shared there applies as nothing, logged, and never replaces it, so a machine's stale read of the old service's machines can't make a second owner. `actionable-refusals` applies to `WORKSPACE_NOT_LINKED` while a machine waits, whose refusal still names the machine it expects and clears with the first snapshot numbered, from whichever machine. The patterns and their hashes are unchanged.
+Reassessed in revision 15: `actionable-refusals` applies to `WORKSPACE_NOT_LINKED` on a machine that shared a linked workspace on another service, which clears with `orcnotes sync now` once its catch-up reaches its own snapshot. `scope-guards-to-the-change` applies to the replacement that follows when another machine's snapshot came first: it replaces only that workspace, after a backup, and logs how many of its rows here the snapshot lacks. The patterns and their hashes are unchanged.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: The decisions and the sync service
