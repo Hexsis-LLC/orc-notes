@@ -1199,6 +1199,68 @@ mod given_the_macs_writes_arriving_over_a_backlog_of_the_pcs_unconfirmed_ones {
     }
 }
 
+mod given_the_macs_lines_alternating_with_a_copys_over_the_pcs_backlog {
+    use super::*;
+
+    /// How many lines the mac and the box each log, in turn, so the pc
+    /// receives twice as many arrivals, alternating between the workspace
+    /// linked here and the box's, which the pc holds in a copy.
+    const TURNS: usize = 40;
+    const ARRIVALS: usize = 2 * TURNS;
+    const BACKLOG: usize = 100;
+
+    /// The mac and the box log [`TURNS`] lines each, in turn, each sent as
+    /// it's written; the pc then logs [`BACKLOG`] lines of its own, unsent
+    /// and so unconfirmed, and catches up.
+    fn act() -> orcnotes::copies::CaughtUp {
+        let (service, mac, pc) = setup();
+        let (_, token) = service.add_machine("box");
+        let boxed = Env::new();
+        boxed.ok(&["init"]);
+        boxed.ok(&["session", "start", "b1", "--harness", "codex"]);
+        boxed.ack_pending("b1");
+        connect(&boxed, &service, &token);
+        boxed.ok(&["sync", "now"]);
+        pc.ok(&["sync", "now"]);
+        for env in [&mac, &pc, &boxed] {
+            env.relax_context_check();
+        }
+        for number in 0..TURNS {
+            write_in(
+                &mac,
+                "s1",
+                &["log", "add", &format!("From the mac {number}")],
+            );
+            write_in(
+                &boxed,
+                "b1",
+                &["log", "add", &format!("From the box {number}")],
+            );
+        }
+        log_queued(&pc, "p1", "From the pc", BACKLOG);
+        let files = orcnotes_core::sync::settings::Files::in_dir(&pc.data);
+        orcnotes::copies::catch_up(&files, orcnotes_sync_client::INTERACTIVE).unwrap()
+    }
+
+    mod when_the_pc_catches_up {
+        use super::*;
+
+        /// An operation applied into a copy whose lock is free commits
+        /// nothing first, so the next arrival here doesn't rewind the
+        /// backlog again (round 3 of PR #210's review, M).
+        #[test]
+        fn then_it_replays_at_most_three_times_the_arrivals_and_its_backlog() {
+            let caught = act();
+
+            assert!(
+                caught.replays <= 3 * (ARRIVALS + BACKLOG),
+                "{} replays",
+                caught.replays
+            );
+        }
+    }
+}
+
 mod given_the_macs_entry_and_then_a_line_of_a_workspace_the_pc_holds_in_a_copy {
     use super::*;
 

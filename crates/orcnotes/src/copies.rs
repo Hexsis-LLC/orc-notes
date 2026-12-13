@@ -305,9 +305,12 @@ pub(crate) fn advance(tx: &rusqlite::Connection, key: &str, seq: i64) -> Result<
 /// this machine's own database ([`crate::linked::Own`]), where this
 /// machine's own operations, relayed back, are confirmed. That commits as
 /// it goes, at most [`crate::linked::PER_TRANSACTION`] operations a
-/// transaction, or as many as it rewound, and before each operation applied
-/// into a copy; this
-/// machine's cursor moves at the end.
+/// transaction, or as many as it rewound, the operations applied into
+/// copies meanwhile counted too; and before an operation applied into a
+/// copy whose `apply.lock` another applier holds, so this database's write
+/// lock is never held while it waits for one, or that names instructions,
+/// which it reads from this database as committed. This machine's cursor
+/// moves at the end.
 pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied> {
     let mut applied = Applied::default();
     let mut own = crate::linked::Own::new(data);
@@ -333,11 +336,25 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
         }
         let outcome = match route(data, &op.envelope) {
             Route::Own => own.arrive(op)?,
-            // What the catch-up applied here so far commits first, so this
-            // database's write lock isn't held while the copy applies.
+            // A copy that's free applies at once, beside the open
+            // transaction here, so the next arrival here needn't rewind this
+            // machine's backlog again (round 3 of PR #210's review, M). One
+            // another applier holds is waited for only once what the
+            // catch-up applied here has committed, so this database's write
+            // lock is never held meanwhile.
             Route::Copy(copy) => {
-                own.commit_so_far()?;
-                apply_one(data, &copy, op, &mut own)?
+                own.alongside()?;
+                let dir = copy_dir(data, &copy);
+                std::fs::create_dir_all(&dir)?;
+                let free = if instruction_gids(&op.envelope)?.is_empty() {
+                    try_lock_copy(&dir)?
+                } else {
+                    None
+                };
+                if free.is_none() {
+                    own.commit_so_far()?;
+                }
+                apply_one(data, &copy, op, &mut own, free)?
             }
             Route::Unsettled(copies) => {
                 own.commit_so_far()?;
@@ -384,14 +401,22 @@ pub(crate) enum Outcome {
     Retry(Retrying),
 }
 
+/// Applies `op` into the copy of `machine`, or where it turns out to apply
+/// once that copy's `apply.lock` is this applier's: `held`, when it's
+/// already taken, or waited for, which only a caller holding no
+/// transaction of `own` does.
 fn apply_one(
     data: &Path,
     machine: &str,
     op: &Relayed,
     own: &mut crate::linked::Own<'_>,
+    held: Option<std::fs::File>,
 ) -> Result<Outcome> {
     let dir = copy_dir(data, machine);
-    let lock = lock_copy(&dir)?;
+    let lock = match held {
+        Some(lock) => lock,
+        None => lock_copy(&dir)?,
+    };
     // Where it applies is settled once the copy is this applier's: linked
     // here while this waited, it applies here now; and a copy that was
     // being rebuilt, or couldn't be read, may turn out not to hold the
@@ -404,12 +429,20 @@ fn apply_one(
         Route::Copy(settled) if settled != machine => {
             drop(lock);
             let dir = copy_dir(data, &settled);
-            let _lock = lock_copy(&dir)?;
+            std::fs::create_dir_all(&dir)?;
+            let _lock = match try_lock_copy(&dir)? {
+                Some(lock) => lock,
+                None => {
+                    own.commit_so_far()?;
+                    lock_copy(&dir)?
+                }
+            };
             apply_locked(&dir, op)
         }
         Route::Copy(_) => apply_locked(&dir, op),
         Route::Unsettled(copies) => {
             drop(lock);
+            own.commit_so_far()?;
             settle(data, &copies, op, own)
         }
     }
@@ -421,7 +454,8 @@ fn apply_one(
 /// copies that can't say are rebuilt from the service's first operation at
 /// the next Sync now, which routes it again, rather than one that doesn't
 /// hold its workspace stopping on it while the one that does misses it
-/// (round 3 of PR #209's review, L).
+/// (round 3 of PR #209's review, L). The caller holds no transaction of
+/// `own`.
 fn settle(
     data: &Path,
     copies: &[String],
@@ -433,7 +467,7 @@ fn settle(
     }
     match route(data, &op.envelope) {
         Route::Own => own.arrive(op),
-        Route::Copy(copy) => apply_one(data, &copy, op, own),
+        Route::Copy(copy) => apply_one(data, &copy, op, own, None),
         Route::Unsettled(_) => Ok(Outcome::Skipped),
     }
 }
