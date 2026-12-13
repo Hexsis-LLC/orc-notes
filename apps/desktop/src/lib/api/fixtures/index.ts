@@ -1011,13 +1011,26 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		const prompt = prompts[`${o.harness}${rule}`];
 		if (prompt) return { prompt };
 		// Another harness: the core's sample for pi-agent, renamed (FR-028).
+		// Each refusal names the option it refuses, as the core's do.
 		if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(o.harness))
 			throw new Refusal(
 				'INVALID_NAME',
-				`'${o.harness}' isn't a valid harness ID: use lowercase letters and digits joined by single hyphens, at most 64 characters`
+				`'${o.harness}' isn't a valid harness ID: use lowercase letters and digits joined by single hyphens, at most 64 characters`,
+				{ field: 'harness' }
 			);
 		if (!o.harness_name)
-			throw new Refusal('HARNESS_UNKNOWN', `'${o.harness}' isn't a harness Orc Notes builds in`);
+			throw new Refusal('HARNESS_UNKNOWN', `'${o.harness}' isn't a harness Orc Notes builds in`, {
+				field: 'harness_name'
+			});
+		const builtIn = fixtureHarnesses.find(
+			(h) => h.built_in && h.name.toLowerCase() === o.harness_name!.toLowerCase()
+		);
+		if (builtIn)
+			throw new Refusal(
+				'HARNESS_EXISTS',
+				`${builtIn.name} is the built-in harness ${builtIn.id}'s name; choose it above, or give ${o.harness} another name`,
+				{ field: 'harness_name' }
+			);
 		return {
 			prompt: prompts[`pi-agent${rule}`]
 				.replaceAll('pi-agent', o.harness)
