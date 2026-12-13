@@ -590,6 +590,74 @@ mod given_the_pc_linked_to_the_macs_workspace {
         }
     }
 
+    /// Round 3 of PR #209's review, L (#213): the box's copy of the pc
+    /// can't be read, and its copy of the mac is being rebuilt, so neither
+    /// can say whether it holds `repo` when the pc writes.
+    mod when_neither_of_the_boxs_copies_can_say_what_it_holds {
+        use super::*;
+
+        /// The box syncs while another process rebuilds its copy of the
+        /// mac, holding its lock, and ends that rebuild a little later.
+        fn act() -> (SyncService, Env, Env, Env) {
+            let (service, mac, pc, bx) = three();
+            let pcs = bx.data.join("sync").join("machines").join(machine_id(&pc));
+            std::fs::create_dir_all(&pcs).unwrap();
+            for suffix in ["", "-wal", "-shm"] {
+                let _ = std::fs::remove_file(
+                    pcs.join(format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE)),
+                );
+            }
+            std::fs::write(
+                pcs.join(orcnotes_core::store::DATABASE_FILE),
+                "not a database",
+            )
+            .unwrap();
+            let macs = copy_of(&bx, "mac").dir;
+            let lock = std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(macs.join("apply.lock"))
+                .unwrap();
+            lock.lock().unwrap();
+            std::fs::write(macs.join(orcnotes::copies::REBUILDING), "").unwrap();
+            write_in(
+                &pc,
+                "p1",
+                &[
+                    "entry",
+                    "add",
+                    "From the pc",
+                    "--workflow",
+                    "work",
+                    "--status",
+                    "todo",
+                ],
+            );
+            let rebuild = std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(2));
+                std::fs::remove_file(macs.join(orcnotes::copies::REBUILDING)).unwrap();
+                drop(lock);
+            });
+            bx.run(&["--json", "sync", "now"]);
+            rebuild.join().unwrap();
+            (service, mac, pc, bx)
+        }
+
+        #[test]
+        fn when_the_box_syncs_then_its_copy_of_the_mac_holds_the_pcs_entry() {
+            let (_service, _mac, _pc, bx) = act();
+
+            let held = count_in_copy(
+                &bx,
+                "mac",
+                "SELECT COUNT(*) FROM entries WHERE title = 'From the pc'",
+            );
+
+            assert_eq!(held, 1);
+        }
+    }
+
     /// Review round 2 of PR #209, H2: while the box rebuilds its copy of
     /// the pc, which holds no workspace of the mac's, the mac's operations
     /// of `repo` still apply into the box's copy of the mac.

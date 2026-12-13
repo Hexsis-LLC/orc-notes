@@ -339,6 +339,10 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
                 own.commit_so_far()?;
                 apply_one(data, &copy, op, &mut own)?
             }
+            Route::Unsettled(copies) => {
+                own.commit_so_far()?;
+                settle(data, &copies, op, &mut own)?
+            }
         };
         match outcome {
             Outcome::Applied => applied.applied += 1,
@@ -404,6 +408,33 @@ fn apply_one(
             apply_locked(&dir, op)
         }
         Route::Copy(_) => apply_locked(&dir, op),
+        Route::Unsettled(copies) => {
+            drop(lock);
+            settle(data, &copies, op, own)
+        }
+    }
+}
+
+/// Applies `op`, which none of `copies` could say it holds, once each is
+/// whole: each copy's `apply.lock` is waited for in turn, as a rebuild
+/// holds it, and the route read again. One still unsettled is left: the
+/// copies that can't say are rebuilt from the service's first operation at
+/// the next Sync now, which routes it again, rather than one that doesn't
+/// hold its workspace stopping on it while the one that does misses it
+/// (round 3 of PR #209's review, L).
+fn settle(
+    data: &Path,
+    copies: &[String],
+    op: &Relayed,
+    own: &mut crate::linked::Own<'_>,
+) -> Result<Outcome> {
+    for copy in copies {
+        drop(lock_copy(&copy_dir(data, copy))?);
+    }
+    match route(data, &op.envelope) {
+        Route::Own => own.arrive(op),
+        Route::Copy(copy) => apply_one(data, &copy, op, own),
+        Route::Unsettled(_) => Ok(Outcome::Skipped),
     }
 }
 
@@ -415,6 +446,11 @@ enum Route {
     Own,
     /// The copy of this machine, by its global ID.
     Copy(String),
+    /// One of these copies, by their machines' global IDs, the writer's
+    /// first: none of them can say whether it holds the workspace, being
+    /// rebuilt or unreadable, and no other copy is known to (round 3 of PR
+    /// #209's review, L).
+    Unsettled(Vec<String>),
 }
 
 /// Where `envelope`, another machine's operation, applies: into this
@@ -480,7 +516,9 @@ enum AppliesInto {
 /// the workspace. A copy being rebuilt, or one that can't be read, may hold
 /// the workspace: with no copy known to hold it and the writer's copy known
 /// not to, the operation goes to that copy, whose applier settles the route
-/// once the copy is whole (review of PR #209, L2). Neither decides an
+/// once the copy is whole (review of PR #209, L2); with the writer's copy
+/// unable to say too, the route is [`Route::Unsettled`] (round 3 of that
+/// review, L). Neither decides an
 /// operation the writer's copy may hold, nor a share or a workspace's first
 /// operation: one copy rebuilt while the writer writes never takes the
 /// writer's workspace (review round 2 of PR #209, H2). The copy of
@@ -527,14 +565,20 @@ fn route_of(
     }
     holders.sort();
     unknown.sort();
-    let unknown = unknown
-        .into_iter()
-        .next()
-        .filter(|_| applies == AppliesInto::Holder && writers == Some(false));
-    match holders.into_iter().next().or(unknown) {
-        Some(machine) => Route::Copy(machine),
-        None => sender,
+    if let Some(holder) = holders.into_iter().next() {
+        return Route::Copy(holder);
     }
+    if applies != AppliesInto::Holder || unknown.is_empty() {
+        return sender;
+    }
+    // The writer's copy can't say either: which copy holds it is settled
+    // once each is whole, never by guessing the writer's.
+    if writers.is_none() {
+        let mut copies = vec![machine.to_owned()];
+        copies.extend(unknown);
+        return Route::Unsettled(copies);
+    }
+    unknown.into_iter().next().map_or(sender, Route::Copy)
 }
 
 /// Whether this machine's own database, in `data`, holds the workspace
@@ -1694,7 +1738,7 @@ pub fn apply_relayed(
                         page.stopped.push(stop(data, &holder, seq, &error.message)?);
                     }
                     Route::Own => stop_linked(data, &raw["envelope"], seq, &error.message)?,
-                    Route::Copy(_) => {}
+                    Route::Copy(_) | Route::Unsettled(_) => {}
                 }
                 let op = raw["envelope"]["op"].as_str().unwrap_or_default();
                 set_cursor(data, seq, op)?;
@@ -2062,13 +2106,14 @@ mod tests {
         }
     }
 
-    /// Review round 2 of PR #209, H2: neither the writer's copy nor the
-    /// copy being rebuilt can say whether it holds the workspace.
+    /// Review round 2 of PR #209, H2, and round 3, L: neither the writer's
+    /// copy nor the copy being rebuilt can say whether it holds the
+    /// workspace.
     mod given_a_copy_being_rebuilt_and_the_writers_copy_unreadable {
         use super::*;
 
         #[test]
-        fn when_an_operation_is_routed_then_it_goes_to_its_writers_copy() {
+        fn when_an_operation_is_routed_then_it_waits_to_be_settled_between_the_two() {
             let data = tempfile::tempdir().unwrap();
             let writers = copy_dir(data.path(), WRITER);
             std::fs::create_dir_all(&writers).unwrap();
@@ -2082,7 +2127,10 @@ mod tests {
 
             let routed = route_of(data.path(), WRITER, Some(GID), AppliesInto::Holder, None);
 
-            assert_eq!(routed, Route::Copy(WRITER.to_owned()));
+            assert_eq!(
+                routed,
+                Route::Unsettled(vec![WRITER.to_owned(), OWNER.to_owned()])
+            );
         }
     }
 
