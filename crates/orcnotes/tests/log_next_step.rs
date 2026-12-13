@@ -490,6 +490,236 @@ mod given_e1_overdue {
 
 /// Session s1 holding e1 "ship" in `work`/`doing` with the next step
 /// "Carry on." taken by the agent.
+// Review round 1 of #222, M1: `log add` takes `--runs-on` as `entry next`
+// does, so a line can repeat a next step that runs on a named machine.
+mod given_e1_whose_next_step_runs_on_buildbox {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.ok(&["machine", "add", "buildbox", "--reason", "The build box."]);
+        env.write(&[
+            "entry",
+            "add",
+            "ship",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+            "--next-step",
+            "Carry on.",
+            "--next-by",
+            "agent",
+            "--runs-on",
+            "buildbox",
+        ]);
+        env
+    }
+
+    fn log_on_buildbox(env: &Env, text: &str, step: &str) -> Run {
+        env.run(&[
+            "--json",
+            "--session",
+            "s1",
+            "log",
+            "add",
+            text,
+            "--entry",
+            "e1",
+            "--next-step",
+            step,
+            "--next-by",
+            "agent",
+            "--runs-on",
+            "buildbox",
+        ])
+    }
+
+    fn versions(env: &Env) -> usize {
+        env.json(&["entry", "history", "e1"])["data"]["versions"]
+            .as_array()
+            .unwrap()
+            .len()
+    }
+
+    mod when_a_line_repeats_its_step_owner_and_machine {
+        use super::*;
+
+        fn act() -> (Env, usize, Run) {
+            let env = setup();
+            let before = versions(&env);
+            let run = log_on_buildbox(&env, "Same plan.", "Carry on.");
+            (env, before, run)
+        }
+
+        #[test]
+        fn then_it_writes_the_line_and_no_new_version() {
+            let (env, before, run) = act();
+            assert_eq!(
+                (run.code, last_line(&env)["text"].clone(), versions(&env)),
+                (0, serde_json::json!("Same plan."), before),
+                "{}",
+                run.stderr
+            );
+        }
+
+        #[test]
+        fn then_the_entry_keeps_its_machine() {
+            let (env, _, _) = act();
+            let shown = env.json(&["entry", "show", "e1"]);
+            assert_eq!(shown["data"]["entry"]["runs_on"], "buildbox", "{shown}");
+        }
+    }
+
+    mod when_it_drifts_and_a_line_repeats_its_step_owner_and_machine {
+        use super::*;
+
+        fn act() -> (Env, usize, Run) {
+            let env = setup();
+            name_in_log(&env, 3);
+            let before = line_count(&env);
+            let run = log_on_buildbox(&env, "Same plan again.", "Carry on.");
+            (env, before, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_drifting() {
+            let (_, _, run) = act();
+            assert_eq!(
+                run.json()["error"]["code"],
+                "ENTRY_DRIFTING",
+                "{}",
+                run.stdout
+            );
+        }
+
+        #[test]
+        fn then_it_writes_no_line() {
+            let (env, before, _) = act();
+            assert_eq!(line_count(&env), before);
+        }
+    }
+
+    mod when_a_line_gives_it_a_new_step_on_the_same_machine {
+        use super::*;
+
+        fn act() -> Env {
+            let env = setup();
+            log_on_buildbox(&env, "New plan.", STEP);
+            env
+        }
+
+        #[test]
+        fn then_the_entry_takes_the_step_and_keeps_its_machine() {
+            let env = act();
+            let entry = env.json(&["entry", "show", "e1"])["data"]["entry"].clone();
+            assert_eq!(
+                (entry["next_step"].clone(), entry["runs_on"].clone()),
+                (serde_json::json!(STEP), serde_json::json!("buildbox")),
+                "{entry}"
+            );
+        }
+    }
+
+    mod when_it_drifts_and_a_plain_line_names_it {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            name_in_log(&env, 3);
+            let run = env.run(&[
+                "--json",
+                "--session",
+                "s1",
+                "log",
+                "add",
+                "Plain again.",
+                "--entry",
+                "e1",
+            ]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_its_first_command_keeps_the_machine() {
+            let (_, run) = act();
+            let command = first_command(&run);
+            assert!(command.contains("--runs-on buildbox"), "{command}");
+        }
+
+        #[test]
+        fn then_its_first_command_run_with_a_real_step_keeps_the_machine() {
+            let (env, run) = act();
+            let command = first_command(&run)
+                .replace("<new step>", "\'Next, really.\'")
+                .replace("<owner>", "agent");
+            let words = shell_words(&command);
+            let args: Vec<&str> = words.iter().skip(1).map(String::as_str).collect();
+            let rerun = env.run(&args);
+            let entry = env.json(&["entry", "show", "e1"])["data"]["entry"].clone();
+            assert_eq!(
+                (rerun.code, entry["runs_on"].clone()),
+                (0, serde_json::json!("buildbox")),
+                "{}{}",
+                rerun.stdout,
+                rerun.stderr
+            );
+        }
+    }
+}
+
+// Review round 1 of #222, L1: the same-command form gives its line the
+// acting session, so it's offered only for an entry of that session.
+mod given_a_drifting_entry_of_another_session {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = setup_e1();
+        env.ok(&["session", "start", "s2", "--harness", "codex"]);
+        env.ack_pending("s2");
+        for n in 1..=3 {
+            env.ok(&[
+                "--session",
+                "s2",
+                "log",
+                "add",
+                &format!("From s2 about e1, {n}."),
+                "--entry",
+                "e1",
+            ]);
+        }
+        env
+    }
+
+    mod when_a_line_of_the_other_session_names_it {
+        use super::*;
+
+        fn act() -> Run {
+            let env = setup();
+            env.run(&[
+                "--json",
+                "--session",
+                "s2",
+                "log",
+                "add",
+                "From s2 again.",
+                "--entry",
+                "e1",
+            ])
+        }
+
+        #[test]
+        fn then_its_first_command_is_entry_next_in_the_entrys_session() {
+            let run = act();
+            let command = first_command(&run);
+            assert!(
+                command.starts_with("orcnotes entry next e1 ") && command.ends_with("--session s1"),
+                "{command}"
+            );
+        }
+    }
+}
+
 fn setup_e1() -> Env {
     let env = Env::with_session();
     env.write(&[

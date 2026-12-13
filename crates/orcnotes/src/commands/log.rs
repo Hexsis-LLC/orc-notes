@@ -21,10 +21,13 @@ pub fn run(args: &LogArgs, ctx: &mut Context) -> CommandResult {
             follow_ups,
             next_step,
             next_by,
+            runs_on,
         }) => {
             let follow_ups = follow_ups_from(follow_ups)?;
             let next = match (next_step, next_by) {
-                (Some(text), Some(by)) => Some(NextStep::new(text, by)?),
+                (Some(text), Some(by)) => {
+                    Some(NextStep::new(text, by)?.runs_on(runs_on.as_deref()))
+                }
                 _ => None,
             };
             let options = match (&next, entry.as_slice()) {
@@ -44,12 +47,7 @@ pub fn run(args: &LogArgs, ctx: &mut Context) -> CommandResult {
             });
             let (logged, due) = match (written, entry.as_slice(), &next) {
                 (Err(refused), [one], None) => {
-                    let session = ctx.acting_name().unwrap_or_else(|_| "<session>".to_owned());
-                    return Err(drift::offering_same_command(
-                        refused,
-                        &same_with_next_step(text, one, args, &session),
-                    )
-                    .into());
+                    return Err(offer_same_command(ctx, refused, text, one, args).into());
                 }
                 (written, _, _) => written?,
             };
@@ -104,11 +102,45 @@ pub fn run(args: &LogArgs, ctx: &mut Context) -> CommandResult {
     }
 }
 
+/// `refused`, a refusal of a `log add` naming one entry, with the same
+/// command giving that entry a new next step as `ENTRY_DRIFTING`'s first
+/// way (agent-friction FR-008), when the entry is in the acting session, so
+/// that command can give it one; otherwise as it is (review of #222, L1).
+fn offer_same_command(
+    ctx: &mut Context,
+    refused: Error,
+    text: &str,
+    one: &str,
+    args: &LogArgs,
+) -> Error {
+    if refused.code != ErrorCode::EntryDrifting {
+        return refused;
+    }
+    let Ok(session) = ctx.acting_name() else {
+        return refused;
+    };
+    let Ok(found) = ctx.read(|tx, workspace| entry::get_live(tx, workspace, one)) else {
+        return refused;
+    };
+    if found.session != session {
+        return refused;
+    }
+    let command = same_with_next_step(text, one, found.runs_on.as_deref(), args, &session);
+    drift::offering_same_command(refused, &command)
+}
+
 /// The refused `log add` of `text` naming `entry` again, with `--next-step
-/// <new step> --next-by <owner>` added, as `ENTRY_DRIFTING`'s first way
-/// (agent-friction FR-008). The follow-up flags it was given are left out:
-/// they're the agent's to give again.
-fn same_with_next_step(text: &str, entry: &str, args: &LogArgs, session: &str) -> String {
+/// <new step> --next-by <owner>` added, and the entry's `--runs-on` when its
+/// next step runs on a machine, so the new step keeps it (review of #222,
+/// M1). The follow-up flags it was given are left out: they're the agent's
+/// to give again.
+fn same_with_next_step(
+    text: &str,
+    entry: &str,
+    runs_on: Option<&str>,
+    args: &LogArgs,
+    session: &str,
+) -> String {
     let follow_ups = match &args.command {
         Some(LogCommand::Add { follow_ups, .. }) if !follow_ups.follow_up.is_empty() => {
             " <the same --follow-up flags>"
@@ -116,8 +148,11 @@ fn same_with_next_step(text: &str, entry: &str, args: &LogArgs, session: &str) -
         _ => "",
     };
     format!(
-        "orcnotes log add {} --entry {entry}{follow_ups} --next-step <new step> --next-by <owner> --session {session}",
-        shell_quote(text)
+        "orcnotes log add {} --entry {entry}{follow_ups} --next-step <new step> --next-by <owner>{runs_on} --session {session}",
+        shell_quote(text),
+        runs_on = runs_on
+            .map(|machine| format!(" --runs-on {}", shell_word(machine)))
+            .unwrap_or_default()
     )
 }
 
@@ -151,4 +186,18 @@ pub fn follow_ups_from(flags: &FollowUpFlags) -> Result<Option<FollowUps>, Error
         status: status.clone(),
         items,
     }))
+}
+
+/// `word` as one shell word: as it is when it needs no quoting, as a machine
+/// name usually doesn't, or quoted.
+fn shell_word(word: &str) -> String {
+    let plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if plain {
+        word.to_owned()
+    } else {
+        shell_quote(word)
+    }
 }

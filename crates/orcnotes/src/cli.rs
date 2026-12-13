@@ -1646,6 +1646,10 @@ pub enum LogCommand {
         /// Who takes that next step: agent, subagent, or human.
         #[arg(long, value_name = "OWNER", requires = "next_step")]
         next_by: Option<String>,
+        /// The machine that next step runs on, as `entry next` takes it: a
+        /// connected machine, or one `orcnotes machine add` named.
+        #[arg(long, value_name = "MACHINE", requires = "next_step")]
+        runs_on: Option<String>,
     },
 }
 

@@ -589,6 +589,33 @@ mod given_a_connected_machine {
         );
     }
 
+    // Review round 1 of #222, M1: the step's machine rides in the body.
+    #[test]
+    fn when_a_line_gives_its_entry_a_next_step_on_a_machine_then_its_operation_names_the_machine() {
+        let connected = connected();
+        connected.run(&["machine", "add", "buildbox", "--reason", "The build box."]);
+        connected.run(&[
+            S1,
+            "s1",
+            "log",
+            "add",
+            "On build, on the box.",
+            "--entry",
+            "{build}",
+            "--next-step",
+            "Ship it.",
+            "--next-by",
+            "agent",
+            "--runs-on",
+            "buildbox",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            operation["body"]["next"]["next_step"]["runs_on"]["was"], "buildbox",
+            "{operation}"
+        );
+    }
+
     #[test]
     fn when_a_line_gives_no_next_step_then_its_operation_stays_body_version_1() {
         let connected = connected();

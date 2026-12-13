@@ -158,6 +158,25 @@ mod given_the_repository_skill {
         assert!(skill_section("## Drift").contains("`log add --entry <entry> --next-step"));
     }
 
+    // Review round 1 of #222, L2: the friction form is a session write, so
+    // it meets every hold `friction add` meets and skips only the checkpoint.
+    #[test]
+    fn then_its_order_of_refusals_says_the_friction_form_skips_only_check_9() {
+        assert!(skill_section("## The order of refusals").contains(
+            "`checkpoint settle` with `--friction-kind` and `--friction-key` is a session write, so it meets checks 6 to 8 and 10, as `friction add` does, and skips only check 9"
+        ));
+    }
+
+    #[test]
+    fn then_its_start_steps_answer_a_context_check_refusal_from_what_it_printed() {
+        let start = skill_section("## Start of every agent conversation");
+        assert!(
+            start.contains("When a write is refused with `CONTEXT_CHECK`, the refusal prints what `orcnotes session check --session <name>` prints and counts as that print: answer it honestly")
+                && !start.contains("When a write is refused with `CONTEXT_CHECK`, run `orcnotes session check --session <name>`"),
+            "{start}"
+        );
+    }
+
     #[test]
     fn then_its_after_compaction_section_says_the_refusal_counts_as_the_print() {
         assert!(skill_section("## After compaction").contains("the refusal counts as that print"));

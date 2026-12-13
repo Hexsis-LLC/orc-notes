@@ -180,6 +180,53 @@ mod given_an_open_checkpoint_whose_only_item_is_the_friction_question {
         }
     }
 
+    // Review round 1 of #222, L3.
+    mod when_a_key_has_the_wrong_shape {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            let run = env.run(&[
+                "--json",
+                "--session",
+                "s1",
+                "checkpoint",
+                "settle",
+                "c2.1",
+                "--outcome",
+                "recorded",
+                "--friction-kind",
+                "shell",
+                "--friction-key",
+                "Not A Key",
+            ]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_naming_the_key_rule() {
+            let (_, run) = act();
+            let message = run.json()["error"]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            assert!(message.contains("isn't a friction key"), "{message}");
+        }
+
+        #[test]
+        fn then_it_records_no_occurrence() {
+            let (env, _) = act();
+            let listed = env.json(&["friction", "list"]);
+            assert_eq!(listed["data"]["keys"], serde_json::json!([]), "{listed}");
+        }
+
+        #[test]
+        fn then_the_item_stays_pending() {
+            let (env, _) = act();
+            assert_eq!(item_state(&env, "c2.1"), "pending");
+        }
+    }
+
     mod when_it_is_given_with_another_outcome {
         use super::*;
 
@@ -237,9 +284,17 @@ mod given_an_open_checkpoint_whose_only_item_is_the_friction_question {
             ])
         }
 
+        // Review round 1 of #222, L3: an unknown flag exits 2 too, so the
+        // message shows it is the pairing rule that refused it.
         #[test]
-        fn then_it_exits_2() {
-            assert_eq!(act().code, 2);
+        fn then_it_exits_2_saying_the_flags_pair_by_order() {
+            let run = act();
+            assert_eq!(
+                (run.code, run.stderr.contains("pair by order")),
+                (2, true),
+                "{}",
+                run.stderr
+            );
         }
     }
 
@@ -269,9 +324,17 @@ mod given_an_open_checkpoint_whose_only_item_is_the_friction_question {
             ])
         }
 
+        // Review round 1 of #222, L3: an unknown flag exits 2 too, so the
+        // message shows it is the pairing rule that refused it.
         #[test]
-        fn then_it_exits_2() {
-            assert_eq!(act().code, 2);
+        fn then_it_exits_2_saying_the_flags_pair_by_order() {
+            let run = act();
+            assert_eq!(
+                (run.code, run.stderr.contains("pair by order")),
+                (2, true),
+                "{}",
+                run.stderr
+            );
         }
     }
 
@@ -370,6 +433,93 @@ mod given_the_friction_question_and_a_line_item_open {
             let (env, _) = act();
             let listed = env.json(&["friction", "list"]);
             assert_eq!(listed["data"]["keys"], serde_json::json!([]), "{listed}");
+        }
+
+        // Review round 1 of #222, L3.
+        #[test]
+        fn then_both_items_stay_pending() {
+            let (env, _) = act();
+            assert_eq!(
+                (item_state(&env, "c2.1"), item_state(&env, "c2.2")),
+                ("pending".to_owned(), "pending".to_owned())
+            );
+        }
+    }
+}
+
+// Review round 1 of #222, L3: a refusal partway through the occurrences,
+// once the first is recorded, rolls the whole command back.
+mod given_shell_quote_recorded_as_shell_and_the_friction_question_open {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.ok(&[
+            "--session",
+            "s1",
+            "friction",
+            "add",
+            "shell",
+            "--key",
+            QUOTE,
+        ]);
+        let opened = env.json(&["--session", "s1", "checkpoint", "run"]);
+        assert_eq!(
+            item_kinds(&opened["data"]["checkpoint"]),
+            ["friction"],
+            "{opened}"
+        );
+        env
+    }
+
+    mod when_its_second_occurrence_gives_the_key_another_kind {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            let run = env.run(&[
+                "--json",
+                "--session",
+                "s1",
+                "checkpoint",
+                "settle",
+                "c2.1",
+                "--outcome",
+                "recorded",
+                "--friction-kind",
+                "slow-command",
+                "--friction-key",
+                SLOW,
+                "--friction-kind",
+                "error",
+                "--friction-key",
+                QUOTE,
+            ]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused() {
+            let (_, run) = act();
+            assert_eq!(run.code, 1, "{}", run.stdout);
+        }
+
+        #[test]
+        fn then_the_first_occurrence_is_not_recorded() {
+            let (env, _) = act();
+            let keys: Vec<String> = env.json(&["friction", "list"])["data"]["keys"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|key| key["key"].as_str().map(str::to_owned))
+                .collect();
+            assert_eq!(keys, [QUOTE], "{keys:?}");
+        }
+
+        #[test]
+        fn then_the_item_stays_pending() {
+            let (env, _) = act();
+            assert_eq!(item_state(&env, "c2.1"), "pending");
         }
     }
 }

@@ -426,6 +426,8 @@ fn work(env: &Env) {
         "Build it today.",
         "--next-by",
         "agent",
+        "--runs-on",
+        "buildbox",
     ]);
     s1(&[
         "log",

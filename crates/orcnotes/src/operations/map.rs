@@ -597,6 +597,7 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                     follow_ups,
                     next_step,
                     next_by,
+                    runs_on,
                 }),
             ..
         }) => Operation::LogAdd(n.body(op::LogAdd {
@@ -606,11 +607,7 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
             next: match (next_step, next_by, entry.as_slice()) {
                 (Some(text), Some(by), [one]) => Some(op::LogNext {
                     entry: n.entry(one)?,
-                    next_step: op::NextStep {
-                        text: text.clone(),
-                        by: by.clone(),
-                        runs_on: None,
-                    },
+                    next_step: n.next_step(text, by, runs_on.as_deref())?,
                 }),
                 _ => None,
             },
@@ -1794,6 +1791,13 @@ pub fn command_of(
                 follow_ups: n.follow_ups(&b.args.follow_ups)?,
                 next_step: b.args.next.as_ref().map(|next| next.next_step.text.clone()),
                 next_by: b.args.next.as_ref().map(|next| next.next_step.by.clone()),
+                runs_on: b
+                    .args
+                    .next
+                    .as_ref()
+                    .and_then(|next| next.next_step.runs_on.as_ref())
+                    .map(|machine| n.machine(machine))
+                    .transpose()?,
             }),
         }),
         Operation::FrictionAdd(b) => Command::Friction(FrictionCommand::Add {
