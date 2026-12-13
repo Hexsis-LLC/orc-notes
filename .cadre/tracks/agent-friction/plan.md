@@ -1,11 +1,11 @@
 # Plan: Reduce agent friction at checkpoints and in everyday writes
 
 - Track: `agent-friction`
-- Spec revision: 1
-- Plan revision: 1
+- Spec revision: 2
+- Plan revision: 2
 - Status: proposed
 
-The track declares no Cadre dependency. Each delivery phase reaches `main` in its own pull request, which the orchestrator merges with a merge commit, never a squash, so every commit Cadre records stays reachable. Phase 1 runs on the branch `feat/reduce-agent-friction` in this checkout. Phase 2 starts from `main` once phase 1's pull request has merged, on `feat/reduce-agent-friction-p2`; if it must start sooner, it stacks on phase 1's branch and is retargeted at `main` when that merges. A branch takes `main` by merging it, never by rebasing.
+The track declares no Cadre dependency. Each delivery phase reaches `main` in its own pull request, which the orchestrator merges with a merge commit, never a squash, so every commit Cadre records stays reachable. Phase 1 runs on the branch `feat/reduce-agent-friction` in this checkout. Phase 2 starts from `main` once phase 1's pull request has merged, on `feat/reduce-agent-friction-p2`; if it must start sooner, it stacks on phase 1's branch and is retargeted at `main` when that merges. Phase 3 starts from `main` once phase 2's pull request and sync phase 6's ([#206](https://github.com/Hexsis-LLC/orc-notes/pull/206)) have merged, on `feat/reduce-agent-friction-p3`. A branch takes `main` by merging it, never by rebasing.
 
 Rules for every phase:
 
@@ -13,7 +13,7 @@ Rules for every phase:
 - Every tool comes from asdf through `.tool-versions`.
 - Every test is Given/When/Then with `gwt-tester`, following `docs/development/writing-tests.md`, and asserts only what its name says. Write each test first and see it fail. Before adding a test beside others, search the tests for the names of its neighbours and run every file that names them.
 - Before each push, run the affected checks: the touched crates' tests (the desktop crate only through `scripts/test-desktop.sh`, should it be touched), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, Prettier on touched docs (`task fmt`), and `scripts/check-names.sh` after `git add`. CI runs `task check`; read its conclusion at the head with `gh` before calling a pull request ready, and fix until it is green.
-- If PR #206 has merged when a phase starts, merge `main` first and build on its replay. Should a schema change turn out to be needed, stop and revise the spec (NFR-004).
+- If PR #206 has merged when a phase starts, merge `main` first and build on its replay. Phases 1 and 2 change no schema; phase 3's one step waits for #206 (NFR-004). Should any other schema change turn out to be needed, stop and revise the spec.
 - Every User Manual Verification is the agents' to run, headless and with test data ([decision](../../../docs/product-decisions.md#let-agents-run-every-check-headless-never-the-owner)); a part no agent can reach is recorded as not checked.
 
 ## Phase 1: Checkpoint load
@@ -22,7 +22,7 @@ Rules for every phase:
 
 ### Outcome
 
-Settling a checkpoint prints only what it settled and a count of what's left; one `checkpoint settle` records friction and settles its item; one `log add` can give its entry a new next step, and the drift refusal offers it; and the context check's refusal names `--reload`. The skill and the docs say so, and the two new body versions sync.
+Settling a checkpoint prints only what it settled and a count of what's left; one `checkpoint settle` records friction and settles its item; one `log add` can give its entry a new next step, and the drift refusal offers it; and the context check's refusal prints the standing instructions and counts as the print, so `--have-all` answers it next. The skill and the docs say so, and the two new body versions sync.
 
 - [ ] T1.1 Test first, in `crates/orcnotes`: `checkpoint settle`'s text output of FR-001 (`commands/checkpoint.rs`'s `remaining`), using `checkpoint::pending_line` for the next item, with its JSON unchanged; update the existing tests that read the old list so each still asserts only what its name says (FR-001, AC-001).
   - Task dependencies: none
@@ -33,13 +33,13 @@ Settling a checkpoint prints only what it settled and a count of what's left; on
 - [ ] T1.3 Test first: `log add --next-step --next-by` with exactly one `--entry` (FR-006), through the core's `log` and `next_step` functions in the line's transaction, the line left out of the entry's drift; every rule and skip of FR-007, the drift and overdue skips going through the existing path for a write that gives its subject a new next step (`scope-guards-to-the-change`); the JSON `next` of the changed entry; `ENTRY_DRIFTING`'s new first advice for a one-entry `log add`, with a test that runs it (FR-008); `log.add` body version 2, written only with a next step, with readers of both versions; contract pins (FR-006 to FR-008, AC-004, AC-005).
   - Task dependencies: none
   - Commit group: log-next-step
-- [ ] T1.4 Test first: the one-line `CONTEXT_CHECK` refusal naming the `--reload` form, with a test that runs it then the refused write (FR-009, AC-006).
+- [ ] T1.4 Test first: the `CONTEXT_CHECK` refusal printing the session's state and each standing instruction's ID and first five words as plain `session check` does, recording the print in the machine-local check-prints record after the refused write rolls back, on every refusal, a repeated one included, naming `--have-all`, `--missing`, and `--reload`, with `details.instructions` in JSON; a test that runs `session check --have-all` straight after the refusal, then the write; a test that runs the `--reload` form, then the write; and a test that `--have-all` is still refused after a write that came after the refusal (FR-009, AC-006).
   - Task dependencies: none
   - Commit group: context-check-advice
 - [ ] T1.5 Two machines on an in-process sync service: a `checkpoint settle` with friction and a `log add --next-step` written on one replay on the other with the same occurrences, settlement, line, and next step; a body version 1 of each still replays (NFR-003, AC-011).
   - Task dependencies: T1.2, T1.3
   - Commit group: sync-replay
-- [ ] T1.6 Update `skills/orcnotes/SKILL.md` (Checkpoints, Friction, Session log, Drift, After compaction, the order of refusals where it names these commands) and its tests; `docs/development/cli.md`; `docs/product/overview.md` where it describes settling or logging; and ADR 0019 with a dated note for the two body versions. Run the agreement search over `docs/`, the skill, and `.cadre/product.md` for the commands changed, and record its result in the learning. Run `task fmt` (FR-017).
+- [ ] T1.6 Update `skills/orcnotes/SKILL.md` (Checkpoints, Friction, Session log, Drift, After compaction, the order of refusals where it names these commands) and its tests; `docs/development/cli.md`; `docs/product/overview.md` where it describes settling or logging; ADR 0019 with a dated note for the two body versions; and ADR 0022 with a dated note that the `CONTEXT_CHECK` refusal counts as the print. Run the agreement search over `docs/`, the skill, and `.cadre/product.md` for the commands changed, and record its result in the learning. Run `task fmt` (FR-017).
   - Task dependencies: T1.1, T1.2, T1.3, T1.4
   - Commit group: p1-skill-docs
 - [ ] T1.7 Run `task bench` and the affected checks, push, and open the phase's pull request to `main`, saying what was and wasn't checked. Read CI's `task check` conclusion at the head with `gh` and fix until it is green (NFR-001, NFR-002, AC-012).
@@ -79,13 +79,52 @@ A move no transition allows names the path and the command that adds the transit
 
 - Phase completion commit: pending
 
-## Phase 3: Track-level User Manual Verification
+## Phase 3: The owner's answers of 2026-12-14
+
+- Phase dependencies: P1, P2
+
+### Outcome
+
+A log line can declare that it promises nothing, and a declared `log add` goes through an open checkpoint; an agent can confirm a still-right next step with a note to restart its drift count; and progress can be appended to a needs-human entry while saying its note still holds. One schema step and three body versions carry them, after sync phase 6, and they sync between machines.
+
+- [ ] T3.1 Gate: check with `gh` that #206 has merged on `main`, merge `main` into `feat/reduce-agent-friction-p3`, and read the latest schema number on `main` and the latest body version of `log.add`, `entry.next`, and `entry.edit`. If #206 hasn't merged, stop and report to the orchestrator. Record the number and versions taken in the phase learning (NFR-004).
+  - Task dependencies: none
+  - Commit group: p3-gate
+- [ ] T3.2 Test first, in `orcnotes-core`: the schema step of FR-024 adding `log_lines.no_promise` and `entry_versions.human_note_unchanged` at the next free number, with its backup; tests that a database at the schema before migrates with every existing line and version reading false; the step in `sync/snapshot.rs` and a test that a workspace snapshot from the schema before arrives; the machine-share step left empty (FR-024, AC-016).
+  - Task dependencies: T3.1
+  - Commit group: p3-schema
+- [ ] T3.3 Test first: `log add --no-promise` (FR-018), kept on the line, refused with `--follow-up`, shown as `(no promise)` and `no_promise` in JSON; checkpoints raising no `log_line` item for a declared line; a declared `log add`, with or without `--next-step`, going through `CHECKPOINT_PENDING` and meeting every other hold, while an undeclared one stays held (FR-019, `scope-guards-to-the-change`); `GOES_THROUGH` and `pending_error`'s list updated; `log.add`'s next body version with `no_promise`, written only with it, and readers of every version; contract pins (FR-018, FR-019, FR-025, AC-013).
+  - Task dependencies: T3.2
+  - Commit group: p3-no-promise
+- [ ] T3.4 Test first: `entry next --still-current --note` (FR-020) writing a `next_step_confirmed` version with the note as its reason and restarting the drift count and staleness clock, the next step's text, owner, and revisit time unchanged; its exits 2 without `--note` and with `--next-step`, `--next-by`, or `--revisit`; the rules and skips of FR-021, settling a pending `drifting` or `next_step_stale` item as `resolved`; the exact repeat with `"changed": false`; `next step confirmed: <note>` in history and changes; `ENTRY_DRIFTING`'s advice and the `drifting` item's alternatives offering it, with a test that runs each as given (`actionable-refusals`); `entry.next` body version 3 with `still_current`, and readers of every version; contract pins (FR-020, FR-021, FR-025, AC-014).
+  - Task dependencies: T3.2
+  - Commit group: p3-still-current
+- [ ] T3.5 Test first: `entry edit --append --human-note-unchanged` on an entry in a status that needs the human (FR-022), the note unchanged and the version recording `human_note_unchanged`; its `INVALID_INPUT` refusals with a body, clear-body, or human-note flag, without `--append`, and on an entry in another status; `human note kept` in history and the JSON field; `HUMAN_NOTE_REQUIRED`'s advice for an `--append` giving the new form first, with a test that runs it (FR-023); `entry.edit` body version 2, and readers of both versions; contract pins (FR-022, FR-023, FR-025, AC-015).
+  - Task dependencies: T3.2
+  - Commit group: p3-human-note-unchanged
+- [ ] T3.6 Two machines on an in-process sync service: a `log add --no-promise`, an `entry next --still-current`, and an `entry edit --append --human-note-unchanged` written on one replay on the other with the same declaration, confirmation, and kept note, the drift count restarting where it replays; the earlier body versions of each still replay (FR-025, NFR-003, AC-016).
+  - Task dependencies: T3.3, T3.4, T3.5
+  - Commit group: p3-sync-replay
+- [ ] T3.7 Check that the desktop app's version views show a `next_step_confirmed` version and a kept human note readably; if they don't, make them, with the desktop crate's tests run through `scripts/test-desktop.sh` and `svelte-autofixer` on every touched component (FR-020, FR-022).
+  - Task dependencies: T3.4, T3.5
+  - Commit group: p3-desktop-views
+- [ ] T3.8 Update `skills/orcnotes/SKILL.md` (Session log, Checkpoints, Next steps, Drift, Human notes, the order of refusals) and its tests; `docs/development/cli.md`; `docs/product/overview.md`; ADR 0019 with a dated note for the three body versions; and ADR 0002 with a dated note for the schema step. Run the agreement search over `docs/`, the skill, and `.cadre/product.md` for the commands changed, and record its result in the learning. Run `task fmt` (FR-017).
+  - Task dependencies: T3.3, T3.4, T3.5, T3.6, T3.7
+  - Commit group: p3-skill-docs
+- [ ] T3.9 Run `task bench` and the affected checks, push, and open the phase's pull request to `main`, saying what was and wasn't checked. Read CI's `task check` conclusion at the head with `gh` and fix until it is green (NFR-001, NFR-002, AC-012).
+  - Task dependencies: T3.8
+  - Commit group: p3-pull-request
+- [ ] T3.10 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 4: Track-level User Manual Verification
 
 ### Outcome
 
 The agents verify the complete track against the approved specification and acceptance criteria, headless and with test data.
 
-- [ ] T3.1 User Manual Verification
+- [ ] T4.1 User Manual Verification
 
 - Phase completion commit: pending
 
