@@ -1307,8 +1307,8 @@ impl FrictionChanges {
 }
 
 /// The workspace's friction occurrences, settlements, and policy events
-/// (global and its own) after the time `after`, oldest first, made in the
-/// session `session_row` when given.
+/// (global and its own) this machine received after the time `after`,
+/// oldest first, made in the session `session_row` when given.
 pub fn changes_since(
     conn: &Connection,
     workspace: &Workspace,
@@ -1318,18 +1318,20 @@ pub fn changes_since(
     Ok(FrictionChanges {
         occurrences: occurrences(
             conn,
-            "k.workspace_id = ?1 AND o.recorded_at > ?2 AND (?3 IS NULL OR o.session_id = ?3)",
+            "k.workspace_id = ?1 AND COALESCE(o.applied_at, o.recorded_at) > ?2
+             AND (?3 IS NULL OR o.session_id = ?3)",
             params![workspace.id, after, session_row],
         )?,
         settlements: settlements(
             conn,
-            "k.workspace_id = ?1 AND st.settled_at > ?2 AND (?3 IS NULL OR st.session_id = ?3)",
+            "k.workspace_id = ?1 AND COALESCE(st.applied_at, st.settled_at) > ?2
+             AND (?3 IS NULL OR st.session_id = ?3)",
             params![workspace.id, after, session_row],
         )?,
         policy_events: {
             let mut stmt = conn.prepare(&format!(
                 "{EVENT_SELECT} WHERE (ev.scope = 'global' OR ev.workspace_id = ?1)
-                    AND ev.at > ?2 AND (?3 IS NULL OR ev.session_id = ?3)
+                    AND COALESCE(ev.applied_at, ev.at) > ?2 AND (?3 IS NULL OR ev.session_id = ?3)
                   ORDER BY ev.id"
             ))?;
             stmt.query_map(params![workspace.id, after, session_row], event_from_row)?

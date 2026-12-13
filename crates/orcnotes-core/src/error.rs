@@ -94,6 +94,11 @@ pub enum ErrorCode {
     /// The copy `workspace link` would move the workspace from stopped
     /// (sync-service FR-039).
     SyncCopyStopped,
+    /// A sync conflict holds the acting session (sync-service FR-020):
+    /// settle it with `sync settle` first.
+    SyncConflictPending,
+    /// No sync conflict has the ID given to `sync show` or `sync settle`.
+    SyncConflictNotFound,
     /// A linked workspace's sync stopped here, at a rewind this machine
     /// couldn't make (sync-service FR-019).
     SyncWorkspaceStopped,
@@ -236,6 +241,8 @@ impl ErrorCode {
         ErrorCode::WorkspaceNotLinked,
         ErrorCode::WorkspaceAmbiguous,
         ErrorCode::SyncCopyStopped,
+        ErrorCode::SyncConflictPending,
+        ErrorCode::SyncConflictNotFound,
         ErrorCode::SyncWorkspaceStopped,
         ErrorCode::MachineUnknown,
         ErrorCode::InstructionRenumbered,
@@ -349,6 +356,8 @@ impl ErrorCode {
             ErrorCode::WorkspaceNotLinked => "WORKSPACE_NOT_LINKED",
             ErrorCode::WorkspaceAmbiguous => "WORKSPACE_AMBIGUOUS",
             ErrorCode::SyncCopyStopped => "SYNC_COPY_STOPPED",
+            ErrorCode::SyncConflictPending => "SYNC_CONFLICT_PENDING",
+            ErrorCode::SyncConflictNotFound => "SYNC_CONFLICT_NOT_FOUND",
             ErrorCode::SyncWorkspaceStopped => "SYNC_WORKSPACE_STOPPED",
             ErrorCode::MachineUnknown => "MACHINE_UNKNOWN",
             ErrorCode::InstructionRenumbered => "INSTRUCTION_RENUMBERED",
