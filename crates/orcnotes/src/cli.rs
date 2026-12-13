@@ -1638,6 +1638,14 @@ pub enum LogCommand {
         entry: Vec<String>,
         #[command(flatten)]
         follow_ups: FollowUpFlags,
+        /// A new next step for the one entry the line names, given as
+        /// `entry next` gives it, in the same command; the line then doesn't
+        /// count toward the entry's drift.
+        #[arg(long, value_name = "TEXT", requires = "next_by")]
+        next_step: Option<String>,
+        /// Who takes that next step: agent, subagent, or human.
+        #[arg(long, value_name = "OWNER", requires = "next_step")]
+        next_by: Option<String>,
     },
 }
 

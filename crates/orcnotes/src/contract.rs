@@ -143,7 +143,7 @@ mod tests {
         "orcnotes map --entry",
         "orcnotes changes --since",
         "orcnotes log --since --limit",
-        "orcnotes log add <text> --entry --follow-up --follow-up-next --follow-up-by --follow-up-runs-on --follow-up-workflow --follow-up-status",
+        "orcnotes log add <text> --entry --follow-up --follow-up-next --follow-up-by --follow-up-runs-on --follow-up-workflow --follow-up-status --next-step --next-by",
         "orcnotes friction",
         "orcnotes friction add <kind> --key --note",
         "orcnotes friction settle <key> --outcome --note --link --add-instruction --layer --harness --cadence --reason",

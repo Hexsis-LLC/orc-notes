@@ -557,6 +557,53 @@ mod given_a_connected_machine {
         );
     }
     #[test]
+    fn when_a_line_gives_its_entry_a_next_step_then_its_operation_is_body_version_2_with_it() {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "log",
+            "add",
+            "On build.",
+            "--entry",
+            "{build}",
+            "--next-step",
+            "Ship it.",
+            "--next-by",
+            "agent",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["kind"].clone(),
+                operation["body"]["v"].clone(),
+                operation["body"]["next"]["next_step"]["text"].clone(),
+                operation["body"]["next"]["next_step"]["by"].clone()
+            ),
+            (
+                serde_json::json!("log.add"),
+                serde_json::json!(2),
+                serde_json::json!("Ship it."),
+                serde_json::json!("agent")
+            )
+        );
+    }
+
+    #[test]
+    fn when_a_line_gives_no_next_step_then_its_operation_stays_body_version_1() {
+        let connected = connected();
+        connected.run(&[S1, "s1", "log", "add", "Plain.", "--entry", "{build}"]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["body"]["v"].clone(),
+                operation["body"].get("next").cloned()
+            ),
+            (serde_json::json!(1), None)
+        );
+    }
+
+    #[test]
     fn when_a_friction_item_is_settled_recording_friction_then_its_operation_is_body_version_2_with_it()
      {
         let connected = connected();

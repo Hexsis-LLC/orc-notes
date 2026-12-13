@@ -115,6 +115,29 @@ fn counted_lines(conn: &Connection, row: i64) -> Result<Vec<CountedLine>> {
     Ok(lines.collect::<rusqlite::Result<_>>()?)
 }
 
+/// How the one-entry `ENTRY_DRIFTING` refusal starts its advice.
+const DECIDE: &str = "Decide what comes next for it and ";
+
+/// `refusal`, an `ENTRY_DRIFTING` refusal of one entry, with `command`, the
+/// refused command giving the entry a new next step, as its first way:
+/// for a `log add` naming one entry, which can give it in the same command
+/// (agent-friction FR-008). Any other refusal is returned as it is.
+pub fn offering_same_command(mut refusal: Error, command: &str) -> Error {
+    if refusal.code == ErrorCode::EntryDrifting
+        && refusal
+            .details
+            .as_ref()
+            .is_some_and(|details| details.get("entry").is_some())
+    {
+        refusal.message = refusal.message.replacen(
+            DECIDE,
+            &format!("{DECIDE}give it in this same command, `{command}`, or "),
+            1,
+        );
+    }
+    refusal
+}
+
 /// Refuses a write whose subjects include a drifting entry with
 /// `ENTRY_DRIFTING`, naming each one, its next step, its drift count and
 /// threshold, and the lines that counted (`details.lines` for one entry,
@@ -159,7 +182,7 @@ pub(crate) fn ensure_none_drifting(conn: &Connection, rows: &[i64]) -> Result<()
     let message = match drifting.as_slice() {
         [] => return Ok(()),
         [one] => format!(
-            "{id} is drifting: the session log has named it {count} times since its next step last changed, and an entry drifts once {threshold} lines name it; {rule}. Decide what comes next for it and run `{command}`, then run this command again. A change that gives a new `--next-step` and `--next-by`, or finishes the entry, also goes through",
+            "{id} is drifting: the session log has named it {count} times since its next step last changed, and an entry drifts once {threshold} lines name it; {rule}. {DECIDE}run `{command}`, then run this command again. A change that gives a new `--next-step` and `--next-by`, or finishes the entry, also goes through",
             id = one.id,
             count = one.drift.count,
             threshold = one.drift.threshold,

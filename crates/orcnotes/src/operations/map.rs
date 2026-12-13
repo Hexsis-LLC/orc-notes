@@ -595,12 +595,25 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                     text,
                     entry,
                     follow_ups,
+                    next_step,
+                    next_by,
                 }),
             ..
         }) => Operation::LogAdd(n.body(op::LogAdd {
             text: text.clone(),
             entries: n.entries(entry)?,
             follow_ups: n.follow_ups(follow_ups)?,
+            next: match (next_step, next_by, entry.as_slice()) {
+                (Some(text), Some(by), [one]) => Some(op::LogNext {
+                    entry: n.entry(one)?,
+                    next_step: op::NextStep {
+                        text: text.clone(),
+                        by: by.clone(),
+                        runs_on: None,
+                    },
+                }),
+                _ => None,
+            },
         })?),
         Command::Friction(friction) => match friction {
             FrictionCommand::Add { kind, key, note } => {
@@ -1779,6 +1792,8 @@ pub fn command_of(
                 text: b.args.text.clone(),
                 entry: n.entries(&b.args.entries)?,
                 follow_ups: n.follow_ups(&b.args.follow_ups)?,
+                next_step: b.args.next.as_ref().map(|next| next.next_step.text.clone()),
+                next_by: b.args.next.as_ref().map(|next| next.next_step.by.clone()),
             }),
         }),
         Operation::FrictionAdd(b) => Command::Friction(FrictionCommand::Add {

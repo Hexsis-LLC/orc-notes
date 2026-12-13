@@ -1,0 +1,592 @@
+//! `orcnotes log add <text> --entry <entry> --next-step <text> --next-by
+//! <owner>`: one command writes the line and gives its one entry a new next
+//! step, as `entry next` does, the line left out of the entry's drift; it
+//! meets every rule `entry next` meets and every hold a plain `log add`
+//! meets; and `ENTRY_DRIFTING` refusing a one-entry `log add` offers it
+//! first (agent-friction FR-006 to FR-008, AC-004, AC-005).
+
+mod support;
+
+use orcnotes_core::clock;
+use serde_json::Value;
+use support::{Env, Run};
+
+const STEP: &str = "Ship the fix.";
+
+mod given_e1_named_twice_since_its_next_step_changed {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = setup_e1();
+        name_in_log(&env, 2);
+        env
+    }
+
+    mod when_a_third_line_names_it_with_a_new_next_step {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            let run = log_with_step(&env, "Third, with a step.", "e1", STEP, "agent");
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_succeeds() {
+            let (_, run) = act();
+            assert_eq!(run.code, 0, "{}", run.stderr);
+        }
+
+        #[test]
+        fn then_it_writes_the_line() {
+            let (env, _) = act();
+            assert_eq!(
+                last_line(&env)["text"],
+                "Third, with a step.",
+                "{}",
+                last_line(&env)
+            );
+        }
+
+        #[test]
+        fn then_the_entry_takes_the_new_next_step() {
+            let (env, _) = act();
+            let shown = env.json(&["entry", "show", "e1"]);
+            assert_eq!(shown["data"]["entry"]["next_step"], STEP, "{shown}");
+        }
+
+        #[test]
+        fn then_it_writes_a_version_that_changes_the_next_step() {
+            let (env, _) = act();
+            let history = env.json(&["entry", "history", "e1"]);
+            let last = history["data"]["versions"]
+                .as_array()
+                .unwrap()
+                .last()
+                .unwrap()
+                .clone();
+            assert!(
+                last["changed"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|field| field == "next_step"),
+                "{last}"
+            );
+        }
+
+        #[test]
+        fn then_its_json_gives_the_changed_entry_as_next() {
+            let (_, run) = act();
+            assert_eq!(run.json()["data"]["next"]["id"], "e1");
+        }
+
+        #[test]
+        fn then_two_more_lines_naming_it_leave_it_not_drifting() {
+            let (env, _) = act();
+            name_in_log(&env, 2);
+            let shown = env.json(&["entry", "show", "e1"]);
+            assert_eq!(shown["data"]["entry"]["drifting"], false, "{shown}");
+        }
+    }
+}
+
+mod given_e1_drifting {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = setup_e1();
+        name_in_log(&env, 3);
+        env
+    }
+
+    mod when_a_line_names_it_without_a_next_step {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            let run = env.run(&[
+                "--json",
+                "--session",
+                "s1",
+                "log",
+                "add",
+                "Fourth.",
+                "--entry",
+                "e1",
+            ]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_entry_drifting() {
+            let (_, run) = act();
+            assert_eq!(run.json()["error"]["code"], "ENTRY_DRIFTING");
+        }
+
+        #[test]
+        fn then_its_first_command_is_the_same_log_add_with_a_next_step() {
+            let (_, run) = act();
+            assert_eq!(
+                first_command(&run),
+                "orcnotes log add 'Fourth.' --entry e1 --next-step <new step> --next-by <owner> --session s1"
+            );
+        }
+
+        #[test]
+        fn then_its_first_command_run_with_a_real_step_succeeds() {
+            let (env, run) = act();
+            let command = first_command(&run)
+                .replace("<new step>", "'Ship it now.'")
+                .replace("<owner>", "agent");
+            let words = shell_words(&command);
+            let words: Vec<&str> = words.iter().skip(1).map(String::as_str).collect();
+            let rerun = env.run(&words);
+            assert_eq!(rerun.code, 0, "{command}: {}", rerun.stderr);
+        }
+    }
+
+    mod when_a_line_names_it_with_its_current_next_step {
+        use super::*;
+
+        fn act() -> Run {
+            let env = setup();
+            log_with_step(&env, "Same step.", "e1", "Carry on.", "agent")
+        }
+
+        #[test]
+        fn then_it_is_refused_with_entry_drifting() {
+            assert_eq!(act().json()["error"]["code"], "ENTRY_DRIFTING");
+        }
+    }
+}
+
+mod given_e1_in_doing {
+    use super::*;
+
+    fn setup() -> Env {
+        setup_e1()
+    }
+
+    mod when_a_line_gives_it_a_human_step {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            let run = log_with_step(&env, "Ask them.", "e1", "Ask the user.", "human");
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_human_step_needs_human_status() {
+            let (_, run) = act();
+            assert_eq!(run.json()["error"]["code"], "HUMAN_STEP_NEEDS_HUMAN_STATUS");
+        }
+
+        #[test]
+        fn then_it_writes_no_line() {
+            let (env, _) = act();
+            assert_eq!(line_count(&env), 0);
+        }
+    }
+
+    mod when_a_line_names_two_entries_with_a_next_step {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            env.write(&[
+                "entry",
+                "add",
+                "other",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ]);
+            let run = env.run(&[
+                "--json",
+                "--session",
+                "s1",
+                "log",
+                "add",
+                "Both.",
+                "--entry",
+                "e1",
+                "--entry",
+                "e2",
+                "--next-step",
+                STEP,
+                "--next-by",
+                "agent",
+            ]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_invalid_input() {
+            let (_, run) = act();
+            assert_eq!(run.json()["error"]["code"], "INVALID_INPUT");
+        }
+
+        #[test]
+        fn then_it_writes_no_line() {
+            let (env, _) = act();
+            assert_eq!(line_count(&env), 0);
+        }
+    }
+
+    mod when_a_line_with_no_entry_gives_a_next_step {
+        use super::*;
+
+        fn act() -> Run {
+            let env = setup();
+            env.run(&[
+                "--json",
+                "--session",
+                "s1",
+                "log",
+                "add",
+                "None.",
+                "--next-step",
+                STEP,
+                "--next-by",
+                "agent",
+            ])
+        }
+
+        #[test]
+        fn then_it_is_refused_with_invalid_input() {
+            assert_eq!(act().json()["error"]["code"], "INVALID_INPUT");
+        }
+    }
+
+    mod when_a_line_gives_a_next_step_without_its_owner {
+        use super::*;
+
+        fn act() -> Run {
+            let env = setup();
+            env.run(&[
+                "--session",
+                "s1",
+                "log",
+                "add",
+                "Half.",
+                "--entry",
+                "e1",
+                "--next-step",
+                STEP,
+            ])
+        }
+
+        #[test]
+        fn then_it_exits_2() {
+            assert_eq!(act().code, 2);
+        }
+    }
+
+    mod when_another_session_logs_a_line_giving_it_a_next_step {
+        use super::*;
+
+        fn act() -> (Run, Run) {
+            let env = setup();
+            env.ok(&["session", "start", "s2", "--harness", "codex"]);
+            env.ack_pending("s2");
+            let logged = env.run(&[
+                "--json",
+                "--session",
+                "s2",
+                "log",
+                "add",
+                "From s2.",
+                "--entry",
+                "e1",
+                "--next-step",
+                STEP,
+                "--next-by",
+                "agent",
+            ]);
+            let next = env.run(&[
+                "--json",
+                "--session",
+                "s2",
+                "entry",
+                "next",
+                "e1",
+                "--next-step",
+                STEP,
+                "--next-by",
+                "agent",
+            ]);
+            (logged, next)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_entry_next_refuses_it() {
+            let (logged, next) = act();
+            assert_eq!(
+                (
+                    logged.json()["error"]["code"].clone(),
+                    next.json()["error"]["code"].clone()
+                ),
+                (
+                    serde_json::json!("NOT_IN_ACTING_SESSION"),
+                    serde_json::json!("NOT_IN_ACTING_SESSION")
+                )
+            );
+        }
+    }
+
+    mod when_a_checkpoint_is_open_and_a_line_gives_it_a_new_next_step {
+        use super::*;
+
+        fn act() -> Run {
+            let env = setup();
+            env.ok(&["--session", "s1", "checkpoint", "run"]);
+            log_with_step(&env, "While open.", "e1", STEP, "agent")
+        }
+
+        #[test]
+        fn then_it_is_refused_with_checkpoint_pending() {
+            assert_eq!(act().json()["error"]["code"], "CHECKPOINT_PENDING");
+        }
+    }
+}
+
+mod given_e1_finished {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = setup_e1();
+        env.write(&["entry", "status", "e1", "done"]);
+        env
+    }
+
+    #[test]
+    fn when_a_line_gives_it_a_next_step_then_it_is_refused_as_entry_next_refuses_it() {
+        let env = setup();
+        let logged = log_with_step(&env, "Done already.", "e1", STEP, "agent");
+        let next = env.run(&[
+            "--json",
+            "--session",
+            "s1",
+            "entry",
+            "next",
+            "e1",
+            "--next-step",
+            STEP,
+            "--next-by",
+            "agent",
+        ]);
+        assert_eq!(logged.json()["error"]["code"], next.json()["error"]["code"]);
+    }
+}
+
+mod given_e1_overdue_and_e2_overdue {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.write(&[
+            "workflow",
+            "status",
+            "set",
+            "work",
+            "doing",
+            "--check-within",
+            "1d",
+        ]);
+        for title in ["ship", "other"] {
+            env.write(&[
+                "entry",
+                "add",
+                title,
+                "--workflow",
+                "work",
+                "--status",
+                "doing",
+            ]);
+        }
+        let ago = clock::seconds_ago(2 * 86_400);
+        env.sql(&format!(
+            "UPDATE entries SET updated_at = '{ago}', checked_at = '{ago}'"
+        ));
+        env
+    }
+
+    #[test]
+    fn when_a_line_gives_e1_a_new_next_step_then_it_goes_through_as_entry_next_does() {
+        let logged = log_with_step(&setup(), "On e1.", "e1", STEP, "agent");
+        let next = setup().run(&[
+            "--json",
+            "--session",
+            "s1",
+            "entry",
+            "next",
+            "e1",
+            "--next-step",
+            STEP,
+            "--next-by",
+            "agent",
+        ]);
+        assert_eq!(
+            (logged.code, next.code),
+            (0, 0),
+            "{}{}",
+            logged.stdout,
+            next.stdout
+        );
+    }
+}
+
+mod given_e1_overdue {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.write(&[
+            "workflow",
+            "status",
+            "set",
+            "work",
+            "doing",
+            "--check-within",
+            "1d",
+        ]);
+        env.write(&[
+            "entry",
+            "add",
+            "ship",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+        ]);
+        let ago = clock::seconds_ago(2 * 86_400);
+        env.sql(&format!(
+            "UPDATE entries SET updated_at = '{ago}', checked_at = '{ago}'"
+        ));
+        env
+    }
+
+    #[test]
+    fn when_a_line_gives_it_a_new_next_step_then_it_succeeds() {
+        let env = setup();
+        let run = log_with_step(&env, "On e1.", "e1", STEP, "agent");
+        assert_eq!(run.code, 0, "{}", run.stderr);
+    }
+
+    #[test]
+    fn when_a_line_gives_it_its_current_next_step_then_it_is_refused_with_entries_overdue() {
+        let env = setup();
+        let current = env.json(&["entry", "show", "e1"])["data"]["entry"]["next_step"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let run = log_with_step(&env, "Same.", "e1", &current, "agent");
+        assert_eq!(run.json()["error"]["code"], "ENTRIES_OVERDUE");
+    }
+}
+
+/// Session s1 holding e1 "ship" in `work`/`doing` with the next step
+/// "Carry on." taken by the agent.
+fn setup_e1() -> Env {
+    let env = Env::with_session();
+    env.write(&[
+        "entry",
+        "add",
+        "ship",
+        "--workflow",
+        "work",
+        "--status",
+        "doing",
+        "--next-step",
+        "Carry on.",
+        "--next-by",
+        "agent",
+    ]);
+    env
+}
+
+/// Writes `count` lines in s1 naming e1.
+fn name_in_log(env: &Env, count: usize) {
+    for n in 1..=count {
+        env.write(&["log", "add", &format!("About e1, {n}."), "--entry", "e1"]);
+    }
+}
+
+fn log_with_step(env: &Env, text: &str, entry: &str, step: &str, by: &str) -> Run {
+    env.run(&[
+        "--json",
+        "--session",
+        "s1",
+        "log",
+        "add",
+        text,
+        "--entry",
+        entry,
+        "--next-step",
+        step,
+        "--next-by",
+        by,
+    ])
+}
+
+fn lines(env: &Env) -> Vec<Value> {
+    env.json(&["log", "--limit", "1000"])["data"]["log_lines"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+fn last_line(env: &Env) -> Value {
+    lines(env).last().cloned().unwrap_or_default()
+}
+
+fn line_count(env: &Env) -> usize {
+    lines(env).len()
+}
+
+/// The first backticked command of a refusal's message.
+fn first_command(run: &Run) -> String {
+    let refused = run.json();
+    let message = refused["error"]["message"].as_str().unwrap_or_default();
+    message.split('`').nth(1).unwrap_or_default().to_owned()
+}
+
+/// `command` split into words as a POSIX shell splits it, for the
+/// single-quoted words advice gives.
+fn shell_words(command: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quoted = false;
+    let mut started = false;
+    let mut chars = command.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\'' => {
+                quoted = !quoted;
+                started = true;
+            }
+            '\\' if !quoted => {
+                if let Some(next) = chars.next() {
+                    word.push(next);
+                }
+            }
+            ' ' if !quoted => {
+                if started {
+                    words.push(std::mem::take(&mut word));
+                    started = false;
+                }
+            }
+            _ => {
+                word.push(c);
+                started = true;
+            }
+        }
+    }
+    if started {
+        words.push(word);
+    }
+    words
+}
