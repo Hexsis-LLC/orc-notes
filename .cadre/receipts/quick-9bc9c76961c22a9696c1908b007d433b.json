@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-9bc9c76961c22a9696c1908b007d433b",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "281ab6b13a85fd2ce739d4d789b6cb473298d55a46009b1366aa2e0addaeae9f",
+  "baseCommit": "b1c2837b4c1524de7cf76fed35c4d776921cdf33",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/show-local-time-review.json",
+      "sha256": "5a3be9105a82acfb01b991d4091d940dbc81feadb5b74d30787931bda771111c"
+    }
+  ]
+}

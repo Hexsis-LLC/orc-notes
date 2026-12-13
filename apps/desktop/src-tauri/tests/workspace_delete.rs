@@ -190,6 +190,26 @@ mod given_a_workspace_deleted_in_the_app {
         assert_eq!(code(refused), "WORKSPACE_DELETED");
     }
 
+    // The app shows this message in the person's time zone by replacing
+    // " on <the UTC date of deleted_at>" in it (apps/desktop/src/lib/api/
+    // errors.ts, `inLocalTime`). If the core words the date another way,
+    // change errors.ts with it, or a UTC date reaches people again.
+    #[test]
+    fn when_a_view_reads_it_then_the_message_names_the_utc_date_of_deleted_at() {
+        let seeded = support::seeded();
+        commands::workspace_delete(&seeded.state, "ws", "ws").unwrap();
+        let error = commands::workspace(&seeded.state, None, "ws").unwrap_err();
+        let at = error.details.as_ref().unwrap()["deleted_at"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            error.message.contains(&format!(" on {}.", &at[..10])),
+            "{}",
+            error.message
+        );
+    }
+
     #[test]
     fn when_its_reference_is_resolved_then_it_is_refused_as_deleted() {
         let seeded = support::seeded();
