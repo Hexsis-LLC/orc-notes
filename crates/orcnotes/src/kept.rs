@@ -1,13 +1,13 @@
-//! Other machines' global, harness, and machine instructions, kept in this
-//! machine's database from their copies (sync-service phase 5, FR-033 to
-//! FR-036). The CLI brings them up to date before it works out what's due,
+//! Other machines' global, harness, and machine instructions, and their
+//! registered harnesses, kept in this machine's database from their copies
+//! (sync-service phase 5, FR-033 to FR-036; ADR 0026). The CLI brings them up to date before it works out what's due,
 //! only from a copy whose cursor moved since it last did; the app never
 //! does (ADR 0007).
 
 use crate::holders::Holdings;
-use orcnotes_core::instruction;
 use orcnotes_core::sync::scope::{Machine, Writer};
 use orcnotes_core::{Result, Store};
+use orcnotes_core::{harness, instruction};
 use rusqlite::OptionalExtension;
 
 /// The `sync_state` key, in a copy, of the last operation it applied.
@@ -57,6 +57,9 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
             continue;
         }
         let copied = opened.read(|tx| instruction::own_for_others(tx))?;
+        // Its own registered harnesses, kept with its instructions (ADR
+        // 0026); a copy from before schema 10 is read with none.
+        let harnesses = opened.read(|tx| harness::own_for_others(tx))?;
         // A machine the service no longer lists shows as its own copy names
         // it, not by its global ID; the name is for display only.
         let shown = if copy.listed {
@@ -68,7 +71,7 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
         if let Some(name) = &shown {
             machine.name = name.clone();
         }
-        fresh.push((machine, cursor, copied, shown));
+        fresh.push((machine, cursor, copied, shown, harnesses));
     }
     let this = (writer.this.gid.clone(), writer.this.name.clone());
     let owning = store.read(|tx| owner_gids(tx))?;
@@ -87,11 +90,11 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
         |gid: &str| writer.this.gid == gid || writer.known.iter().any(|machine| machine.gid == gid);
     // A listed machine's copy is kept last, so what it shares wins over an
     // unlisted one's.
-    fresh.sort_by_key(|(machine, _, _, _)| is_listed(&machine.id));
+    fresh.sort_by_key(|(machine, _, _, _, _)| is_listed(&machine.id));
     store.write(|tx| {
         let mut notices = Vec::new();
         instruction::record_this_machine(tx, &writer.this.gid, &writer.this.name)?;
-        for (machine, cursor, copied, shown) in &fresh {
+        for (machine, cursor, copied, shown, harnesses) in &fresh {
             let key = instruction::display_key(&machine.id);
             match shown {
                 Some(name) => {
@@ -144,6 +147,7 @@ pub fn keep(store: &mut Store, writer: &Writer) -> Result<Vec<String>> {
                 kept_rows
             };
             let kept = instruction::keep_from(tx, &named, &copied, is_listed(&machine.id))?;
+            harness::keep_from(tx, &machine.id, harnesses)?;
             notices.extend(kept.notices);
             for (key, value) in [
                 (kept_at(&machine.id), cursor.clone().unwrap_or_default()),

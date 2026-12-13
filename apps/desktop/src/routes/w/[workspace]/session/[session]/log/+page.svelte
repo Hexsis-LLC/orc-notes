@@ -4,6 +4,7 @@
 	older lines load in pages of 100. Copy link copies the session's reference.
 -->
 <script lang="ts">
+	import SessionLink from '$lib/components/SessionLink.svelte';
 	import { resolve } from '$lib/nav/route';
 	import { page } from '$app/state';
 	import { api, type ReferenceTarget } from '$lib/api';
@@ -34,7 +35,7 @@
 
 <div class="log">
 	<div class="logh">
-		<h2>{session} log</h2>
+		<h2><SessionLink {workspace} {session} /> log</h2>
 		<span class="n">
 			{log.hasMore || log.items.length === 0
 				? 'Newest first'

@@ -504,7 +504,7 @@ fn with(holds: &[Hold]) -> (TestWorkspace, Session) {
         });
     }
     if holds.contains(&Instruction) {
-        test.write(|tx| orcnotes_core::session::resume(tx, &workspace, "s1", None));
+        test.write(|tx| orcnotes_core::session::resume(tx, &workspace, "s1", Some("claude-code")));
     }
     (test, s1)
 }

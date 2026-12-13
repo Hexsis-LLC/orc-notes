@@ -41,7 +41,7 @@ mod given_a_schema_7_database_holding_a_workspace {
         }
 
         #[test]
-        // Through schema 8 to this build's, 9 (sync-service phase 5).
+        // Through schema 8 to this build's.
         fn then_it_reaches_this_builds_schema() {
             let (_dir, store) = act();
             let version: i64 = store

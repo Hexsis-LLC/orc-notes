@@ -231,7 +231,10 @@ fn shapes() -> Vec<(String, String)> {
         ]),
     );
     record("log", env.json(&["log"]));
-    record("session resume", env.json(&["session", "resume", "s1"]));
+    record(
+        "session resume",
+        env.json(&["session", "resume", "s1", "--harness", "claude-code"]),
+    );
     record(
         "session resume --harness",
         env.json(&["session", "resume", "s1", "--harness", "t3-code"]),
@@ -696,6 +699,11 @@ fn shapes() -> Vec<(String, String)> {
         "machine add",
         env.json(&["machine", "add", "buildbox", "--reason", "The build box."]),
     );
+    record(
+        "harness add",
+        env.json(&["harness", "add", "pi-agent", "--name", "Pi Agent"]),
+    );
+    record("harness list", env.json(&["harness", "list"]));
     // A workspace another machine made, as replay leaves it, linked from a
     // checkout of its own.
     env.sql(
@@ -770,7 +778,7 @@ mod given_the_envelopes {
      {
         let env = Env::with_session();
 
-        let envelope = env.json(&["session", "resume", "s1"]);
+        let envelope = env.json(&["session", "resume", "s1", "--harness", "claude-code"]);
 
         let mut keys: Vec<&String> = envelope.as_object().unwrap().keys().collect();
         keys.sort();
@@ -810,7 +818,7 @@ mod given_the_envelopes {
     fn then_an_error_envelope_has_exactly_the_contract_fields() {
         let env = Env::with_session();
 
-        let envelope = env.json(&["session", "resume", "missing"]);
+        let envelope = env.json(&["session", "resume", "missing", "--harness", "claude-code"]);
 
         assert_eq!(
             shape(&envelope),
@@ -823,7 +831,7 @@ mod given_the_envelopes {
     fn then_a_due_instruction_has_exactly_id_layer_harness_cadence_text_scope_and_owner() {
         let env = Env::with_session();
 
-        let envelope = env.json(&["session", "resume", "s1"]);
+        let envelope = env.json(&["session", "resume", "s1", "--harness", "claude-code"]);
 
         assert_eq!(
             shape(&envelope["instructions"][0]),
@@ -1665,6 +1673,8 @@ mod given_the_error_codes {
                 "WORKSPACE_DELETED",
                 "WORKSPACE_COPY_SOURCE",
                 "SYNC_DELETE_UNSENT",
+                "HARNESS_REQUIRED",
+                "HARNESS_EXISTS",
                 "STALE_SESSIONS",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",
@@ -2064,6 +2074,14 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     (
         "machine add",
         "{machine:{added_at:_,id:_,kind:_,name:_,reason:_,slot:_}}",
+    ),
+    (
+        "harness add",
+        "{added:_,harness:{built_in:_,id:_,machine:_,name:_}}",
+    ),
+    (
+        "harness list",
+        "{harnesses:[{built_in:_,id:_,machine:_,name:_}]}",
     ),
     (
         "workspace link",

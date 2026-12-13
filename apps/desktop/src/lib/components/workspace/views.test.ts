@@ -10,6 +10,10 @@ describe('Given the routes inside a workspace', () => {
 		expect(tabFor('/w/[workspace]/session/[session]/log')).toBe('log');
 	});
 
+	it("When a session's overview is shown, then the Overview tab is current", () => {
+		expect(tabFor('/w/[workspace]/session/[session]/overview')).toBe('overview');
+	});
+
 	it('When an entry is shown, then no tab is current', () => {
 		expect(tabFor('/w/[workspace]/entry/[entry]')).toBeNull();
 	});

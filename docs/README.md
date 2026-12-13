@@ -12,6 +12,7 @@ The root [README.md](../README.md) is for people who use Orc Notes: what it is, 
 
 - [design/desktop-app.md](design/desktop-app.md): how the desktop app is built: its structure, routes, and the command contract between its backend and front end. Read before you change `apps/desktop`.
 - [design/prototypes/quiet-neutral/](design/prototypes/quiet-neutral/README.md): the owner's chosen prototypes of the desktop app, treatment A. Read before you design a screen of the app.
+- [design/prototypes/session-overview/](design/prototypes/session-overview/README.md): the approved prototype of a session's Overview tab, from 2026-12-12. Read before you change the Overview.
 - [design/brand/](design/brand/README.md): the Orc Notes mascot, app icon, and wordmark masters, and how the app's icons are made from them. Read before you use the brand or change the app icon.
 
 ## Screenshots

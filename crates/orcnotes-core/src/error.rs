@@ -132,6 +132,10 @@ pub enum ErrorCode {
     /// A step would drop a workspace's delete that hasn't reached its sync
     /// service yet.
     SyncDeleteUnsent,
+    /// `session resume` without `--harness` (ADR 0026).
+    HarnessRequired,
+    /// `harness add` for an ID registered with another name (ADR 0026).
+    HarnessExists,
     StaleSessions,
     InvalidInput,
     InvalidReference,
@@ -242,6 +246,8 @@ impl ErrorCode {
         ErrorCode::WorkspaceDeleted,
         ErrorCode::WorkspaceCopySource,
         ErrorCode::SyncDeleteUnsent,
+        ErrorCode::HarnessRequired,
+        ErrorCode::HarnessExists,
         ErrorCode::StaleSessions,
         ErrorCode::InvalidInput,
         ErrorCode::InvalidReference,
@@ -352,6 +358,8 @@ impl ErrorCode {
             ErrorCode::WorkspaceDeleted => "WORKSPACE_DELETED",
             ErrorCode::WorkspaceCopySource => "WORKSPACE_COPY_SOURCE",
             ErrorCode::SyncDeleteUnsent => "SYNC_DELETE_UNSENT",
+            ErrorCode::HarnessRequired => "HARNESS_REQUIRED",
+            ErrorCode::HarnessExists => "HARNESS_EXISTS",
             ErrorCode::StaleSessions => "STALE_SESSIONS",
             ErrorCode::InvalidInput => "INVALID_INPUT",
             ErrorCode::InvalidReference => "INVALID_REFERENCE",

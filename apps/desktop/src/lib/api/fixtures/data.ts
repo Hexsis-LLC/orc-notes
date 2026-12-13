@@ -142,7 +142,7 @@ export const workspaces: WorkspaceCard[] = [
 			}
 		],
 		sessions: [
-			{ name: 'lead', harness: 't3-code', machine: { id: omarchy.id, name: omarchy.name } }
+			{ name: 'orchestrator', harness: 'pi', machine: { id: omarchy.id, name: omarchy.name } }
 		],
 		machine: { id: omarchy.id, name: omarchy.name },
 		read_only: true,

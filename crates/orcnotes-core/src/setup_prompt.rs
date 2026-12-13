@@ -5,9 +5,12 @@
 //! Nothing here writes or runs anything.
 
 use crate::Result;
+use crate::error::{Error, ErrorCode};
+use crate::harness;
 use crate::names::{CLI, PRODUCT, SCHEME, VERSION};
-use crate::types::{validate_harness, validate_name};
+use crate::types::validate_name;
 use crate::updates::{self, Delivery, LinuxFamily};
+use serde_json::json;
 
 /// How to install the CLI where `delivery` brings each release, as
 /// `docs/operations/install.md` says (desktop-layout-linux FR-025), on this
@@ -55,8 +58,12 @@ pub const DEFAULT_SESSION: &str = "orchestrator";
 /// What tailors the prompt.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SetupOptions {
-    /// The harness the agent runs in: `claude-code`, `codex`, or `t3-code`.
+    /// The harness the agent runs in: a built-in one, `claude-code`,
+    /// `codex`, or `t3-code`, or the ID of one to register first.
     pub harness: String,
+    /// The display name of a harness that isn't built in, which the prompt
+    /// registers it under (ADR 0026); ignored for a built-in one.
+    pub harness_name: Option<String>,
     /// The repository's path; `None` means the one the agent is working in.
     pub repository: Option<String>,
     /// The session's name; `None` means [`DEFAULT_SESSION`].
@@ -66,9 +73,13 @@ pub struct SetupOptions {
     pub repository_rule: bool,
 }
 
-/// The setup prompt for `options` on this platform, refusing an unknown
-/// harness with `HARNESS_UNKNOWN` and an invalid session name with
-/// `INVALID_NAME`.
+/// The setup prompt for `options` on this platform. A harness that isn't
+/// built in needs a well-formed ID (`INVALID_NAME`) and a display name
+/// (`HARNESS_UNKNOWN` without one, `INVALID_INPUT` for one that isn't a
+/// line of 1 to 64 characters, `HARNESS_EXISTS` for a built-in harness's
+/// name); an invalid session name is refused with `INVALID_NAME`. Each
+/// refusal names the option it refuses in `details: {field}`: `harness`,
+/// `harness_name`, or `session`.
 pub fn setup_prompt(options: &SetupOptions) -> Result<String> {
     setup_prompt_for(options, updates::DELIVERY)
 }
@@ -85,14 +96,14 @@ pub fn setup_prompt_on(
     delivery: Delivery,
     family: LinuxFamily,
 ) -> Result<String> {
-    validate_harness(&options.harness)?;
+    let register = register_step(options)?;
     let session = options
         .session
         .as_deref()
         .map(str::trim)
         .filter(|name| !name.is_empty())
         .unwrap_or(DEFAULT_SESSION);
-    validate_name(session, "session name")?;
+    validate_name(session, "session name").map_err(field("session"))?;
     let repository = options
         .repository
         .as_deref()
@@ -102,22 +113,25 @@ pub fn setup_prompt_on(
 
     let mut steps: Vec<String> = Vec::new();
     steps.push(format!(
-        "## 1. Check the CLI\n\n\
+        "## Check the CLI\n\n\
          Run `{CLI} --version`. Success: it prints `{CLI} {VERSION}`, the version of the {PRODUCT} app this prompt came from.\n\n\
          If the command isn't found, {PRODUCT} isn't installed. {}. Then run `{CLI} --version` again.\n\n\
          If it's found but prints another version, list every copy on your PATH with `which -a {CLI}`, and ask the user before you remove any.",
         install_cli_on(delivery, family)
     ));
     steps.push(format!(
-        "## 2. Install and read the skill\n\n\
+        "## Install and read the skill\n\n\
          Run `{CLI} skills status`. Success: it says the skill is installed and up to date. If it says the skill isn't installed or is out of date, run `{CLI} skills install`.\n\n\
          {}\n\n\
          Read the whole skill, then run `{CLI} skills ack`. Success: it prints `Acknowledged the {PRODUCT} skill {VERSION}`.\n\n\
          If the repository has its own copy at `.claude/skills/orcnotes/SKILL.md`, delete it unless the user keeps it on purpose: an outdated project copy makes every write fail with `SKILL_PROJECT_COPY_OUTDATED`.",
         skill_location(harness)
     ));
+    if let Some(register) = register {
+        steps.push(register);
+    }
     steps.push(format!(
-        "## 3. Create the workspace\n\n\
+        "## Create the workspace\n\n\
          {}\n\n\
          Run `{CLI} init`. Success: it prints `Created the workspace <name> from the baseline`. If it says the workspace already exists, that's fine: go on.\n\n\
          If the folder isn't a Git repository, run `{CLI} init --workspace <name>` instead, with a short name such as the folder's, and add `--workspace <name>` to every command below.\n\n\
@@ -128,15 +142,15 @@ pub fn setup_prompt_on(
         }
     ));
     steps.push(format!(
-        "## 4. Start your session\n\n\
-         Run `{CLI} session start {session} --harness {harness}`. Success: it prints `Started the session {session} in {harness}` and lists the instructions due. If a session with that name already exists, resume it with `{CLI} session resume {session}` instead.\n\n\
+        "## Start your session\n\n\
+         Run `{CLI} session start {session} --harness {harness}`. Success: it prints `Started the session {session} in {harness}` and lists the instructions due. If a session with that name already exists, resume it with `{CLI} session resume {session} --harness {harness}` instead.\n\n\
          Acknowledge each start instruction: do what it says, then run `{CLI} instructions ack <id> --session {session}`. `{CLI} instructions pending --session {session}` lists what's left; success is that it lists none.\n\n\
          Record your commitments as entries, each with its next step and who takes it, which every unfinished entry needs: `{CLI} entry add <title> --workflow work --status todo --next-step <text> --next-by agent --session {session}`. Your first write opens checkpoint c1: settle each item it lists with the command it gives.\n\n\
          Run `{CLI} instructions --session {session}` and follow what it prints. Pass `--session {session}` on every write from now on."
     ));
     if options.repository_rule {
         steps.push(format!(
-            "## 5. Add the repository rule\n\n\
+            "## Add the repository rule\n\n\
              Add this section to the repository's agent instructions: `AGENTS.md`, or `CLAUDE.md` if the repository uses that instead (when `CLAUDE.md` is a link to `AGENTS.md`, edit `AGENTS.md`). {PRODUCT} itself never writes into repositories; you add it because the user asked.\n\n\
              ```markdown\n\
              ## {PRODUCT}\n\n\
@@ -146,10 +160,15 @@ pub fn setup_prompt_on(
         ));
     }
     steps.push(format!(
-        "## {}. Verify\n\n\
-         Run `{CLI} workspace list`. Success: it lists the workspace. Run `{CLI} link workspace` and give the user the `{SCHEME}://` reference it prints: the workspace now shows in the {PRODUCT} app, live, and the reference opens it there.",
-        steps.len() + 1
+        "## Verify\n\n\
+         Run `{CLI} workspace list`. Success: it lists the workspace. Run `{CLI} link workspace` and give the user the `{SCHEME}://` reference it prints: the workspace now shows in the {PRODUCT} app, live, and the reference opens it there."
     ));
+    // Each step's heading takes its number in order.
+    let steps: Vec<String> = steps
+        .iter()
+        .enumerate()
+        .map(|(index, step)| format!("## {}. {}", index + 1, &step[3..]))
+        .collect();
 
     Ok(format!(
         "# Set up {PRODUCT} in this repository\n\n\
@@ -158,6 +177,49 @@ pub fn setup_prompt_on(
          {}\n",
         steps.join("\n\n")
     ))
+}
+
+/// The step that registers a harness that isn't built in, before the agent
+/// starts its session in it; none for a built-in one.
+fn register_step(options: &SetupOptions) -> Result<Option<String>> {
+    let id = options.harness.as_str();
+    if harness::is_built_in(id) {
+        return Ok(None);
+    }
+    harness::validate_id(id).map_err(field("harness"))?;
+    let Some(name) = options.harness_name.as_deref() else {
+        return Err(field("harness_name")(Error::new(
+            ErrorCode::HarnessUnknown,
+            format!(
+                "'{id}' isn't a harness {PRODUCT} builds in; give its display name so the prompt registers it"
+            ),
+        )));
+    };
+    harness::validate_name(name).map_err(field("harness_name"))?;
+    // `harness add` refuses a name a built-in harness has (ADR 0026), so
+    // the prompt does too, before the agent runs it.
+    if let Some((built_in, held)) = harness::BUILT_IN
+        .iter()
+        .find(|(_, held)| held.to_lowercase() == name.to_lowercase())
+    {
+        return Err(field("harness_name")(Error::new(
+            ErrorCode::HarnessExists,
+            format!(
+                "{held} is the built-in harness {built_in}'s name; choose it above, or give {id} another name"
+            ),
+        )));
+    }
+    Ok(Some(format!(
+        "## Register your harness\n\n\
+         {PRODUCT} builds in Claude Code, Codex, and T3 Code. You run in {name}, so register it once on this machine: run `{CLI} harness add {id} --name \"{name}\"`. Success: it prints `Registered the harness {id} as {name}`, or says it's already registered with that name, which is fine. It syncs to the user's other connected machines.\n\n\
+         Run `{CLI} harness list`. Success: it lists `{id}`."
+    )))
+}
+
+/// Marks a refusal with the option it refuses, `details: {field}`, so the
+/// app can mark that field (review round 1 of #205).
+fn field(name: &'static str) -> impl FnOnce(Error) -> Error {
+    move |error| error.with_details(json!({ "field": name }))
 }
 
 /// Where the agent finds the skill once it's installed, for its harness.
@@ -169,8 +231,11 @@ fn skill_location(harness: &str) -> String {
         "codex" => format!(
             "Codex doesn't load Claude Code's skills: read the installed file at the path `{CLI} skills status` prints, now and at the start of every conversation and after every compaction."
         ),
-        _ => format!(
+        "t3-code" => format!(
             "Read the installed file at the path `{CLI} skills status` prints, now and at the start of every conversation and after every compaction. If T3 Code runs you as Claude Code, Claude Code also loads it by itself."
+        ),
+        _ => format!(
+            "Read the installed file at the path `{CLI} skills status` prints, now and at the start of every conversation and after every compaction."
         ),
     }
 }

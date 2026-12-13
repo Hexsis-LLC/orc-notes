@@ -128,6 +128,10 @@ pub enum Operation {
     WorkspaceRename(Body<WorkspaceRename>),
     #[serde(rename = "machine.add")]
     MachineAdd(Body<MachineAdd>),
+    /// A harness's registration (ADR 0026), at body version 1: a
+    /// machine-level write that takes no session, so it is never scrubbed.
+    #[serde(rename = "harness.add")]
+    HarnessAdd(Body<HarnessAdd>),
     #[serde(rename = "session.start")]
     SessionStart(Body<SessionStart>),
     #[serde(rename = "session.resume")]
@@ -549,6 +553,7 @@ impl Operation {
             Operation::PolicySet(_) => "friction.policy.set",
             Operation::PolicyClear(_) => "friction.policy.clear",
             Operation::MachineAdd(_) => "machine.add",
+            Operation::HarnessAdd(_) => "harness.add",
             Operation::MachineSnapshot(_) => "machine.snapshot",
             Operation::OperationPart(_) => "operation.part",
             _ => return None,
@@ -690,6 +695,15 @@ impl Operation {
                 effects: &body.effects,
             }),
             Operation::MachineAdd(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::HarnessAdd(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
                 carry_out: &body.carry_out,
@@ -1243,6 +1257,12 @@ impl Operation {
                 body.expect = expect;
                 body.effects = effects;
             }
+            Operation::HarnessAdd(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
             Operation::SessionStart(body) => {
                 body.new = new;
                 body.writer = writer;
@@ -1688,6 +1708,12 @@ pub struct WorkspaceSet {
 pub struct MachineAdd {
     pub name: String,
     pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HarnessAdd {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

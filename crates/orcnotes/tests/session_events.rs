@@ -63,7 +63,7 @@ mod given_a_closed_session {
 
         #[test]
         fn then_resume_lists_a_reopened_event_with_the_reason() {
-            let envelope = act().json(&["session", "resume", "s1"]);
+            let envelope = act().json(&["session", "resume", "s1", "--harness", "claude-code"]);
             let reopened = of_kind(&envelope["data"]["events"], "reopened");
             assert_eq!(reopened[0]["reason"], "one more fix");
         }
@@ -152,7 +152,9 @@ mod given_a_session_in_claude_code {
     fn when_it_is_resumed_as_text_then_it_shows_its_session_events() {
         let env = Env::with_session();
 
-        let stdout = env.ok(&["session", "resume", "s1"]).stdout;
+        let stdout = env
+            .ok(&["session", "resume", "s1", "--harness", "claude-code"])
+            .stdout;
 
         let section = &stdout[stdout.find("Session events:").expect(&stdout)..];
         assert!(section.contains("s1  started"), "{stdout}");

@@ -13,11 +13,13 @@ import type {
 	Filter,
 	FogItem,
 	Group,
+	Harness,
 	Instruction,
 	MapNode,
 	Rollup,
 	MapResult,
 	ReferenceTarget,
+	SessionOverview,
 	SetupOptions,
 	SkillStatus,
 	Version
@@ -29,6 +31,7 @@ import {
 	instructions,
 	removedMachineInstructions,
 	logLines,
+	minutesAgo,
 	sessions,
 	workflows,
 	workspaces,
@@ -564,6 +567,78 @@ function sessionLog(workspace: string, session: string, before?: number) {
 	return { lines: page, next_before: lines.length > 100 ? page[page.length - 1].row : null };
 }
 
+/**
+ * A session's Overview (session-overview-harness FR-017): this machine's
+ * orchestrator moved from Claude Code to T3 Code; in Omarchy's copy it
+ * moved from Codex to Pi, a harness registered there, and its context check
+ * is due. A closed session's check doesn't run.
+ */
+function sessionOverview(workspace: string, name: string): SessionOverview {
+	const found = sessions.find((s) => s.name === name);
+	if (!found) throw new Refusal('SESSION_NOT_FOUND', `No session named ${name} in ${workspace}.`);
+	const machine = reading ? omarchyMachine : thisMachine;
+	const copy = reading !== null;
+	const harness = copy ? 'pi' : found.harness;
+	const session = { ...found, harness, machine };
+	const moves =
+		name !== 'orchestrator'
+			? []
+			: copy
+				? [{ from: 'codex', to: 'pi', at: minutesAgo(180) }]
+				: [{ from: 'claude-code', to: 't3-code', at: minutesAgo(120) }];
+	const pendingAt = minutesAgo(copy ? 180 : 120);
+	const pending = new Set(copy ? ['i10', 'i1'] : ['i10']);
+	const applies = (i: Instruction) => !i.scope?.machine || i.scope.machine.id === machine.id;
+	const marked = (list: Instruction[]) =>
+		list.map((i) => ({
+			...i,
+			pending:
+				found.state === 'open' && pending.has(i.id)
+					? { moment: 'start' as const, due_at: pendingAt }
+					: null
+		}));
+	return {
+		session,
+		started_in: moves.at(-1)?.from ?? harness,
+		moves,
+		waiting_count: list(workspace).filter(
+			(e) => e.session === name && !e.deleted && summary(e).needs_human
+		).length,
+		instructions: {
+			global: marked(instructions.filter((i) => i.layer === 'global' && applies(i))),
+			harness: marked(
+				instructions.filter((i) => i.layer === 'harness' && i.harness === harness && applies(i))
+			),
+			machine: marked(instructions.filter((i) => i.layer === 'machine' && applies(i))),
+			workspace: marked(
+				workspace === 'orc-notes' ? instructions.filter((i) => i.layer === 'workspace') : []
+			)
+		},
+		check:
+			found.state === 'closed'
+				? { state: 'closed' }
+				: copy
+					? { state: 'due', writes_since: 25, every: 25, active_secs: 2520, after_secs: 3600 }
+					: {
+							state: 'not_due',
+							writes_since: 18,
+							every: 25,
+							active_secs: 19 * 60,
+							after_secs: 3600,
+							writes_left: 7,
+							active_secs_left: 41 * 60
+						}
+	};
+}
+
+/** The built-in harnesses, and Pi, which Omarchy registered (FR-026). */
+const fixtureHarnesses: Harness[] = [
+	{ id: 'claude-code', name: 'Claude Code', built_in: true, machine: null },
+	{ id: 'codex', name: 'Codex', built_in: true, machine: null },
+	{ id: 't3-code', name: 'T3 Code', built_in: true, machine: null },
+	{ id: 'pi', name: 'Pi', built_in: false, machine: omarchyMachine }
+];
+
 const encode = (value: string) =>
 	encodeURIComponent(value).replace(
 		/[!'()*]/g,
@@ -888,6 +963,18 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		activity(String(workspace), session as string | undefined, before as number | undefined),
 	session_log: ({ workspace, session, before }) =>
 		sessionLog(String(workspace), String(session), before as number | undefined),
+	session_overview: ({ workspace, session, machine }) => {
+		const overview = sessionOverview(String(workspace), String(session));
+		// Another machine's copy says where the read came from.
+		const card = workspaces.find((w) => w.name === workspace && w.machine?.id === machine);
+		return machine && card?.machine
+			? {
+					...overview,
+					held_on: { machine: card.machine, as_of: card.as_of ?? null, stopped: null }
+				}
+			: overview;
+	},
+	harnesses: () => ({ harnesses: fixtureHarnesses }),
 	machine_instructions: () => ({
 		...grouped([...instructions, ...(fixtureRemovedMachine ? removedMachineInstructions : [])]),
 		this_machine: thisMachine
@@ -919,12 +1006,36 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	// Rust test keeps equal to the core (FR-046).
 	setup_prompt: ({ options }) => {
 		const o = options as SetupOptions;
-		const prompt = (setupPrompts as Record<string, string>)[
-			o.repository_rule ? `${o.harness}+rule` : o.harness
-		];
-		if (!prompt)
-			throw new Refusal('HARNESS_UNKNOWN', `'${o.harness}' isn't a harness Orc Notes knows`);
-		return { prompt };
+		const prompts = setupPrompts as Record<string, string>;
+		const rule = o.repository_rule ? '+rule' : '';
+		const prompt = prompts[`${o.harness}${rule}`];
+		if (prompt) return { prompt };
+		// Another harness: the core's sample for pi-agent, renamed (FR-028).
+		// Each refusal names the option it refuses, as the core's do.
+		if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(o.harness))
+			throw new Refusal(
+				'INVALID_NAME',
+				`'${o.harness}' isn't a valid harness ID: use lowercase letters and digits joined by single hyphens, at most 64 characters`,
+				{ field: 'harness' }
+			);
+		if (!o.harness_name)
+			throw new Refusal('HARNESS_UNKNOWN', `'${o.harness}' isn't a harness Orc Notes builds in`, {
+				field: 'harness_name'
+			});
+		const builtIn = fixtureHarnesses.find(
+			(h) => h.built_in && h.name.toLowerCase() === o.harness_name!.toLowerCase()
+		);
+		if (builtIn)
+			throw new Refusal(
+				'HARNESS_EXISTS',
+				`${builtIn.name} is the built-in harness ${builtIn.id}'s name; choose it above, or give ${o.harness} another name`,
+				{ field: 'harness_name' }
+			);
+		return {
+			prompt: prompts[`pi-agent${rule}`]
+				.replaceAll('pi-agent', o.harness)
+				.replaceAll('Pi Agent', o.harness_name)
+		};
 	},
 	app_versions: () => ({
 		app: { version: APP_VERSION },

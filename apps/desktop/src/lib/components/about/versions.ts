@@ -1,5 +1,5 @@
 import type { SkillStatus } from '$lib/api';
-import { harnessName } from '$lib/format/harness';
+import { harnessName } from '$lib/format/harness.svelte';
 
 type Versions = {
 	app: { version: string };

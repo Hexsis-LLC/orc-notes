@@ -63,6 +63,12 @@ describe('Given session s1 with three log lines, the second naming e2', () => {
 			).toEqual(['30m ago', '40m ago', '50m ago']);
 		});
 
+		it("Then the heading's session name links to its Overview", () => {
+			expect(
+				screen.getByRole('heading', { level: 2 }).querySelector('a')?.getAttribute('href')
+			).toBe('/w/ws/session/s1/overview');
+		});
+
 		it("Then e2 links to e2's detail", () => {
 			expect(screen.getByRole('link', { name: 'e2' }).getAttribute('href')).toBe('/w/ws/entry/e2');
 		});

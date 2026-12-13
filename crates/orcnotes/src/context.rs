@@ -444,6 +444,20 @@ impl Context {
         self.store()?.read(f)
     }
 
+    /// Runs a read against this machine's database even when the command
+    /// reads another machine's copy: only for checks this machine makes,
+    /// such as whether it accepts a harness, never to read its work in the
+    /// copy's place (sync-service FR-028).
+    pub fn read_this_machine<T>(
+        &mut self,
+        f: impl FnOnce(&Transaction<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let reading = self.reading.take();
+        let read = self.store().and_then(|store| store.read(f));
+        self.reading = reading;
+        read
+    }
+
     /// Runs a read against the current workspace.
     pub fn read<T>(
         &mut self,
