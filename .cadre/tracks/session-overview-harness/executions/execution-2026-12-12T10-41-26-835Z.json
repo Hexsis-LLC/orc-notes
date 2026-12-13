@@ -13,7 +13,7 @@
   "executionId": "2026-12-12T10-41-26-835Z",
   "trackId": "session-overview-harness",
   "status": "in_progress",
-  "checkpoint": "P3:running",
+  "checkpoint": "T3.2:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -372,16 +372,27 @@
         "P1",
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "72986cda",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: core tests/session_overview.rs (18 pass) and desktop tests/session_overview.rs (12 pass) through scripts/test-desktop.sh; boundary (except the front-end pin, which T3.2 adds), schemas, renamed, pending_close, commands, other_machines_views pass. Bench: session_overview 0.2 ms and harnesses 0.0 ms against 50 ms. cargo fmt and clippy -D warnings clean.",
+      "approval": "Orchestrator's go-ahead for phase 3 on 2026-12-13 under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The read lives in the core (session_overview.rs) with harness_moves and instruction::applicable_on; the app combines a copy's read with this machine's instructions that apply on that machine.",
+          "A copy holds sessions (write_count, context_active_secs), session_events, and pending_instructions through its snapshot and replay, so its pending marks and context check come from it; only when it holds no start, resume, reopen, or check event is the check Unknown ('Known only on <machine>').",
+          "harnesses lists built-ins, then registrations by ID, this machine's own or kept first, then those only a copy holds, labelled with the copy's machine."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.2: the typed client, fixtures, route, tabs and page.",
+        "sources": []
+      }
     },
     "T3.2": {
       "commitGroup": "overview-page",
@@ -393,16 +404,29 @@
         "P2",
         "T3.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "ecd6afcf",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: overview.svelte.test.ts (24 cases: harness and moves, basics, groups in layer order, pending marks, instruction links, context check due/not due/closed/unknown, count links and accessible names, zero dimmed, live reload, no controls), WorkspaceHeader.test.ts (tab order with and without a session, View menu order), views.test.ts (tabFor overview), commands.test.ts pin. Full vitest 1123 pass; svelte-check 0 errors 0 warnings; eslint clean; svelte-autofixer clean on the page, the header and the layout; desktop boundary test passes with the front-end pin.",
+      "approval": "Orchestrator's go-ahead for phase 3 on 2026-12-13 under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Overview is the first tab whenever a session is chosen (owner, Pane v3), which goes past FR-016's 'Overview and Log side by side'; the header folds at 800/600 px when a session is chosen.",
+          "Instruction rows link to /instructions?focus=<owner>:<id> (or <id> with no owner) and workspace ones to /w/<ws>/instructions?focus=<id>, as references open them.",
+          "Scroll restore and live reload come from the app's global scroll saving and live()."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "FR-016's wording ('Overview and Log side by side') predates the owner's Overview-first choice; a spec revision may be wanted."
+        ],
+        "nextAction": "T3.3: the Sessions menu's Overview and the session-name links.",
+        "sources": []
+      }
     },
     "T3.3": {
       "commitGroup": "session-links",
