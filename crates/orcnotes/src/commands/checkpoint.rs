@@ -1,14 +1,17 @@
 //! `orcnotes checkpoint`.
 
-use crate::cli::CheckpointCommand;
+use crate::cli::{CheckpointCommand, FrictionFlags};
 use crate::commands::log::follow_ups_from;
 use crate::context::Context;
 use crate::output::{CommandResult, Output, checkpoint_item_line, to_value};
 use orcnotes_core::checkpoint::{
-    self, Checkpoint, CheckpointDue, CheckpointSummary, Item, ItemId, ItemState, Settle, ways_text,
+    self, Checkpoint, CheckpointDue, CheckpointSummary, GivenFriction, Item, ItemId, ItemState,
+    Settle, ways_text,
 };
 use orcnotes_core::clock;
+use orcnotes_core::friction::FrictionKey;
 use orcnotes_core::session;
+use orcnotes_core::session_work::WriteOptions;
 use orcnotes_core::types::Reason;
 use serde_json::json;
 
@@ -22,6 +25,7 @@ pub fn run(command: &CheckpointCommand, ctx: &mut Context) -> CommandResult {
             outcome,
             note,
             follow_ups,
+            friction,
         } => {
             let ids = items
                 .iter()
@@ -37,9 +41,24 @@ pub fn run(command: &CheckpointCommand, ctx: &mut Context) -> CommandResult {
                 note: note.as_ref(),
                 follow_ups: follow_ups.as_ref(),
             };
-            let settled = ctx.session_settle_checkpoint(|tx, workspace, session| {
-                checkpoint::settle(tx, workspace, session, &ids, &settle)
-            })?;
+            let (settled, recorded, due) = if friction.is_empty() {
+                let settled = ctx.session_settle_checkpoint(|tx, workspace, session| {
+                    checkpoint::settle(tx, workspace, session, &ids, &settle)
+                })?;
+                (settled, Vec::new(), Vec::new())
+            } else {
+                let given = given_friction(friction)?;
+                // Recording friction is a session write that skips the
+                // checkpoint, as `friction add` is (spec FR-004).
+                let (done, mut due) = ctx.session_write_with(
+                    WriteOptions::skipping_checkpoint(),
+                    |tx, workspace, session| {
+                        checkpoint::settle_recording(tx, workspace, session, &ids, &settle, &given)
+                    },
+                )?;
+                due.extend(done.due);
+                (done.settled, done.recorded, due)
+            };
             let mut lines: Vec<String> = settled
                 .items
                 .iter()
@@ -62,17 +81,58 @@ pub fn run(command: &CheckpointCommand, ctx: &mut Context) -> CommandResult {
                     created.id, created.workflow, created.status, created.title, created.version
                 ));
             }
+            for done in &recorded {
+                lines.push(format!(
+                    "Recorded friction {} [{}]: {} of {} occurrences since its last settlement.",
+                    done.key.key, done.key.kind, done.key.count, done.key.threshold
+                ));
+            }
             lines.push(remaining(&settled.checkpoint));
-            Ok(Output::new(
-                json!({
-                    "settled": to_value(&settled.items),
-                    "follow_ups": to_value(&settled.follow_ups),
-                    "checkpoint": to_value(&settled.checkpoint),
-                }),
-                lines.join("\n"),
-            ))
+            let mut data = json!({
+                "settled": to_value(&settled.items),
+                "follow_ups": to_value(&settled.follow_ups),
+                "checkpoint": to_value(&settled.checkpoint),
+            });
+            if !recorded.is_empty() {
+                data["friction"] = recorded
+                    .iter()
+                    .map(|done| {
+                        json!({
+                            "occurrence": to_value(&done.occurrence),
+                            "key": to_value(&done.key),
+                        })
+                    })
+                    .collect();
+            }
+            let friction_due = recorded.into_iter().filter_map(|done| done.due).collect();
+            Ok(Output::new(data, lines.join("\n"))
+                .with_instructions(due)
+                .with_friction_due(friction_due))
         }
     }
+}
+
+/// The occurrences `--friction-kind`, `--friction-key`, and
+/// `--friction-note` give, paired by order; the parser has checked their
+/// counts (spec FR-002).
+fn given_friction(flags: &FrictionFlags) -> Result<Vec<GivenFriction>, orcnotes_core::Error> {
+    flags
+        .friction_kind
+        .iter()
+        .zip(&flags.friction_key)
+        .enumerate()
+        .map(|(index, (kind, key))| {
+            Ok(GivenFriction {
+                kind: kind.parse()?,
+                key: FrictionKey::new(key)?,
+                note: flags
+                    .friction_note
+                    .get(index)
+                    .map(|note| Reason::new(note, "friction note"))
+                    .transpose()?,
+            })
+        })
+        .collect()
 }
 
 /// Opens a checkpoint now; the output's `Checkpoint c<N> due:` block lists

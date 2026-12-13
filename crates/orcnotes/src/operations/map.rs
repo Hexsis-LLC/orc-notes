@@ -8,11 +8,11 @@
 
 use crate::cli::{
     BodyArgs, ChecklistCommand, CheckpointCommand, Command, EntryChangeArgs, EntryCommand,
-    FogCommand, FollowUpFlags, FrictionCommand, HarnessCommand, HumanNoteArgs, HumanNoteCommand,
-    HumanNoteFlags, HumanNotesArgs, InitArgs, InstructionsArgs, InstructionsCommand, LinkArgs,
-    LinkTarget, LogArgs, LogCommand, MachineCommand, NextStepFlags, PolicyArgs, PolicyCommand,
-    RequiredNextStep, RetroArgs, RetroCommand, SessionCommand, StatusCommand, TransitionCommand,
-    UnlinkArgs, WorkflowCommand, WorkspaceCommand,
+    FogCommand, FollowUpFlags, FrictionCommand, FrictionFlags, HarnessCommand, HumanNoteArgs,
+    HumanNoteCommand, HumanNoteFlags, HumanNotesArgs, InitArgs, InstructionsArgs,
+    InstructionsCommand, LinkArgs, LinkTarget, LogArgs, LogCommand, MachineCommand, NextStepFlags,
+    PolicyArgs, PolicyCommand, RequiredNextStep, RetroArgs, RetroCommand, SessionCommand,
+    StatusCommand, TransitionCommand, UnlinkArgs, WorkflowCommand, WorkspaceCommand,
 };
 use orcnotes_core::sync::operation::{self as op, Body, Operation, Ref, StatusRef};
 use orcnotes_core::sync::scope;
@@ -687,12 +687,26 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
             outcome,
             note,
             follow_ups,
-        }) => Operation::CheckpointSettle(n.body(op::CheckpointSettle {
-            items: items.clone(),
-            outcome: outcome.to_string(),
-            note: note.clone(),
-            follow_ups: n.follow_ups(follow_ups)?,
-        })?),
+            friction,
+        }) => Operation::CheckpointSettle(
+            n.body(op::CheckpointSettle {
+                items: items.clone(),
+                outcome: outcome.to_string(),
+                note: note.clone(),
+                follow_ups: n.follow_ups(follow_ups)?,
+                friction: friction
+                    .friction_kind
+                    .iter()
+                    .zip(&friction.friction_key)
+                    .enumerate()
+                    .map(|(index, (kind, key))| op::SettleFriction {
+                        friction_kind: kind.clone(),
+                        key: key.clone(),
+                        note: friction.friction_note.get(index).cloned(),
+                    })
+                    .collect(),
+            })?,
+        ),
         _ => return Ok(None),
     };
     let mut operation = operation;
@@ -1821,6 +1835,25 @@ pub fn command_of(
             outcome: parse(&b.args.outcome)?,
             note: b.args.note.clone(),
             follow_ups: n.follow_ups(&b.args.follow_ups)?,
+            friction: Box::new(FrictionFlags {
+                friction_kind: b
+                    .args
+                    .friction
+                    .iter()
+                    .map(|given| given.friction_kind.clone())
+                    .collect(),
+                friction_key: b.args.friction.iter().map(|given| given.key.clone()).collect(),
+                // A note for each or none, as the flags pair them.
+                friction_note: if b.args.friction.iter().all(|given| given.note.is_some()) {
+                    b.args
+                        .friction
+                        .iter()
+                        .filter_map(|given| given.note.clone())
+                        .collect()
+                } else {
+                    Vec::new()
+                },
+            }),
         }),
     };
     // A scrubbed operation's session no longer exists anywhere, so it

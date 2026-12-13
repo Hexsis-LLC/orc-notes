@@ -160,7 +160,7 @@ mod tests {
         "orcnotes checkpoint show <checkpoint>",
         "orcnotes checkpoint list",
         "orcnotes checkpoint run",
-        "orcnotes checkpoint settle <items>... --outcome --note --follow-up --follow-up-next --follow-up-by --follow-up-runs-on --follow-up-workflow --follow-up-status",
+        "orcnotes checkpoint settle <items>... --outcome --note --follow-up --follow-up-next --follow-up-by --follow-up-runs-on --follow-up-workflow --follow-up-status --friction-kind --friction-key --friction-note",
         "orcnotes link",
         "orcnotes link workspace",
         "orcnotes link session <name>",
