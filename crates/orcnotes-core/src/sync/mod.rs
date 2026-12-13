@@ -6,6 +6,7 @@
 //! reaches the network: requests are made by the `orcnotes-sync-client`
 //! crate, which the CLI and the app share.
 
+pub mod conflicts;
 pub mod delete;
 pub mod identity;
 pub mod links;

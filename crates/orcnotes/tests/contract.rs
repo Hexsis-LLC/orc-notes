@@ -1661,6 +1661,8 @@ mod given_the_error_codes {
                 "WORKSPACE_NOT_LINKED",
                 "WORKSPACE_AMBIGUOUS",
                 "SYNC_COPY_STOPPED",
+                "SYNC_CONFLICT_PENDING",
+                "SYNC_CONFLICT_NOT_FOUND",
                 "SYNC_WORKSPACE_STOPPED",
                 "MACHINE_UNKNOWN",
                 "INSTRUCTION_RENUMBERED",

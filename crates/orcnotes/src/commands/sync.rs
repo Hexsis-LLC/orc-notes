@@ -89,6 +89,12 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
             ))
         }
         SyncCommand::Status => status(&files),
+        // They read and write the database, through the context.
+        SyncCommand::Show { .. } | SyncCommand::Settle { .. } => Err(orcnotes_core::Error::new(
+            orcnotes_core::ErrorCode::Storage,
+            "`sync show` and `sync settle` run through the database's context",
+        )
+        .into()),
         SyncCommand::Now => {
             // A machine connected before it knew locations records them
             // here too, before sending (workspace-locations FR-003). The
