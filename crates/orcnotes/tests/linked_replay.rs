@@ -1607,3 +1607,68 @@ mod given_the_pc_logs_a_line_that_gives_its_entry_a_new_next_step {
         );
     }
 }
+
+mod given_the_pc_settles_a_friction_item_recording_its_friction {
+    use super::*;
+
+    /// The pc runs a checkpoint in p1 and settles its friction item with
+    /// `--friction-kind`, `--friction-key`, and `--friction-note`
+    /// (`checkpoint.settle` at body version 2, agent-friction FR-002), and
+    /// both machines sync.
+    fn act() -> (SyncService, Env, Env, String) {
+        let (service, mac, pc) = setup();
+        let opened = write_in(&pc, "p1", &["checkpoint", "run"]);
+        let item = opened["data"]["checkpoint"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["kind"] == "friction")
+            .unwrap_or_else(|| panic!("no friction item: {opened}"))["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        write_in(
+            &pc,
+            "p1",
+            &[
+                "checkpoint",
+                "settle",
+                &item,
+                "--outcome",
+                "recorded",
+                "--friction-kind",
+                "shell",
+                "--friction-key",
+                "shell:quote",
+                "--friction-note",
+                "Quoted a backtick.",
+            ],
+        );
+        let op = last_op(&pc);
+        pc.ok(&["sync", "now"]);
+        mac.ok(&["sync", "now"]);
+        (service, mac, pc, op)
+    }
+
+    #[test]
+    fn then_the_mac_applies_it() {
+        let (_service, mac, _pc, op) = act();
+
+        assert_eq!(applied(&mac, &op).0, "applied");
+    }
+
+    #[test]
+    fn then_the_mac_holds_the_friction_occurrence_with_its_note() {
+        let (_service, mac, _pc, _op) = act();
+
+        assert_eq!(
+            one::<String>(
+                &mac,
+                "SELECT o.note FROM friction_occurrences o
+                   JOIN friction_keys k ON k.id = o.key_id
+                  WHERE k.key = 'shell:quote'"
+            ),
+            "Quoted a backtick."
+        );
+    }
+}
