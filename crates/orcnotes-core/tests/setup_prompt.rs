@@ -368,6 +368,17 @@ mod given_a_harness_or_session_name_the_cli_refuses {
         .unwrap_err();
         assert_eq!(error.code, ErrorCode::InvalidName);
     }
+
+    #[test]
+    fn then_a_refused_session_name_names_the_session_field() {
+        let error = setup_prompt(&SetupOptions {
+            harness: "codex".to_owned(),
+            session: Some("a\tb".to_owned()),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert_eq!(error.details.unwrap()["field"], "session");
+    }
 }
 
 // A person pastes the prompt into an agent, which follows it literally; a
@@ -468,6 +479,50 @@ mod given_a_harness_that_isnt_built_in {
         })
         .unwrap_err();
         assert_eq!(error.code, ErrorCode::InvalidInput);
+    }
+
+    #[test]
+    fn when_its_id_isnt_kebab_case_then_the_refusal_names_the_harness_id_field() {
+        let error = setup_prompt(&SetupOptions {
+            harness: "Pi Agent".to_owned(),
+            harness_name: Some("Pi Agent".to_owned()),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert_eq!(error.details.unwrap()["field"], "harness");
+    }
+
+    #[test]
+    fn when_it_has_no_display_name_then_the_refusal_names_the_display_name_field() {
+        let error = setup_prompt(&SetupOptions {
+            harness: "pi-agent".to_owned(),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert_eq!(error.details.unwrap()["field"], "harness_name");
+    }
+
+    #[test]
+    fn when_its_display_name_has_two_lines_then_the_refusal_names_the_display_name_field() {
+        let error = setup_prompt(&SetupOptions {
+            harness: "pi-agent".to_owned(),
+            harness_name: Some("Pi\nAgent".to_owned()),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert_eq!(error.details.unwrap()["field"], "harness_name");
+    }
+
+    #[test]
+    fn when_its_display_name_is_a_built_in_harness_s_in_another_case_then_it_is_refused_as_existing()
+     {
+        let error = setup_prompt(&SetupOptions {
+            harness: "claude".to_owned(),
+            harness_name: Some("claude code".to_owned()),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::HarnessExists);
     }
 }
 

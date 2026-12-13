@@ -178,7 +178,8 @@ pub fn display_name(conn: &Connection, id: &str) -> Result<String> {
 /// Registers harness `id` as `name` on this machine. A built-in ID, or one
 /// held with the same name, is refused with a `NO_CHANGE` marked as a
 /// repeat, so the CLI reports it as a success that changed nothing; one
-/// held with another name is refused with `HARNESS_EXISTS`.
+/// held with another name, or a new ID with a name another accepted
+/// harness has, ignoring case, is refused with `HARNESS_EXISTS`.
 pub fn add(conn: &Connection, id: &str, name: &str) -> Result<Harness> {
     validate_id(id)?;
     validate_name(name)?;
@@ -211,6 +212,25 @@ pub fn add(conn: &Connection, id: &str, name: &str) -> Result<Harness> {
         )
         .with_details(json!({
             "id": id,
+            "name": held.name,
+            "machine": held.machine,
+        })));
+    }
+    // Two harnesses with one name would read alike in the app and in
+    // every list (review round 1 of #205).
+    if let Some(held) = list(conn)?
+        .into_iter()
+        .find(|held| held.name.to_lowercase() == name.to_lowercase())
+    {
+        return Err(Error::new(
+            ErrorCode::HarnessExists,
+            format!(
+                "the harness {} already has the name {}; use it with `--harness {}`, or give {id} another name",
+                held.id, held.name, held.id
+            ),
+        )
+        .with_details(json!({
+            "id": held.id,
             "name": held.name,
             "machine": held.machine,
         })));

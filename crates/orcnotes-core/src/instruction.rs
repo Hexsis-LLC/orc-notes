@@ -1388,6 +1388,34 @@ pub fn list(
     if let Some(harness) = harness {
         crate::harness::check(conn, harness)?;
     }
+    listed(conn, workspace, layer, harness, removed)
+}
+
+/// [`list`] over another machine's read-only copy: the caller has checked
+/// `harness` against this machine, which accepts every harness the copy's
+/// machine does and more, so this checks only its shape. The copy holds
+/// only its own machine's registrations, so checking against it would
+/// refuse a harness this machine accepts (review round 1 of #205).
+pub fn list_in_copy(
+    conn: &Connection,
+    workspace: Option<&Workspace>,
+    layer: Option<Layer>,
+    harness: Option<&str>,
+    removed: bool,
+) -> Result<Vec<Instruction>> {
+    if let Some(harness) = harness {
+        crate::harness::validate_id(harness)?;
+    }
+    listed(conn, workspace, layer, harness, removed)
+}
+
+fn listed(
+    conn: &Connection,
+    workspace: Option<&Workspace>,
+    layer: Option<Layer>,
+    harness: Option<&str>,
+    removed: bool,
+) -> Result<Vec<Instruction>> {
     query(
         conn,
         &format!(

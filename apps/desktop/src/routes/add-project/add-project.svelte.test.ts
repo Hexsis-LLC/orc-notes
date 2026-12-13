@@ -29,14 +29,21 @@ beforeEach(async () => {
 				throw {
 					code: 'INVALID_NAME',
 					message: "'Pi Agent' isn't a valid harness ID",
-					details: null
+					details: { field: 'harness' }
+				};
+			}
+			if (o.harness_name === 'Claude Code') {
+				throw {
+					code: 'HARNESS_EXISTS',
+					message: "Claude Code is the built-in harness claude-code's name",
+					details: { field: 'harness_name' }
 				};
 			}
 			if (o.session === 'bad\tname') {
 				throw {
 					code: 'INVALID_NAME',
 					message: "'bad\tname' isn't a valid session name",
-					details: null
+					details: { field: 'session' }
 				};
 			}
 			return { prompt: textFor(o) };
@@ -178,6 +185,13 @@ describe('Given the Add a project page with Other harness chosen', () => {
 		expect(copyOff()).toBe(true);
 	});
 
+	it('Then the ID and the display name each take at most 64 characters', () => {
+		expect([
+			screen.getByRole('textbox', { name: 'Harness ID' }).getAttribute('maxlength'),
+			screen.getByRole('textbox', { name: 'Display name' }).getAttribute('maxlength')
+		]).toEqual(['64', '64']);
+	});
+
 	describe('When an ID and a display name are typed', () => {
 		beforeEach(async () => {
 			await userEvent.type(screen.getByRole('textbox', { name: 'Harness ID' }), 'pi-agent');
@@ -213,6 +227,26 @@ describe('Given the Add a project page with Other harness chosen', () => {
 		it('Then the ID field is marked invalid', () => {
 			expect(screen.getByRole('textbox', { name: 'Harness ID' }).getAttribute('aria-invalid')).toBe(
 				'true'
+			);
+		});
+	});
+
+	describe('When the core refuses the display name', () => {
+		beforeEach(async () => {
+			await userEvent.type(screen.getByRole('textbox', { name: 'Harness ID' }), 'claude');
+			await userEvent.type(screen.getByRole('textbox', { name: 'Display name' }), 'Claude Code');
+			await settle();
+		});
+
+		it('Then the display name field is marked invalid', () => {
+			expect(
+				screen.getByRole('textbox', { name: 'Display name' }).getAttribute('aria-invalid')
+			).toBe('true');
+		});
+
+		it("Then the session field isn't marked invalid", () => {
+			expect(screen.getByRole('textbox', { name: 'Session' }).hasAttribute('aria-invalid')).toBe(
+				false
 			);
 		});
 	});

@@ -184,6 +184,15 @@ mod given_a_store_without_registrations {
         assert_eq!(error.code, ErrorCode::InvalidInput);
     }
 
+    #[test]
+    fn when_a_new_id_is_registered_with_a_built_in_harness_name_then_it_is_refused_as_existing() {
+        let mut test = TestWorkspace::new();
+
+        let error = test.write_err(|tx| harness::add(tx, "claude", "Claude Code"));
+
+        assert_eq!(error.code, ErrorCode::HarnessExists);
+    }
+
     mod when_a_session_starts_in_an_unregistered_harness {
         use super::*;
 
@@ -263,6 +272,25 @@ mod given_a_registered_harness {
         fn then_the_refusal_names_this_machine_as_where_it_came_from() {
             let error = act();
             assert!(error.message.contains("this machine"), "{}", error.message);
+        }
+    }
+
+    mod when_another_id_is_registered_with_its_name_in_another_case {
+        use super::*;
+
+        fn act() -> orcnotes_core::Error {
+            let mut test = with_pi();
+            test.write_err(|tx| harness::add(tx, "pi-agent", "PI"))
+        }
+
+        #[test]
+        fn then_it_is_refused_as_existing() {
+            assert_eq!(act().code, ErrorCode::HarnessExists);
+        }
+
+        #[test]
+        fn then_the_refusal_names_the_harness_that_has_the_name() {
+            assert_eq!(act().details.unwrap()["id"], "pi");
         }
     }
 
@@ -367,6 +395,16 @@ mod given_a_harness_kept_from_another_machine {
         let error = test.write_err(|tx| harness::add(tx, "pi", "Pi Agent"));
 
         assert!(error.message.contains("Linux desktop"), "{}", error.message);
+    }
+
+    #[test]
+    fn when_another_id_is_registered_here_with_its_name_then_it_is_refused_as_existing() {
+        let mut test = TestWorkspace::new();
+        keep(&mut test, "pi", "Pi", OWNER);
+
+        let error = test.write_err(|tx| harness::add(tx, "pi-agent", "Pi"));
+
+        assert_eq!(error.code, ErrorCode::HarnessExists);
     }
 
     #[test]

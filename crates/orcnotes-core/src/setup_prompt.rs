@@ -10,6 +10,7 @@ use crate::harness;
 use crate::names::{CLI, PRODUCT, SCHEME, VERSION};
 use crate::types::validate_name;
 use crate::updates::{self, Delivery, LinuxFamily};
+use serde_json::json;
 
 /// How to install the CLI where `delivery` brings each release, as
 /// `docs/operations/install.md` says (desktop-layout-linux FR-025), on this
@@ -75,8 +76,10 @@ pub struct SetupOptions {
 /// The setup prompt for `options` on this platform. A harness that isn't
 /// built in needs a well-formed ID (`INVALID_NAME`) and a display name
 /// (`HARNESS_UNKNOWN` without one, `INVALID_INPUT` for one that isn't a
-/// line of 1 to 64 characters); an invalid session name is refused with
-/// `INVALID_NAME`.
+/// line of 1 to 64 characters, `HARNESS_EXISTS` for a built-in harness's
+/// name); an invalid session name is refused with `INVALID_NAME`. Each
+/// refusal names the option it refuses in `details: {field}`: `harness`,
+/// `harness_name`, or `session`.
 pub fn setup_prompt(options: &SetupOptions) -> Result<String> {
     setup_prompt_for(options, updates::DELIVERY)
 }
@@ -100,7 +103,7 @@ pub fn setup_prompt_on(
         .map(str::trim)
         .filter(|name| !name.is_empty())
         .unwrap_or(DEFAULT_SESSION);
-    validate_name(session, "session name")?;
+    validate_name(session, "session name").map_err(field("session"))?;
     let repository = options
         .repository
         .as_deref()
@@ -183,21 +186,40 @@ fn register_step(options: &SetupOptions) -> Result<Option<String>> {
     if harness::is_built_in(id) {
         return Ok(None);
     }
-    harness::validate_id(id)?;
+    harness::validate_id(id).map_err(field("harness"))?;
     let Some(name) = options.harness_name.as_deref() else {
-        return Err(Error::new(
+        return Err(field("harness_name")(Error::new(
             ErrorCode::HarnessUnknown,
             format!(
                 "'{id}' isn't a harness {PRODUCT} builds in; give its display name so the prompt registers it"
             ),
-        ));
+        )));
     };
-    harness::validate_name(name)?;
+    harness::validate_name(name).map_err(field("harness_name"))?;
+    // `harness add` refuses a name a built-in harness has (ADR 0026), so
+    // the prompt does too, before the agent runs it.
+    if let Some((built_in, held)) = harness::BUILT_IN
+        .iter()
+        .find(|(_, held)| held.to_lowercase() == name.to_lowercase())
+    {
+        return Err(field("harness_name")(Error::new(
+            ErrorCode::HarnessExists,
+            format!(
+                "{held} is the built-in harness {built_in}'s name; choose it above, or give {id} another name"
+            ),
+        )));
+    }
     Ok(Some(format!(
         "## Register your harness\n\n\
          {PRODUCT} builds in Claude Code, Codex, and T3 Code. You run in {name}, so register it once on this machine: run `{CLI} harness add {id} --name \"{name}\"`. Success: it prints `Registered the harness {id} as {name}`, or says it's already registered with that name, which is fine. It syncs to the user's other connected machines.\n\n\
          Run `{CLI} harness list`. Success: it lists `{id}`."
     )))
+}
+
+/// Marks a refusal with the option it refuses, `details: {field}`, so the
+/// app can mark that field (review round 1 of #205).
+fn field(name: &'static str) -> impl FnOnce(Error) -> Error {
+    move |error| error.with_details(json!({ "field": name }))
 }
 
 /// Where the agent finds the skill once it's installed, for its harness.

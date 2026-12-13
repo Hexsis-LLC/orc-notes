@@ -124,9 +124,21 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             all_machines,
         }) => {
             let locator = ctx.locator();
+            let in_copy = ctx.reading().is_some();
+            // Another machine's copy holds only its own registrations, so
+            // the harness is checked against this machine first (review
+            // round 1 of #205).
+            if let (true, Some(harness)) = (in_copy, harness.as_deref()) {
+                ctx.read_this_machine(|tx| orcnotes_core::harness::check(tx, harness))?;
+            }
             let listed = ctx.read_db(|tx| {
                 let workspace = optional_workspace(tx, &locator)?.ok();
-                instruction::list(tx, workspace.as_ref(), *layer, harness.as_deref(), *removed)
+                let list = if in_copy {
+                    instruction::list_in_copy
+                } else {
+                    instruction::list
+                };
+                list(tx, workspace.as_ref(), *layer, harness.as_deref(), *removed)
             })?;
             let mut text = match (listed.is_empty(), removed) {
                 (true, false) => "No instructions.".to_owned(),

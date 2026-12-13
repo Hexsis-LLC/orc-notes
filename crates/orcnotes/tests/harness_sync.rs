@@ -229,3 +229,81 @@ mod given_the_mac_started_a_session_in_a_harness_the_pc_never_received {
         assert_eq!(copied_harness(&pc, "s2"), "kept-agent");
     }
 }
+
+/// The PC registered `pc-agent`, and the Mac kept it and added a harness
+/// instruction for it; the PC lists the Mac's instructions from its copy
+/// (review round 1 of #205).
+mod given_the_mac_has_an_instruction_for_a_harness_the_pc_registered {
+    use super::*;
+
+    fn setup() -> (SyncService, Env, Env) {
+        let service = SyncService::start();
+        let mac = connected(&service, "mac");
+        let pc = connected(&service, "pc");
+        mac.ok(&["sync", "status"]);
+        pc.ok(&["harness", "add", "pc-agent", "--name", "PC Agent"]);
+        sync(&pc, &mac);
+        mac.ok(&[
+            "instructions",
+            "add",
+            "Read the PC's notes.",
+            "--layer",
+            "harness",
+            "--harness",
+            "pc-agent",
+            "--cadence",
+            "start",
+        ]);
+        sync(&mac, &pc);
+        (service, mac, pc)
+    }
+
+    /// `env`'s `instructions list --harness <harness>` of the Mac's copy.
+    fn list_on_the_mac(env: &Env, harness: &str) -> Value {
+        env.run_with(
+            &env.outside(),
+            &[
+                "--json",
+                "instructions",
+                "list",
+                "--harness",
+                harness,
+                "--workspace",
+                "repo",
+                "--machine",
+                "mac",
+            ],
+            &[],
+        )
+        .json()
+    }
+
+    #[test]
+    fn when_the_pc_lists_them_for_that_harness_then_it_lists_the_macs_instruction() {
+        let (_service, _mac, pc) = setup();
+
+        let listed = list_on_the_mac(&pc, "pc-agent");
+
+        assert!(
+            listed["data"]["instructions"]
+                .as_array()
+                .is_some_and(|found| found
+                    .iter()
+                    .any(|instruction| instruction["text"] == "Read the PC's notes.")),
+            "{listed}"
+        );
+    }
+
+    #[test]
+    fn when_the_pc_lists_them_for_a_harness_no_machine_knows_and_follows_the_advice_then_the_retry_lists_them()
+     {
+        let (_service, _mac, pc) = setup();
+        let refused = list_on_the_mac(&pc, "new-agent");
+        assert_eq!(refused["error"]["code"], "HARNESS_UNKNOWN", "{refused}");
+
+        pc.ok(&["harness", "add", "new-agent", "--name", "New Agent"]);
+
+        let retried = list_on_the_mac(&pc, "new-agent");
+        assert_eq!(retried["ok"], true, "{retried}");
+    }
+}

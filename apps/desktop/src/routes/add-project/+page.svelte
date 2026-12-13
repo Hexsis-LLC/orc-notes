@@ -45,9 +45,11 @@
 	);
 	let prompt = $derived(incomplete ? null : (result.value?.prompt ?? null));
 	let error = $derived(incomplete ? null : (result.error?.message ?? null));
-	// The core's refusal names the harness ID or the session name it refuses.
-	let idRefused = $derived(other && !!error && error.includes('harness ID'));
-	let sessionRefused = $derived(!!error && !idRefused);
+	// The core's refusal names the option it refuses in `details.field`.
+	let refused = $derived(incomplete ? null : (result.error?.details?.field ?? null));
+	let idRefused = $derived(other && refused === 'harness');
+	let nameRefused = $derived(other && refused === 'harness_name');
+	let sessionRefused = $derived(refused === 'session');
 
 	async function copy() {
 		if (!prompt || error) return;
@@ -97,6 +99,7 @@
 							aria-labelledby="harness-id-label"
 							aria-describedby={idRefused ? 'prompt-error' : 'harness-id-note'}
 							aria-invalid={idRefused ? 'true' : undefined}
+							maxlength="64"
 							placeholder="pi-agent"
 							spellcheck="false"
 							autocomplete="off"
@@ -115,6 +118,9 @@
 						class="field"
 						type="text"
 						aria-labelledby="harness-name-label"
+						aria-describedby={nameRefused ? 'prompt-error' : undefined}
+						aria-invalid={nameRefused ? 'true' : undefined}
+						maxlength="64"
 						placeholder="Pi Agent"
 						spellcheck="false"
 						autocomplete="off"
