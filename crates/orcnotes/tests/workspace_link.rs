@@ -1295,7 +1295,11 @@ mod refusals {
 
     /// Round 3 of PR #209's review, M (#213): the pc links the mac's
     /// `app`, renamed from `repo`, while the pc's own workspace is still
-    /// named `repo`, and only then renames its own to `tools`.
+    /// named `repo`, and only then renames its own to `tools`. Without the
+    /// link dropping the mac's clashing row, the newest row wins and this
+    /// passes too; it pins the case that preferring the row here first, the
+    /// review's other fix, would get wrong (round 1 of PR #215's review,
+    /// M2). The module before it fails without the drop.
     mod given_the_pc_renamed_its_repo_after_linking_the_macs_former_repo {
         use super::*;
 
