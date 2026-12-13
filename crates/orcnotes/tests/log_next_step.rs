@@ -488,8 +488,6 @@ mod given_e1_overdue {
     }
 }
 
-/// Session s1 holding e1 "ship" in `work`/`doing` with the next step
-/// "Carry on." taken by the agent.
 // Review round 1 of #222, M1: `log add` takes `--runs-on` as `entry next`
 // does, so a line can repeat a next step that runs on a named machine.
 mod given_e1_whose_next_step_runs_on_buildbox {
@@ -597,6 +595,36 @@ mod given_e1_whose_next_step_runs_on_buildbox {
         fn then_it_writes_no_line() {
             let (env, before, _) = act();
             assert_eq!(line_count(&env), before);
+        }
+    }
+
+    // Review round 2 of #222, L1: leaving out `--runs-on` gives a step that
+    // runs on no machine, as `entry next` does, so even the same text and
+    // owner is a new step: the machine is cleared and the drift with it.
+    mod when_it_drifts_and_a_line_repeats_its_step_and_owner_without_the_machine {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            name_in_log(&env, 3);
+            let run = log_with_step(&env, "Same plan, no box.", "e1", "Carry on.", "agent");
+            (env, run)
+        }
+
+        #[test]
+        fn then_the_entry_runs_on_no_machine_and_no_longer_drifts() {
+            let (env, run) = act();
+            let entry = env.json(&["entry", "show", "e1"])["data"]["entry"].clone();
+            assert_eq!(
+                (
+                    run.code,
+                    entry["runs_on"].clone(),
+                    entry["drifting"].clone()
+                ),
+                (0, Value::Null, serde_json::json!(false)),
+                "{}{entry}",
+                run.stderr
+            );
         }
     }
 
@@ -720,6 +748,8 @@ mod given_a_drifting_entry_of_another_session {
     }
 }
 
+/// Session s1 holding e1 "ship" in `work`/`doing` with the next step
+/// "Carry on." taken by the agent.
 fn setup_e1() -> Env {
     let env = Env::with_session();
     env.write(&[

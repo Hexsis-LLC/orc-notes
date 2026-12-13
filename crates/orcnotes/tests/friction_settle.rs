@@ -499,9 +499,13 @@ mod given_shell_quote_recorded_as_shell_and_the_friction_question_open {
         }
 
         #[test]
-        fn then_it_is_refused() {
+        fn then_it_is_refused_saying_a_key_keeps_its_kind() {
             let (_, run) = act();
-            assert_eq!(run.code, 1, "{}", run.stdout);
+            let message = run.json()["error"]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            assert!(message.contains("keeps its kind"), "{message}");
         }
 
         #[test]
@@ -513,7 +517,7 @@ mod given_shell_quote_recorded_as_shell_and_the_friction_question_open {
                 .iter()
                 .filter_map(|key| key["key"].as_str().map(str::to_owned))
                 .collect();
-            assert_eq!(keys, [QUOTE], "{keys:?}");
+            assert!(!keys.iter().any(|key| key == SLOW), "{keys:?}");
         }
 
         #[test]

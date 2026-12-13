@@ -177,6 +177,14 @@ mod given_the_repository_skill {
         );
     }
 
+    // Review round 2 of #222, L1.
+    #[test]
+    fn then_its_session_log_section_says_what_a_repeat_and_a_missing_runs_on_do() {
+        assert!(skill_section("## Session log").contains(
+            "A repeat of the current step, owner, and machine gives no new step, so drift holds it; leaving out `--runs-on` on an entry whose step runs on a machine gives a step that runs on none, so it clears the machine and counts as a new step, as `entry next` does."
+        ));
+    }
+
     #[test]
     fn then_its_drift_section_names_log_add_with_a_next_step() {
         assert!(skill_section("## Drift").contains("`log add --entry <entry> --next-step"));
