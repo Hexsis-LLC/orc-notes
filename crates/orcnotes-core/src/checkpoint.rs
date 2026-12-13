@@ -1304,7 +1304,13 @@ impl Ways {
                 ),
                 vec![outcome("no-promise")],
             ),
-            ItemKind::Friction => (outcome("none"), vec![outcome("recorded")]),
+            ItemKind::Friction => (
+                outcome("none"),
+                vec![
+                    outcome("recorded --friction-kind <kind> --friction-key <key>"),
+                    outcome("recorded"),
+                ],
+            ),
         };
         Ways {
             settle,
@@ -1376,8 +1382,9 @@ pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session:
             alternative(0)
         ),
         ItemKind::Friction => format!(
-            "if there was no friction since the last check, `{settle}`, or else record each with `orcnotes friction add <kind> --key <key> --session {session}` and then run `{}`",
-            alternative(0)
+            "if there was no friction since the last check, `{settle}`, or else record each and settle it in one command, `{}`, giving --friction-kind and --friction-key once for each, or record each with `orcnotes friction add <kind> --key <key> --session {session}` and then run `{}`",
+            alternative(0),
+            alternative(1)
         ),
     }
 }
@@ -1517,8 +1524,8 @@ pub(crate) fn pending_error(
 
 /// One pending item as a refusal lists it: `<id> [<kind>] <subject> <text>:
 /// `<first way>``, the text cut to its first line and at most
-/// [`LINE_TEXT`] characters. The friction item also gives `recorded`, after
-/// recording each friction.
+/// [`LINE_TEXT`] characters. The friction item also gives `recorded`, with
+/// the friction in the same command or after recording each (spec FR-005).
 pub fn pending_line(item: &Item, session: &str) -> String {
     let subject = item
         .subject
@@ -1531,9 +1538,9 @@ pub fn pending_line(item: &Item, session: &str) -> String {
         None => first.to_owned(),
     };
     let settle = item.settle.as_deref().unwrap_or_default();
-    let rest = match (item.kind, item.alternatives.first()) {
-        (ItemKind::Friction, Some(recorded)) => format!(
-            ", or record each friction with `orcnotes friction add <kind> --key <key> --session {session}` and then `{recorded}`"
+    let rest = match (item.kind, item.alternatives.as_slice()) {
+        (ItemKind::Friction, [one, recorded, ..]) => format!(
+            ", or record each friction and settle it in one command, `{one}`, or record each with `orcnotes friction add <kind> --key <key> --session {session}` and then `{recorded}`"
         ),
         _ => String::new(),
     };
@@ -1897,6 +1904,114 @@ pub fn settle(
         items,
         follow_ups,
         checkpoint,
+    })
+}
+
+/// One friction occurrence `checkpoint settle --friction-kind
+/// --friction-key [--friction-note]` records (spec FR-002).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GivenFriction {
+    pub kind: crate::friction::FrictionKind,
+    pub key: crate::friction::FrictionKey,
+    pub note: Option<Reason>,
+}
+
+/// What [`settle_recording`] recorded: each occurrence, in the order given,
+/// the settle, and the `every:<N>` instructions the occurrences after the
+/// first brought due, since each counts as a write.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SettledRecording {
+    pub recorded: Vec<crate::friction::Recorded>,
+    pub settled: Settled,
+    pub due: Vec<crate::instruction::Instruction>,
+}
+
+/// Records each occurrence of `friction` in `acting` as `friction add`
+/// does, in order, then settles the items `ids` names as `recorded`, all in
+/// the caller's transaction, which runs it as one session write that skips
+/// the checkpoint, as `friction add` does (spec FR-002 to FR-004). It is
+/// refused with `INVALID_INPUT`, before anything is recorded, unless the
+/// outcome is `recorded` and every item named is a `friction` item, naming
+/// each item that isn't and the outcomes its kind takes (FR-003). Each
+/// occurrence meets `friction::add`'s own checks, so a refused one rolls
+/// the whole command back. Each occurrence counts as the write `friction
+/// add` counts: the session write protocol counts the first, and this
+/// counts each one after it.
+pub fn settle_recording(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    ids: &[ItemId],
+    settle: &Settle<'_>,
+    friction: &[GivenFriction],
+) -> Result<SettledRecording> {
+    if settle.outcome != Outcome::Recorded {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "--friction-kind and --friction-key go only with --outcome recorded, not --outcome {}; settle with --outcome recorded, or leave them out",
+                settle.outcome
+            ),
+        ));
+    }
+    let named = ids
+        .iter()
+        .map(|id| named(conn, acting, *id))
+        .collect::<Result<Vec<_>>>()?;
+    let others: Vec<&Named> = named
+        .iter()
+        .filter(|item| item.kind.is_some_and(|kind| kind != ItemKind::Friction))
+        .collect();
+    if !others.is_empty() {
+        let lines: Vec<String> = others
+            .iter()
+            .map(|item| {
+                format!(
+                    "{} is a {} item, which takes {}",
+                    item.id,
+                    item.kind.map(ItemKind::as_str).unwrap_or_default(),
+                    outcome_names(item.kind).join(" or ")
+                )
+            })
+            .collect();
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "--friction-kind and --friction-key settle only friction items: {}; settle those on their own, and name only the friction item with these flags",
+                lines.join("; ")
+            ),
+        )
+        .with_details(json!({
+            "items": others
+                .iter()
+                .map(|item| json!({
+                    "id": item.id.to_string(),
+                    "kind": item.kind.map(ItemKind::as_str),
+                    "outcomes": outcome_names(item.kind),
+                }))
+                .collect::<Vec<_>>(),
+        })));
+    }
+    let mut recorded = Vec::with_capacity(friction.len());
+    let mut due = Vec::new();
+    for (index, given) in friction.iter().enumerate() {
+        if index > 0 {
+            due.extend(crate::instruction::count_write(conn, workspace, acting)?);
+        }
+        recorded.push(crate::friction::add(
+            conn,
+            workspace,
+            acting,
+            given.kind,
+            &given.key,
+            given.note.as_ref(),
+        )?);
+    }
+    let settled = self::settle(conn, workspace, acting, ids, settle)?;
+    Ok(SettledRecording {
+        recorded,
+        settled,
+        due,
     })
 }
 

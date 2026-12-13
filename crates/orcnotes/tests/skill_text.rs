@@ -143,6 +143,76 @@ mod given_the_repository_skill {
             .collect();
         assert!(other.is_empty(), "{other:?}");
     }
+
+    // agent-friction FR-017, AC-012: the skill names each flag phase 1
+    // added in the section it belongs to.
+    #[test]
+    fn then_its_friction_section_gives_the_one_command_friction_settle() {
+        assert!(
+            skill_section("## Friction").contains(
+                "`orcnotes checkpoint settle <item> --outcome recorded --friction-kind <kind> --friction-key <key> [--friction-note <text>] --session <name>`"
+            )
+        );
+    }
+
+    #[test]
+    fn then_its_checkpoints_section_names_each_friction_flag() {
+        let section = skill_section("## Checkpoints");
+        let missing: Vec<&str> = ["--friction-kind", "--friction-key", "--friction-note"]
+            .into_iter()
+            .filter(|flag| !section.contains(flag))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "the Checkpoints section doesn't name {missing:?}"
+        );
+    }
+
+    #[test]
+    fn then_its_session_log_section_gives_log_add_with_a_next_step() {
+        assert!(
+            skill_section("## Session log").contains(
+                "`orcnotes log add <text> --entry <entry> --next-step <text> --next-by <owner> --session <name>`"
+            )
+        );
+    }
+
+    // Review round 2 of #222, L1.
+    #[test]
+    fn then_its_session_log_section_says_what_a_repeat_and_a_missing_runs_on_do() {
+        assert!(skill_section("## Session log").contains(
+            "A repeat of the current step, owner, and machine gives no new step, so drift holds it; leaving out `--runs-on` on an entry whose step runs on a machine gives a step that runs on none, so it clears the machine and counts as a new step, as `entry next` does."
+        ));
+    }
+
+    #[test]
+    fn then_its_drift_section_names_log_add_with_a_next_step() {
+        assert!(skill_section("## Drift").contains("`log add --entry <entry> --next-step"));
+    }
+
+    // Review round 1 of #222, L2: the friction form is a session write, so
+    // it meets every hold `friction add` meets and skips only the checkpoint.
+    #[test]
+    fn then_its_order_of_refusals_says_the_friction_form_skips_only_check_9() {
+        assert!(skill_section("## The order of refusals").contains(
+            "`checkpoint settle` with `--friction-kind` and `--friction-key` is a session write, so it meets checks 6 to 8 and 10, as `friction add` does, and skips only check 9"
+        ));
+    }
+
+    #[test]
+    fn then_its_start_steps_answer_a_context_check_refusal_from_what_it_printed() {
+        let start = skill_section("## Start of every agent conversation");
+        assert!(
+            start.contains("When a write is refused with `CONTEXT_CHECK`, the refusal prints what `orcnotes session check --session <name>` prints and counts as that print: answer it honestly")
+                && !start.contains("When a write is refused with `CONTEXT_CHECK`, run `orcnotes session check --session <name>`"),
+            "{start}"
+        );
+    }
+
+    #[test]
+    fn then_its_after_compaction_section_says_the_refusal_counts_as_the_print() {
+        assert!(skill_section("## After compaction").contains("the refusal counts as that print"));
+    }
 }
 
 const SKILL: &str = include_str!("../../../skills/orcnotes/SKILL.md");

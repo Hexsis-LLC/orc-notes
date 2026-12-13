@@ -43,6 +43,11 @@ pub struct WriteOptions<'a> {
     /// or a checkpoint holds the write, its refusal says to acknowledge them
     /// first, since they hold the commands that settle it.
     pub carrying_out: &'a [&'a str],
+    /// The entry `log add --next-step` gives a next step, and that step:
+    /// when it is new, the session's overdue entries don't hold the write
+    /// for that entry, as for `entry next`, but the checkpoint still holds
+    /// it, as it holds every `log add` (agent-friction FR-007).
+    pub log_next_step: Option<(&'a str, &'a NextStep)>,
 }
 
 /// What a hold's refusal says to do once the hold is settled, and what to
@@ -138,6 +143,14 @@ impl<'a> WriteOptions<'a> {
         WriteOptions { next_step, ..self }
     }
 
+    /// The options of `log add` giving `entry` the next step `next`.
+    pub fn logging_next_step(entry: &'a str, next: &'a NextStep) -> WriteOptions<'a> {
+        WriteOptions {
+            log_next_step: Some((entry, next)),
+            ..Default::default()
+        }
+    }
+
     /// These options for a write that carries out the pending instructions
     /// `ids` with `--for`.
     pub fn carrying_out(self, ids: &'a [&'a str]) -> WriteOptions<'a> {
@@ -212,7 +225,11 @@ pub fn session_write<T>(
             retry,
         )?;
     }
-    crate::staleness::ensure_none_overdue(conn, workspace, acting, options.resolving)?;
+    let resolving = match options.log_next_step {
+        Some((id, next)) if new_next_step(conn, workspace, id, next)? => Some(id),
+        _ => options.resolving,
+    };
+    crate::staleness::ensure_none_overdue(conn, workspace, acting, resolving)?;
     let marks = checkpoint::WriteMarks::read(conn)?;
     let value = work()?;
     let due = instruction::count_write(conn, workspace, acting)?;
@@ -236,6 +253,17 @@ fn gives_new_next_step(
     let (Some(Subject::Entry(id)), Some(next)) = (options.subject, options.next_step) else {
         return Ok(false);
     };
+    new_next_step(conn, workspace, id, next)
+}
+
+/// Whether `next` differs from the next step of the entry `id`. An entry
+/// that doesn't exist gives no exemption; the write's own rules refuse it.
+fn new_next_step(
+    conn: &Connection,
+    workspace: &Workspace,
+    id: &str,
+    next: &NextStep,
+) -> Result<bool> {
     let Ok(found) = entry::get(conn, workspace, id) else {
         return Ok(false);
     };

@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "operationId": "revise-32b7d5f2ecd4c6ec9c4e1d0e4523933e",
+  "kind": "revise",
+  "status": "completed",
+  "approvalDigest": "e37be3f75aa274f51fe528ee8f20e3d3ee89f610dd62713183373ef239b3301d",
+  "baseCommit": "1c4687654134f1e88d5a4fb316a46d9610db74af",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "b07afeb720dbced65e887b02f1b4384883ff28e7356f57fe484d182f8e0c0c70"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/dependency-context.json",
+      "sha256": "968903ff410c44be9af2ea044d68d4d183cb5577000f4c9db6cf9d84c07db854"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/learning.md",
+      "sha256": "9b9797e7c7f2037510dcdac3ee99e39fa86c07ec4aa5542da23b2c20a2bed2f9"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/plan.md",
+      "sha256": "cb19cc44e5e5a01ace9833313e0fa92e99c3489a6e31b4b17ce0cc3f6675bc50"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/revisions/revision-2.md",
+      "sha256": "a5a0128b8dfd2fe15c061be72aca342e72c2494563c7239d631a77b4020929b6"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/spec.md",
+      "sha256": "513797c50c5e71e87b01a8b0479bea87502afa147a51a08066525a17745201e4"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/state.json",
+      "sha256": "5f9b080967e4d0f410cd1f0a18e1d1e81e5d860db8fae5c0988947a0c7e83004"
+    }
+  ]
+}

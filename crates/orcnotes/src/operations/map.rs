@@ -8,11 +8,11 @@
 
 use crate::cli::{
     BodyArgs, ChecklistCommand, CheckpointCommand, Command, EntryChangeArgs, EntryCommand,
-    FogCommand, FollowUpFlags, FrictionCommand, HarnessCommand, HumanNoteArgs, HumanNoteCommand,
-    HumanNoteFlags, HumanNotesArgs, InitArgs, InstructionsArgs, InstructionsCommand, LinkArgs,
-    LinkTarget, LogArgs, LogCommand, MachineCommand, NextStepFlags, PolicyArgs, PolicyCommand,
-    RequiredNextStep, RetroArgs, RetroCommand, SessionCommand, StatusCommand, TransitionCommand,
-    UnlinkArgs, WorkflowCommand, WorkspaceCommand,
+    FogCommand, FollowUpFlags, FrictionCommand, FrictionFlags, HarnessCommand, HumanNoteArgs,
+    HumanNoteCommand, HumanNoteFlags, HumanNotesArgs, InitArgs, InstructionsArgs,
+    InstructionsCommand, LinkArgs, LinkTarget, LogArgs, LogCommand, MachineCommand, NextStepFlags,
+    PolicyArgs, PolicyCommand, RequiredNextStep, RetroArgs, RetroCommand, SessionCommand,
+    StatusCommand, TransitionCommand, UnlinkArgs, WorkflowCommand, WorkspaceCommand,
 };
 use orcnotes_core::sync::operation::{self as op, Body, Operation, Ref, StatusRef};
 use orcnotes_core::sync::scope;
@@ -595,12 +595,22 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                     text,
                     entry,
                     follow_ups,
+                    next_step,
+                    next_by,
+                    runs_on,
                 }),
             ..
         }) => Operation::LogAdd(n.body(op::LogAdd {
             text: text.clone(),
             entries: n.entries(entry)?,
             follow_ups: n.follow_ups(follow_ups)?,
+            next: match (next_step, next_by, entry.as_slice()) {
+                (Some(text), Some(by), [one]) => Some(op::LogNext {
+                    entry: n.entry(one)?,
+                    next_step: n.next_step(text, by, runs_on.as_deref())?,
+                }),
+                _ => None,
+            },
         })?),
         Command::Friction(friction) => match friction {
             FrictionCommand::Add { kind, key, note } => {
@@ -687,12 +697,26 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
             outcome,
             note,
             follow_ups,
-        }) => Operation::CheckpointSettle(n.body(op::CheckpointSettle {
-            items: items.clone(),
-            outcome: outcome.to_string(),
-            note: note.clone(),
-            follow_ups: n.follow_ups(follow_ups)?,
-        })?),
+            friction,
+        }) => Operation::CheckpointSettle(
+            n.body(op::CheckpointSettle {
+                items: items.clone(),
+                outcome: outcome.to_string(),
+                note: note.clone(),
+                follow_ups: n.follow_ups(follow_ups)?,
+                friction: friction
+                    .friction_kind
+                    .iter()
+                    .zip(&friction.friction_key)
+                    .enumerate()
+                    .map(|(index, (kind, key))| op::SettleFriction {
+                        friction_kind: kind.clone(),
+                        key: key.clone(),
+                        note: friction.friction_note.get(index).cloned(),
+                    })
+                    .collect(),
+            })?,
+        ),
         _ => return Ok(None),
     };
     let mut operation = operation;
@@ -1765,6 +1789,15 @@ pub fn command_of(
                 text: b.args.text.clone(),
                 entry: n.entries(&b.args.entries)?,
                 follow_ups: n.follow_ups(&b.args.follow_ups)?,
+                next_step: b.args.next.as_ref().map(|next| next.next_step.text.clone()),
+                next_by: b.args.next.as_ref().map(|next| next.next_step.by.clone()),
+                runs_on: b
+                    .args
+                    .next
+                    .as_ref()
+                    .and_then(|next| next.next_step.runs_on.as_ref())
+                    .map(|machine| n.machine(machine))
+                    .transpose()?,
             }),
         }),
         Operation::FrictionAdd(b) => Command::Friction(FrictionCommand::Add {
@@ -1821,6 +1854,25 @@ pub fn command_of(
             outcome: parse(&b.args.outcome)?,
             note: b.args.note.clone(),
             follow_ups: n.follow_ups(&b.args.follow_ups)?,
+            friction: Box::new(FrictionFlags {
+                friction_kind: b
+                    .args
+                    .friction
+                    .iter()
+                    .map(|given| given.friction_kind.clone())
+                    .collect(),
+                friction_key: b.args.friction.iter().map(|given| given.key.clone()).collect(),
+                // A note for each or none, as the flags pair them.
+                friction_note: if b.args.friction.iter().all(|given| given.note.is_some()) {
+                    b.args
+                        .friction
+                        .iter()
+                        .filter_map(|given| given.note.clone())
+                        .collect()
+                } else {
+                    Vec::new()
+                },
+            }),
         }),
     };
     // A scrubbed operation's session no longer exists anywhere, so it

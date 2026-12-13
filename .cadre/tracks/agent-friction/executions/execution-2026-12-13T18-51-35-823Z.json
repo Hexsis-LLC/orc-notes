@@ -1,0 +1,807 @@
+{
+  "decisionAuthority": {
+    "policyVersion": 1,
+    "policy": "ask",
+    "originExecutionId": "2026-12-13T18-51-35-823Z",
+    "authorizedAt": "2026-12-13T18:51:35.823Z",
+    "authorization": "Default ask policy",
+    "baseline": "77caafca138fd687c6714394e24b956fa8ea7262a4afb8e5a7298335f267e003"
+  },
+  "decisions": [],
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-13T18-51-35-823Z",
+  "trackId": "agent-friction",
+  "status": "in_progress",
+  "checkpoint": "P1:completed",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 2,
+  "planCommit": "8dc8a3bb3424ed0a74724c492941cb269a8c28a6",
+  "planSource": ".cadre/tracks/agent-friction/plan.md",
+  "graphDigest": "ed4af4a2ad1afe2bca57acdccb3b2d265a9e8cfd42bfd82af042b4c21cdac8a2",
+  "baseCommit": "5d14e933f1f51960268df09fc7e5fe596958e210",
+  "startedAt": "2026-12-13T18:51:35.823Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7db9e1eb915f0d01cdf1f08cef740f587544270d",
+      "mergeCommit": "7db9e1eb915f0d01cdf1f08cef740f587544270d",
+      "verification": "Every phase 1 node is complete: T1.1 d4451907, T1.2 f9e37097, T1.3 eac362cc, T1.4 137fe99a, T1.5 24036f23, T1.6 796ba70c, T1.7 and T1.8 at 7db9e1eb (review rounds 1 and 2 fixed, main merged by merge commit at 2863d5a2). CI task check green at 7db9e1eb915f0d01cdf1f08cef740f587544270d. The phase's learning is recorded in learning.md, including T1.6's agreement-search result.",
+      "approval": "Track approval mode: regular phase work and phase verification run under persisted-mode authorization; the orchestrator directed completing phase 1 in Cadre.",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "settle-output",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d4451907a23d7f37d49e1880d0c18c706c36ec1b",
+      "mergeCommit": null,
+      "verification": "Test first (seen red, then green): cargo test -p orcnotes --test checkpoint_text (22 passed) at d4451907; with T1.1 alone the full CLI suite passed earlier; cargo clippy -p orcnotes --all-targets -D warnings clean; cargo fmt; scripts/check-names.sh after git add.",
+      "approval": "Track approval mode: the plan revision 2 approved by the orchestrator for the owner; regular phase work runs autonomously.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "remaining() prints one line: '<id> has N pending item(s); next: <pending_line>. All of them: `orcnotes checkpoint show --session <s>`.', or 'fully settled'; JSON unchanged."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Skill and docs describe the one-line settle output (T1.6).",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/checkpoint.rs",
+            "sha256": "6d3005318d69b37ab135dd7bb1a0d38a5506e6d4e401d23600992934eaab7a57"
+          },
+          {
+            "path": "crates/orcnotes/tests/checkpoint_text.rs",
+            "sha256": "c1e7841149bd2a3f01b38a6596e4c65bb928d8d4e69ec2413398f28c3415048e"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "friction-settle",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f9e370973f6b7fe7fbdb6005588f9e60efabb55f",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --test friction_settle (22 passed), --test operations (83 passed, body-version tests for checkpoint.settle v1 and v2), --test checkpoint_text, --test replay, and the contract unit tests at f9e37097; clippy -D warnings clean (CheckpointCommand::Settle boxes FrictionFlags for clippy::large_enum_variant); cargo fmt; check-names after git add. Honest note: T1.2's tests were written after its core code, not seen red first.",
+      "approval": "Track approval mode: the plan revision 2 approved by the orchestrator for the owner; regular phase work runs autonomously.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "checkpoint::settle_recording records each GivenFriction through friction::add (count_write for each occurrence after the first) and then settles, in one session_write_with(skipping_checkpoint) transaction; non-recorded outcomes and non-friction items are refused with INVALID_INPUT.",
+          "Mismatched --friction-kind/--friction-key/--friction-note counts are a usage error (WrongNumberOfValues, exit 2).",
+          "CheckpointSettle body version 2 carries friction [{friction_kind,key,note}]; set_body_version writes v2 only when friction is given."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "ADR 0019 note for the body version; skill Friction and Checkpoints (T1.6).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/checkpoint.rs",
+            "sha256": "736a844343bb5635aebdb8cdf204b19520b56274e2ea261b9198399455782353"
+          },
+          {
+            "path": "crates/orcnotes/tests/friction_settle.rs",
+            "sha256": "887bb95f7e206e90e53dbd63369e22f4e533bcfc1be82b2ced289387e76717be"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/operation.rs",
+            "sha256": "8cf6fdffa9f7ea1c63583ce4005534730ec05aa5c111319ef0956369b6b31539"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "log-next-step",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "eac362cc2a77bd90c9c9dc46fba343dd980b5afc",
+      "mergeCommit": null,
+      "verification": "Test first (seen red, then green): cargo test -p orcnotes --test log_next_step (22 passed, including a test that runs the ENTRY_DRIFTING refusal's new same-command advice), --test operations (85 passed, log.add v1 and v2), --test retro_refusals at eac362cc; clippy -D warnings clean; cargo fmt; check-names after git add.",
+      "approval": "Track approval mode: the plan revision 2 approved by the orchestrator for the owner; regular phase work runs autonomously.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "log::add_giving_next_step requires exactly one entry with a next step, the entry in the acting session; the line skips that entry's drift and the next step is set in the line's transaction; JSON adds data.next.",
+          "WriteOptions::logging_next_step lets an overdue entry's new next step resolve ENTRIES_OVERDUE exactly as entry next does (parity: resolving lets the whole hold through); the checkpoint still holds.",
+          "drift::offering_same_command puts 'give it in this same command, `orcnotes log add ... --next-step <new step> --next-by <owner> --session <s>`, or' into the one-entry refusal."
+        ],
+        "failedApproaches": [
+          "An overdue test expecting only the named entry to be let through was wrong: the existing resolving path lets the whole hold through, so the test now asserts parity with entry next."
+        ],
+        "openQuestions": [],
+        "nextAction": "Skill Session log and Drift sections; ADR 0019 note (T1.6).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/log.rs",
+            "sha256": "13b52e09a3eeebefc2af2034d1103a10b138d12d257fedf9f84fb66aa728aeb5"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/log.rs",
+            "sha256": "d8fcc4adeed1cb45cfb1901079dafb174c775f28f64c5166b3329faf9028e048"
+          },
+          {
+            "path": "crates/orcnotes/tests/log_next_step.rs",
+            "sha256": "ebc998f900dee7b31166b390e5371af23366d973aefb49e27c2984f9d3c0c320"
+          },
+          {
+            "path": "crates/orcnotes-core/src/session_work.rs",
+            "sha256": "364c29da8b7c3296ec83f2a87f35fb36f92aafe4f28702806a9e14d3a164b151"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "context-check-advice",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "137fe99a493d4a6d04897e0a5fd7db5c9bfad83b",
+      "mergeCommit": null,
+      "verification": "Test first (seen red, then green): cargo test -p orcnotes --test context_check (70 passed) and --test retro_refusals (13 passed) at 137fe99a, including session check --have-all straight after the refusal then the write, the --reload form then the write, and --have-all still refused after a later write; clippy -D warnings clean; cargo fmt; check-names after git add.",
+      "approval": "Track approval mode: the plan revision 2 approved by the orchestrator for the owner; regular phase work runs autonomously.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The CONTEXT_CHECK refusal message is the full session check listing (context_check::list_lines + answer_lines) with details.instructions [{id,layer,cadence,cue}]; main.rs records the print through context_check::record_refused_print after log_refusal_in, on every refusal including repeats.",
+          "retro_refusals: a context-check refusal now changes only session_check_prints; the advice test runs the advised --have-all straight after."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "ADR 0022 dated note that the refusal counts as the print; skill After compaction and refusal order (T1.6).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/context_check.rs",
+            "sha256": "758c8369b45b42b301cbb886c56543295f4f82138c37d9fbf80f7c44c7a99e10"
+          },
+          {
+            "path": "crates/orcnotes/tests/context_check.rs",
+            "sha256": "101e1739a362d559b71a4e55579434a58297491450366b3db4f5277628f27480"
+          },
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "eef09e74cf484496ef8bc99d149fb4872a83fcfdbeef415f6f17352c1e5ff915"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "sync-replay",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2",
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "24036f23b68d7ad6b1733476f1e2a9162b8b1482",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --test replay (22 passed) at 24036f23: the connected machine's workday now writes a log add --next-step (log.add v2) and a checkpoint settle of a friction item with --friction-kind/--friction-key/--friction-note (checkpoint.settle v2); the full-stream replay and given_a_day_of_work_a_machine_sent (a second machine catching up through the in-process sync service) match the writer's rows, versions and events; the workday's existing log add and settle without the new flags cover body version 1.",
+      "approval": "Track approval mode: the plan revision 2 approved by the orchestrator for the owner; regular phase work runs autonomously.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Covered T1.5 by extending replay.rs work() rather than a new test file, so every replay and catch-up assertion covers the two v2 bodies."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.6 skill and docs.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/replay.rs",
+            "sha256": "8ec254240210a6f709225619ea5ec9f3039b4cd59d99af2f9162cc6352a88c28"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "commitGroup": "p1-skill-docs",
+      "id": "T1.6",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "796ba70c87b29c3056385b50558f781bc47b6f97",
+      "mergeCommit": null,
+      "verification": "Test first: five new skill_text tests (the Friction section gives the one-command friction settle, Checkpoints names each friction flag, Session log gives log add --next-step, Drift names it, After compaction says the refusal counts as that print) seen red, then green: cargo test -p orcnotes --test skill_text (17 passed), --test skill_gate, --test skills, --test skill_ack all green. task fmt run (no further changes). check-names after git add. Agreement search over docs/, the skill and .cadre/product.md (CONTEXT_CHECK 'one line', 'Still pending in', 'print first', 'once you have recorded it with friction add', log add and drift): fixed the skill's error-code rows for ENTRY_DRIFTING and CONTEXT_CHECK and its order-of-refusals lines; what remains is history the amendments supersede (ADR 0022's body under its dated note, the 2026-12-02 register entry under the 2026-12-14 one).",
+      "approval": "Track approval mode: the plan revision 2 approved by the orchestrator for the owner; regular phase work runs autonomously.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADR notes follow the existing convention: a '> Amended on 2026-12-14, ...' block under each ADR's title.",
+          "docs/development/cli.md: the 0.4.0 upgrade notes say what changed since agent-friction for the context check, and Operations explains writing a new body version only when its field is given."
+        ],
+        "failedApproaches": [
+          "A nested code span with escaped backticks in the skill's settle-output sentence; Markdown can't escape backticks in a code span, so the sentence was reworded."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.7: task bench, affected checks, push, open the phase 1 PR, and read CI's task check.",
+        "sources": [
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "67011f5cd5dd87fdc03c0632ddd54702a27bcb77ee2fbf0e5d175d44c57fc420"
+          },
+          {
+            "path": "crates/orcnotes/tests/skill_text.rs",
+            "sha256": "7a2f66a172f16cfe99693cb840bd2626a8a15218c6f0b9b008149144cf5a0bba"
+          },
+          {
+            "path": "docs/adr/0019-typed-sync-operations.md",
+            "sha256": "f7b42a6133efd2e287dd83ea4630ddbe855b711678fa23578c6701afbdb35f3f"
+          },
+          {
+            "path": "docs/adr/0022-compaction-recovery.md",
+            "sha256": "07f6e8bf3b1b28301a8c777380e0cf91b33c907ad95f0ca85b5fb294fc9aae8a"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "22691b650f9794a27cfb877818ff94baf7544554d15f2439f97e82e8aaada931"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "f0bdb45f3cdfed0a584b7d4c515d3b8c43347600d449d089c90805074b5decc4"
+          }
+        ]
+      }
+    },
+    "T1.7": {
+      "commitGroup": "p1-pull-request",
+      "id": "T1.7",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.5",
+        "T1.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7db9e1eb915f0d01cdf1f08cef740f587544270d",
+      "mergeCommit": null,
+      "verification": "task bench passed at 33cc9fe4 (reads 11.0 ms, writes 24.5 ms, every desktop read under 50 ms). PR #222 opened against main. Review round 1 (2 Medium, 4 Low) fixed in 3978609b; main merged by merge commit at 2863d5a2 (one conflict in docs/product-decisions.md, both sides kept); review round 2 (3 Low) fixed in 7db9e1eb. Affected tests, cargo fmt --all --check, clippy -D warnings, and scripts/check-names.sh were run before each push. CI's task check at 7db9e1eb915f0d01cdf1f08cef740f587544270d: completed, success (gh api check-runs).",
+      "approval": "Track approval mode: the plan revision 2 approved by the orchestrator for the owner; the orchestrator relayed both review rounds and confirmed CI green at 7db9e1eb.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "log add gained --runs-on (review M1), carried in log.add v2's next_step.runs_on; the same-command drift advice is offered only in the entry's session (L1)."
+        ],
+        "failedApproaches": [
+          "Running two cargo test runs at once rebuilt the orcnotes binary in the middle of a run and gave spurious failures."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.8 phase verification, then complete P1; the orchestrator merges #222.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/log.rs",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      }
+    },
+    "T1.8": {
+      "id": "T1.8",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5",
+        "T1.6",
+        "T1.7"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7db9e1eb915f0d01cdf1f08cef740f587544270d",
+      "mergeCommit": null,
+      "verification": "Headless, by the agent, on temporary HOME/ORCNOTES_DATA_DIR/CLAUDE_CONFIG_DIR and a temporary git repo, with target/debug/orcnotes. At 33cc9fe4: FR-005 one-command form in the friction item; AC-002 one settle recorded two occurrences with notes and settled the item; the refusals (a log_line item named, unknown kind, mismatched counts exit 2, --outcome none with the flags) recorded nothing; AC-001 one line 'c2 has 3 pending items; next: ...'; AC-003 Friction due: at 3 of 3 and FRICTION_PENDING on the next write; AC-004 the drift refusal's same-command form, run with a real step, wrote the line and the new step; AC-005 two --entry, --next-by human on todo, the current pair on a drifting entry (no line written), and --next-step without --next-by (exit 2) all refused; AC-006 the refusal listed i1 and i2 and named --have-all/--missing/--reload, --have-all straight after then the write succeeded, --reload in s2 then the write succeeded, JSON details.instructions [{id,layer,cadence,cue}]. Repeated at the final head 7db9e1eb: the friction settle, the drift advice naming --runs-on buildbox, and log add --runs-on keeping the machine with drifting false. Not checked by hand: --have-all refused after a later write (context_check tests) and AC-011 two machines (replay.rs on an in-process sync service). CI task check green at 7db9e1eb.",
+      "approval": "Track approval mode: phase verification runs under persisted-mode authorization; every User Manual Verification is the agents' to run headless (plan, decision 'Let agents run every check headless, never the owner'); the orchestrator directed recording T1.8.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "transition-advice",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.2": {
+      "commitGroup": "human-step-advice",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.3": {
+      "commitGroup": "human-note-advice",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.4": {
+      "commitGroup": "text-search",
+      "id": "T2.4",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.5": {
+      "commitGroup": "p2-skill-docs",
+      "id": "T2.5",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3",
+        "T2.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.6": {
+      "commitGroup": "p2-pull-request",
+      "id": "T2.6",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.7": {
+      "id": "T2.7",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3",
+        "T2.4",
+        "T2.5",
+        "T2.6"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "p3-gate",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.2": {
+      "commitGroup": "p3-schema",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.3": {
+      "commitGroup": "p3-no-promise",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.4": {
+      "commitGroup": "p3-still-current",
+      "id": "T3.4",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.5": {
+      "commitGroup": "p3-human-note-unchanged",
+      "id": "T3.5",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.6": {
+      "commitGroup": "p3-sync-replay",
+      "id": "T3.6",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.3",
+        "T3.4",
+        "T3.5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.7": {
+      "commitGroup": "p3-desktop-views",
+      "id": "T3.7",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.4",
+        "T3.5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.8": {
+      "commitGroup": "p3-skill-docs",
+      "id": "T3.8",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.3",
+        "T3.4",
+        "T3.5",
+        "T3.6",
+        "T3.7"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.9": {
+      "commitGroup": "p3-pull-request",
+      "id": "T3.9",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.8"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.10": {
+      "id": "T3.10",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3",
+        "T3.4",
+        "T3.5",
+        "T3.6",
+        "T3.7",
+        "T3.8",
+        "T3.9"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.1": {
+      "id": "T4.1",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}

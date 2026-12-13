@@ -63,6 +63,9 @@ pub struct FollowUps {
 pub struct Logged {
     pub line: LogLine,
     pub follow_ups: Vec<Entry>,
+    /// The entry the line gave a new next step, as it now stands
+    /// (agent-friction FR-006).
+    pub next: Option<Entry>,
 }
 
 /// A page of log lines, oldest first, and how many earlier lines that
@@ -122,6 +125,40 @@ pub fn add_with_follow_ups(
     entries: &[String],
     follow_ups: Option<&FollowUps>,
 ) -> Result<Logged> {
+    add_giving_next_step(conn, workspace, acting, text, entries, follow_ups, None)
+}
+
+/// [`add_with_follow_ups`], also giving the line's one entry `next` as its
+/// next step, when given, as `entry next` does, in the same transaction
+/// (`log add --next-step --next-by`, agent-friction FR-006, FR-007): the
+/// entry must be in the acting session, and the rules of `entry next`
+/// refuse a finished one or a human step outside a status that needs the
+/// human. The step is written after the line, so the line isn't counted
+/// toward the entry's drift. A new next step lets the line name the entry
+/// while it drifts or has none, as `entry next` does; the entry's current
+/// one is no new next step, so it gives no version, and its drift and
+/// missing next step refuse the line as they refuse a plain `log add`.
+/// `next` with no entry, or several, is refused with `INVALID_INPUT`.
+pub fn add_giving_next_step(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    text: &str,
+    entries: &[String],
+    follow_ups: Option<&FollowUps>,
+    next: Option<&NextStep>,
+) -> Result<Logged> {
+    if next.is_some() && entries.len() != 1 {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "--next-step and --next-by give one entry its next step, so they need exactly one --entry, and this line names {}; name the one entry, or give the others their next steps with `orcnotes entry next <entry> {} --session {}`",
+                entries.len(),
+                next_step::FLAGS,
+                acting.name
+            ),
+        ));
+    }
     validate_text(text)?;
     let mut named: Vec<Entry> = Vec::new();
     for id in entries {
@@ -135,7 +172,20 @@ pub fn add_with_follow_ups(
         named.push(found);
     }
     let rows: Vec<i64> = named.iter().map(|found| found.row).collect();
-    next_step::ensure_current(conn, &rows)?;
+    let given = match (next, named.first()) {
+        (Some(next), Some(target)) => {
+            entry::ensure_in_acting_session(conn, target, acting)?;
+            (!next_step::is_current(conn, target.row, next)?).then(|| (target.id.clone(), next))
+        }
+        _ => None,
+    };
+    // A new next step for the entry clears its drift and missing next
+    // step, so only the other entries are checked (FR-007).
+    let checked: Vec<i64> = match &given {
+        Some(_) => rows.iter().copied().skip(1).collect(),
+        None => rows.clone(),
+    };
+    next_step::ensure_current(conn, &checked)?;
     if let Some(follow_ups) = follow_ups {
         check_follow_ups(conn, workspace, acting, follow_ups)?;
     }
@@ -157,9 +207,16 @@ pub fn add_with_follow_ups(
         }
         None => Vec::new(),
     };
+    let next = match given {
+        Some((id, next)) => Some(entry::set_next_step_with(
+            conn, workspace, acting, &id, next, None,
+        )?),
+        None => None,
+    };
     Ok(Logged {
         line: load(conn, line)?,
         follow_ups: created,
+        next,
     })
 }
 

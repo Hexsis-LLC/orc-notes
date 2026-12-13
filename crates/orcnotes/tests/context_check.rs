@@ -1,10 +1,12 @@
 //! The context check (retro-findings FR-120 to FR-125, AC-034 to AC-037): a
 //! session that has made 25 session writes, or written for 60 minutes of
 //! active time, since its latest start, resume, reopen, or check has its
-//! session writes held with a one-line `CONTEXT_CHECK` until the agent
-//! answers `orcnotes session check`, which lists a cue for each standing
+//! session writes held with `CONTEXT_CHECK` until the agent answers
+//! `orcnotes session check`, which lists a cue for each standing
 //! instruction, counts no write, makes nothing pending, and goes through
-//! every hold; the thresholds change only on the user's word.
+//! every hold; the thresholds change only on the user's word. The refusal
+//! prints that list itself and counts as the print, so `--have-all`
+//! answers it next (agent-friction FR-009, AC-006).
 
 mod support;
 
@@ -118,20 +120,6 @@ mod given_a_session_started_25_writes_ago {
     }
 
     #[test]
-    fn when_it_writes_then_the_refusal_is_one_line() {
-        let run = log(&setup(), "Line.");
-        assert_eq!(run.stderr.lines().count(), 1, "{}", run.stderr);
-    }
-
-    #[test]
-    fn when_it_writes_again_then_the_refusal_is_still_one_line() {
-        let env = setup();
-        log(&env, "Line.");
-        let run = log(&env, "Line.");
-        assert_eq!(run.stderr.lines().count(), 1, "{}", run.stderr);
-    }
-
-    #[test]
     fn when_it_writes_then_the_refusal_names_its_writes_and_session_check() {
         let run = log(&setup(), "Line.");
         assert!(
@@ -139,7 +127,7 @@ mod given_a_session_started_25_writes_ago {
                 .contains("hasn't had a context check for 25 writes and 0s of writing")
                 && run
                     .stderr
-                    .contains("run `orcnotes session check --session s1`"),
+                    .contains("what `orcnotes session check --session s1` prints"),
             "{}",
             run.stderr
         );
@@ -148,7 +136,9 @@ mod given_a_session_started_25_writes_ago {
     #[test]
     fn when_it_writes_then_the_refusal_details_give_its_writes_time_and_thresholds() {
         let mut details = s1_json(&setup(), &["log", "add", "Line."])["error"]["details"].clone();
-        details.as_object_mut().unwrap().remove("repeated");
+        let details_map = details.as_object_mut().unwrap();
+        details_map.remove("repeated");
+        details_map.remove("instructions");
         assert_eq!(
             details,
             json!({"session": "s1", "writes": 25, "active_secs": 0, "every": 25, "after": 3600})
@@ -414,6 +404,125 @@ mod given_a_due_session_with_a_long_global_instruction {
         set_active(&env, 1200, 60);
         have_all(&env);
         assert_eq!(context_check(&env)["active_secs"], json!(0));
+    }
+}
+
+mod given_a_due_session_with_a_long_global_instruction_refused_a_write {
+    use super::*;
+
+    fn setup() -> (Env, String, Run) {
+        let (env, id) = due_with_long_instruction();
+        let refused = log(&env, "Line.");
+        (env, id, refused)
+    }
+
+    #[test]
+    fn then_the_refusal_lists_the_instruction_with_its_first_five_words() {
+        let (_, id, refused) = setup();
+        assert!(
+            refused
+                .stderr
+                .contains(&format!("  {id}  Report every delegated pull request…\n")),
+            "{}",
+            refused.stderr
+        );
+    }
+
+    #[test]
+    fn then_the_refusal_says_how_many_instructions_it_should_have() {
+        let (env, _, refused) = setup();
+        let listed = env.json(&["--session", "s1", "session", "check"])["data"]["instructions"]
+            .as_array()
+            .unwrap()
+            .len();
+        assert!(
+            refused.stderr.contains(&format!(
+                "You should have {listed} standing instructions in your context:"
+            )),
+            "{}",
+            refused.stderr
+        );
+    }
+
+    #[test]
+    fn then_the_refusal_names_have_all_missing_and_reload() {
+        let (_, _, refused) = setup();
+        let stderr = &refused.stderr;
+        assert!(
+            stderr.contains("`orcnotes session check --session s1 --have-all`")
+                && stderr.contains("`orcnotes session check --session s1 --missing <ids>`")
+                && stderr.contains("`orcnotes session check --session s1 --reload`"),
+            "{stderr}"
+        );
+    }
+
+    #[test]
+    fn then_its_details_give_the_instruction_with_its_layer_cadence_and_cue() {
+        let (env, id, _) = setup();
+        let refused = s1_json(&env, &["log", "add", "Line."]);
+        let listed = refused["error"]["details"]["instructions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|listed| listed["id"] == json!(id))
+            .cloned();
+        assert_eq!(
+            listed,
+            Some(json!({
+                "id": id,
+                "layer": "global",
+                "cadence": "every:1000",
+                "cue": "Report every delegated pull request…"
+            })),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn when_it_writes_again_then_the_second_refusal_lists_the_instruction_too() {
+        let (env, id, _) = setup();
+        let again = log(&env, "Line.");
+        assert!(
+            again
+                .stderr
+                .contains(&format!("  {id}  Report every delegated pull request…")),
+            "{}",
+            again.stderr
+        );
+    }
+
+    #[test]
+    fn when_it_answers_have_all_straight_after_then_the_answer_succeeds() {
+        let (env, _, _) = setup();
+        let answered = env.run(&["--session", "s1", "session", "check", "--have-all"]);
+        assert_eq!(answered.code, 0, "{}", answered.stderr);
+    }
+
+    #[test]
+    fn when_it_answers_have_all_straight_after_then_its_next_write_goes_through() {
+        let (env, _, _) = setup();
+        env.ok(&["--session", "s1", "session", "check", "--have-all"]);
+        assert_eq!(log(&env, "Line.").code, 0);
+    }
+
+    #[test]
+    fn when_it_answers_reload_then_its_next_write_goes_through() {
+        let (env, _, _) = setup();
+        env.ok(&["--session", "s1", "session", "check", "--reload"]);
+        assert_eq!(log(&env, "Line.").code, 0);
+    }
+
+    #[test]
+    fn when_a_write_is_counted_after_the_refusal_then_have_all_is_refused_with_context_check() {
+        let (env, _, _) = setup();
+        let later = clock::seconds_ago(-5);
+        env.sql(&format!(
+            "UPDATE sessions SET context_last_write_at = '{later}' WHERE name = 's1';"
+        ));
+        assert_eq!(
+            json_code(&env, &["session", "check", "--have-all"]),
+            json!("CONTEXT_CHECK")
+        );
     }
 }
 
