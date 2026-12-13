@@ -131,10 +131,21 @@ describe('Given the session lead, which moved from Claude Code to T3 Code', () =
 			expect([value('State'), value('Closed')]).toEqual(['Open', 'Not closed']);
 		});
 
-		it('Then Basics names its machine', () => {
+		it('Then Basics names its machine as this machine', () => {
 			expect(
-				within(section('Basics')).getByText('Machine').nextElementSibling?.textContent?.trim()
-			).toBe('MacBook Pro');
+				within(section('Basics'))
+					.getByText('Machine')
+					.nextElementSibling?.textContent?.replace(/\s+/g, ' ')
+					.trim()
+			).toBe('MacBook Pro This machine');
+		});
+
+		it('Then its heading says it is open and when it was last active', () => {
+			expect(
+				screen
+					.getByRole('heading', { level: 2 })
+					.nextElementSibling?.textContent?.replace(/\s+/g, ' ')
+			).toMatch(/^Open · active \S/);
 		});
 
 		it('Then the instruction groups come global, harness, machine, then workspace', () => {

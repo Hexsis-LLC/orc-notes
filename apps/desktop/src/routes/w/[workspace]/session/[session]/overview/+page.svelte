@@ -81,8 +81,11 @@
 		<h2>{session} overview</h2>
 		{#if data}
 			<span class="n">
-				{data.session.state === 'open' ? 'Open' : 'Closed'}{#if data.session.last_activity_at}
-					· active <RelativeTime iso={data.session.last_activity_at} />{/if}
+				{data.session.state === 'open'
+					? 'Open'
+					: 'Closed'}{#if data.session.last_activity_at}&nbsp;· active <RelativeTime
+						iso={data.session.last_activity_at}
+					/>{/if}
 			</span>
 		{/if}
 	</div>
@@ -132,7 +135,8 @@
 					<dt>Machine</dt>
 					<dd>
 						{#if data.held_on}{machineName}
-							<span class="note">Read-only</span>{:else}{machineName}{/if}
+							<span class="note">Read-only</span>{:else if data.session.machine}{machineName}
+							<span class="note">This machine</span>{:else}{machineName}{/if}
 					</dd>
 					<dt>State</dt>
 					<dd>{data.session.state === 'open' ? 'Open' : 'Closed'}</dd>
@@ -496,7 +500,7 @@
 	.group {
 		border-top: 1px solid var(--line);
 	}
-	h4 {
+	.group h4 {
 		margin: 0;
 		display: flex;
 		gap: var(--space-2);
@@ -504,7 +508,7 @@
 		font: 600 12px/16px var(--font-ui);
 		color: var(--text-2);
 	}
-	h4 span {
+	.group h4 span {
 		font-weight: 400;
 		color: var(--text-3);
 	}
