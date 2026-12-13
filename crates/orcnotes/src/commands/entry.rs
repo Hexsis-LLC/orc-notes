@@ -639,9 +639,10 @@ pub fn list(args: &EntryListArgs, ctx: &mut Context) -> CommandResult {
         return list_overdue(&args.filter, ctx);
     }
     let filter = filter(&args.filter, ctx.session_flag.clone());
-    let (entries, open_fog) = ctx.read(|tx, workspace| {
+    let (entries, finished, open_fog) = ctx.read(|tx, workspace| {
         Ok((
             entry::list(tx, workspace, &filter)?,
+            entry::finished_matches(tx, workspace, &filter)?,
             fog::list_open(tx, workspace, filter.session.as_deref(), None)?,
         ))
     })?;
@@ -650,18 +651,32 @@ pub fn list(args: &EntryListArgs, ctx: &mut Context) -> CommandResult {
     } else {
         entries
             .iter()
-            .map(|entry| entry_with_next_step(entry, 2))
+            .map(|entry| {
+                let mut line = entry_with_next_step(entry, 2);
+                if let Some(places) = &entry.matched_in {
+                    line.push_str(&format!("\n  matched in: {}", places.join(", ")));
+                }
+                line
+            })
             .collect::<Vec<_>>()
             .join("\n")
     };
+    match finished {
+        Some(1) => text.push_str("\n1 finished entry also matches; add --all to list it."),
+        Some(n) if n > 1 => text.push_str(&format!(
+            "\n{n} finished entries also match; add --all to list them."
+        )),
+        _ => {}
+    }
     if !open_fog.is_empty() {
         text.push_str("\n\n");
         text.push_str(&section("Open fog", open_fog.iter().map(fog_line)));
     }
-    Ok(Output::new(
-        json!({"entries": to_value(&entries), "fog": to_value(&open_fog)}),
-        text,
-    ))
+    let mut data = json!({"entries": to_value(&entries), "fog": to_value(&open_fog)});
+    if let Some(finished) = finished {
+        data["finished_matches"] = finished.into();
+    }
+    Ok(Output::new(data, text))
 }
 
 /// `entry list --overdue`: the overdue entries that match, most overdue
