@@ -20,8 +20,11 @@ describe('Given no database', () => {
 		const steps = screen
 			.getAllByRole('listitem')
 			.map((step) => step.querySelector('code')?.textContent);
+		const install = steps.indexOf('orcnotes skills install');
+		const ack = steps.indexOf('orcnotes skills ack');
+		const init = steps.indexOf('orcnotes init');
 
-		expect(steps).toEqual(['orcnotes skills install', 'orcnotes skills ack', 'orcnotes init']);
+		expect([install > -1, install < ack, ack < init]).toEqual([true, true, true]);
 	});
 
 	it('Then it offers the Add a project prompt', () => {

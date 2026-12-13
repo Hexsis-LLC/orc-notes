@@ -76,7 +76,15 @@ pub enum Stream {
     /// The service no longer knows this machine's token: a newer connect
     /// replaced it.
     TokenReplaced,
+    /// Connected before any CLI command created the database, as from
+    /// Settings › Sync on a fresh install (issue #214). The app never
+    /// creates it (ADR 0007), so nothing is requested until the CLI does.
+    WaitingForDatabase,
 }
+
+/// How often a worker waiting for the database looks for it again, besides
+/// the watcher's wake when it appears.
+const DATABASE_LOOK: Duration = Duration::from_secs(2);
 
 /// What the worker knows, for `sync_status`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -199,6 +207,21 @@ impl SyncWorker {
         *generation += 1;
         self.shared.wake.notify_all();
         changed
+    }
+
+    /// Wakes a worker waiting for the database, as the data-folder watcher
+    /// does when the database changes or appears; any other worker, a live
+    /// one above all, is left as it is (issue #214).
+    pub fn database_changed(&self) {
+        let waiting = matches!(
+            self.shared.live.lock().expect("sync state lock").stream,
+            Stream::WaitingForDatabase
+        );
+        if waiting {
+            let mut generation = self.shared.generation.lock().expect("sync generation lock");
+            *generation += 1;
+            self.shared.wake.notify_all();
+        }
     }
 
     /// Reconnects at once a stream that's waiting to after a failure, as
@@ -345,6 +368,15 @@ impl SyncWorker {
                 self.wait(seen, None);
                 continue;
             };
+            // Holding the stream reads and writes the database (the cursor,
+            // the outbox, which machine this is), which would create it: the
+            // worker waits for the one the CLI creates instead (issue #214).
+            if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+                self.set(on_change, |live| live.stream = Stream::WaitingForDatabase);
+                attempt = 0;
+                self.wait(seen, Some(DATABASE_LOOK));
+                continue;
+            }
             self.set(on_change, |live| live.stream = Stream::Connecting);
             let ended = self.hold(&url, &token, &connection, dir, seen, silence, on_change);
             match ended {

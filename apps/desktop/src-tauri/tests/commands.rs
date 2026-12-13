@@ -84,7 +84,11 @@ mod given_no_database {
     }
 
     /// Every command Add a project and Settings call while there's no
-    /// database, which open without one (issue #214).
+    /// database, which open without one (issue #214). Connecting from
+    /// Settings › Sync needs a sync service, so `tests/sync.rs`
+    /// (`given_a_machine_with_no_database_that_connects_from_the_app`)
+    /// checks that `sync_connect`, the sync worker, and `sync_now` create
+    /// none.
     fn open_add_a_project_and_settings(state: &AppState) -> Vec<(&'static str, bool)> {
         let prompt = commands::setup_prompt(&commands::SetupArgs {
             harness: "claude-code".to_owned(),

@@ -138,6 +138,8 @@
 				return 'Removed from the sync service';
 			case 'token_replaced':
 				return 'Its token was replaced by a newer connect';
+			case 'waiting_for_database':
+				return 'Waiting for the database the CLI creates';
 			case 'off':
 				return 'Not connected';
 		}
@@ -330,6 +332,10 @@
 					Disconnect, then connect again with a new connect token from the web UI.
 				{:else if stream.state === 'retrying'}
 					{stream.why}. Writes here still commit, and nothing is lost.
+				{:else if stream.state === 'waiting_for_database'}
+					The app never creates the database. Sync starts once <code>orcnotes skills ack</code>
+					creates it, after <code>orcnotes skills install</code>, as you set up your first
+					repository.
 				{/if}
 			{/snippet}
 		</SettingsRow>
@@ -407,7 +413,10 @@
 				{/if}
 			{/snippet}
 			{#snippet control()}
-				<ActionButton disabled={syncing || busy} onclick={() => void syncNow()}>
+				<ActionButton
+					disabled={syncing || busy || stream.state === 'waiting_for_database'}
+					onclick={() => void syncNow()}
+				>
 					{syncing ? 'Syncing…' : 'Sync now'}
 				</ActionButton>
 			{/snippet}
@@ -584,7 +593,7 @@
 		text-wrap: pretty;
 		overflow-wrap: anywhere;
 	}
-	.unsent code {
+	code {
 		font: var(--type-id);
 	}
 	.unsent .buttons {

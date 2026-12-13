@@ -199,6 +199,39 @@ describe('Given a connected machine whose stream is retrying', () => {
 	});
 });
 
+// Connected from Settings › Sync on a fresh install, before any CLI command
+// created the database, which the app never creates (issue #214).
+describe('Given a connected machine waiting for the database the CLI creates', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => ({
+				...live(),
+				machines: [],
+				stream: { state: 'waiting_for_database' }
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then its stream says it waits for the database the CLI creates', () => {
+		expect(screen.getByRole('status').textContent).toContain(
+			'Waiting for the database the CLI creates'
+		);
+	});
+
+	it('Then it names the command that creates the database', () => {
+		expect(screen.getByText('orcnotes skills ack', { selector: 'code' })).toBeTruthy();
+	});
+
+	it('Then Sync now is disabled', () => {
+		expect((screen.getByRole('button', { name: 'Sync now' }) as HTMLButtonElement).disabled).toBe(
+			true
+		);
+	});
+});
+
 describe('Given the worker reports a change', () => {
 	let calls: number;
 

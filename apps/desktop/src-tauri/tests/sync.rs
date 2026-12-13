@@ -12,9 +12,12 @@ use std::time::{Duration, Instant};
 use support::sync_service::SyncService;
 use tempfile::TempDir;
 
-/// An app state on an empty data folder, with its Claude Code folder.
+/// An app state on a data folder whose database the CLI has created, as
+/// `orcnotes skills ack` does, with its Claude Code folder. The app never
+/// creates it, and its worker waits for it (issue #214).
 fn app() -> (TempDir, TempDir, AppState) {
     let dir = tempfile::tempdir().unwrap();
+    orcnotes_core::Store::open(dir.path()).unwrap();
     let (state, home) = support::state(dir.path());
     (dir, home, state)
 }
@@ -1205,5 +1208,126 @@ mod given_the_app_live_when_the_services_seq_runs_ahead_of_the_stream {
         }
 
         assert_eq!(saved(), Some(last));
+    }
+}
+
+/// A fresh install, where Settings › Sync connects before any CLI command
+/// has created the database (issue #214): the app never creates it, and its
+/// worker waits for the one the CLI creates (ADR 0007).
+mod given_a_machine_with_no_database_that_connects_from_the_app {
+    use super::*;
+
+    struct Fresh {
+        _service: SyncService,
+        _dir: TempDir,
+        _home: TempDir,
+        state: AppState,
+    }
+
+    fn setup() -> Fresh {
+        let service = SyncService::start();
+        let (_uid, token) = service.add_machine("mac");
+        let dir = tempfile::tempdir().unwrap();
+        let (state, home) = support::state(dir.path());
+        commands::sync_connect(
+            &state,
+            &service.url(),
+            &token,
+            Vec::new(),
+            Default::default(),
+            Vec::new(),
+            &[],
+        )
+        .unwrap();
+        Fresh {
+            _service: service,
+            _dir: dir,
+            _home: home,
+            state,
+        }
+    }
+
+    fn database(state: &AppState) -> bool {
+        state
+            .dir()
+            .join(orcnotes_core::store::DATABASE_FILE)
+            .exists()
+    }
+
+    #[test]
+    fn when_it_has_connected_then_no_database_is_created() {
+        let fresh = setup();
+        assert!(!database(&fresh.state));
+    }
+
+    #[test]
+    fn when_the_worker_starts_and_runs_a_while_then_no_database_is_created() {
+        let fresh = setup();
+        start_worker(&fresh.state);
+        // Long enough for a worker that holds the stream to go live and
+        // send, as it did before it waited for the database.
+        let _ = wait_for(&fresh.state, is_live);
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!database(&fresh.state));
+    }
+
+    #[test]
+    fn when_the_worker_starts_then_its_stream_waits_for_the_database() {
+        let fresh = setup();
+        start_worker(&fresh.state);
+        let live = wait_for(&fresh.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        assert_eq!(live.stream, Stream::WaitingForDatabase);
+    }
+
+    #[test]
+    fn when_its_status_is_read_then_the_stream_says_it_waits_for_the_database() {
+        let fresh = setup();
+        start_worker(&fresh.state);
+        let _ = wait_for(&fresh.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        let status = commands::sync_status(&fresh.state).unwrap();
+        assert_eq!(status["stream"]["state"], "waiting_for_database");
+    }
+
+    /// The worker and the data-folder watcher that wakes it when the
+    /// database changes or appears, as the app wires them.
+    fn start_following_the_database(state: &AppState) {
+        start_worker(state);
+        let sync = state.sync().clone();
+        orcnotes_desktop::watcher::spawn(
+            state.dir().to_path_buf(),
+            move || sync.database_changed(),
+            |_| {},
+            || {},
+        );
+    }
+
+    #[test]
+    fn when_the_cli_creates_the_database_then_the_stream_goes_live() {
+        let fresh = setup();
+        start_following_the_database(&fresh.state);
+        let _ = wait_for(&fresh.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        orcnotes_core::Store::open(fresh.state.dir()).unwrap();
+        let live = wait_for(&fresh.state, is_live);
+        assert!(is_live(&live), "{live:?}");
+    }
+
+    #[test]
+    fn when_sync_now_runs_then_no_database_is_created() {
+        let fresh = setup();
+        let _ = commands::sync_now(&fresh.state);
+        assert!(!database(&fresh.state));
+    }
+
+    #[test]
+    fn when_sync_now_runs_then_it_is_refused_as_database_missing() {
+        let fresh = setup();
+        let refused = commands::sync_now(&fresh.state).unwrap_err();
+        assert_eq!(refused.code, "DATABASE_MISSING");
     }
 }

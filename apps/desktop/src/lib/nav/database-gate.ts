@@ -5,7 +5,8 @@ import type { DatabaseStatus } from '$lib/api';
  * ready: Add a project, whose prompt the core writes from its options
  * alone, and Settings, whose Sync, updates, versions, and General read the
  * data folder's files and the app itself (issue #214). Settings ›
- * Workspaces says there are none yet.
+ * Workspaces says there are none yet, and Sync waits for the database the
+ * CLI creates.
  */
 const readsNoWork = new Set(['/add-project', '/about']);
 

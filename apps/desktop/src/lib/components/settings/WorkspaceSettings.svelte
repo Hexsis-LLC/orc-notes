@@ -106,6 +106,9 @@
 	{#if cards.value}
 		{#each shown as card (`${card.machine?.id ?? 'here'}/${card.name}`)}
 			<WorkspaceRow {card} ondelete={open} />
+		{:else}
+			<!-- A database the CLI created before `orcnotes init` made a workspace. -->
+			<p class="sub">No workspaces yet.</p>
 		{/each}
 	{:else if cards.error?.code === 'DATABASE_MISSING'}
 		<!-- A fresh install opens Settings before any workspace exists (issue #214). -->

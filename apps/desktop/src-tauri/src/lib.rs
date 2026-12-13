@@ -168,9 +168,13 @@ pub fn run() {
             let dir = app.state::<AppState>().dir().to_path_buf();
             let settings_dir = dir.clone();
             let sync = app.state::<AppState>().sync().clone();
+            let database_sync = sync.clone();
             watcher::spawn(
                 dir,
                 move || {
+                    // A worker waiting for the database the CLI creates
+                    // holds the stream once it's there (issue #214).
+                    database_sync.database_changed();
                     let _ = handle.emit("data-changed", ());
                 },
                 move |held| {
