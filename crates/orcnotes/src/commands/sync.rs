@@ -89,6 +89,12 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
             ))
         }
         SyncCommand::Status => status(&files),
+        // They read and write the database, through the context.
+        SyncCommand::Show { .. } | SyncCommand::Settle { .. } => Err(orcnotes_core::Error::new(
+            orcnotes_core::ErrorCode::Storage,
+            "`sync show` and `sync settle` run through the database's context",
+        )
+        .into()),
         SyncCommand::Now => {
             // A machine connected before it knew locations records them
             // here too, before sending (workspace-locations FR-003). The
@@ -100,6 +106,28 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
             }
             let synced = crate::sync_now::sync_now(&files, orcnotes_sync_client::INTERACTIVE)?;
             Ok(Output::new(json!(synced), synced.summary()))
+        }
+        SyncCommand::Rebuild { workspace, reason } => {
+            let rebuilt = crate::linked::rebuild(
+                &files,
+                orcnotes_sync_client::INTERACTIVE,
+                workspace,
+                reason,
+            )?;
+            Ok(Output::new(
+                json!({ "rebuilt": rebuilt }),
+                format!(
+                    "The workspace '{}' syncs here again: it took it up from the service's operation {} and applied {} {} of other machines here. A write to it goes ahead as before.",
+                    rebuilt.workspace,
+                    rebuilt.from + 1,
+                    rebuilt.applied,
+                    if rebuilt.applied == 1 {
+                        "operation"
+                    } else {
+                        "operations"
+                    }
+                ),
+            ))
         }
         SyncCommand::Disconnect {
             reason,
@@ -245,6 +273,7 @@ fn status(files: &Files) -> CommandResult {
                     "machines": [],
                     "queued": queued()?,
                     "stopped": [],
+                    "stopped_workspaces": [],
                     "rebuilding": rebuilding,
                     "retrying": retrying,
                     "held_instructions": [],
@@ -280,6 +309,18 @@ fn status(files: &Files) -> CommandResult {
                     .map_or(copy.machine.as_str(), |machine| machine.name.as_str());
                 text.push('\n');
                 text.push_str(&copy.line(name));
+            }
+            // Each linked workspace whose sync stopped here, with the
+            // command that takes it up again (sync-service FR-019).
+            let stopped_workspaces = stopped_workspaces()?;
+            for stop in &stopped_workspaces {
+                text.push_str(&format!(
+                    "\nThe workspace {}'s sync stopped here at the service's operation {}: {} A write to it is refused until `{}` syncs it again from there; `--json` gives the full reason.",
+                    stop["workspace"].as_str().unwrap_or_default(),
+                    stop["seq"],
+                    "this machine couldn't rewind its own writes beneath another machine's earlier one.",
+                    stop["command"].as_str().unwrap_or_default(),
+                ));
             }
             let retrying = retrying()?;
             text.push_str(&retrying_lines(&retrying));
@@ -341,6 +382,7 @@ fn status(files: &Files) -> CommandResult {
                     "machines": machines,
                     "queued": queued()?,
                     "stopped": stopped,
+                    "stopped_workspaces": stopped_workspaces,
                     "rebuilding": rebuilding,
                     "retrying": retrying,
                     "held_instructions": held,
@@ -351,6 +393,40 @@ fn status(files: &Files) -> CommandResult {
             ))
         }
     }
+}
+
+/// Each linked workspace whose sync stopped here, with its name, where and
+/// why it stopped, and the command that syncs it again (sync-service
+/// FR-019).
+fn stopped_workspaces() -> orcnotes_core::Result<Vec<Value>> {
+    use orcnotes_core::sync::stopped;
+    let dir = orcnotes_core::store::data_dir()?;
+    if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        return Ok(Vec::new());
+    }
+    let mut store = orcnotes_core::Store::open(&dir)?;
+    store.read(|tx| {
+        let mut all = Vec::new();
+        for stop in stopped::all(tx)? {
+            let name: String = tx
+                .query_row(
+                    "SELECT name FROM workspaces WHERE gid = ?1",
+                    [&stop.workspace],
+                    |row| row.get(0),
+                )
+                .unwrap_or_else(|_| stop.workspace.clone());
+            all.push(json!({
+                "workspace": name,
+                "gid": stop.workspace,
+                "seq": stop.seq,
+                "op": stop.op,
+                "why": stop.why,
+                "at": stop.at,
+                "command": stopped::command(&name),
+            }));
+        }
+        Ok(all)
+    })
 }
 
 /// Each machine the sync service listed once and no longer lists, by global

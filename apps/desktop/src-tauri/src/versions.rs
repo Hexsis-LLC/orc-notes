@@ -175,7 +175,7 @@ pub fn cli_on_login_shell() -> CliVersion {
 /// aren't the app's: `<repo>/.claude/skills/orcnotes/SKILL.md`, as the CLI
 /// looks for them. A missing copy isn't listed.
 pub fn project_copies(state: &AppState) -> Vec<ProjectCopy> {
-    let workspaces = state.read(|tx| workspace::list(tx)).unwrap_or_default();
+    let workspaces = state.read(workspace::list).unwrap_or_default();
     workspaces
         .into_iter()
         .filter_map(|found| {

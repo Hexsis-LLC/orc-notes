@@ -16,7 +16,7 @@ use crate::sync::operation::{
 };
 use crate::sync::outbox::{PART_TEXT, SPLIT_OVER};
 use crate::sync::settings::Files;
-use rusqlite::{Connection, OptionalExtension, Transaction};
+use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -114,7 +114,7 @@ fn copies_of(conn: &Connection, gid: &str) -> Result<Vec<(String, String)>> {
 
 /// Every global ID in the database, to tell, before and after a delete
 /// removes a workspace's rows, which IDs were its own.
-pub(crate) fn all_gids(tx: &Transaction<'_>) -> Result<BTreeSet<String>> {
+pub(crate) fn all_gids(tx: &Connection) -> Result<BTreeSet<String>> {
     let tables: Vec<String> = tx
         .prepare(
             "SELECT m.name FROM sqlite_master m
@@ -140,7 +140,7 @@ pub(crate) fn all_gids(tx: &Transaction<'_>) -> Result<BTreeSet<String>> {
 /// `details`, which names sessions without their workspace. A name another
 /// workspace's session shares stays, since the delete never changes what
 /// belongs to another workspace.
-pub(crate) fn session_names(tx: &Transaction<'_>, workspace: i64) -> Result<BTreeSet<String>> {
+pub(crate) fn session_names(tx: &Connection, workspace: i64) -> Result<BTreeSet<String>> {
     let mut stmt = tx.prepare(
         "SELECT DISTINCT name FROM sessions WHERE workspace_id = ?1
             AND name NOT IN (SELECT name FROM sessions WHERE workspace_id <> ?1)",
@@ -155,7 +155,7 @@ pub(crate) fn session_names(tx: &Transaction<'_>, workspace: i64) -> Result<BTre
 /// instruction events, which list the sessions an instruction was pending
 /// in when it was removed (FR-005). `names` holds only names no other
 /// workspace's session has, so nothing of another workspace changes.
-pub(crate) fn strip_local_names(tx: &Transaction<'_>, names: &BTreeSet<String>) -> Result<()> {
+pub(crate) fn strip_local_names(tx: &Connection, names: &BTreeSet<String>) -> Result<()> {
     let rows: Vec<(i64, String)> = tx
         .prepare(
             "SELECT id, details FROM instruction_events
@@ -176,7 +176,7 @@ pub(crate) fn strip_local_names(tx: &Transaction<'_>, names: &BTreeSet<String>) 
 }
 
 /// The global IDs of the sessions of the workspace with id `workspace`.
-pub(crate) fn session_gids(tx: &Transaction<'_>, workspace: i64) -> Result<BTreeSet<String>> {
+pub(crate) fn session_gids(tx: &Connection, workspace: i64) -> Result<BTreeSet<String>> {
     let mut stmt =
         tx.prepare("SELECT gid FROM sessions WHERE workspace_id = ?1 AND gid IS NOT NULL")?;
     let gids = stmt
@@ -214,7 +214,7 @@ struct Row {
 /// records its `workspace.delete` when this machine writes to a service.
 /// Returns whether it recorded one.
 pub(crate) fn erase(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     gid: &str,
     sessions: &BTreeSet<String>,
     names: &BTreeSet<String>,
@@ -419,7 +419,7 @@ fn mark_scrubbed(envelope: &mut Value, gid: &str) {
     envelope["body"]["scrubbed"] = json!({"workspace": gid});
 }
 
-fn outbox_rows(tx: &Transaction<'_>) -> Result<Vec<Row>> {
+fn outbox_rows(tx: &Connection) -> Result<Vec<Row>> {
     let mut stmt = tx.prepare(
         "SELECT id, op, machine, machine_seq, kind, workspace, envelope
            FROM sync_outbox ORDER BY id",
@@ -479,7 +479,7 @@ fn carry(erasing: &mut Erasing, row: &Row) {
 /// holds it once final. An unsent one the split replaced with parts is
 /// gone, since the service never held it and its parts go already
 /// scrubbed.
-fn carried(tx: &Transaction<'_>, ops: &[String]) -> Result<Vec<Value>> {
+fn carried(tx: &Connection, ops: &[String]) -> Result<Vec<Value>> {
     let mut envelopes = Vec::new();
     for op in ops {
         let text: Option<String> = tx
@@ -576,7 +576,7 @@ fn global_instruction_of(envelope: &Value, gid: &str, owned: &BTreeSet<String>) 
 /// that reuse the original parts' IDs, each naming the workspace `whole`
 /// names, if any, and any part left over is erased and listed.
 fn rewrite_parts(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     gid: &str,
     of: &str,
     parts: &[Row],
@@ -652,7 +652,7 @@ pub(crate) fn fit(text: &str, pieces: usize, overhead: usize) -> Option<Vec<Stri
 
 /// Turns the outbox row `row` into an erased operation, keeping its `op`,
 /// `machine`, `machine_seq`, `workspace`, `seq`, and `sent_at`.
-fn erase_row(tx: &Transaction<'_>, row: &Row) -> Result<()> {
+fn erase_row(tx: &Connection, row: &Row) -> Result<()> {
     let mut header = row.envelope.clone();
     header["op"] = json!(row.op);
     header["machine"] = json!(row.machine);
@@ -726,7 +726,7 @@ pub const LONE_DELETE_OVER: usize = SPLIT_OVER + 16 * 1024;
 /// Records the workspace's `workspace.delete`, split into numbered ones
 /// when its lists would pass the service's limit, after every other change
 /// in the outbox. Records nothing on a machine that writes to no service.
-fn record_delete(tx: &Transaction<'_>, gid: &str, erasing: Erasing) -> Result<bool> {
+fn record_delete(tx: &Connection, gid: &str, erasing: Erasing) -> Result<bool> {
     let Some(first) = crate::sync::scope::op() else {
         return Ok(false);
     };

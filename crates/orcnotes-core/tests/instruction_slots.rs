@@ -12,7 +12,7 @@ use orcnotes_core::instruction_read;
 use orcnotes_core::sync::scope::{Machine, Writer};
 use orcnotes_core::sync::snapshot;
 use orcnotes_core::workspace::{InitSource, Workspace};
-use rusqlite::Transaction;
+use rusqlite::Connection;
 use support::TestWorkspace;
 
 fn writer(slot: u8) -> Writer {
@@ -29,7 +29,7 @@ fn writer(slot: u8) -> Writer {
 }
 
 fn add(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     layer: Layer,
     workspace: Option<&Workspace>,
 ) -> orcnotes_core::Result<Instruction> {

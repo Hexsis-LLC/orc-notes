@@ -159,3 +159,83 @@ mod given_a_schema_8_machine_share {
         assert!(error.message.contains("doesn't have"));
     }
 }
+
+/// Schema 10 adds the links, the applied log, the undo log, and the sync
+/// conflicts (sync-service phase 6, FR-043), none of which a snapshot
+/// carries: links come from `workspace.link` operations, and the rest is
+/// this machine's own bookkeeping.
+mod given_a_schema_9_snapshot {
+    use super::*;
+
+    #[test]
+    fn when_it_is_migrated_then_its_tables_are_unchanged() {
+        let mut migrated = snapshot(&["workspaces", "entries"]);
+        migrate(&mut migrated, 9).unwrap();
+        assert_eq!(migrated, snapshot(&["workspaces", "entries"]));
+    }
+
+    #[test]
+    fn when_it_carries_workspace_links_then_it_is_refused() {
+        let mut migrated = snapshot(&["workspaces", "workspace_links"]);
+        let error = migrate(&mut migrated, 9).unwrap_err();
+        assert!(error.message.contains("doesn't have"));
+    }
+}
+
+mod given_a_schema_9_machine_share {
+    use super::*;
+    use orcnotes_core::sync::operation::MachineSnapshot;
+    use orcnotes_core::sync::snapshot::migrate_machine;
+
+    #[test]
+    fn when_it_is_migrated_then_its_tables_are_unchanged() {
+        let share = || MachineSnapshot {
+            tables: vec![SnapshotTable {
+                table: "instructions".to_owned(),
+                columns: vec!["id".to_owned(), "owner_machine".to_owned()],
+                rows: Vec::new(),
+            }],
+        };
+        let mut migrated = share();
+        migrate_machine(&mut migrated, 9).unwrap();
+        assert_eq!(migrated, share());
+    }
+}
+
+/// Schema 11 adds the time this machine received a log line, a friction
+/// occurrence or settlement, a checkpoint or its settled item, and a retro
+/// (sync-service phase 6, FR-019), which each machine stamps for itself.
+mod given_a_schema_10_snapshot {
+    use super::*;
+
+    fn carrying(table: &str, column: &str) -> WorkspaceSnapshot {
+        let mut snapshot = snapshot(&["workspaces"]);
+        snapshot.tables.push(SnapshotTable {
+            table: table.to_owned(),
+            columns: vec!["id".to_owned(), column.to_owned()],
+            rows: Vec::new(),
+        });
+        snapshot
+    }
+
+    #[test]
+    fn when_it_is_migrated_then_its_tables_are_unchanged() {
+        let mut migrated = snapshot(&["workspaces", "log_lines"]);
+        migrate(&mut migrated, 10).unwrap();
+        assert_eq!(migrated, snapshot(&["workspaces", "log_lines"]));
+    }
+
+    #[test]
+    fn when_its_log_lines_carry_a_time_received_then_it_is_refused() {
+        let mut migrated = carrying("log_lines", "applied_at");
+        let error = migrate(&mut migrated, 10).unwrap_err();
+        assert!(error.message.contains("doesn't have"));
+    }
+
+    #[test]
+    fn when_its_checkpoint_items_carry_a_time_settled_here_then_it_is_refused() {
+        let mut migrated = carrying("checkpoint_items", "settled_applied_at");
+        let error = migrate(&mut migrated, 10).unwrap_err();
+        assert!(error.message.contains("doesn't have"));
+    }
+}

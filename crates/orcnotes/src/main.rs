@@ -251,6 +251,18 @@ fn main() -> ExitCode {
             }
         }
     }
+    // A checkout with no workspace here whose Git remote another machine's
+    // workspace is for joins it with `workspace link` (sync-service FR-039).
+    if let Err(failure) = &mut result
+        && failure.error.code == orcnotes_core::ErrorCode::WorkspaceNotInitialised
+        && let Some(root) = std::env::current_dir()
+            .ok()
+            .and_then(|cwd| orcnotes::link::checkout_root(&cwd))
+        && let Ok(held) = orcnotes::holders::Holdings::read(&data_dir)
+        && let Some(error) = orcnotes::link::not_linked(&held, &root)
+    {
+        failure.error = error;
+    }
     // A write that committed sends what this machine queued, within what's
     // left of the command's network budget; a service that doesn't answer
     // leaves it queued, and says so
