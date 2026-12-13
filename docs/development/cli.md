@@ -120,7 +120,7 @@ Track `tracking-health` ends with a manual check on the orchestrator's real data
 0.2.0 is the strict CLI. It migrated the database to schema version 4 and refuses what 0.1.x let through. A machine still on 0.1.x moves straight to Orc Notes 0.3.0, which migrates the database to version 5 in one install:
 
 1. Move it as [Upgrade an existing install to 0.3.0](#upgrade-an-existing-install-to-030) says, then come back here.
-2. Resume each open session with `orcnotes session resume <name>`, then acknowledge each start instruction it lists with `orcnotes instructions ack <id> --session <name>`. A session whose harness isn't `claude-code`, `codex`, or `t3-code` resumes only with `--harness` naming one of them.
+2. Resume each open session with `orcnotes session resume <name> --harness <harness>`, naming the harness you run in, then acknowledge each start instruction it lists with `orcnotes instructions ack <id> --session <name>`. A harness that isn't built in must be registered first with `orcnotes harness add <id> --name <display name>`.
 3. Pass `--session <name>` on every write. 0.2.0 removed `ORNOTES_SESSION`; since the rename, Orc Notes refuses every command while it is set (`ENV_VAR_RENAMED`), so take it out of shell profiles and harness settings.
 4. Optionally, add the baseline's reason marks and your staleness rules to each workspace created before 0.2.0, as the skill's [Workspaces from before 0.2.0](../../skills/orcnotes/SKILL.md#workspaces-from-before-020) describes.
 
