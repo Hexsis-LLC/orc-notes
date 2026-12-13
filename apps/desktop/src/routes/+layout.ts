@@ -30,6 +30,8 @@ export async function load() {
 		// a Check now slow enough to see it working.
 		if (params.get('update') === 'newer') fixtures.setFixtureNewerRelease(true);
 		if (params.get('check') === 'slow') fixtures.setFixtureSlowCheck(true);
+		// A Linux desktop with no bar showing the tray icon, where closing quits.
+		if (params.get('tray') === 'none') fixtures.setFixtureNoTray(true);
 	}
 	// The platform picks the shortcuts and how they read, so it's known
 	// before anything renders; without an answer the app keeps macOS's.

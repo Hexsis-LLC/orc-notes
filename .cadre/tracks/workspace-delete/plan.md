@@ -297,7 +297,7 @@ Manual verification (AC-018), the owner's last check before the merge, on this M
 - every temporary folder removed afterwards;
 - `task check` passes, the layout tests included.
 
-- [ ] T4.1 Test first, in `apps/desktop/src-tauri`:
+- [x] T4.1 Test first, in `apps/desktop/src-tauri`: <!-- commit: 035bab3f -->
   - `workspace_delete_preview` through the read-only store;
   - `workspace_delete` through `orcnotes_core::workspace::delete`, operations included, in a read-write store opened and closed for that one write. It refuses a wrong `confirm` with `DELETE_NOT_CONFIRMED`, another machine's workspace with `WORKSPACE_ON_OTHER_MACHINE`, a removed machine's shared workspace with `SYNC_MACHINE_REMOVED`, and a database older than the app's schema, and never migrates;
   - `sync_connect` and `sync_disconnect` refusing with `SYNC_DELETE_UNSENT` and going ahead with `abandon_deletes`;
@@ -307,7 +307,7 @@ Manual verification (AC-018), the owner's last check before the merge, on this M
   Make `task app:dev` in `Taskfile.yml` refuse to start unless `ORCNOTES_DATA_DIR` is set, naming the variable and the temporary-folder commands, and stop calling it safe on real data there and in `docs/development/desktop-app.md`'s "Run it". Amend ADR 0007, and line 3 of `AGENTS.md` and `CLAUDE.md` ("The app is a read-only view for people"), with the `writing-for-agents` skill, and add the commands and the argument to `docs/design/desktop-app.md`'s command contract (FR-014, FR-015, FR-017, FR-023, FR-024, AC-011, AC-015).
   - Task dependencies: none
   - Commit group: app-commands
-- [ ] T4.2 Test first, in the front end:
+- [x] T4.2 Test first, in the front end: <!-- commit: 65f8a221 -->
   - the typed client functions and fixture answers for both commands and the argument;
   - Settings › Workspaces between Sync and Versions;
   - the dialog: the typed-name field, the button disabled until it matches, Cancel and Escape, the focus trap and its return, refusals in the CLI's words, the toasts, and removing the workspace's `orcnotes.view.<workspace>` key with its storage access wrapped;
@@ -319,15 +319,15 @@ Manual verification (AC-018), the owner's last check before the merge, on this M
   Revision 18, the owner's wording after the screenshots: Settings › Sync says `SYNC_DELETE_UNSENT` in the app's own words, built from the refusal's details, with `step`, `to`, and `can_send` added to them, covering a switch, a new identity, a removed connection's disconnect, and deletes that can't be sent; and each Settings › Workspaces row, and the dialog's summary, shows the workspace's location as the Workspaces page does, never "No repository". The screenshots of the list and the Sync refusal and abandon are taken again.
   - Task dependencies: T4.1
   - Commit group: app-settings
-- [ ] T4.3 Test first: when the workspace a view shows disappears, the app goes to the workspace list within the watcher's interval with "The workspace <name> was deleted". This holds whether the app's delete, the CLI in another process, or another machine's delete removed it. A route or `orcnotes://` reference to a deleted workspace does the same, never showing an error screen. Either way the app removes the workspace's `orcnotes.view.<workspace>` key (FR-020, AC-013).
+- [x] T4.3 Test first: when the workspace a view shows disappears, the app goes to the workspace list within the watcher's interval with "The workspace <name> was deleted". This holds whether the app's delete, the CLI in another process, or another machine's delete removed it. A route or `orcnotes://` reference to a deleted workspace does the same, never showing an error screen. Either way the app removes the workspace's `orcnotes.view.<workspace>` key (FR-020, AC-013). <!-- commit: f1602976 -->
   - Task dependencies: T4.1
   - Commit group: app-deleted-view
-- [ ] T4.4 Merge `main` into `track/workspace-delete`, run `task check`, and run the release dry run, which must pass the release check. Then open the one pull request from `track/workspace-delete` to `main`, with the whole track and this track's Cadre state, journals, and receipts, for review under `docs/agents/review.md`. Earlier rounds may review it as it stands. The final round runs only after T4.5 and phase 4's completion commit are on the branch, so the reviewed head is the head that merges, and it is a full round over the whole track, because the change deletes data. The pull request merges only after that round (FR-025, FR-026).
+- [x] T4.4 Merge `main` into `track/workspace-delete`, run `task check`, and run the release dry run, which must pass the release check. Then open the one pull request from `track/workspace-delete` to `main`, with the whole track and this track's Cadre state, journals, and receipts, for review under `docs/agents/review.md`. Earlier rounds may review it as it stands. The final round runs only after T4.5 and phase 4's completion commit are on the branch, so the reviewed head is the head that merges, and it is a full round over the whole track, because the change deletes data. The pull request merges only after that round (FR-025, FR-026). <!-- commit: 8596c255 -->
   - Task dependencies: T4.2, T4.3
   - Commit group: integrate
-- [ ] T4.5 User Manual Verification
+- [x] T4.5 User Manual Verification <!-- commit: dde79cd1 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `dde79cd1`
 
 ## Phase 5: Remove the release check
 
@@ -342,12 +342,12 @@ Manual verification:
 - the release dry run passes;
 - `task check` passes.
 
-- [ ] T5.1 Check that T4.4's pull request is merged into `main`, and stop until it is. In a checkout of `main`, continue this track's execution, or start a new one through `implement` as the wisp found Cadre allows (FR-026). Remove the release check from `scripts/release/build-macos.sh` and `build-linux.sh`, with its tests and its line in `docs/operations/release.md`'s "What the scripts refuse". Note its removal in the track's ADR. Open one pull request to `main` (FR-025, AC-014).
+- [x] T5.1 Check that T4.4's pull request is merged into `main`, and stop until it is. In a checkout of `main`, continue this track's execution, or start a new one through `implement` as the wisp found Cadre allows (FR-026). Remove the release check from `scripts/release/build-macos.sh` and `build-linux.sh`, with its tests and its line in `docs/operations/release.md`'s "What the scripts refuse". Note its removal in the track's ADR. Open one pull request to `main` (FR-025, AC-014). <!-- commit: 8b5ad9b911b45b6211b9f7d6b0043d93047e6f3f -->
   - Task dependencies: none
   - Commit group: remove-release-gate
-- [ ] T5.2 User Manual Verification
+- [x] T5.2 User Manual Verification <!-- commit: e2437cac6b3ee303c5157fda340e027c05f4a598 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `0a8aad11`
 
 ## Phase 6: Track-level User Manual Verification
 
@@ -355,9 +355,9 @@ Manual verification:
 
 The owner verifies the complete track against the approved specification and acceptance criteria, after a release carries it. With two of their machines on the release and connected to the deployed service, they delete a leftover workspace from a terminal on the machine that made it, and another from the app. Each leaves the other machine's app and the service's web UI (AC-019).
 
-- [ ] T6.1 User Manual Verification
+- [x] T6.1 User Manual Verification <!-- commit: 0493fdd46364258b1eb563bc0580954c70da603a -->
 
-- Phase completion commit: pending
+- Phase completion commit: `0493fdd46364258b1eb563bc0580954c70da603a`
 
 ## Approval
 

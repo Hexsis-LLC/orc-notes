@@ -100,6 +100,7 @@ function backend(
 			},
 			mismatch: false
 		}),
+		close_behaviour: () => ({ on_close: 'ask', can_keep_running: true }),
 		update_status: () => updateStatus(true, undefined, install),
 		set_update_check: (args) => updateStatus(Boolean(args.enabled)),
 		check_for_updates: () => ({
@@ -171,7 +172,7 @@ describe('Given an older skill and a CLI that reports a version', () => {
 		});
 
 		it('Then the screen says agents acknowledge it before their next write', async () => {
-			expect((await screen.findByText(/run/)).textContent).toMatch(
+			expect((await screen.findByText(/skills ack/)).textContent).toMatch(
 				/reread the skill and run orcnotes skills ack before their next write/
 			);
 		});

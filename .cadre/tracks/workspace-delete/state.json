@@ -3,8 +3,8 @@
   "trackId": "workspace-delete",
   "title": "Let a person delete a workspace",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "executing",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 18,
   "dependencies": [],
   "commits": {
@@ -13,7 +13,10 @@
     "dependencyContext": "op:revise-1ce6692a47ed0b1b2686a64ee636e5a0"
   },
   "artifactProgress": [],
-  "operation": {
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-11T13-23-32-504Z",
+    "journal": "executions/execution-2026-12-11T13-23-32-504Z.json",
     "decisionAuthority": {
       "policyVersion": 1,
       "policy": "ask",
@@ -22,41 +25,35 @@
       "authorization": "Default ask policy",
       "baseline": "ac34de9d9aad262ffffb6c6ef6e21ef69407e52f4d83ec7b65a997ffc6ee58e8"
     },
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "1d37a80935c294488e026be13afadf568e4e3078",
-    "expectedCommit": "cadre(implement): start workspace-delete",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-11T13-23-32-504Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-11T13:23:32.504Z",
-    "executionId": "2026-12-11T13-23-32-504Z",
-    "journal": "executions/execution-2026-12-11T13-23-32-504Z.json",
-    "mode": "sequential",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
+    "planRevision": 18,
     "graphDigest": "d489e91e4da36577042e1128f145c2b8e978c29c6a308f5afb98e8b26f3e2265",
-    "planRevision": 18
+    "headCommit": "3a8c42308f5883d5a823d048c39c3bc8ae3fd58b",
+    "completedAt": "2026-12-11T19:25:37.576Z"
   },
-  "lastExecution": {
-    "executionId": "2026-12-08T03-50-23-929Z",
-    "journal": "executions/execution-2026-12-08T03-50-23-929Z.json",
-    "decisionAuthority": {
-      "policyVersion": 1,
-      "policy": "ask",
-      "originExecutionId": "2026-12-08T03-50-23-929Z",
-      "authorizedAt": "2026-12-08T03:50:23.929Z",
-      "authorization": "Default ask policy",
-      "baseline": "3ec71a05ba6798989c9e727d04137b9f300488ab41f5b052cba99d765fc1bbfd"
-    },
-    "approvalMode": "track",
-    "approvalPolicyVersion": 2,
-    "planRevision": 16,
-    "graphDigest": "797a84d132de488dd594dfa7d92f7a45c4c902e036fdb898fd591c9d5c52d0a1"
-  },
-  "reviewCycles": [],
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "reviewedAt": "2026-12-11T19:53:18.834Z",
+      "outcome": "clean",
+      "executionId": "2026-12-11T13-23-32-504Z",
+      "planRevision": 18,
+      "graphDigest": "d489e91e4da36577042e1128f145c2b8e978c29c6a308f5afb98e8b26f3e2265",
+      "reviewedHead": "3a8c42308f5883d5a823d048c39c3bc8ae3fd58b",
+      "commitRange": "1d37a80935c294488e026be13afadf568e4e3078..3a8c42308f5883d5a823d048c39c3bc8ae3fd58b",
+      "reviewEvidence": "Clean review of workspace-delete execution 2026-12-11T13-23-32-504Z (1d37a809..3a8c4230). The track's final review ran on PR #184 (track/workspace-delete into main) before it merged as 29bf86df: a two-part review (pull request reviews 6300402878 and 6300443112) whose findings M1, M2 and L1-L6 were fixed on the track (c6145d59, 2e82efbc, 4c095a1e, 5febb671, 66a0b147, d3137604, 6e1970cf), then a light check (review 6301745903) whose two Lows were fixed in 62f978d7; every finding was fixed, each verified red without its fix and green with it. The release gate was removed in #185 (T5.1, T5.2 verified headless). T6.1 (AC-019) passed headless on the released 0.6.0 (v0.6.0, 0493fdd4), recorded in #194. CI's task check is green on main at the reviewed head 3a8c4230. No new bugs. The orchestrator approved recording this as the review and completing the track on 2026-12-12, under the owner's standing rules (decision of 2026-12-11: agents run every check headless).",
+      "acceptedRisks": [
+        "Issue #197: on a machine that didn't make a workspace, `orcnotes workspace delete <name>` says \"no workspace is named '<name>'\" though `workspace list --all-machines` lists it; the app refuses with WORKSPACE_ON_OTHER_MACHINE, and nothing is deleted either way. The orchestrator filed it as a follow-up issue."
+      ],
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "be888fd59cf7f3b389991b6365e64941287e229f7ca4e2515ae08e4eb20c8857",
+        "confirmedAt": "2026-12-11T19:55:48.949Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
   "history": [
     {
       "action": "track",
@@ -237,6 +234,14 @@
     {
       "action": "revise",
       "commit": "op:revise-1ce6692a47ed0b1b2686a64ee636e5a0"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-8f68c0476366d2860afbaaa130652f66"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-fd1e59f7ca12b44feb6931a1e8bc4457"
     }
   ]
 }

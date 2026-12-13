@@ -13,8 +13,8 @@
   "schemaVersion": 1,
   "executionId": "2026-12-11T13-23-32-504Z",
   "trackId": "workspace-delete",
-  "status": "in_progress",
-  "checkpoint": "P5:completed",
+  "status": "completed",
+  "checkpoint": "completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -26,8 +26,8 @@
   "graphDigest": "d489e91e4da36577042e1128f145c2b8e978c29c6a308f5afb98e8b26f3e2265",
   "baseCommit": "1d37a80935c294488e026be13afadf568e4e3078",
   "startedAt": "2026-12-11T13:23:32.504Z",
-  "completedAt": null,
-  "headCommit": null,
+  "completedAt": "2026-12-11T19:25:37.576Z",
+  "headCommit": "3a8c42308f5883d5a823d048c39c3bc8ae3fd58b",
   "nodes": {
     "P1": {
       "id": "P1",
@@ -914,15 +914,15 @@
         "P4",
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "0493fdd46364258b1eb563bc0580954c70da603a",
+      "mergeCommit": "0493fdd46364258b1eb563bc0580954c70da603a",
+      "verification": "T6.1 (AC-019) verified headless on the released 0.6.0 (v0.6.0, 0493fdd4), as T6.1's record says.",
+      "approval": "The owner's decision of 2026-12-11 that agents run every check headless; the orchestrator asked on 2026-12-12 to record T6.1 and the track's completion.",
       "blocker": null
     },
     "T6.1": {
@@ -936,15 +936,15 @@
         "P4",
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "0493fdd46364258b1eb563bc0580954c70da603a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "AC-019 (\"with two of the owner's machines on the release and connected to the deployed service, the owner deletes a leftover workspace from a terminal on the machine that made it, and another from the app. Each leaves the other machine's app and the service's web UI.\") run by agents headless on the released 0.6.0: the installed app's CLI (/Applications/Orc Notes.app/Contents/MacOS/orcnotes, orcnotes 0.6.0) for two temporary machines A and B (each its own HOME, ORCNOTES_DATA_DIR, CLAUDE_CONFIG_DIR), orcnotes-sync and the app's backend built from tag v0.6.0 (0493fdd4), against two sync services on loopback with temporary data. Ran: (1) HUMAN_ONLY for --json and text delete from a pipe on A, nothing deleted; (2) on B at a terminal, deleting A's t61-a refused before the name is asked (WORKSPACE_NOT_FOUND wording, since 0.6.0 keeps A's work in a separate read-only copy and refuses `workspace link` of it with WORKSPACE_ON_OTHER_MACHINE), nothing deleted; (3) delete of t61-a at A's terminal by typing its name: Sync: sent; B's list drops it, B's deleted-workspaces.json names it with copy set to A, and the service's web UI overview no longer lists it; (4) WORKSPACE_DELETED for workspace show and session start in t61-a's checkout on A; (5) the app's backend headless on A's data (commands, sync worker, watcher; no window): B deletes t61-b at its terminal while A's app shows it, A's view gets WORKSPACE_DELETED and the watcher fires; A's app refuses deleting b's workspace with WORKSPACE_ON_OTHER_MACHINE, refuses a mistyped name with DELETE_NOT_CONFIRMED, and deletes t61-c, which leaves B's list, B's record and the web UI; (6) unsent-delete protection: with service 1 down, deleting t61-d queues (Sync: queued, 1 waiting); connecting A to service 2 is refused with SYNC_DELETE_UNSENT naming t61-d and service 1; after service 1 restarts and A reconnects with a new token, the delete is sent and B and the web UI drop t61-d. Not run, and why: the deployed service and the owner's two real machines (the orchestrator's setup uses loopback services and temporary machines, and nothing may point at orc.ex3.dev or the owner's data); the app's window (headless runs only, no screenshots), so B's app side is checked through B's CLI and data rather than a second app. Finding: on B, `orcnotes workspace delete <A's workspace>` says \"no workspace is named '<name>'; run `orcnotes workspace list`\" though `workspace list --all-machines` lists it; FR-013's WORKSPACE_ON_OTHER_MACHINE shows only in the app; nothing is deleted either way.",
+      "approval": "The owner's decision of 2026-12-11 (\"Stop asking me to do handoff checks from now on. Release it.\"): agents run every check headless. The orchestrator asked for T6.1 on the released 0.6.0 by agents, headless, on 2026-12-12.",
       "blocker": null
     }
   }

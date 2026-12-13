@@ -43,6 +43,9 @@ reqwest = { version = "0.13.5", default-features = false }
 objc2 = "~0.6.5"
 objc2-foundation = { version = "~0.3.2", default-features = false, features = ["std", "NSString", "NSGeometry"] }
 objc2-app-kit = { version = "~0.3.2", default-features = false, features = ["std", "NSWindow", "NSToolbar", "NSButton", "NSControl", "NSView", "NSResponder"] }
+# The menu bar item, where the window comes back when closing it kept Orc
+# Notes running (close-to-menu-bar FR-006).
+tauri = { version = "~2.13.0", features = ["tray-icon"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # One running app on Linux: a second launch or a link reaches it (ADR 0014).

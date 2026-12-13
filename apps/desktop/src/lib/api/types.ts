@@ -300,6 +300,22 @@ export type Install =
 /** The platform the app runs on (release-arch-linux FR-007, FR-008). */
 export type Platform = 'macos' | 'linux' | 'other';
 
+/** What closing the main window does (close-to-menu-bar FR-001). */
+export type CloseBehaviour = 'ask' | 'keep_running' | 'quit';
+
+/** An answer to the close prompt (close-to-menu-bar FR-005). */
+export type CloseChoice = 'keep_running' | 'quit';
+
+/** `close_behaviour`'s object (close-to-menu-bar FR-011). */
+export type CloseSettings = {
+	on_close: CloseBehaviour;
+	/**
+	 * Whether the window can be kept running now: always on macOS, and on
+	 * Linux only while a bar shows the tray icon. Without one, closing quits.
+	 */
+	can_keep_running: boolean;
+};
+
 /** How this platform gets each release: the app's updater, or the system's package manager. */
 export type UpdateDelivery = 'app_updater' | 'package_manager';
 

@@ -1,7 +1,7 @@
 {
 	"$schema": "../gen/schemas/desktop-schema.json",
 	"identifier": "default",
-	"description": "The main window's only permissions (ADR 0007): the app's read commands, its skill commands, update-check switch, update install and restart, sync connection, and quitting (Orc Notes' own management), the platform it runs on, revealing the data folder, a person's delete of a workspace in Settings › Workspaces (its preview and the delete, the one place it changes work), listening to the app's events, dragging and zooming the window from its toolbar, closing it for Ctrl+W where there's no app menu, reading the deep link that launched the app, writing to the clipboard, and opening http, https, and mailto links.",
+	"description": "The main window's only permissions (ADR 0007): the app's read commands, its skill commands, update-check switch, update install and restart, sync connection, and quitting (Orc Notes' own management), the platform it runs on, revealing the data folder, a person's delete of a workspace in Settings › Workspaces (its preview and the delete, the one place it changes work), reading and setting what closing the window does and answering the close prompt, listening to the app's events, dragging and zooming the window from its toolbar, closing it for Ctrl+W where there's no app menu, reading the deep link that launched the app, writing to the clipboard, and opening http, https, and mailto links.",
 	"windows": [
 		"main"
 	],
@@ -64,6 +64,9 @@
 		"allow-other-machines",
 		"allow-sync-now",
 		"allow-workspace-delete-preview",
-		"allow-workspace-delete"
+		"allow-workspace-delete",
+		"allow-close-behaviour",
+		"allow-set-close-behaviour",
+		"allow-answer-close"
 	]
 }

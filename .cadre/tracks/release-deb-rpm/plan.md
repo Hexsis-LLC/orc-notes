@@ -129,15 +129,15 @@ The install, release, and setup docs describe both packages and Docker, the READ
 - [x] T6.4 Run `scripts/release/dry-run-linux.sh` on this machine again, since T6.2 changes the `.rpm` and the container check, and append a dated section to `docs/qualification/linux-packages-2026-12-02.md` with its image digests, results, and package digests, keeping the first run's evidence as it is. <!-- commit: c9210794759d6c3492bb4454e8a9cba7cd6518ed -->
   - Task dependencies: T6.2
   - Commit group: review-1-evidence
-- [ ] T6.5 Build the owner's answer to M1, "Always require Linux": `publish-release.sh --publish` publishes only when the draft holds the Mac's files and all four Linux files with matching digests, with no Mac-only path, refusing with `publish-linux.sh` and the Linux build steps; tests that it refuses the Mac's files alone and a partial Linux set and publishes all of them, with a mutation check of the guard. Record the decision in `docs/product-decisions.md` with the `docs-governance` skill, with a Changed note on the earlier text that allowed a Mac-only publish, and update `release.md`'s Cut a release and "If a step fails" so the draft waits for the Linux build, keeping `publish-linux.sh`'s attach to a published release for releases from before the rule.
+- [x] T6.5 Build the owner's answer to M1, "Always require Linux": `publish-release.sh --publish` publishes only when the draft holds the Mac's files and all four Linux files with matching digests, with no Mac-only path, refusing with `publish-linux.sh` and the Linux build steps; tests that it refuses the Mac's files alone and a partial Linux set and publishes all of them, with a mutation check of the guard. Record the decision in `docs/product-decisions.md` with the `docs-governance` skill, with a Changed note on the earlier text that allowed a Mac-only publish, and update `release.md`'s Cut a release and "If a step fails" so the draft waits for the Linux build, keeping `publish-linux.sh`'s attach to a published release for releases from before the rule. <!-- commit: 1c3cd7a2288093f5dcba01ff87512087c739e178 -->
   - Task dependencies: T6.4
   - Commit group: require-linux
-- [ ] T6.6 Merge `origin/main` into the branch if it has moved, renumbering ADR 0020 if `main` has taken it. Run `task check`, read its result, and push only a head whose check passed; open the pull request to `main` or update it, its body ending with the Claude Code line, and update its body for the changes. Don't merge it. Its review comes from the orchestrator's reviewer; fix what the review finds in the phase that owns it, through the plan.
+- [x] T6.6 Merge `origin/main` into the branch if it has moved, renumbering ADR 0020 if `main` has taken it. Run `task check`, read its result, and push only a head whose check passed; open the pull request to `main` or update it, its body ending with the Claude Code line, and update its body for the changes. Don't merge it. Its review comes from the orchestrator's reviewer; fix what the review finds in the phase that owns it, through the plan. <!-- commit: 6078c86bea057cc522c62a6abe5bd1ac56694033 -->
   - Task dependencies: T6.1, T6.3, T6.4, T6.5
   - Commit group: pull-request
-- [ ] T6.7 User Manual Verification
+- [x] T6.7 User Manual Verification <!-- commit: 6078c86bea057cc522c62a6abe5bd1ac56694033 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `2c61c5543064951e3d57df172557e3ba3ef67a33`
 
 ## Phase 7: Track-level User Manual Verification
 
@@ -145,9 +145,9 @@ The install, release, and setup docs describe both packages and Docker, the READ
 
 The human verifies the complete track against the approved specification and acceptance criteria. The owner checks a package on a real Debian, Ubuntu, or Fedora desktop, from the dry run's kept packages or the next release, or waives the check (AC-013).
 
-- [ ] T7.1 User Manual Verification
+- [x] T7.1 User Manual Verification <!-- commit: 9bbb25d7 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `9bbb25d7`
 
 ## Approval
 

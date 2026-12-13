@@ -5,6 +5,7 @@
 
 pub mod app_id;
 pub mod applog;
+pub mod close;
 pub mod commands;
 pub mod deep_link;
 pub mod error;
@@ -26,8 +27,9 @@ use state::{AppState, Host};
 use tauri::{Emitter, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
 
-/// Starts the app and blocks until it quits. Closing the window hides it,
-/// the Dock icon brings it back, and Quit exits (FR-020).
+/// Starts the app and blocks until it quits. Closing the window asks
+/// whether to keep running or quit, or does what the person chose
+/// (close-to-menu-bar), and Quit exits (FR-020).
 pub fn run() {
     let state = AppState::from_env().unwrap_or_else(|error| {
         // Without an OS app-data folder there's nothing to read; the commands
@@ -83,18 +85,27 @@ pub fn run() {
     let app = builder
         .on_menu_event(|handle, event| menu::handle(handle, event.id().as_ref()))
         .on_window_event(|window, event| {
-            // Closing the window hides it and the app keeps running (FR-020),
-            // on Linux only while a bar shows the tray icon to bring it back;
-            // otherwise the app quits (release-arch-linux FR-019).
+            // Closing the window does what the close behaviour says: ask in
+            // the close prompt, keep running, or quit. It quits whatever the
+            // setting where nothing could bring the window back, as on Linux
+            // with no bar showing the tray icon (close-to-menu-bar FR-002,
+            // FR-003; release-arch-linux FR-019).
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                let action = tray::close_action(cfg!(target_os = "linux"), tray::host_registered);
+                let app = window.app_handle();
+                let behaviour = close::read(app.state::<AppState>().dir());
+                let action = close::decide(behaviour, || close::can_keep_running_here(app));
                 applog::line(format!("window close requested: {action:?}"));
                 match action {
-                    tray::CloseAction::Hide => {
+                    close::CloseAction::Ask => {
                         api.prevent_close();
-                        let _ = window.hide();
+                        let _ = window.set_focus();
+                        let _ = app.emit(close::CLOSE_REQUESTED_EVENT, ());
                     }
-                    tray::CloseAction::Quit => window.app_handle().exit(0),
+                    close::CloseAction::Hide => {
+                        api.prevent_close();
+                        close::keep_running(app);
+                    }
+                    close::CloseAction::Quit => app.exit(0),
                 }
             }
         })
@@ -115,10 +126,11 @@ pub fn run() {
                 None => window,
             };
             window.build()?;
-            // The tray icon that brings the window back on Linux. Without a
-            // session bus there is none, and the app still runs: closing the
-            // window then quits it, as no bar shows a tray (ADR 0014).
-            #[cfg(target_os = "linux")]
+            // The tray icon that brings the window back on Linux, and the
+            // menu bar item on macOS (close-to-menu-bar FR-006). Without a
+            // session bus Linux has none, and the app still runs: closing
+            // the window then quits it, as no bar shows a tray (ADR 0014).
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             if let Err(error) = tray::build(app.handle()) {
                 applog::line(format!("no tray icon: {error}"));
             }

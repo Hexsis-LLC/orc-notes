@@ -8,6 +8,8 @@ status: accepted
 
 > Amended on 2026-12-02: a release is published only once its Linux files are attached: `publish-release.sh --publish` requires all four Linux files, and attaching to a published release is only for releases from before this rule ([decision](../product-decisions.md#publish-each-release-only-with-its-linux-files)).
 
+> Amended on 2026-12-12: while a bar hosts the tray icon, closing the window no longer always hides it there. It follows the close behaviour the person chooses in Settings › General: by default it asks whether to keep Orc Notes running in the tray or quit, and it can be set to do either without asking. Where no StatusNotifierItem host is registered, closing still quits whatever the setting, checked at each close as before. macOS now shows the same menu, Show Orc Notes and Quit Orc Notes, from a menu bar item ([decision](../product-decisions.md#ask-whether-closing-the-window-keeps-orc-notes-running), [ADR 0007](0007-desktop-app-read-only-boundary.md)).
+
 On 2026-11-30 the owner decided that Orc Notes ships for Arch Linux (x86_64) as the AUR package `orc-notes-bin`, with the app, the CLI, and the skill at one version. The package is built from a tarball attached to the same GitHub Release as the macOS build, made on the owner's Arch machine and uploaded with `gh`. On Linux the system package manager updates Orc Notes, and the app's updater is off. On Linux the app shows a tray icon, and closing its window hides it there ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur)). Installed copies and published releases depend on the choices below, so they are hard to reverse. The Cadre track `release-arch-linux` builds them.
 
 ## The tarball
