@@ -308,8 +308,10 @@ pub(crate) fn advance(tx: &rusqlite::Connection, key: &str, seq: i64) -> Result<
 /// transaction, or as many as it rewound, the operations applied into
 /// copies meanwhile counted too; and before an operation applied into a
 /// copy whose `apply.lock` another applier holds, so this database's write
-/// lock is never held while it waits for one, or that names instructions,
-/// which it reads from this database as committed. This machine's cursor
+/// lock is never held while it waits for one; that names instructions,
+/// which it reads from this database as committed; or that creates or
+/// shares a workspace, or is a share's part, which may build a whole
+/// workspace in the copy. This machine's cursor
 /// moves at the end.
 pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied> {
     let mut applied = Applied::default();
@@ -341,12 +343,16 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
             // machine's backlog again (round 3 of PR #210's review, M). One
             // another applier holds is waited for only once what the
             // catch-up applied here has committed, so this database's write
-            // lock is never held meanwhile.
+            // lock is never held meanwhile. So is a create, a share, or a
+            // share's part, which may build a whole workspace in the copy
+            // (round 1 of PR #215's review, L2).
             Route::Copy(copy) => {
                 own.alongside()?;
                 let dir = copy_dir(data, &copy);
                 std::fs::create_dir_all(&dir)?;
-                let free = if instruction_gids(&op.envelope)?.is_empty() {
+                let free = if instruction_gids(&op.envelope)?.is_empty()
+                    && applies_into(&op.envelope.operation) != AppliesInto::KnownHolder
+                {
                     try_lock_copy(&dir)?
                 } else {
                     None
@@ -450,12 +456,15 @@ fn apply_one(
 
 /// Applies `op`, which none of `copies` could say it holds, once each is
 /// whole: each copy's `apply.lock` is waited for in turn, as a rebuild
-/// holds it, and the route read again. One still unsettled is left: the
-/// copies that can't say are rebuilt from the service's first operation at
-/// the next Sync now, which routes it again, rather than one that doesn't
-/// hold its workspace stopping on it while the one that does misses it
-/// (round 3 of PR #209's review, L). The caller holds no transaction of
-/// `own`.
+/// holds it, and the route read again. One still unsettled is left only
+/// while one of `copies` has the rebuilding marker, a rebuild that ended
+/// partway: the copies that can't say are rebuilt from the service's first
+/// operation at the next Sync now, which routes it again, rather than one
+/// that doesn't hold its workspace stopping on it while the one that does
+/// misses it (round 3 of PR #209's review, L). With no marker, nothing
+/// would rebuild them, so it fails before this machine's cursor moves, and
+/// the next sync tries the operation again (round 1 of PR #215's review,
+/// L1). The caller holds no transaction of `own`.
 fn settle(
     data: &Path,
     copies: &[String],
@@ -463,12 +472,42 @@ fn settle(
     own: &mut crate::linked::Own<'_>,
 ) -> Result<Outcome> {
     for copy in copies {
-        drop(lock_copy(&copy_dir(data, copy))?);
+        let dir = copy_dir(data, copy);
+        if try_lock_copy(&dir)?.is_none() {
+            waiting_to_settle();
+            drop(lock_copy(&dir)?);
+        }
     }
     match route(data, &op.envelope) {
         Route::Own => own.arrive(op),
         Route::Copy(copy) => apply_one(data, &copy, op, own, None),
-        Route::Unsettled(_) => Ok(Outcome::Skipped),
+        Route::Unsettled(copies)
+            if copies
+                .iter()
+                .any(|copy| copy_dir(data, copy).join(REBUILDING).exists()) =>
+        {
+            Ok(Outcome::Skipped)
+        }
+        Route::Unsettled(copies) => Err(orcnotes_core::Error::new(
+            orcnotes_core::ErrorCode::Storage,
+            format!(
+                "the service's operation {} can't be applied yet: none of the copies here of the machines {} can be read to say whether it holds the operation's workspace, and none is being rebuilt, so this machine's cursor stays before it; run `orcnotes sync now` again, and if this repeats, tell the user what this message says",
+                op.seq,
+                copies.join(", ")
+            ),
+        )
+        .with_details(serde_json::json!({"seq": op.seq, "copies": copies}))),
+    }
+}
+
+/// Says [`settle`] is about to wait for a copy's `apply.lock` that another
+/// applier holds. A debug build, as the tests run, creates the file
+/// `ORCNOTES_TEST_SETTLE_WAITING` names, so a test holding that lock lets
+/// go only once the wait has begun; a release build ignores the variable.
+fn waiting_to_settle() {
+    #[cfg(debug_assertions)]
+    if let Some(file) = std::env::var_os("ORCNOTES_TEST_SETTLE_WAITING").filter(|f| !f.is_empty()) {
+        let _ = std::fs::write(file, "");
     }
 }
 
@@ -500,21 +539,25 @@ fn route(data: &Path, envelope: &Envelope) -> Route {
 /// [`route`] while the copy of `rebuilding` is rebuilt, its partly built
 /// database read as it stands: what a rebuild of that copy applies.
 fn route_during(data: &Path, envelope: &Envelope, rebuilding: Option<&str>) -> Route {
-    let applies = match &envelope.operation {
+    route_of(
+        data,
+        &envelope.machine,
+        envelope.workspace.as_deref(),
+        applies_into(&envelope.operation),
+        rebuilding,
+    )
+}
+
+/// Which copy `operation`'s kind lets it apply into.
+fn applies_into(operation: &Operation) -> AppliesInto {
+    match operation {
         Operation::WorkspaceDelete(_) | Operation::MachineSnapshot(_) => AppliesInto::Writer,
         Operation::WorkspaceCreate(_) | Operation::WorkspaceSnapshot(_) => AppliesInto::KnownHolder,
         Operation::OperationPart(body) if body.args.workspace_name.is_some() => {
             AppliesInto::KnownHolder
         }
         _ => AppliesInto::Holder,
-    };
-    route_of(
-        data,
-        &envelope.machine,
-        envelope.workspace.as_deref(),
-        applies,
-        rebuilding,
-    )
+    }
 }
 
 /// Where an operation that this build can't read would apply, from its

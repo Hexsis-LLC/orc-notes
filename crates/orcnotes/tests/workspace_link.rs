@@ -590,28 +590,63 @@ mod given_the_pc_linked_to_the_macs_workspace {
         }
     }
 
+    /// Makes the copy in `dir` unreadable, its database files moved aside
+    /// into `aside` and "not a database" written in their place.
+    fn unreadable(dir: &std::path::Path, aside: &std::path::Path) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::create_dir_all(aside).unwrap();
+        for suffix in ["", "-wal", "-shm"] {
+            let name = format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE);
+            let _ = std::fs::rename(dir.join(&name), aside.join(&name));
+        }
+        std::fs::write(
+            dir.join(orcnotes_core::store::DATABASE_FILE),
+            "not a database",
+        )
+        .unwrap();
+    }
+
+    /// Puts back the database files [`unreadable`] moved aside.
+    fn readable_again(dir: &std::path::Path, aside: &std::path::Path) {
+        std::fs::remove_file(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+        for suffix in ["", "-wal", "-shm"] {
+            let name = format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE);
+            let _ = std::fs::rename(aside.join(&name), dir.join(&name));
+        }
+    }
+
+    /// The pc adds the entry "From the pc" in `repo`.
+    fn pc_adds_an_entry(pc: &Env) {
+        write_in(
+            pc,
+            "p1",
+            &[
+                "entry",
+                "add",
+                "From the pc",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ],
+        );
+    }
+
     /// Round 3 of PR #209's review, L (#213): the box's copy of the pc
-    /// can't be read, and its copy of the mac is being rebuilt, so neither
-    /// can say whether it holds `repo` when the pc writes.
-    mod when_neither_of_the_boxs_copies_can_say_what_it_holds {
+    /// can't be read, and another process rebuilds its copy of the mac, so
+    /// neither can say whether it holds `repo` when the pc writes.
+    mod when_the_box_syncs_while_neither_of_its_copies_can_say_what_it_holds {
         use super::*;
 
-        /// The box syncs while another process rebuilds its copy of the
-        /// mac, holding its lock, and ends that rebuild a little later.
-        fn act() -> (SyncService, Env, Env, Env) {
-            let (service, mac, pc, bx) = three();
+        /// The box syncs while the test holds its copy of the mac's lock,
+        /// with the rebuilding marker, as a rebuild would; the rebuild ends
+        /// only once the box's sync says it waits for that lock, so the
+        /// operation meets both copies unable to say (round 1 of PR #215's
+        /// review, L3).
+        fn act() -> Env {
+            let (_service, _mac, pc, bx) = three();
             let pcs = bx.data.join("sync").join("machines").join(machine_id(&pc));
-            std::fs::create_dir_all(&pcs).unwrap();
-            for suffix in ["", "-wal", "-shm"] {
-                let _ = std::fs::remove_file(
-                    pcs.join(format!("{}{suffix}", orcnotes_core::store::DATABASE_FILE)),
-                );
-            }
-            std::fs::write(
-                pcs.join(orcnotes_core::store::DATABASE_FILE),
-                "not a database",
-            )
-            .unwrap();
+            unreadable(&pcs, &bx.root.path().join("aside"));
             let macs = copy_of(&bx, "mac").dir;
             let lock = std::fs::OpenOptions::new()
                 .create(true)
@@ -621,32 +656,73 @@ mod given_the_pc_linked_to_the_macs_workspace {
                 .unwrap();
             lock.lock().unwrap();
             std::fs::write(macs.join(orcnotes::copies::REBUILDING), "").unwrap();
-            write_in(
-                &pc,
-                "p1",
-                &[
-                    "entry",
-                    "add",
-                    "From the pc",
-                    "--workflow",
-                    "work",
-                    "--status",
-                    "todo",
-                ],
-            );
-            let rebuild = std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_secs(2));
+            pc_adds_an_entry(&pc);
+            let waiting = bx.root.path().join("settle-waiting");
+            let signal = waiting.display().to_string();
+            std::thread::scope(|scope| {
+                let syncing = scope.spawn(|| {
+                    bx.run_with(
+                        &bx.repo,
+                        &["--json", "sync", "now"],
+                        &[("ORCNOTES_TEST_SETTLE_WAITING", &signal)],
+                    )
+                });
+                while !waiting.exists() && !syncing.is_finished() {
+                    std::thread::yield_now();
+                }
                 std::fs::remove_file(macs.join(orcnotes::copies::REBUILDING)).unwrap();
                 drop(lock);
+                syncing.join().unwrap();
             });
-            bx.run(&["--json", "sync", "now"]);
-            rebuild.join().unwrap();
-            (service, mac, pc, bx)
+            bx
         }
 
         #[test]
-        fn when_the_box_syncs_then_its_copy_of_the_mac_holds_the_pcs_entry() {
-            let (_service, _mac, _pc, bx) = act();
+        fn then_its_copy_of_the_mac_holds_the_pcs_entry() {
+            let bx = act();
+
+            let held = count_in_copy(
+                &bx,
+                "mac",
+                "SELECT COUNT(*) FROM entries WHERE title = 'From the pc'",
+            );
+
+            assert_eq!(held, 1);
+        }
+    }
+
+    /// Round 1 of PR #215's review, L1: neither of the box's copies can be
+    /// read, and neither is being rebuilt, so nothing will rebuild them.
+    mod when_the_box_syncs_while_neither_of_its_copies_can_be_read {
+        use super::*;
+
+        /// The box syncs with both copies unreadable, then its copy of the
+        /// mac reads again and it syncs once more. Returns the box and the
+        /// first sync.
+        fn act() -> (Env, crate::support::Run) {
+            let (_service, _mac, pc, bx) = three();
+            let pcs = bx.data.join("sync").join("machines").join(machine_id(&pc));
+            unreadable(&pcs, &bx.root.path().join("aside-pc"));
+            let macs = copy_of(&bx, "mac").dir;
+            let aside = bx.root.path().join("aside-mac");
+            unreadable(&macs, &aside);
+            pc_adds_an_entry(&pc);
+            let first = bx.run(&["--json", "sync", "now"]);
+            readable_again(&macs, &aside);
+            bx.run(&["--json", "sync", "now"]);
+            (bx, first)
+        }
+
+        #[test]
+        fn then_the_first_sync_fails() {
+            let (_bx, first) = act();
+
+            assert_ne!(first.code, 0, "{}", first.stdout);
+        }
+
+        #[test]
+        fn then_its_copy_of_the_mac_holds_the_pcs_entry_once_it_reads_again() {
+            let (bx, _first) = act();
 
             let held = count_in_copy(
                 &bx,
