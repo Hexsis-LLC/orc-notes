@@ -1339,10 +1339,10 @@ pub fn sync_status(state: &AppState) -> CommandResult {
 /// What it did, `{ sent, received, applied, waiting, seq, stopped, summary }`,
 /// or why it couldn't.
 pub fn sync_now(state: &AppState) -> CommandResult {
-    // Sync now reads and writes the database, which would create it: until
-    // the CLI does, it's refused with the steps that do (issue #214).
+    // Sync now reads and writes the database, which would create or migrate
+    // it: until the CLI has, it's refused as the worker waits (issue #214).
     let status = state.status()?;
-    if status.state == orcnotes_core::read_only::DatabaseState::Missing {
+    if crate::sync::awaits_the_cli(&status) {
         return Err(CommandError::not_ready(&status));
     }
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());

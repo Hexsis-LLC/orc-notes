@@ -1247,6 +1247,9 @@ mod given_a_machine_with_no_database_that_connects_from_the_app {
         }
     }
 
+    /// A little longer than the worker waits between looks for the database.
+    pub(super) const LOOK_AGAIN: Duration = Duration::from_millis(2500);
+
     fn database(state: &AppState) -> bool {
         state
             .dir()
@@ -1264,10 +1267,12 @@ mod given_a_machine_with_no_database_that_connects_from_the_app {
     fn when_the_worker_starts_and_runs_a_while_then_no_database_is_created() {
         let fresh = setup();
         start_worker(&fresh.state);
-        // Long enough for a worker that holds the stream to go live and
-        // send, as it did before it waited for the database.
-        let _ = wait_for(&fresh.state, is_live);
-        std::thread::sleep(Duration::from_millis(500));
+        let _ = wait_for(&fresh.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        // A little past the worker's 2 s look for the database, so it has
+        // looked again at least once.
+        std::thread::sleep(LOOK_AGAIN);
         assert!(!database(&fresh.state));
     }
 
@@ -1329,5 +1334,178 @@ mod given_a_machine_with_no_database_that_connects_from_the_app {
         let fresh = setup();
         let refused = commands::sync_now(&fresh.state).unwrap_err();
         assert_eq!(refused.code, "DATABASE_MISSING");
+    }
+}
+
+/// The CLI creates the database file, then migrates it in one transaction:
+/// in between, the file holds no schema yet, which the app reads as older.
+/// The app never migrates it (ADR 0007), so the worker and Sync now wait.
+mod given_a_connected_machine_whose_database_the_cli_has_only_begun {
+    use super::given_a_machine_with_no_database_that_connects_from_the_app::LOOK_AGAIN;
+    use super::*;
+
+    pub(super) struct Begun {
+        _service: SyncService,
+        _dir: TempDir,
+        _home: TempDir,
+        pub(super) state: AppState,
+    }
+
+    /// A machine connected from the app, whose data folder then gets the
+    /// database `make` leaves there.
+    pub(super) fn connected_then(make: impl FnOnce(&std::path::Path)) -> Begun {
+        let service = SyncService::start();
+        let (_uid, token) = service.add_machine("mac");
+        let dir = tempfile::tempdir().unwrap();
+        let (state, home) = support::state(dir.path());
+        commands::sync_connect(
+            &state,
+            &service.url(),
+            &token,
+            Vec::new(),
+            Default::default(),
+            Vec::new(),
+            &[],
+        )
+        .unwrap();
+        make(&dir.path().join(orcnotes_core::store::DATABASE_FILE));
+        Begun {
+            _service: service,
+            _dir: dir,
+            _home: home,
+            state,
+        }
+    }
+
+    fn setup() -> Begun {
+        // As the CLI's Store::open leaves it before its migrations commit:
+        // a WAL database at user_version 0.
+        connected_then(|path| {
+            let conn = rusqlite::Connection::open(path).unwrap();
+            conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        })
+    }
+
+    pub(super) fn schema_version(state: &AppState) -> i64 {
+        orcnotes_core::read_only::status(state.dir())
+            .unwrap()
+            .schema_version
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn when_the_worker_starts_then_its_stream_waits_for_the_database() {
+        let begun = setup();
+        start_worker(&begun.state);
+        let live = wait_for(&begun.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        assert_eq!(live.stream, Stream::WaitingForDatabase);
+    }
+
+    #[test]
+    fn when_the_worker_starts_and_runs_a_while_then_it_never_migrates_the_database() {
+        let begun = setup();
+        start_worker(&begun.state);
+        let _ = wait_for(&begun.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        std::thread::sleep(LOOK_AGAIN);
+        assert_eq!(schema_version(&begun.state), 0);
+    }
+
+    #[test]
+    fn when_the_cli_finishes_migrating_it_then_the_stream_goes_live() {
+        let begun = setup();
+        start_worker(&begun.state);
+        let _ = wait_for(&begun.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        orcnotes_core::Store::open(begun.state.dir()).unwrap();
+        let live = wait_for(&begun.state, is_live);
+        assert!(is_live(&live), "{live:?}");
+    }
+
+    #[test]
+    fn when_sync_now_runs_then_it_never_migrates_the_database() {
+        let begun = setup();
+        let _ = commands::sync_now(&begun.state);
+        assert_eq!(schema_version(&begun.state), 0);
+    }
+
+    #[test]
+    fn when_sync_now_runs_then_it_is_refused_as_database_too_old() {
+        let begun = setup();
+        let refused = commands::sync_now(&begun.state).unwrap_err();
+        assert_eq!(refused.code, "DATABASE_TOO_OLD");
+    }
+}
+
+/// A database at a schema older than the app's own that the app still reads,
+/// as an update of the app leaves it until the next CLI command migrates it.
+/// The app reads it through a copy in memory, but never migrates the file
+/// (ADR 0007), so the worker and Sync now wait for the CLI.
+mod given_a_connected_machine_whose_database_is_at_an_older_readable_schema {
+    use super::given_a_connected_machine_whose_database_the_cli_has_only_begun::{
+        Begun, connected_then, schema_version,
+    };
+    use super::given_a_machine_with_no_database_that_connects_from_the_app::LOOK_AGAIN;
+    use super::*;
+
+    const OLDER: i64 = orcnotes_core::schema::SCHEMA_VERSION - 1;
+
+    fn setup() -> Begun {
+        assert!(orcnotes_core::read_only::readable(OLDER));
+        connected_then(|path| {
+            let conn = rusqlite::Connection::open(path).unwrap();
+            orcnotes_core::schema::create_at_version(&conn, OLDER).unwrap();
+        })
+    }
+
+    #[test]
+    fn when_the_worker_starts_then_its_stream_waits_for_the_cli() {
+        let older = setup();
+        start_worker(&older.state);
+        let live = wait_for(&older.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        assert_eq!(live.stream, Stream::WaitingForDatabase);
+    }
+
+    #[test]
+    fn when_the_worker_starts_and_runs_a_while_then_it_never_migrates_the_database() {
+        let older = setup();
+        start_worker(&older.state);
+        let _ = wait_for(&older.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        std::thread::sleep(LOOK_AGAIN);
+        assert_eq!(schema_version(&older.state), OLDER);
+    }
+
+    #[test]
+    fn when_the_cli_migrates_it_then_the_stream_goes_live() {
+        let older = setup();
+        start_worker(&older.state);
+        let _ = wait_for(&older.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        orcnotes_core::Store::open(older.state.dir()).unwrap();
+        let live = wait_for(&older.state, is_live);
+        assert!(is_live(&live), "{live:?}");
+    }
+
+    #[test]
+    fn when_sync_now_runs_then_it_never_migrates_the_database() {
+        let older = setup();
+        let _ = commands::sync_now(&older.state);
+        assert_eq!(schema_version(&older.state), OLDER);
+    }
+
+    #[test]
+    fn when_sync_now_runs_then_it_is_refused_as_database_too_old() {
+        let older = setup();
+        let refused = commands::sync_now(&older.state).unwrap_err();
+        assert_eq!(refused.code, "DATABASE_TOO_OLD");
     }
 }

@@ -172,8 +172,8 @@ pub fn run() {
             watcher::spawn(
                 dir,
                 move || {
-                    // A worker waiting for the database the CLI creates
-                    // holds the stream once it's there (issue #214).
+                    // A worker waiting for the CLI to create or migrate the
+                    // database holds the stream once it has (issue #214).
                     database_sync.database_changed();
                     let _ = handle.emit("data-changed", ());
                 },

@@ -76,15 +76,33 @@ pub enum Stream {
     /// The service no longer knows this machine's token: a newer connect
     /// replaced it.
     TokenReplaced,
-    /// Connected before any CLI command created the database, as from
-    /// Settings › Sync on a fresh install (issue #214). The app never
-    /// creates it (ADR 0007), so nothing is requested until the CLI does.
+    /// Connected before the CLI has created the database, as from Settings ›
+    /// Sync on a fresh install, or while it's at a schema older than the
+    /// app's own, until the CLI migrates it (issue #214). The app never
+    /// creates or migrates it (ADR 0007), so nothing is requested until the
+    /// CLI has.
     WaitingForDatabase,
 }
 
 /// How often a worker waiting for the database looks for it again, besides
 /// the watcher's wake when it appears.
 const DATABASE_LOOK: Duration = Duration::from_secs(2);
+
+/// Whether the database is one only the CLI may open read-write yet: missing,
+/// or at a schema older than the app's own, whether or not the app still
+/// reads it, as when the CLI has created the file and not yet committed its
+/// migrations, or after an update of the app until the next CLI command.
+/// Opening it read-write would create or migrate it, which the app never does
+/// (ADR 0007), so the worker and Sync now wait for the CLI (issue #214). A
+/// newer database is left to the read-write store's own refusal.
+pub fn awaits_the_cli(status: &orcnotes_core::read_only::DatabaseStatus) -> bool {
+    use orcnotes_core::read_only::DatabaseState;
+    match status.state {
+        DatabaseState::Missing | DatabaseState::Older => true,
+        DatabaseState::Ready => status.schema_version < Some(status.app_schema_version),
+        DatabaseState::Newer => false,
+    }
+}
 
 /// What the worker knows, for `sync_status`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -369,9 +387,10 @@ impl SyncWorker {
                 continue;
             };
             // Holding the stream reads and writes the database (the cursor,
-            // the outbox, which machine this is), which would create it: the
-            // worker waits for the one the CLI creates instead (issue #214).
-            if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+            // the outbox, which machine this is), which would create or
+            // migrate it: the worker waits for the one the CLI creates
+            // instead (issue #214).
+            if orcnotes_core::read_only::status(dir).is_ok_and(|status| awaits_the_cli(&status)) {
                 self.set(on_change, |live| live.stream = Stream::WaitingForDatabase);
                 attempt = 0;
                 self.wait(seen, Some(DATABASE_LOOK));

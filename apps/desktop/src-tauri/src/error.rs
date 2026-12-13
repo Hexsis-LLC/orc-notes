@@ -30,6 +30,13 @@ impl CommandError {
     /// than the app's schema. The front end shows a screen for each.
     pub fn not_ready(status: &DatabaseStatus) -> CommandError {
         let path = status.path.display();
+        // A database the app reads at an older schema is still older than
+        // the app's own, which only the CLI migrates, as Sync now refuses it.
+        let older = match status.state {
+            DatabaseState::Older => true,
+            DatabaseState::Ready => status.schema_version < Some(status.app_schema_version),
+            DatabaseState::Missing | DatabaseState::Newer => false,
+        };
         let (code, message) = match status.state {
             DatabaseState::Missing => (
                 "DATABASE_MISSING",
@@ -37,13 +44,13 @@ impl CommandError {
                     "No Orc Notes database is at {path} yet; the CLI creates it: run `orcnotes skills install`, then `orcnotes skills ack` once the agent has read the skill, then `orcnotes init` in a repository."
                 ),
             ),
-            DatabaseState::Older => (
+            _ if older => (
                 "DATABASE_TOO_OLD",
                 format!(
                     "The database at {path} uses an older schema; run any `orcnotes` command to upgrade it."
                 ),
             ),
-            DatabaseState::Newer | DatabaseState::Ready => (
+            DatabaseState::Older | DatabaseState::Newer | DatabaseState::Ready => (
                 "DATABASE_TOO_NEW",
                 format!(
                     "The database at {path} uses a newer schema than this app; update Orc Notes."
