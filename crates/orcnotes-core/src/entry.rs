@@ -1417,6 +1417,88 @@ fn next_step_flags_into(status: &workflow::Status) -> String {
     }
 }
 
+/// `TRANSITION_NOT_ALLOWED` for moving `entry` to `to`, which `allowed`
+/// doesn't hold: the statuses it can move to, then the shortest path of
+/// the workflow's transitions to `to` as the `entry status` commands to run
+/// in order, each with the flags its move needs, and the `workflow
+/// transition add` command that makes it one move (agent-friction FR-010).
+fn transition_not_allowed(
+    workflow: &workflow::Workflow,
+    entry: &Entry,
+    to: &str,
+    allowed: &[String],
+    session: &str,
+) -> Error {
+    let id = &entry.id;
+    let add = format!(
+        "orcnotes workflow transition add {} --from {} --to {to} --session {session}",
+        workflow.name, entry.status
+    );
+    let path = workflow.shortest_path(&entry.status, to);
+    let way = match &path {
+        Some(path) => {
+            let commands: Vec<String> = path
+                .windows(2)
+                .map(|step| {
+                    format!(
+                        "`orcnotes entry status {id} {}{} --session {session}`",
+                        step[1],
+                        move_flags(workflow, &step[0], &step[1])
+                    )
+                })
+                .collect();
+            let through: Vec<String> = path[1..path.len() - 1]
+                .iter()
+                .map(|status| format!("'{status}'"))
+                .collect();
+            format!(
+                ". The workflow's transitions reach '{to}' through {}: run {}. The workflow is yours to shape: to make it one move from now on, run `{add}`, then this command again",
+                through.join(", then "),
+                commands.join(", then ")
+            )
+        }
+        None => format!(
+            ". No path of the workflow's transitions reaches '{to}' from '{}'. The workflow is yours to shape: to allow this move, run `{add}`, then this command again",
+            entry.status
+        ),
+    };
+    let message = format!(
+        "{id} can't move from '{}' to '{to}'; it can move to {}{way}",
+        entry.status,
+        if allowed.is_empty() {
+            "no other status".to_owned()
+        } else {
+            allowed.join(", ")
+        }
+    );
+    Error::new(ErrorCode::TransitionNotAllowed, message).with_details(json!({
+        "entry": id,
+        "from": entry.status,
+        "to": to,
+        "allowed": allowed,
+        "path": path,
+        "add_transition": add,
+    }))
+}
+
+/// The flags `entry status` needs to move an entry from `from` to `to`: a
+/// reason where the status or transition requires one, a human note into a
+/// status that needs the human, and a next step into an unfinished status.
+fn move_flags(workflow: &workflow::Workflow, from: &str, to: &str) -> String {
+    let Some(status) = workflow.statuses.iter().find(|status| status.name == to) else {
+        return String::new();
+    };
+    let mut flags = String::new();
+    if workflow.move_requires_reason(from, to) {
+        flags.push_str(" --reason <text>");
+    }
+    if status.needs_human {
+        flags.push_str(" --human-note-file <path>");
+    }
+    flags.push_str(&next_step_flags_into(status));
+    flags
+}
+
 /// What to run to reopen a finished entry, into one of its unfinished
 /// statuses, which needs a next step.
 fn reopen_advice(id: &str) -> String {
@@ -1872,24 +1954,13 @@ pub fn set_status_with(
     }
     let allowed = workflow.allowed_from(&entry.status);
     if !allowed.contains(&target.name) {
-        let message = format!(
-            "{id} can't move from '{}' to '{}'; it can move to {}",
-            entry.status,
-            target.name,
-            if allowed.is_empty() {
-                "no other status".to_owned()
-            } else {
-                allowed.join(", ")
-            }
-        );
-        return Err(
-            Error::new(ErrorCode::TransitionNotAllowed, message).with_details(json!({
-                "entry": id,
-                "from": entry.status,
-                "to": target.name,
-                "allowed": allowed,
-            })),
-        );
+        return Err(transition_not_allowed(
+            &workflow,
+            &entry,
+            &target.name,
+            &allowed,
+            &acting.name,
+        ));
     }
     if notes.reason.is_none() && workflow.move_requires_reason(&entry.status, &target.name) {
         let by_status = target.requires_reason;

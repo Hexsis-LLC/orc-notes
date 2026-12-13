@@ -209,6 +209,33 @@ impl Workflow {
 
     /// Whether a move from `from` to `to` needs a reason: the target status
     /// requires one, or the transition the move uses does.
+    /// The shortest path of moves its transitions allow from `from` to
+    /// `to`, as the statuses from `from` to `to` inclusive, or `None` when
+    /// they reach `to` from `from` by no path; ties go to the earlier
+    /// statuses (agent-friction FR-010).
+    pub fn shortest_path(&self, from: &str, to: &str) -> Option<Vec<String>> {
+        let mut came_from: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        let mut queue = std::collections::VecDeque::from([from.to_owned()]);
+        while let Some(at) = queue.pop_front() {
+            if at == to {
+                let mut path = vec![at];
+                while let Some(previous) = came_from.get(path.last().unwrap()) {
+                    path.push(previous.clone());
+                }
+                path.reverse();
+                return Some(path);
+            }
+            for next in self.allowed_from(&at) {
+                if next != from && !came_from.contains_key(&next) {
+                    came_from.insert(next.clone(), at.clone());
+                    queue.push_back(next);
+                }
+            }
+        }
+        None
+    }
+
     pub fn move_requires_reason(&self, from: &str, to: &str) -> bool {
         let status = self
             .statuses

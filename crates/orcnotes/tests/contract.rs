@@ -2286,6 +2286,28 @@ mod given_the_agent_friction_fields {
     use super::*;
 
     #[test]
+    fn when_a_move_no_transition_allows_is_refused_then_its_details_have_exactly_the_contract_fields()
+     {
+        let env = Env::with_session();
+        env.write(&[
+            "entry",
+            "add",
+            "Ship",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+
+        let envelope = env.json(&["--session", "s1", "entry", "status", "e1", "done"]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{add_transition:_,allowed:[_],entry:_,from:_,path:[_],to:_}"
+        );
+    }
+
+    #[test]
     fn when_the_context_check_refuses_a_write_then_its_details_have_exactly_the_contract_fields() {
         let env = Env::with_session();
         env.sql("UPDATE workspaces SET context_check_every = 1;");
