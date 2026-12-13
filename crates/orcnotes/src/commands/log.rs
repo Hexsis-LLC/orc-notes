@@ -8,7 +8,7 @@ use orcnotes_core::drift;
 use orcnotes_core::entry;
 use orcnotes_core::log::{self, FollowUp, FollowUps, LogFilter};
 use orcnotes_core::next_step::NextStep;
-use orcnotes_core::renamed::{shell_quote, shell_word};
+use orcnotes_core::renamed::{Arg, command, flag};
 use orcnotes_core::session_work::WriteOptions;
 use orcnotes_core::{Error, ErrorCode};
 use serde_json::json;
@@ -147,12 +147,16 @@ fn same_with_next_step(
         }
         _ => "",
     };
-    format!(
-        "orcnotes log add {} --entry {entry}{follow_ups} --next-step <new step> --next-by <owner>{runs_on} --session {session}",
-        shell_quote(text),
-        runs_on = runs_on
-            .map(|machine| format!(" --runs-on {}", shell_word(machine)))
-            .unwrap_or_default()
+    let runs_on = runs_on
+        .map(|machine| format!(" {}", flag("runs-on", machine)))
+        .unwrap_or_default();
+    command(
+        "orcnotes log add",
+        &[Arg::Text(text)],
+        &format!(
+            " --entry {entry}{follow_ups} --next-step <new step> --next-by <owner>{runs_on} {}",
+            flag("session", session)
+        ),
     )
 }
 

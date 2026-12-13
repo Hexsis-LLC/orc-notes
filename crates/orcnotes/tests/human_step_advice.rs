@@ -5,7 +5,7 @@
 
 mod support;
 
-use support::{Env, Run};
+use support::{Env, Run, noted, shell_words};
 
 const STEP: &str = "Ask the user about it";
 const QUOTED: &str = "--next-step 'Ask the user about it'";
@@ -234,5 +234,197 @@ mod given_e1_done_with_a_transition_from_done_to_needs_human {
             ],
         );
         assert!(message(&run).contains(QUOTED), "{}", message(&run));
+    }
+}
+
+/// Runs `command`, an `orcnotes` command line split as a shell splits it,
+/// writing a human note file for `--human-note-file <path>`.
+fn run_command(env: &Env, command: &str) -> Run {
+    let note = env.outside().join("note.md");
+    std::fs::write(&note, noted("Approve it.")).unwrap();
+    let command = command.replace("<path>", note.to_str().unwrap());
+    let words = shell_words(&command);
+    let args: Vec<&str> = words.iter().skip(1).map(String::as_str).collect();
+    env.run(&args)
+}
+
+/// The command in the one code span of `advice` that starts with `start`,
+/// in one backtick or two.
+fn advised(advice: &str, start: &str) -> String {
+    let at = advice.find(start).unwrap_or_else(|| panic!("{advice}"));
+    let end = advice[at..].find('`').map(|end| at + end).unwrap();
+    advice[at..end].to_owned()
+}
+
+// Review round 2 of #223, L1: a status starting with `-` goes after `--`.
+mod given_a_workflow_whose_status_needing_the_human_is_dash_x {
+    use super::*;
+
+    /// Workflow `w`: `doing`, `-x` (waiting, needs the human), and `done`,
+    /// with `doing` to `-x` and back and any status to `done`; e1 in `doing`.
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.write(&["workflow", "create", "w"]);
+        env.write(&["workflow", "status", "add", "w", "done", "--group", "done"]);
+        env.write(&[
+            "workflow",
+            "transition",
+            "add",
+            "w",
+            "--from",
+            "any",
+            "--to",
+            "done",
+        ]);
+        env.write(&[
+            "workflow",
+            "status",
+            "add",
+            "w",
+            "doing",
+            "--group",
+            "in_progress",
+        ]);
+        env.write(&[
+            "workflow",
+            "status",
+            "add",
+            "--group",
+            "waiting",
+            "--needs-human",
+            "--",
+            "w",
+            "-x",
+        ]);
+        env.write(&[
+            "workflow",
+            "transition",
+            "add",
+            "w",
+            "--from",
+            "doing",
+            "--to=-x",
+        ]);
+        env.write(&[
+            "workflow",
+            "transition",
+            "add",
+            "w",
+            "--from=-x",
+            "--to",
+            "doing",
+        ]);
+        env.write(&[
+            "entry",
+            "add",
+            "Ship",
+            "--workflow",
+            "w",
+            "--status",
+            "doing",
+        ]);
+        env
+    }
+
+    #[test]
+    fn when_the_advised_move_is_run_then_the_entry_is_in_dash_x() {
+        let env = setup();
+        let refused = s1(
+            &env,
+            &[
+                "entry",
+                "next",
+                "e1",
+                "--next-step",
+                STEP,
+                "--next-by",
+                "human",
+            ],
+        );
+        let command = advised(&message(&refused), "orcnotes entry status ");
+
+        let run = run_command(&env, &command);
+
+        assert_eq!(run.code, 0, "{command}: {}{}", run.stdout, run.stderr);
+    }
+
+    #[test]
+    fn when_a_step_starting_with_a_dash_is_given_then_the_advised_move_runs() {
+        let env = setup();
+        let refused = s1(
+            &env,
+            &[
+                "entry",
+                "next",
+                "e1",
+                "--next-step=- Ask the user",
+                "--next-by",
+                "human",
+            ],
+        );
+        let command = advised(&message(&refused), "orcnotes entry status ");
+
+        let run = run_command(&env, &command);
+
+        assert_eq!(run.code, 0, "{command}: {}{}", run.stdout, run.stderr);
+    }
+}
+
+// Review round 2 of #223: a transition out of a finished status reopens, so
+// the one the advice adds requires a reason, as in TRANSITION_NOT_ALLOWED.
+mod given_e1_done_with_no_transition_from_done_to_needs_human {
+    use super::*;
+
+    fn refused(env: &Env) -> Run {
+        env.write(&["entry", "status", "e1", "done"]);
+        s1(
+            env,
+            &[
+                "entry",
+                "reopen",
+                "e1",
+                "--reason",
+                "Not finished.",
+                "--next-step",
+                STEP,
+                "--next-by",
+                "human",
+            ],
+        )
+    }
+
+    #[test]
+    fn when_entry_reopen_gives_the_human_a_step_then_its_add_command_requires_a_reason() {
+        let env = setup();
+
+        let advice = message(&refused(&env));
+
+        assert!(
+            advice.contains(
+                "`orcnotes workflow transition add work --from done --to needs-human --requires-reason --session s1`"
+            ),
+            "{advice}"
+        );
+    }
+
+    #[test]
+    fn when_its_add_command_is_run_then_the_move_without_a_reason_is_refused_as_reason_required() {
+        let env = setup();
+        let advice = message(&refused(&env));
+        let add = advised(&advice, "orcnotes workflow transition add ");
+        let added = run_command(&env, &add);
+        assert_eq!(added.code, 0, "{add}: {}{}", added.stdout, added.stderr);
+
+        let run = run_command(
+            &env,
+            "orcnotes --json --session s1 entry status e1 needs-human --human-note-file <path> --next-step 'Ask the user about it' --next-by human",
+        );
+
+        assert_eq!(
+            run.json()["error"]["code"],
+            "REASON_REQUIRED",
+            "{}",
+            run.stdout
+        );
     }
 }

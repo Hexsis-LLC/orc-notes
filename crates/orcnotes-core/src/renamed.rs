@@ -135,6 +135,66 @@ pub fn shell_word(word: &str) -> String {
     }
 }
 
+/// A flag with its value as advice gives it: `--<name> <value>`, or
+/// `--<name>=<value>` when the value starts with `-`, which would otherwise
+/// read as a flag. The value is one shell word (review round 2 of #223,
+/// L1).
+pub fn flag(name: &str, value: &str) -> String {
+    if value.starts_with('-') {
+        format!("--{name}={}", shell_word(value))
+    } else {
+        format!("--{name} {}", shell_word(value))
+    }
+}
+
+/// A positional argument of an advised command.
+#[derive(Debug, Clone, Copy)]
+pub enum Arg<'a> {
+    /// A name, given as one shell word.
+    Name(&'a str),
+    /// Free text, such as a log line, always quoted.
+    Text(&'a str),
+    /// A placeholder such as `<status>`, given as it is.
+    Placeholder(&'a str),
+}
+
+/// An advised command: `head`, its positional arguments, and `flags`, each
+/// flag with a space before it. When a name starts with `-`, which would
+/// read as a flag, the flags come first and the positional arguments after
+/// `--` (review round 2 of #223, L1).
+pub fn command(head: &str, args: &[Arg<'_>], flags: &str) -> String {
+    let words: Vec<String> = args
+        .iter()
+        .map(|arg| match arg {
+            Arg::Name(name) => shell_word(name),
+            Arg::Text(text) => shell_quote(text),
+            Arg::Placeholder(text) => (*text).to_owned(),
+        })
+        .collect();
+    let dashed = args
+        .iter()
+        .any(|arg| matches!(arg, Arg::Name(text) | Arg::Text(text) if text.starts_with('-')));
+    if dashed {
+        format!("{head}{flags} -- {}", words.join(" "))
+    } else {
+        format!("{head} {}{flags}", words.join(" "))
+    }
+}
+
+/// `text` as a Markdown code span: fenced by one more backtick than its
+/// longest run of backticks, so a backtick inside it doesn't end the span
+/// early, with a space inside each fence when it starts or ends with one
+/// (review round 1 of #223, L2, and round 2, L2).
+pub fn code_span(text: &str) -> String {
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest + 1);
+    if text.starts_with('`') || text.ends_with('`') {
+        format!("{fence} {text} {fence}")
+    } else {
+        format!("{fence}{text}{fence}")
+    }
+}
+
 /// Whether this process can create and remove files in `dir`, so advice
 /// to remove one there needs no `sudo`.
 #[cfg(unix)]

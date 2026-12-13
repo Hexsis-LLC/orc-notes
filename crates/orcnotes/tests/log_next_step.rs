@@ -161,6 +161,101 @@ mod given_e1_drifting {
     }
 }
 
+// Review round 2 of #223: a line starting with `-` goes after `--`, and one
+// holding a backtick goes in a longer code span, so the same command the
+// advice gives still runs.
+mod given_e1_drifting_and_a_line_that_needs_care {
+    use super::*;
+
+    fn refused(env: &Env, text: &str) -> Run {
+        name_in_log(env, 3);
+        env.run(&[
+            "--json",
+            "--session",
+            "s1",
+            "log",
+            "add",
+            "--entry",
+            "e1",
+            "--",
+            text,
+        ])
+    }
+
+    /// The command after "give it in this same command, ", inside its code
+    /// span of one or more backticks.
+    fn same_command(run: &Run) -> String {
+        let refused = run.json();
+        let message = refused["error"]["message"].as_str().unwrap_or_default();
+        let start = message
+            .find("give it in this same command, ")
+            .unwrap_or_else(|| panic!("{message}"))
+            + "give it in this same command, ".len();
+        let rest = &message[start..];
+        let fence = rest.len() - rest.trim_start_matches('`').len();
+        let body = &rest[fence..];
+        let end = body.find(&"`".repeat(fence)).unwrap();
+        body[..end].trim().to_owned()
+    }
+
+    fn rerun(env: &Env, command: &str) -> Run {
+        let command = command
+            .replace("<new step>", "'Ship it now.'")
+            .replace("<owner>", "agent");
+        let words = shell_words(&command);
+        let words: Vec<&str> = words.iter().skip(1).map(String::as_str).collect();
+        env.run(&words)
+    }
+
+    #[test]
+    fn when_the_line_starts_with_a_dash_then_its_same_command_gives_the_line_after_a_double_dash() {
+        let env = setup_e1();
+        let run = refused(&env, "- Fourth.");
+        assert_eq!(
+            same_command(&run),
+            "orcnotes log add --entry e1 --next-step <new step> --next-by <owner> --session s1 -- '- Fourth.'"
+        );
+    }
+
+    #[test]
+    fn when_the_line_starts_with_a_dash_then_its_same_command_run_with_a_real_step_succeeds() {
+        let env = setup_e1();
+        let run = refused(&env, "- Fourth.");
+        let command = same_command(&run);
+
+        let rerun = rerun(&env, &command);
+
+        assert_eq!(rerun.code, 0, "{command}: {}{}", rerun.stdout, rerun.stderr);
+    }
+
+    #[test]
+    fn when_the_line_holds_a_backtick_then_its_same_command_run_with_a_real_step_succeeds() {
+        let env = setup_e1();
+        let run = refused(&env, "Ran `task check`.");
+        let command = same_command(&run);
+
+        let rerun = rerun(&env, &command);
+
+        assert_eq!(rerun.code, 0, "{command}: {}{}", rerun.stdout, rerun.stderr);
+    }
+
+    #[test]
+    fn when_the_line_holds_a_backtick_then_its_same_command_is_in_a_two_backtick_span() {
+        let env = setup_e1();
+        let run = refused(&env, "Ran `task check`.");
+        let message = run.json()["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        assert!(
+            message.contains(
+                "``orcnotes log add 'Ran `task check`.' --entry e1 --next-step <new step> --next-by <owner> --session s1``"
+            ),
+            "{message}"
+        );
+    }
+}
+
 mod given_e1_in_doing {
     use super::*;
 

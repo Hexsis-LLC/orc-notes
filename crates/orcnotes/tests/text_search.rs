@@ -405,7 +405,8 @@ mod given_text_in_each_place {
 }
 
 // Review round 1 of #223, L3: `--overdue` with `--text` says where each
-// entry matched and counts the finished entries that match too.
+// entry matched. Review round 2, M: no finished entry is ever overdue, so
+// `--all` lists none there; none is left out, and no line says one is.
 mod given_an_overdue_entry_and_a_finished_one_holding_212 {
     use super::*;
 
@@ -458,23 +459,21 @@ mod given_an_overdue_entry_and_a_finished_one_holding_212 {
     }
 
     #[test]
-    fn when_overdue_entries_are_listed_with_text_then_its_text_counts_the_finished_match() {
+    fn when_overdue_entries_are_listed_with_text_then_its_text_says_no_finished_entry_also_matches()
+    {
         let env = setup();
 
         let out = text(&env, &["--overdue", "--text", "#212"]);
 
-        assert!(
-            out.contains("1 finished entry also matches; add --all to list it."),
-            "{out}"
-        );
+        assert!(!out.contains("finished"), "{out}");
     }
 
     #[test]
-    fn when_overdue_entries_are_listed_with_text_then_its_json_counts_the_finished_match() {
+    fn when_overdue_entries_are_listed_with_text_then_its_json_counts_no_finished_match() {
         let env = setup();
 
         let data = list(&env, &["--overdue", "--text", "#212"]);
 
-        assert_eq!(data["finished_matches"], 1);
+        assert_eq!(data["finished_matches"], 0);
     }
 }

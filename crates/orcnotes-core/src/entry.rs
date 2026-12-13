@@ -8,7 +8,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::link::{self, LinkKind};
 use crate::next_step::{self, NextBy, NextStep};
 use crate::note_shape;
-use crate::renamed::shell_word;
+use crate::renamed::{Arg, code_span, command, flag};
 use crate::session::Session;
 use crate::types::{HumanNote, Reason, StatusGroup};
 use crate::version::{self, Snapshot, entry_id};
@@ -1456,13 +1456,16 @@ fn transition_not_allowed(
         .statuses
         .iter()
         .any(|status| status.name == entry.status && status.group == StatusGroup::Done);
-    let add = format!(
-        "orcnotes workflow transition add {} --from {} --to {}{} --session {}",
-        shell_word(&workflow.name),
-        shell_word(&entry.status),
-        shell_word(to),
-        if reopens { " --requires-reason" } else { "" },
-        shell_word(session)
+    let add = command(
+        "orcnotes workflow transition add",
+        &[Arg::Name(&workflow.name)],
+        &format!(
+            " {} {}{} {}",
+            flag("from", &entry.status),
+            flag("to", to),
+            if reopens { " --requires-reason" } else { "" },
+            flag("session", session)
+        ),
     );
     let path = workflow.shortest_path(&entry.status, to);
     let way = match &path {
@@ -1470,12 +1473,15 @@ fn transition_not_allowed(
             let commands: Vec<String> = path
                 .windows(2)
                 .map(|step| {
-                    format!(
-                        "`orcnotes entry status {id} {}{} --session {}`",
-                        shell_word(&step[1]),
-                        move_flags(workflow, &step[0], &step[1]),
-                        shell_word(session)
-                    )
+                    code_span(&command(
+                        "orcnotes entry status",
+                        &[Arg::Name(id), Arg::Name(&step[1])],
+                        &format!(
+                            "{} {}",
+                            move_flags(workflow, &step[0], &step[1]),
+                            flag("session", session)
+                        ),
+                    ))
                 })
                 .collect();
             let through: Vec<String> = path[1..path.len() - 1]
@@ -1483,14 +1489,16 @@ fn transition_not_allowed(
                 .map(|status| format!("'{status}'"))
                 .collect();
             format!(
-                ". The workflow's transitions reach '{to}' through {}: run {}. The workflow is yours to shape: to make it one move from now on, run `{add}`, then this command again",
+                ". The workflow's transitions reach '{to}' through {}: run {}. The workflow is yours to shape: to make it one move from now on, run {}, then this command again",
                 through.join(", then "),
-                commands.join(", then ")
+                commands.join(", then "),
+                code_span(&add)
             )
         }
         None => format!(
-            ". No path of the workflow's transitions reaches '{to}' from '{}'. The workflow is yours to shape: to allow this move, run `{add}`, then this command again",
-            entry.status
+            ". No path of the workflow's transitions reaches '{to}' from '{}'. The workflow is yours to shape: to allow this move, run {}, then this command again",
+            entry.status,
+            code_span(&add)
         ),
     };
     let message = format!(

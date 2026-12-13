@@ -671,12 +671,10 @@ pub fn list(args: &EntryListArgs, ctx: &mut Context) -> CommandResult {
 /// first, each with its status's rule and how long past it the entry is.
 fn list_overdue(args: &ListArgs, ctx: &mut Context) -> CommandResult {
     let filter = filter(args, ctx.session_flag.clone());
-    let (overdue, finished) = ctx.read(|tx, workspace| {
-        Ok((
-            staleness::list_overdue(tx, workspace, &filter)?,
-            entry::finished_matches(tx, workspace, &filter)?,
-        ))
-    })?;
+    let overdue = ctx.read(|tx, workspace| staleness::list_overdue(tx, workspace, &filter))?;
+    // No finished entry is ever overdue, so `--all` would list none here:
+    // none is left out (review round 2 of #223, M).
+    let finished = (filter.text.is_some() && !filter.all).then_some(0);
     let mut text = if overdue.is_empty() {
         "No entries are overdue.".to_owned()
     } else {
