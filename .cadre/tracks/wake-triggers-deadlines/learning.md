@@ -41,3 +41,13 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
 - Phase 2 adds the linked-workspace test of `waiting::read` once #206 is on `main`.
 - Phase 4 adds `parked` and `deadlines` to `waiting::Waiting`, and `deadline_at` and `deadline_state` to `WaitingItem`; the contract shape and the skill section grow with them.
 - The CLI prints times as RFC 3339 in UTC, as revisit times are; only the app shows the local time zone (FR-027).
+
+### Review round 1 of #221 (`f1540bf9`)
+
+Round 1 at `c097abcd` found 0 High, 2 Medium, 5 Low; all seven are fixed in `f1540bf9`, a product commit after P1's completion. Earlier tracks fixed PR review findings the same way (session-overview-harness's `5795a445`, `4e828798`), and no Cadre operation was needed: nothing in the spec or plan changes.
+
+- The register entry quotes #102 in full and records the owner's answer of 2026-12-14, "Keep --reason required", with how `--reason` (why the agent parks) differs from the rejected `--asked` (how it asked the person).
+- The core waiting-since test now has a later version while the entry still needs the human; returning the newest version's time fails it (checked by mutation). Tests find items by entry ID.
+- `has_human_note` is in `waiting_on_human`'s JSON, the contract, and the skill.
+- The glossary's Park reason lasts until the park is cleared, and a Wake trigger's park ends when it finishes or is deleted. "Parked", never "deferred", outside the owner's quote. The overview says deadlines are being built; T4.3 describes them.
+- Plan task markers stay `[ ]` until `execution_finish` renders them, as on earlier tracks.
