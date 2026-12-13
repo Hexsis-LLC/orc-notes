@@ -218,6 +218,8 @@ const ALLOWED_COMMANDS = new Set([
 	'compare',
 	'activity',
 	'session_log',
+	'session_overview',
+	'harnesses',
 	'machine_instructions',
 	'workspace_instructions',
 	'build_reference',
