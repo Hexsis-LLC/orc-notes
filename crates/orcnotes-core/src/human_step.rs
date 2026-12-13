@@ -10,7 +10,7 @@
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::next_step::{NextBy, NextStep};
-use crate::renamed::{Arg, code_span, command, flag};
+use crate::renamed::{Arg, code_span, command, command_with, flag};
 use crate::types::StatusGroup;
 use crate::version::entry_id;
 use crate::workflow::{self, Status, Workflow};
@@ -168,20 +168,30 @@ pub(crate) fn ensure_placed(
         (None, _, Some(_)) => format!(
             "give the step to `agent` or `subagent` in this command, then move {id} to one that does ({}) with {}",
             statuses.join(", "),
-            code_span(&command(
+            code_span(&command_with(
                 "orcnotes entry status",
                 &[Arg::Name(&id), Arg::Placeholder("<status>")],
-                &flags
+                &flags,
+                statuses.iter().any(|status| status.starts_with('-'))
             ))
         ),
-        (Some(_), Some(target), _) => format!(
-            "move it there with {}, or give the step to `agent` or `subagent`",
-            code_span(&command(
-                "orcnotes entry status",
-                &[Arg::Name(&id), Arg::Name(target)],
-                &flags
-            ))
-        ),
+        (Some(from), Some(target), _) => {
+            // The move gives a reason where the status or the transition
+            // requires one (review round 3 of #223, L2).
+            let reason = if workflow.move_requires_reason(from, target) {
+                " --reason <text>"
+            } else {
+                ""
+            };
+            format!(
+                "move it there with {}, or give the step to `agent` or `subagent`",
+                code_span(&command(
+                    "orcnotes entry status",
+                    &[Arg::Name(&id), Arg::Name(target)],
+                    &format!("{reason}{flags}")
+                ))
+            )
+        }
         (Some(from), None, Some(first)) => {
             // A transition out of a finished status reopens, so the one
             // advised requires a reason (review round 2 of #223).
@@ -233,9 +243,17 @@ pub(crate) fn ensure_no_human_follow_up(nexts: &[NextStep], session: &str) -> Re
         ErrorCode::HumanStepNeedsHumanStatus,
         format!(
             "{RULE}, and a follow-up can't take a human note, so it can't start in one; create it with `--follow-up-by agent`, then move it with {}",
-            code_span(&format!(
-                "orcnotes entry status <entry> <status> --human-note-file <path> --next-step <text> --next-by human {}",
-                flag("session", session)
+            // The statuses aren't known here, so the entry and status come
+            // after `--`, which takes one starting with `-` too (review
+            // round 3 of #223, L1).
+            code_span(&command_with(
+                "orcnotes entry status",
+                &[Arg::Placeholder("<entry>"), Arg::Placeholder("<status>")],
+                &format!(
+                    " --human-note-file <path> --next-step <text> --next-by human {}",
+                    flag("session", session)
+                ),
+                true
             ))
         ),
     )

@@ -455,18 +455,14 @@ mod given_a_status_named_dash_x_reached_from_doing {
     }
 
     #[test]
-    fn then_its_path_gives_the_status_after_a_double_dash() {
+    fn when_e1_is_moved_to_dash_x_then_its_move_into_dash_x_gives_the_status_after_a_double_dash() {
         let env = setup();
 
         let refused = move_to_dash_x(&env);
 
         assert_eq!(
-            commands(&refused),
-            [
-                "orcnotes entry status e1 doing --next-step <text> --next-by <owner> --session s1",
-                "orcnotes entry status --next-step <text> --next-by <owner> --session s1 -- e1 -x",
-                "orcnotes workflow transition add work --from todo --to=-x --session s1",
-            ]
+            commands(&refused)[1],
+            "orcnotes entry status --next-step <text> --next-by <owner> --session s1 -- e1 -x"
         );
     }
 

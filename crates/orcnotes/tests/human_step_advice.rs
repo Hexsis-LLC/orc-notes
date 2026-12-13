@@ -343,9 +343,9 @@ mod given_a_workflow_whose_status_needing_the_human_is_dash_x {
         );
         let command = advised(&message(&refused), "orcnotes entry status ");
 
-        let run = run_command(&env, &command);
+        run_command(&env, &command);
 
-        assert_eq!(run.code, 0, "{command}: {}{}", run.stdout, run.stderr);
+        assert_eq!(status_of(&env, "e1"), "-x");
     }
 
     #[test]
@@ -426,5 +426,210 @@ mod given_e1_done_with_no_transition_from_done_to_needs_human {
             "{}",
             run.stdout
         );
+    }
+}
+
+fn status_of(env: &Env, entry: &str) -> String {
+    env.json(&["entry", "show", entry])["data"]["entry"]["status"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned()
+}
+
+// Review round 3 of #223, L1: the advice that names no status yet, after a
+// workflow move or for a follow-up, puts its flags first and the entry and
+// status after `--`, so a status starting with `-` can take the placeholder.
+mod given_a_workflow_whose_status_needing_the_human_is_dash_human {
+    use super::*;
+
+    /// e1 in `work`/`doing`, and workflow `w`: `doing`, `-human` (waiting,
+    /// needs the human), and `done`, with `doing` to `-human` and back and
+    /// any status to `done`.
+    fn setup() -> Env {
+        let env = super::setup();
+        env.write(&["workflow", "create", "w"]);
+        env.write(&["workflow", "status", "add", "w", "done", "--group", "done"]);
+        env.write(&[
+            "workflow",
+            "transition",
+            "add",
+            "w",
+            "--from",
+            "any",
+            "--to",
+            "done",
+        ]);
+        env.write(&[
+            "workflow",
+            "status",
+            "add",
+            "w",
+            "doing",
+            "--group",
+            "in_progress",
+        ]);
+        env.write(&[
+            "workflow",
+            "status",
+            "add",
+            "--group",
+            "waiting",
+            "--needs-human",
+            "--",
+            "w",
+            "-human",
+        ]);
+        env.write(&[
+            "workflow",
+            "transition",
+            "add",
+            "w",
+            "--from",
+            "doing",
+            "--to=-human",
+        ]);
+        env.write(&[
+            "workflow",
+            "transition",
+            "add",
+            "w",
+            "--from=-human",
+            "--to",
+            "doing",
+        ]);
+        env
+    }
+
+    #[test]
+    fn when_a_workflow_move_is_refused_then_the_advised_move_with_dash_human_moves_the_entry() {
+        let env = setup();
+        let refused = s1(
+            &env,
+            &[
+                "entry",
+                "workflow",
+                "e1",
+                "w",
+                "--status",
+                "doing",
+                "--next-step",
+                STEP,
+                "--next-by",
+                "human",
+            ],
+        );
+        let command =
+            advised(&message(&refused), "orcnotes entry status ").replace("<status>", "-human");
+        // The advice's first half: the move, with the step given to the agent.
+        s1(
+            &env,
+            &[
+                "entry",
+                "workflow",
+                "e1",
+                "w",
+                "--status",
+                "doing",
+                "--next-step",
+                "Ask soon.",
+                "--next-by",
+                "agent",
+            ],
+        );
+
+        run_command(&env, &command);
+
+        assert_eq!(status_of(&env, "e1"), "-human");
+    }
+
+    #[test]
+    fn when_a_human_follow_up_is_refused_then_the_advised_move_with_dash_human_moves_it() {
+        let env = setup();
+        let follow_up = |by: &str| {
+            s1(
+                &env,
+                &[
+                    "log",
+                    "add",
+                    "Will ask the user.",
+                    "--follow-up",
+                    "Ask the user",
+                    "--follow-up-next",
+                    STEP,
+                    "--follow-up-by",
+                    by,
+                    "--follow-up-workflow",
+                    "w",
+                    "--follow-up-status",
+                    "doing",
+                ],
+            )
+        };
+        let refused = follow_up("human");
+        let command = advised(&message(&refused), "orcnotes entry status ")
+            .replace("<entry>", "e2")
+            .replace("<status>", "-human");
+        // The advice's first half: the follow-up, created for the agent.
+        let created = follow_up("agent");
+        assert_eq!(created.code, 0, "{}", created.stdout);
+
+        run_command(&env, &command);
+
+        assert_eq!(status_of(&env, "e2"), "-human");
+    }
+}
+
+// Review round 3 of #223, L2: the advised move gives `--reason` when the
+// transition it uses requires one.
+mod given_e1_done_with_a_transition_to_needs_human_that_requires_a_reason {
+    use super::*;
+
+    fn refused(env: &Env) -> Run {
+        env.write(&["entry", "status", "e1", "done"]);
+        env.write(&[
+            "workflow",
+            "transition",
+            "add",
+            "work",
+            "--from",
+            "done",
+            "--to",
+            "needs-human",
+            "--requires-reason",
+        ]);
+        s1(
+            env,
+            &[
+                "entry",
+                "reopen",
+                "e1",
+                "--reason",
+                "Not finished.",
+                "--next-step",
+                STEP,
+                "--next-by",
+                "human",
+            ],
+        )
+    }
+
+    #[test]
+    fn when_entry_reopen_gives_the_human_a_step_then_the_advised_move_gives_a_reason() {
+        let env = setup();
+
+        let command = advised(&message(&refused(&env)), "orcnotes entry status ");
+
+        assert!(command.contains(" --reason <text> "), "{command}");
+    }
+
+    #[test]
+    fn when_the_advised_move_is_run_with_a_reason_then_the_entry_is_in_needs_human() {
+        let env = setup();
+        let command = advised(&message(&refused(&env)), "orcnotes entry status ")
+            .replace("<text>", "'Still needs the user.'");
+
+        run_command(&env, &command);
+
+        assert_eq!(status_of(&env, "e1"), "needs-human");
     }
 }

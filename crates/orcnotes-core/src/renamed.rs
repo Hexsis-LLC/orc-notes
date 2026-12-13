@@ -163,6 +163,16 @@ pub enum Arg<'a> {
 /// read as a flag, the flags come first and the positional arguments after
 /// `--` (review round 2 of #223, L1).
 pub fn command(head: &str, args: &[Arg<'_>], flags: &str) -> String {
+    let dashed = args
+        .iter()
+        .any(|arg| matches!(arg, Arg::Name(text) | Arg::Text(text) if text.starts_with('-')));
+    command_with(head, args, flags, dashed)
+}
+
+/// [`command`], with the positional arguments after `--` when `dashed`,
+/// as for a placeholder an agent may fill with a name starting with `-`
+/// (review round 3 of #223, L1).
+pub fn command_with(head: &str, args: &[Arg<'_>], flags: &str, dashed: bool) -> String {
     let words: Vec<String> = args
         .iter()
         .map(|arg| match arg {
@@ -171,9 +181,6 @@ pub fn command(head: &str, args: &[Arg<'_>], flags: &str) -> String {
             Arg::Placeholder(text) => (*text).to_owned(),
         })
         .collect();
-    let dashed = args
-        .iter()
-        .any(|arg| matches!(arg, Arg::Name(text) | Arg::Text(text) if text.starts_with('-')));
     if dashed {
         format!("{head}{flags} -- {}", words.join(" "))
     } else {

@@ -459,8 +459,7 @@ mod given_an_overdue_entry_and_a_finished_one_holding_212 {
     }
 
     #[test]
-    fn when_overdue_entries_are_listed_with_text_then_its_text_says_no_finished_entry_also_matches()
-    {
+    fn when_overdue_entries_are_listed_with_text_then_its_text_has_no_finished_line() {
         let env = setup();
 
         let out = text(&env, &["--overdue", "--text", "#212"]);
