@@ -61,6 +61,25 @@ mod given_ws_renamed_to_renamed {
         );
     }
 
+    // The app shows this message in the person's time zone by replacing
+    // " on <the UTC date of renamed_at>" in it (apps/desktop/src/lib/api/
+    // errors.ts, `inLocalTime`). If the core words the date another way,
+    // change errors.ts with it, or a UTC date reaches people again.
+    #[test]
+    fn when_the_workspace_is_read_as_ws_then_the_message_names_the_utc_date_of_renamed_at() {
+        let seeded = renamed();
+        let error = commands::workspace(&seeded.state, None, "ws").unwrap_err();
+        let at = error.details.as_ref().unwrap()["renamed_at"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            error.message.contains(&format!(" on {} (", &at[..10])),
+            "{}",
+            error.message
+        );
+    }
+
     #[test]
     fn when_a_reference_to_ws_is_resolved_then_the_refusal_names_its_new_name() {
         let seeded = renamed();

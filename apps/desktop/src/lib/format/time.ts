@@ -1,6 +1,7 @@
 /**
  * Times as people read them: relative on screen, with the exact time on
- * hover (FR-004). Times arrive as RFC 3339 strings in UTC.
+ * hover (FR-004). Times arrive as RFC 3339 strings in UTC, and every one is
+ * shown in the person's own time zone, never in UTC.
  */
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -31,6 +32,15 @@ export function exactTime(iso: string): string {
 		minute: '2-digit',
 		second: '2-digit',
 		timeZoneName: 'short'
+	}).format(Date.parse(iso));
+}
+
+/** The date in the person's time zone, such as "9 Dec 2026". */
+export function localDate(iso: string): string {
+	return new Intl.DateTimeFormat(undefined, {
+		day: 'numeric',
+		month: 'short',
+		year: 'numeric'
 	}).format(Date.parse(iso));
 }
 

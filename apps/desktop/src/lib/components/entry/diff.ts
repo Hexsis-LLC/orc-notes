@@ -1,3 +1,5 @@
+import { exactTime } from '$lib/format/time';
+
 /** One line of a unified diff, without its headers. */
 export type DiffLine = { kind: 'same' | 'added' | 'removed'; text: string };
 
@@ -37,9 +39,17 @@ const groupWords: Record<string, string> = {
 	done: 'done'
 };
 
-/** A field's value as people read it; a status group reads as words. */
+/** The fields whose value is a time, stored in UTC. */
+const timeFields = new Set(['revisit_at']);
+
+/**
+ * A field's value as people read it; a status group reads as words, and a
+ * time as the exact time in the person's time zone.
+ */
 export function fieldValue(value: unknown, field?: string): string {
 	if (field === 'status_group' && typeof value === 'string') return groupWords[value] ?? value;
+	const isTime = typeof value === 'string' && !Number.isNaN(Date.parse(value));
+	if (field && timeFields.has(field) && isTime) return exactTime(value);
 	if (value === null || value === undefined || value === '') return 'none';
 	if (typeof value === 'boolean') return value ? 'yes' : 'no';
 	if (Array.isArray(value)) return value.length ? value.join(', ') : 'none';
