@@ -73,11 +73,11 @@ Said of an unfinished **Entry** the agent has set aside to wait on something, un
 _Avoid_: Snoozed, deferred, on hold
 
 **Wake trigger**:
-The other **Entry** a **Parked** entry waits on: the park ends when that entry finishes. It is always one of the parked entry's blockers.
+The other **Entry** a **Parked** entry waits on: the park ends when that entry finishes or is deleted. It is always one of the parked entry's blockers.
 _Avoid_: Dependency, wake condition, watch
 
 **Park reason**:
-Why an **Entry** is **Parked**, given by the agent when it parks it and kept until the park ends.
+Why an **Entry** is **Parked**, given by the agent when it parks it and kept until the park is cleared, even after the park ends.
 _Avoid_: Snooze note, excuse
 
 **Deadline**:

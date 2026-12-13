@@ -44,9 +44,8 @@ pub struct WaitingItem {
     pub need: Option<String>,
     /// Who owns it (sync-service FR-029).
     pub owner: Owner,
-    /// Whether it has a human note at all, for the text that says how to
-    /// read one.
-    #[serde(skip)]
+    /// Whether it has a human note at all, so a reader tells a note
+    /// without the section (`need` null, read the note) from no note.
     pub has_human_note: bool,
 }
 

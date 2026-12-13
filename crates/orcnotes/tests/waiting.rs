@@ -137,6 +137,14 @@ mod given_an_entry_whose_note_predates_the_shape_rule {
     }
 
     #[test]
+    fn when_waiting_is_read_as_json_then_it_has_a_human_note() {
+        assert_eq!(
+            setup().json(&["waiting"])["data"]["waiting_on_human"][0]["has_human_note"],
+            true
+        );
+    }
+
+    #[test]
     fn when_waiting_is_read_as_json_then_its_need_is_null() {
         assert!(setup().json(&["waiting"])["data"]["waiting_on_human"][0]["need"].is_null());
     }
@@ -149,6 +157,34 @@ mod given_an_entry_whose_note_predates_the_shape_rule {
         assert_eq!(commands.len(), 1, "{stdout}");
         let args: Vec<&str> = commands[0].iter().map(String::as_str).collect();
         assert!(env.ok(&args).stdout.contains("Please decide the name."));
+    }
+}
+
+mod given_an_entry_waiting_with_no_human_note {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = asked();
+        env.sql("UPDATE entries SET human_note = NULL WHERE number = 1");
+        env
+    }
+
+    #[test]
+    fn when_waiting_is_read_as_text_then_it_says_the_entry_has_no_human_note() {
+        assert!(
+            setup()
+                .ok(&["waiting"])
+                .stdout
+                .contains("    It has no human note.")
+        );
+    }
+
+    #[test]
+    fn when_waiting_is_read_as_json_then_it_has_no_human_note() {
+        assert_eq!(
+            setup().json(&["waiting"])["data"]["waiting_on_human"][0]["has_human_note"],
+            false
+        );
     }
 }
 

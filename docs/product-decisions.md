@@ -882,7 +882,7 @@ Accepted on 2026-12-13. The owner said, relayed by the orchestrator: "Frontend s
 
 ## Park entries until another entry finishes, and give them deadlines
 
-Accepted on 2026-12-05. Most deferred entries wait on an event, so agents invented revisit dates; a due date lived only in a title; and nothing listed what was deferred, or how long each item had waited on the person. Of the five options on [issue #140](https://github.com/Hexsis-LLC/orc-notes/issues/140), the owner said: "build 1 (a wake trigger: park an entry until another entry finishes, with a date as a fallback), 2 (a deadline separate from revisit, with a warning before it), and 3 (a deferred view, folded into #102's `waiting` command). Skip 4 (waiting on an outside party) and 5 (recording who agreed)."
+Accepted on 2026-12-05. Most parked entries wait on an event, so agents invented revisit dates; a due date lived only in a title; and nothing listed what was parked, or how long each item had waited on the person. Of the five options on [issue #140](https://github.com/Hexsis-LLC/orc-notes/issues/140), the owner said: "build 1 (a wake trigger: park an entry until another entry finishes, with a date as a fallback), 2 (a deadline separate from revisit, with a warning before it), and 3 (a deferred view, folded into #102's `waiting` command). Skip 4 (waiting on an outside party) and 5 (recording who agreed)."
 
 So:
 
@@ -890,9 +890,9 @@ So:
 2. **A deadline,** separate from the revisit time: the revisit time is when the agent looks again, and a deadline is when the real world needs the entry. Checkpoints, `session resume`, `orcnotes waiting`, and the app warn before a deadline and when it has passed.
 3. **`orcnotes waiting`** lists what waits on the person, each item with how long it has waited and what its human note asks, then the parked entries, then the entries whose deadline is near or passed.
 
-Waiting on an outside party and recording who agreed to a deferral stay out.
+Waiting on an outside party and recording who agreed to park an entry stay out.
 
-This also settles [issue #102](https://github.com/Hexsis-LLC/orc-notes/issues/102). On 2026-12-04 the owner turned down its first proposal, a required `--asked <how>` on a touch or park: "The 'how it asks' one is not going to solve the issue. What should happen is that, in the instructions, the agent is instructed to ensure that any open questions are visible in the status updates or in the responses they give. Putting it as its own section, 'Hey, these are things still waiting on you,' instead of just one line at the end of a long message." So, while any entry waits on the person, the skill has every status update and every reply that reports progress end with its own "Waiting on you" section, built from `orcnotes waiting`, that says for each item how long it has waited and what the person must do; it is never one line at the end, and never left out because nothing changed. The app's Waiting on you shows each item's age and deadline, and the entry view an entry's park and deadline, read-only.
+This also settles [issue #102](https://github.com/Hexsis-LLC/orc-notes/issues/102). On 2026-12-04 the owner turned down its first proposal, a required `--asked <how>` on a touch or park: "The 'how it asks' one is not going to solve the issue. What should happen is that, in the instructions, the agent is instructed to ensure that any open questions are visible in the status updates or in the responses they give. Putting it as its own section, 'Hey, these are things still waiting on you,' instead of just one line at the end of a long message. … rather than having the agent put a reason or a method of how it asks (which an agent can still just put whatever it wants and just snooze that message anyway)." So, while any entry waits on the person, the skill has every status update and every reply that reports progress end with its own "Waiting on you" section, built from `orcnotes waiting`, that says for each item how long it has waited and what the person must do; it is never one line at the end, and never left out because nothing changed. The app's Waiting on you shows each item's age and deadline, and the entry view an entry's park and deadline, read-only.
 
 The orchestrator settled these engineering choices: "parked" is derived from the entry's trigger and the trigger's state, so no write follows the trigger's finish; `--wake-on` adds a missing "blocked by" link rather than refusing; a park has one trigger; and the deadline warning is a workspace threshold that changes only on the user's words, like drift and checkpoints.
 
@@ -900,6 +900,8 @@ On 2026-12-14 the owner answered the two questions the track left open, relayed 
 
 1. The default deadline warning is 2 days: "2 days (Recommended)".
 2. A park by `entry next --revisit` or `entry status --revisit` requires `--reason`: "Require --reason (Recommended)". Every park records why, as `entry touch --note` already does.
+
+The same day the orchestrator put #102's clause "rather than having the agent put a reason or a method of how it asks" to the owner beside answer 2. The owner answered: "Keep --reason required". The two record different things. `--reason` says why the agent parks the entry, for the waiting view and the entry's history. The rejected `--asked` was to record how the agent asked the person, as proof that the person had been told, which an agent could fill in with anything. `--reason` doesn't replace the "Waiting on you" section, which stays the fix #102 asked for.
 
 The Cadre track `wake-triggers-deadlines` builds it ([spec](../.cadre/tracks/wake-triggers-deadlines/spec.md)). This narrows [Enforce the staleness rules agents declare](#enforce-the-staleness-rules-agents-declare) and [Run checkpoints for the agent and settle each item](#run-checkpoints-for-the-agent-and-settle-each-item).
 

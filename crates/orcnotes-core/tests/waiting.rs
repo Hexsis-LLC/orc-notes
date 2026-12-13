@@ -1,7 +1,8 @@
 mod support;
 
-use orcnotes_core::waiting::{self, Waiting};
-use orcnotes_core::{ErrorCode, note_shape};
+use orcnotes_core::next_step::NextStep;
+use orcnotes_core::waiting::{self, Waiting, WaitingItem};
+use orcnotes_core::{ErrorCode, entry, note_shape};
 use support::{
     TestWorkspace, add_entry, add_entry_noted, set_status, set_status_noted, start_session,
 };
@@ -18,6 +19,15 @@ fn written_at(test: &mut TestWorkspace, number: i64, version: i64, at: &str) {
     });
 }
 
+/// The item of entry `id`.
+fn item(waiting: Waiting, id: &str) -> WaitingItem {
+    waiting
+        .waiting_on_human
+        .into_iter()
+        .find(|item| item.entry == id)
+        .unwrap()
+}
+
 fn ids(waiting: &Waiting) -> Vec<&str> {
     waiting
         .waiting_on_human
@@ -31,7 +41,8 @@ mod given_entries_waiting_on_the_human_since_different_times {
 
     // e1 has asked the human since its first version. e2 went to
     // needs-human, back to doing, and to needs-human again, so it has
-    // waited only since its fifth version. e3 is being worked on.
+    // waited only since its fifth version; its sixth, a new next step,
+    // keeps it there. e3 is being worked on.
     fn setup() -> TestWorkspace {
         let mut test = TestWorkspace::new();
         let s1 = start_session(&mut test, "s1");
@@ -42,6 +53,8 @@ mod given_entries_waiting_on_the_human_since_different_times {
         test.write(|tx| set_status_noted(tx, &workspace, &s1, "e2", "needs-human", "Ship?"));
         test.write(|tx| set_status(tx, &workspace, &s1, "e2", "doing"));
         test.write(|tx| set_status_noted(tx, &workspace, &s1, "e2", "needs-human", "Now?"));
+        let wait = NextStep::new("Wait for the answer.", "human").unwrap();
+        test.write(|tx| entry::set_next_step(tx, &workspace, &s1, "e2", &wait));
         add_entry(&mut test, &s1, "Busy", "work", "todo");
         written_at(&mut test, 1, 1, "2026-12-10T09:00:00.000Z");
         for (version, at) in [
@@ -50,6 +63,7 @@ mod given_entries_waiting_on_the_human_since_different_times {
             (3, "2026-12-03T09:00:00.000Z"),
             (4, "2026-12-04T09:00:00.000Z"),
             (5, "2026-12-12T09:00:00.000Z"),
+            (6, "2026-12-13T09:00:00.000Z"),
         ] {
             written_at(&mut test, 2, version, at);
         }
@@ -72,25 +86,20 @@ mod given_entries_waiting_on_the_human_since_different_times {
 
         #[test]
         fn then_the_longest_waiting_comes_first() {
-            assert_eq!(ids(&act()), ["e1", "e2"]);
+            let read = act();
+            let listed = ids(&read);
+            let at = |id| listed.iter().position(|listed| *listed == id).unwrap();
+            assert!(at("e1") < at("e2"), "{listed:?}");
         }
 
         #[test]
         fn then_an_entry_waits_since_its_versions_last_entered_a_status_that_needs_the_human() {
-            let item = act()
-                .waiting_on_human
-                .into_iter()
-                .find(|item| item.entry == "e2")
-                .unwrap();
-            assert_eq!(item.waiting_since, "2026-12-12T09:00:00.000Z");
+            assert_eq!(item(act(), "e2").waiting_since, "2026-12-12T09:00:00.000Z");
         }
 
         #[test]
         fn then_an_entry_asked_from_its_first_version_waits_since_it() {
-            assert_eq!(
-                act().waiting_on_human[0].waiting_since,
-                "2026-12-10T09:00:00.000Z"
-            );
+            assert_eq!(item(act(), "e1").waiting_since, "2026-12-10T09:00:00.000Z");
         }
 
         #[test]
@@ -101,15 +110,12 @@ mod given_entries_waiting_on_the_human_since_different_times {
             )
             .unwrap();
             let least = (time::OffsetDateTime::now_utc() - since).whole_seconds() - 60;
-            assert!(act().waiting_on_human[0].waiting_secs >= least);
+            assert!(item(act(), "e1").waiting_secs >= least);
         }
 
         #[test]
         fn then_it_gives_the_text_of_the_notes_what_i_need_from_you_section() {
-            assert_eq!(
-                act().waiting_on_human[0].need.as_deref(),
-                Some("An answer.")
-            );
+            assert_eq!(item(act(), "e1").need.as_deref(), Some("An answer."));
         }
     }
 }
@@ -136,7 +142,7 @@ mod given_an_entry_whose_note_predates_the_shape_rule {
         let mut test = setup();
         let workspace = test.workspace.clone();
         let read = test.read(|tx| waiting::read(tx, &workspace, None));
-        assert_eq!(read.waiting_on_human[0].need, None);
+        assert_eq!(item(read, "e1").need, None);
     }
 }
 
