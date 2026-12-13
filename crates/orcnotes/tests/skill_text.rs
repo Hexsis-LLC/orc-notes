@@ -119,6 +119,49 @@ mod given_the_repository_skill {
             .collect();
         assert!(other.is_empty(), "{other:?}");
     }
+
+    // agent-friction FR-017, AC-012: the skill names each flag phase 1
+    // added in the section it belongs to.
+    #[test]
+    fn then_its_friction_section_gives_the_one_command_friction_settle() {
+        assert!(
+            skill_section("## Friction").contains(
+                "`orcnotes checkpoint settle <item> --outcome recorded --friction-kind <kind> --friction-key <key> [--friction-note <text>] --session <name>`"
+            )
+        );
+    }
+
+    #[test]
+    fn then_its_checkpoints_section_names_each_friction_flag() {
+        let section = skill_section("## Checkpoints");
+        let missing: Vec<&str> = ["--friction-kind", "--friction-key", "--friction-note"]
+            .into_iter()
+            .filter(|flag| !section.contains(flag))
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "the Checkpoints section doesn't name {missing:?}"
+        );
+    }
+
+    #[test]
+    fn then_its_session_log_section_gives_log_add_with_a_next_step() {
+        assert!(
+            skill_section("## Session log").contains(
+                "`orcnotes log add <text> --entry <entry> --next-step <text> --next-by <owner> --session <name>`"
+            )
+        );
+    }
+
+    #[test]
+    fn then_its_drift_section_names_log_add_with_a_next_step() {
+        assert!(skill_section("## Drift").contains("`log add --entry <entry> --next-step"));
+    }
+
+    #[test]
+    fn then_its_after_compaction_section_says_the_refusal_counts_as_the_print() {
+        assert!(skill_section("## After compaction").contains("the refusal counts as that print"));
+    }
 }
 
 const SKILL: &str = include_str!("../../../skills/orcnotes/SKILL.md");
