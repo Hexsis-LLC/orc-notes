@@ -44,6 +44,9 @@ const COMMANDS: &[&str] = &[
     "sync_now",
     "workspace_delete_preview",
     "workspace_delete",
+    "close_behaviour",
+    "set_close_behaviour",
+    "answer_close",
 ];
 
 fn main() {

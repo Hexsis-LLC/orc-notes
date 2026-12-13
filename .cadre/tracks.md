@@ -5,6 +5,7 @@ Generated from track-local `state.json` files by the Cadre MCP server.
 | Track | Type | Status | Revision |
 | --- | --- | --- | ---: |
 | `cli-proof-of-concept` CLI proof of concept | feature | archived | 1 |
+| `close-to-menu-bar` Ask whether closing the window keeps Orc Notes running | feature | ready_for_review | 1 |
 | `desktop-app` Desktop app (read-only) | feature | archived | 17 |
 | `desktop-layout-linux` Responsive desktop app and Linux rough edges | bug | completed | 1 |
 | `release-arch-linux` Release Orc Notes for Arch Linux | feature | completed | 4 |
