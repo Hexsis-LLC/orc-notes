@@ -14,9 +14,11 @@
 	import { resolve } from '$lib/nav/route';
 	import type { MachinePlace, WorkspaceCard } from '$lib/api';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import { harnessName } from '$lib/format/harness.svelte';
 	import { locationKind as kindLabel, NO_LOCATION, NO_LOCATION_WHY } from '$lib/format/location';
 	import CopyLink from './CopyLink.svelte';
 	import Icon from './Icon.svelte';
+	import SessionLink from './SessionLink.svelte';
 	import StatusGlyph from './StatusGlyph.svelte';
 	import { keyFor, workspaceKey } from '$lib/nav/machine';
 
@@ -82,7 +84,10 @@
 				<span class="visually-hidden">Open sessions:</span>
 				{#each sessions as open, index (`${open.machine?.id}/${open.name}`)}
 					{#if index > 0},{/if}
-					<span class="session">{open.name} <span class="harness">{open.harness}</span></span>
+					<span class="session">
+						<SessionLink workspace={key} session={open.name} />
+						<span class="harness">{harnessName(open.harness)}</span>
+					</span>
 				{/each}
 			</span>
 		{/if}
@@ -264,6 +269,12 @@
 	}
 	.harness {
 		color: var(--text-3);
+	}
+	/* A session's link sits above the layer that opens the workspace, as the
+	   machines' toggle does (FR-023). */
+	.session :global(.session-link) {
+		position: relative;
+		z-index: 1;
 	}
 	.on {
 		font: var(--type-meta);

@@ -29,3 +29,4 @@ Each ADR records an engineering choice that is hard to reverse and had real alte
 | [0023](0023-let-only-a-person-delete-a-workspace.md)               | Let only a person delete a workspace, and delete a shared one everywhere                                                    | Accepted |
 | [0024](0024-rename-a-workspace-with-former-names.md)               | Rename a workspace and answer its former names with a pointer                                                               | Accepted |
 | [0025](0025-read-other-machines-work-and-qualify-references.md)    | Read other machines' work from their copies, and name the machine in references                                             | Accepted |
+| [0026](0026-registered-harnesses.md)                               | Register harnesses in schema version 10, and sync them like machine-level rows                                              | Accepted |

@@ -183,7 +183,7 @@ mod given_a_session_started_25_writes_ago {
     fn when_it_is_resumed_and_its_start_instructions_acknowledged_then_its_next_write_goes_through()
     {
         let env = setup();
-        env.ok(&["session", "resume", "s1"]);
+        env.ok(&["session", "resume", "s1", "--harness", "claude-code"]);
         env.ack_pending("s1");
         assert_eq!(log(&env, "Line.").code, 0);
     }
@@ -508,7 +508,7 @@ mod given_a_due_session_held_by_another_hold_too {
     #[test]
     fn when_its_start_instructions_are_pending_then_it_is_checked() {
         let env = Env::with_session();
-        env.ok(&["session", "resume", "s1"]);
+        env.ok(&["session", "resume", "s1", "--harness", "claude-code"]);
         add_writes(&env, 25);
         assert_eq!(check(&env).code, 0);
     }
@@ -575,7 +575,7 @@ mod given_its_start_instructions_pending_and_its_context_check_due {
     #[test]
     fn when_it_writes_then_the_context_check_comes_before_the_pending_instruction() {
         let env = Env::with_session();
-        env.ok(&["session", "resume", "s1"]);
+        env.ok(&["session", "resume", "s1", "--harness", "claude-code"]);
         add_writes(&env, 25);
         assert_eq!(
             json_code(&env, &["log", "add", "Line."]),
@@ -668,7 +668,7 @@ mod given_an_every_5_instruction_acknowledged_three_writes_before_a_resume {
         for line in ["One.", "Two.", "Three."] {
             env.write(&["log", "add", line]);
         }
-        env.ok(&["session", "resume", "s1"]);
+        env.ok(&["session", "resume", "s1", "--harness", "claude-code"]);
         env.ack_pending("s1");
         env
     }
@@ -917,7 +917,7 @@ mod given_a_due_session_with_two_start_instructions_pending {
             .as_str()
             .unwrap()
             .to_owned();
-        env.ok(&["session", "resume", "s1"]);
+        env.ok(&["session", "resume", "s1", "--harness", "claude-code"]);
         add_writes(&env, 25);
         (env, id)
     }
@@ -1003,7 +1003,7 @@ mod given_a_resume_recorded_after_a_start_but_stamped_3_hours_before_it {
     #[test]
     fn when_it_first_writes_then_the_gap_is_measured_from_the_resume() {
         let env = Env::with_session();
-        env.ok(&["session", "resume", "s1"]);
+        env.ok(&["session", "resume", "s1", "--harness", "claude-code"]);
         env.ack_pending("s1");
         env.sql(&format!(
             "UPDATE session_events SET at = '{}' WHERE kind = 'resumed';
@@ -1034,7 +1034,7 @@ mod given_an_unacknowledged_every_5_instruction_and_a_resume_after_two_writes {
         ]);
         env.write(&["log", "add", "One."]);
         env.write(&["log", "add", "Two."]);
-        env.ok(&["session", "resume", "s1"]);
+        env.ok(&["session", "resume", "s1", "--harness", "claude-code"]);
         env.ack_pending("s1");
         env.write(&["log", "add", "Three."]);
         env.write(&["log", "add", "Four."]);

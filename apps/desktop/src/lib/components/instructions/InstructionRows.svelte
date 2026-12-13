@@ -10,7 +10,7 @@
 <script lang="ts">
 	import type { Instruction, MachineRef } from '$lib/api';
 	import { cadenceLabel } from '$lib/format/cadence';
-	import { harnessName } from '$lib/format/harness';
+	import { harnessName } from '$lib/format/harness.svelte';
 	import { scopeLine } from '$lib/format/scope';
 	import CopyLink from '../CopyLink.svelte';
 

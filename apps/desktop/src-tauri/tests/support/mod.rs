@@ -222,6 +222,11 @@ pub fn every_read(state: &AppState) -> Vec<(&'static str, Result<Value, String>)
             run(commands::session_log(state, None, "ws", "s1", None)),
         ),
         (
+            "session_overview",
+            run(commands::session_overview(state, None, "ws", "s1")),
+        ),
+        ("harnesses", run(commands::harnesses(state))),
+        (
             "machine_instructions",
             run(commands::machine_instructions(state)),
         ),

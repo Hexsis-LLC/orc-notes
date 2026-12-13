@@ -15,7 +15,7 @@ async function settle(): Promise<void> {
 
 /** The core's text stands in as the options it was asked for. */
 const textFor = (o: SetupOptions) =>
-	`prompt for ${o.harness}, repository ${o.repository ?? 'here'}, session ${o.session ?? 'default'}, rule ${o.repository_rule ? 'on' : 'off'}`;
+	`prompt for ${o.harness}${o.harness_name ? ` named ${o.harness_name}` : ''}, repository ${o.repository ?? 'here'}, session ${o.session ?? 'default'}, rule ${o.repository_rule ? 'on' : 'off'}`;
 
 const shown = () => screen.getByLabelText('Setup prompt').textContent;
 
@@ -25,11 +25,32 @@ beforeEach(async () => {
 	backend = mockBackend({
 		setup_prompt: ({ options }) => {
 			const o = options as SetupOptions;
+			if (o.harness === 'Pi Agent') {
+				throw {
+					code: 'INVALID_NAME',
+					message: "'Pi Agent' isn't a valid harness ID",
+					details: { field: 'harness' }
+				};
+			}
+			if (!['claude-code', 'codex', 't3-code'].includes(o.harness) && !o.harness_name) {
+				throw {
+					code: 'HARNESS_UNKNOWN',
+					message: `'${o.harness}' isn't a harness Orc Notes builds in`,
+					details: { field: 'harness_name' }
+				};
+			}
+			if (o.harness_name === 'Claude Code') {
+				throw {
+					code: 'HARNESS_EXISTS',
+					message: "Claude Code is the built-in harness claude-code's name",
+					details: { field: 'harness_name' }
+				};
+			}
 			if (o.session === 'bad\tname') {
 				throw {
 					code: 'INVALID_NAME',
 					message: "'bad\tname' isn't a valid session name",
-					details: null
+					details: { field: 'session' }
 				};
 			}
 			return { prompt: textFor(o) };
@@ -147,6 +168,131 @@ describe('Given the Add a project page', () => {
 
 		it('Then the prompt is copied', () => {
 			expect(backend.clipboard).toHaveLength(1);
+		});
+	});
+});
+
+describe('Given the Add a project page with Other harness chosen', () => {
+	const copyOff = () =>
+		(screen.getByRole('button', { name: 'Copy prompt' }) as HTMLButtonElement).disabled;
+
+	beforeEach(async () => {
+		await userEvent.click(screen.getByText('Other harness'));
+		await settle();
+	});
+
+	it('Then it asks for the harness ID and its display name', () => {
+		expect([
+			screen.getByRole('textbox', { name: 'Harness ID' }),
+			screen.getByRole('textbox', { name: 'Display name' })
+		]).toHaveLength(2);
+	});
+
+	it('Then Copy prompt is off until both are given', () => {
+		expect(copyOff()).toBe(true);
+	});
+
+	it('Then the ID and the display name each take at most 64 characters', () => {
+		expect([
+			screen.getByRole('textbox', { name: 'Harness ID' }).getAttribute('maxlength'),
+			screen.getByRole('textbox', { name: 'Display name' }).getAttribute('maxlength')
+		]).toEqual(['64', '64']);
+	});
+
+	describe('When an ID and a display name are typed', () => {
+		beforeEach(async () => {
+			await userEvent.type(screen.getByRole('textbox', { name: 'Harness ID' }), 'pi-agent');
+			await userEvent.type(screen.getByRole('textbox', { name: 'Display name' }), 'Pi Agent');
+			await settle();
+		});
+
+		it("Then it shows the core's prompt for that harness, which registers it by that name", () => {
+			expect(shown()).toBe(
+				'prompt for pi-agent named Pi Agent, repository here, session default, rule off'
+			);
+		});
+
+		it('Then Copy prompt is on', () => {
+			expect(copyOff()).toBe(false);
+		});
+	});
+
+	describe("When the core refuses the harness's ID", () => {
+		beforeEach(async () => {
+			await userEvent.type(screen.getByRole('textbox', { name: 'Harness ID' }), 'Pi Agent');
+			await userEvent.type(screen.getByRole('textbox', { name: 'Display name' }), 'Pi Agent');
+			await settle();
+		});
+
+		it('Then it says why and Copy prompt is off', () => {
+			expect([screen.getByRole('alert').textContent, copyOff()]).toEqual([
+				"'Pi Agent' isn't a valid harness ID",
+				true
+			]);
+		});
+
+		it('Then the ID field is marked invalid', () => {
+			expect(screen.getByRole('textbox', { name: 'Harness ID' }).getAttribute('aria-invalid')).toBe(
+				'true'
+			);
+		});
+	});
+
+	describe('When only an ID the core refuses is typed', () => {
+		beforeEach(async () => {
+			await userEvent.type(screen.getByRole('textbox', { name: 'Harness ID' }), 'Pi Agent');
+			await settle();
+		});
+
+		it('Then it says why', () => {
+			expect(screen.getByRole('alert').textContent).toBe("'Pi Agent' isn't a valid harness ID");
+		});
+	});
+
+	describe('When only an ID the core accepts is typed', () => {
+		beforeEach(async () => {
+			await userEvent.type(screen.getByRole('textbox', { name: 'Harness ID' }), 'pi-agent');
+			await settle();
+		});
+
+		it('Then it asks for the display name and shows no refusal', () => {
+			expect([screen.queryByRole('alert'), screen.getByText(/Give the harness's ID/)]).toEqual([
+				null,
+				expect.anything()
+			]);
+		});
+	});
+
+	describe('When the core refuses the display name', () => {
+		beforeEach(async () => {
+			await userEvent.type(screen.getByRole('textbox', { name: 'Harness ID' }), 'claude');
+			await userEvent.type(screen.getByRole('textbox', { name: 'Display name' }), 'Claude Code');
+			await settle();
+		});
+
+		it('Then the display name field is marked invalid', () => {
+			expect(
+				screen.getByRole('textbox', { name: 'Display name' }).getAttribute('aria-invalid')
+			).toBe('true');
+		});
+
+		it("Then the session field isn't marked invalid", () => {
+			expect(screen.getByRole('textbox', { name: 'Session' }).hasAttribute('aria-invalid')).toBe(
+				false
+			);
+		});
+	});
+
+	describe('When a built-in harness is chosen again', () => {
+		beforeEach(async () => {
+			await userEvent.type(screen.getByRole('textbox', { name: 'Harness ID' }), 'pi-agent');
+			await userEvent.type(screen.getByRole('textbox', { name: 'Display name' }), 'Pi Agent');
+			await userEvent.click(screen.getByText('Codex'));
+			await settle();
+		});
+
+		it("Then it shows Codex's prompt, with no other harness to register", () => {
+			expect(shown()).toBe('prompt for codex, repository here, session default, rule off');
 		});
 	});
 });

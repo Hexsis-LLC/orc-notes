@@ -40,7 +40,7 @@
 	import Switch from '$lib/components/settings/Switch.svelte';
 	import SyncSettings from '$lib/components/settings/SyncSettings.svelte';
 	import WorkspaceSettings from '$lib/components/settings/WorkspaceSettings.svelte';
-	import { harnessName } from '$lib/format/harness';
+	import { harnessName } from '$lib/format/harness.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { toasts } from '$lib/nav/toasts.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';

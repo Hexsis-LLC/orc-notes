@@ -183,7 +183,7 @@ mod given_an_open_session_in_claude_code {
     fn when_resumed_twelve_times_then_its_recent_events_are_the_ten_newest() {
         let (mut test, workspace) = setup();
         for _ in 0..12 {
-            test.write(|tx| session::resume(tx, &workspace, "s1", None));
+            test.write(|tx| session::resume(tx, &workspace, "s1", Some("claude-code")));
         }
 
         let recent = test.read(|tx| {

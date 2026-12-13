@@ -180,7 +180,9 @@ mod given_a_session_with_a_log_line_and_an_entry_waiting_on_the_human {
         use super::*;
 
         fn act() -> String {
-            session_to_resume().ok(&["session", "resume", "s1"]).stdout
+            session_to_resume()
+                .ok(&["session", "resume", "s1", "--harness", "claude-code"])
+                .stdout
         }
 
         #[test]

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SessionLink from '$lib/components/SessionLink.svelte';
 	import { resolve } from '$lib/nav/route';
 	import { page } from '$app/state';
 	import { api, live } from '$lib/api';
@@ -73,7 +74,9 @@
 					/>{String(snapshot.status)}
 				</span>
 				<span>{String(snapshot.workflow)}</span>
-				<span>{v.session} · <RelativeTime iso={v.written_at} /></span>
+				<span>
+					<SessionLink {workspace} session={v.session} /> · <RelativeTime iso={v.written_at} />
+				</span>
 				{#if snapshot.deleted}<span>Deleted</span>{/if}
 			</div>
 			<nav class="nav" aria-label="Versions">

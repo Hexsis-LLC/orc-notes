@@ -74,6 +74,14 @@ describe('Given an entry edited twice', () => {
 			]);
 		});
 
+		it("Then v3's session links to its Overview", () => {
+			const v3 = screen.getByRole('link', { name: 'v3' }).closest('li')!;
+
+			expect(within(v3).getByRole('link', { name: 's2' }).getAttribute('href')).toBe(
+				'/w/ws/session/s2/overview'
+			);
+		});
+
 		it('Then each version shows its session and changed fields', () => {
 			const v3 = screen.getByRole('link', { name: 'v3' }).closest('li')!;
 

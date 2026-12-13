@@ -242,6 +242,60 @@ export type ActivityItem = {
 	changed: string[];
 };
 
+/** A harness the app can name (session-overview-harness FR-026). */
+export type Harness = {
+	id: string;
+	name: string;
+	built_in: boolean;
+	/** The machine that registered it; null for a built-in one or this machine's own. */
+	machine: MachineRef | null;
+};
+
+/** An instruction that applies to a session, with its pending mark (FR-020). */
+export type OverviewInstruction = Omit<Instruction, 'reference'> & {
+	pending: { moment: 'start' | 'write' | 'close'; due_at: string } | null;
+};
+
+/** Where a session's context check stands (FR-021). */
+export type ContextCheckView =
+	| {
+			state: 'due';
+			writes_since: number;
+			every: number;
+			active_secs: number;
+			after_secs: number;
+	  }
+	| {
+			state: 'not_due';
+			writes_since: number;
+			every: number;
+			active_secs: number;
+			after_secs: number;
+			writes_left: number;
+			active_secs_left: number;
+	  }
+	| { state: 'closed' }
+	/** Another machine's copy doesn't hold what this needs. */
+	| { state: 'unknown' };
+
+/** Everything a session's Overview tab shows (FR-017 to FR-022). */
+export type SessionOverview = {
+	session: Session;
+	/** The harness it started in. */
+	started_in: string;
+	/** Every move between harnesses, newest first. */
+	moves: { from: string; to: string; at: string }[];
+	waiting_count: number;
+	instructions: {
+		global: OverviewInstruction[];
+		harness: OverviewInstruction[];
+		machine: OverviewInstruction[];
+		workspace: OverviewInstruction[];
+	};
+	check: ContextCheckView;
+	held_on?: HeldOn;
+};
+
 export type LogLine = { row: number; text: string; written_at: string; entries: string[] };
 
 /** How a copy of the skill compares with the app's. */
@@ -370,6 +424,8 @@ export type DatabaseStatus = {
  * repository's path, the session's name, and the repository rule. */
 export type SetupOptions = {
 	harness: string;
+	/** A harness that isn't built in: its display name, which the prompt registers. */
+	harness_name?: string | null;
 	repository: string | null;
 	session: string | null;
 	repository_rule: boolean;
