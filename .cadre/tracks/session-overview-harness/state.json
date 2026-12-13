@@ -3,8 +3,8 @@
   "trackId": "session-overview-harness",
   "title": "Session overview and registered harnesses",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 2,
   "dependencies": [],
   "commits": {
@@ -32,7 +32,28 @@
     "headCommit": "798e70102f04df9fbe81f86a4b7cbcf9418b6eee",
     "completedAt": "2026-12-13T12:49:54.474Z"
   },
-  "reviewCycles": [],
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "reviewedAt": "2026-12-13T12:54:04.163Z",
+      "outcome": "clean",
+      "executionId": "2026-12-13T07-39-13-814Z",
+      "planRevision": 2,
+      "graphDigest": "3a64172f35b7cfb9282878463bfe8ea484f1d180bc608dcc84cd677f7deb38cd",
+      "reviewedHead": "798e70102f04df9fbe81f86a4b7cbcf9418b6eee",
+      "commitRange": "3aa1c095059a9c8ca44cbb6a2a0a29c5cd0434b7..798e70102f04df9fbe81f86a4b7cbcf9418b6eee",
+      "reviewEvidence": "Review evidence: PR #205 had three review rounds by the orchestrator's review agents. Round 1 at 0aa9b2b5 (reviews 6319010473 and 6319015532) raised 3 Medium and 8 Low; they were fixed test-first in 5795a445 and 4e828798. Round 2 at 5795a445 (review 6319290534) raised 1 Medium, fixed test-first in 0502397f. Round 3 at 0502397f (review 6319459255) found 0 High, 1 Medium, 0 Low. The owner chose to merge with that Medium tracked as issue #217, not fixed in this track. T5.1 at 798e7010 checked AC-001 to AC-013 headless. CI's task check is green at 0502397f. 798e7010 and 3b977490 change only the dev fixture and Cadre bookkeeping.",
+      "acceptedRisks": [
+        "Issue #217 (https://github.com/Hexsis-LLC/orc-notes/issues/217): a replayed `harness add` for an ID a later release builds in returns a NO_CHANGE repeat and writes no row, so scope::replay fails and that machine's copy stops. The owner chose to merge with it; it must land before any release that adds a built-in harness."
+      ],
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "25948940c3bf2a47da01b30ba3f7e8b27773dd87a6949032039c9eb6685dd57c",
+        "confirmedAt": "2026-12-13T13:17:05.971Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
   "history": [
     {
       "action": "track",
@@ -72,6 +93,10 @@
     {
       "action": "implement",
       "commit": "op:implement-e011b6476dcb7f10e43a38e6ebe56d09"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-d94e002912a693db9e2648306952e305"
     }
   ]
 }
