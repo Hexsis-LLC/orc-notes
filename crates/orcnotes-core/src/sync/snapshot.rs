@@ -308,6 +308,12 @@ const MACHINE_TABLES: &[(&str, &str)] = &[
         "friction_policy_events",
         "SELECT * FROM friction_policy_events WHERE scope = 'global'",
     ),
+    // Its own registered harnesses, so a machine that connects after they
+    // were registered, or rebuilds its copy, gets them (ADR 0026).
+    (
+        "harnesses",
+        "SELECT * FROM harnesses WHERE owner_machine IS NULL",
+    ),
 ];
 
 /// This machine's own global, harness, and machine instructions and global
@@ -887,6 +893,14 @@ pub fn mirror_machine(conn: &Connection, share: &MachineSnapshot) -> Result<()> 
         let fits = match table.table.as_str() {
             "instructions" => all("layer", &["global", "harness"]),
             "friction_policies" | "friction_policy_events" => all("scope", &["global"]),
+            // A machine shares only its own registrations.
+            "harnesses" => {
+                let index = table.columns.iter().position(|c| c == "owner_machine");
+                table
+                    .rows
+                    .iter()
+                    .all(|row| index.is_none_or(|index| row[index].is_null()))
+            }
             _ => true,
         };
         if !fits {
@@ -1277,7 +1291,12 @@ pub fn share_all_with(
             .collect();
         // This machine's own instructions and policies, once, for other
         // machines to show read-only; numbered as the renumbering left them.
-        if !machine.is_empty() {
+        // Its own registered harnesses go with them, and are reason enough
+        // to share on their own (ADR 0026), though the confirmation doesn't
+        // list them: they name only harnesses.
+        let registered = !machine_shared(tx, Some(service))?
+            && !crate::harness::own_for_others(tx)?.is_empty();
+        if !machine.is_empty() || registered {
             let body = Body {
                 scrubbed: None,
                 v: operation::BODY_VERSION,
@@ -1390,8 +1409,9 @@ pub fn migrate(snapshot: &mut WorkspaceSnapshot, schema: i64) -> Result<()> {
         match from {
             7 => step_7_to_8(snapshot)?,
             8 => step_8_to_9(snapshot)?,
-            9 => step_9_to_10(snapshot)?,
+            9 => refuse_harnesses(&snapshot.tables, "snapshot")?,
             10 => step_10_to_11(snapshot)?,
+            11 => step_11_to_12(snapshot)?,
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -1424,10 +1444,13 @@ pub fn migrate_machine(share: &mut MachineSnapshot, schema: i64) -> Result<()> {
             // before carries neither, and its instructions apply on every
             // machine, owned by the machine that shares them.
             8 => refuse_new_columns(&share.tables, 8)?,
-            // Schema 10 adds only tables no share carries.
-            9 => {}
-            // Schema 11 adds only columns of tables no share carries.
+            // Schema 10 adds `harnesses`: a share from before carries no
+            // registrations, which is right, since schema 9 had none.
+            9 => refuse_harnesses(&share.tables, "machine's share")?,
+            // Schema 11 adds only tables no share carries.
             10 => {}
+            // Schema 12 adds only columns of tables no share carries.
+            11 => {}
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -1466,11 +1489,24 @@ fn step_8_to_9(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
     refuse_new_columns(&snapshot.tables, 8)
 }
 
-/// Schema 10 only adds tables no snapshot carries: the links come from
+/// Schema 10 only adds `harnesses` (ADR 0026). A schema 9 snapshot or share
+/// carries no registrations, which is right, since schema 9 had none: it
+/// applies as it is, with that table empty.
+fn refuse_harnesses(tables: &[crate::sync::operation::SnapshotTable], what: &str) -> Result<()> {
+    if tables.iter().any(|table| table.table == "harnesses") {
+        return Err(Error::new(
+            ErrorCode::Storage,
+            format!("a {what} at schema 9 carries harnesses, which schema 9 doesn't have"),
+        ));
+    }
+    Ok(())
+}
+
+/// Schema 11 only adds tables no snapshot carries: the links come from
 /// `workspace.link` operations, and the applied log, the undo log, and the
-/// sync conflicts are each machine's own. A schema 9 snapshot applies as
+/// sync conflicts are each machine's own. A schema 10 snapshot applies as
 /// it is, linked nowhere.
-fn step_9_to_10(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
+fn step_10_to_11(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
     let new = [
         "workspace_links",
         "sync_applied",
@@ -1485,7 +1521,7 @@ fn step_9_to_10(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
         return Err(Error::new(
             ErrorCode::Storage,
             format!(
-                "a snapshot at schema 9 carries {}, which schema 9 doesn't have",
+                "a snapshot at schema 10 carries {}, which schema 10 doesn't have",
                 table.table
             ),
         ));
@@ -1493,10 +1529,10 @@ fn step_9_to_10(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
     Ok(())
 }
 
-/// Schema 11 only adds the time this machine received a row, which each
-/// machine stamps for itself: a schema 10 snapshot carries none, and its
+/// Schema 12 only adds the time this machine received a row, which each
+/// machine stamps for itself: a schema 11 snapshot carries none, and its
 /// rows get this machine's time received as they are written.
-fn step_10_to_11(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
+fn step_11_to_12(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
     let new = [
         ("log_lines", "applied_at"),
         ("friction_occurrences", "applied_at"),
@@ -1512,7 +1548,7 @@ fn step_10_to_11(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
             return Err(Error::new(
                 ErrorCode::Storage,
                 format!(
-                    "a snapshot at schema 10 carries {name}.{column}, which schema 10 doesn't have"
+                    "a snapshot at schema 11 carries {name}.{column}, which schema 11 doesn't have"
                 ),
             ));
         }

@@ -160,10 +160,7 @@ mod given_a_schema_8_machine_share {
     }
 }
 
-/// Schema 10 adds the links, the applied log, the undo log, and the sync
-/// conflicts (sync-service phase 6, FR-043), none of which a snapshot
-/// carries: links come from `workspace.link` operations, and the rest is
-/// this machine's own bookkeeping.
+/// Schema 10 adds `harnesses` (ADR 0026).
 mod given_a_schema_9_snapshot {
     use super::*;
 
@@ -175,14 +172,69 @@ mod given_a_schema_9_snapshot {
     }
 
     #[test]
-    fn when_it_carries_workspace_links_then_it_is_refused() {
-        let mut migrated = snapshot(&["workspaces", "workspace_links"]);
+    fn when_it_carries_harnesses_then_it_is_refused() {
+        let mut migrated = snapshot(&["workspaces", "harnesses"]);
         let error = migrate(&mut migrated, 9).unwrap_err();
         assert!(error.message.contains("doesn't have"));
     }
 }
 
 mod given_a_schema_9_machine_share {
+    use super::*;
+    use orcnotes_core::sync::operation::MachineSnapshot;
+    use orcnotes_core::sync::snapshot::migrate_machine;
+
+    fn share(tables: &[&str]) -> MachineSnapshot {
+        MachineSnapshot {
+            tables: tables
+                .iter()
+                .map(|table| SnapshotTable {
+                    table: (*table).to_owned(),
+                    columns: Vec::new(),
+                    rows: Vec::new(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn when_it_is_migrated_then_its_tables_are_unchanged() {
+        let mut migrated = share(&["instructions", "friction_policies"]);
+        migrate_machine(&mut migrated, 9).unwrap();
+        assert_eq!(migrated, share(&["instructions", "friction_policies"]));
+    }
+
+    #[test]
+    fn when_it_carries_harnesses_then_it_is_refused() {
+        let mut migrated = share(&["instructions", "harnesses"]);
+        let error = migrate_machine(&mut migrated, 9).unwrap_err();
+        assert!(error.message.contains("doesn't have"));
+    }
+}
+
+/// Schema 11 adds the links, the applied log, the undo log, and the sync
+/// conflicts (sync-service phase 6, FR-043), none of which a snapshot
+/// carries: links come from `workspace.link` operations, and the rest is
+/// this machine's own bookkeeping.
+mod given_a_schema_10_snapshot {
+    use super::*;
+
+    #[test]
+    fn when_it_is_migrated_then_its_tables_are_unchanged() {
+        let mut migrated = snapshot(&["workspaces", "entries"]);
+        migrate(&mut migrated, 10).unwrap();
+        assert_eq!(migrated, snapshot(&["workspaces", "entries"]));
+    }
+
+    #[test]
+    fn when_it_carries_workspace_links_then_it_is_refused() {
+        let mut migrated = snapshot(&["workspaces", "workspace_links"]);
+        let error = migrate(&mut migrated, 10).unwrap_err();
+        assert!(error.message.contains("doesn't have"));
+    }
+}
+
+mod given_a_schema_10_machine_share {
     use super::*;
     use orcnotes_core::sync::operation::MachineSnapshot;
     use orcnotes_core::sync::snapshot::migrate_machine;
@@ -197,15 +249,15 @@ mod given_a_schema_9_machine_share {
             }],
         };
         let mut migrated = share();
-        migrate_machine(&mut migrated, 9).unwrap();
+        migrate_machine(&mut migrated, 10).unwrap();
         assert_eq!(migrated, share());
     }
 }
 
-/// Schema 11 adds the time this machine received a log line, a friction
+/// Schema 12 adds the time this machine received a log line, a friction
 /// occurrence or settlement, a checkpoint or its settled item, and a retro
 /// (sync-service phase 6, FR-019), which each machine stamps for itself.
-mod given_a_schema_10_snapshot {
+mod given_a_schema_11_snapshot {
     use super::*;
 
     fn carrying(table: &str, column: &str) -> WorkspaceSnapshot {
@@ -221,21 +273,21 @@ mod given_a_schema_10_snapshot {
     #[test]
     fn when_it_is_migrated_then_its_tables_are_unchanged() {
         let mut migrated = snapshot(&["workspaces", "log_lines"]);
-        migrate(&mut migrated, 10).unwrap();
+        migrate(&mut migrated, 11).unwrap();
         assert_eq!(migrated, snapshot(&["workspaces", "log_lines"]));
     }
 
     #[test]
     fn when_its_log_lines_carry_a_time_received_then_it_is_refused() {
         let mut migrated = carrying("log_lines", "applied_at");
-        let error = migrate(&mut migrated, 10).unwrap_err();
+        let error = migrate(&mut migrated, 11).unwrap_err();
         assert!(error.message.contains("doesn't have"));
     }
 
     #[test]
     fn when_its_checkpoint_items_carry_a_time_settled_here_then_it_is_refused() {
         let mut migrated = carrying("checkpoint_items", "settled_applied_at");
-        let error = migrate(&mut migrated, 10).unwrap_err();
+        let error = migrate(&mut migrated, 11).unwrap_err();
         assert!(error.message.contains("doesn't have"));
     }
 }

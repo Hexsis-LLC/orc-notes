@@ -221,6 +221,11 @@ fn reads() -> Vec<(&'static str, Read)> {
             Box::new(|s| commands::session_log(s, None, "bench", "s01", None)),
         ),
         (
+            "session_overview",
+            Box::new(|s| commands::session_overview(s, None, "bench", "s01")),
+        ),
+        ("harnesses", Box::new(commands::harnesses)),
+        (
             "machine_instructions",
             Box::new(commands::machine_instructions),
         ),

@@ -6,7 +6,7 @@
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::instruction::{self, Moment};
-use crate::types::{HARNESSES, Reason, validate_harness, validate_name};
+use crate::types::{Reason, validate_name};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -184,7 +184,8 @@ pub fn acting(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Se
     Ok(session)
 }
 
-/// Starts a new session with its harness, one of [`HARNESSES`], and makes
+/// Starts a new session with its harness, built in or registered
+/// ([`crate::harness`]), and makes
 /// its start instructions pending. Refused with `STALE_SESSIONS` while
 /// another session of the workspace is stale (spec FR-041), and with
 /// `SESSION_EXISTS` while a session, live or deleted, holds the name ignoring
@@ -201,14 +202,14 @@ pub fn start(
     harness: &str,
 ) -> Result<Session> {
     validate_name(name, "session name")?;
-    validate_harness(harness)?;
+    crate::harness::check(conn, harness)?;
     crate::staleness::ensure_no_stale_sessions(conn, workspace, None)?;
     if let Some(other) = find_ignoring_case(conn, workspace, name)? {
         let other = other.name;
         return Err(Error::new(
             ErrorCode::SessionExists,
             format!(
-                "a session named '{other}' already exists, and names are unique regardless of case; run `orcnotes session resume {other}` to continue it"
+                "a session named '{other}' already exists, and names are unique regardless of case; run `orcnotes session resume {other} --harness {harness}` to continue it"
             ),
         ));
     }
@@ -335,8 +336,8 @@ pub struct HarnessChange {
 /// Resumes an open session, recording a new harness when given, and records
 /// a `resumed` event, after a `harness_changed` one when the harness changed,
 /// and makes the start instructions of its harness pending.
-/// A session whose stored harness isn't one of [`HARNESSES`], from before
-/// the set was closed, resumes only with a harness from the set. Refused
+/// It needs the harness it runs in now, refused with `HARNESS_REQUIRED`
+/// without one except on a replay, which keeps the session's (ADR 0026). Refused
 /// with `STALE_SESSIONS` while another session of the workspace is stale;
 /// the session being resumed doesn't count (spec FR-041).
 pub fn resume(
@@ -353,23 +354,40 @@ pub fn resume(
         ));
     }
     match harness {
-        Some(harness) => validate_harness(harness)?,
-        None if !HARNESSES.contains(&session.harness.as_str()) => {
-            return Err(Error::new(
-                ErrorCode::HarnessUnknown,
+        Some(harness) => crate::harness::check(conn, harness)?,
+        // An older build recorded `session.resume` without a harness, and its
+        // replay keeps the session's (ADR 0026).
+        None if crate::sync::scope::replaying() => {}
+        None => {
+            let harnesses = crate::harness::accepted_ids(conn)?;
+            // A recorded harness this machine doesn't accept any more would
+            // be refused, so the advice offers it only while it is accepted
+            // (review round 1 of #205).
+            let recorded = if harnesses.contains(&session.harness) {
                 format!(
-                    "the session '{}' records the harness '{}', which Orc Notes no longer knows; resume it with --harness <harness>, one of {}",
-                    session.name,
+                    "It recorded {}; if you still run there, run `orcnotes session resume {} --harness {}`, otherwise pass the harness you run in now",
+                    session.harness, session.name, session.harness,
+                )
+            } else {
+                format!(
+                    "It recorded {}, which this machine doesn't accept any more; pass the harness you run in now",
                     session.harness,
-                    HARNESSES.join(", ")
+                )
+            };
+            return Err(Error::new(
+                ErrorCode::HarnessRequired,
+                format!(
+                    "resuming the session '{}' needs --harness, the harness you run in now: one of {}. {recorded}",
+                    session.name,
+                    harnesses.join(", "),
                 ),
             )
             .with_details(json!({
-                "harness": session.harness,
-                "harnesses": HARNESSES,
+                "session": session.name,
+                "recorded": session.harness,
+                "harnesses": harnesses,
             })));
         }
-        None => {}
     }
     crate::staleness::ensure_no_stale_sessions(conn, workspace, Some(session.id))?;
     conn.execute(
@@ -400,6 +418,33 @@ pub fn resume(
         start_details(session.write_count),
     )?;
     Ok((started(conn, workspace, session.id)?, change))
+}
+
+/// A move between harnesses, from a `harness_changed` event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HarnessMove {
+    pub from: String,
+    pub to: String,
+    pub at: String,
+}
+
+/// Every move of `session` between harnesses, newest first (the track
+/// `session-overview-harness`, FR-018).
+pub fn harness_moves(conn: &Connection, session: &Session) -> Result<Vec<HarnessMove>> {
+    let mut stmt = conn.prepare(
+        "SELECT json_extract(details, '$.from'), json_extract(details, '$.to'), at
+           FROM session_events
+          WHERE session_id = ?1 AND kind = 'harness_changed'
+          ORDER BY id DESC",
+    )?;
+    let rows = stmt.query_map([session.id], |row| {
+        Ok(HarnessMove {
+            from: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+            to: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+            at: row.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// Lists the workspace's sessions, most recently active first: open ones, or

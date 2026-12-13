@@ -107,6 +107,13 @@ export const views: View[] = [
 		load: () => import('../../routes/w/[workspace]/instructions/+page.svelte')
 	},
 	{
+		name: "a session's Overview tab",
+		route: '/w/[workspace]/session/[session]/overview',
+		url: '/w/orc-notes/session/orchestrator/overview',
+		params: { ...ws, session: 'orchestrator' },
+		load: () => import('../../routes/w/[workspace]/session/[session]/overview/+page.svelte')
+	},
+	{
 		name: "a session's Log tab",
 		route: '/w/[workspace]/session/[session]/log',
 		url: '/w/orc-notes/session/orchestrator/log',
@@ -142,6 +149,14 @@ export const views: View[] = [
 		url: `/m/${omarchy.id}/w/orc-notes/map`,
 		params: onOmarchy,
 		load: () => import('../../routes/w/[workspace]/map/+page.svelte'),
+		machine: omarchy
+	},
+	{
+		name: "a session's Overview on Omarchy, read from its copy",
+		route: '/w/[workspace]/session/[session]/overview',
+		url: `/m/${omarchy.id}/w/orc-notes/session/orchestrator/overview`,
+		params: { ...onOmarchy, session: 'orchestrator' },
+		load: () => import('../../routes/w/[workspace]/session/[session]/overview/+page.svelte'),
 		machine: omarchy
 	},
 	{

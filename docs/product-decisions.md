@@ -227,6 +227,8 @@ Changed on 2026-11-29: an `every:<N>/<duration>` instruction's duration now coun
 
 Changed on 2026-12-01: `every:<N>` now counts N session writes from the instruction's latest acknowledgement in the session, not from multiples of the session's write count; the owner chose "Count from the ack" ([decision](#have-agents-acknowledge-due-instructions)).
 
+Changed on 2026-12-12: a session's harness is a built-in or registered one, and `session resume` requires `--harness`, so the harness a session records, and the harness instructions it gets, follow the harness it runs in after every resume ([decision](#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses)).
+
 ## Build a CLI proof of concept and dogfood it
 
 Accepted on 2026-11-29. The first build is a proof of concept: the `ornotes` CLI and its skill for Claude Code. The desktop app follows in the next track. From then on, the orchestrator tracks its own work on OR Notes in OR Notes. It records the friction, bugs, missing features, and instructions the owner keeps repeating, and turns them into improvements. Each finding becomes a GitHub issue labelled `dogfood` ([decision](#track-issues-in-github-issues)), and the orchestrator may approve the ones that serve existing decisions ([decision](#let-the-orchestrator-approve-routine-changes)). The proof of concept isn't a release: v1 still ships as one bundle with the desktop app ([decision](#ship-one-bundle-from-github-releases-macos-first)), and its skill still installs for Claude Code and Codex ([decision](#install-and-update-the-skill-from-the-cli)).
@@ -306,6 +308,8 @@ Changed on 2026-12-04: renaming a workspace also requires a reason, kept with th
 ## Make every write explicit
 
 Accepted on 2026-11-29. Nothing an agent writes depends on a default or on the environment. `entry add` requires `--status`. Every session write requires `--session`; the `ORNOTES_SESSION` environment variable is removed, and the output of every write names the session it acted in. Harness names come from a closed set, `claude-code`, `codex`, and `t3-code`, which grows only on purpose ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
+
+Changed on 2026-12-12: the set is no longer closed. `claude-code`, `codex`, and `t3-code` stay built in, and an agent registers any other harness once with `orcnotes harness add <id> --name <display name>`, which syncs to the owner's other machines. An unregistered harness is still refused ([decision](#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses)).
 
 ## Gate writes on a current, acknowledged skill
 
@@ -840,7 +844,7 @@ So closing the window follows a close behaviour set on each machine: **Ask every
 The orchestrator decided the rest under the owner's standing rules:
 
 - **Ask is the default.** The setting lives in `window.json` in the data folder, which only the desktop app reads and writes. A missing or damaged file reads as asking, so a bad file never hides the window or quits the app unasked.
-- **Never stranded.** The window is kept running only where something brings it back: on macOS always, and on Linux only while a bar shows the tray icon, checked at each close. Elsewhere closing quits, whatever the setting, as before.
+- **Never stranded.** The window is kept running only where something brings it back: on macOS while the menu bar item exists, and on Linux only while a bar shows the tray icon, checked at each close. Elsewhere closing quits, whatever the setting, as before.
 - **A menu bar item on macOS.** macOS gets the Linux tray's item, with Show Orc Notes and Quit Orc Notes, drawn as a template image of the mark (`docs/design/brand/menu-bar.svg`), so macOS colours it for light and dark menu bars.
 - **No Dock icon while the window is hidden.** Keeping Orc Notes running hides its Dock icon, so it lives in the menu bar alone, as the owner asked; showing the window again from anywhere brings the Dock icon back.
 - **Settings › General comes first,** above Updates, with this one row.
@@ -889,6 +893,36 @@ The owner then said, relayed by the orchestrator: "**Measure first:** done." So 
 Accepted on 2026-12-12. The owner decided, relayed by the orchestrator: "**Release:** phases 6 and 7 ship together as 0.7.0. The service and both machines upgrade together, and copies of other machines fold into one database where linked."
 
 So neither phase of two-way sync reaches a release alone. Only a 0.7.0 machine records the new operations; the release notes say to upgrade the sync service first, then every machine, and a 0.6.0 machine stops at the first operation it can't read, saying to update. Because the service deploys from `main`, every change to it before 0.7.0 keeps answering 0.6.0 machines as before. A workspace linked on a machine leaves its read-only copy for that machine's database; every other workspace stays in its copy. The orchestrator added, after review round 1 of [PR #206](https://github.com/Hexsis-LLC/orc-notes/pull/206) found that a 0.6.0 machine owning a linked workspace keeps no undo log and so can't rewind its own writes after it upgrades: `workspace link` and `workspace merge` refuse with `MACHINE_UPDATE_REQUIRED` while a machine the sync service lists that owns or links the workspace last reported a version before 0.7.0 ([spec](../.cadre/tracks/sync-service/spec.md), FR-050, NFR-011). A machine the service no longer lists isn't counted: it writes nothing more, and counting it would refuse every link to a workspace whose owning identity was removed and added back, with advice no update could follow, as review round 2 found.
+
+## Present Orc Notes in the README as a new product
+
+Accepted on 2026-12-12. The owner said, relayed by the orchestrator: "The "Coming from OR Notes" section can be removed from the README. I was the only user, and I still am. You can write the README from the point of view of this being a completely brand-new product, not assuming that anyone has migrated from it before or anything like that." So the root `README.md` presents Orc Notes as a new product, because the owner was its only user. It doesn't mention OR Notes, the move of the data folder from before the rename, or which earlier version of Orc Notes works with which. It keeps what a new user needs today: deploying the sync service from the release tag `v0.6.0` or a later one, upgrading the service before the machines when a new release comes out, and every install, update, and uninstall command. The docs in `docs/` keep the rename's runbook, [operations/rename-from-or-notes.md](operations/rename-from-or-notes.md), for a machine that still runs OR Notes.
+
+## Show each session's overview in the app, and let agents register harnesses
+
+Accepted on 2026-12-12. The owner said, relayed by the orchestrator: "I want the Orc Notes app to give the ability to look at different sessions and see the configuration of different sessions. Specifically, I want to see the session harness that's being used, etc. If we don't have the ability for a session to change its harness, then we should be able to do that as well, because sometimes you might use a meta harness like T3 code, for example. Because these meta harnesses sync with the harness underneath, which would be Claude code, if someone moves from Claude code to T3 code, they can continue the same session. But the harness information in this session that was started is no longer accurate, so the agent needs to be able to update that."
+
+Later the same day they added: "Don't we have custom harnesses able to be added? I thought I already told you that we should not assume we know all the harnesses. Seems like we only know about Claude Code, Codex, and T3 Code, but an agent should be able to be adding its own entries."
+
+The owner decided:
+
+1. A session's page shows four groups: its harness and every move between harnesses with when it happened; its machine, whether it's open or closed, and when it started, was last active, and closed; the instructions that apply to it (global, harness, machine, and workspace), which of them are pending, and its context check; and counts with links for its unfinished entries, what waits on you, and its fog, with links to its map and log.
+2. It's an Overview tab, first in the workspace's tab row whenever a session is chosen, before List, opened from the workspace's Sessions menu and from session names wherever they appear. Other machines' sessions open there too, read-only from their copies, like every other view.
+3. `orcnotes session resume <name>` requires `--harness`. A resume without it is refused with an error naming the flag and the harnesses. `session show` stays as it is.
+
+The orchestrator decided the rest under the owner's standing rules:
+
+4. An agent registers a harness once, and the CLI stays strict: `orcnotes harness add <id> --name <display name>`, with the ID in lowercase kebab-case, and `orcnotes harness list` lists them. `claude-code`, `codex`, and `t3-code` stay built in. Removing or renaming a harness is left out.
+5. Everything that takes a harness accepts a built-in or registered ID. Any other is still refused with `HARNESS_UNKNOWN`, whose advice says how to register it, so a typo never makes a new harness.
+6. Registered harnesses sync to the owner's other machines, like global and harness instructions, so a session or a harness instruction that names one works on every machine.
+7. The app shows a registered harness by its display name everywhere it shows a harness, and its Add a project page can put a custom harness into the copied prompt.
+8. The skill and the docs tell agents to pass `--harness` on every resume and to register their harness when it isn't listed.
+
+Asked whether a session's `orcnotes://` reference should open the Overview, the orchestrator kept it opening the session's filtered list ([ADR 0009](adr/0009-desktop-app-deep-links-and-routes.md)); the Overview's Copy link copies that reference.
+
+This reverses part of [Make every write explicit](#make-every-write-explicit): harness names no longer come from a closed set that grows only on purpose. The Cadre track `session-overview-harness` builds it ([spec](../.cadre/tracks/session-overview-harness/spec.md), [ADR 0026](adr/0026-registered-harnesses.md)).
+
+Changed on 2026-12-13: the owner approved the Overview's prototype (Pane v3) with Overview first in the tab row, then List, Map, Kanban, Activity, Instructions, and Log, where decision 2 first put it beside the Log tab. Relayed by the orchestrator; revision 2 of the track's spec says the same.
 
 ## Open
 

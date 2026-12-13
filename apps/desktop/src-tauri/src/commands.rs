@@ -15,6 +15,7 @@ use crate::state::AppState;
 use crate::updater::{CheckEvent, Checking};
 use crate::versions;
 use orcnotes_core::entry::{self, ListFilter};
+use orcnotes_core::machine::MachineRef;
 use orcnotes_core::map::{self, MapScope};
 use orcnotes_core::overview::{self, FogView};
 use orcnotes_core::reference::{self, Reference, Target, ViewFilter};
@@ -23,7 +24,9 @@ use orcnotes_core::types::StatusGroup;
 use orcnotes_core::updates::{self, ReleaseSource};
 use orcnotes_core::workflow_reference::workflow_reference;
 use orcnotes_core::workspace::{self, Workspace};
-use orcnotes_core::{instruction_read, note_history, session, skill};
+use orcnotes_core::{
+    harness, instruction, instruction_read, note_history, session, session_overview, skill,
+};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -81,6 +84,10 @@ impl FilterArgs {
 #[serde(deny_unknown_fields)]
 pub struct SetupArgs {
     pub harness: String,
+    /// The display name of a harness that isn't built in, which the prompt
+    /// registers (session-overview-harness FR-028).
+    #[serde(default)]
+    pub harness_name: Option<String>,
     pub repository: Option<String>,
     pub session: Option<String>,
     #[serde(default)]
@@ -677,6 +684,88 @@ pub fn session_log(
     })?)
 }
 
+/// A session's Overview (the track `session-overview-harness`, FR-017):
+/// from this machine's database, or from another machine's copy with the
+/// global, harness, and machine instructions this machine holds that apply
+/// on that machine (FR-020).
+pub fn session_overview(
+    state: &AppState,
+    machine: Option<&str>,
+    name: &str,
+    session: &str,
+) -> CommandResult {
+    let Some(machine) = machine else {
+        return value(state.read(|tx| session_overview::read(tx, &find(tx, name)?, session))?);
+    };
+    let copy = state.read_on(Some(machine), |tx| {
+        session_overview::read_copy(tx, &find(tx, name)?, session)
+    })?;
+    let harness = copy.session.harness.clone();
+    let applies = state.read(|tx| instruction::applicable_on(tx, &harness, Some(machine)))?;
+    value(copy.with_instructions(applies))
+}
+
+/// Every harness the app can name (FR-026): the built-in ones, this
+/// machine's registrations and those it keeps, then those only another
+/// machine's copy holds, one row per ID, named as this machine registered
+/// it, or else as it was first registered anywhere (ADR 0026).
+pub fn harnesses(state: &AppState) -> CommandResult {
+    let mut listed = state.read(harness::list)?;
+    // Each ID's earliest registration other than this machine's own.
+    let mut earliest: Vec<(harness::Harness, String)> = Vec::new();
+    let mut consider = |candidate: harness::Harness, added_at: String| match earliest
+        .iter_mut()
+        .find(|(held, _)| held.id == candidate.id)
+    {
+        Some(held) if added_at < held.1 => *held = (candidate, added_at),
+        Some(_) => {}
+        None => earliest.push((candidate, added_at)),
+    };
+    for (registered, added_at) in state.read(harness::registrations)? {
+        if registered.machine.is_some() {
+            consider(registered, added_at);
+        }
+    }
+    let held = orcnotes::holders::Holdings::read(state.dir())?;
+    for copy in &held.copies {
+        // A copy from before registrations holds none.
+        let Ok(mut store) = copy.open() else {
+            continue;
+        };
+        let Ok(theirs) = store.read(harness::registrations) else {
+            continue;
+        };
+        for (mut registered, added_at) in theirs {
+            if registered.machine.is_none() {
+                registered.machine = Some(MachineRef {
+                    id: copy.machine.id.clone(),
+                    name: copy.machine.name.clone(),
+                });
+            }
+            consider(registered, added_at);
+        }
+    }
+    for (registered, _) in earliest {
+        match listed.iter_mut().find(|known| known.id == registered.id) {
+            // Built-in harnesses and this machine's own keep their names.
+            Some(known) if known.built_in || known.machine.is_none() => {}
+            Some(known) => *known = registered,
+            None => listed.push(registered),
+        }
+    }
+    listed.sort_by_key(|harness| {
+        (
+            !harness.built_in,
+            if harness.built_in {
+                String::new()
+            } else {
+                harness.id.clone()
+            },
+        )
+    });
+    Ok(json!({ "harnesses": listed }))
+}
+
 /// The machine's instructions (FR-028).
 pub fn machine_instructions(state: &AppState) -> CommandResult {
     value(state.read(instruction_read::machine_instructions)?)
@@ -699,6 +788,7 @@ pub fn setup_prompt(options: &SetupArgs) -> CommandResult {
     let prompt =
         orcnotes_core::setup_prompt::setup_prompt(&orcnotes_core::setup_prompt::SetupOptions {
             harness: options.harness.clone(),
+            harness_name: options.harness_name.clone(),
             repository: options.repository.clone(),
             session: options.session.clone(),
             repository_rule: options.repository_rule,

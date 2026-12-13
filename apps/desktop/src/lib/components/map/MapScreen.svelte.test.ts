@@ -198,3 +198,17 @@ describe("Given AC-009's session map filtered by text, whose filter read fails",
 		);
 	});
 });
+
+describe("Given session s1's map", () => {
+	afterEach(() => clearMocks());
+
+	describe('When it shows', () => {
+		beforeEach(() => show(chainSession, { session: 's1' }));
+
+		it("Then its header opens s1's Overview", () => {
+			expect(document.querySelector('.root')?.querySelector('a')?.getAttribute('href')).toBe(
+				'/w/ws/session/s1/overview'
+			);
+		});
+	});
+});

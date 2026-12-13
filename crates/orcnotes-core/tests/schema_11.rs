@@ -1,19 +1,16 @@
-//! Schema 11: the time this machine received each row `changes --since`
-//! and `log --since` select by (sync-service phase 6, FR-019, AC-018). The
-//! migration backs up first and changes no row: a row from before it has
-//! no time received, and `--since` takes the time it was written instead.
+//! Schema 11: shared workspaces (sync-service phase 6, FR-043, AC-038).
+//! The migration backs up first, adds the machines that link each
+//! workspace, the log of operations applied in the service's order, the
+//! undo log, and the sync conflicts, and changes no row: a workspace from
+//! before it is linked nowhere, and no operation is logged as applied.
 
 use orcnotes_core::Store;
 use orcnotes_core::schema::{SCHEMA_VERSION, create_at_version};
 use orcnotes_core::store::DATABASE_FILE;
 use rusqlite::Connection;
 
-/// The time the writes of these tests are applied at.
-const APPLIED: &str = "2026-12-12T10:00:00Z";
-
 /// A database as schema 10 left it: the workspace `kept` with the session
-/// s1, its log line, its friction key with one occurrence and its
-/// settlement, its checkpoint with one unsettled item, and its retro.
+/// s1.
 fn schema_10() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
@@ -23,22 +20,14 @@ fn schema_10() -> tempfile::TempDir {
     conn.execute_batch(
         "INSERT INTO workspaces (id, name, created_at) VALUES (1, 'kept', 't');
          INSERT INTO sessions (id, workspace_id, name, harness, write_count, created_at, last_activity_at)
-             VALUES (1, 1, 's1', 'claude-code', 7, 't', 't');
-         INSERT INTO log_lines (id, session_id, text, written_at) VALUES (1, 1, 'Parsed.', 't');
-         INSERT INTO friction_keys (id, workspace_id, key, kind, created_at)
-             VALUES (1, 1, 'slow-build', 'tooling', 't');
-         INSERT INTO friction_occurrences (id, key_id, session_id, recorded_at) VALUES (1, 1, 1, 't');
-         INSERT INTO friction_settlements (id, key_id, session_id, outcome, covers_occurrence_id, settled_at)
-             VALUES (1, 1, 1, 'dismissed', 1, 't');
-         INSERT INTO checkpoints (id, session_id, number, opened_at, opened_by, opened_write_count)
-             VALUES (1, 1, 1, 't', 'run', 7);
-         INSERT INTO checkpoint_items (id, checkpoint_id, number, kind, log_line_id)
-             VALUES (1, 1, 1, 'log_line', 1);
-         INSERT INTO retros (id, session_id, number, summary, since, recorded_at)
-             VALUES (1, 1, 1, 'Went well.', 't', 't');",
+             VALUES (1, 1, 's1', 'claude-code', 7, 't', 't');",
     )
     .unwrap();
     dir
+}
+
+fn count(conn: &Connection, sql: &str) -> i64 {
+    conn.query_row(sql, [], |row| row.get(0)).unwrap()
 }
 
 fn act() -> (tempfile::TempDir, Store) {
@@ -47,25 +36,7 @@ fn act() -> (tempfile::TempDir, Store) {
     (dir, store)
 }
 
-/// The time received of the row `id` of `table`, in `column`.
-fn received(conn: &Connection, table: &str, column: &str, id: i64) -> Option<String> {
-    conn.query_row(
-        &format!("SELECT {column} FROM {table} WHERE id = ?1"),
-        [id],
-        |row| row.get(0),
-    )
-    .unwrap()
-}
-
-/// Runs `sql` as a write applied at [`APPLIED`].
-fn write(conn: &Connection, sql: &str) {
-    let (result, _) = orcnotes_core::sync::scope::record(APPLIED.to_owned(), None, || {
-        Ok(conn.execute_batch(sql)?)
-    });
-    result.unwrap();
-}
-
-mod given_a_schema_10_database {
+mod given_a_schema_10_database_holding_a_workspace {
     use super::*;
 
     mod when_the_store_opens {
@@ -82,21 +53,54 @@ mod given_a_schema_10_database {
         }
 
         #[test]
-        fn then_no_row_from_before_has_a_time_received() {
+        fn then_the_workspace_is_linked_nowhere() {
             let (_dir, store) = act();
-            let conn = store.connection();
-            let times: Vec<Option<String>> = [
-                ("log_lines", "applied_at"),
-                ("friction_occurrences", "applied_at"),
-                ("friction_settlements", "applied_at"),
-                ("checkpoints", "applied_at"),
-                ("checkpoint_items", "settled_applied_at"),
-                ("retros", "applied_at"),
-            ]
-            .iter()
-            .map(|(table, column)| received(conn, table, column, 1))
-            .collect();
-            assert_eq!(times, vec![None; 6]);
+            assert_eq!(
+                count(store.connection(), "SELECT COUNT(*) FROM workspace_links"),
+                0
+            );
+        }
+
+        #[test]
+        fn then_no_operation_is_logged_as_applied() {
+            let (_dir, store) = act();
+            assert_eq!(
+                count(store.connection(), "SELECT COUNT(*) FROM sync_applied"),
+                0
+            );
+        }
+
+        #[test]
+        fn then_the_undo_log_is_empty() {
+            let (_dir, store) = act();
+            assert_eq!(
+                count(store.connection(), "SELECT COUNT(*) FROM sync_undo"),
+                0
+            );
+        }
+
+        #[test]
+        fn then_there_are_no_sync_conflicts() {
+            let (_dir, store) = act();
+            assert_eq!(
+                count(store.connection(), "SELECT COUNT(*) FROM sync_conflicts"),
+                0
+            );
+        }
+
+        #[test]
+        fn then_the_workspace_and_its_session_are_unchanged() {
+            let (_dir, store) = act();
+            let row: (String, String, i64) = store
+                .connection()
+                .query_row(
+                    "SELECT w.name, s.name, s.write_count FROM workspaces w
+                       JOIN sessions s ON s.workspace_id = w.id WHERE w.id = 1",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(row, ("kept".to_owned(), "s1".to_owned(), 7));
         }
 
         #[test]
@@ -117,93 +121,113 @@ mod given_a_schema_10_database {
     }
 }
 
-mod given_a_write_applied_here {
+mod given_a_machine_linked_to_a_workspace {
     use super::*;
 
+    fn link(conn: &Connection, machine: &str) -> rusqlite::Result<usize> {
+        conn.execute(
+            "INSERT INTO workspace_links (workspace_id, machine, reason, linked_at, op)
+             VALUES (1, ?1, 'shared', 't', 'op-1')",
+            [machine],
+        )
+    }
+
     #[test]
-    fn when_it_logs_a_line_then_the_line_has_the_time_it_was_applied() {
+    fn when_the_same_machine_links_it_again_then_it_is_refused() {
         let (_dir, store) = act();
-        let conn = store.connection();
-        write(
-            conn,
-            "INSERT INTO log_lines (id, session_id, text, written_at) VALUES (2, 1, 'Again.', 't')",
-        );
+        link(store.connection(), "m-b").unwrap();
+        assert!(link(store.connection(), "m-b").is_err());
+    }
+
+    #[test]
+    fn when_another_machine_links_it_then_both_are_kept() {
+        let (_dir, store) = act();
+        link(store.connection(), "m-b").unwrap();
+        link(store.connection(), "m-c").unwrap();
         assert_eq!(
-            received(conn, "log_lines", "applied_at", 2).as_deref(),
-            Some(APPLIED)
+            count(store.connection(), "SELECT COUNT(*) FROM workspace_links"),
+            2
+        );
+    }
+}
+
+mod given_an_operation_logged_as_applied {
+    use super::*;
+
+    fn log(conn: &Connection, seq: Option<i64>, op: &str) -> rusqlite::Result<usize> {
+        conn.execute(
+            "INSERT INTO sync_applied (seq, op, workspace, machine, kind, state, applied_at)
+             VALUES (?1, ?2, 'w-1', 'm-a', 'entry.add', 'applied', 't')",
+            rusqlite::params![seq, op],
+        )
+    }
+
+    #[test]
+    fn when_the_same_operation_is_logged_again_then_it_is_refused() {
+        let (_dir, store) = act();
+        log(store.connection(), Some(1), "op-1").unwrap();
+        assert!(log(store.connection(), Some(2), "op-1").is_err());
+    }
+
+    #[test]
+    fn when_another_takes_its_place_in_the_services_order_then_it_is_refused() {
+        let (_dir, store) = act();
+        log(store.connection(), Some(1), "op-1").unwrap();
+        assert!(log(store.connection(), Some(1), "op-2").is_err());
+    }
+
+    #[test]
+    fn when_unconfirmed_operations_have_no_place_yet_then_each_is_kept() {
+        let (_dir, store) = act();
+        log(store.connection(), None, "op-1").unwrap();
+        log(store.connection(), None, "op-2").unwrap();
+        assert_eq!(
+            count(
+                store.connection(),
+                "SELECT COUNT(*) FROM sync_applied WHERE seq IS NULL"
+            ),
+            2
         );
     }
 
     #[test]
-    fn when_it_records_friction_then_the_occurrence_has_the_time_it_was_applied() {
+    fn when_its_state_is_not_one_replay_knows_then_it_is_refused() {
         let (_dir, store) = act();
-        let conn = store.connection();
-        write(
-            conn,
-            "INSERT INTO friction_occurrences (id, key_id, session_id, recorded_at) VALUES (2, 1, 1, 't')",
+        let refused = store.connection().execute(
+            "INSERT INTO sync_applied (seq, op, workspace, machine, kind, state, applied_at)
+             VALUES (1, 'op-1', 'w-1', 'm-a', 'entry.add', 'guessed', 't')",
+            [],
         );
-        assert_eq!(
-            received(conn, "friction_occurrences", "applied_at", 2).as_deref(),
-            Some(APPLIED)
-        );
+        assert!(refused.is_err());
+    }
+}
+
+mod given_a_sync_conflict {
+    use super::*;
+
+    fn raise(conn: &Connection, number: i64, op: &str) -> rusqlite::Result<usize> {
+        conn.execute(
+            "INSERT INTO sync_conflicts (number, seq, op, workspace_id, session_id, code, message, raised_at)
+             VALUES (?1, 1, ?2, 1, 1, 'ENTRY_NOT_FOUND', 'gone', 't')",
+            rusqlite::params![number, op],
+        )
     }
 
     #[test]
-    fn when_it_settles_friction_then_the_settlement_has_the_time_it_was_applied() {
+    fn when_another_takes_its_short_id_then_it_is_refused() {
         let (_dir, store) = act();
-        let conn = store.connection();
-        write(
-            conn,
-            "INSERT INTO friction_settlements (id, key_id, session_id, outcome, covers_occurrence_id, settled_at)
-                 VALUES (2, 1, 1, 'dismissed', 1, 't')",
-        );
-        assert_eq!(
-            received(conn, "friction_settlements", "applied_at", 2).as_deref(),
-            Some(APPLIED)
-        );
+        raise(store.connection(), 1, "op-1").unwrap();
+        assert!(raise(store.connection(), 1, "op-2").is_err());
     }
 
     #[test]
-    fn when_it_opens_a_checkpoint_then_the_checkpoint_has_the_time_it_was_applied() {
+    fn when_it_is_settled_other_than_by_redo_or_drop_then_it_is_refused() {
         let (_dir, store) = act();
-        let conn = store.connection();
-        write(
-            conn,
-            "INSERT INTO checkpoints (id, session_id, number, opened_at, opened_by, opened_write_count)
-                 VALUES (2, 1, 2, 't', 'run', 8)",
+        raise(store.connection(), 1, "op-1").unwrap();
+        let refused = store.connection().execute(
+            "UPDATE sync_conflicts SET settled_at = 't', settlement = 'ignore' WHERE number = 1",
+            [],
         );
-        assert_eq!(
-            received(conn, "checkpoints", "applied_at", 2).as_deref(),
-            Some(APPLIED)
-        );
-    }
-
-    #[test]
-    fn when_it_settles_a_checkpoint_item_then_the_item_has_the_time_it_was_settled_here() {
-        let (_dir, store) = act();
-        let conn = store.connection();
-        write(
-            conn,
-            "UPDATE checkpoint_items SET outcome = 'recorded', settled_at = 't' WHERE id = 1",
-        );
-        assert_eq!(
-            received(conn, "checkpoint_items", "settled_applied_at", 1).as_deref(),
-            Some(APPLIED)
-        );
-    }
-
-    #[test]
-    fn when_it_records_a_retro_then_the_retro_has_the_time_it_was_applied() {
-        let (_dir, store) = act();
-        let conn = store.connection();
-        write(
-            conn,
-            "INSERT INTO retros (id, session_id, number, summary, since, recorded_at)
-                 VALUES (2, 1, 2, 'Again.', 't', 't')",
-        );
-        assert_eq!(
-            received(conn, "retros", "applied_at", 2).as_deref(),
-            Some(APPLIED)
-        );
+        assert!(refused.is_err());
     }
 }

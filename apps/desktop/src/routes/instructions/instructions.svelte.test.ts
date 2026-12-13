@@ -3,6 +3,7 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Instruction } from '$lib/api';
 import { clearMocks, mockBackend } from '$lib/api/testing';
+import { setHarnesses } from '$lib/format/harness.svelte';
 import { settle } from '$lib/testing/entries';
 import Page from './+page.svelte';
 
@@ -273,5 +274,27 @@ describe("Given this machine's global i110, and the global i90 kept from mac, wh
 		it("Then i90 isn't listed under Global, where the applying ones are", () => {
 			expect(within(section(/^Global/)).queryByText('Instruction i90')).toBeNull();
 		});
+	});
+});
+
+describe('Given an instruction for the registered harness Pi', () => {
+	beforeEach(async () => {
+		setHarnesses([{ id: 'pi', name: 'Pi', built_in: false, machine: null }]);
+		mockBackend({
+			machine_instructions: () => ({
+				global: [],
+				harness: [{ harness: 'pi', instructions: [instruction('i7', 'harness', 'pi', 'start')] }]
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => {
+		clearMocks();
+		setHarnesses([]);
+	});
+
+	it('When the Instructions screen renders, then its group is headed by its display name', () => {
+		expect(within(section(/^Pi/)).getByText('Instruction i7')).toBeTruthy();
 	});
 });

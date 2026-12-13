@@ -143,7 +143,7 @@ mod given_a_dismissed_fog_item {
     fn when_the_session_is_resumed_then_it_is_marked_as_dismissed_with_its_reason() {
         let env = setup_dismissed();
 
-        let run = env.ok(&["session", "resume", "s1"]);
+        let run = env.ok(&["session", "resume", "s1", "--harness", "claude-code"]);
 
         assert!(run.stdout.contains("dismissed: answered"));
     }

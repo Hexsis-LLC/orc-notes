@@ -22,18 +22,23 @@
 
 	let tab = $derived(tabFor(page.route.id));
 	let session = $derived(
-		tab === 'log' ? (page.params.session ?? null) : page.url.searchParams.get('session')
+		tab === 'log' || tab === 'overview'
+			? (page.params.session ?? null)
+			: page.url.searchParams.get('session')
 	);
 
 	// The tabs' lineage: the workspace, then the tab (FR-038); an entry page
 	// or a session's or an entry's map sets its own. A session's Log tab
-	// names the session's log (FR-031).
+	// names the session's log (FR-031), and its Overview tab its overview
+	// (session-overview-harness FR-016).
 	setCrumbs(() => {
 		if (!tab) return null;
 		if (page.route.id?.startsWith('/w/[workspace]/map/')) return null;
 		// A list or Kanban filtered to a parent's children sets its own lineage.
 		if ((tab === 'list' || tab === 'kanban') && page.url.searchParams.has('parent')) return null;
 		if (tab === 'log') return [workspaceCrumb(key), { label: `${page.params.session} log` }];
+		if (tab === 'overview')
+			return [workspaceCrumb(key), { label: `${page.params.session} overview` }];
 		return [workspaceCrumb(key), { label: tabs.find((t) => t.id === tab)?.label ?? tab }];
 	});
 

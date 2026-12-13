@@ -34,7 +34,15 @@ mod given_the_session_s1 {
             let env = setup();
             let run = attempt(
                 &env,
-                &["--session", "nonexistent", "session", "resume", "s1"],
+                &[
+                    "--session",
+                    "nonexistent",
+                    "session",
+                    "resume",
+                    "s1",
+                    "--harness",
+                    "claude-code",
+                ],
             );
             (env, run)
         }
@@ -64,7 +72,18 @@ mod given_the_session_s1 {
     fn when_s1_is_resumed_with_session_naming_s1_then_it_exits_1_as_invalid_input() {
         let env = setup();
 
-        let run = attempt(&env, &["--session", "s1", "session", "resume", "s1"]);
+        let run = attempt(
+            &env,
+            &[
+                "--session",
+                "s1",
+                "session",
+                "resume",
+                "s1",
+                "--harness",
+                "claude-code",
+            ],
+        );
 
         assert_eq!(refusal(&run), (1, "INVALID_INPUT".to_owned()));
     }

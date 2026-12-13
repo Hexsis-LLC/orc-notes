@@ -10,7 +10,7 @@ use orcnotes_core::detect::Locator;
 use orcnotes_core::instruction::{self, Instruction, InstructionsView, Layer, PendingInstruction};
 use orcnotes_core::session::{self, Session};
 use orcnotes_core::session_work::WriteOptions;
-use orcnotes_core::types::{self, Reason};
+use orcnotes_core::types::Reason;
 use orcnotes_core::workflow_reference::WorkflowReference;
 use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{Error, ErrorCode};
@@ -124,9 +124,21 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             all_machines,
         }) => {
             let locator = ctx.locator();
+            let in_copy = ctx.reading().is_some();
+            // Another machine's copy holds only its own registrations, so
+            // the harness is checked against this machine first (review
+            // round 1 of #205).
+            if let (true, Some(harness)) = (in_copy, harness.as_deref()) {
+                ctx.read_this_machine(|tx| orcnotes_core::harness::check(tx, harness))?;
+            }
             let listed = ctx.read_db(|tx| {
                 let workspace = optional_workspace(tx, &locator)?.ok();
-                instruction::list(tx, workspace.as_ref(), *layer, harness.as_deref(), *removed)
+                let list = if in_copy {
+                    instruction::list_in_copy
+                } else {
+                    instruction::list
+                };
+                list(tx, workspace.as_ref(), *layer, harness.as_deref(), *removed)
             })?;
             let mut text = match (listed.is_empty(), removed) {
                 (true, false) => "No instructions.".to_owned(),
@@ -419,9 +431,6 @@ fn instruction_summary(instruction: &Instruction) -> String {
 /// session. With neither, it is refused, so no harness instruction is left
 /// out unnoticed (FR-018).
 fn view(harness: Option<&str>, ctx: &mut Context) -> CommandResult {
-    if let Some(harness) = harness {
-        types::validate_harness(harness)?;
-    }
     let session_name = ctx.session_flag.clone();
     if session_name.is_none() && harness.is_none() {
         return Err(Error::new(
@@ -431,6 +440,9 @@ fn view(harness: Option<&str>, ctx: &mut Context) -> CommandResult {
         .into());
     }
     let view = ctx.read(|tx, workspace| {
+        if let Some(harness) = harness {
+            orcnotes_core::harness::ensure_known(tx, harness)?;
+        }
         let harness = match (&session_name, harness) {
             (Some(name), _) => Some(session::find(tx, workspace, name)?.harness),
             (None, Some(harness)) => Some(harness.to_owned()),

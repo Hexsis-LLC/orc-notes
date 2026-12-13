@@ -13,6 +13,8 @@ import type {
 	FogItem,
 	Instruction,
 	LogLine,
+	Harness,
+	SessionOverview,
 	OtherMachine,
 	SyncedNow,
 	MapResult,
@@ -61,6 +63,8 @@ export const commandNames = [
 	'compare',
 	'activity',
 	'session_log',
+	'session_overview',
+	'harnesses',
 	'machine_instructions',
 	'workspace_instructions',
 	'build_reference',
@@ -236,6 +240,11 @@ export const api = {
 			session,
 			before
 		}),
+	/** A session's Overview: from this machine, or another machine's copy. */
+	sessionOverview: (workspace: string, session: string) =>
+		call<SessionOverview>('session_overview', { ...on(workspace), session }),
+	/** Every harness the app can name, built-in and registered. */
+	harnesses: () => call<{ harnesses: Harness[] }>('harnesses'),
 	machineInstructions: () =>
 		call<{
 			global: Instruction[];

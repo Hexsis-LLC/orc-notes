@@ -2271,6 +2271,11 @@ const MAP: &[Group] = &[
         kind: Kind::MachineLocal,
         rows: "1",
     },
+    Group {
+        table: "harnesses",
+        kind: Kind::MachineLocal,
+        rows: "1",
+    },
 ];
 
 /// A store holding two workspaces, `doomed` and `kept`, seeded alike across
@@ -2460,6 +2465,7 @@ fn seed_machine(tx: &Connection) -> orcnotes_core::Result<()> {
         "INSERT INTO machines (id, gid, name, slot, kind, added_at) VALUES (1, 'gid-machine', 'arch-laptop', 1, 'connected', '{AT}');
          INSERT INTO skill_acks (version, content_hash, acked_at) VALUES ('0.4.0', 'abc', '{AT}');
          INSERT INTO received_machine_shares (machine, received_at, tables) VALUES ('gid-other', '{AT}', '[]');
+         INSERT INTO harnesses (slug, name, added_at) VALUES ('pi', 'Pi', '{AT}');
          INSERT INTO sync_outbox (op, machine, machine_seq, workspace, kind, envelope, recorded_at)
              VALUES ('op-machine', 'gid-machine', 1, NULL, 'machine.add', '{{}}', '{AT}');
          INSERT INTO sync_state (key, value) VALUES ('machine_seq:gid-machine', '1');"

@@ -15,6 +15,7 @@ const MIGRATIONS: &[&str] = &[
     MIGRATION_9,
     MIGRATION_10,
     MIGRATION_11,
+    MIGRATION_12,
 ];
 
 /// Builds the schema only up to `target`, on a database that has none, so
@@ -83,6 +84,9 @@ fn after(conn: &Connection, version: i64) -> Result<()> {
     if version == 8 {
         conn.execute_batch(&history_trigger("workspace_renames"))?;
     }
+    if version == 10 {
+        conn.execute_batch(&gid_trigger("harnesses", "orcnotes_gid"))?;
+    }
     Ok(())
 }
 
@@ -106,6 +110,7 @@ pub const GLOBAL_ID_TABLES: &[&str] = &[
     "machines",
     "entry_checklist_items",
     "retros",
+    "harnesses",
 ];
 
 /// The global-ID tables as schema 6 made them, which its migration fills
@@ -999,6 +1004,22 @@ ALTER TABLE instructions ADD COLUMN owner_machine TEXT;
 CREATE INDEX instructions_owner ON instructions(owner_machine);
 "#;
 
+/// Schema 10 (ADR 0026): the harnesses agents register, this machine's own
+/// with no owner and those kept from other machines' copies owned by the
+/// machine they came from, one per ID and owner. The built-in harnesses
+/// have no row.
+const MIGRATION_10: &str = r#"
+CREATE TABLE harnesses (
+    id            INTEGER PRIMARY KEY,
+    gid           TEXT,
+    slug          TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    added_at      TEXT NOT NULL,
+    owner_machine TEXT
+);
+CREATE UNIQUE INDEX harnesses_owned ON harnesses(slug, IFNULL(owner_machine, ''));
+"#;
+
 /// Shared workspaces (sync-service phase 6, FR-043; ADRs 0027 and 0028).
 ///
 /// - `workspace_links`: the machines that link each workspace, from the
@@ -1018,7 +1039,7 @@ CREATE INDEX instructions_owner ON instructions(owner_machine);
 ///
 /// None of them travels in a snapshot or an operation's rows. It changes no
 /// row: a workspace from before it is linked nowhere.
-const MIGRATION_10: &str = r#"
+const MIGRATION_11: &str = r#"
 CREATE TABLE workspace_links (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     workspace_id INTEGER NOT NULL REFERENCES workspaces(id),
@@ -1078,7 +1099,7 @@ CREATE INDEX sync_conflicts_session ON sync_conflicts(session_id, settled_at);
 /// A trigger stamps each from the write's time applied, so every writer,
 /// replay and snapshots included, sets it the same way. It changes no row:
 /// a row from before it has none, and `--since` takes its time written.
-const MIGRATION_11: &str = r#"
+const MIGRATION_12: &str = r#"
 ALTER TABLE log_lines ADD COLUMN applied_at TEXT;
 ALTER TABLE friction_occurrences ADD COLUMN applied_at TEXT;
 ALTER TABLE friction_settlements ADD COLUMN applied_at TEXT;

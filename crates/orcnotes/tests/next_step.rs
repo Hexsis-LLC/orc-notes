@@ -630,7 +630,8 @@ mod given_unfinished_and_waiting_entries {
 
         fn act() -> String {
             let env = setup_waiting();
-            env.ok(&["session", "resume", "s1"]).stdout
+            env.ok(&["session", "resume", "s1", "--harness", "claude-code"])
+                .stdout
         }
 
         #[test]
@@ -653,7 +654,7 @@ mod given_unfinished_and_waiting_entries {
     fn when_the_session_is_resumed_as_json_then_its_waiting_entries_carry_the_next_step() {
         let env = setup_waiting();
 
-        let resumed = env.json(&["session", "resume", "s1"]);
+        let resumed = env.json(&["session", "resume", "s1", "--harness", "claude-code"]);
 
         assert_eq!(
             resumed["data"]["waiting_on_human"][0]["next_step"],

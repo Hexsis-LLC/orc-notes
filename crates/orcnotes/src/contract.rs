@@ -186,5 +186,8 @@ mod tests {
         "orcnotes sync rebuild <workspace> --reason",
         "orcnotes machine",
         "orcnotes machine add <name> --reason",
+        "orcnotes harness",
+        "orcnotes harness add <id> --name",
+        "orcnotes harness list",
     ];
 }

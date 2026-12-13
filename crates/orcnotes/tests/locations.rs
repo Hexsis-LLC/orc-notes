@@ -105,7 +105,15 @@ mod given_a_named_workspace_with_no_folder {
         run_ok(
             &env,
             &here,
-            &["--workspace", "q", "session", "resume", "s1"],
+            &[
+                "--workspace",
+                "q",
+                "session",
+                "resume",
+                "s1",
+                "--harness",
+                "claude-code",
+            ],
         );
 
         assert_eq!(location_in(&env.data, "q"), Some(folder(&here)));

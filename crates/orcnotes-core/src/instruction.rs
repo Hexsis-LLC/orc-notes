@@ -11,7 +11,7 @@ use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::machine::MachineRef;
 use crate::session::{self, Session};
-use crate::types::{Reason, StalenessRule, validate_harness, validate_slug};
+use crate::types::{Reason, StalenessRule, validate_slug};
 use crate::workflow_reference::{WorkflowReference, workflow_reference};
 use crate::workspace::Workspace;
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
@@ -954,7 +954,7 @@ pub fn add_scoped(
                     "a harness instruction needs a harness; give --harness <harness>",
                 )
             })?;
-            validate_harness(harness)?;
+            crate::harness::check(conn, harness)?;
             (Some(harness), None)
         }
         Layer::Global | Layer::Workspace if harness.is_some() => {
@@ -1386,8 +1386,36 @@ pub fn list(
     removed: bool,
 ) -> Result<Vec<Instruction>> {
     if let Some(harness) = harness {
-        validate_harness(harness)?;
+        crate::harness::check(conn, harness)?;
     }
+    listed(conn, workspace, layer, harness, removed)
+}
+
+/// [`list`] over another machine's read-only copy: the caller has checked
+/// `harness` against this machine, which accepts every harness the copy's
+/// machine does and more, so this checks only its shape. The copy holds
+/// only its own machine's registrations, so checking against it would
+/// refuse a harness this machine accepts (review round 1 of #205).
+pub fn list_in_copy(
+    conn: &Connection,
+    workspace: Option<&Workspace>,
+    layer: Option<Layer>,
+    harness: Option<&str>,
+    removed: bool,
+) -> Result<Vec<Instruction>> {
+    if let Some(harness) = harness {
+        crate::harness::validate_id(harness)?;
+    }
+    listed(conn, workspace, layer, harness, removed)
+}
+
+fn listed(
+    conn: &Connection,
+    workspace: Option<&Workspace>,
+    layer: Option<Layer>,
+    harness: Option<&str>,
+    removed: bool,
+) -> Result<Vec<Instruction>> {
     query(
         conn,
         &format!(
@@ -1430,6 +1458,37 @@ pub fn applicable(
         ),
         &[&harness, &workspace.map(|workspace| workspace.id)],
     )
+}
+
+/// The live global, harness, and machine instructions this database holds
+/// that apply to a session in `harness` on the machine `machine` (its global
+/// ID, or `None` for a machine that never connected), ordered by layer then
+/// ID: for another machine's session read from its copy (the track
+/// `session-overview-harness`, FR-020). Instructions kept from a machine the
+/// sync service no longer lists, or whose update is held back, don't apply.
+pub fn applicable_on(
+    conn: &Connection,
+    harness: &str,
+    machine: Option<&str>,
+) -> Result<Vec<Instruction>> {
+    validate_slug(harness, "harness")?;
+    let mut instructions = query(
+        conn,
+        "(layer = 'global' OR (layer = 'harness' AND harness = ?1))
+         AND NOT (owner_machine IS NOT NULL
+                  AND (EXISTS (SELECT 1 FROM sync_state WHERE key = 'unlisted_owner:' || owner_machine)
+                       OR EXISTS (SELECT 1 FROM sync_state WHERE key = 'held_instruction:' || gid)))
+         AND removed_at IS NULL",
+        &[&harness],
+    )?;
+    instructions.retain(|instruction| instruction.applies_on(machine));
+    instructions.sort_by_key(|instruction| match instruction.layer {
+        Layer::Global => 0,
+        Layer::Harness => 1,
+        Layer::Machine => 2,
+        Layer::Workspace => 3,
+    });
+    Ok(instructions)
 }
 
 /// The instructions due at a moment in a session in `workspace` and

@@ -355,7 +355,7 @@ mod given_a_session_with_5_writes_and_an_every_3_per_10m_instruction_never_due {
 
         fn act() -> (TestWorkspace, Session, Instruction) {
             let (mut test, workspace, started, combined) = setup();
-            test.write(|tx| session::resume(tx, &workspace, "s1", None));
+            test.write(|tx| session::resume(tx, &workspace, "s1", Some("claude-code")));
             ack_all(&mut test, "s1");
             age_start(&mut test, &started, ELEVEN_MINUTES);
             // The session started before the instruction was added, which a
@@ -624,7 +624,7 @@ mod given_a_session_with_5_writes {
         let workspace = test.workspace.clone();
         count_writes(&mut test, &workspace, &started, 5);
 
-        test.write(|tx| session::resume(tx, &workspace, "s1", None));
+        test.write(|tx| session::resume(tx, &workspace, "s1", Some("claude-code")));
 
         let events = test.read(|tx| session::recent_events(tx, &started, 1));
         assert_eq!(events[0].details, None);

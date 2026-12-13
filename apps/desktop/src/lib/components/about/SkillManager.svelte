@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
 	import { api, ApiError, type SkillStatus } from '$lib/api';
-	import { harnessName } from '$lib/format/harness';
+	import { harnessName } from '$lib/format/harness.svelte';
 	import { toasts } from '$lib/nav/toasts.svelte';
 	import ActionButton from '../settings/ActionButton.svelte';
 

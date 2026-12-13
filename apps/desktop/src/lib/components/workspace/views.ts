@@ -1,10 +1,17 @@
 import { resolve } from '$lib/nav/route';
 import type { IconName } from '../icons';
 
-/** The tabs of a workspace: its entry views, its activity, its instructions, and a session's log. */
-export type WorkspaceTab = 'list' | 'map' | 'kanban' | 'activity' | 'instructions' | 'log';
+/**
+ * The tabs of a workspace: its entry views, its activity, its instructions,
+ * and a chosen session's Overview and Log.
+ */
+export type WorkspaceTab =
+	'overview' | 'list' | 'map' | 'kanban' | 'activity' | 'instructions' | 'log';
 
-export const tabs: { id: Exclude<WorkspaceTab, 'log'>; label: string; icon: IconName }[] = [
+/** The tabs a chosen session adds: its Overview, first, and its Log, last. */
+export type SessionTab = 'overview' | 'log';
+
+export const tabs: { id: Exclude<WorkspaceTab, SessionTab>; label: string; icon: IconName }[] = [
 	{ id: 'list', label: 'List', icon: 'list' },
 	{ id: 'map', label: 'Map', icon: 'map' },
 	{ id: 'kanban', label: 'Kanban', icon: 'kanban' },
@@ -27,6 +34,8 @@ export function tabFor(routeId: string | null): WorkspaceTab | null {
 			return 'activity';
 		case '/w/[workspace]/instructions':
 			return 'instructions';
+		case '/w/[workspace]/session/[session]/overview':
+			return 'overview';
 		case '/w/[workspace]/session/[session]/log':
 			return 'log';
 		default:
@@ -35,7 +44,7 @@ export function tabFor(routeId: string | null): WorkspaceTab | null {
 }
 
 /** The path of a tab, without search parameters. */
-export function tabPath(workspace: string, tab: Exclude<WorkspaceTab, 'log'>): string {
+export function tabPath(workspace: string, tab: Exclude<WorkspaceTab, SessionTab>): string {
 	switch (tab) {
 		case 'list':
 			return resolve('/w/[workspace]/list', { workspace });
@@ -54,12 +63,17 @@ export function logPath(workspace: string, session: string): string {
 	return resolve('/w/[workspace]/session/[session]/log', { workspace, session });
 }
 
+/** A session's Overview tab (session-overview-harness FR-016). */
+export function overviewPath(workspace: string, session: string): string {
+	return resolve('/w/[workspace]/session/[session]/overview', { workspace, session });
+}
+
 /**
  * The search string a tab keeps when the person switches to it: the entry
  * views keep every filter, the activity feed keeps only the session, and
  * the instructions keep none.
  */
-export function tabSearch(tab: Exclude<WorkspaceTab, 'log'>, params: URLSearchParams): string {
+export function tabSearch(tab: Exclude<WorkspaceTab, SessionTab>, params: URLSearchParams): string {
 	if (tab === 'instructions') return '';
 	if (tab === 'activity') {
 		const session = params.get('session');

@@ -154,9 +154,9 @@ mod given_a_session_whose_stored_harness_is_outside_the_set {
         }
 
         #[test]
-        fn then_it_is_refused_as_an_unknown_harness() {
+        fn then_it_is_refused_as_needing_a_harness() {
             let (_, _, error) = act();
-            assert_eq!(error.code, ErrorCode::HarnessUnknown);
+            assert_eq!(error.code, ErrorCode::HarnessRequired);
         }
 
         #[test]
@@ -170,6 +170,16 @@ mod given_a_session_whose_stored_harness_is_outside_the_set {
             let (mut test, workspace, _) = act();
             let found = test.read(|tx| session::find(tx, &workspace, "s1"));
             assert_eq!(found.harness, "claude");
+        }
+
+        #[test]
+        fn then_its_advice_doesnt_resume_with_the_recorded_harness() {
+            let (_, _, error) = act();
+            assert!(
+                !error.message.contains("--harness claude`"),
+                "{}",
+                error.message
+            );
         }
     }
 

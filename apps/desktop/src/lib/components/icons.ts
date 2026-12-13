@@ -112,6 +112,11 @@ export const icons = {
 		]
 	],
 	arrowRight: [['path', { d: 'M5 12h14M13 6l6 6-6 6' }]],
+	// A session's Overview: a page ruled into a heading and two columns.
+	overview: [
+		['rect', { x: '3', y: '4.5', width: '18', height: '15', rx: '2.5' }],
+		['path', { d: 'M3 9.5h18M9 9.5v10' }]
+	],
 	log: [
 		['path', { d: 'M8 6h12M8 12h12M8 18h8' }],
 		['path', { d: 'M4 6h.01M4 12h.01M4 18h.01' }]

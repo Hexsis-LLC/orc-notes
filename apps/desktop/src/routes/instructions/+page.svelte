@@ -5,7 +5,7 @@
 	import InstructionRows from '$lib/components/instructions/InstructionRows.svelte';
 	import ReadOnlyNote from '$lib/components/instructions/ReadOnlyNote.svelte';
 	import '$lib/components/instructions/instructions.css';
-	import { harnessName } from '$lib/format/harness';
+	import { harnessName } from '$lib/format/harness.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 
 	// This machine's instructions and, on a connected machine, every other

@@ -6,6 +6,7 @@ pub mod conflict;
 pub mod entry;
 pub mod fog;
 pub mod friction;
+pub mod harness;
 pub mod instructions;
 pub mod log;
 pub mod machine;
@@ -66,5 +67,6 @@ fn dispatch(command: &Command, ctx: &mut Context) -> CommandResult {
         }) => conflict::settle(id, *redo, reason, ctx),
         Command::Sync(command) => sync::run(command, ctx.json),
         Command::Machine(command) => machine::run(command, ctx),
+        Command::Harness(command) => harness::run(command, ctx),
     }
 }

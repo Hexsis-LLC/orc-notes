@@ -144,18 +144,19 @@ mod given_a_database_one_schema_behind {
 // (ADR 0024). Schema 9 only adds `instructions.scope_machine` and
 // `owner_machine`, which an older database reads as NULL: every instruction
 // on every machine, owned by this one (sync-service phase 5). Schema 10
-// only adds the links, the applied and undo logs, and the sync conflicts,
-// which an older database reads as empty: linked nowhere (sync-service
-// phase 6). Schema 11 only adds the time this machine received a row, which
-// an older database reads as NULL: `--since` then takes the time written
-// (sync-service phase 6). A later schema must revisit which versions the app
-// reads before this pin changes.
+// only adds `harnesses`, which an older database's copy in memory holds
+// empty: no harness registered (ADR 0026). Schema 11 only adds the links,
+// the applied and undo logs, and the sync conflicts, which an older database
+// reads as empty: linked nowhere (sync-service phase 6). Schema 12 only adds
+// the time this machine received a row, which an older database reads as
+// NULL: `--since` then takes the time written (sync-service phase 6). A later
+// schema must revisit which versions the app reads before this pin changes.
 mod given_the_schemas_the_app_reads {
     use super::*;
 
     #[test]
-    fn then_they_are_3_to_11() {
-        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 11));
+    fn then_they_are_3_to_12() {
+        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 12));
     }
 }
 
