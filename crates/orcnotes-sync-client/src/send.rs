@@ -157,6 +157,15 @@ impl Limits<'_> {
         }
     }
 
+    /// Why the operations wait when another process held the database past
+    /// what the send's write could wait, in the words of its kind of limit.
+    fn held(self) -> String {
+        match self {
+            Limits::Fixed(_) => held_past_busy_timeout(),
+            Limits::Budget(_) => HELD.to_owned(),
+        }
+    }
+
     /// Readies `store` to write what the service answered, as that it
     /// accepted the send or asked for a resend, and gives how long that
     /// write may wait for the database. A fixed limit waits as any write
@@ -167,15 +176,6 @@ impl Limits<'_> {
     /// the next send gives them again, which the service answers with the
     /// seqs it first gave, so nothing is lost or doubled (review round 2 of
     /// PR #208, M).
-    /// Why the operations wait when another process held the database past
-    /// what the send's write could wait, in the words of its kind of limit.
-    fn held(self) -> String {
-        match self {
-            Limits::Fixed(_) => held_past_busy_timeout(),
-            Limits::Budget(_) => HELD.to_owned(),
-        }
-    }
-
     fn after_answer(self, store: &orcnotes_core::Store) -> orcnotes_core::Result<Duration> {
         match self {
             Limits::Fixed(_) => Ok(orcnotes_core::store::BUSY_TIMEOUT),
