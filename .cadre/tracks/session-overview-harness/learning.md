@@ -87,24 +87,33 @@ The scope-guards pattern doesn't apply: the track adds no rule over many rows or
 
 ### Inputs read
 
-Pending.
+- The approved Pane v3 and `docs/design/prototypes/session-overview/`; `commands.rs`, `ipc.rs` and every place a new read command is pinned (`build.rs`, `capabilities/default.json`, `tests/boundary.rs`, `tests/support/mod.rs`, `tests/renamed.rs`, `examples/bench_reads.rs`, the front end's `commandNames` and `views.svelte.test.ts`); `live.svelte.ts`, `events.ts`, `WorkspaceHeader.svelte`, `SessionsMenu.svelte`, the Add a project page; `tests/layout/`; docs/development/writing-tests.md.
 
 ### Task observations
 
-Pending.
+- T3.1 (72986cda): `session_overview` and `harnesses` in the Tauri crate. A copy holds `sessions` (with write_count and context_active_secs), `session_events` and `pending_instructions` through snapshot and replay, so a copy's Overview reads moves, the check and pending marks from the copy; its global, harness and machine instructions come from this machine's store, filtered to the copy's machine, and its workspace instructions from the copy. The check reads as Unknown ("Known only on <machine>") only when the copy holds no counted event. Bench: 0.2 ms and 0.0 ms.
+- T3.2 (ecd6afcf): the Overview route, its `/m/` form, the tab first in the header row and View menu, the page built to v3.
+- T3.3 (18b0a9d3): one `SessionLink` component links every session name to its Overview; a session map gained a header with "Open overview", since it had none; map lane names now open the Overview rather than the session map.
+- T3.4 (65c372c8): `harnessName` reads the root layout's live `harnesses` read, which also re-reads on sync-changed; Add a project's Other harness passes `harness_name` to the core.
+- T3.5 (658ec4f0): the Overview joins the every-view checks and gets its own layout spec, light and dark. Rendering it next to v3 caught three slips the tests had missed: a lost space in "Open · active", the missing "This machine" note, and the Moves label taking the instruction groups' `h4` rule.
+- T3.6 (aaeb10a2): a headless click-through of every path to the Overview found the dev fixtures' copied card naming a session the fixtures couldn't read.
 
 ### Decisions and corrections
 
-Pending.
+- Overview is the first tab whenever a session is chosen (owner, Pane v3), which goes past FR-016's "Overview and Log side by side"; a spec revision may be wanted.
+- Started's exact time uses the app's `exactTime`, as tooltips do, not v3's shorter form.
+- Settings' skill rows keep calling `harnessName`; the built-in names are the same from the list.
 
 ### Reusable pattern candidates
 
-Pending.
+- Compare a headless render of the built view with the approved prototype's screenshot at the same width: it catches spacing and copy slips that unit and layout tests pass.
+- Module-level Svelte state that a root layout feeds should read the live query directly, not be copied in an `$effect`; `svelte-autofixer` flags the copy.
+- Give `followX()` helpers that need `onMount` a one-line test component, so the test exercises the real lifecycle.
 
 ### Phase completion
 
-- Commit: pending
-- Human verification: pending
+- Commit: aaeb10a2
+- Human verification: run headless by the agent (16 checks), per the owner's rule that agents run every check
 
 ## Phase 4: The skill, the docs, and the pull request
 

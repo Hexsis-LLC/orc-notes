@@ -13,7 +13,7 @@
   "executionId": "2026-12-12T10-41-26-835Z",
   "trackId": "session-overview-harness",
   "status": "in_progress",
-  "checkpoint": "T3.4:completed",
+  "checkpoint": "T3.6:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -507,16 +507,28 @@
         "T3.3",
         "T3.4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "658ec4f0",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "src/lib/testing/views.ts gains this machine's Overview and Omarchy's copy's Overview, so the jsdom view checks (axe, no change commands, native controls) and the Playwright every-view check cover them (views.svelte.test.ts 159 pass). New tests/layout/overview.spec.ts: light and dark, macOS and Linux, 360 to 1512 px with no page scroll, overflow or overlap; Harness beside Basics and Its work beside Context check at 1280; the five groups stacked in v3's order at 360. Full Playwright layout suite 218 pass before the fixes, and overview, views and workspace specs 65 pass after; full vitest 1170 pass; svelte-check 0/0; eslint and prettier clean; autofixer clean on the Overview page. Headless screenshots, rendered in UTC with every name scrubbed and checked for leftovers, are in the scratchpad's p3-screens folder in v3's nine variants; the header row shows Overview first at every width (tabs with icons at 1280, without at 1000, View menu at 375), with no overflow.",
+      "approval": "Orchestrator's go-ahead for phase 3 on 2026-12-13 under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Comparing the renders with v3 found three slips, now fixed with tests: the heading's 'Open · active' lost its space, Basics didn't say 'This machine' beside this machine's name, and the Moves label took the instruction groups' h4 padding.",
+          "Started's exact time uses the app's exactTime format, as the tooltips do, which differs from v3's shorter '10 Dec 2026, 14:05'."
+        ],
+        "failedApproaches": [
+          "A string literal mustache for the separator's space: svelte-autofixer flags it, so the page uses &nbsp;."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.6 User Manual Verification, then the phase 3 learning and checkpoint.",
+        "sources": []
+      }
     },
     "T3.6": {
       "id": "T3.6",
@@ -531,15 +543,15 @@
         "T3.4",
         "T3.5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "aaeb10a255750596afc4ade9c3f963a00e33ce75",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Run headless by the agent in Chromium over the dev fixtures (vite dev on a private port, nothing opened on the desktop; decision: agents run every check headless). 16 of 16 checks passed: the Sessions menu opens the Overview; Overview is the first tab and Log the last; the waiting count opens the list filtered to the session and needs-human; Session map opens the session map, whose header opens the Overview back; an instruction opens on the Instructions screen focused on owner:id; a workspace card names its session's registered harness as Pi and its session opens the Overview on the machine's copy under /m/; the Log heading's session name opens the Overview; Omarchy's copy shows Pi by display name and Read-only in Basics; the Instructions screen names harness groups by display name; Add a project's Other harness keeps Copy off until ID and name are given, refuses a non-kebab ID inline with Copy off, and its prompt runs `orcnotes harness add pi-agent --name \"Pi Agent\"` before `session start`, with Copy on. The run found a fixture slip (the copied card's session had no overview in the fixtures), fixed in aaeb10a2. The real backend's reads over temporary stores are checked by apps/desktop/src-tauri/tests/session_overview.rs (12 tests), not by hand. Not checked: the Tauri window itself and a real second machine (by rule, no app window on the owner's desktop and nothing pointed at the owner's sync service).",
+      "approval": "Plan rule: every User Manual Verification is the agents' to run, headless and with test data (docs/product-decisions.md#let-agents-run-every-check-headless-never-the-owner).",
       "blocker": null
     },
     "P4": {
