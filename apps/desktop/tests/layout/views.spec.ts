@@ -54,3 +54,26 @@ for (const database of databaseScreens) {
 		});
 	});
 }
+
+// Add a project and Settings open on a fresh install, with no database
+// (issue #214), and fit at every width there too.
+for (const [url, heading] of [
+	['/add-project', 'Add a project'],
+	['/about', 'Settings']
+]) {
+	test.describe(`Given ${heading} with no database`, () => {
+		test(`When it opens, then it shows ${heading}, not the database screen`, async ({ page }) => {
+			await openView(page, url, 'macos', 1200, { database: 'missing' });
+
+			await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+		});
+
+		test(`When the window is resized from ${widths[0]} to ${widths.at(-1)} px, then at no width does anything scroll the page, stick out, or overlap`, async ({
+			page
+		}) => {
+			await openView(page, url, 'macos', widths[0], { database: 'missing' });
+
+			expect(await problemsAtEachWidth(page, widths)).toEqual({});
+		});
+	});
+}

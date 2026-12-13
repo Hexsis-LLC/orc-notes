@@ -63,6 +63,74 @@ mod given_no_database {
         let _ = commands::workspaces(&state);
         assert!(!dir.path().join("data").exists());
     }
+
+    /// The README's first steps, which create the database: `init` alone
+    /// refuses on a fresh install, before the skill is installed and
+    /// acknowledged (issue #214).
+    #[test]
+    fn when_a_read_is_refused_then_it_names_the_first_steps_in_order() {
+        let (_dir, state) = state();
+        let message = commands::workspaces(&state).unwrap_err().message;
+        let at = |step: &str| {
+            message
+                .find(step)
+                .unwrap_or_else(|| panic!("{step} isn't in: {message}"))
+        };
+        assert!(
+            at("`orcnotes skills install`") < at("`orcnotes skills ack`")
+                && at("`orcnotes skills ack`") < at("`orcnotes init`"),
+            "{message}"
+        );
+    }
+
+    /// Every command Add a project and Settings call while there's no
+    /// database, which open without one (issue #214).
+    fn open_add_a_project_and_settings(state: &AppState) -> Vec<(&'static str, bool)> {
+        let prompt = commands::setup_prompt(&commands::SetupArgs {
+            harness: "claude-code".to_owned(),
+            harness_name: None,
+            repository: None,
+            session: None,
+            repository_rule: false,
+        });
+        vec![
+            ("setup_prompt", prompt.is_ok()),
+            ("sync_status", commands::sync_status(state).is_ok()),
+            ("app_versions", commands::app_versions(state).is_ok()),
+            ("update_status", commands::update_status(state).is_ok()),
+            (
+                "data_move_record",
+                commands::data_move_record(state).is_ok(),
+            ),
+            (
+                "close_behaviour",
+                commands::close_behaviour(state, true).is_ok(),
+            ),
+        ]
+    }
+
+    #[test]
+    fn when_add_a_project_and_settings_open_then_each_of_their_commands_answers() {
+        let (_dir, state) = state();
+        let refused: Vec<_> = open_add_a_project_and_settings(&state)
+            .into_iter()
+            .filter(|(_, answered)| !answered)
+            .map(|(command, _)| command)
+            .collect();
+        assert_eq!(refused, Vec::<&str>::new());
+    }
+
+    #[test]
+    fn when_add_a_project_and_settings_open_then_no_database_is_created() {
+        let (dir, state) = state();
+        let _ = open_add_a_project_and_settings(&state);
+        assert!(
+            !dir.path()
+                .join("data")
+                .join(orcnotes_core::store::DATABASE_FILE)
+                .exists()
+        );
+    }
 }
 
 mod given_a_seeded_workspace {

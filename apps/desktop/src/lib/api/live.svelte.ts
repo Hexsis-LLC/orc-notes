@@ -2,7 +2,7 @@
 // window closing, or a test's mocks cleared); nothing is left to stop then.
 import { SvelteMap } from 'svelte/reactivity';
 import { onDataChanged, onRefresh } from './events';
-import { ApiError } from './errors';
+import { ApiError, databaseStateCodes } from './errors';
 
 /** When a live query last received data, for the toolbar's "updated" time. */
 class Freshness {
@@ -93,7 +93,11 @@ export class LiveQuery<T> {
 				return;
 			}
 			this.error = error;
-			this.#setFailing(true, this.error.message);
+			// A database that isn't ready isn't stale data: the database
+			// screen says so where work is read, and Add a project and
+			// Settings, which open without one, aren't "Not up to date"
+			// (issue #214).
+			this.#setFailing(!databaseStateCodes.includes(error.code), this.error.message);
 		} finally {
 			if (request === this.#request && !following) {
 				this.loading = false;

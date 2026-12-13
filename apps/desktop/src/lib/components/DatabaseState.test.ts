@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/svelte';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import DatabaseState from './DatabaseState.svelte';
 
 const status = (state: 'missing' | 'older' | 'newer') => ({
@@ -10,10 +10,24 @@ const status = (state: 'missing' | 'older' | 'newer') => ({
 });
 
 describe('Given no database', () => {
-	it('Then the screen tells the person to run orcnotes init', () => {
+	beforeEach(() => {
 		render(DatabaseState, { status: status('missing') });
+	});
 
-		expect(screen.getByText('orcnotes init')).toBeTruthy();
+	// `init` alone refuses on a fresh install, until the skill is installed
+	// and acknowledged, which creates the database (issue #214).
+	it('Then its steps run skills install, then skills ack, then init', () => {
+		const steps = screen
+			.getAllByRole('listitem')
+			.map((step) => step.querySelector('code')?.textContent);
+
+		expect(steps).toEqual(['orcnotes skills install', 'orcnotes skills ack', 'orcnotes init']);
+	});
+
+	it('Then it offers the Add a project prompt', () => {
+		expect(screen.getByRole('link', { name: 'Add a project' }).getAttribute('href')).toBe(
+			'/add-project'
+		);
 	});
 });
 

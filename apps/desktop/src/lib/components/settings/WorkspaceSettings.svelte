@@ -107,6 +107,9 @@
 		{#each shown as card (`${card.machine?.id ?? 'here'}/${card.name}`)}
 			<WorkspaceRow {card} ondelete={open} />
 		{/each}
+	{:else if cards.error?.code === 'DATABASE_MISSING'}
+		<!-- A fresh install opens Settings before any workspace exists (issue #214). -->
+		<p class="sub">No workspaces yet.</p>
 	{:else if cards.error}
 		<p class="sub">Couldn't read the workspaces: {cards.error.message}</p>
 	{/if}

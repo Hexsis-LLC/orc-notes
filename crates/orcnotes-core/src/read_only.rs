@@ -35,7 +35,8 @@ pub fn readable(version: i64) -> bool {
 pub enum DatabaseState {
     /// At a schema the app reads: this core's, or [`OLDEST_READABLE`] and later.
     Ready,
-    /// No database yet: `orcnotes init` creates it.
+    /// No database yet: the first CLI command that needs one creates it,
+    /// `orcnotes skills ack` on a fresh install.
     Missing,
     /// Older than the app reads: the CLI migrates it on its next run.
     Older,
