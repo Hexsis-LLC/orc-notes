@@ -2,7 +2,7 @@
 # Measure the orcnotes CLI against the response-time targets of NFR-001 of
 # tracks tracking-health and retro-findings: with a release build and a
 # workspace of 1,000 entries, 5,000 log lines, and about 100,000 settled
-# checkpoint items, reads average under 50 ms and writes under 100 ms,
+# checkpoint items, reads, `orcnotes waiting` among them, average under 50 ms and writes under 100 ms,
 # including a write that opens a checkpoint over entries with checklists,
 # revisit times, and blockers, and a `log add` with two follow-ups;
 # `orcnotes retro` averages under 200 ms, and `orcnotes session check`,
@@ -113,6 +113,39 @@ for n in $(seq 601 700); do
   s entry next "e$((n + 100))" --next-step "Wait for it." --next-by agent --revisit 3d >/dev/null
   s entry link "e$((n + 200))" --blocked-by "e$((n + 300))" >/dev/null
 done
+# 50 entries waiting on the human, each with a human note, which the timed
+# `orcnotes waiting` reads with each one's versions.
+echo "Seeding entries waiting on the human..."
+cat >"$WORK/note.md" <<'NOTE'
+## What this is
+
+A seeded entry.
+
+## What I need from you
+
+An answer.
+
+## Why it needs you
+
+Only a person can give it.
+
+## Options
+
+1. Yes.
+2. No.
+
+## My recommendation
+
+Option 1.
+
+## How to answer
+
+Tell me in the chat.
+NOTE
+for n in $(seq 401 450); do
+  s entry status "e$n" doing --next-step "Ask the user." --next-by agent >/dev/null
+  s entry status "e$n" needs-human --human-note-file "$WORK/note.md" --next-step "Wait for the answer." --next-by human >/dev/null
+done
 
 TIMEFORMAT=%R
 
@@ -131,6 +164,7 @@ average_ms() {
 
 list() { "$BIN" entry list --all >/dev/null; }
 show() { "$BIN" entry show "e$1"; }
+waiting() { "$BIN" waiting; }
 add() { s entry add "Timed entry $1" --workflow work --status todo --next-step "Start it." --next-by agent; }
 status() { s entry status "e$1" doing --next-step "Finish it." --next-by agent; }
 follow_ups() {
@@ -149,6 +183,7 @@ reload() { s session check --reload; }
 
 list_ms=$(average_ms list)
 show_ms=$(average_ms show)
+waiting_ms=$(average_ms waiting)
 add_ms=$(average_ms add)
 status_ms=$(average_ms status)
 follow_ups_ms=$(average_ms follow_ups)
@@ -182,15 +217,17 @@ if [ "$added" -ne 50 ] || [ "$moved" -ne 50 ] || [ "$followed" -ne 100 ] || [ "$
   exit 1
 fi
 
-read_ms=$(awk -v a="$list_ms" -v b="$show_ms" 'BEGIN { printf "%.1f", (a + b) / 2 }')
+read_ms=$(awk -v a="$list_ms" -v b="$show_ms" -v c="$waiting_ms" 'BEGIN { printf "%.1f", (a + b + c) / 3 }')
 write_ms=$(awk -v a="$add_ms" -v b="$status_ms" -v c="$follow_ups_ms" -v d="$opening_ms" \
   'BEGIN { printf "%.1f", (a + b + c + d) / 4 }')
 slowest_write=$(awk -v a="$add_ms" -v b="$status_ms" -v c="$follow_ups_ms" -v d="$opening_ms" \
   'BEGIN { m = a; if (b > m) m = b; if (c > m) m = c; if (d > m) m = d; print m }')
-slowest_read=$(awk -v a="$list_ms" -v b="$show_ms" 'BEGIN { print (a > b ? a : b) }')
+slowest_read=$(awk -v a="$list_ms" -v b="$show_ms" -v c="$waiting_ms" \
+  'BEGIN { m = a; if (b > m) m = b; if (c > m) m = c; print m }')
 
 echo "entry list:                      ${list_ms} ms"
 echo "entry show:                      ${show_ms} ms"
+echo "waiting:                         ${waiting_ms} ms"
 echo "entry add:                       ${add_ms} ms"
 echo "entry status:                    ${status_ms} ms"
 echo "log add with two follow-ups:     ${follow_ups_ms} ms"
