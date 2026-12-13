@@ -952,7 +952,7 @@ pub fn events_after(
 ) -> Result<Vec<SessionEvent>> {
     let session_row = filter_row(conn, workspace, session)?;
     let mut stmt = conn.prepare(&format!(
-        "{EVENT_SELECT} WHERE s.workspace_id = ?1 AND ev.at > ?2
+        "{EVENT_SELECT} WHERE s.workspace_id = ?1 AND COALESCE(ev.applied_at, ev.at) > ?2
            AND (?3 IS NULL OR s.id = ?3)
          ORDER BY ev.id DESC"
     ))?;

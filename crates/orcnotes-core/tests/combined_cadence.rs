@@ -681,7 +681,7 @@ fn age_start(test: &mut TestWorkspace, session: &Session, seconds: i64) {
 
 /// Moves every instruction event later than `seconds` ago to that time.
 fn age_instruction_events_before(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &rusqlite::Connection,
     seconds: i64,
 ) -> orcnotes_core::Result<()> {
     let at = clock::seconds_ago(seconds);

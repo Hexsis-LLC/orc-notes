@@ -2224,6 +2224,14 @@ pub fn set_workflow_with(
 pub struct VersionInfo {
     pub version: i64,
     pub written_at: String,
+    /// The machine that wrote it, by name, or `None` for a version written
+    /// before the machine connected (sync-service FR-019).
+    pub written_on: Option<String>,
+    /// Whether its number is settled: `false` while its operation, or one
+    /// before it, waits for the sync service's order, which may still
+    /// renumber it (sync-service FR-019, ADR 0028).
+    #[serde(rename = "final")]
+    pub is_final: bool,
     pub session: String,
     pub changed: Vec<String>,
     /// Why the version was written, or `None` when no reason was recorded.
@@ -2242,6 +2250,14 @@ pub struct VersionDetail {
     pub entry: String,
     pub version: i64,
     pub written_at: String,
+    /// The machine that wrote it, by name, or `None` for a version written
+    /// before the machine connected (sync-service FR-019).
+    pub written_on: Option<String>,
+    /// Whether its number is settled: `false` while its operation, or one
+    /// before it, waits for the sync service's order, which may still
+    /// renumber it (sync-service FR-019, ADR 0028).
+    #[serde(rename = "final")]
+    pub is_final: bool,
     pub session: String,
     pub changed: Vec<String>,
     /// Why the version was written, or `None` when no reason was recorded.
@@ -2251,14 +2267,35 @@ pub struct VersionDetail {
     pub snapshot: Snapshot,
 }
 
+/// The first version of the entry's history up to `v`, the version row in
+/// the query, whose operation waits for the sync service's order, or NULL
+/// when none does: confirmed operations always come before unconfirmed
+/// ones, so a version is final exactly when this is NULL (sync-service
+/// FR-019, ADR 0028).
+const UNSETTLED: &str = "(SELECT w.version FROM entry_versions w
+      JOIN sync_applied a ON a.op = w.op
+     WHERE w.entry_id = v.entry_id AND w.version <= v.version AND a.state = 'unconfirmed'
+     LIMIT 1)";
+
+/// The name of the machine that wrote `v`, the version row in the query:
+/// as the machines this one knows name it, or, for this machine, which may
+/// not be among them, as the sync service last named it.
+const WRITTEN_ON: &str = "COALESCE(
+       (SELECT m.name FROM machines m WHERE m.gid = v.written_on ORDER BY m.id DESC LIMIT 1),
+       (SELECT b.value FROM sync_state a, sync_state b
+         WHERE a.key = 'this_machine' AND a.value = v.written_on
+           AND b.key = 'this_machine_name'))";
+
 fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<VersionInfo>> {
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare(&format!(
         "SELECT v.version, v.written_at, s.name, v.changed, v.snapshot, v.reason,
-                v.human_note IS NOT NULL
+                v.human_note IS NOT NULL,
+                {WRITTEN_ON},
+                {UNSETTLED} IS NULL
            FROM entry_versions v
            JOIN sessions s ON s.id = v.session_id
-          WHERE v.entry_id = ?1 AND (?2 IS NULL OR v.version = ?2) ORDER BY v.version",
-    )?;
+          WHERE v.entry_id = ?1 AND (?2 IS NULL OR v.version = ?2) ORDER BY v.version"
+    ))?;
     let rows = stmt.query_map(params![row, only], |r| {
         Ok((
             r.get::<_, i64>(0)?,
@@ -2268,14 +2305,28 @@ fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<Ve
             r.get::<_, String>(4)?,
             r.get::<_, Option<String>>(5)?,
             r.get::<_, bool>(6)?,
+            r.get::<_, Option<String>>(7)?,
+            r.get::<_, bool>(8)?,
         ))
     })?;
     let mut versions = Vec::new();
     for item in rows {
-        let (version, written_at, session, changed, snapshot, reason, has_human_note) = item?;
+        let (
+            version,
+            written_at,
+            session,
+            changed,
+            snapshot,
+            reason,
+            has_human_note,
+            written_on,
+            is_final,
+        ) = item?;
         versions.push(VersionInfo {
             version,
             written_at,
+            written_on,
+            is_final,
             session,
             changed: serde_json::from_str(&changed)?,
             reason,
@@ -2313,6 +2364,8 @@ pub fn show_version(
         entry: canonical_id(conn, row)?,
         version: info.version,
         written_at: info.written_at,
+        written_on: info.written_on,
+        is_final: info.is_final,
         session: info.session,
         changed: info.changed,
         reason: info.reason,
@@ -2662,15 +2715,17 @@ pub fn parse_since(text: &str) -> Result<Since> {
     Ok(Since::Time(time))
 }
 
-/// The time a point in history stands for: the time itself, or the time a
-/// version was written.
+/// The time a point in history stands for: the time itself, or the time
+/// this machine received a version, which `--since` selects by
+/// (sync-service FR-019): its time written when it has none.
 pub fn since_time(conn: &Connection, workspace: &Workspace, since: &Since) -> Result<String> {
     match since {
         Since::Time(time) => Ok(time.clone()),
         Since::Version { entry, version } => {
             let row = find_row(conn, workspace, entry)?;
             conn.query_row(
-                "SELECT written_at FROM entry_versions WHERE entry_id = ?1 AND version = ?2",
+                "SELECT COALESCE(applied_at, written_at) FROM entry_versions
+                  WHERE entry_id = ?1 AND version = ?2",
                 params![row, version],
                 |r| r.get(0),
             )
@@ -2708,6 +2763,9 @@ pub struct Change {
     pub drifting: bool,
     pub version: i64,
     pub written_at: String,
+    /// Whether its latest version's number is settled ([`VersionInfo`]).
+    #[serde(rename = "final")]
+    pub is_final: bool,
     pub changed: Vec<String>,
     /// The reason for each version written since the point, oldest first.
     pub reasons: Vec<VersionReason>,
@@ -2748,7 +2806,8 @@ pub fn changes_since(
            JOIN entries e ON e.id = v.entry_id
            JOIN sessions s ON s.id = e.session_id
           WHERE e.workspace_id = ?1 AND s.deleted_at IS NULL
-            AND (?2 IS NULL OR v.written_at > ?2) AND (?3 IS NULL OR v.id > ?3)
+            AND (?2 IS NULL OR COALESCE(v.applied_at, v.written_at) > ?2)
+            AND (?3 IS NULL OR v.id > ?3)
             AND (?4 IS NULL OR s.id = ?4)
           ORDER BY v.id",
     )?;
@@ -2790,10 +2849,13 @@ pub fn changes_since(
     let mut changes = Vec::new();
     for (row, _, fields, reasons) in ordered {
         let entry = load(conn, row)?;
-        let written_at: String = conn.query_row(
-            "SELECT written_at FROM entry_versions WHERE entry_id = ?1 ORDER BY version DESC LIMIT 1",
+        let (written_at, is_final): (String, bool) = conn.query_row(
+            &format!(
+                "SELECT v.written_at, {UNSETTLED} IS NULL FROM entry_versions v
+                  WHERE v.entry_id = ?1 ORDER BY v.version DESC LIMIT 1"
+            ),
             [row],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         changes.push(Change {
             id: entry.id,
@@ -2809,6 +2871,7 @@ pub fn changes_since(
             drifting: entry.drifting,
             version: entry.version,
             written_at,
+            is_final,
             changed: fields,
             reasons,
         });

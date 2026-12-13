@@ -2,6 +2,7 @@
 
 pub mod changes;
 pub mod checkpoint;
+pub mod conflict;
 pub mod entry;
 pub mod fog;
 pub mod friction;
@@ -59,6 +60,10 @@ fn dispatch(command: &Command, ctx: &mut Context) -> CommandResult {
         Command::Show(args) => reference::show(args, ctx),
         Command::Skills(command) => skills::run(command, ctx),
         Command::Update(args) => update::run(args),
+        Command::Sync(crate::cli::SyncCommand::Show { id }) => conflict::show(id.as_deref(), ctx),
+        Command::Sync(crate::cli::SyncCommand::Settle {
+            id, redo, reason, ..
+        }) => conflict::settle(id, *redo, reason, ctx),
         Command::Sync(command) => sync::run(command, ctx.json),
         Command::Machine(command) => machine::run(command, ctx),
     }

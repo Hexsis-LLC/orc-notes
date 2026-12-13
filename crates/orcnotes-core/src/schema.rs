@@ -13,6 +13,8 @@ const MIGRATIONS: &[&str] = &[
     MIGRATION_7,
     MIGRATION_8,
     MIGRATION_9,
+    MIGRATION_10,
+    MIGRATION_11,
 ];
 
 /// Builds the schema only up to `target`, on a database that has none, so
@@ -995,4 +997,108 @@ const MIGRATION_9: &str = r#"
 ALTER TABLE instructions ADD COLUMN scope_machine TEXT;
 ALTER TABLE instructions ADD COLUMN owner_machine TEXT;
 CREATE INDEX instructions_owner ON instructions(owner_machine);
+"#;
+
+/// Shared workspaces (sync-service phase 6, FR-043; ADRs 0027 and 0028).
+///
+/// - `workspace_links`: the machines that link each workspace, from the
+///   `workspace.link` operations in the service's order, by the machine's
+///   global ID. The machine that first shared a workspace counts as linked
+///   without a row where it's that machine's own or its copy; a machine that
+///   links it keeps a row for it with `first` set.
+/// - `sync_applied`: the log of operations applied to this database, with
+///   the service's `seq` once it's known (an own write applied at once has
+///   none until the service confirms it) and what applying it did. A
+///   version is final when its operation and every one before it are
+///   confirmed, which this log answers.
+/// - `sync_undo`: what undoes each own operation applied ahead of the
+///   service's order, so replay can rewind it.
+/// - `sync_conflicts`: each operation that no longer fits, with the short
+///   ID `sc<N>` every machine gives it, and how it was settled.
+///
+/// None of them travels in a snapshot or an operation's rows. It changes no
+/// row: a workspace from before it is linked nowhere.
+const MIGRATION_10: &str = r#"
+CREATE TABLE workspace_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id),
+    machine TEXT NOT NULL,
+    first INTEGER NOT NULL DEFAULT 0,
+    reason TEXT,
+    linked_at TEXT NOT NULL,
+    op TEXT
+);
+CREATE UNIQUE INDEX workspace_links_machine ON workspace_links(workspace_id, machine);
+CREATE TABLE sync_applied (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    seq INTEGER UNIQUE,
+    op TEXT NOT NULL UNIQUE,
+    workspace TEXT NOT NULL,
+    machine TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN
+        ('unconfirmed', 'applied', 'noop', 'moot', 'conflict', 'dropped', 'erased')),
+    applied_at TEXT NOT NULL
+);
+CREATE INDEX sync_applied_workspace ON sync_applied(workspace, seq);
+CREATE TABLE sync_undo (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    op TEXT NOT NULL REFERENCES sync_applied(op),
+    undo TEXT NOT NULL
+);
+CREATE INDEX sync_undo_op ON sync_undo(op, id);
+CREATE TABLE sync_conflicts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    number INTEGER NOT NULL UNIQUE,
+    seq INTEGER NOT NULL,
+    op TEXT NOT NULL UNIQUE,
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id),
+    session_id INTEGER REFERENCES sessions(id),
+    code TEXT NOT NULL,
+    message TEXT NOT NULL,
+    held_with TEXT,
+    user_said INTEGER NOT NULL DEFAULT 0,
+    raised_at TEXT NOT NULL,
+    settled_at TEXT,
+    settled_by_op TEXT,
+    settlement TEXT CHECK (settlement IN ('redo', 'drop')),
+    reason TEXT
+);
+CREATE INDEX sync_conflicts_session ON sync_conflicts(session_id, settled_at);
+"#;
+
+/// The time this machine received each row `changes --since` and
+/// `log --since` select by, beside the history tables' `applied_at`
+/// (sync-service phase 6, FR-019; ADR 0028): a log line, a friction
+/// occurrence or settlement, a checkpoint, and a retro get it when they are
+/// written here, and a checkpoint item when it is settled here. A row of
+/// another machine arrives later than it was written, so selecting by the
+/// time written would leave it out of a window it reached this machine in.
+///
+/// A trigger stamps each from the write's time applied, so every writer,
+/// replay and snapshots included, sets it the same way. It changes no row:
+/// a row from before it has none, and `--since` takes its time written.
+const MIGRATION_11: &str = r#"
+ALTER TABLE log_lines ADD COLUMN applied_at TEXT;
+ALTER TABLE friction_occurrences ADD COLUMN applied_at TEXT;
+ALTER TABLE friction_settlements ADD COLUMN applied_at TEXT;
+ALTER TABLE checkpoints ADD COLUMN applied_at TEXT;
+ALTER TABLE retros ADD COLUMN applied_at TEXT;
+ALTER TABLE checkpoint_items ADD COLUMN settled_applied_at TEXT;
+CREATE TRIGGER log_lines_applied AFTER INSERT ON log_lines
+BEGIN UPDATE log_lines SET applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER friction_occurrences_applied AFTER INSERT ON friction_occurrences
+BEGIN UPDATE friction_occurrences SET applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER friction_settlements_applied AFTER INSERT ON friction_settlements
+BEGIN UPDATE friction_settlements SET applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER checkpoints_applied AFTER INSERT ON checkpoints
+BEGIN UPDATE checkpoints SET applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER retros_applied AFTER INSERT ON retros
+BEGIN UPDATE retros SET applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER checkpoint_items_settled_inserted AFTER INSERT ON checkpoint_items
+WHEN NEW.settled_at IS NOT NULL
+BEGIN UPDATE checkpoint_items SET settled_applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER checkpoint_items_settled AFTER UPDATE OF settled_at ON checkpoint_items
+WHEN NEW.settled_at IS NOT NULL AND OLD.settled_at IS NULL
+BEGIN UPDATE checkpoint_items SET settled_applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
 "#;

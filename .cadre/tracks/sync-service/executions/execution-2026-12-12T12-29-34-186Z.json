@@ -13,8 +13,8 @@
   "schemaVersion": 1,
   "executionId": "2026-12-12T12-29-34-186Z",
   "trackId": "sync-service",
-  "status": "in_progress",
-  "checkpoint": "T6.1:completed",
+  "status": "superseded",
+  "checkpoint": "superseded-by-revision",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -1817,16 +1817,51 @@
         "P3",
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "3fc398ce",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: crates/orcnotes-sync-client/tests/budget.rs (8 tests) failed against the old send (1.5055 s against a listener that never answers; a send after 1 s of a spent budget took 2.51 s; a spent budget still connected), then passed. Affected tests: cargo test -p orcnotes-sync-client (13 + 8 + 3 pass), cargo test -p orcnotes --test sync_send --test sync_now --test sync_limits (21, 40, 16 pass). cargo fmt --check, clippy -D warnings on orcnotes-sync-client and orcnotes clean; prettier on the two docs; scripts/check-names.sh passes. Headless release-build run (target/release, a loopback orcnotes-sync with a temporary database, one temporary machine connected through the web UI, then its connection pointed at a loopback listener that accepts and never answers; machine add writes 30 s apart against an unconnected temporary machine's baseline): added 1413, 1401, 1414, 1405, 1399, 1428, 1406, 1405, 1406, 1388 ms (T3.10 measured 1510-1530 ms); every write committed and said queued. The service is unchanged, so 0.6.0 machines are unaffected (NFR-011).",
+      "approval": "Phase approval mode, execution 2026-12-12T12-29-34-186Z, under the orchestrator's approval of revise-e80ea5269bfb04e77b29fdb906392a72.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "orcnotes_sync_client::Budget: 1.5 s per command, started by the first network step (OnceCell<Instant>), shared by reference; each request gets remaining less RESERVE 100 ms, connect at most 1 s; under 10 ms left, no request.",
+          "send::after_write(files, &Budget) replaces the AFTER_WRITE constant; main.rs makes one Budget per command (network) before the command runs, for T6.7's catch-up to share.",
+          "A spent budget queues the write with 'this command's 1.5 seconds on the network ran out before its send' and doesn't set send_failed_at, so no 30-second skip starts when the time went to a catch-up that worked.",
+          "sync now and the app keep fixed limits (Limits::Fixed)."
+        ],
+        "failedApproaches": [
+          "The headless run first used log add in a session; checkpoints and start instructions held the writes, so it uses machine add (no session), as sync_send.rs does."
+        ],
+        "openQuestions": [],
+        "nextAction": "T6.3: schema step, workspace link with refusals (#193), and routing, three machines through the in-process service.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-client/src/budget.rs",
+            "sha256": "b5441ee4dec706cdaf0cc776ef1bfa663be8d863b2308326d8ae030619b3e399"
+          },
+          {
+            "path": "crates/orcnotes-sync-client/src/send.rs",
+            "sha256": "d692eb4294554cc18d0dcb6c9413999289f5acb1feba74780114fda73df39350"
+          },
+          {
+            "path": "crates/orcnotes-sync-client/tests/budget.rs",
+            "sha256": "9452e49b0b8221ad649c0af6a99356fa240fcc7fefe050793ae473e5acc0ddc5"
+          },
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "dfb4ea817f03919650d306734e8a133cda269e57237ded1bbd93359cc9f1854c"
+          },
+          {
+            "path": "docs/adr/0016-sync-transport.md",
+            "sha256": "07cb7925e61ab2b937f19b47c08aacf6e5fed9da5175adc1181012520bddbebc"
+          }
+        ]
+      }
     },
     "T6.3": {
       "commitGroup": "link",
@@ -1837,16 +1872,47 @@
         "P3",
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "7e885cb9",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: crates/orcnotes/tests/workspace_link.rs (49 tests, three machines through the in-process service) and crates/orcnotes-core/tests/schema_10.rs (15) plus snapshot_migrate's schema 9 steps were red before the change (46 of 49 and 12 of 15 failing), green after. cargo test --no-fail-fast -p orcnotes -p orcnotes-core -p orcnotes-sync-server: every target green except four that the change itself had to update (contract code pin, identity legacy WORKSPACE_EXISTS, rename_operation legacy former name, core workspace_delete table map); each was fixed and rerun green, with the delete suites rerun after deletion.rs changed. scripts/test-desktop.sh green. cargo clippy --all-targets -D warnings and cargo fmt --check clean on orcnotes, orcnotes-core, orcnotes-sync-server; scripts/check-names.sh passes.",
+      "approval": "Phase approval mode under the orchestrator's approval of revision 10 (baaaf4ed): regular phase 6 work runs autonomously; the commit group's PR goes to main unmerged.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Schema 10 tables: workspace_links (machine global ID, first flag for the owning machine on a linking machine), sync_applied (seq nullable until confirmed, op unique, state check), sync_undo, sync_conflicts (number unique for sc<N>, settlement redo|drop). Whether a version is final is derived from sync_applied, not stored.",
+          "workspace link records its own workspace.link inside its write (map::records still excludes Link); the legacy schema-6 received row links in place as before.",
+          "Routing (copies::route): own DB holds the gid -> apply_linked into the own DB with Holds::Recorded, a per-workspace cursor linked_cursor:<gid> started at the copy's cursor, and a sync_applied row; else another copy that holds the gid; else the writer's copy. Deletes and machine shares always go to the writer's copy. Rebuild and repull filter by routes_to; apply_locked_with skips ops of a workspace linked here.",
+          "A failed operation in a linked workspace is logged in sync_applied as 'conflict' and reported as ignored, until T6.6 makes sync_conflicts rows."
+        ],
+        "failedApproaches": [
+          "A stopped copy marked with this build's version (0.6.0) is never restarted by sync now, so the SYNC_COPY_STOPPED test models a copy an earlier version stopped."
+        ],
+        "openQuestions": [],
+        "nextAction": "T6.4: replay linked workspaces in service order with own writes as unconfirmed operations and the undo log, replacing apply_linked's apply-as-received with rewinding; one transaction per catch-up with the cursor.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/link.rs",
+            "sha256": "a1bb01b504b353b64a70d26e25df5842c8ca1f0580cd5f0f7200f1b5cd3af643"
+          },
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "6f8cd35fb5a04dfe4436ef572c1ed7cb2ef3734255d52865bc3a14c3474d2078"
+          },
+          {
+            "path": "crates/orcnotes-core/src/schema.rs",
+            "sha256": "6f5d58fa847fca9931d26879d82ac2a7a24711fe54f6a60497290176cf739bdb"
+          },
+          {
+            "path": "crates/orcnotes/tests/workspace_link.rs",
+            "sha256": "811f07fbd642008a76ad84bd178597df3c7379c2accb32217421e938e7dd46f5"
+          }
+        ]
+      }
     },
     "T6.4": {
       "commitGroup": "replay",
@@ -1858,16 +1924,65 @@
         "P5",
         "T6.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "570a696c",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 570a696c, all with a temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR: cargo test --no-fail-fast -p orcnotes -p orcnotes-core -p orcnotes-sync-server passed (238 test binaries ok, 0 failed), including the new linked_replay (25) and undo_log (5) suites and replay (22). scripts/test-desktop.sh passed. cargo clippy --all-targets -D warnings passed. cargo fmt --all --check passed. prettier --check on the ADR passed. scripts/check-names.sh passed after git add. Measured (release build, Apple M1 Max, 729 entries): a write is ~0.18 ms, ~0.35-0.41 ms with its undo log, plus 5.1-5.7 ms to install the triggers per connection, so about 5.5 ms added per writing command against NFR-004's 50 ms.",
+      "approval": "Phase approval mode persisted at execution start: regular phase-6 task work runs autonomously; the orchestrator's brief authorized building phase 6 as planned and opening each commit group's PR to main.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The undo log is kept by TEMP triggers installed once per connection on every replayed table, not the SQLite session extension: rusqlite's session feature forces buildtime bindgen and so libclang in CI, the Linux release image and the service image.",
+          "A catch-up is one transaction (Store::begin_catch_up/end_catch_up) with each write as a savepoint; every write closure now takes &Connection instead of &Transaction.",
+          "held_here = received_at IS NULL or the workspace has link rows.",
+          "Replay skips judged-once checks via scope::replaying(); NoChange is noop and a gone hold for instructions.ack, checkpoint.settle or friction.settle is moot; a harness is checked only to be well formed."
+        ],
+        "failedApproaches": [
+          "SQLite session extension for the undo log: worked (~0.1 ms a write) but needs libclang at build time; reverted Cargo.toml and Cargo.lock."
+        ],
+        "openQuestions": [
+          "A rewind fails when a non-rewound write (e.g. a global instruction) depends on a row an unconfirmed op created; T6.9's interleavings decide whether to fall back to the checkpoint."
+        ],
+        "nextAction": "Push sync/p6-replay stacked on sync/p6-link, open its PR, read CI at its head; then T6.5 history.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/undo.rs",
+            "sha256": "2dd88c3daeb973f2bfb0da0aa86de712d74d8a11c38ce82a84144418e464e3a0"
+          },
+          {
+            "path": "crates/orcnotes/src/linked.rs",
+            "sha256": "efe14cf0d3f8ab68f586711f88bb12239a43c4e52e708e6e2e7c6a183dc803e9"
+          },
+          {
+            "path": "crates/orcnotes/tests/linked_replay.rs",
+            "sha256": "d709cf1faf204c5e62db43c0de0ea69ef399754de918694804e6224fa131081e"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/undo_log.rs",
+            "sha256": "d3ba12f3a7d3858a676e0c6d7e81a84370ee0d4c89e6ceb2f1544bee9a82f79c"
+          },
+          {
+            "path": "docs/adr/0028-two-way-replay.md",
+            "sha256": "e357d03107814e14300473b3c6bede108399fa3ab1a48a04e96d4d614ba88922"
+          },
+          {
+            "path": "crates/orcnotes-core/src/store.rs",
+            "sha256": "d7cdde5e0f9e3e830f5ae6e644b9ff87a664f502f66c03ac2ca0b0ef3dbfe2e5"
+          },
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "2cf1808545f49541585bb9703667f69051d78921b18d8c6a4b5bbbcf1b324bec"
+          },
+          {
+            "path": "crates/orcnotes/src/operations/mod.rs",
+            "sha256": "becda90e2afdb2a28ddb554ced0d021dd0b09a2a6143a2333248df69d985263f"
+          }
+        ]
+      }
     },
     "T6.5": {
       "commitGroup": "history",
@@ -1879,16 +1994,61 @@
         "P5",
         "T6.4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "9765c454",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 9765c454, with a temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR: cargo test --no-fail-fast -p orcnotes -p orcnotes-core -p orcnotes-sync-server passed except contract and replay, which failed on the deliberate additions (the pinned JSON fields final/written_on, and the machine-local settled_applied_at column); both were updated and rerun green (contract 35, replay 22). New suites: crates/orcnotes/tests/linked_history.rs (15) and crates/orcnotes-core/tests/schema_11.rs (9), plus snapshot_migrate schema-10 steps; run against the pre-change tree, 13 of 15 and 8 of 9 failed (the rest are negative or trivial guards). scripts/test-desktop.sh passed. cargo clippy --locked --workspace --all-targets -D warnings passed. cargo fmt --all --check passed; prettier --check on ADRs 0007 and 0028 passed. scripts/check-names.sh passed after git add.",
+      "approval": "Phase approval mode persisted at execution start: regular phase-6 task work runs autonomously; the orchestrator's brief authorized building phase 6 as planned and opening each commit group's PR to main.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Schema 11 adds the time received (applied_at) to log_lines, friction_occurrences, friction_settlements, checkpoints and retros, and settled_applied_at to checkpoint_items, each stamped by a trigger from orcnotes_applied_at(); a new step rather than editing schema 10, which is in PR #209 and may reach main first.",
+          "--since selects by COALESCE(applied_at, time written) everywhere changes and log select; e12@3 stands for the time that version was received here.",
+          "Versions carry written_on (machine name from machines, or this machine's name from sync_state) and final, false while any version of the entry up to it has an unconfirmed operation.",
+          "Linked arrivals are replayed at this machine's clock (system_now), not the service's received_at; an own op applied again after a rewind keeps its first applied_at."
+        ],
+        "failedApproaches": [
+          "Using the service's received_at as applied_at for linked arrivals made --since select by the service's time, not this machine's."
+        ],
+        "openQuestions": [
+          "No CLI test covers friction, checkpoints or retros arriving from another machine; schema_11 covers their stamping."
+        ],
+        "nextAction": "Push sync/p6-history stacked on sync/p6-replay, open its PR, read CI; then T6.6 conflicts.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/schema.rs",
+            "sha256": "fb6131f538a2a9f77a56a9b391e08ee9e9db5476c3164c17661d8969e3442a74"
+          },
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "7f47eaaaaff925c7d7f995760dae39c05954f0c46fdc9e99a6e53b99db5ef184"
+          },
+          {
+            "path": "crates/orcnotes/src/linked.rs",
+            "sha256": "7527fa50ca06adcfdd3e5b1489ed50091b8441bcf288b84e4b112c5a93c55656"
+          },
+          {
+            "path": "crates/orcnotes/tests/linked_history.rs",
+            "sha256": "62b56a80076f78c47fd6e74182323645c36b51aedcbd2977428e6e7dc7830689"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/schema_11.rs",
+            "sha256": "f8b2f089d302b881ac7674869e6ac9a8ae64b1a1a5fed9a1e84d355af52c500a"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "4adcb2b3b727f25277e2ed92e83a1b966e5f51c2192c4b319cc05040bfbc05ac"
+          },
+          {
+            "path": "docs/adr/0028-two-way-replay.md",
+            "sha256": "465b244c054e782cb8fd9c626b56a1dd4f0ff0207504ddd6e7fb340065515040"
+          }
+        ]
+      }
     },
     "T6.6": {
       "commitGroup": "conflicts",
@@ -1900,16 +2060,55 @@
         "P5",
         "T6.4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "8e6611a1",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: crates/orcnotes/tests/sync_conflicts.rs (49 Given/When/Then tests, three machines through the in-process service: mac owns, pc links, box holds a copy) failed first (no `sync show`), then passed: the four clashes (log line naming a deleted entry, edit of a taken-back entry, link to a deleted entry, duplicate session name) each give the same sc<N> on pc, mac and box's copy; held-together operations; SYNC_CONFLICT_PENDING with the exact settle commands; --drop and --redo ending it on all three; redo still refused leaves it; NO_CHANGE on settling again; settling on another machine or with --session refused; SYNC_CONFLICT_NOT_FOUND; sync now/status run while held; box's copy doesn't stop. Full cargo test --no-fail-fast -p orcnotes -p orcnotes-core -p orcnotes-sync-server: 241 binaries ok; contract, skill tests and sync_conflicts rerun after the skill edit: ok; scripts/test-desktop.sh ok; cargo clippy --locked --workspace --all-targets -D warnings clean; task fmt; scripts/check-names.sh passed.",
+      "approval": "Phase approval mode for execution 2026-12-12T12-29-34-186Z: regular phase work runs autonomously; the orchestrator instructed building phase 6 as planned.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "sc<N> uses the conflicting operation's service seq; an own operation conflicting before it's numbered gets a provisional negative number, renumbered at echo.",
+          "Held together means every later operation of the session (by session gid), since dependence isn't recorded; sync.settle is never held.",
+          "--redo in phase 6 replays held operations as recorded once the cause is put right; the command's own flags come with T7.1 (FR-023). So the duplicate-session clash ends with --drop for now.",
+          "Copies of a workspace with link rows record conflicts instead of stopping; unlinked copies stop as in 0.6.0.",
+          "Rewinding a sync.settle unsettles its conflict (local table, not in the undo log); undo of a session delete clears its session_check_prints and conflict session_id.",
+          "New codes SYNC_CONFLICT_PENDING and SYNC_CONFLICT_NOT_FOUND; ADRs 0004, 0006, 0028 amended; skill updated."
+        ],
+        "failedApproaches": [
+          "Matching a held session by sync_conflicts.session_id broke across rewinds (rowids change); matched by session global ID instead."
+        ],
+        "openQuestions": [
+          "Whether the orchestrator accepts --redo-as-recorded in phase 6 with command flags deferred to T7.1."
+        ],
+        "nextAction": "Push sync/p6-conflicts stacked on sync/p6-history, open the PR, then T6.7 sessions.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/sync_conflicts.rs",
+            "sha256": "ab1b8e8b00c1533834cfff7cb12316acf534073f2348289fb8f9f286a138b5f9"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/conflicts.rs",
+            "sha256": "e2086981ef4c7e791280856d5b9301ff743fe7ea6a225ef5c7b43c1afd740cff"
+          },
+          {
+            "path": "crates/orcnotes/src/conflicts.rs",
+            "sha256": "e8368b212752598dc3355585595625fd591f73b486665414c80a5967c8ca9346"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/conflict.rs",
+            "sha256": "e67f1024e74448c7133b1973f4485a47600bc9220adc5603647d03c56ad38e60"
+          },
+          {
+            "path": "docs/adr/0028-two-way-replay.md",
+            "sha256": "92d19b9559134b593f4a1629bf30295c7faa40bb70380c4581347b7e65174a40"
+          }
+        ]
+      }
     },
     "T6.7": {
       "commitGroup": "sessions",

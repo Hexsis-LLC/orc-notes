@@ -18,7 +18,8 @@ fn replayed_tables(conn: &rusqlite::Connection) -> Vec<String> {
             "SELECT name FROM sqlite_master WHERE type = 'table'
               AND name NOT IN ('sync_outbox', 'sync_state', 'skill_acks', 'sqlite_sequence',
                                'instruction_renumbers', 'received_machine_shares',
-                               'refusals', 'session_check_prints')
+                               'refusals', 'session_check_prints', 'sync_applied',
+                               'sync_undo')
               ORDER BY name",
         )
         .unwrap();
@@ -29,8 +30,14 @@ fn replayed_tables(conn: &rusqlite::Connection) -> Vec<String> {
 }
 
 /// The columns only the machine that applied a row keeps: its checkout,
-/// when it applied each row, and when it received a workspace.
-const LOCAL_COLUMNS: &[&str] = &["repo_root", "applied_at", "received_at"];
+/// when it applied each row or settled a checkpoint item, and when it
+/// received a workspace.
+const LOCAL_COLUMNS: &[&str] = &[
+    "repo_root",
+    "applied_at",
+    "settled_applied_at",
+    "received_at",
+];
 
 /// Every row of every replayed table, as text, without the local columns.
 fn rows(conn: &rusqlite::Connection) -> Vec<(String, Vec<String>)> {

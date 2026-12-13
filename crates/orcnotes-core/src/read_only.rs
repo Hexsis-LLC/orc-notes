@@ -14,7 +14,7 @@
 use crate::error::Result;
 use crate::schema::{self, SCHEMA_VERSION};
 use crate::store::{BUSY_TIMEOUT, DATABASE_FILE};
-use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -173,7 +173,7 @@ impl ReadOnlyStore {
 
     /// Runs `f` in one read transaction, so it sees one consistent state. A
     /// database at an older schema is read through its copy in memory.
-    pub fn read<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+    pub fn read<T>(&mut self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let conn = if self.status.schema_version == Some(SCHEMA_VERSION) {
             &mut self.conn
         } else {

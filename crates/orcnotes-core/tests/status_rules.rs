@@ -326,7 +326,7 @@ fn day() -> StalenessRule {
 
 /// Gives `status` of `work` the rule `rule`, such as `1d`.
 fn set_rule(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &rusqlite::Connection,
     workspace: &Workspace,
     session: &Session,
     status: &str,
@@ -342,7 +342,7 @@ fn set_rule(
 /// Clears the rule of `status` of `work`, regrouping it to `group` too when
 /// given.
 fn clear_rule(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &rusqlite::Connection,
     workspace: &Workspace,
     session: &Session,
     status: &str,
