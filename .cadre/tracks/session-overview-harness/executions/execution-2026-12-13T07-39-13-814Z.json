@@ -14,7 +14,7 @@
   "executionId": "2026-12-13T07-39-13-814Z",
   "trackId": "session-overview-harness",
   "status": "in_progress",
-  "checkpoint": "P4:running",
+  "checkpoint": "T4.1:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -583,16 +583,25 @@
         "P1",
         "P3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "c0af53ba",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "The skill already said what FR-031 asks from phase 1 (b5d14b12): --harness on every resume and after every compaction, registering with orcnotes harness add when harness list lacks it, HARNESS_REQUIRED and HARNESS_EXISTS in its error list; its version is the CLI's and its marker hash follows the text, so no bump. README's first steps and overview.md's harness and session lines were also done in phase 1. This task added: desktop-app.md's overview route, the session_overview and harnesses commands, setup_prompt's harness_name, session_overview among the reads taking machine?, and a 'A session's Overview' section (tab order per revision 2, groups, links, copies, display names, Other harness); overview.md's Overview tab, display names, and Add a project's other harness; cli.md's 0.2.0 upgrade step resuming with --harness. task fmt, pnpm lint:docs clean; every relative link and anchor in the three docs resolves; scripts/check-names.sh clean.",
+      "approval": "Orchestrator's go-ahead for phase 4 on 2026-12-13 under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The skill's version is the CLI's, so the skill change needs no version bump of its own; its content hash changes with the text."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.2: run the affected checks, push, update PR #205's description with the screenshots and what was and wasn't checked, and read CI's task check conclusion at the head.",
+        "sources": []
+      }
     },
     "T4.2": {
       "commitGroup": "pull-request",
