@@ -22,8 +22,12 @@ export function relativeTime(iso: string, now: number): string {
 	}).format(then);
 }
 
-/** The exact time in the person's time zone, such as "29 Nov 2026, 05:12:03 GMT+5:30". */
-export function exactTime(iso: string): string {
+/**
+ * The exact time in the person's time zone, with its offset, such as
+ * "29 Nov 2026, 05:12:03 GMT+5:30": an RFC 3339 string or milliseconds since
+ * the epoch.
+ */
+export function exactTime(at: string | number): string {
 	return new Intl.DateTimeFormat(undefined, {
 		day: 'numeric',
 		month: 'short',
@@ -32,7 +36,7 @@ export function exactTime(iso: string): string {
 		minute: '2-digit',
 		second: '2-digit',
 		timeZoneName: 'short'
-	}).format(Date.parse(iso));
+	}).format(typeof at === 'number' ? at : Date.parse(at));
 }
 
 /** The date in the person's time zone, such as "9 Dec 2026". */

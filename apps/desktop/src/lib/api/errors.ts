@@ -38,13 +38,17 @@ export class ApiError extends Error {
 }
 
 /**
- * The refusals whose message names a date, each with the detail that holds
- * its time. The core writes the date of a UTC time, `YYYY-MM-DD`, for the
- * CLI's agents.
+ * The refusals whose message names a date: the detail that holds its time,
+ * the text that follows the date, and which end of the message the date is
+ * nearer, past text the core copies in, such as a repository path before a
+ * deleted workspace's date or a rename's reason after its date. The core
+ * writes the date of a UTC time, `YYYY-MM-DD`, for the CLI's agents; the
+ * desktop crate's tests pin that wording (tests/workspace_delete.rs,
+ * tests/renamed.rs).
  */
-const datedBy: Record<string, string> = {
-	WORKSPACE_DELETED: 'deleted_at',
-	WORKSPACE_RENAMED: 'renamed_at'
+const datedBy: Record<string, { field: string; after: string; last: boolean }> = {
+	WORKSPACE_DELETED: { field: 'deleted_at', after: '.', last: true },
+	WORKSPACE_RENAMED: { field: 'renamed_at', after: ' (', last: false }
 };
 
 /**
@@ -53,10 +57,15 @@ const datedBy: Record<string, string> = {
  * people read every time in their own zone.
  */
 function inLocalTime(code: string, message: string, details: Record<string, unknown> | null) {
-	const at = details?.[datedBy[code] ?? ''];
-	if (typeof at !== 'string' || Number.isNaN(Date.parse(at))) return message;
+	const dated = datedBy[code];
+	const at = dated && details?.[dated.field];
+	if (!dated || typeof at !== 'string' || Number.isNaN(Date.parse(at))) return message;
 	// The core's date is the stored time's first ten characters.
-	return message.replace(` on ${at.slice(0, 10)}`, ` on ${localDate(at)}`);
+	const written = ` on ${at.slice(0, 10)}${dated.after}`;
+	const index = dated.last ? message.lastIndexOf(written) : message.indexOf(written);
+	if (index < 0) return message;
+	const local = ` on ${localDate(at)}${dated.after}`;
+	return message.slice(0, index) + local + message.slice(index + written.length);
 }
 
 /** The codes that mean the database isn't ready, each with its own screen. */
