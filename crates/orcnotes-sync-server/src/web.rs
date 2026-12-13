@@ -334,16 +334,20 @@ pub fn ago(at: &str, now: OffsetDateTime) -> String {
     }
 }
 
-/// A stored time as `YYYY-MM-DD HH:MM UTC`.
-fn short_time(at: &str) -> String {
-    clock::parse(at)
-        .and_then(|at| {
-            at.format(time::macros::format_description!(
-                "[year]-[month]-[day] [hour]:[minute] UTC"
-            ))
-            .ok()
-        })
-        .unwrap_or_else(|| at.to_string())
+/// How long `span` lasts from now, as a person reads it: "the next hour",
+/// "the next 3 hours", or "the next 30 minutes". The page says how long a
+/// token works rather than when it stops, since people read every time in
+/// their own zone and the page has no script to learn it
+/// (docs/product-decisions.md, "Show every time in the person's local time
+/// zone").
+fn for_the_next(span: time::Duration) -> String {
+    let minutes = span.whole_minutes();
+    match (minutes / 60, minutes % 60) {
+        (1, 0) => "the next hour".into(),
+        (hours, 0) => format!("the next {hours} hours"),
+        _ if minutes == 1 => "the next minute".into(),
+        _ => format!("the next {minutes} minutes"),
+    }
 }
 
 #[derive(Template)]
@@ -470,18 +474,17 @@ struct TokenPage {
     csrf: Option<String>,
     machine: String,
     token: String,
-    expires: String,
+    valid_for: String,
     public_url: String,
 }
 
 fn token_page(state: &AppState, admin: Admin, machine: &Machine, token: String) -> Response {
-    let expires = state.clock.now() + crate::store::CONNECT_TOKEN_LIFETIME;
     render(TokenPage {
         title: "Connect token",
         csrf: Some(admin.csrf),
         machine: machine.name.clone(),
         token,
-        expires: short_time(&clock::format(expires)),
+        valid_for: for_the_next(crate::store::CONNECT_TOKEN_LIFETIME),
         public_url: state.public_url.clone(),
     })
 }

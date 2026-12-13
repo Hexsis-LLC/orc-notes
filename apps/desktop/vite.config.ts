@@ -18,6 +18,12 @@ export default defineConfig(({ mode }) => ({
 		// Read stylesheets as written, so the token and font tests see them.
 		css: true,
 		include: ['src/**/*.test.ts'],
+		// People read every time in their own zone, and times are stored and
+		// sent in UTC (docs/product-decisions.md, "Show every time in the
+		// person's local time zone"). The tests run in a zone that is neither
+		// UTC nor a whole hour off it, so a time shown in UTC fails them, on
+		// CI's UTC runners too.
+		env: { TZ: 'Asia/Kolkata' },
 		setupFiles: ['src/vitest-setup.ts']
 	}
 }));

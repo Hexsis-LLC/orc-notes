@@ -78,7 +78,9 @@ The app works from a 360 px window up ([decision](../product-decisions.md#make-t
 
 Playwright's WebKit is closer to the app's webviews but doesn't run on Arch, so `task check` uses Chromium, whose grid, flex, and container-query geometry agree. On a Mac, run the suite in WebKit too after changing layout: `pnpm exec playwright install webkit` once, then `LAYOUT_WEBKIT=1 pnpm test:layout`. Nobody checks the app by hand in WKWebView or WebKitGTK themselves: agents run every check headless ([decision](../product-decisions.md#let-agents-run-every-check-headless-never-the-owner)), and on a Mac the WebKit run is the closest to the app's webview.
 
-Screenshots for review come from the same headless browser, offscreen, never from the screen of the machine it runs on.
+Screenshots for review come from the same headless browser, offscreen, never from the screen of the machine it runs on. They show times as the owner reads them, in the time zone of the machine that takes them: leave the browser's zone at the machine's own, never set Playwright's `timezoneId` or `TZ` to UTC, and say which zone the screenshots use when you share them ([decision](../product-decisions.md#show-every-time-in-the-persons-local-time-zone)).
+
+The front end's Vitest run pins its time zone to Asia/Kolkata, UTC+5:30 (`test.env` in `vite.config.ts`), so a time shown in UTC fails a test on every machine, CI's UTC runners included. Test a time on screen by its local wall-clock time and offset there, such as `01:30:00` and `GMT+5:30` for `2026-12-08T20:00:00.000Z`.
 
 ## Measure performance
 
