@@ -49,5 +49,5 @@ Round 1 at `c097abcd` found 0 High, 2 Medium, 5 Low; all seven are fixed in `f15
 - The register entry quotes #102 in full and records the owner's answer of 2026-12-14, "Keep --reason required", with how `--reason` (why the agent parks) differs from the rejected `--asked` (how it asked the person).
 - The core waiting-since test now has a later version while the entry still needs the human; returning the newest version's time fails it (checked by mutation). Tests find items by entry ID.
 - `has_human_note` is in `waiting_on_human`'s JSON, the contract, and the skill.
-- The glossary's Park reason lasts until the park is cleared, and a Wake trigger's park ends when it finishes or is deleted. "Parked", never "deferred", outside the owner's quote. The overview says deadlines are being built; T4.3 describes them.
+- The glossary's Park reason lasts until the park is cleared, and a Wake trigger's park ends when it finishes or is deleted. In the register, "parked", never "deferred", outside the owner's quote. The spec's "deferred" (its goal and scope, and FR-026) means the user's view of what waits, and phase 4's skill text for FR-026 says "parked", since the glossary lists "deferred" under Avoid. The overview says deadlines are being built; T4.3 describes them.
 - Plan task markers stay `[ ]` until `execution_finish` renders them, as on earlier tracks.

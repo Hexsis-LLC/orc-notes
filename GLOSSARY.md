@@ -69,7 +69,7 @@ The time until which an agent parks an unfinished **Entry**: when the agent look
 _Avoid_: Snooze, reminder, due date
 
 **Parked**:
-Said of an unfinished **Entry** the agent has set aside to wait on something, until its **Revisit time** passes or its **Wake trigger** finishes, whichever comes first. While parked, the entry isn't overdue and its **Next step** isn't questioned; when the park ends, a **Checkpoint** brings it back.
+Said of an unfinished **Entry** the agent has set aside to wait on something, until its **Revisit time** passes or its **Wake trigger** finishes or is deleted, whichever comes first. While parked, the entry isn't overdue and its **Next step** isn't questioned; when the park ends, a **Checkpoint** brings it back.
 _Avoid_: Snoozed, deferred, on hold
 
 **Wake trigger**:
