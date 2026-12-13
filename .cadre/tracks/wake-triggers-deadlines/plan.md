@@ -1,67 +1,75 @@
 # Plan: Wake triggers, deadlines, and the waiting view
 
 - Track: `wake-triggers-deadlines`
-- Spec revision: 1
-- Plan revision: 1
+- Spec revision: 2
+- Plan revision: 2
 - Status: proposed
 
-The track declares no Cadre dependency. It gates on sync phase 5 instead.
+The track declares no Cadre dependency. It gates on sync phase 6 from phase 2 instead.
 
-- **Before phase 1:** sync phase 5's pull request ([#142](https://github.com/Hexsis-LLC/orc-notes/pull/142), schema 9) has merged on `main`, and `main` is merged into `feat/wake-triggers-deadlines`. T1.1 checks both, and stops if either isn't true. Building does not start until the orchestrator says so.
-- **Schema:** yes, one step, schema 10, on top of #142's schema 9 (spec FR-030 to FR-032). If another schema step has reached `main` first, this track's step takes the next number and T1.1 records it.
-- **Sync:** `entry.next`, `entry.touch`, and `entry.status` go to body version 3, `entry.add` to 2, `workspace.set` to 3, and `entry.deadline` is a new kind at 1 (FR-031).
-- **One pull request** from `feat/wake-triggers-deadlines` to `main`, reviewed under `docs/agents/review.md`, after the track-level verification.
+- **Phase 1** changes no schema and no sync operation. It starts at once.
+- **Before phase 2:** sync phase 6's pull request ([#206](https://github.com/Hexsis-LLC/orc-notes/pull/206), schemas 11 and 12, ADRs 0027 and 0028) has merged on `main`, and `main` is merged into this track's branch. T2.1 checks both, and stops and reports if either isn't true.
+- **Schema:** one step, in phase 2, taking the next free number when phase 2 starts: 13 if #206 has taken 11 and 12 and nothing else has landed, the number after the latest otherwise (sync phase 7 also takes one). T2.1 records the number taken in the ADR and the phase learning (spec FR-030 to FR-033).
+- **Sync:** each changed kind takes its next body version when its phase starts: `entry.next`, `entry.touch`, and `entry.status` from 2, `entry.add` from 1, `workspace.set` from 2 unless sync phase 7 has moved it, and `entry.deadline` new at 1 (FR-032). Every new write replays under ADR 0028's rules (FR-034).
+- **One pull request per phase** against `main`, each reviewed under `docs/agents/review.md` and ready only when CI's `task check` is green at its head. A phase builds on the previous phase's branch, and merges `main` in once that phase has merged. The track's Cadre bookkeeping travels in the phase's pull request.
 
 Rules for every phase:
 
 - Never run the CLI or the app against the owner's real data folder, `~/.claude`, or `~/.codex`, and never reach `https://orc.ex3.dev`. Every try-out uses temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`. Sync tests start the service in process.
-- Never open anything on the owner's desktop or capture its screen. App screenshots come from a headless browser over the dev fixtures, with stand-in openers.
+- Never open anything on the owner's desktop or capture its screen. App screenshots come from a headless browser over the dev fixtures, with stand-in openers, in the machine's own time zone.
+- Every User Manual Verification task is run by agents, headless and with test data, and its evidence is recorded in the execution record and the phase's pull request; the owner runs none (NFR-008). A part no agent can reach headless is recorded as not checked.
 - Every test is Given/When/Then with `gwt-tester`, following `docs/development/writing-tests.md`, and asserts only what its name says. The CLI's commands, flags, JSON fields, and error codes are contract lists: pin each addition.
 - Each CLI change updates `skills/orcnotes/SKILL.md` and the skill text tests in the same commit.
 - Every Svelte change goes through the `svelte` MCP server's docs, and `svelte-autofixer` runs on each changed component until it reports nothing.
 - Before each push, run the tests the change affects, lint and format for the touched files (`task fmt`), and `scripts/check-names.sh` after `git add`. CI runs `task check`; nothing merges until it is green at the head. Desktop crate tests run through `scripts/test-desktop.sh`.
 - Bring `main` in by merge, never rebase; never force-push.
 
-## Phase 1: Decisions and schema 10
+## Phase 1: Decisions and what waits on the human
 
 - Phase dependencies: none
 
 ### Outcome
 
-The register records the owner's decision of 2026-12-05; the glossary defines **Parked**, **Wake trigger**, **Park reason**, and **Deadline**, and narrows **Revisit time**; a new ADR (the next free number, 0026 unless one lands first) records schema 10, the derived park, and the sync bodies. Schema 10 migrates a schema 9 database and brings a schema 9 workspace snapshot to 10 on arrival. No behaviour changes yet.
+The register records the owner's decision of 2026-12-05; the glossary defines **Parked**, **Wake trigger**, **Park reason**, and **Deadline**, and narrows **Revisit time**. `orcnotes waiting` lists what waits on the human, each with how long it has waited and its human note's "What I need from you", for one session or the workspace, here, in a linked workspace, or from another machine's copy, and the skill carries the "Waiting on you" section rule. The core computes the waited-since time once, for the CLI now and the app in phase 5. No schema or sync change.
 
-Manual verification: a copy of a schema 9 database in a temporary folder migrates with a backup and unchanged entries; the register, glossary, and ADR read correctly.
+Manual verification (agents, headless): with temporary folders, an entry waiting on the human appears with its age and its note's need, and one whose note predates the shape rule shows the command that prints it; `--json`, `--session`, and `--machine` behave as specified; `task bench` passes with `orcnotes waiting` timed.
 
-- [ ] T1.1 Check the gate: #142 is merged on `main` and `main` is merged into this branch, and confirm the next schema number; stop and report if not. Load `docs-governance` and `domain-modeling`. Add the dated register entry "Park entries until another entry finishes, and give them deadlines" quoting the owner's comment on #140, the skipped items 4 and 5, #102's app part, and the orchestrator's settled choices (spec, Settled engineering choices and Open questions as answered), with dated Changed notes on "Enforce the staleness rules agents declare" and "Run checkpoints for the agent and settle each item". Add the glossary terms, and the ADR listed in `docs/adr/README.md`.
+- [ ] T1.1 Load `docs-governance` and `domain-modeling`. Add the dated register entry "Park entries until another entry finishes, and give them deadlines" quoting the owner's comment on #140, the skipped items 4 and 5, #102's app part, and the orchestrator's settled choices (spec, Settled engineering choices and Open questions as answered), with dated Changed notes on "Enforce the staleness rules agents declare" and "Run checkpoints for the agent and settle each item". Add the glossary terms. Run the agreement search and record each outcome in the phase learning.
   - Task dependencies: none
   - Commit group: decisions
-- [ ] T1.2 Schema 10 (FR-030, FR-032): `entries.wake_on_id`, `entries.park_reason`, `entries.deadline_at`, `workspaces.deadline_warning_secs` and its threshold-history name, and the checkpoint item kinds `deadline_near` and `deadline_passed` (rebuilding the tables whose CHECK lists them, as schema 7 did); the version snapshot's `wake_on`, `park_reason`, and `deadline_at` with serde defaults and `FIELDS`; the snapshot step 9 to 10 in `sync/snapshot.rs` and the machine-share step. Tests: migration backup, no invented park or deadline, old versions read as none, snapshot arrival.
-  - Task dependencies: T1.1
-  - Commit group: schema-10
-- [ ] T1.3 User Manual Verification
+- [ ] T1.2 Core: `waiting.rs` with the waited-since computation from versions in version order by time written (FR-022), the "What I need from you" extraction through `note_shape.rs`'s parser, and the `Waiting on you` section, for this machine, linked workspaces, and read-only copies (FR-020, FR-021, and FR-025's `waiting_on_human`). Tests over versions with a status that leaves and re-enters the human's group, and over a linked workspace's other machine's session.
+  - Task dependencies: none
+  - Commit group: waiting-core
+- [ ] T1.3 CLI and skill: `orcnotes waiting [--session] [--workspace] [--machine]` text and JSON with its first section; the skill's "Waiting on you" section rule and how to build it from the command (FR-026); contract and skill text tests; `scripts/bench-cli.sh` times it (NFR-004).
+  - Task dependencies: T1.2
+  - Commit group: waiting-cli
+- [ ] T1.4 User Manual Verification
 
 - Phase completion commit: pending
 
-## Phase 2: Wake triggers and park reasons
+## Phase 2: Schema step and wake triggers
 
 - Phase dependencies: P1
 
 ### Outcome
 
-`--wake-on` parks an entry until another finishes, adding the blocker link when missing; every park records a reason; unlink and the clearing writes clear the park; a parked entry is neither overdue nor `next_step_stale`, in checkpoints, `ENTRIES_OVERDUE`, `entry list --overdue`, and the retro; the trigger's finish raises `blocker_finished`; `entry show` and `entry list` print the park. Every write syncs and replays.
+The schema step migrates a database from the schema before with a backup, and brings a snapshot from the schema before to the new one on arrival. `--wake-on` parks an entry until another finishes, adding the blocker link when missing; every park records a reason; unlink and the clearing writes clear the park; a parked entry is neither overdue nor `next_step_stale`, in checkpoints, `ENTRIES_OVERDUE`, `entry list --overdue`, and the retro; the trigger's finish raises `blocker_finished`; `entry show` and `entry list` print the park. Every write syncs and replays under ADR 0028, conflicts included. A new ADR records the step, the derived park, the bodies, and their replay rules.
 
-Manual verification: with temporary folders, park an entry on another, finish the trigger, and see `blocker_finished` at the next checkpoint; run every new refusal's advice; replay on a second in-process machine.
+Manual verification (agents, headless): a copy of a database at the schema before, in a temporary folder, migrates with a backup and unchanged entries; park an entry on another, finish the trigger, and see `blocker_finished` at the next checkpoint; run every new refusal's advice; replay on a second in-process machine, in a linked workspace and in a copy.
 
-- [ ] T2.1 Core: `park.rs` (extending `revisit.rs`) with the derived parked state over revisit and trigger, the trigger's checks (`WAKE_ON_FINISHED`, self, workspace), the link added under `link.rs`'s rules, the park reason, and clearing on the writes FR-006 names and on unlink (FR-001 to FR-009). Staleness, checkpoint kinds, and the retro's overdue time use the derived state, counting from the trigger's finish (FR-008, FR-010). New `ErrorCode::WakeOnFinished`. Follow `patterns/core-invariant-guards.md` and `patterns/scope-guards-to-the-change.md`.
+- [ ] T2.1 Check the gate: #206 is merged on `main` and `main` is merged into this branch; stop and report if not. Record the schema number and body versions taken. Add the ADR (the next free number, 0029 unless another lands first), listed in `docs/adr/README.md`, with the options considered, and link it from the register entry. Schema step (FR-030, FR-031, FR-033): `entries.wake_on_id` as a foreign key to `entries`, `entries.park_reason`, `entries.deadline_at`, `workspaces.deadline_warning_secs` and its threshold-history name, and the checkpoint item kinds `deadline_near` and `deadline_passed` with the outcomes `on-track` and `still-needed`, rebuilding `checkpoint_items` and `workspace_setting_events` with every trigger and index they had (global-ID, history, and sync phase 6's received-time triggers); the version snapshot's `wake_on`, `park_reason`, and `deadline_at` with serde defaults and `FIELDS`; the snapshot step from the schema before in `sync/snapshot.rs` and the machine-share step. Tests: migration backup, no invented park or deadline, the rebuilt tables' triggers and indexes, old versions read as none, snapshot arrival.
   - Task dependencies: none
+  - Commit group: schema
+- [ ] T2.2 Core: `park.rs` (extending `revisit.rs`) with the derived parked state over revisit and trigger, the trigger's checks (`WAKE_ON_FINISHED`, self, workspace), the link added under `link.rs`'s rules, the park reason, and clearing on the writes FR-006 names and on unlink (FR-001 to FR-009). Staleness, checkpoint kinds, and the retro's overdue time use the derived state, counting from the trigger's finish (FR-008, FR-010). New `ErrorCode::WakeOnFinished`. Follow `patterns/core-invariant-guards.md` and `patterns/scope-guards-to-the-change.md`.
+  - Task dependencies: T2.1
   - Commit group: wake-core
-- [ ] T2.2 Sync: `entry.next`, `entry.touch`, and `entry.status` at body version 3 with `wake_on` (and `entry.next`'s `reason`); replay applies them and `entry.unlink`'s clearing deterministically; tests on two in-process machines, and that a version 3 body is refused by a build that knows only 2 (FR-031, NFR-005).
-  - Task dependencies: T2.1
+- [ ] T2.3 Sync: `entry.next`, `entry.touch`, and `entry.status` at their next body version with `wake_on` (and `entry.next`'s `reason`); replay applies them and `entry.unlink`'s clearing deterministically, rechecking only what FR-034 names. Tests on two in-process machines in a linked workspace and a copy: a loop through the other machine's earlier link becomes the same sync conflict on both; a trigger the other machine finished first leaves the park ended and raises `blocker_finished`; a rewind of the trigger's creation sets aside and restores the park by global ID; a body at the new version is refused by a build that knows only the one before (FR-032, FR-034, NFR-005, AC-016).
+  - Task dependencies: T2.2
   - Commit group: wake-sync
-- [ ] T2.3 CLI and skill: `--wake-on` on `entry touch`, `entry next`, and `entry status`; `--reason` on `entry next`; `REASON_REQUIRED` on a park without a reason, with advice that runs (`patterns/actionable-refusals.md`); the park in `entry show` and `entry list` text and JSON (FR-011); the skill's Next steps, Checkpoints, Order of refusals, and Error codes; contract and skill text tests.
-  - Task dependencies: T2.1
+- [ ] T2.4 CLI and skill: `--wake-on` on `entry touch`, `entry next`, and `entry status`; `--reason` on `entry next`; `REASON_REQUIRED` on a park without a reason, with advice that runs (`patterns/actionable-refusals.md`); the park in `entry show` and `entry list` text and JSON (FR-011); `sync settle --redo` carrying the new flags if sync phase 7 has landed; the skill's Next steps, Checkpoints, Order of refusals, and Error codes; contract and skill text tests.
+  - Task dependencies: T2.2
   - Commit group: wake-cli
-- [ ] T2.4 User Manual Verification
+- [ ] T2.5 User Manual Verification
 
 - Phase completion commit: pending
 
@@ -71,39 +79,39 @@ Manual verification: with temporary folders, park an entry on another, finish th
 
 ### Outcome
 
-An entry carries a deadline set by `entry add --deadline` or `entry deadline set|clear`; the workspace's deadline warning is a user-said threshold; checkpoints raise `deadline_near` and `deadline_passed` beside other items, parked entries included; `session resume` and `session show` list near and passed deadlines; `entry show` and `entry list` print them. Every write syncs and replays.
+An entry carries a deadline set by `entry add --deadline` or `entry deadline set|clear`; the workspace's deadline warning is a user-said threshold; checkpoints raise `deadline_near` and `deadline_passed` beside other items, parked entries included; `session resume` and `session show` list near and passed deadlines; `entry show` and `entry list` print them. Every write syncs and replays under ADR 0028.
 
-Manual verification: with temporary folders and a shifted clock in tests, set a deadline inside the warning, see `deadline_near` at the next checkpoint beside a parked entry's other item, settle it each way, and see `deadline_passed` once it passes.
+Manual verification (agents, headless): with temporary folders and a shifted clock in tests, set a deadline inside the warning, see `deadline_near` at the next checkpoint beside a parked entry's other item, settle it each way, and see `deadline_passed` once it passes; replay a deadline change on a second in-process machine.
 
 - [ ] T3.1 Core: `deadline.rs` with set, move (reason), clear (reason), `NO_CHANGE`, finished-entry refusal, met or missed; the workspace threshold with `--user-said` history; the two checkpoint kinds raised beside the entry's item once per deadline value, with their settle outcomes and commands (FR-012 to FR-017); the `deadlines` section of `session resume` and `session show` (FR-018).
   - Task dependencies: none
   - Commit group: deadline-core
-- [ ] T3.2 Sync: `entry.add` at body version 2 with `deadline`, the new kind `entry.deadline`, and `workspace.set` at body version 3; replay tests on two in-process machines (FR-031).
+- [ ] T3.2 Sync: `entry.add` at its next body version with `deadline`, the new kind `entry.deadline` at 1, and `workspace.set` at its next body version; replay tests on two in-process machines in a linked workspace and a copy, including a deadline change on an entry the other machine finished first becoming a sync conflict and a repeated change applying as nothing (FR-032, FR-034, AC-016).
   - Task dependencies: T3.1
   - Commit group: deadline-sync
-- [ ] T3.3 CLI and skill: `entry add --deadline`, `entry deadline set|clear`, `workspace set --deadline-warning|--clear-deadline-warning`, `checkpoint settle --outcome on-track|still-needed`, the deadline in `entry show`, `entry list`, `workspace show`, and `session resume|show` (FR-019); the skill's Entries, Checkpoints, Sessions and workspaces, and JSON sections; contract and skill text tests.
+- [ ] T3.3 CLI and skill: `entry add --deadline`, `entry deadline set|clear`, `workspace set --deadline-warning|--clear-deadline-warning`, `checkpoint settle --outcome on-track|still-needed`, the deadline in `entry show`, `entry list`, `workspace show`, and `session resume|show` (FR-019); `sync settle --redo` carrying the new flags if sync phase 7 has landed; the skill's Entries, Checkpoints, Sessions and workspaces, and JSON sections; contract and skill text tests.
   - Task dependencies: T3.1
   - Commit group: deadline-cli
 - [ ] T3.4 User Manual Verification
 
 - Phase completion commit: pending
 
-## Phase 4: The waiting view
+## Phase 4: The whole waiting view
 
 - Phase dependencies: P3
 
 ### Outcome
 
-`orcnotes waiting` lists what waits on the human with its age and "What I need from you", the parked entries, and the near or passed deadlines, in text and JSON, for one session or the workspace, here or from another machine's copy. The core's read serves the CLI and the app. The skill carries the "Waiting on you" section rule. `task bench` times the new read.
+`orcnotes waiting` adds its `Parked` and `Deadlines` sections, and each waiting item its deadline, in text and JSON (FR-023 to FR-025), here, in a linked workspace, or from another machine's copy. The product docs describe parks, wake triggers, deadlines, and `orcnotes waiting`. `task bench` still passes.
 
-Manual verification: with temporary folders, an entry waiting on the human, a parked one, and one past its deadline appear in their sections with the fields FR-021 to FR-025 name; `--json`, `--session`, and `--machine` behave as specified; `task bench` passes.
+Manual verification (agents, headless): with temporary folders, an entry waiting on the human, a parked one, and one past its deadline appear in their sections with the fields FR-021 to FR-025 name; `--json`, `--session`, and `--machine` behave as specified; `task bench` passes.
 
-- [ ] T4.1 Core: `waiting.rs` with the waited-since computation from versions (FR-022), the "What I need from you" extraction through `note_shape.rs`'s parser, and the three sections, for this machine and read-only copies (FR-020 to FR-025).
+- [ ] T4.1 Core: the `Parked` and `Deadlines` sections and the waiting items' `deadline_at` and `deadline_state` in `waiting.rs`, for this machine, linked workspaces, and read-only copies (FR-023 to FR-025).
   - Task dependencies: none
-  - Commit group: waiting-core
-- [ ] T4.2 CLI and skill: `orcnotes waiting [--session] [--workspace] [--machine]` text and JSON; the skill's "Waiting on you" section rule and how to build it from the command (FR-026); contract and skill text tests; `scripts/bench-cli.sh` times it (NFR-004).
+  - Commit group: waiting-sections-core
+- [ ] T4.2 CLI and skill: the two sections in `orcnotes waiting`'s text and JSON; the skill's report of parked entries and near deadlines from the same output (FR-026); contract and skill text tests; the bench still passes.
   - Task dependencies: T4.1
-  - Commit group: waiting-cli
+  - Commit group: waiting-sections-cli
 - [ ] T4.3 Docs: `docs/product/overview.md` describes parks, wake triggers, deadlines, and `orcnotes waiting`; `docs/development/cli.md` if its try-out steps change.
   - Task dependencies: T4.2
   - Commit group: waiting-docs
@@ -117,14 +125,14 @@ Manual verification: with temporary folders, an entry waiting on the human, a pa
 
 ### Outcome
 
-The app's Waiting on you shows each entry's age and deadline, and the entry view shows an entry's park and deadline, read-only, for this machine's work and other machines' copies, with no new command or permission. Dev fixtures cover each state.
+The app's Waiting on you shows each entry's age and deadline, and the entry view shows an entry's park and deadline, read-only, for this machine's work, linked workspaces, and other machines' copies, with no new command or permission. Dev fixtures cover each state.
 
-Manual verification: headless screenshots over the dev fixtures, at desktop and phone widths, light and dark, of Waiting on you with ages and a near and a passed deadline, and of an entry view with a park on a trigger and a deadline; the read-only boundary tests pass.
+Manual verification (agents, headless): screenshots from a headless browser over the dev fixtures, in the machine's own time zone, at 360 and 1200 pixels wide, light and dark, of Waiting on you with ages and a near and a passed deadline, and of an entry view with a park on a trigger and a deadline; the read-only boundary tests pass.
 
 - [ ] T5.1 Tauri and core reads: the waiting and entry reads carry `waiting_since`, `deadline_at`, `deadline_state`, `parked`, `revisit_at`, `wake_on`, and `park_reason` (FR-029); command tests through `scripts/test-desktop.sh`, the command list and permissions unchanged; `bench_reads` within budget.
   - Task dependencies: none
   - Commit group: app-reads
-- [ ] T5.2 Front end: Waiting on you's age and deadline (FR-027) and the entry view's park and deadline (FR-028), following `docs/design/desktop-app.md` and the quiet-neutral prototypes; fixtures in `apps/desktop/src/lib/api/fixtures`; Vitest component tests; the svelte MCP server and `svelte-autofixer` on each changed component; `docs/design/desktop-app.md` updated.
+- [ ] T5.2 Front end: Waiting on you's age and deadline (FR-027) and the entry view's park and deadline (FR-028), following `docs/design/desktop-app.md` and the quiet-neutral prototypes, with times in the person's local time zone as the app shows every time; fixtures in `apps/desktop/src/lib/api/fixtures`; Vitest component tests; the svelte MCP server and `svelte-autofixer` on each changed component; `docs/design/desktop-app.md` updated.
   - Task dependencies: T5.1
   - Commit group: app-views
 - [ ] T5.3 User Manual Verification
@@ -135,7 +143,7 @@ Manual verification: headless screenshots over the dev fixtures, at desktop and 
 
 ### Outcome
 
-The human verifies the complete track against the approved specification and acceptance criteria.
+Agents verify the complete track against the approved specification and acceptance criteria, headless and with test data, and record the evidence (NFR-008).
 
 - [ ] T6.1 User Manual Verification
 

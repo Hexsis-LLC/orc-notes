@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "operationId": "revise-14dc6f5a9c5d87a4410f3f8bcb50680c",
+  "kind": "revise",
+  "status": "completed",
+  "approvalDigest": "c40692a7c38ea39946bc0bbd64a34bd612f27fa81be4c136cc6434641ca1111a",
+  "baseCommit": "d3789b401a7d7611fb86f87df00a5806bca620e3",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "f67f61a7fbabefc510a361481ffd8710f79ace28d41ec2f757a285875c8ba8ba"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/dependency-context.json",
+      "sha256": "968903ff410c44be9af2ea044d68d4d183cb5577000f4c9db6cf9d84c07db854"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/learning.md",
+      "sha256": "952e16bce25a2c0577a0d937f209153542d9f1e018d1d245b4e4d68afc0c33a4"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/plan.md",
+      "sha256": "e7b8368455006cd1375687fd827fd165d1b6a501fe10252fe4b54097a752322f"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/revisions/revision-2.md",
+      "sha256": "c4c7e026ed0a63506adc96822261e6f3594ef91f4b52c3831ca17900ae82b0c1"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/spec.md",
+      "sha256": "03b6451c12e5b0ab5801cbb92867382950d851224ec1f6ac9752bdace7959fdb"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/state.json",
+      "sha256": "a1565077a6a2bb321a17abfe51bcd2d19996e0a66cfd0b0cd70eb8929e09d2b6"
+    }
+  ]
+}
