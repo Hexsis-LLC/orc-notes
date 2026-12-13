@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-6ffbe635ecd1a86361d534f63b982f88",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "821b74b04f058a34a8296f7b36e9eafb65d944d58b1d5bc1b063efe3dbe4a1cf",
+  "baseCommit": "ff5c1051505027d9ec9b2bf8de526a3c26116ab1",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/readme-get-started-fresh-install.json",
+      "sha256": "de450f0898ad5ecc46400c9b09aa5af2f817b76636ffdf5bdd0f4e699d6c752c"
+    }
+  ]
+}

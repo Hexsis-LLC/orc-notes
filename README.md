@@ -123,9 +123,7 @@ This puts **Orc Notes** in your launcher, its icon in your bar if the bar shows 
 
 ## Get started with an agent
 
-Your agent uses Orc Notes, not you. The quickest start: open the app, choose **Add a project**, and copy the prompt it gives you to your agent. The prompt walks the agent through the steps below for your repository and harness.
-
-To do it by hand, run these yourself or have your agent run them:
+Your agent uses Orc Notes, not you. On a fresh install, set up your first repository from the terminal: run these steps in order, yourself or through your agent.
 
 1. Install the Orc Notes skill into Claude Code, so the agent knows how to use the CLI:
 
@@ -155,6 +153,8 @@ To do it by hand, run these yourself or have your agent run them:
 
 4. Open the Orc Notes app to watch. It updates live as the agent writes.
 
+Orc Notes creates its database the first time a command needs it: `orcnotes skills ack`, in step 1. Until then, the app has nothing to open and shows only **No Orc Notes database yet**. Once you've set up your first repository, the app's **Add a project** gives you a prompt to copy to your agent for each repository after it. The prompt walks the agent through the same steps for that repository and harness.
+
 ## Update
 
 On macOS, the app checks for a new release at most once a day, installs it, and asks you to restart. The CLI inside the app updates with it. To hand an update to the app from the terminal, run:
@@ -175,7 +175,7 @@ On Linux the app doesn't update itself: your package manager does. `orcnotes upd
 
 Sync keeps your machines, such as a Mac and a Linux box, up to date with each other within seconds. They sync through a small service you host yourself with Docker Compose: on Coolify, on Dokploy, or on any server with Docker. Its web UI, behind a secret you choose, shows your machines and gives each one its connect command. Nothing goes through Hexsis.
 
-A machine connects to your service with `orcnotes sync connect <your address> --token <connect token>`, or in the app's Settings › Sync, using the connect token the service's web UI gives for that machine. Connecting asks you to confirm the workspaces it shares.
+A machine connects to your service with `orcnotes sync connect <your address> --token <connect token>`, or, once you've set up Orc Notes on that machine, in the app's Settings › Sync, using the connect token the service's web UI gives for that machine. Connecting asks you to confirm the workspaces it shares.
 
 Each connected machine sends its work to your service as operations, as soon as the CLI saves each write, and queues it when the service doesn't answer. The app's **Other machines** page shows each other machine's sessions, entries, and machine-level instructions and friction policies, each labelled with its machine and kept up to date as that machine works. **Sync now**, in Settings › Sync, or `orcnotes sync now`, sends what this machine has queued and fetches the other machines' work at once.
 
