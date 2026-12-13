@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { relativeTime, shortTime } from './time';
+import { exactTime, localDate, relativeTime, shortTime } from './time';
 
 const now = Date.parse('2026-11-29T12:00:00.000Z');
 
@@ -36,5 +36,19 @@ describe('Given a time for a table column', () => {
 
 	it('When it is 2 days ago, then it reads "2d"', () => {
 		expect(shortTime('2026-11-27T12:00:00.000Z', now)).toBe('2d');
+	});
+});
+
+// The test run pins its time zone to Asia/Kolkata, UTC+5:30 (vite.config.ts),
+// so a time shown in UTC fails these.
+describe('Given a time stored in UTC, read in Asia/Kolkata', () => {
+	const late = '2026-12-08T20:00:00.000Z';
+
+	it('When its exact time is shown, then it reads as the local time with its offset', () => {
+		expect(exactTime(late)).toMatch(/01:30:00.*GMT\+5:30/);
+	});
+
+	it('When its date is shown, then it is the local date, a day after the UTC one', () => {
+		expect(localDate(late)).toMatch(/\b9\b/);
 	});
 });
