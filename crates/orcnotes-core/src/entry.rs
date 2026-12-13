@@ -585,7 +585,7 @@ pub fn edit(
         return Err(Error::new(
             ErrorCode::HumanNoteRequired,
             format!(
-                "{id} is in '{}', which needs the human, so a change to its body must also rewrite its human note; add --human-note-file <path> or --human-note <text> to this edit, with a note in {}",
+                "{id} is in '{}', which needs the human, so a change to its body must also rewrite its human note; add --human-note-file <path> or --human-note <text> to this edit, with a note in {}. To keep the note as it is, run `orcnotes entry human-note {id} > <path>`, check that <path> holds only the note, then run this same `entry edit` with `--human-note-file <path>` added",
                 entry.status,
                 note_shape::rule()
             ),
