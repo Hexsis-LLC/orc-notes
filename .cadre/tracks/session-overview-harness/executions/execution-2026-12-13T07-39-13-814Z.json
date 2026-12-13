@@ -13,8 +13,8 @@
   "schemaVersion": 1,
   "executionId": "2026-12-13T07-39-13-814Z",
   "trackId": "session-overview-harness",
-  "status": "in_progress",
-  "checkpoint": "P4:completed",
+  "status": "completed",
+  "checkpoint": "completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -26,8 +26,8 @@
   "graphDigest": "3a64172f35b7cfb9282878463bfe8ea484f1d180bc608dcc84cd677f7deb38cd",
   "baseCommit": "3aa1c095059a9c8ca44cbb6a2a0a29c5cd0434b7",
   "startedAt": "2026-12-13T07:39:13.814Z",
-  "completedAt": null,
-  "headCommit": null,
+  "completedAt": "2026-12-13T12:49:54.474Z",
+  "headCommit": "798e70102f04df9fbe81f86a4b7cbcf9418b6eee",
   "nodes": {
     "P1": {
       "id": "P1",
@@ -664,15 +664,15 @@
         "P3",
         "P4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "798e70102f04df9fbe81f86a4b7cbcf9418b6eee",
+      "mergeCommit": "798e70102f04df9fbe81f86a4b7cbcf9418b6eee",
+      "verification": "T5.1 is complete at 798e7010: headless checks against AC-001 to AC-013, all passing. At that head: vitest 1214, the layout suite 225, and lint:docs pass. At 0502397f: the core and CLI tests (4672) and the desktop crate's tests (427) pass; 798e7010 changes only the front end's dev fixture. Learning for phase 5 is recorded.",
+      "approval": "Plan rule: every User Manual Verification is the agents' to run, headless and with test data (docs/product-decisions.md#let-agents-run-every-check-headless-never-the-owner); the orchestrator asked for T5.1 on the owner's behalf after round 3 of PR #205.",
       "blocker": null
     },
     "T5.1": {
@@ -685,15 +685,15 @@
         "P3",
         "P4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "798e70102f04df9fbe81f86a4b7cbcf9418b6eee",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Track-level verification against AC-001 to AC-013 at 798e7010. Agents ran it headless with temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR. Nothing touched orc.ex3.dev, and nothing was opened on the owner's desktop. CLI (built binary, scratch repository): AC-001 `session resume s1` exits 1 with HARNESS_REQUIRED naming --harness and the set, last_activity_at is unchanged, and its advice resumes. AC-003 `harness add pi --name Pi` registers with no session; a repeat gives added:false; another name gives HARNESS_EXISTS; `session start s2 --harness pi` and a harness instruction for pi succeed; `harness list` lists pi. AC-004 `--harness pie` gives HARNESS_UNKNOWN, and running its advice registers pie, after which the start succeeds. Round 1 rules: 'claude code' as a new name gives HARNESS_EXISTS; a name with a double quote gives INVALID_INPUT. AC-002, AC-005, AC-006: the CLI's harness_sync (12) and harnesses (32) tests, and the core's schema_10 (6), harnesses (47) and setup_prompt (51) tests, pass at this head; that covers two machines on an in-process sync service, the snapshot to a later machine, an old resume replayed, and the schema 9 upgrade with a backup. App: 21 headless Chromium checks over the dev fixtures pass (AC-007 to AC-011). They cover the Sessions menu, tab order Overview to Log, count link names and targets, list roles, the session map header, an instruction's link, a workspace card into Omarchy's copy (read-only, Pi by display name), the Log heading, display names in the Instructions screen's groups, and Add a project's Other harness: maxlength 64, an invalid ID refused before a name, a built-in name marking Display name and not Session, and the register step before the session start. The run found that the dev fixture's setup prompt lacked details.field; it was fixed in 798e7010. AC-012: Playwright layout suite, 225 pass, 7 Overview specs. AC-013: pnpm lint:docs passes, and the changed docs' relative links resolve. Also: vitest 1214 pass. At 0502397f, the core and CLI tests (4672) and scripts/test-desktop.sh (427) pass. Not checked: the Tauri window itself and a real sync service. Known follow-up: issue #217, a replayed harness add for an ID a later release builds in, which the owner chose to merge with.",
+      "approval": "Plan rule: every User Manual Verification is the agents' to run, headless and with test data (docs/product-decisions.md#let-agents-run-every-check-headless-never-the-owner); the orchestrator asked for T5.1 on the owner's behalf after round 3 of PR #205.",
       "blocker": null
     }
   }

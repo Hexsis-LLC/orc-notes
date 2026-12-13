@@ -93,15 +93,15 @@ The session's Overview tab, reached from the Sessions menu and session names, fo
 
 The skill and the docs tell agents to pass `--harness` on every resume and to register their harness, and one pull request carries the track to `main` with CI green at its head.
 
-- [ ] T4.1 Update `skills/orcnotes/` (resume with `--harness`, registering a harness, the new codes, the skill version) and its tests; `docs/product/overview.md`, `docs/development/cli.md`, `docs/design/desktop-app.md` (the route, the two commands, the Overview, the session links, display names), and the README's first steps. Run `task fmt` on the docs (FR-031, AC-013).
+- [x] T4.1 Update `skills/orcnotes/` (resume with `--harness`, registering a harness, the new codes, the skill version) and its tests; `docs/product/overview.md`, `docs/development/cli.md`, `docs/design/desktop-app.md` (the route, the two commands, the Overview, the session links, display names), and the README's first steps. Run `task fmt` on the docs (FR-031, AC-013). <!-- commit: c0af53ba -->
   - Task dependencies: none
   - Commit group: skill-docs
-- [ ] T4.2 Run the affected checks, push, and open one pull request to `main` with the screenshots and what was and wasn't checked. Read CI's `task check` conclusion at the head and fix until it is green.
+- [x] T4.2 Run the affected checks, push, and open one pull request to `main` with the screenshots and what was and wasn't checked. Read CI's `task check` conclusion at the head and fix until it is green. <!-- commit: b7b07c23dd9a8bf027ec76385abe8261bd2a4db5 -->
   - Task dependencies: T4.1
   - Commit group: pull-request
-- [ ] T4.3 User Manual Verification
+- [x] T4.3 User Manual Verification <!-- commit: b7b07c23dd9a8bf027ec76385abe8261bd2a4db5 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `b7b07c23dd9a8bf027ec76385abe8261bd2a4db5`
 
 ## Phase 5: Track-level User Manual Verification
 
@@ -109,9 +109,9 @@ The skill and the docs tell agents to pass `--harness` on every resume and to re
 
 The agents verify the complete track against the approved specification and acceptance criteria, headless and with test data.
 
-- [ ] T5.1 User Manual Verification
+- [x] T5.1 User Manual Verification <!-- commit: 798e70102f04df9fbe81f86a4b7cbcf9418b6eee -->
 
-- Phase completion commit: pending
+- Phase completion commit: `798e70102f04df9fbe81f86a4b7cbcf9418b6eee`
 
 ## Approval
 

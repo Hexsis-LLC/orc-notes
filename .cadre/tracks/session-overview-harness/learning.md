@@ -140,3 +140,40 @@ The scope-guards pattern doesn't apply: the track adds no rule over many rows or
 
 - Commit: b7b07c23
 - Human verification: run headless by the agent (T4.3)
+
+## Phase 5: Track-level User Manual Verification
+
+### Inputs read
+
+- The spec's AC-001 to AC-013; phases 1, 3 and 4 learning; PR #205's three review rounds (round 1 at 0aa9b2b5, round 2 at 5795a445, round 3 at 0502397f) and issue #217.
+
+### Task observations
+
+- Review round 1 fixed three Medium findings in 5795a445 and eight Low findings in 4e828798:
+  - `instructions list --harness --machine` checks the harness against this machine before reading the copy;
+  - `harness add` refuses a name another harness has;
+  - setup-prompt refusals name their field in `details.field`.
+- Review round 2 fixed, in 0502397f, a replayed `harness add` refused for a name a later release builds in.
+- Review round 3's Medium is issue #217, which the owner chose to merge with: a replayed `harness add` for an ID a later release builds in writes no row, so its copy stops. It must land before a release adds a built-in harness.
+- T5.1 (798e7010), headless with temporary `HOME`, `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR`, covered:
+  - the CLI flows of AC-001, AC-003 and AC-004 with the built binary;
+  - the sync, upgrade and replay tests for AC-002, AC-005 and AC-006;
+  - 21 headless Chromium checks over the dev fixtures for AC-007 to AC-011;
+  - the layout suite (225) for AC-012;
+  - `pnpm lint:docs` and link checks for AC-013.
+- The run found the dev fixture's setup prompt lacking `details.field`, so dev mode marked no refused field. That was fixed in 798e7010.
+
+### Decisions and corrections
+
+- A replay checks only the shape of a harness ID and a display name, never whether it is known or taken: the writer checked. Only a later release can make the check disagree with what an earlier one accepted.
+- In zsh, `echo "$json"` turns a JSON `\\` into `\`; pipe the CLI straight into `jq` instead.
+
+### Reusable pattern candidates
+
+- When the core changes a refusal's shape, change the dev fixtures' stand-in for it in the same change, so dev mode doesn't drift from the core.
+- Every check a replay makes must hold for any later release's built-ins, or a copy can stop for good.
+
+### Phase completion
+
+- Commit: 798e7010
+- Human verification: run headless by the agent (T5.1)
