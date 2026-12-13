@@ -13,7 +13,7 @@
   "executionId": "2026-12-13T18-51-35-823Z",
   "trackId": "agent-friction",
   "status": "in_progress",
-  "checkpoint": "T1.6:completed",
+  "checkpoint": "P1:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -33,15 +33,15 @@
       "kind": "phase",
       "phaseId": "P1",
       "dependencies": [],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "7db9e1eb915f0d01cdf1f08cef740f587544270d",
+      "mergeCommit": "7db9e1eb915f0d01cdf1f08cef740f587544270d",
+      "verification": "Every phase 1 node is complete: T1.1 d4451907, T1.2 f9e37097, T1.3 eac362cc, T1.4 137fe99a, T1.5 24036f23, T1.6 796ba70c, T1.7 and T1.8 at 7db9e1eb (review rounds 1 and 2 fixed, main merged by merge commit at 2863d5a2). CI task check green at 7db9e1eb915f0d01cdf1f08cef740f587544270d. The phase's learning is recorded in learning.md, including T1.6's agreement-search result.",
+      "approval": "Track approval mode: regular phase work and phase verification run under persisted-mode authorization; the orchestrator directed completing phase 1 in Cadre.",
       "blocker": null
     },
     "T1.1": {
@@ -309,16 +309,32 @@
         "T1.5",
         "T1.6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "7db9e1eb915f0d01cdf1f08cef740f587544270d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "task bench passed at 33cc9fe4 (reads 11.0 ms, writes 24.5 ms, every desktop read under 50 ms). PR #222 opened against main. Review round 1 (2 Medium, 4 Low) fixed in 3978609b; main merged by merge commit at 2863d5a2 (one conflict in docs/product-decisions.md, both sides kept); review round 2 (3 Low) fixed in 7db9e1eb. Affected tests, cargo fmt --all --check, clippy -D warnings, and scripts/check-names.sh were run before each push. CI's task check at 7db9e1eb915f0d01cdf1f08cef740f587544270d: completed, success (gh api check-runs).",
+      "approval": "Track approval mode: the plan revision 2 approved by the orchestrator for the owner; the orchestrator relayed both review rounds and confirmed CI green at 7db9e1eb.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "log add gained --runs-on (review M1), carried in log.add v2's next_step.runs_on; the same-command drift advice is offered only in the entry's session (L1)."
+        ],
+        "failedApproaches": [
+          "Running two cargo test runs at once rebuilt the orcnotes binary in the middle of a run and gave spurious failures."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.8 phase verification, then complete P1; the orchestrator merges #222.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/log.rs",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      }
     },
     "T1.8": {
       "id": "T1.8",
@@ -333,15 +349,15 @@
         "T1.6",
         "T1.7"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "7db9e1eb915f0d01cdf1f08cef740f587544270d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Headless, by the agent, on temporary HOME/ORCNOTES_DATA_DIR/CLAUDE_CONFIG_DIR and a temporary git repo, with target/debug/orcnotes. At 33cc9fe4: FR-005 one-command form in the friction item; AC-002 one settle recorded two occurrences with notes and settled the item; the refusals (a log_line item named, unknown kind, mismatched counts exit 2, --outcome none with the flags) recorded nothing; AC-001 one line 'c2 has 3 pending items; next: ...'; AC-003 Friction due: at 3 of 3 and FRICTION_PENDING on the next write; AC-004 the drift refusal's same-command form, run with a real step, wrote the line and the new step; AC-005 two --entry, --next-by human on todo, the current pair on a drifting entry (no line written), and --next-step without --next-by (exit 2) all refused; AC-006 the refusal listed i1 and i2 and named --have-all/--missing/--reload, --have-all straight after then the write succeeded, --reload in s2 then the write succeeded, JSON details.instructions [{id,layer,cadence,cue}]. Repeated at the final head 7db9e1eb: the friction settle, the drift advice naming --runs-on buildbox, and log add --runs-on keeping the machine with drifting false. Not checked by hand: --have-all refused after a later write (context_check tests) and AC-011 two machines (replay.rs on an in-process sync service). CI task check green at 7db9e1eb.",
+      "approval": "Track approval mode: phase verification runs under persisted-mode authorization; every User Manual Verification is the agents' to run headless (plan, decision 'Let agents run every check headless, never the owner'); the orchestrator directed recording T1.8.",
       "blocker": null
     },
     "P2": {

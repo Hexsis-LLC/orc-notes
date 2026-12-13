@@ -48,6 +48,12 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
   - L2: the skill says the friction form meets checks 6 to 8 and 10 and skips only 9. Start step 10 answers a `CONTEXT_CHECK` refusal from what it printed.
   - L3: the exit-2 tests assert the "pair by order" message. New tests cover a refusal partway through the occurrences, a key of the wrong shape, and a line item left pending.
   - L4: contract pins for `details.instructions`, `log add`'s `next`, and the settle's `friction`.
+- Review round 2 of #222 fixes (7db9e1eb):
+  - The skill says a repeat of the step, owner and machine is held by drift, and that leaving out `--runs-on` clears the machine and counts as a new step, as `entry next` does. A test pins this.
+  - The partway friction-settle tests assert "keeps its kind" and that the first occurrence's key isn't kept.
+  - `setup_e1`'s doc comment is back on it.
+- The bookkeeping commit b7e01a13 committed the execution journal and this learning, so the review could read the phase's progress. The plan's task checkboxes and commit markers wait until the execution finishes.
+- T1.7's handoff was recorded with a placeholder sha256 of all zeros for `crates/orcnotes/src/commands/log.rs`. Its real sha256 at 7db9e1eb is `4db8c7de6877bcd6867d964bbf313db53166834038d8d5953615beb51b53c265`. The journal is Cadre's, so it was left as recorded.
 
 ### Decisions and corrections
 
@@ -64,8 +70,8 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
 
 ### Phase completion
 
-- Commit: pending
-- Human verification: pending
+- Commit: 7db9e1eb915f0d01cdf1f08cef740f587544270d (PR #222; CI `task check` green at this head).
+- Human verification: none needed. T1.8 ran headless by the agent, on temporary data, at 33cc9fe4 and repeated at 7db9e1eb, under the decision to let agents run every check headless.
 
 ## Phase 2: Paper cuts
 
