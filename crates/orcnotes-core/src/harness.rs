@@ -6,7 +6,8 @@
 //! A command an agent runs accepts a built-in or registered harness and
 //! refuses any other with `HARNESS_UNKNOWN`, whose advice registers it. A
 //! replay checks only that the ID is well formed: the machine that wrote
-//! the operation checked that it was registered there.
+//! the operation checked that it was registered there. A replayed
+//! registration skips the check that no other harness has its name, too.
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
@@ -196,7 +197,8 @@ pub fn display_name(conn: &Connection, id: &str) -> Result<String> {
 /// held with the same name, is refused with a `NO_CHANGE` marked as a
 /// repeat, so the CLI reports it as a success that changed nothing; one
 /// held with another name, or a new ID with a name another accepted
-/// harness has, ignoring case, is refused with `HARNESS_EXISTS`.
+/// harness has, ignoring case, is refused with `HARNESS_EXISTS`; a replay
+/// doesn't check the name.
 pub fn add(conn: &Connection, id: &str, name: &str) -> Result<Harness> {
     validate_id(id)?;
     validate_name(name)?;
@@ -234,11 +236,19 @@ pub fn add(conn: &Connection, id: &str, name: &str) -> Result<Harness> {
         })));
     }
     // Two harnesses with one name would read alike in the app and in
-    // every list (review round 1 of #205).
-    if let Some(held) = list(conn)?
-        .into_iter()
-        .find(|held| held.name.to_lowercase() == name.to_lowercase())
-    {
+    // every list (review round 1 of #205). A replay leaves it out, as it
+    // leaves out whether an ID is known: the writer checked the name, and a
+    // later release may build in a harness under a name an earlier one
+    // let a machine register, which would stop that machine's copy for
+    // good (review round 2).
+    let taken = if scope::replaying() {
+        None
+    } else {
+        list(conn)?
+            .into_iter()
+            .find(|held| held.name.to_lowercase() == name.to_lowercase())
+    };
+    if let Some(held) = taken {
         return Err(Error::new(
             ErrorCode::HarnessExists,
             format!(

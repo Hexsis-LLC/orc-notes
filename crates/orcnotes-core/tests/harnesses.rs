@@ -555,6 +555,50 @@ mod given_a_replay {
         assert_eq!(error.code, ErrorCode::InvalidName);
     }
 
+    /// Replays a registration that recorded one new row.
+    fn replaying_one_row<T>(
+        f: impl FnOnce() -> orcnotes_core::Result<T>,
+    ) -> orcnotes_core::Result<T> {
+        scope::replay(
+            "op".to_owned(),
+            "t".to_owned(),
+            "t".to_owned(),
+            None,
+            Recorded {
+                gids: vec!["0193a1b2-0000-7000-8000-0000000000d1".to_owned()],
+                numbers: Vec::new(),
+            },
+            f,
+        )
+    }
+
+    // A later release may build in a harness under a name an earlier one
+    // let a machine register: the writer checked the name, so the replay
+    // doesn't, or the copy would stop for good.
+    #[test]
+    fn when_a_harness_add_with_a_built_in_harness_s_name_is_replayed_then_it_is_accepted() {
+        let mut test = TestWorkspace::new();
+
+        let added = test
+            .test
+            .store
+            .write(|tx| replaying_one_row(|| harness::add(tx, "claude", "Claude Code")));
+
+        assert!(added.is_ok(), "{added:?}");
+    }
+
+    #[test]
+    fn when_a_harness_add_with_another_registered_harness_s_name_is_replayed_then_it_is_accepted() {
+        let mut test = with_pi();
+
+        let added = test
+            .test
+            .store
+            .write(|tx| replaying_one_row(|| harness::add(tx, "pi-agent", "Pi")));
+
+        assert!(added.is_ok(), "{added:?}");
+    }
+
     #[test]
     fn when_a_session_resumes_without_a_harness_then_it_keeps_its_harness() {
         let mut test = TestWorkspace::new();

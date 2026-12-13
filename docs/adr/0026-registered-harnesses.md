@@ -24,7 +24,7 @@ The table is a global-ID table: a registration's `gid` comes from the write's sc
 
 ## Registering
 
-`orcnotes harness add <id> --name <display name>` is a write that takes no session, as `machine add` is, so an agent in a new harness can register it before it can start a session there. It waits for a current, acknowledged skill, like every write. Adding a built-in ID, or an ID already held with the same name, succeeds and changes nothing. An ID held with another name is refused with `HARNESS_EXISTS`, naming the name it has and the machine it came from, and so is a new ID with a name an accepted harness already has, ignoring case, built-in ones included, naming that harness. `orcnotes harness list` lists the built-in harnesses, then the registered ones by ID.
+`orcnotes harness add <id> --name <display name>` is a write that takes no session, as `machine add` is, so an agent in a new harness can register it before it can start a session there. It waits for a current, acknowledged skill, like every write. Adding a built-in ID, or an ID already held with the same name, succeeds and changes nothing. An ID held with another name is refused with `HARNESS_EXISTS`, naming the name it has and the machine it came from, and so is a new ID with a name an accepted harness already has, ignoring case, built-in ones included, naming that harness. A replayed registration skips that name check: the machine that wrote it checked, and a later release may build in a harness under a name an earlier one let a machine register, which would stop that machine's copy for good. `orcnotes harness list` lists the built-in harnesses, then the registered ones by ID.
 
 ## Sync
 
