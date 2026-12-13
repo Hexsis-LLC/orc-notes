@@ -49,6 +49,24 @@ mod given_a_signed_in_admin {
             )));
         }
 
+        // People read every time in their own zone, and the page has no
+        // script to learn it, so it says how long the token works instead
+        // of when it stops (docs/product-decisions.md, "Show every time in
+        // the person's local time zone").
+        #[tokio::test]
+        async fn then_the_page_says_the_token_works_for_the_next_hour() {
+            let (_service, reply) = act().await;
+
+            assert!(reply.body.contains("It works once, for the next hour."));
+        }
+
+        #[tokio::test]
+        async fn then_the_page_shows_no_utc_time() {
+            let (_service, reply) = act().await;
+
+            assert!(!reply.body.contains("UTC"));
+        }
+
         #[tokio::test]
         async fn then_the_page_isnt_cached() {
             let (_service, reply) = act().await;

@@ -12,20 +12,20 @@
 	import { freshness } from '$lib/api';
 	import { manualRefresh } from '$lib/nav/refresh.svelte';
 	import Icon from '../Icon.svelte';
+	import { exactTime } from '$lib/format/time';
 
 	// In a narrow toolbar the hint goes from sight; it stays in the name.
 	const room = toolbarWidth();
 	let hideHint = $derived(room() < HINTS_FROM);
 
 	const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
-	const full = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 
 	let updated = $derived(freshness.updatedAt);
 	let title = $derived(
 		freshness.failing
 			? `Couldn't read the latest: ${freshness.reason}. Showing what was read before.`
 			: updated
-				? `Updates live as agents write. Last update ${full.format(updated)}`
+				? `Updates live as agents write. Last update ${exactTime(updated)}`
 				: 'Updates live as agents write.'
 	);
 </script>

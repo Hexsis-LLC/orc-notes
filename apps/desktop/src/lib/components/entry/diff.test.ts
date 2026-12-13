@@ -35,3 +35,11 @@ describe('Given changed fields', () => {
 		expect(fieldValue('in_progress', 'status_group')).toBe('in progress');
 	});
 });
+
+// The test run pins its time zone to Asia/Kolkata, UTC+5:30 (vite.config.ts).
+describe('Given a changed revisit time, stored in UTC', () => {
+	it('When it is read as a value, then it reads in the local time zone, not as stored', () => {
+		const value = fieldValue('2026-12-05T20:00:00.000Z', 'revisit_at');
+		expect(value).toMatch(/01:30:00.*GMT\+5:30/);
+	});
+});

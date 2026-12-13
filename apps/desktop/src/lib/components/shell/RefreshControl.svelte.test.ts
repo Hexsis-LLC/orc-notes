@@ -41,6 +41,12 @@ describe('Given a view reading the workspaces and Waiting on you', () => {
 		toasts.clear();
 	});
 
+	// The test run pins its time zone to Asia/Kolkata, UTC+5:30 (vite.config.ts).
+	it("Then the toolbar's tooltip gives the last update's exact time with its zone offset", () => {
+		const status = document.querySelector('.live') as HTMLElement;
+		expect(status.title).toMatch(/^Updates live as agents write\. Last update .*GMT\+5:30$/);
+	});
+
 	describe('When the refresh button is pressed', () => {
 		beforeEach(async () => {
 			await userEvent.click(screen.getByRole('button', { name: 'Refresh ⌘R' }));
