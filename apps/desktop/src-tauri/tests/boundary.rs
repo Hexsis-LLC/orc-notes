@@ -48,7 +48,7 @@ mod given_the_registered_commands {
     // delete commands are the one place the app changes work, a person's
     // delete in Settings › Workspaces (workspace-delete FR-017).
     #[test]
-    fn then_they_are_exactly_the_contracts_38() {
+    fn then_they_are_exactly_the_contracts_40() {
         assert_eq!(
             COMMANDS,
             [
@@ -65,6 +65,8 @@ mod given_the_registered_commands {
                 "compare",
                 "activity",
                 "session_log",
+                "session_overview",
+                "harnesses",
                 "machine_instructions",
                 "workspace_instructions",
                 "build_reference",
@@ -239,6 +241,8 @@ fn run_every_read(state: &AppState) {
     let _ = commands::compare(state, None, "ws", "e1", 1, 2);
     let _ = commands::activity(state, None, "ws", None, None);
     let _ = commands::session_log(state, None, "ws", "s1", None);
+    let _ = commands::session_overview(state, None, "ws", "s1");
+    let _ = commands::harnesses(state);
     let _ = commands::machine_instructions(state);
     let _ = commands::workspace_instructions(state, None, "ws");
     let target: TargetArgs =

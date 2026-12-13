@@ -1432,6 +1432,37 @@ pub fn applicable(
     )
 }
 
+/// The live global, harness, and machine instructions this database holds
+/// that apply to a session in `harness` on the machine `machine` (its global
+/// ID, or `None` for a machine that never connected), ordered by layer then
+/// ID: for another machine's session read from its copy (the track
+/// `session-overview-harness`, FR-020). Instructions kept from a machine the
+/// sync service no longer lists, or whose update is held back, don't apply.
+pub fn applicable_on(
+    conn: &Connection,
+    harness: &str,
+    machine: Option<&str>,
+) -> Result<Vec<Instruction>> {
+    validate_slug(harness, "harness")?;
+    let mut instructions = query(
+        conn,
+        "(layer = 'global' OR (layer = 'harness' AND harness = ?1))
+         AND NOT (owner_machine IS NOT NULL
+                  AND (EXISTS (SELECT 1 FROM sync_state WHERE key = 'unlisted_owner:' || owner_machine)
+                       OR EXISTS (SELECT 1 FROM sync_state WHERE key = 'held_instruction:' || gid)))
+         AND removed_at IS NULL",
+        &[&harness],
+    )?;
+    instructions.retain(|instruction| instruction.applies_on(machine));
+    instructions.sort_by_key(|instruction| match instruction.layer {
+        Layer::Global => 0,
+        Layer::Harness => 1,
+        Layer::Machine => 2,
+        Layer::Workspace => 3,
+    });
+    Ok(instructions)
+}
+
 /// The instructions due at a moment in a session in `workspace` and
 /// `harness` (FR-026).
 pub fn due(

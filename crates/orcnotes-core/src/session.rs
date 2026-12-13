@@ -409,6 +409,33 @@ pub fn resume(
     Ok((started(conn, workspace, session.id)?, change))
 }
 
+/// A move between harnesses, from a `harness_changed` event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HarnessMove {
+    pub from: String,
+    pub to: String,
+    pub at: String,
+}
+
+/// Every move of `session` between harnesses, newest first (the track
+/// `session-overview-harness`, FR-018).
+pub fn harness_moves(conn: &Connection, session: &Session) -> Result<Vec<HarnessMove>> {
+    let mut stmt = conn.prepare(
+        "SELECT json_extract(details, '$.from'), json_extract(details, '$.to'), at
+           FROM session_events
+          WHERE session_id = ?1 AND kind = 'harness_changed'
+          ORDER BY id DESC",
+    )?;
+    let rows = stmt.query_map([session.id], |row| {
+        Ok(HarnessMove {
+            from: row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+            to: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+            at: row.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Lists the workspace's sessions, most recently active first: open ones, or
 /// open and closed ones with `include_closed`.
 pub fn list(

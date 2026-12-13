@@ -14,6 +14,7 @@ use crate::state::AppState;
 use crate::updater::{CheckEvent, Checking};
 use crate::versions;
 use orcnotes_core::entry::{self, ListFilter};
+use orcnotes_core::machine::MachineRef;
 use orcnotes_core::map::{self, MapScope};
 use orcnotes_core::overview::{self, FogView};
 use orcnotes_core::reference::{self, Reference, Target, ViewFilter};
@@ -22,7 +23,9 @@ use orcnotes_core::types::StatusGroup;
 use orcnotes_core::updates::{self, ReleaseSource};
 use orcnotes_core::workflow_reference::workflow_reference;
 use orcnotes_core::workspace::{self, Workspace};
-use orcnotes_core::{instruction_read, note_history, session, skill};
+use orcnotes_core::{
+    harness, instruction, instruction_read, note_history, session, session_overview, skill,
+};
 use rusqlite::{Connection, OptionalExtension};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -674,6 +677,67 @@ pub fn session_log(
     value(state.read_on(machine, |tx| {
         overview::session_log(tx, &find(tx, name)?, session, before)
     })?)
+}
+
+/// A session's Overview (the track `session-overview-harness`, FR-017):
+/// from this machine's database, or from another machine's copy with the
+/// global, harness, and machine instructions this machine holds that apply
+/// on that machine (FR-020).
+pub fn session_overview(
+    state: &AppState,
+    machine: Option<&str>,
+    name: &str,
+    session: &str,
+) -> CommandResult {
+    let Some(machine) = machine else {
+        return value(state.read(|tx| session_overview::read(tx, &find(tx, name)?, session))?);
+    };
+    let copy = state.read_on(Some(machine), |tx| {
+        session_overview::read_copy(tx, &find(tx, name)?, session)
+    })?;
+    let harness = copy.session.harness.clone();
+    let applies = state.read(|tx| instruction::applicable_on(tx, &harness, Some(machine)))?;
+    value(copy.with_instructions(applies))
+}
+
+/// Every harness the app can name (FR-026): the built-in ones, this
+/// machine's registrations and those it keeps, then those only another
+/// machine's copy holds, one row per ID, this machine's first.
+pub fn harnesses(state: &AppState) -> CommandResult {
+    let mut listed = state.read(|tx| harness::list(tx))?;
+    let held = orcnotes::holders::Holdings::read(state.dir())?;
+    for copy in &held.copies {
+        // A copy from before registrations holds none.
+        let Ok(mut store) = copy.open() else {
+            continue;
+        };
+        let Ok(theirs) = store.read(|tx| harness::list(tx)) else {
+            continue;
+        };
+        for mut registered in theirs {
+            if registered.built_in || listed.iter().any(|known| known.id == registered.id) {
+                continue;
+            }
+            if registered.machine.is_none() {
+                registered.machine = Some(MachineRef {
+                    id: copy.machine.id.clone(),
+                    name: copy.machine.name.clone(),
+                });
+            }
+            listed.push(registered);
+        }
+    }
+    listed.sort_by_key(|harness| {
+        (
+            !harness.built_in,
+            if harness.built_in {
+                String::new()
+            } else {
+                harness.id.clone()
+            },
+        )
+    });
+    Ok(json!({ "harnesses": listed }))
 }
 
 /// The machine's instructions (FR-028).

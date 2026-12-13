@@ -27,7 +27,12 @@ fn renamed() -> Seeded {
 }
 
 /// The reads that name no workspace.
-const UNNAMED: [&str; 3] = ["workspaces", "waiting_on_you", "machine_instructions"];
+const UNNAMED: [&str; 4] = [
+    "workspaces",
+    "waiting_on_you",
+    "harnesses",
+    "machine_instructions",
+];
 
 mod given_ws_renamed_to_renamed {
     use super::*;

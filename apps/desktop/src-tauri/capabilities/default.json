@@ -40,6 +40,8 @@
 		"allow-compare",
 		"allow-activity",
 		"allow-session-log",
+		"allow-session-overview",
+		"allow-harnesses",
 		"allow-machine-instructions",
 		"allow-workspace-instructions",
 		"allow-build-reference",

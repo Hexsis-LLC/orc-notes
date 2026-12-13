@@ -35,6 +35,7 @@ pub mod read_only;
 pub mod schema;
 pub mod semver;
 pub mod session;
+pub mod session_overview;
 pub mod session_work;
 pub mod setup_prompt;
 pub mod skill;

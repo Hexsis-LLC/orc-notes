@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 /// Every command the app registers, in the contract's order. The front end
 /// pins the same list (ADR 0007): adding one needs review against the
 /// read-only boundary.
-pub const COMMANDS: [&str; 38] = [
+pub const COMMANDS: [&str; 40] = [
     "database_status",
     "workspaces",
     "waiting_on_you",
@@ -26,6 +26,8 @@ pub const COMMANDS: [&str; 38] = [
     "compare",
     "activity",
     "session_log",
+    "session_overview",
+    "harnesses",
     "machine_instructions",
     "workspace_instructions",
     "build_reference",
@@ -227,6 +229,25 @@ pub async fn session_log(
         machine.as_deref(),
         commands::session_log(&state, machine.as_deref(), &workspace, &session, before),
     )
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn session_overview(
+    state: State<'_, AppState>,
+    machine: Option<String>,
+    workspace: String,
+    session: String,
+) -> CommandResult {
+    commands::owned(
+        &state,
+        machine.as_deref(),
+        commands::session_overview(&state, machine.as_deref(), &workspace, &session),
+    )
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn harnesses(state: State<'_, AppState>) -> CommandResult {
+    commands::harnesses(&state)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -519,6 +540,8 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         compare,
         activity,
         session_log,
+        session_overview,
+        harnesses,
         machine_instructions,
         workspace_instructions,
         build_reference,
