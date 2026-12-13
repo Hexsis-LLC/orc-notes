@@ -219,7 +219,7 @@ mod given_a_workspace_name_only_one_copy_holds {
         held.copies[0]
             .open()
             .unwrap()
-            .read(|tx| orcnotes_core::workspace::list(tx))
+            .read(orcnotes_core::workspace::list)
             .unwrap();
 
         assert_eq!(digest(&dir), before);

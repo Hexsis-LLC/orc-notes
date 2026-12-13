@@ -89,7 +89,7 @@ pub fn with_cursor<T>(key: &str, value: i64, f: impl FnOnce() -> T) -> T {
 }
 
 /// Stores the [`with_cursor`] in effect, if one is, in `tx`.
-pub(crate) fn store_cursor(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+pub(crate) fn store_cursor(tx: &rusqlite::Connection) -> Result<()> {
     if let Some((key, value)) = CURSOR.with(|cursor| cursor.borrow().clone()) {
         tx.execute(
             "INSERT INTO sync_state (key, value) VALUES (?1, ?2)

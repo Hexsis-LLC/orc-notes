@@ -489,7 +489,7 @@ fn drift_after(value: Option<i64>) -> ThresholdChange {
 
 /// Changes `changes` in the session s1, with `words` as the user's words.
 fn set(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &rusqlite::Connection,
     workspace: &orcnotes_core::workspace::Workspace,
     changes: &[ThresholdChange],
     words: Option<&str>,

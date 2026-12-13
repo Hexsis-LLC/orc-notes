@@ -14,7 +14,7 @@
 
 use crate::error::Result;
 use crate::sync::settings::Files;
-use rusqlite::{Connection, OptionalExtension, Transaction};
+use rusqlite::{Connection, OptionalExtension};
 
 /// The `sync_state` key of the identity `machine`.
 pub fn key(machine: &str) -> String {
@@ -94,7 +94,7 @@ pub fn current(files: &Files) -> Result<Option<(String, String)>> {
 /// has no record yet, in the write transaction `tx`: the CLI's writes', the
 /// delete's, and the one a send opens before sending (workspace-delete
 /// FR-015).
-pub fn record_current(tx: &Transaction<'_>, files: &Files) -> Result<()> {
+pub fn record_current(tx: &Connection, files: &Files) -> Result<()> {
     let Some((service, machine)) = current(files)? else {
         return Ok(());
     };

@@ -13,7 +13,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rusqlite::{Connection, OptionalExtension, Transaction};
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -544,7 +544,7 @@ const REMOVE: &[&str] = &[
     "DELETE FROM workspaces WHERE id = ?1",
 ];
 
-pub(crate) fn remove(tx: &Transaction<'_>, workspace: i64) -> Result<()> {
+pub(crate) fn remove(tx: &Connection, workspace: i64) -> Result<()> {
     for sql in REMOVE {
         tx.execute(sql, [workspace])?;
     }

@@ -1661,6 +1661,9 @@ mod given_the_error_codes {
                 "WORKSPACE_NOT_LINKED",
                 "WORKSPACE_AMBIGUOUS",
                 "SYNC_COPY_STOPPED",
+                "SYNC_CONFLICT_PENDING",
+                "SYNC_CONFLICT_NOT_FOUND",
+                "SYNC_WORKSPACE_STOPPED",
                 "MACHINE_UNKNOWN",
                 "INSTRUCTION_RENUMBERED",
                 "INSTRUCTION_ON_OTHER_MACHINE",
@@ -1745,7 +1748,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry show --version",
-        "{version:{changed:[_],entry:_,has_human_note:_,reason:_,session:_,snapshot:{blocked_by:[],body:_,checklist:[],deleted:_,needs_human:_,next_by:_,next_step:_,parent:_,related_to:[],revisit_at:_,session:_,status:_,status_group:_,title:_,workflow:_},version:_,written_at:_}}",
+        "{version:{changed:[_],entry:_,final:_,has_human_note:_,reason:_,session:_,snapshot:{blocked_by:[],body:_,checklist:[],deleted:_,needs_human:_,next_by:_,next_step:_,parent:_,related_to:[],revisit_at:_,session:_,status:_,status_group:_,title:_,workflow:_},version:_,written_at:_,written_on:_}}",
     ),
     (
         "entry list",
@@ -1753,7 +1756,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry history",
-        "{entry:_,versions:[{changed:[_],has_human_note:_,reason:_,session:_,version:_,written_at:_}]}",
+        "{entry:_,versions:[{changed:[_],final:_,has_human_note:_,reason:_,session:_,version:_,written_at:_,written_on:_}]}",
     ),
     (
         "entry diff",
@@ -1822,7 +1825,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "changes",
-        "{changes:[{changed:[_],deleted:_,drifting:_,has_human_note:_,id:_,next_by:_,next_step:_,next_step_changed_at:_,reasons:[{reason:_,version:_}],session:_,status:_,title:_,version:_,written_at:_}],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[{at:_,details:{entry:_,session:_,title:_},fog:_,kind:_,reason:_,session:_,title:_}],friction:{occurrences:[],policy_events:[],settlements:[]},retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
+        "{changes:[{changed:[_],deleted:_,drifting:_,final:_,has_human_note:_,id:_,next_by:_,next_step:_,next_step_changed_at:_,reasons:[{reason:_,version:_}],session:_,status:_,title:_,version:_,written_at:_}],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[{at:_,details:{entry:_,session:_,title:_},fog:_,kind:_,reason:_,session:_,title:_}],friction:{occurrences:[],policy_events:[],settlements:[]},retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
     ),
     (
         "log add",
@@ -2084,11 +2087,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "sync status",
-        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},held_instructions:[],last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},rebuilding:[],retrying:[],service:{id:_,skew_seconds:_,time:_,version:_},stopped:[],unlisted_instructions:[]}",
+        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},held_instructions:[],last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},rebuilding:[],retrying:[],service:{id:_,skew_seconds:_,time:_,version:_},stopped:[],stopped_workspaces:[],unlisted_instructions:[]}",
     ),
     (
         "sync status (a copy retrying a delete)",
-        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},held_instructions:[],last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},rebuilding:[],retrying:[{machine:_,seq:_,tries:_,why:_}],service:{id:_,skew_seconds:_,time:_,version:_},stopped:[],unlisted_instructions:[]}",
+        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},held_instructions:[],last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},rebuilding:[],retrying:[{machine:_,seq:_,tries:_,why:_}],service:{id:_,skew_seconds:_,time:_,version:_},stopped:[],stopped_workspaces:[],unlisted_instructions:[]}",
     ),
     (
         "sync disconnect",
@@ -2096,7 +2099,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "sync status (not connected)",
-        "{connected:_,connection:_,held_instructions:[],last_disconnect:{at:_,machine_name:_,paused:_,reason:_,service_url:_},machines:[],queued:_,reach:_,rebuilding:[],retrying:[],service:_,stopped:[],unlisted_instructions:[]}",
+        "{connected:_,connection:_,held_instructions:[],last_disconnect:{at:_,machine_name:_,paused:_,reason:_,service_url:_},machines:[],queued:_,reach:_,rebuilding:[],retrying:[],service:_,stopped:[],stopped_workspaces:[],unlisted_instructions:[]}",
     ),
 ];
 

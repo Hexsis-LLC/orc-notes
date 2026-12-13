@@ -619,7 +619,7 @@ pub fn rename_line(rename: &workspace::Rename) -> String {
 /// (sync-service FR-040): `linked` is null for a workspace no other machine
 /// links.
 fn linked_rows(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &rusqlite::Connection,
     held: &crate::holders::Holdings,
     holder: &crate::holders::Holder,
 ) -> orcnotes_core::Result<Vec<(String, serde_json::Value)>> {
@@ -648,7 +648,7 @@ fn linked_rows(
 }
 
 fn listed_rows(
-    tx: &rusqlite::Transaction<'_>,
+    tx: &rusqlite::Connection,
 ) -> orcnotes_core::Result<Vec<(String, serde_json::Value)>> {
     workspace::list(tx)?
         .into_iter()

@@ -29,7 +29,7 @@ use orcnotes_core::sync::operation::{
 };
 use orcnotes_core::sync::scope::{self, Recorded};
 use orcnotes_core::{Error, ErrorCode, Result};
-use rusqlite::{Transaction, params};
+use rusqlite::{Connection, params};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -177,7 +177,7 @@ pub struct Before {
 const SEQUENCED: [&str; 2] = ["checkpoints", "checkpoint_items"];
 
 impl Before {
-    pub fn capture(tx: &Transaction<'_>) -> Result<Before> {
+    pub fn capture(tx: &Connection) -> Result<Before> {
         let pending = {
             let mut stmt =
                 tx.prepare("SELECT session_id, instruction_id FROM pending_instructions")?;
@@ -216,7 +216,7 @@ impl Before {
     }
 
     /// The holds the write raised, as the operation's `effects` carry them.
-    pub fn effects(&self, tx: &Transaction<'_>) -> Result<Effects> {
+    pub fn effects(&self, tx: &Connection) -> Result<Effects> {
         let mut pending = Vec::new();
         {
             let mut stmt = tx.prepare(
@@ -320,7 +320,7 @@ impl Before {
     }
 }
 
-fn items(tx: &Transaction<'_>, checkpoint: i64) -> Result<Vec<CheckpointItemEffect>> {
+fn items(tx: &Connection, checkpoint: i64) -> Result<Vec<CheckpointItemEffect>> {
     let mut stmt = tx.prepare(
         "SELECT ci.gid, ci.number, ci.kind,
                 (SELECT gid FROM entries WHERE id = ci.entry_id),
@@ -357,7 +357,7 @@ pub struct Draft {
 /// Fills in what the write learned and records its operation in the
 /// outbox, in the write's own transaction. A row the command named that
 /// couldn't be named by global ID fails the write.
-pub fn record(tx: &Transaction<'_>, draft: Draft) -> Result<()> {
+pub fn record(tx: &Connection, draft: Draft) -> Result<()> {
     let Some(mut operation) = draft.operation? else {
         return Ok(());
     };
@@ -404,6 +404,57 @@ pub fn record(tx: &Transaction<'_>, draft: Draft) -> Result<()> {
 
 // Replay ------------------------------------------------------------------
 
+/// How a replayed operation turned out (sync-service FR-019, FR-020).
+#[derive(Debug)]
+pub enum Verdict {
+    /// It applied as written.
+    Applied,
+    /// Its change was already so here: it applied as nothing.
+    AlreadySo,
+    /// It clears a hold that's gone here: it applied as nothing.
+    Moot,
+    /// It no longer fits, for the reason the error gives.
+    Conflict(Error),
+}
+
+impl Verdict {
+    /// The state `sync_applied` logs it in.
+    pub fn state(&self) -> &'static str {
+        match self {
+            Verdict::Applied => "applied",
+            Verdict::AlreadySo => "noop",
+            Verdict::Moot => "moot",
+            Verdict::Conflict(_) => "conflict",
+        }
+    }
+}
+
+/// The kinds of operation that clear a hold, each with the refusal a
+/// replay meets when the hold is already gone.
+const HOLD_CLEARING: [(&str, ErrorCode); 3] = [
+    ("instructions.ack", ErrorCode::InstructionNotPending),
+    ("checkpoint.settle", ErrorCode::CheckpointItemNotPending),
+    ("friction.settle", ErrorCode::FrictionNotPending),
+];
+
+/// What a replay of an operation of `kind` that ended in `result` comes
+/// to: a refusal that nothing changed means it was already so, and one
+/// that a hold-clearing operation's hold isn't there means it's moot.
+pub fn verdict(kind: &str, result: Result<()>) -> Verdict {
+    match result {
+        Ok(()) => Verdict::Applied,
+        Err(error) if error.code == ErrorCode::NoChange => Verdict::AlreadySo,
+        Err(error)
+            if HOLD_CLEARING
+                .iter()
+                .any(|(clearing, code)| *clearing == kind && *code == error.code) =>
+        {
+            Verdict::Moot
+        }
+        Err(error) => Verdict::Conflict(error),
+    }
+}
+
 /// How a replay that checks its holds says they differ from the recorded
 /// ones. A copy stopped for it before 0.5.1 can apply again, since copies
 /// keep the recorded holds as facts from then (issue #114).
@@ -444,7 +495,7 @@ pub struct Replaying {
 /// holds the operation recorded, gives each checkpoint it opened the global
 /// ID the writer gave it, and gives a workspace it created the writer's Git
 /// remote.
-pub fn reconcile(tx: &Transaction<'_>, replaying: &Replaying, before: &Before) -> Result<()> {
+pub fn reconcile(tx: &Connection, replaying: &Replaying, before: &Before) -> Result<()> {
     let mine = before.effects(tx)?;
     let recorded = &replaying.effects;
     if replaying.holds == Holds::Recorded && mine.judged() != recorded.judged() {
@@ -483,7 +534,7 @@ pub fn reconcile(tx: &Transaction<'_>, replaying: &Replaying, before: &Before) -
 }
 
 /// Gives a workspace the replayed write created the writer's Git remote.
-fn created_remote(tx: &Transaction<'_>, replaying: &Replaying, before: &Before) -> Result<()> {
+fn created_remote(tx: &Connection, replaying: &Replaying, before: &Before) -> Result<()> {
     if let Some((_, remote)) = &replaying.created {
         tx.execute(
             "UPDATE workspaces SET remote_url = ?2, received_at = ?3 WHERE id > ?1",
@@ -496,7 +547,7 @@ fn created_remote(tx: &Transaction<'_>, replaying: &Replaying, before: &Before) 
 /// Replaces the holds the replayed write raised with the ones the operation
 /// recorded, as facts, with the global IDs the writer gave them ([`Holds::Recorded`]).
 /// A recorded hold naming a row the copy doesn't hold fails the replay.
-fn keep_recorded(tx: &Transaction<'_>, replaying: &Replaying, before: &Before) -> Result<()> {
+fn keep_recorded(tx: &Connection, replaying: &Replaying, before: &Before) -> Result<()> {
     // What this replay raised goes.
     let raised = before.effects(tx)?;
     for pending in &raised.pending {
@@ -905,7 +956,7 @@ fn replay_with(
 }
 
 /// Every operation in the store's outbox, oldest first.
-pub fn outbox(tx: &Transaction<'_>) -> Result<Vec<Envelope>> {
+pub fn outbox(tx: &Connection) -> Result<Vec<Envelope>> {
     orcnotes_core::sync::outbox::all(tx)
 }
 

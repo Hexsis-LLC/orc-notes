@@ -370,7 +370,7 @@ fn other_databases(
         else {
             continue;
         };
-        let Ok(workspaces) = store.read(|tx| crate::places::held(tx)) else {
+        let Ok(workspaces) = store.read(crate::places::held) else {
             continue;
         };
         let known = live.machines.iter().find(|machine| machine.id == id);
@@ -400,7 +400,7 @@ pub fn waiting_on_you(state: &AppState) -> CommandResult {
     let held = orcnotes::holders::Holdings::read(state.dir())?;
     let mut groups = Vec::new();
     let mut total = 0;
-    let here = state.read(|tx| overview::waiting_on_you(tx))?;
+    let here = state.read(overview::waiting_on_you)?;
     let mut add = |waiting: overview::Waiting,
                    machine: Option<orcnotes::holders::Machine>,
                    read_only: bool|
@@ -422,7 +422,7 @@ pub fn waiting_on_you(state: &AppState) -> CommandResult {
         let Ok(mut store) = copy.open() else {
             continue;
         };
-        let theirs = store.read(|tx| overview::waiting_on_you(tx))?;
+        let theirs = store.read(overview::waiting_on_you)?;
         add(theirs, Some(copy.machine.clone()), true)?;
     }
     Ok(json!({ "total": total, "workspaces": groups }))
@@ -679,7 +679,7 @@ pub fn session_log(
 
 /// The machine's instructions (FR-028).
 pub fn machine_instructions(state: &AppState) -> CommandResult {
-    value(state.read(|tx| instruction_read::machine_instructions(tx))?)
+    value(state.read(instruction_read::machine_instructions)?)
 }
 
 /// A workspace's instructions and workflow reference (FR-029).
@@ -1220,7 +1220,7 @@ pub fn sync_status(state: &AppState) -> CommandResult {
         let preview = state.read(|tx| orcnotes_core::sync::snapshot::preview(tx, service))?;
         (preview, Vec::new())
     } else {
-        let renumbered = state.read(|tx| orcnotes_core::instruction::renumbered(tx))?;
+        let renumbered = state.read(orcnotes_core::instruction::renumbered)?;
         (
             orcnotes_core::sync::snapshot::Preview::default(),
             renumbered,
@@ -1361,7 +1361,7 @@ pub fn other_machines(state: &AppState) -> CommandResult {
 /// or when the database can't be read.
 fn this_machine(state: &AppState) -> Value {
     state
-        .read(|tx| orcnotes_core::instruction::this_machine_named(tx))
+        .read(orcnotes_core::instruction::this_machine_named)
         .ok()
         .flatten()
         .map_or(Value::Null, |(id, name)| json!({ "id": id, "name": name }))

@@ -36,6 +36,19 @@ pub fn system_now() -> String {
     format(OffsetDateTime::now_utc())
 }
 
+/// A stamp of this machine's clock that's strictly later than `previous`,
+/// the stamp given before it: this machine's clock, or a millisecond past
+/// `previous` when the clock isn't past it, as when two arrivals land in one
+/// millisecond or the clock steps back. A catch-up stamps each arrival so,
+/// so `--since` one of them never leaves out the next (sync-service FR-019).
+pub fn stamp_after(previous: Option<&str>) -> String {
+    let now = system_now();
+    match previous.and_then(|previous| OffsetDateTime::parse(previous, &Rfc3339).ok()) {
+        Some(previous) if now <= format(previous) => format(previous + Duration::milliseconds(1)),
+        _ => now,
+    }
+}
+
 /// The time `seconds` before now, as stored text. Staleness rules compare
 /// stored times with it, and tests use it to age rows.
 pub fn seconds_ago(seconds: i64) -> String {

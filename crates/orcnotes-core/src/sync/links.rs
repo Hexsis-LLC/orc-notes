@@ -10,7 +10,7 @@
 use crate::error::Result;
 use crate::sync::operation::{self, Body, MachineInfo, New, Operation, Ref, WorkspaceLink};
 use crate::sync::scope;
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 /// A machine that links a workspace, by its global ID.
@@ -109,7 +109,7 @@ pub fn apply(
 /// Records this machine's `workspace.link` of `workspace`, and why, in the
 /// write in progress, so it's sent as every write is. Outside a connected
 /// machine's write it records nothing.
-pub fn record(tx: &Transaction<'_>, workspace: Ref, reason: &str) -> Result<()> {
+pub fn record(tx: &Connection, workspace: Ref, reason: &str) -> Result<()> {
     let Some(writer) = scope::writer() else {
         return Ok(());
     };

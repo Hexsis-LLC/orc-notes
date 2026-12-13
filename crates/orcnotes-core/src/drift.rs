@@ -125,6 +125,11 @@ fn counted_lines(conn: &Connection, row: i64) -> Result<Vec<CountedLine>> {
 /// drift reads; for `log add`, before its line, so the line the check would
 /// refuse isn't counted.
 pub(crate) fn ensure_none_drifting(conn: &Connection, rows: &[i64]) -> Result<()> {
+    // Judged once, by the machine that wrote: a replay never refuses over it
+    // (sync-service FR-019).
+    if crate::sync::scope::replaying() {
+        return Ok(());
+    }
     if rows.is_empty() {
         return Ok(());
     }

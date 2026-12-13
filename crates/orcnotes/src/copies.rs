@@ -192,6 +192,10 @@ pub struct Applied {
     pub ignored: Vec<String>,
     /// The deletes that wait to be tried again in this batch.
     pub retrying: Vec<Retrying>,
+    /// How many operations this machine's own database applied or took back
+    /// in this batch, each arrival, rewind and operation applied again
+    /// counted once.
+    pub replays: usize,
 }
 
 /// Where the copy of the machine `machine` lives in the data folder `data`.
@@ -286,7 +290,7 @@ const CURSOR_OP: &str = "cursor_op";
 
 /// Stores `seq` under `key` unless what's stored is already past it, so a
 /// cursor never moves back except by [`reset`].
-fn advance(tx: &rusqlite::Transaction<'_>, key: &str, seq: i64) -> Result<()> {
+pub(crate) fn advance(tx: &rusqlite::Connection, key: &str, seq: i64) -> Result<()> {
     tx.execute(
         "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
          ON CONFLICT(key) DO UPDATE
@@ -296,14 +300,21 @@ fn advance(tx: &rusqlite::Transaction<'_>, key: &str, seq: i64) -> Result<()> {
     Ok(())
 }
 
-/// Applies `ops`, in order, into the copies of the machines that wrote
-/// them, skipping `this_machine`'s own, and moves this machine's cursor
-/// past them.
+/// Applies `ops`, in order: each other machine's into the copy of the
+/// machine that holds its workspace, or, for a workspace held here, into
+/// this machine's own database ([`crate::linked::Own`]), where this
+/// machine's own operations, relayed back, are confirmed. That commits as
+/// it goes, at most [`crate::linked::PER_TRANSACTION`] operations a
+/// transaction, or as many as it rewound, and before each operation applied
+/// into a copy; this
+/// machine's cursor moves at the end.
 pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied> {
     let mut applied = Applied::default();
+    let mut own = crate::linked::Own::new(data);
     for op in ops {
         let machine = op.envelope.machine.as_str();
         if machine == this_machine {
+            own.echo(op)?;
             continue;
         }
         if !is_machine_id(machine) {
@@ -314,9 +325,20 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
             ));
             continue;
         }
+        // A delete writes this machine's own database through a connection
+        // of its own, so what the catch-up applied there so far commits
+        // first.
+        if matches!(op.envelope.operation, Operation::WorkspaceDelete(_)) {
+            own.commit_so_far()?;
+        }
         let outcome = match route(data, &op.envelope) {
-            Route::Own => apply_linked(data, op)?,
-            Route::Copy(copy) => apply_one(data, &copy, op)?,
+            Route::Own => own.arrive(op)?,
+            // What the catch-up applied here so far commits first, so this
+            // database's write lock isn't held while the copy applies.
+            Route::Copy(copy) => {
+                own.commit_so_far()?;
+                apply_one(data, &copy, op, &mut own)?
+            }
         };
         match outcome {
             Outcome::Applied => applied.applied += 1,
@@ -326,26 +348,28 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
             Outcome::Ignored(why) => applied.ignored.push(why),
         }
     }
-    if let Some(last) = ops.iter().max_by_key(|op| op.seq) {
-        let mut store = Store::open(data)?;
-        store.write(|tx| {
-            let before = read_key(tx, CURSOR)?.unwrap_or(0);
-            advance(tx, CURSOR, last.seq)?;
-            if last.seq >= before {
-                tx.execute(
-                    "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
-                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    rusqlite::params![CURSOR_OP, last.envelope.op],
-                )?;
-            }
-            Ok(())
-        })?;
-    }
+    applied.replays = own.replays();
+    own.finish(ops.iter().max_by_key(|op| op.seq))?;
     applied.cursor = cursor(data)?;
     Ok(applied)
 }
 
-enum Outcome {
+/// Moves this machine's cursor to `last`, unless it's already past it,
+/// naming its operation.
+pub(crate) fn move_cursor(tx: &rusqlite::Connection, last: &Relayed) -> Result<()> {
+    let before = read_key(tx, CURSOR)?.unwrap_or(0);
+    advance(tx, CURSOR, last.seq)?;
+    if last.seq >= before {
+        tx.execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params![CURSOR_OP, last.envelope.op],
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) enum Outcome {
     Applied,
     Skipped,
     Stopped(Stopped),
@@ -356,7 +380,12 @@ enum Outcome {
     Retry(Retrying),
 }
 
-fn apply_one(data: &Path, machine: &str, op: &Relayed) -> Result<Outcome> {
+fn apply_one(
+    data: &Path,
+    machine: &str,
+    op: &Relayed,
+    own: &mut crate::linked::Own<'_>,
+) -> Result<Outcome> {
     let dir = copy_dir(data, machine);
     let lock = lock_copy(&dir)?;
     // Where it applies is settled once the copy is this applier's: linked
@@ -366,7 +395,7 @@ fn apply_one(data: &Path, machine: &str, op: &Relayed) -> Result<Outcome> {
     match route(data, &op.envelope) {
         Route::Own => {
             drop(lock);
-            apply_linked(data, op)
+            own.arrive(op)
         }
         Route::Copy(settled) if settled != machine => {
             drop(lock);
@@ -576,173 +605,8 @@ fn routes_to_rebuilt(data: &Path, machine: &str, envelope: &Envelope) -> bool {
 
 /// The folder whose `apply.lock` serializes applying other machines'
 /// operations into this machine's own database.
-fn linked_dir(data: &Path) -> PathBuf {
+pub(crate) fn linked_dir(data: &Path) -> PathBuf {
     data.join("sync").join("linked")
-}
-
-/// Applies another machine's operation of a workspace linked here into this
-/// machine's own database (sync-service FR-040), keeping the holds it
-/// recorded as facts, as a copy does, and logs it as applied. Phase 6's
-/// replay in the service's order and its conflicts build on this.
-fn apply_linked(data: &Path, op: &Relayed) -> Result<Outcome> {
-    let envelope = &op.envelope;
-    let Some(gid) = envelope.workspace.clone() else {
-        return Ok(Outcome::Skipped);
-    };
-    let _lock = lock_copy(&linked_dir(data))?;
-    let mut store = Store::open(data)?;
-    let key = crate::link::linked_cursor_key(&gid);
-    if read_key(store.connection(), &key)?.is_some_and(|seq| op.seq <= seq) {
-        return Ok(Outcome::Skipped);
-    }
-    let logged: bool = store
-        .connection()
-        .query_row(
-            "SELECT 1 FROM sync_applied WHERE op = ?1",
-            [&envelope.op],
-            |_| Ok(()),
-        )
-        .is_ok();
-    if logged {
-        store.write_unscoped(|tx| advance(tx, &key, op.seq))?;
-        return Ok(Outcome::Skipped);
-    }
-    // A part is kept until the last arrives, which applies the whole.
-    let whole = match &envelope.operation {
-        Operation::OperationPart(body) => {
-            let part = &body.args;
-            if part.part < part.parts {
-                let held = format!("part:{}:{}", part.of, part.part);
-                let value = serde_json::json!({"seq": op.seq, "v": body.v, "text": part.text});
-                store.write_unscoped(|tx| {
-                    tx.execute(
-                        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
-                         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                        rusqlite::params![held, value.to_string()],
-                    )?;
-                    advance(tx, &key, op.seq)
-                })?;
-                return Ok(Outcome::Skipped);
-            }
-            let held = held_parts(store.connection(), &part.of)?;
-            let mut text = String::new();
-            let mut missing = None;
-            for number in 1..part.parts {
-                match held.iter().find(|held| held.number == number) {
-                    Some(held) => text.push_str(&held.text),
-                    None => {
-                        missing = Some(number);
-                        break;
-                    }
-                }
-            }
-            text.push_str(&part.text);
-            match (missing, Envelope::from_json(&text)) {
-                (None, Ok(whole)) if whole.machine == envelope.machine => Some(Ok(whole)),
-                (Some(number), _) => Some(Err(format!(
-                    "part {number} of the operation {} never arrived",
-                    part.of
-                ))),
-                (None, Ok(whole)) => Some(Err(format!(
-                    "the operation {} sent in parts names the machine {}, not the one that sent its parts",
-                    part.of, whole.machine
-                ))),
-                (None, Err(error)) => Some(Err(error.message)),
-            }
-        }
-        _ => None,
-    };
-    // A snapshot never replaces a workspace linked here: what this machine
-    // wrote to it, its sessions, and its checkout would go (review of PR
-    // #209, H1; sync-service FR-041). It applies as nothing, logged, as does
-    // one that arrives in parts, once the last joins them (review round 2
-    // of PR #209, H1).
-    let applying = match &whole {
-        Some(Ok(whole)) => whole,
-        _ => envelope,
-    };
-    if matches!(applying.operation, Operation::WorkspaceSnapshot(_)) {
-        store.write_unscoped(|tx| {
-            advance(tx, &key, op.seq)?;
-            tx.execute(
-                "INSERT INTO sync_applied (seq, op, workspace, machine, kind, state, applied_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 'noop', ?6)
-                 ON CONFLICT DO NOTHING",
-                rusqlite::params![
-                    op.seq,
-                    envelope.op,
-                    gid,
-                    envelope.machine,
-                    applying.operation.kind(),
-                    orcnotes_core::clock::now()
-                ],
-            )?;
-            if let Operation::OperationPart(body) = &envelope.operation {
-                tx.execute(
-                    "DELETE FROM sync_state WHERE key LIKE ?1",
-                    [format!("part:{}:%", body.args.of)],
-                )?;
-            }
-            Ok(())
-        })?;
-        return Ok(Outcome::Skipped);
-    }
-    let (store, result) = match &whole {
-        Some(Err(why)) => (
-            store,
-            Err(orcnotes_core::Error::new(
-                orcnotes_core::ErrorCode::Storage,
-                why.clone(),
-            )),
-        ),
-        Some(Ok(whole)) => orcnotes_core::sync::scope::with_cursor(&key, op.seq, || {
-            operations::replay_into_copy(store, whole, &op.received_at)
-        }),
-        None => orcnotes_core::sync::scope::with_cursor(&key, op.seq, || {
-            operations::replay_into_copy(store, envelope, &op.received_at)
-        }),
-    };
-    let mut store = store;
-    let state = if result.is_ok() {
-        "applied"
-    } else {
-        "conflict"
-    };
-    let kind = match &whole {
-        Some(Ok(whole)) => whole.operation.kind(),
-        _ => envelope.operation.kind(),
-    };
-    store.write_unscoped(|tx| {
-        advance(tx, &key, op.seq)?;
-        tx.execute(
-            "INSERT INTO sync_applied (seq, op, workspace, machine, kind, state, applied_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             ON CONFLICT DO NOTHING",
-            rusqlite::params![
-                op.seq,
-                envelope.op,
-                gid,
-                envelope.machine,
-                kind,
-                state,
-                orcnotes_core::clock::now()
-            ],
-        )?;
-        if let Operation::OperationPart(body) = &envelope.operation {
-            tx.execute(
-                "DELETE FROM sync_state WHERE key LIKE ?1",
-                [format!("part:{}:%", body.args.of)],
-            )?;
-        }
-        Ok(())
-    })?;
-    match result {
-        Ok(()) => Ok(Outcome::Applied),
-        Err(error) => Ok(Outcome::Ignored(format!(
-            "the operation {} from {} in the workspace {gid}, linked here, didn't apply here: {}",
-            envelope.op, envelope.machine, error.message
-        ))),
-    }
 }
 
 /// Takes the copy in `dir`'s `apply.lock`: one applier at a time per copy,
@@ -1083,7 +947,20 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
     // the holds, acknowledgements, and carried-out instructions naming it
     // replay (review round 1 of #142, H2).
     import_instructions(&mut store, dir, applying)?;
-    let (mut store, result) = orcnotes_core::sync::scope::with_cursor(COPY_CURSOR, op.seq, || {
+    // A workspace other machines link records a conflict rather than stop,
+    // as every machine that links it does (sync-service FR-020).
+    let kind = applying.operation.kind();
+    if crate::conflicts::applies_with_conflicts(&kind) && linked_in(&store, applying)? {
+        let (back, applied) = orcnotes_core::sync::scope::with_cursor(COPY_CURSOR, op.seq, || {
+            crate::conflicts::apply(store, applying, Some(op.seq), &op.received_at)
+        });
+        store = back;
+        if let Err(error) = applied {
+            return stop_copy(store, envelope, op.seq, error.message);
+        }
+        return applied_in_copy(store, dir, envelope, applying, op);
+    }
+    let (store, result) = orcnotes_core::sync::scope::with_cursor(COPY_CURSOR, op.seq, || {
         match &applying.operation {
             // A machine's own instructions and policies, mirrored as rows, so
             // its later changes to them replay in its copy.
@@ -1107,62 +984,93 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
             _ => operations::replay_into_copy(store, applying, &op.received_at),
         }
     });
+    // An operation already so, or one clearing a hold that's gone, applies
+    // as nothing (sync-service FR-020).
+    let result = match operations::verdict(&applying.operation.kind(), result) {
+        operations::Verdict::Conflict(error) => Err(error),
+        _ => Ok(()),
+    };
     match result {
-        Ok(()) => {
-            // An operation that wrote nothing here, as one already so,
-            // still moves the copy's cursor; a whole sent in parts lets its
-            // parts go.
-            store.write_unscoped(|tx| {
-                advance(tx, COPY_CURSOR, op.seq)?;
-                tx.execute(
-                    "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
-                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    rusqlite::params![COPY_AS_OF, op.received_at],
-                )?;
-                // The machine's name as it wrote it, so the copy names it once
-                // the service no longer lists it (review round 3 of PR #142);
-                // another machine's operation of a workspace it holds, linked
-                // there, names that machine (FR-040).
-                let own = dir
-                    .file_name()
-                    .is_some_and(|machine| machine.to_str() == Some(applying.machine.as_str()));
-                if let Some(name) = own
-                    .then(|| serde_json::to_value(applying).ok())
-                    .flatten()
-                    .and_then(|value| value["body"]["writer"]["name"].as_str().map(str::to_owned))
-                {
-                    tx.execute(
-                        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
-                         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                        rusqlite::params![COPY_MACHINE_NAME, name],
-                    )?;
-                }
-                if let Operation::OperationPart(body) = &envelope.operation {
-                    tx.execute(
-                        "DELETE FROM sync_state WHERE key LIKE ?1",
-                        [format!("part:{}:%", body.args.of)],
-                    )?;
-                }
-                Ok(())
-            })?;
-            Ok(Outcome::Applied)
-        }
+        Ok(()) => applied_in_copy(store, dir, envelope, applying, op),
         Err(error) => stop_copy(store, envelope, op.seq, error.message),
     }
+}
+
+/// After `applying`, the operation `op` or the whole its parts make, applied
+/// in the copy in `dir`, as written or as nothing: moves the copy's cursor,
+/// keeps the time it's as of and its machine's name, and lets the parts go.
+fn applied_in_copy(
+    mut store: Store,
+    dir: &Path,
+    envelope: &Envelope,
+    applying: &Envelope,
+    op: &Relayed,
+) -> Result<Outcome> {
+    // An operation that wrote nothing here, as one already so,
+    // still moves the copy's cursor; a whole sent in parts lets its
+    // parts go.
+    store.write_unscoped(|tx| {
+        advance(tx, COPY_CURSOR, op.seq)?;
+        tx.execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            rusqlite::params![COPY_AS_OF, op.received_at],
+        )?;
+        // The machine's name as it wrote it, so the copy names it once
+        // the service no longer lists it (review round 3 of PR #142);
+        // another machine's operation of a workspace it holds, linked
+        // there, names that machine (FR-040).
+        let own = dir
+            .file_name()
+            .is_some_and(|machine| machine.to_str() == Some(applying.machine.as_str()));
+        if let Some(name) = own
+            .then(|| serde_json::to_value(applying).ok())
+            .flatten()
+            .and_then(|value| value["body"]["writer"]["name"].as_str().map(str::to_owned))
+        {
+            tx.execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![COPY_MACHINE_NAME, name],
+            )?;
+        }
+        if let Operation::OperationPart(body) = &envelope.operation {
+            tx.execute(
+                "DELETE FROM sync_state WHERE key LIKE ?1",
+                [format!("part:{}:%", body.args.of)],
+            )?;
+        }
+        Ok(())
+    })?;
+    Ok(Outcome::Applied)
+}
+
+/// Whether the copy holds the workspace `envelope` acts in as one other
+/// machines link (sync-service FR-040).
+fn linked_in(store: &Store, envelope: &Envelope) -> Result<bool> {
+    let Some(gid) = &envelope.workspace else {
+        return Ok(false);
+    };
+    Ok(store.connection().query_row(
+        "SELECT EXISTS (SELECT 1 FROM workspace_links l JOIN workspaces w ON w.id = l.workspace_id
+                         WHERE w.gid = ?1)",
+        [gid],
+        |row| row.get(0),
+    )?)
 }
 
 /// A part a copy holds of an unfinished operation: its number, the `seq` it
 /// arrived at, its body version, and its slice. A part an earlier release
 /// kept as bare text has no `seq` and counts as version 1.
-struct HeldPart {
-    number: u32,
+pub(crate) struct HeldPart {
+    pub(crate) number: u32,
     seq: Option<i64>,
     v: u32,
-    text: String,
+    pub(crate) text: String,
 }
 
 /// The parts the copy holds of the operation `of`.
-fn held_parts(conn: &rusqlite::Connection, of: &str) -> Result<Vec<HeldPart>> {
+pub(crate) fn held_parts(conn: &rusqlite::Connection, of: &str) -> Result<Vec<HeldPart>> {
     let prefix = format!("part:{of}:");
     let mut stmt = conn.prepare("SELECT key, value FROM sync_state WHERE key LIKE ?1")?;
     let rows: Vec<(String, String)> = stmt
@@ -1641,6 +1549,9 @@ pub struct CaughtUp {
     pub rebuilt: bool,
     /// The deletes ignored, each saying which (workspace-delete FR-011).
     pub ignored: Vec<String>,
+    /// How many operations this machine's own database applied or took
+    /// back, as [`Applied::replays`] counts them.
+    pub replays: usize,
 }
 
 /// Fetches every operation the service holds after this machine's cursor,
@@ -1688,6 +1599,7 @@ pub fn catch_up(
         let page = apply_relayed(data, &connection.machine.id, &answer.ops, seen)?;
         caught.received += page.received;
         caught.applied += page.applied;
+        caught.replays += page.replays;
         caught.stopped.extend(page.stopped);
         caught.ignored.extend(page.ignored);
         tried.extend(page.retrying.into_iter().map(|retrying| retrying.machine));
@@ -1720,6 +1632,9 @@ pub struct Page {
     pub ignored: Vec<String>,
     /// The deletes that wait to be tried again.
     pub retrying: Vec<Retrying>,
+    /// How many operations this machine's own database applied or took
+    /// back, as [`Applied::replays`] counts them.
+    pub replays: usize,
 }
 
 /// Applies operations as the service relays them, `{seq, received_at,
@@ -1741,6 +1656,7 @@ pub fn apply_relayed(
     let flush = |ops: &mut Vec<Relayed>, page: &mut Page| -> Result<()> {
         let applied = apply(data, this_machine, ops)?;
         page.applied += applied.applied;
+        page.replays += applied.replays;
         page.stopped.extend(applied.stopped);
         page.ignored.extend(applied.ignored);
         page.retrying.extend(applied.retrying);
@@ -1766,13 +1682,19 @@ pub fn apply_relayed(
                 }
                 // The copy it would apply into stops too, so a linked
                 // workspace's copy never goes on missing it (review of PR
-                // #209, L3).
-                if let Route::Copy(holder) = route_raw(data, &raw["envelope"])
-                    && holder != machine
-                    && holder != this_machine
-                    && is_machine_id(&holder)
-                {
-                    page.stopped.push(stop(data, &holder, seq, &error.message)?);
+                // #209, L3); and a workspace linked here stops its sync
+                // here, so its later operations wait rather than apply on
+                // top (review round 2 of PR #209, L).
+                match route_raw(data, &raw["envelope"]) {
+                    Route::Copy(holder)
+                        if holder != machine
+                            && holder != this_machine
+                            && is_machine_id(&holder) =>
+                    {
+                        page.stopped.push(stop(data, &holder, seq, &error.message)?);
+                    }
+                    Route::Own => stop_linked(data, &raw["envelope"], seq, &error.message)?,
+                    Route::Copy(_) => {}
                 }
                 let op = raw["envelope"]["op"].as_str().unwrap_or_default();
                 set_cursor(data, seq, op)?;
@@ -1781,6 +1703,34 @@ pub fn apply_relayed(
     }
     flush(&mut ops, &mut page)?;
     Ok(page)
+}
+
+/// Stops the sync here of the workspace linked here that `raw`, an
+/// operation at the service's `seq` this build can't read, is of, `why`,
+/// unless it stopped already, at an earlier one: its own cursor stays
+/// before it, so `orcnotes sync rebuild` takes it up from there.
+fn stop_linked(data: &Path, raw: &serde_json::Value, seq: i64, why: &str) -> Result<()> {
+    use orcnotes_core::sync::stopped;
+    let Some(gid) = raw["workspace"].as_str() else {
+        return Ok(());
+    };
+    let _lock = lock_copy(&linked_dir(data))?;
+    let mut store = Store::open(data)?;
+    store.write_unscoped(|tx| {
+        if stopped::of(tx, gid)?.is_some() {
+            return Ok(());
+        }
+        stopped::record(
+            tx,
+            &stopped::Stop {
+                workspace: gid.to_owned(),
+                seq,
+                op: raw["op"].as_str().unwrap_or_default().to_owned(),
+                why: format!("this build can't read the operation: {why}"),
+                at: orcnotes_core::clock::now(),
+            },
+        )
+    })
 }
 
 /// Checks that the service still holds the operation at this machine's

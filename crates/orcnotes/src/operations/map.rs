@@ -11,8 +11,8 @@ use crate::cli::{
     FogCommand, FollowUpFlags, FrictionCommand, HumanNoteArgs, HumanNoteCommand, HumanNoteFlags,
     HumanNotesArgs, InitArgs, InstructionsArgs, InstructionsCommand, LinkArgs, LinkTarget, LogArgs,
     LogCommand, MachineCommand, NextStepFlags, PolicyArgs, PolicyCommand, RequiredNextStep,
-    RetroArgs, RetroCommand, SessionCommand, StatusCommand, TransitionCommand, UnlinkArgs,
-    WorkflowCommand, WorkspaceCommand,
+    RetroArgs, RetroCommand, SessionCommand, StatusCommand, SyncCommand, TransitionCommand,
+    UnlinkArgs, WorkflowCommand, WorkspaceCommand,
 };
 use orcnotes_core::sync::operation::{self as op, Body, Operation, Ref, StatusRef};
 use orcnotes_core::sync::scope;
@@ -686,6 +686,17 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
             note: note.clone(),
             follow_ups: n.follow_ups(follow_ups)?,
         })?),
+        Command::Sync(SyncCommand::Settle {
+            id, redo, reason, ..
+        }) => {
+            let conflict = orcnotes_core::sync::conflicts::find_by_id(n.conn, id)?;
+            Operation::SyncSettle(n.body(op::SyncSettle {
+                conflict: conflict.op,
+                number: conflict.number,
+                settlement: if *redo { "redo" } else { "drop" }.to_owned(),
+                reason: reason.clone(),
+            })?)
+        }
         _ => return Ok(None),
     };
     let mut operation = operation;
@@ -1811,6 +1822,12 @@ pub fn command_of(
             outcome: parse(&b.args.outcome)?,
             note: b.args.note.clone(),
             follow_ups: n.follow_ups(&b.args.follow_ups)?,
+        }),
+        Operation::SyncSettle(b) => Command::Sync(SyncCommand::Settle {
+            id: format!("sc{}", b.args.number),
+            redo: b.args.settlement == "redo",
+            drop: b.args.settlement == "drop",
+            reason: b.args.reason.clone(),
         }),
     };
     // A scrubbed operation's session no longer exists anywhere, so it

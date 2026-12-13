@@ -10,7 +10,7 @@ use orcnotes_core::deletion::{self, Deleted, Preview, RecordFailure};
 use orcnotes_core::detect::Locator;
 use orcnotes_core::workspace::{self, InitSource};
 use orcnotes_core::{Error, ErrorCode, Store};
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Connection, params};
 use tempfile::TempDir;
 
 mod support;
@@ -2455,7 +2455,7 @@ const AT: &str = "2026-12-01T00:00:00.000Z";
 /// The machine's own rows: a machine, a skill acknowledgement, another
 /// machine's share, a machine-level operation, a sync setting, and a
 /// global renumber.
-fn seed_machine(tx: &Transaction<'_>) -> orcnotes_core::Result<()> {
+fn seed_machine(tx: &Connection) -> orcnotes_core::Result<()> {
     tx.execute_batch(&format!(
         "INSERT INTO machines (id, gid, name, slot, kind, added_at) VALUES (1, 'gid-machine', 'arch-laptop', 1, 'connected', '{AT}');
          INSERT INTO skill_acks (version, content_hash, acked_at) VALUES ('0.4.0', 'abc', '{AT}');
@@ -2471,7 +2471,7 @@ fn seed_machine(tx: &Transaction<'_>) -> orcnotes_core::Result<()> {
 /// harness instructions and global friction policies naming its sessions,
 /// and a refusal; `kept` also gets an outbox row and a `shared:` key, which
 /// would refuse `doomed`'s delete. Returns its id.
-fn seed_workspace(tx: &Transaction<'_>, name: &str) -> orcnotes_core::Result<i64> {
+fn seed_workspace(tx: &Connection, name: &str) -> orcnotes_core::Result<i64> {
     tx.execute(
         "INSERT INTO workspaces (name, repo_root, created_at, gid) VALUES (?1, ?2, ?3, ?4)",
         params![name, format!("/repos/{name}"), AT, format!("gid-ws-{name}")],
@@ -2734,7 +2734,7 @@ fn seed_workspace(tx: &Transaction<'_>, name: &str) -> orcnotes_core::Result<i64
 
 /// `task bench`'s reference workspace: 20 sessions, 1,000 entries, and 10
 /// versions of each, 10,000 in all.
-fn seed_reference(tx: &Transaction<'_>) -> orcnotes_core::Result<()> {
+fn seed_reference(tx: &Connection) -> orcnotes_core::Result<()> {
     tx.execute(
         "INSERT INTO workspaces (name, repo_root, created_at, gid) VALUES ('bench', '/repos/bench', ?1, 'gid-bench')",
         [AT],
