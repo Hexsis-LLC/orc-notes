@@ -10,6 +10,7 @@
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::next_step::{NextBy, NextStep};
+use crate::renamed::shell_quote;
 use crate::types::StatusGroup;
 use crate::version::entry_id;
 use crate::workflow::{self, Status, Workflow};
@@ -140,13 +141,16 @@ pub(crate) fn ensure_placed(
         .filter(|status| allowed.contains(status))
         .cloned()
         .collect();
+    // The step the command gave, shell-quoted, so the advice runs as given
+    // (agent-friction FR-011).
+    let step = next.map_or_else(|| "<text>".to_owned(), |next| shell_quote(next.text()));
     let advice = match (from, reachable.first(), statuses.first()) {
         (None, _, Some(_)) => format!(
-            "give the step to `agent` or `subagent` in this command, then move {id} to one that does ({}) with `orcnotes entry status {id} <status> --human-note-file <path> --next-step <text> --next-by human --session {session}`",
+            "give the step to `agent` or `subagent` in this command, then move {id} to one that does ({}) with `orcnotes entry status {id} <status> --human-note-file <path> --next-step {step} --next-by human --session {session}`",
             statuses.join(", ")
         ),
         (Some(_), Some(target), _) => format!(
-            "move it there with `orcnotes entry status {id} {target} --human-note-file <path> --next-step <text> --next-by human --session {session}`, or give the step to `agent` or `subagent`"
+            "move it there with `orcnotes entry status {id} {target} --human-note-file <path> --next-step {step} --next-by human --session {session}`, or give the step to `agent` or `subagent`"
         ),
         (Some(from), None, Some(first)) => format!(
             "no transition from '{from}' reaches one ({}), so give the step to `agent` or `subagent` for now, or add one with `orcnotes workflow transition add {} --from {from} --to {first} --session {session}`",

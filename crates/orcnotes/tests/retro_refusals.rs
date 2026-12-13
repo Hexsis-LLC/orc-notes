@@ -330,13 +330,16 @@ fn advised_starting(run: &Run, prefix: &str) -> String {
 /// Runs an advised command with `--json`, each of `values` standing in for
 /// its placeholder, and `agent` for `<owner>`.
 fn follow(env: &Env, command: &str, values: &[(&str, &str)]) -> Run {
+    // Advice may quote a word for the shell, such as the step it was given
+    // (agent-friction FR-011), so it's split as a shell splits it.
+    let split = support::shell_words(command);
     let mut words: Vec<&str> = vec!["--json"];
-    words.extend(command.split_whitespace().skip(1).map(|word| {
+    words.extend(split.iter().skip(1).map(|word| {
         values
             .iter()
-            .find(|(placeholder, _)| *placeholder == word)
+            .find(|(placeholder, _)| placeholder == word)
             .map(|(_, value)| *value)
-            .unwrap_or(match word {
+            .unwrap_or(match word.as_str() {
                 "<owner>" => "agent",
                 word => word,
             })
