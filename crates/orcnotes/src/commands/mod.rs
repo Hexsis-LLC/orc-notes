@@ -17,6 +17,7 @@ pub mod session;
 pub mod skills;
 pub mod sync;
 pub mod update;
+pub mod waiting;
 pub mod workflow;
 pub mod workspace;
 
@@ -53,6 +54,7 @@ fn dispatch(command: &Command, ctx: &mut Context) -> CommandResult {
         Command::Fog(command) => fog::run(command, ctx),
         Command::Map(args) => map::run(args, ctx),
         Command::Changes(args) => changes::run(args, ctx),
+        Command::Waiting => waiting::run(ctx),
         Command::Log(args) => log::run(args, ctx),
         Command::Friction(command) => friction::run(command, ctx),
         Command::Retro(args) => retro::run(args, ctx),

@@ -1,0 +1,53 @@
+# Incremental Learning: Wake triggers, deadlines, and the waiting view
+
+Never overwrite an earlier phase. Each phase begins by reading the learning of every declared dependency phase. A root phase reads the marked Pattern Seed section below. Parallel sibling phases do not assume or consume each other's learning.
+
+<!-- cadre:pattern-seed:start -->
+## Pattern Seed
+
+<!-- cadre:memory:start -->
+{"schemaVersion":1,"specRevision":2,"planRevision":2,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+<!-- cadre:memory:end -->
+
+Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
+
+- Spec revision: 2
+- Plan revision: 2
+
+| Pattern | Relevance to this track | Constraints to carry forward |
+| --- | --- | --- |
+| `patterns/actionable-refusals.md` | `WAKE_ON_FINISHED`, `REASON_REQUIRED` on a park, `NO_CHANGE` and `INVALID_INPUT` on `entry deadline`, and the new checkpoint items' `settle` and `alternatives` are all advice an agent follows literally. | Give exact backticked commands that run as given; never let a refusal block the command that clears it (the `--wake-on` link is added in the same write because `entry link` is held by `ENTRIES_OVERDUE`); a test runs each refusal's advice. |
+| `patterns/core-invariant-guards.md` | The park, its trigger, and the deadline are core rules several commands can break: `entry next`, `touch`, `status`, `workflow`, `reopen`, `unlink`, finishing by any path, workflow-level changes, and replay. | Check inside the command's transaction after the change and before its versions, on every path that changes the guarded fields, workflow-level and bulk changes included. |
+| `patterns/scope-guards-to-the-change.md` | "Parked" is a derived property over an entry and its trigger, read by staleness, checkpoints, `ENTRIES_OVERDUE`, and the retro. | Compare before and after; check only the rows the change moved; let the command that resolves a hold skip it; scope any rows a refusal persists. |
+<!-- cadre:pattern-seed:end -->
+
+## Phase 1: Decisions and what waits on the human
+
+### Inputs read
+
+- The Pattern Seed above: `patterns/actionable-refusals.md`, `patterns/core-invariant-guards.md`, and `patterns/scope-guards-to-the-change.md`, at the hashes in its memory block. Only actionable-refusals applied here: the pre-rule note's advice is an exact command, and a CLI test runs it.
+- Code read before building: `crates/orcnotes-core/src/{note_shape,entry,session,version,clock}.rs`; `crates/orcnotes/src/{cli,contract,render,context}.rs`, `commands/mod.rs`; the CLI's `tests/support`, `tests/machine_reads.rs`, `tests/contract.rs`, `tests/skill_text.rs`; `scripts/bench-cli.sh`; `skills/orcnotes/SKILL.md`.
+
+### Task observations
+
+- **T1.1** (`58e379a1`): the register entry "Park entries until another entry finishes, and give them deadlines", dated 2026-12-05, quoting the owner on #140 and #102 (2026-12-04), the orchestrator's settled choices, and the owner's answers of 2026-12-14 ("2 days (Recommended)", "Require --reason (Recommended)"); Changed notes on the staleness and checkpoint decisions; Parked, Wake trigger, Park reason, and Deadline in the glossary, Revisit time narrowed. The answers match FR-015 and FR-005 as proposed, so no revise was needed; the spec's Open questions section still lists them.
+- **Agreement search** (revisit, deadline, due date, waiting on you, wake, parked, `--asked`, over `docs/`, `GLOSSARY.md`, `README.md`, `skills/`): `docs/product/overview.md` said "v1 has no priority, labels, or due dates", which contradicted the decision, and was amended. Agrees, describing today's behaviour: `docs/product/overview.md`'s revisit, checkpoint, and Waiting on you lines; `docs/design/desktop-app.md`; `docs/development/cli.md`; ADRs 0004, 0007, 0010, 0018, 0020, 0021 and `docs/adr/README.md`; the quiet-neutral and session-overview prototypes; `README.md`; `docs/development/writing-tests.md`; the skill. Phase 4 extends the product docs.
+- **T1.2** (`5327f32f`): `waiting::read` and `waiting::waiting_since` (versions by version descending while the snapshot's `needs_human` holds, earliest `written_at`), and `note_shape::section`. 12 core tests. The plan's linked-workspace test needs ADR 0027's linked workspaces, which arrive with #206: it moves to phase 2.
+- **T1.3** (`57d622fa`): `orcnotes waiting` (Read, takes `--machine`), text and JSON, `render::owner_suffix` shared with `entry_line`; 13 CLI tests including `--machine` through the in-process service and running the pre-rule note's advice; contract shape and command tree pinned; the skill's `## Waiting on you` section with FR-026's rule and three skill text tests; the bench seeds 50 entries waiting on the human and times `orcnotes waiting`. JSON items carry `owner` beyond FR-025's list, as other reads name a session's machine.
+- **T1.4:** run headless with temporary folders (see the journal's verification). The bench must run alone: run beside `cargo test`, the checkpoint-opening write measured 219.5 ms; alone it was 73.7 ms and every target passed.
+
+### For later phases
+
+- Phase 2 adds the linked-workspace test of `waiting::read` once #206 is on `main`.
+- Phase 4 adds `parked` and `deadlines` to `waiting::Waiting`, and `deadline_at` and `deadline_state` to `WaitingItem`; the contract shape and the skill section grow with them.
+- The CLI prints times as RFC 3339 in UTC, as revisit times are; only the app shows the local time zone (FR-027).
+
+### Review round 1 of #221 (`f1540bf9`)
+
+Round 1 at `c097abcd` found 0 High, 2 Medium, 5 Low; all seven are fixed in `f1540bf9`, a product commit after P1's completion. Earlier tracks fixed PR review findings the same way (session-overview-harness's `5795a445`, `4e828798`), and no Cadre operation was needed: nothing in the spec or plan changes.
+
+- The register entry quotes #102 in full and records the owner's answer of 2026-12-14, "Keep --reason required", with how `--reason` (why the agent parks) differs from the rejected `--asked` (how it asked the person).
+- The core waiting-since test now has a later version while the entry still needs the human; returning the newest version's time fails it (checked by mutation). Tests find items by entry ID.
+- `has_human_note` is in `waiting_on_human`'s JSON, the contract, and the skill.
+- The glossary's Park reason lasts until the park is cleared, and a Wake trigger's park ends when it finishes or is deleted. In the register, "parked", never "deferred", outside the owner's quote. The spec's "deferred" (its goal and scope, and FR-026) means the user's view of what waits, and phase 4's skill text for FR-026 says "parked", since the glossary lists "deferred" under Avoid. The overview says deadlines are being built; T4.3 describes them.
+- Plan task markers stay `[ ]` until `execution_finish` renders them, as on earlier tracks.

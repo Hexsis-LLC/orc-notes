@@ -46,6 +46,7 @@ pub mod sync;
 pub mod types;
 pub mod updates;
 pub mod version;
+pub mod waiting;
 pub mod whole_file;
 pub mod workflow;
 pub mod workspace;
