@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OverviewInstruction, SessionOverview } from '$lib/api';
 import { type Backend, clearMocks, emitDataChanged, mockBackend } from '$lib/api/testing';
 import { setHarnesses } from '$lib/format/harness.svelte';
+import { currentView } from '$lib/nav/current.svelte';
+import { copyReference } from '$lib/nav/copy';
 import { settle } from '$lib/testing/entries';
 import { testPage } from '$lib/testing/page.svelte';
 import Page from './+page.svelte';
@@ -197,17 +199,32 @@ describe('Given the session lead, which moved from Claude Code to T3 Code', () =
 		});
 
 		it('Then the unfinished count links to the list of its unfinished entries', () => {
-			expect(hrefOf('6 unfinished entries')).toBe('/w/acme-shop/list?session=lead');
+			expect(hrefOf('Unfinished: 6 entries')).toBe('/w/acme-shop/list?session=lead');
 		});
 
 		it('Then the waiting count links to the list of what waits on you', () => {
-			expect(hrefOf('2 entries waiting on you')).toBe(
+			expect(hrefOf('Waiting on you: 2 entries')).toBe(
 				'/w/acme-shop/list?session=lead&needs-human=true'
 			);
 		});
 
 		it("Then the open fog count links to the session's map", () => {
-			expect(hrefOf('3 open fog items')).toBe('/w/acme-shop/map/session/lead');
+			expect(hrefOf('Open fog: 3 items')).toBe('/w/acme-shop/map/session/lead');
+		});
+
+		it("Then each count link's name starts with the label it shows", () => {
+			expect(
+				within(section('Its work'))
+					.getAllByRole('link')
+					.filter((link) => link.classList.contains('metric'))
+					.map((link) => link.getAttribute('aria-label'))
+			).toEqual(['Unfinished: 6 entries', 'Waiting on you: 2 entries', 'Open fog: 3 items']);
+		});
+
+		// WebKit drops the list role of a list styled without bullets.
+		it('Then each list keeps its list role without bullets', () => {
+			const lists = [...document.querySelectorAll('ol, ul')];
+			expect(lists.filter((list) => list.getAttribute('role') !== 'list')).toEqual([]);
 		});
 
 		it('Then it links to its Log tab', () => {
@@ -220,6 +237,25 @@ describe('Given the session lead, which moved from Claude Code to T3 Code', () =
 			expect(screen.queryAllByRole('button').length + screen.queryAllByRole('textbox').length).toBe(
 				0
 			);
+		});
+	});
+
+	describe('When Copy link is chosen', () => {
+		beforeEach(async () => {
+			backend.set({
+				session_overview: () => lead(),
+				build_reference: ({ target }) => ({
+					reference: `orcnotes://${JSON.stringify(target)}`
+				})
+			});
+			// What the app's Copy link does with the screen's target.
+			await copyReference(currentView.target!);
+		});
+
+		it("Then the clipboard holds the session's reference", () => {
+			expect(backend.clipboard).toEqual([
+				'orcnotes://{"kind":"session","workspace":"acme-shop","session":"lead"}'
+			]);
 		});
 	});
 
@@ -257,7 +293,7 @@ describe('Given a session that never moved, with no work', () => {
 	});
 
 	it('When its Overview renders, then its zero count is dimmed and still links', () => {
-		const zero = screen.getByRole('link', { name: '0 unfinished entries' });
+		const zero = screen.getByRole('link', { name: 'Unfinished: 0 entries' });
 		expect([zero.classList.contains('zero'), zero.getAttribute('href')]).toEqual([
 			true,
 			'/w/acme-shop/list?session=lead'

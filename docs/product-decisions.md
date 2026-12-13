@@ -217,8 +217,6 @@ Accepted on 2026-11-29. Each **Session** records the **Harness** its agent runs 
 
 Changed on 2026-11-29: due instructions are pending until the agent acknowledges each one ([decision](#have-agents-acknowledge-due-instructions)), and harness names come from a closed set ([decision](#make-every-write-explicit)).
 
-Changed on 2026-12-12: a session's harness is a built-in or registered one, and `session resume` requires `--harness`, so the harness a session records, and the harness instructions it gets, follow the harness it runs in after every resume ([decision](#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses)).
-
 Changed on 2026-11-29: the orchestrator's interim instructions that stand in for the decisions of 2026-11-29 on next steps, drift, follow-ups, checkpoints, and friction (global i12, i13, and i15, and workspace i16, in its own database) can be removed once OR Notes 0.3.0 ships. For each one, the orchestrator names the mechanism that replaces it ([next steps](#give-every-unfinished-entry-a-next-step), [drift](#refuse-writes-to-an-entry-whose-next-step-has-drifted), [follow-ups](#turn-promises-in-the-log-into-follow-up-entries), [checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item), or [friction](#track-friction-and-bring-it-to-the-user)), shows from its own database that the mechanism has done its work at least once, gets the user's agreement, and removes the instruction with a reason naming the mechanism. An instruction that no mechanism replaces stays, and the orchestrator records why.
 
 Changed on 2026-11-29: a cadence can also be `every:<N>/<duration>`, such as `every:10/30m`: due at the first write when at least N writes and at least the duration have passed since it last came due in the session, the same combined cadence checkpoints use ([decision](#run-checkpoints-for-the-agent-and-settle-each-item)). `every:<N>` keeps its meaning ([issue #33](https://github.com/exaby73/or-notes/issues/33)).
@@ -226,6 +224,8 @@ Changed on 2026-11-29: a cadence can also be `every:<N>/<duration>`, such as `ev
 Changed on 2026-11-29: an `every:<N>/<duration>` instruction's duration now counts from its latest acknowledgement in the session, whether by `instructions ack` or by a write carrying it out with `--for`, and its writes from when it last came due. Before it first comes due in a session, both count from the later of the session's latest start and the instruction's addition or latest cadence edit, so an instruction added or edited mid-session waits its full cadence. The orchestrator decided it under standing rule 5, from review of [PR #38](https://github.com/Hexsis-LLC/or-notes/pull/38) and [issue #43](https://github.com/Hexsis-LLC/or-notes/issues/43).
 
 Changed on 2026-12-01: `every:<N>` now counts N session writes from the instruction's latest acknowledgement in the session, not from multiples of the session's write count; the owner chose "Count from the ack" ([decision](#have-agents-acknowledge-due-instructions)).
+
+Changed on 2026-12-12: a session's harness is a built-in or registered one, and `session resume` requires `--harness`, so the harness a session records, and the harness instructions it gets, follow the harness it runs in after every resume ([decision](#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses)).
 
 ## Build a CLI proof of concept and dogfood it
 

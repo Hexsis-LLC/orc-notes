@@ -171,6 +171,16 @@ mod given_a_session_whose_stored_harness_is_outside_the_set {
             let found = test.read(|tx| session::find(tx, &workspace, "s1"));
             assert_eq!(found.harness, "claude");
         }
+
+        #[test]
+        fn then_its_advice_doesnt_resume_with_the_recorded_harness() {
+            let (_, _, error) = act();
+            assert!(
+                !error.message.contains("--harness claude`"),
+                "{}",
+                error.message
+            );
+        }
     }
 
     #[test]

@@ -176,6 +176,19 @@ mod given_a_store_without_registrations {
     }
 
     #[test]
+    fn when_a_name_with_a_character_the_shell_reads_in_double_quotes_is_registered_then_it_is_refused_as_invalid_input()
+     {
+        let mut test = TestWorkspace::new();
+
+        let codes: Vec<ErrorCode> = ["Pi \"2\"", "Pi `2`", "Pi $2", "Pi \\2"]
+            .iter()
+            .map(|name| test.write_err(|tx| harness::add(tx, "pi", name)).code)
+            .collect();
+
+        assert_eq!(codes, [ErrorCode::InvalidInput; 4]);
+    }
+
+    #[test]
     fn when_an_empty_name_is_registered_then_it_is_refused_as_invalid_input() {
         let mut test = TestWorkspace::new();
 

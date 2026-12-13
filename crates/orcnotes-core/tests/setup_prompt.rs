@@ -482,6 +482,17 @@ mod given_a_harness_that_isnt_built_in {
     }
 
     #[test]
+    fn when_its_display_name_has_a_double_quote_then_it_is_refused_as_invalid_input() {
+        let error = setup_prompt(&SetupOptions {
+            harness: "pi-agent".to_owned(),
+            harness_name: Some("Pi \"Agent\"".to_owned()),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+    }
+
+    #[test]
     fn when_its_id_isnt_kebab_case_then_the_refusal_names_the_harness_id_field() {
         let error = setup_prompt(&SetupOptions {
             harness: "Pi Agent".to_owned(),

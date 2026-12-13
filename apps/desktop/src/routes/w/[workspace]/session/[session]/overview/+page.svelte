@@ -112,7 +112,8 @@
 				{:else}
 					<p class="quiet">Since <RelativeTime iso={data.moves[0].at} /></p>
 					<h4 class="sub" id="ov-moves">Moves</h4>
-					<ol class="moves" aria-labelledby="ov-moves">
+					<!-- Without bullets, WebKit drops a list's role unless it is set. -->
+					<ol class="moves" role="list" aria-labelledby="ov-moves">
 						{#each data.moves as move, i (i)}
 							<li>
 								<span class="when"><RelativeTime iso={move.at} /></span>
@@ -165,11 +166,7 @@
 					<a
 						class={['metric', { zero: data.session.unfinished_count === 0 }]}
 						href={listPath + filterToSearch({ session })}
-						aria-label={counted(
-							data.session.unfinished_count,
-							'unfinished entry',
-							'unfinished entries'
-						)}
+						aria-label="Unfinished: {counted(data.session.unfinished_count, 'entry', 'entries')}"
 					>
 						<span class="mlabel">Unfinished</span>
 						<span class="mvalue">{data.session.unfinished_count}</span>
@@ -177,11 +174,7 @@
 					<a
 						class={['metric', 'you', { zero: data.waiting_count === 0 }]}
 						href={listPath + filterToSearch({ session, needs_human: true })}
-						aria-label={counted(
-							data.waiting_count,
-							'entry waiting on you',
-							'entries waiting on you'
-						)}
+						aria-label="Waiting on you: {counted(data.waiting_count, 'entry', 'entries')}"
 					>
 						<span class="mlabel">Waiting on you</span>
 						<span class="mvalue">
@@ -208,7 +201,7 @@
 					<a
 						class={['metric', { zero: data.session.fog_count === 0 }]}
 						href={mapPath}
-						aria-label={counted(data.session.fog_count, 'open fog item', 'open fog items')}
+						aria-label="Open fog: {counted(data.session.fog_count, 'item', 'items')}"
 					>
 						<span class="mlabel">Open fog</span>
 						<span class="mvalue">{data.session.fog_count}</span>
@@ -262,7 +255,7 @@
 						{#if group.instructions.length === 0}
 							<p class="none">None apply to this session.</p>
 						{:else}
-							<ul>
+							<ul role="list">
 								{#each group.instructions as instruction (instruction.id)}
 									<li>
 										<a class="irow" href={instructionHref(instruction)}>

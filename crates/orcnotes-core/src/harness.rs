@@ -68,20 +68,25 @@ fn well_formed(text: &str) -> bool {
         })
 }
 
+/// The characters a shell reads inside double quotes, which a display name
+/// leaves out: the setup prompt quotes it as `--name "<name>"`.
+const SHELL_QUOTED: [char; 4] = ['"', '`', '$', '\\'];
+
 /// Checks a display name: one line of 1 to [`MAX_LEN`] characters, with no
-/// surrounding spaces.
+/// surrounding spaces and none of `"`, `` ` ``, `$`, or `\`.
 pub fn validate_name(text: &str) -> Result<()> {
     let valid = !text.is_empty()
         && text.chars().count() <= MAX_LEN
         && text.trim() == text
-        && !text.chars().any(char::is_control);
+        && !text.chars().any(char::is_control)
+        && !text.contains(SHELL_QUOTED);
     if valid {
         Ok(())
     } else {
         Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "'{text}' isn't a valid harness name: use one line of 1 to {MAX_LEN} characters with no surrounding spaces"
+                "'{text}' isn't a valid harness name: use one line of 1 to {MAX_LEN} characters with no surrounding spaces and none of \", `, $, or \\"
             ),
         ))
     }
@@ -162,6 +167,18 @@ pub fn list(conn: &Connection) -> Result<Vec<Harness>> {
         }
     }
     Ok(harnesses)
+}
+
+/// Every registration this machine holds, its own and those it keeps, each
+/// with when it was made: one row per registration, not per ID, by ID, this
+/// machine's own first, then the earliest. The app merges them with other
+/// machines' copies' (ADR 0026).
+pub fn registrations(conn: &Connection) -> Result<Vec<(Harness, String)>> {
+    let mut stmt = conn.prepare(&format!(
+        "{SELECT} ORDER BY slug, owner_machine IS NOT NULL, added_at, id"
+    ))?;
+    let rows = stmt.query_map([], |row| Ok((from_row(row)?, row.get(4)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The harness `id`, if this machine accepts it.
@@ -250,7 +267,8 @@ pub fn add(conn: &Connection, id: &str, name: &str) -> Result<Harness> {
 const SELECT: &str = "SELECT slug, name, owner_machine,
     COALESCE((SELECT value FROM sync_state WHERE key = 'machine_name:' || harnesses.owner_machine),
              (SELECT name FROM machines WHERE machines.gid = harnesses.owner_machine ORDER BY machines.id DESC LIMIT 1),
-             harnesses.owner_machine)
+             harnesses.owner_machine),
+    added_at
     FROM harnesses";
 
 fn from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Harness> {

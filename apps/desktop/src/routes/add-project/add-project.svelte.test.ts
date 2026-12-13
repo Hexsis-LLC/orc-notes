@@ -32,6 +32,13 @@ beforeEach(async () => {
 					details: { field: 'harness' }
 				};
 			}
+			if (!['claude-code', 'codex', 't3-code'].includes(o.harness) && !o.harness_name) {
+				throw {
+					code: 'HARNESS_UNKNOWN',
+					message: `'${o.harness}' isn't a harness Orc Notes builds in`,
+					details: { field: 'harness_name' }
+				};
+			}
 			if (o.harness_name === 'Claude Code') {
 				throw {
 					code: 'HARNESS_EXISTS',
@@ -228,6 +235,31 @@ describe('Given the Add a project page with Other harness chosen', () => {
 			expect(screen.getByRole('textbox', { name: 'Harness ID' }).getAttribute('aria-invalid')).toBe(
 				'true'
 			);
+		});
+	});
+
+	describe('When only an ID the core refuses is typed', () => {
+		beforeEach(async () => {
+			await userEvent.type(screen.getByRole('textbox', { name: 'Harness ID' }), 'Pi Agent');
+			await settle();
+		});
+
+		it('Then it says why', () => {
+			expect(screen.getByRole('alert').textContent).toBe("'Pi Agent' isn't a valid harness ID");
+		});
+	});
+
+	describe('When only an ID the core accepts is typed', () => {
+		beforeEach(async () => {
+			await userEvent.type(screen.getByRole('textbox', { name: 'Harness ID' }), 'pi-agent');
+			await settle();
+		});
+
+		it('Then it asks for the display name and shows no refusal', () => {
+			expect([screen.queryByRole('alert'), screen.getByText(/Give the harness's ID/)]).toEqual([
+				null,
+				expect.anything()
+			]);
 		});
 	});
 

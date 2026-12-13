@@ -31,22 +31,26 @@
 	// Another harness needs its ID and display name before the core can write its prompt.
 	let incomplete = $derived(other && (!otherId.trim() || !otherName.trim()));
 
-	// The prompt follows the choices as they change; the core writes it.
+	// The prompt follows the choices as they change; the core writes it. An ID
+	// alone goes to the core too, so a refused one shows before the name is typed.
 	const result = live(() =>
-		incomplete
+		other && !otherId.trim()
 			? Promise.resolve(null)
 			: api.setupPrompt({
 					harness: other ? otherId.trim() : harness,
-					harness_name: other ? otherName.trim() : null,
+					harness_name: other ? otherName.trim() || null : null,
 					repository: repository.trim() || null,
 					session: session.trim() || null,
 					repository_rule: rule
 				})
 	);
-	let prompt = $derived(incomplete ? null : (result.value?.prompt ?? null));
-	let error = $derived(incomplete ? null : (result.error?.message ?? null));
 	// The core's refusal names the option it refuses in `details.field`.
-	let refused = $derived(incomplete ? null : (result.error?.details?.field ?? null));
+	let field = $derived(result.error?.details?.field ?? null);
+	// Until both are given, only a refused ID shows.
+	let shown = $derived(!incomplete || field === 'harness');
+	let prompt = $derived(incomplete ? null : (result.value?.prompt ?? null));
+	let error = $derived(shown ? (result.error?.message ?? null) : null);
+	let refused = $derived(shown ? field : null);
 	let idRefused = $derived(other && refused === 'harness');
 	let nameRefused = $derived(other && refused === 'harness_name');
 	let sessionRefused = $derived(refused === 'session');

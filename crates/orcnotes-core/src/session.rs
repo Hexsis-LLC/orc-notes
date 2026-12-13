@@ -360,15 +360,26 @@ pub fn resume(
         None if crate::sync::scope::replaying() => {}
         None => {
             let harnesses = crate::harness::accepted_ids(conn)?;
+            // A recorded harness this machine doesn't accept any more would
+            // be refused, so the advice offers it only while it is accepted
+            // (review round 1 of #205).
+            let recorded = if harnesses.contains(&session.harness) {
+                format!(
+                    "It recorded {}; if you still run there, run `orcnotes session resume {} --harness {}`, otherwise pass the harness you run in now",
+                    session.harness, session.name, session.harness,
+                )
+            } else {
+                format!(
+                    "It recorded {}, which this machine doesn't accept any more; pass the harness you run in now",
+                    session.harness,
+                )
+            };
             return Err(Error::new(
                 ErrorCode::HarnessRequired,
                 format!(
-                    "resuming the session '{}' needs --harness, the harness you run in now: one of {}. It recorded {}; if you still run there, run `orcnotes session resume {} --harness {}`, otherwise pass the harness you run in now",
+                    "resuming the session '{}' needs --harness, the harness you run in now: one of {}. {recorded}",
                     session.name,
                     harnesses.join(", "),
-                    session.harness,
-                    session.name,
-                    session.harness,
                 ),
             )
             .with_details(json!({

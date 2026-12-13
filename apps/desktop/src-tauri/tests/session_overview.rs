@@ -81,6 +81,22 @@ fn register(dir: &std::path::Path, id: &str, name: &str) {
     store.write(|tx| harness::add(tx, id, name)).unwrap();
 }
 
+/// Writes a registration of the harness `id` as `name`, made at `added_at`,
+/// into the data folder `dir`, kept from `owner`, or the folder's own when
+/// `owner` is `None`.
+fn registration(dir: &std::path::Path, id: &str, name: &str, added_at: &str, owner: Option<&str>) {
+    let mut store = Store::open(dir).unwrap();
+    store
+        .write(|tx| {
+            tx.execute(
+                "INSERT INTO harnesses (slug, name, added_at, owner_machine) VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![id, name, added_at, owner],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+}
+
 fn texts(group: &Value) -> Vec<&str> {
     group
         .as_array()
@@ -241,6 +257,31 @@ mod given_registered_harnesses {
             listed["harnesses"][3],
             json!({"id": "pi", "name": "Pi", "built_in": false, "machine": {"id": MAC, "name": "mac"}})
         );
+    }
+
+    // This machine kept Pi from a third machine after the Mac registered it.
+    #[test]
+    fn when_a_kept_registration_and_the_macs_copy_hold_one_id_then_the_earliest_ones_name_is_listed()
+     {
+        let seeded = with_a_copy_of_the_mac();
+        registration(
+            seeded.dir.path(),
+            "pi",
+            "Pi later",
+            "2026-12-10T10:00:00.000Z",
+            Some("0193a1b2-0000-7000-8000-0000000000cc"),
+        );
+        registration(
+            &orcnotes::copies::copy_dir(seeded.dir.path(), MAC),
+            "pi",
+            "Pi first",
+            "2026-12-01T10:00:00.000Z",
+            None,
+        );
+
+        let listed = commands::harnesses(&seeded.state).unwrap();
+
+        assert_eq!(listed["harnesses"][3]["name"], "Pi first");
     }
 
     #[test]

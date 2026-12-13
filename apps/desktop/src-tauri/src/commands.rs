@@ -707,29 +707,50 @@ pub fn session_overview(
 
 /// Every harness the app can name (FR-026): the built-in ones, this
 /// machine's registrations and those it keeps, then those only another
-/// machine's copy holds, one row per ID, this machine's first.
+/// machine's copy holds, one row per ID, named as this machine registered
+/// it, or else as it was first registered anywhere (ADR 0026).
 pub fn harnesses(state: &AppState) -> CommandResult {
     let mut listed = state.read(|tx| harness::list(tx))?;
+    // Each ID's earliest registration other than this machine's own.
+    let mut earliest: Vec<(harness::Harness, String)> = Vec::new();
+    let mut consider = |candidate: harness::Harness, added_at: String| match earliest
+        .iter_mut()
+        .find(|(held, _)| held.id == candidate.id)
+    {
+        Some(held) if added_at < held.1 => *held = (candidate, added_at),
+        Some(_) => {}
+        None => earliest.push((candidate, added_at)),
+    };
+    for (registered, added_at) in state.read(|tx| harness::registrations(tx))? {
+        if registered.machine.is_some() {
+            consider(registered, added_at);
+        }
+    }
     let held = orcnotes::holders::Holdings::read(state.dir())?;
     for copy in &held.copies {
         // A copy from before registrations holds none.
         let Ok(mut store) = copy.open() else {
             continue;
         };
-        let Ok(theirs) = store.read(|tx| harness::list(tx)) else {
+        let Ok(theirs) = store.read(|tx| harness::registrations(tx)) else {
             continue;
         };
-        for mut registered in theirs {
-            if registered.built_in || listed.iter().any(|known| known.id == registered.id) {
-                continue;
-            }
+        for (mut registered, added_at) in theirs {
             if registered.machine.is_none() {
                 registered.machine = Some(MachineRef {
                     id: copy.machine.id.clone(),
                     name: copy.machine.name.clone(),
                 });
             }
-            listed.push(registered);
+            consider(registered, added_at);
+        }
+    }
+    for (registered, _) in earliest {
+        match listed.iter_mut().find(|known| known.id == registered.id) {
+            // Built-in harnesses and this machine's own keep their names.
+            Some(known) if known.built_in || known.machine.is_none() => {}
+            Some(known) => *known = registered,
+            None => listed.push(registered),
         }
     }
     listed.sort_by_key(|harness| {
