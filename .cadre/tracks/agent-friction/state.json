@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "agent-friction",
+  "title": "Reduce agent friction at checkpoints and in everyday writes",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-0be0c3663334d9877ad1917340cb928a",
+    "plan": "op:track-0be0c3663334d9877ad1917340cb928a",
+    "dependencyContext": "op:track-0be0c3663334d9877ad1917340cb928a"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-0be0c3663334d9877ad1917340cb928a"
+    }
+  ]
+}
