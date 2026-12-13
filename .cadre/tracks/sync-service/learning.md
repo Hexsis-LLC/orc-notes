@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":15,"planRevision":17,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":16,"planRevision":18,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 15
-- Plan revision: 17
+- Spec revision: 16
+- Plan revision: 18
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -37,6 +37,7 @@ Reassessed in revision 14: `scope-guards-to-the-change` applies to the new servi
 Reassessed in revision 15: `actionable-refusals` applies to `WORKSPACE_NOT_LINKED` on a machine that shared a linked workspace on another service, which clears with `orcnotes sync now` once its catch-up reaches its own snapshot. `scope-guards-to-the-change` applies to the replacement that follows when another machine's snapshot came first: it replaces only that workspace, after a backup, and logs how many of its rows here the snapshot lacks. The patterns and their hashes are unchanged.
 Reassessed in revision 16: `scope-guards-to-the-change` still applies to the replacement, which now takes the first snapshot at its place in the order and counts the operations the snapshot's history lacks beside its rows; the backup it names, `orcnotes.db.backup-replace-<time>`, stays local as FR-022 lists. The patterns and their hashes are unchanged.
 Reassessed in revision 17: `scope-guards-to-the-change` still applies to the replacement, whose log now counts fact rows with the other rows by global ID, history rows as FR-014 defines them, and checkpoint items it returns to pending. The patterns and their hashes are unchanged.
+Reassessed in revision 18: phase 6's schemas are 11 and 12 after `session-overview-harness`'s schema 10; the patterns and their hashes are unchanged.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: The decisions and the sync service
