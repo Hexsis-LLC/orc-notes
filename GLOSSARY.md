@@ -41,7 +41,7 @@ One **Orchestrator**'s body of work within a **Workspace**, owning its **Entries
 _Avoid_: Thread, conversation, run
 
 **Entry**:
-One thing an **Orchestrator** has committed to or is keeping track of, such as work, a question for the user, something to check, test, research, or prototype. It has a title, a Markdown body, a **Workflow** and **Status**, and **Links**, and can carry a **Human note**, a **Checklist**, and a **Revisit time**.
+One thing an **Orchestrator** has committed to or is keeping track of, such as work, a question for the user, something to check, test, research, or prototype. It has a title, a Markdown body, a **Workflow** and **Status**, and **Links**, and can carry a **Human note**, a **Checklist**, a **Revisit time**, a **Wake trigger**, and a **Deadline**.
 _Avoid_: Task, ticket, card, item
 
 **Human note**:
@@ -65,8 +65,24 @@ The items an **Entry** must get through before it finishes, such as the checks i
 _Avoid_: Todo list, subtasks, acceptance criteria
 
 **Revisit time**:
-The time an agent parks an unfinished **Entry** until, because it waits on something outside Orc Notes. Until then the entry isn't overdue and its **Next step** isn't questioned; then a **Checkpoint** brings it back.
+The time until which an agent parks an unfinished **Entry**: when the agent looks at it again. It may be the only end of the park, or the fallback for a **Wake trigger**. It is not when the work is needed, which is the **Deadline**.
 _Avoid_: Snooze, reminder, due date
+
+**Parked**:
+Said of an unfinished **Entry** the agent has set aside to wait on something, until its **Revisit time** passes or its **Wake trigger** finishes, whichever comes first. While parked, the entry isn't overdue and its **Next step** isn't questioned; when the park ends, a **Checkpoint** brings it back.
+_Avoid_: Snoozed, deferred, on hold
+
+**Wake trigger**:
+The other **Entry** a **Parked** entry waits on: the park ends when that entry finishes. It is always one of the parked entry's blockers.
+_Avoid_: Dependency, wake condition, watch
+
+**Park reason**:
+Why an **Entry** is **Parked**, given by the agent when it parks it and kept until the park ends.
+_Avoid_: Snooze note, excuse
+
+**Deadline**:
+The time the real world needs an **Entry** by, separate from its **Revisit time**. **Checkpoints** warn before it, from the workspace's deadline warning, and when it has passed.
+_Avoid_: Due date, revisit time, target date
 
 **Version**:
 The state of an **Entry** after one change. Every change makes a new version, which can carry the reason for the change, and past versions can be read and compared.
