@@ -53,7 +53,7 @@ pub fn apply_workspace_delete(
     };
     let args = &body.args;
     let last = args.part >= args.parts;
-    let in_copy = |tx: &rusqlite::Transaction<'_>| -> Result<(Option<String>, usize)> {
+    let in_copy = |tx: &rusqlite::Connection| -> Result<(Option<String>, usize)> {
         let mut dropped_parts = 0;
         for of in &args.parted {
             dropped_parts += tx.execute(
@@ -133,7 +133,7 @@ pub fn apply_workspace_delete(
         Ok(own) => own,
         Err(error) => return Ok(failed(error)),
     };
-    let in_own = |tx: &rusqlite::Transaction<'_>| -> Result<Option<(String, Option<String>)>> {
+    let in_own = |tx: &rusqlite::Connection| -> Result<Option<(String, Option<String>)>> {
         blank_copy_sources(tx, gid)?;
         let linked: Option<(i64, String, Option<String>)> = tx
             .query_row(
@@ -213,7 +213,7 @@ const CHECKPOINT_OWED: &str = "checkpoint_owed";
 /// and is retried when the copy next opens.
 pub fn drop_securely<T>(
     copy: &mut Store,
-    f: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>,
+    f: impl FnOnce(&rusqlite::Connection) -> Result<T>,
 ) -> Result<T> {
     let value = secure(copy, |tx| {
         owe_checkpoint(tx)?;
@@ -223,7 +223,7 @@ pub fn drop_securely<T>(
     Ok(value)
 }
 
-fn owe_checkpoint(tx: &rusqlite::Transaction<'_>) -> Result<()> {
+fn owe_checkpoint(tx: &rusqlite::Connection) -> Result<()> {
     tx.execute(
         "INSERT INTO sync_state (key, value) VALUES (?1, '1')
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -264,10 +264,7 @@ pub(crate) fn finish_owed_checkpoint(conn: &rusqlite::Connection) {
 }
 
 /// Runs `f` in one write transaction of `store` with `PRAGMA secure_delete`.
-fn secure<T>(
-    store: &mut Store,
-    f: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<T>,
-) -> Result<T> {
+fn secure<T>(store: &mut Store, f: impl FnOnce(&rusqlite::Connection) -> Result<T>) -> Result<T> {
     store
         .connection()
         .pragma_update(None, "secure_delete", true)?;
@@ -283,7 +280,7 @@ fn secure<T>(
 /// phase 4 (FR-010, FR-011). Copies already sent keep the name on the
 /// service, which reads no body. A workspace made new has a word for its
 /// source, `baseline` or `empty`, and names no copy source.
-fn blank_copy_sources(tx: &rusqlite::Transaction<'_>, gid: &str) -> Result<()> {
+fn blank_copy_sources(tx: &rusqlite::Connection, gid: &str) -> Result<()> {
     let rows: Vec<(i64, String)> = tx
         .prepare("SELECT id, envelope FROM sync_outbox WHERE kind = 'workspace.create'")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?

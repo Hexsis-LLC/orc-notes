@@ -294,7 +294,7 @@ mod given_a_checkout_of_a_workspace_synced_from_another_machine {
                 .iter()
                 .find(|command| command.starts_with("orcnotes workspace link"))
                 .unwrap();
-            run_advice(&env, link, &[]);
+            run_advice(&env, link, &[("<why>", "Shared")]);
             let started = env.json(&["session", "start", "s1", "--harness", "claude-code"]);
             (env, started)
         }
@@ -323,7 +323,7 @@ mod given_a_checkout_with_its_own_workspace_and_a_synced_one_for_the_same_remote
         let env = synced_elsewhere();
         env.ok(&["init", "--name", "local"]);
 
-        let refused = env.json(&["workspace", "link", "shared"]);
+        let refused = env.json(&["workspace", "link", "shared", "--reason", "Shared"]);
 
         assert_eq!(refused["error"]["code"], "WORKSPACE_EXISTS");
     }
@@ -333,7 +333,7 @@ mod given_a_checkout_with_its_own_workspace_and_a_synced_one_for_the_same_remote
         let env = synced_elsewhere();
         env.ok(&["init", "--name", "local"]);
 
-        env.json(&["workspace", "link", "shared"]);
+        env.json(&["workspace", "link", "shared", "--reason", "Shared"]);
 
         assert_eq!(
             env.json(&["workspace", "show"])["data"]["workspace"]["name"],

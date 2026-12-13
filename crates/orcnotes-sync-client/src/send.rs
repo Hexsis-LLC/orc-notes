@@ -1,21 +1,16 @@
 //! Sending the outbox (sync-service FR-017): after each write commits, the
 //! CLI sends this machine's unsent operations, up to 100 in one POST, within
-//! 1.5 seconds, 1 of them to connect. A send that fails is never an error:
+//! what's left of the command's network budget (FR-038), at most 1 second of
+//! it to connect. A send that fails is never an error:
 //! the write stands, its operation stays queued, and the CLI skips the
 //! network for 30 seconds, so a service that doesn't answer slows only one
 //! write in that time.
 
-use crate::{Client, Failure, ServiceUrl, Timeouts};
+use crate::{Budget, Client, Failure, ServiceUrl, Timeouts};
 use orcnotes_core::sync::outbox;
 use orcnotes_core::sync::settings::Files;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
-
-/// A write's time limits for its send.
-pub const AFTER_WRITE: Timeouts = Timeouts {
-    whole: Duration::from_millis(1500),
-    connect: Duration::from_millis(1000),
-};
 
 /// How long the CLI skips the network after a send fails.
 pub const SKIP_AFTER_FAILURE: Duration = Duration::from_secs(30);
@@ -118,16 +113,120 @@ impl Client {
     }
 }
 
-/// Sends after a write: [`send`] within [`AFTER_WRITE`], skipping the
-/// network for [`SKIP_AFTER_FAILURE`] after a failed send.
-pub fn after_write(files: &Files) -> Report {
-    match try_send(files, AFTER_WRITE, false, AFTER_WRITE_BYTES) {
+/// The time limits a send's requests take.
+#[derive(Clone, Copy)]
+enum Limits<'a> {
+    /// The same for every request, as `sync now` and the app keep.
+    Fixed(Timeouts),
+    /// What's left of a command's budget, started by the send if nothing
+    /// before it started it.
+    Budget(&'a Budget),
+}
+
+impl Limits<'_> {
+    fn start(self) {
+        if let Limits::Budget(budget) = self {
+            budget.start();
+        }
+    }
+
+    /// The time all the send's requests share: a budget's own total; a
+    /// fixed limit has none, so none runs out.
+    fn total(self) -> Option<Duration> {
+        match self {
+            Limits::Fixed(_) => None,
+            Limits::Budget(budget) => Some(budget.total()),
+        }
+    }
+
+    fn next(self) -> Option<Timeouts> {
+        match self {
+            Limits::Fixed(timeouts) => Some(timeouts),
+            Limits::Budget(budget) => budget.timeouts(),
+        }
+    }
+
+    /// How long the send's write before its first request may wait for
+    /// the database, which another process may hold, as the app does while
+    /// it writes: what a request would get, so the reserve is still left
+    /// after it. A fixed limit waits as any write does.
+    fn before_requests(self) -> Duration {
+        match self {
+            Limits::Fixed(_) => orcnotes_core::store::BUSY_TIMEOUT,
+            Limits::Budget(budget) => budget.remaining().saturating_sub(Budget::RESERVE),
+        }
+    }
+
+    /// Why the operations wait when another process held the database past
+    /// what the send's write could wait, in the words of its kind of limit.
+    fn held(self) -> String {
+        match self {
+            Limits::Fixed(_) => held_past_busy_timeout(),
+            Limits::Budget(_) => HELD.to_owned(),
+        }
+    }
+
+    /// Readies `store` to write what the service answered, as that it
+    /// accepted the send or asked for a resend, and gives how long that
+    /// write may wait for the database. A fixed limit waits as any write
+    /// does. Within a budget it waits only for what's left less half the
+    /// reserve, which a machine slow to wake the command still needs, and
+    /// skips the disk sync: a write lost to a crash, or never made because
+    /// another process held the database, leaves the operations unsent, and
+    /// the next send gives them again, which the service answers with the
+    /// seqs it first gave, so nothing is lost or doubled (review round 2 of
+    /// PR #208, M).
+    fn after_answer(self, store: &orcnotes_core::Store) -> orcnotes_core::Result<Duration> {
+        match self {
+            Limits::Fixed(_) => Ok(orcnotes_core::store::BUSY_TIMEOUT),
+            Limits::Budget(budget) => {
+                store
+                    .connection()
+                    .pragma_update(None, "synchronous", "NORMAL")?;
+                Ok(budget.remaining().saturating_sub(Budget::RESERVE / 2))
+            }
+        }
+    }
+}
+
+/// Whether `error` is the database another process held past what a write
+/// of the send could wait.
+fn busy(error: &orcnotes_core::Error) -> bool {
+    error.code == orcnotes_core::ErrorCode::DatabaseBusy
+}
+
+/// Why a write's operations wait when another process held this machine's
+/// database past what the send could wait: the write itself committed, so
+/// running the command again would make it twice (review round 2 of PR
+/// #208, L).
+const HELD: &str = "another process held this machine's database past this command's time on the network; the next write sends them, or run `orcnotes sync now`";
+
+/// Why the operations wait when another process held this machine's
+/// database past what a write waits for it, in a send within fixed time
+/// limits, as `sync now`'s and the app's are, which no command's network
+/// time bounds (review round 3 of PR #208, L2).
+fn held_past_busy_timeout() -> String {
+    format!(
+        "another process held this machine's database past the {} seconds a write waits for it; the next write sends them, or run `orcnotes sync now`",
+        orcnotes_core::store::BUSY_TIMEOUT.as_secs()
+    )
+}
+
+/// Sends after a write: [`send`] within what's left of the command's
+/// network `budget`, which the send starts if no step before it did,
+/// skipping the network for [`SKIP_AFTER_FAILURE`] after a failed send.
+pub fn after_write(files: &Files, budget: &Budget) -> Report {
+    match try_send(files, Limits::Budget(budget), false, AFTER_WRITE_BYTES) {
         Ok(report) => report,
         Err(error) => Report {
             state: State::Queued,
             seq: None,
             waiting: waiting(files),
-            reason: Some(error.message),
+            reason: Some(if busy(&error) {
+                HELD.to_owned()
+            } else {
+                error.message
+            }),
             failure: None,
         },
     }
@@ -143,13 +242,17 @@ pub const AFTER_WRITE_BYTES: usize = 256 * 1024 + 4 * 1024;
 /// couldn't be sent stays queued, with the reason. `ignore_skip` sends even
 /// within [`SKIP_AFTER_FAILURE`] of a failed send.
 pub fn send(files: &Files, timeouts: Timeouts, ignore_skip: bool) -> Report {
-    match try_send(files, timeouts, ignore_skip, SEND_BYTES) {
+    match try_send(files, Limits::Fixed(timeouts), ignore_skip, SEND_BYTES) {
         Ok(report) => report,
         Err(error) => Report {
             state: State::Queued,
             seq: None,
             waiting: waiting(files),
-            reason: Some(error.message),
+            reason: Some(if busy(&error) {
+                held_past_busy_timeout()
+            } else {
+                error.message
+            }),
             failure: None,
         },
     }
@@ -177,7 +280,7 @@ fn queued(waiting: u64, reason: String) -> Report {
 
 fn try_send(
     files: &Files,
-    timeouts: Timeouts,
+    limits: Limits<'_>,
     ignore_skip: bool,
     max_bytes: usize,
 ) -> orcnotes_core::Result<Report> {
@@ -197,6 +300,9 @@ fn try_send(
         }
         return Ok(Report::off());
     };
+    // The first network step: reading the outbox and recording a failure
+    // count against the budget too (FR-038).
+    limits.start();
     let mut store = open(files)?;
     let waiting_now = outbox::waiting(store.connection())?;
     if connection.removed_at.is_some() {
@@ -226,7 +332,7 @@ fn try_send(
     // An operation too large for the service goes in parts, as 0.4.0's
     // connect snapshot must (review B H1 of PR #101).
     let machine = connection.machine.id.clone();
-    store.write(|tx| {
+    store.write_within(limits.before_requests(), |tx| {
         // Before anything reaches the service, this identity's service is
         // recorded, as a connection made before the record existed has none
         // (workspace-rename FR-004, workspace-delete FR-015).
@@ -235,10 +341,11 @@ fn try_send(
     })?;
     let url = ServiceUrl::parse(&connection.service.url)
         .map_err(|why| orcnotes_core::Error::new(orcnotes_core::ErrorCode::Storage, why))?;
-    let client = Client::new(&url, timeouts);
     let now = orcnotes_core::clock::system_now();
     let mut cap = PER_SEND;
     let mut resent_after_gap = false;
+    // What the service last answered, when the loop goes round again.
+    let mut last: Option<Failure> = None;
     loop {
         let unsent = outbox::unsent(store.connection(), &machine, PER_SEND)?;
         let waiting_now = outbox::waiting(store.connection())?;
@@ -256,16 +363,30 @@ fn try_send(
                 failure: None,
             });
         }
+        let Some(timeouts) = limits.next() else {
+            return Ok(ran_out(
+                limits.total().unwrap_or(Budget::PER_COMMAND),
+                waiting_now,
+                last,
+            ));
+        };
         let envelopes = batch(&unsent, cap, max_bytes);
-        match client.send_ops(&token, &envelopes) {
+        match Client::new(&url, timeouts).send_ops(&token, &envelopes) {
             Ok(answer) => {
                 let sent: Vec<(String, i64)> =
                     answer.ops.into_iter().map(|op| (op.op, op.seq)).collect();
                 let seq = sent.last().map(|(_, seq)| *seq);
-                store.write(|tx| {
+                let within = limits.after_answer(&store)?;
+                match store.write_within(within, |tx| {
                     outbox::mark_sent(tx, &sent, &now)?;
                     outbox::set_send_failed_at(tx, None)
-                })?;
+                }) {
+                    Ok(()) => {}
+                    Err(error) if busy(&error) => {
+                        return Ok(queued(outbox::waiting(store.connection())?, limits.held()));
+                    }
+                    Err(error) => return Err(error),
+                }
                 let waiting = outbox::waiting(store.connection())?;
                 return Ok(Report {
                     state: if waiting == 0 {
@@ -282,10 +403,12 @@ fn try_send(
                 });
             }
             // A proxy or the service found the send too big: half as many.
-            Err(Failure::Refused {
-                status: 413, code, ..
-            }) if code != "OP_TOO_LARGE" && envelopes.len() > 1 => {
+            Err(failure @ Failure::Refused { status: 413, .. })
+                if !matches!(&failure, Failure::Refused { code, .. } if code == "OP_TOO_LARGE")
+                    && envelopes.len() > 1 =>
+            {
                 cap = (envelopes.len() / 2).max(1);
+                last = Some(failure);
             }
             // The service lost what it had, as after a restore from a backup
             // (review B M2): send again from what it expects.
@@ -296,10 +419,18 @@ fn try_send(
                     .as_ref()
                     .and_then(|details| details["expected"].as_i64())
                     .unwrap_or(i64::MAX);
-                let resent = store.write(|tx| outbox::resend_from(tx, &machine, expected))?;
+                let within = limits.after_answer(&store)?;
+                let resent = match store
+                    .write_within(within, |tx| outbox::resend_from(tx, &machine, expected))
+                {
+                    Ok(resent) => resent,
+                    Err(error) if busy(&error) => return Ok(queued(waiting_now, limits.held())),
+                    Err(error) => return Err(error),
+                };
                 if resent == 0 {
                     return failed(
                         &mut store,
+                        limits,
                         files,
                         &now,
                         waiting_now,
@@ -315,8 +446,15 @@ fn try_send(
                     );
                 }
                 resent_after_gap = true;
+                last = Some(Failure::Refused {
+                    status: 409,
+                    code,
+                    message: format!("the service expected machine_seq {expected}"),
+                    retried: false,
+                    details,
+                });
             }
-            Err(failure) => return failed(&mut store, files, &now, waiting_now, failure),
+            Err(failure) => return failed(&mut store, limits, files, &now, waiting_now, failure),
         }
     }
 }
@@ -371,13 +509,14 @@ pub fn permanent(failure: &Failure) -> bool {
 /// such as an unreachable service, also starts the wait.
 fn failed(
     store: &mut orcnotes_core::Store,
+    limits: Limits<'_>,
     files: &Files,
     now: &str,
     waiting: u64,
     failure: Failure,
 ) -> orcnotes_core::Result<Report> {
     if !permanent(&failure) {
-        store.write(|tx| outbox::set_send_failed_at(tx, Some(now)))?;
+        record_failure(store, limits, now)?;
     }
     if let Failure::Refused { code, .. } = &failure
         && code == "MACHINE_REMOVED"
@@ -388,6 +527,54 @@ fn failed(
         failure: Some(failure.clone()),
         ..queued(waiting, reason(&failure))
     })
+}
+
+/// Records that a send failed at `now`, which starts the wait. After a
+/// command's request only the budget's reserve is left, so the record is
+/// tried once, without waiting for the database another process may hold
+/// or for the disk, which can take longer than the reserve on a busy
+/// machine; one that can't be made at once is left out, and the next write
+/// tries the service again (review of PR #210's CI, #202).
+fn record_failure(
+    store: &mut orcnotes_core::Store,
+    limits: Limits<'_>,
+    now: &str,
+) -> orcnotes_core::Result<()> {
+    if let Limits::Fixed(_) = limits {
+        return store.write(|tx| outbox::set_send_failed_at(tx, Some(now)));
+    }
+    store
+        .connection()
+        .pragma_update(None, "synchronous", "NORMAL")?;
+    match store.write_within(Duration::ZERO, |tx| {
+        outbox::set_send_failed_at(tx, Some(now))
+    }) {
+        Err(error) if error.code == orcnotes_core::ErrorCode::DatabaseBusy => Ok(()),
+        other => other,
+    }
+}
+
+/// A send whose budget, `total`, ran out before it could send, keeping
+/// what the service `last` answered when that was partway through it
+/// (review of PR #208, L1).
+fn ran_out(total: Duration, waiting: u64, last: Option<Failure>) -> Report {
+    let seconds = total.as_secs_f64();
+    let Some(last) = last else {
+        return queued(
+            waiting,
+            format!(
+                "this command's {seconds} seconds on the network ran out before its send; the next write sends them, or run `orcnotes sync now`"
+            ),
+        );
+    };
+    Report {
+        reason: Some(format!(
+            "this command's {seconds} seconds on the network ran out partway through its send, after {}; the next write sends them, or run `orcnotes sync now`",
+            reason(&last)
+        )),
+        failure: Some(last),
+        ..queued(waiting, String::new())
+    }
 }
 
 /// Why a send failed, as the CLI's line says it.
@@ -457,6 +644,74 @@ pub fn recover_lost(files: &Files, timeouts: Timeouts) -> Result<usize, Failure>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod given_a_budget_that_ran_out_after_a_413 {
+        use super::*;
+
+        fn report() -> Report {
+            ran_out(
+                Duration::from_millis(400),
+                2,
+                Some(Failure::Refused {
+                    status: 413,
+                    code: "HTTP_413".to_owned(),
+                    message: "too large".to_owned(),
+                    retried: false,
+                    details: None,
+                }),
+            )
+        }
+
+        #[test]
+        fn when_it_is_reported_then_it_says_the_time_ran_out_partway_through_its_send() {
+            let reason = report().reason.unwrap_or_default();
+
+            assert!(
+                reason.contains("ran out partway through its send"),
+                "{reason}"
+            );
+        }
+
+        #[test]
+        fn when_it_is_reported_then_it_names_the_413() {
+            let reason = report().reason.unwrap_or_default();
+
+            assert!(reason.contains("HTTP_413"), "{reason}");
+        }
+
+        #[test]
+        fn when_it_is_reported_then_it_keeps_the_413() {
+            let failure = report().failure;
+
+            assert!(
+                matches!(failure, Some(Failure::Refused { status: 413, .. })),
+                "{failure:?}"
+            );
+        }
+
+        #[test]
+        fn when_it_is_reported_then_it_gives_the_budgets_own_total() {
+            let reason = report().reason.unwrap_or_default();
+
+            assert!(reason.contains("0.4 seconds"), "{reason}");
+        }
+    }
+
+    mod given_a_budget_that_ran_out_before_its_send {
+        use super::*;
+
+        #[test]
+        fn when_it_is_reported_then_it_gives_the_budgets_own_total() {
+            let reason = ran_out(Duration::from_millis(400), 1, None)
+                .reason
+                .unwrap_or_default();
+
+            assert!(
+                reason.contains("0.4 seconds on the network ran out before its send"),
+                "{reason}"
+            );
+        }
+    }
 
     /// A workspace's rename the service refused as another machine's
     /// (workspace-rename FR-013) stays refused however long the machine

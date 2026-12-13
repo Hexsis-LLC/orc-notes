@@ -46,7 +46,7 @@ mod given_a_store_without_registrations {
     fn when_listed_then_only_the_built_in_harnesses_are_listed() {
         let mut test = TestWorkspace::new();
 
-        let list = test.read(|tx| harness::list(tx));
+        let list = test.read(harness::list);
 
         assert_eq!(ids(&list), ["claude-code", "codex", "t3-code"]);
     }
@@ -93,7 +93,7 @@ mod given_a_store_without_registrations {
         #[test]
         fn then_it_is_listed_after_the_built_in_harnesses() {
             let (mut test, _) = act();
-            let list = test.read(|tx| harness::list(tx));
+            let list = test.read(harness::list);
             assert_eq!(ids(&list), ["claude-code", "codex", "t3-code", "pi"]);
         }
 
@@ -381,7 +381,7 @@ mod given_a_harness_kept_from_another_machine {
         let mut test = TestWorkspace::new();
         keep(&mut test, "pi", "Pi", OWNER);
 
-        let list = test.read(|tx| harness::list(tx));
+        let list = test.read(harness::list);
 
         let machine = list[3].machine.clone().unwrap();
         assert_eq!(
@@ -618,7 +618,7 @@ mod given_a_replay {
         fn then_its_registration_is_written_with_the_recorded_gid() {
             let mut test = act();
 
-            let registrations = test.read(|tx| harness::own_for_others(tx));
+            let registrations = test.read(harness::own_for_others);
 
             assert!(
                 registrations

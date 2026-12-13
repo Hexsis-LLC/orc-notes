@@ -134,7 +134,7 @@ mod given_another_machines_share {
     /// A machine that received the share, and the share.
     fn received() -> TestStore {
         let mut other = machine();
-        let share = other.read(|tx| snapshot::take_machine(tx));
+        let share = other.read(snapshot::take_machine);
         let mut test = TestStore::new();
         test.store
             .write(|tx| {
@@ -352,7 +352,7 @@ mod given_registrations_from_another_machines_copy {
 
         test.write(|tx| harness::keep_from(tx, OWNER, &[pi()]));
 
-        let accepted = test.read(|tx| harness::accepted_ids(tx));
+        let accepted = test.read(harness::accepted_ids);
         assert!(accepted.contains(&"pi".to_owned()), "{accepted:?}");
     }
 
@@ -372,6 +372,6 @@ mod given_registrations_from_another_machines_copy {
 
         test.write(|tx| harness::keep_from(tx, OWNER, &[pi()]));
 
-        assert!(test.read(|tx| harness::own_for_others(tx)).is_empty());
+        assert!(test.read(harness::own_for_others).is_empty());
     }
 }

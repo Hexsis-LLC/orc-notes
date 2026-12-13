@@ -5,12 +5,15 @@
 
 pub mod cli;
 pub mod commands;
+pub mod conflicts;
 pub mod context;
 pub mod contract;
 pub mod copies;
 pub mod expect;
 pub mod holders;
 pub mod kept;
+pub mod link;
+pub mod linked;
 pub mod operations;
 pub mod output;
 pub mod render;

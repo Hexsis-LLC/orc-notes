@@ -11,7 +11,7 @@ use crate::cli::{
 };
 use orcnotes_core::Result;
 use orcnotes_core::sync::operation::{Expect, Ref, StatusRef};
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 fn named(gid: String, was: impl Into<String>) -> Ref {
     Ref {
@@ -23,7 +23,7 @@ fn named(gid: String, was: impl Into<String>) -> Ref {
 /// What the write `command` expects, read in `tx` before it runs, in the
 /// workspace `workspace` when it acts in one. A row the command names that
 /// doesn't exist expects nothing: the write refuses it.
-pub fn of(tx: &Transaction<'_>, command: &Command, workspace: Option<i64>) -> Result<Expect> {
+pub fn of(tx: &Connection, command: &Command, workspace: Option<i64>) -> Result<Expect> {
     Ok(match (command, workspace) {
         (Command::Entry(EntryCommand::Status { entry, status, .. }), Some(ws)) => {
             entry_move(tx, ws, entry, None, status)?
@@ -140,7 +140,7 @@ pub fn of(tx: &Transaction<'_>, command: &Command, workspace: Option<i64>) -> Re
 /// An entry's status before a move, by global ID, and whether the move
 /// finishes it.
 fn entry_move(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     workspace: i64,
     entry: &str,
     workflow: Option<&str>,
@@ -194,7 +194,7 @@ fn entry_move(
 
 /// An instruction's text and cadence before an edit or a removal, preferring
 /// the workspace's own of that number, as the write does.
-fn instruction(tx: &Transaction<'_>, id: &str, workspace: Option<i64>) -> Result<Expect> {
+fn instruction(tx: &Connection, id: &str, workspace: Option<i64>) -> Result<Expect> {
     let Ok(number) = orcnotes_core::instruction::parse_id(id) else {
         return Ok(Expect::Nothing);
     };

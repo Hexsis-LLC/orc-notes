@@ -40,7 +40,7 @@ fn add(id: &str, name: &str, ctx: &mut Context) -> CommandResult {
 }
 
 fn list(ctx: &mut Context) -> CommandResult {
-    let harnesses = ctx.read_db(|tx| harness::list(tx))?;
+    let harnesses = ctx.read_db(harness::list)?;
     let text = harnesses.iter().map(line).collect::<Vec<_>>().join("\n");
     Ok(Output::new(
         json!({"harnesses": to_value(&harnesses)}),
