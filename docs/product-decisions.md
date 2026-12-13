@@ -848,7 +848,7 @@ Later the same day they added: "Don't we have custom harnesses able to be added?
 The owner decided:
 
 1. A session's page shows four groups: its harness and every move between harnesses with when it happened; its machine, whether it's open or closed, and when it started, was last active, and closed; the instructions that apply to it (global, harness, machine, and workspace), which of them are pending, and its context check; and counts with links for its unfinished entries, what waits on you, and its fog, with links to its map and log.
-2. It's an Overview tab beside the session's Log tab, opened from the workspace's Sessions menu and from session names wherever they appear. Other machines' sessions open there too, read-only from their copies, like every other view.
+2. It's an Overview tab, first in the workspace's tab row whenever a session is chosen, before List, opened from the workspace's Sessions menu and from session names wherever they appear. Other machines' sessions open there too, read-only from their copies, like every other view.
 3. `orcnotes session resume <name>` requires `--harness`. A resume without it is refused with an error naming the flag and the harnesses. `session show` stays as it is.
 
 The orchestrator decided the rest under the owner's standing rules:
@@ -862,6 +862,8 @@ The orchestrator decided the rest under the owner's standing rules:
 Asked whether a session's `orcnotes://` reference should open the Overview, the orchestrator kept it opening the session's filtered list ([ADR 0009](adr/0009-desktop-app-deep-links-and-routes.md)); the Overview's Copy link copies that reference.
 
 This reverses part of [Make every write explicit](#make-every-write-explicit): harness names no longer come from a closed set that grows only on purpose. The Cadre track `session-overview-harness` builds it ([spec](../.cadre/tracks/session-overview-harness/spec.md), [ADR 0026](adr/0026-registered-harnesses.md)).
+
+Changed on 2026-12-13: the owner approved the Overview's prototype (Pane v3) with Overview first in the tab row, then List, Map, Kanban, Activity, Instructions, and Log, where decision 2 first put it beside the Log tab. Relayed by the orchestrator; revision 2 of the track's spec says the same.
 
 ## Open
 

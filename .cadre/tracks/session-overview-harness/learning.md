@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":1,"planRevision":1,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"}]}
+{"schemaVersion":1,"specRevision":2,"planRevision":2,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 1
-- Plan revision: 1
+- Spec revision: 2
+- Plan revision: 2
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -100,7 +100,7 @@ The scope-guards pattern doesn't apply: the track adds no rule over many rows or
 
 ### Decisions and corrections
 
-- Overview is the first tab whenever a session is chosen (owner, Pane v3), which goes past FR-016's "Overview and Log side by side"; a spec revision may be wanted.
+- Overview is the first tab whenever a session is chosen (owner, Pane v3), which went past FR-016's "Overview and Log side by side"; revision 2 brings FR-016 and the register's decision 2 into line.
 - Started's exact time uses the app's `exactTime`, as tooltips do, not v3's shorter form.
 - Settings' skill rows keep calling `harnessName`; the built-in names are the same from the list.
 

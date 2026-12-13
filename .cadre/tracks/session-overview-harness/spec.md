@@ -2,7 +2,7 @@
 
 - Track: `session-overview-harness`
 - Type: `feature`
-- Revision: 1
+- Revision: 2
 - Status: proposed
 
 ## Goal and scope
@@ -15,14 +15,14 @@ A session can already change its harness: `orcnotes session resume <name> --harn
 
 So this track builds three things:
 
-- **A session's Overview page in the desktop app**, an Overview tab beside the session's Log tab, showing four groups the owner chose: the harness and its history; basics and timing; the instructions that apply, which are pending, and the context check; and its work, with links. It shows and changes nothing (ADR 0007).
+- **A session's Overview page in the desktop app**, an Overview tab that comes first in the workspace's tab row whenever a session is chosen, showing four groups the owner chose: the harness and its history; basics and timing; the instructions that apply, which are pending, and the context check; and its work, with links. It shows and changes nothing (ADR 0007).
 - **`session resume` requires `--harness`**, so the harness a session records is the one it runs in after every resume.
 - **Registered harnesses.** An agent registers a harness once with `orcnotes harness add`; from then on every command that takes a harness accepts it, on every machine the owner connects, and the app shows it by its display name. An unregistered harness is still refused, so a typo never makes a new one.
 
 ### The owner's decisions (2026-12-12)
 
 1. The page shows all four groups: the harness and its history (the harness now, and every move between harnesses with when it happened); basics and timing (its machine, open or closed, started, last activity, closed); instructions (those that apply, global, harness, machine, and workspace, which are pending for this session, and its context-check state); and its work (counts with links for unfinished entries, waiting on you, and fog, and links to its map and log).
-2. It's an Overview tab beside the session's Log tab, opened from the workspace's Sessions menu and from session names wherever they appear. Other machines' sessions work too, read-only from their copies, like every other view.
+2. It's an Overview tab, opened from the workspace's Sessions menu and from session names wherever they appear. Whenever a session is chosen, Overview comes first in the workspace's tab row, before List, as the owner chose on 2026-12-13 in approving the prototype's Pane v3; it first said beside the session's Log tab. Other machines' sessions work too, read-only from their copies, like every other view.
 3. `orcnotes session resume <name>` requires `--harness`. A resume without it is refused with a clear error naming the flag and the harness set. `session show` stays as it is. The skill and the docs are updated so agents always pass it.
 
 ### The orchestrator's decisions under the owner's standing rules (2026-12-12)
@@ -78,7 +78,7 @@ This reverses part of [Make every write explicit](../../../docs/product-decision
 
 ### The app: the session's Overview tab
 
-- FR-016: The route `/w/<workspace>/session/<session>/overview`, and `/m/<machine-id>/w/<workspace>/session/<session>/overview` for another machine's session through the `reroute` hook, shows the session's Overview tab. The workspace header shows Overview and Log side by side whenever a session is chosen, Overview first, and the View menu of a narrow header lists both. The breadcrumb is the workspace, then "<session> overview".
+- FR-016: The route `/w/<workspace>/session/<session>/overview`, and `/m/<machine-id>/w/<workspace>/session/<session>/overview` for another machine's session through the `reroute` hook, shows the session's Overview tab. Whenever a session is chosen, the workspace header's tabs run Overview, List, Map, Kanban, Activity, Instructions, then Log: Overview first, before List (owner, 2026-12-13). The row drops its icons below an 800 px bar and folds into the View menu below 600 px, and the View menu lists the tabs in the same order. The breadcrumb is the workspace, then "<session> overview".
 - FR-017: A new read command, `session_overview { workspace, session, machine? }`, returns everything the page shows from one read, through the read-only store, with `held_on` beside it for another machine's copy (sync-service FR-030). It refuses a missing session with `SESSION_NOT_FOUND`, and reads a deleted session as the other reads do: as not found.
 - FR-018: **Harness and its history.** The page shows the session's harness by its display name, with its ID in the mono face beside it, and the harness it started in. Below, every move between harnesses from its `harness_changed` events, newest first: from, to, and when, each time relative with the exact time in its tooltip. With no move it says "Always ran in <harness>".
 - FR-019: **Basics and timing.** Its machine (this machine's name, or "This machine" when not connected; another machine's name, labelled Read-only, for a copy's session); open or closed; started; last activity; and closed, or "Not closed" while open.
