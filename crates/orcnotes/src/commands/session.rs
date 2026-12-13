@@ -248,51 +248,7 @@ fn check(have_all: bool, missing: &[String], reload: bool, ctx: &mut Context) ->
 
 fn check_text(checked: &SessionCheck, harness: &str) -> String {
     let name = &checked.session;
-    let state = &checked.state;
-    let mut lines = vec![
-        format!("Session {name}"),
-        format!(
-            "{} unfinished {}, {} waiting on the human; {}.",
-            state.unfinished,
-            if state.unfinished == 1 {
-                "entry"
-            } else {
-                "entries"
-            },
-            state.needs_human,
-            match &state.checkpoint {
-                Some(id) => format!("open checkpoint {id}"),
-                None => "no open checkpoint".to_owned(),
-            }
-        ),
-    ];
-    let count = checked.instructions.len();
-    lines.push(format!(
-        "You should have {count} standing {} in your context:",
-        if count == 1 {
-            "instruction"
-        } else {
-            "instructions"
-        }
-    ));
-    lines.extend(
-        checked
-            .instructions
-            .iter()
-            .map(|listed| format!("  {}  {}", listed.id, listed.cue)),
-    );
-    let full: Vec<_> = checked
-        .instructions
-        .iter()
-        .filter_map(|listed| listed.text.as_ref().map(|text| (&listed.id, text)))
-        .collect();
-    if !full.is_empty() {
-        lines.push("In full:".to_owned());
-        lines
-            .extend(full.iter().map(|(id, text)| {
-                format!("  {id}  {}", text.trim_end().replace('\n', "\n      "))
-            }));
-    }
+    let mut lines = context_check::list_lines(checked);
     if checked.cleared {
         lines.push(format!(
             "Cleared the context check; it comes due again after {} writes or {} of writing. If you don't recognise the state above, run `orcnotes session resume {name} --harness {harness}`.",
@@ -300,12 +256,7 @@ fn check_text(checked: &SessionCheck, harness: &str) -> String {
             context_check::hours_and_minutes(checked.after_secs)
         ));
     } else {
-        lines.push(format!(
-            "If every one is in your context in full, not only these first words, run `orcnotes session check --session {name} --have-all`; if your context was compacted since you last read them, run `orcnotes session check --session {name} --reload`."
-        ));
-        lines.push(format!(
-            "If only some aren't in your context, run `orcnotes session check --session {name} --missing <ids>` to print those in full. If you don't recognise the state above, run `orcnotes session resume {name} --harness {harness}`."
-        ));
+        lines.extend(context_check::answer_lines(name, harness));
     }
     lines.join("\n")
 }
