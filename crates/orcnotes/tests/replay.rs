@@ -414,6 +414,19 @@ fn work(env: &Env) {
         "entry",
     );
     s1(&["log", "add", "Decided to build it.", "--entry", &build]);
+    // A line that gives its entry a new next step: `log.add` body version 2
+    // (agent-friction FR-006, AC-011).
+    s1(&[
+        "log",
+        "add",
+        "Building it now.",
+        "--entry",
+        &build,
+        "--next-step",
+        "Build it today.",
+        "--next-by",
+        "agent",
+    ]);
     s1(&[
         "log",
         "add",
@@ -482,6 +495,22 @@ fn work(env: &Env) {
     }
     s2(&["checkpoint", "run"]);
     s2(&["checkpoint", "settle", "c1.1", "--outcome", "none"]);
+    // A friction item settled recording its friction in the same command:
+    // `checkpoint.settle` body version 2 (agent-friction FR-002, AC-011).
+    s2(&["checkpoint", "run"]);
+    s2(&[
+        "checkpoint",
+        "settle",
+        "c2.1",
+        "--outcome",
+        "recorded",
+        "--friction-kind",
+        "shell",
+        "--friction-key",
+        "shell:quote",
+        "--friction-note",
+        "Quoted a backtick.",
+    ]);
     s2(&[
         "entry",
         "move",
