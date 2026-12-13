@@ -85,6 +85,26 @@ fn write_in(env: &Env, session: &str, args: &[&str]) -> Value {
     run.json()
 }
 
+/// Writes `lines` log lines in `session`, `prefix` and a number each,
+/// queued rather than sent one by one: `env`'s last send is marked failed
+/// just now, every 100 lines, so each write skips the network for its 30
+/// seconds, as an offline machine's does. Sent one a write, hundreds of
+/// writes go past the 20 requests a second the service lets each machine
+/// make, and it refuses them with `RATE_LIMITED` (#213).
+fn log_queued(env: &Env, session: &str, prefix: &str, lines: usize) {
+    for number in 0..lines {
+        if number % 100 == 0 {
+            env.sql(&format!(
+                "INSERT INTO sync_state (key, value) VALUES ('{}', '{}')
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                orcnotes_core::sync::outbox::SEND_FAILED_KEY,
+                orcnotes_core::clock::now()
+            ));
+        }
+        write_in(env, session, &["log", "add", &format!("{prefix} {number}")]);
+    }
+}
+
 fn add_entry(env: &Env, session: &str, title: &str) {
     write_in(
         env,
@@ -1147,22 +1167,15 @@ mod given_the_macs_writes_arriving_over_a_backlog_of_the_pcs_unconfirmed_ones {
     const BACKLOG: usize = 300;
 
     /// The mac logs [`ARRIVALS`] lines and sends them; the pc then logs
-    /// [`BACKLOG`] lines of its own, unconfirmed, and catches up.
+    /// [`BACKLOG`] lines of its own, unsent and so unconfirmed, and catches
+    /// up.
     fn act() -> orcnotes::copies::CaughtUp {
         let (_service, mac, pc) = setup();
         mac.relax_context_check();
         pc.relax_context_check();
-        for number in 0..ARRIVALS {
-            write_in(
-                &mac,
-                "s1",
-                &["log", "add", &format!("From the mac {number}")],
-            );
-        }
+        log_queued(&mac, "s1", "From the mac", ARRIVALS);
         mac.ok(&["sync", "now"]);
-        for number in 0..BACKLOG {
-            write_in(&pc, "p1", &["log", "add", &format!("From the pc {number}")]);
-        }
+        log_queued(&pc, "p1", "From the pc", BACKLOG);
         let files = orcnotes_core::sync::settings::Files::in_dir(&pc.data);
         orcnotes::copies::catch_up(&files, orcnotes_sync_client::INTERACTIVE).unwrap()
     }
