@@ -7,7 +7,8 @@
 //! refuses any other with `HARNESS_UNKNOWN`, whose advice registers it. A
 //! replay checks only that the ID is well formed: the machine that wrote
 //! the operation checked that it was registered there. A replayed
-//! registration skips the check that no other harness has its name, too.
+//! registration skips the check that no other harness has its name, too,
+//! and writes its row even for an ID this release builds in.
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
@@ -197,12 +198,21 @@ pub fn display_name(conn: &Connection, id: &str) -> Result<String> {
 /// held with the same name, is refused with a `NO_CHANGE` marked as a
 /// repeat, so the CLI reports it as a success that changed nothing; one
 /// held with another name, or a new ID with a name another accepted
-/// harness has, ignoring case, is refused with `HARNESS_EXISTS`; a replay
-/// doesn't check the name.
+/// harness has, ignoring case, is refused with `HARNESS_EXISTS`. A replay
+/// doesn't check the name, and writes a built-in ID's row.
 pub fn add(conn: &Connection, id: &str, name: &str) -> Result<Harness> {
     validate_id(id)?;
     validate_name(name)?;
-    if let Some(held) = find(conn, id)? {
+    // A replayed built-in ID is one a later release built in after an
+    // earlier one let the writer register it: refusing it would write no
+    // row and stop the copy for good (issue #217). The row takes the
+    // recorded gid and stays behind the built-in, which `list` and `find`
+    // put first. The other refusals stay: a copy holds only its writer's
+    // own registrations, which the writer itself refused to repeat, so a
+    // replay meets them only in a copy that has diverged, where the unique
+    // index would refuse the row anyway.
+    let held = find(conn, id)?.filter(|held| !(held.built_in && scope::replaying()));
+    if let Some(held) = held {
         if held.built_in || held.name == name {
             return Err(Error::new(
                 ErrorCode::NoChange,
