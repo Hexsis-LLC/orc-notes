@@ -226,6 +226,44 @@ describe('Given a live query whose read fails after a success', () => {
 	});
 });
 
+// The database screen, or Settings › Workspaces, already says there's no
+// database, so Add a project and Settings, which open without one, aren't
+// marked "Not up to date" (issue #214).
+describe('Given a live query refused because there is no database yet', () => {
+	let query: LiveQuery<Cards>;
+	let stop: () => void;
+
+	beforeEach(async () => {
+		mockBackend({
+			workspaces: () => {
+				throw {
+					code: 'DATABASE_MISSING',
+					message: 'No Orc Notes database is at /data/orcnotes.db yet.',
+					details: null
+				};
+			}
+		});
+		stop = $effect.root(() => {
+			query = live(() => api.workspaces());
+		});
+		await settle();
+	});
+
+	afterEach(async () => {
+		stop();
+		await settle();
+		clearMocks();
+	});
+
+	it('Then the query holds the refusal', () => {
+		expect(query.error?.code).toBe('DATABASE_MISSING');
+	});
+
+	it('Then nothing on screen counts as failing', () => {
+		expect(freshness.failing).toBe(false);
+	});
+});
+
 describe('Given two live queries failing, the waiting count with "busy" and then an entry with "no entry"', () => {
 	let stopWaiting: () => void;
 	let stopEntry: () => void;

@@ -76,6 +76,40 @@ pub enum Stream {
     /// The service no longer knows this machine's token: a newer connect
     /// replaced it.
     TokenReplaced,
+    /// Connected before the CLI has created the database, as from Settings ›
+    /// Sync on a fresh install, or while it's at a schema older than the
+    /// app's own, until the CLI migrates it (issue #214). The app never
+    /// creates or migrates it (ADR 0007), so nothing is requested until the
+    /// CLI has.
+    WaitingForDatabase,
+}
+
+/// How often a worker waiting for the database looks for it again, besides
+/// the watcher's wake when it appears.
+const DATABASE_LOOK: Duration = Duration::from_secs(2);
+
+/// Whether the database is one only the CLI may open read-write yet: missing,
+/// or at a schema older than the app's own, whether or not the app still
+/// reads it, as when the CLI has created the file and not yet committed its
+/// migrations, or after an update of the app until the next CLI command.
+/// Opening it read-write would create or migrate it, which the app never does
+/// (ADR 0007), so the worker and Sync now wait for the CLI (issue #214). A
+/// newer database is left to the read-write store's own refusal.
+pub fn awaits_the_cli(status: &orcnotes_core::read_only::DatabaseStatus) -> bool {
+    use orcnotes_core::read_only::DatabaseState;
+    match status.state {
+        DatabaseState::Missing | DatabaseState::Older => true,
+        DatabaseState::Ready => status.schema_version < Some(status.app_schema_version),
+        DatabaseState::Newer => false,
+    }
+}
+
+/// Whether the database is at the app's own schema, the only one Sync now
+/// opens read-write; anything else is refused with the app's own advice for
+/// that state (issue #214).
+pub fn at_the_apps_schema(status: &orcnotes_core::read_only::DatabaseStatus) -> bool {
+    status.state == orcnotes_core::read_only::DatabaseState::Ready
+        && status.schema_version == Some(status.app_schema_version)
 }
 
 /// What the worker knows, for `sync_status`.
@@ -201,6 +235,21 @@ impl SyncWorker {
         changed
     }
 
+    /// Wakes a worker waiting for the database, as the data-folder watcher
+    /// does when the database changes or appears; any other worker, a live
+    /// one above all, is left as it is (issue #214).
+    pub fn database_changed(&self) {
+        let waiting = matches!(
+            self.shared.live.lock().expect("sync state lock").stream,
+            Stream::WaitingForDatabase
+        );
+        if waiting {
+            let mut generation = self.shared.generation.lock().expect("sync generation lock");
+            *generation += 1;
+            self.shared.wake.notify_all();
+        }
+    }
+
     /// Reconnects at once a stream that's waiting to after a failure, as
     /// Sync now asks; a live stream is left as it is.
     pub fn reconnect_now(&self) {
@@ -324,6 +373,8 @@ impl SyncWorker {
     fn run(&self, dir: &Path, silence: Duration, on_change: &dyn Fn()) {
         let files = Files::in_dir(dir);
         let mut attempt = 0u32;
+        // Why the database's state last couldn't be read, so it's logged once.
+        let mut unreadable: Option<String> = None;
         loop {
             let seen = self.generation();
             *self.shared.acted_on.lock().expect("sync settings lock") = Some(settings_held(dir));
@@ -345,6 +396,34 @@ impl SyncWorker {
                 self.wait(seen, None);
                 continue;
             };
+            // Holding the stream reads and writes the database (the cursor,
+            // the outbox, which machine this is), which would create or
+            // migrate it: the worker waits for the one the CLI creates
+            // instead (issue #214). A state it can't read might be an older
+            // database's, so it waits then too, logging why once.
+            let waits = match orcnotes_core::read_only::status(dir) {
+                Ok(status) => {
+                    unreadable = None;
+                    awaits_the_cli(&status)
+                }
+                Err(error) => {
+                    let why = error.to_string();
+                    if unreadable.as_ref() != Some(&why) {
+                        crate::applog::line(format!(
+                            "sync: waiting, as the state of the database at {} can't be read: {why}",
+                            dir.join(orcnotes_core::store::DATABASE_FILE).display()
+                        ));
+                        unreadable = Some(why);
+                    }
+                    true
+                }
+            };
+            if waits {
+                self.set(on_change, |live| live.stream = Stream::WaitingForDatabase);
+                attempt = 0;
+                self.wait(seen, Some(DATABASE_LOOK));
+                continue;
+            }
             self.set(on_change, |live| live.stream = Stream::Connecting);
             let ended = self.hold(&url, &token, &connection, dir, seen, silence, on_change);
             match ended {

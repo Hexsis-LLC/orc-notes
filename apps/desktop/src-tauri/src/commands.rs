@@ -1339,6 +1339,13 @@ pub fn sync_status(state: &AppState) -> CommandResult {
 /// What it did, `{ sent, received, applied, waiting, seq, stopped, summary }`,
 /// or why it couldn't.
 pub fn sync_now(state: &AppState) -> CommandResult {
+    // Sync now reads and writes the database, which would create or migrate
+    // it: until the CLI has, it's refused as the worker waits, and a newer
+    // database is refused with the app's advice, not the CLI's (issue #214).
+    let status = state.status()?;
+    if !crate::sync::at_the_apps_schema(&status) {
+        return Err(CommandError::not_ready(&status));
+    }
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
     let synced = orcnotes::sync_now::sync_now(&files, orcnotes_sync_client::INTERACTIVE)?;
     state.sync().reconnect_now();

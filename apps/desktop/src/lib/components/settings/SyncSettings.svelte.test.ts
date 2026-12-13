@@ -199,6 +199,44 @@ describe('Given a connected machine whose stream is retrying', () => {
 	});
 });
 
+// Connected before the CLI created the database, as from Settings › Sync on a
+// fresh install, or while it's at an older schema the CLI has yet to update:
+// the app never creates or updates it (issue #214, ADR 0007).
+describe('Given a connected machine waiting for the CLI to create or update the database', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => ({
+				...live(),
+				machines: [],
+				stream: { state: 'waiting_for_database' }
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then its stream says it waits for the CLI to create or update the database', () => {
+		expect(screen.getByRole('status').textContent).toContain(
+			'Waiting for the CLI to create or update the database'
+		);
+	});
+
+	it('Then it names the command that creates the database', () => {
+		expect(screen.getByText('orcnotes skills ack', { selector: 'code' })).toBeTruthy();
+	});
+
+	it('Then it says the next orcnotes command updates an older database', () => {
+		expect(document.body.textContent).toMatch(/the\s+next\s+orcnotes\s+command updates it/);
+	});
+
+	it('Then Sync now is disabled', () => {
+		expect((screen.getByRole('button', { name: 'Sync now' }) as HTMLButtonElement).disabled).toBe(
+			true
+		);
+	});
+});
+
 describe('Given the worker reports a change', () => {
 	let calls: number;
 
