@@ -77,19 +77,31 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
 
 ### Inputs read
 
-Pending.
+- The spec (revision 2) and plan (revision 2), and phase 1's learning above.
+- Code: `crates/orcnotes-core/src/{entry,workflow,human_step,renamed}.rs`, `crates/orcnotes/src/{cli,contract}.rs`, `commands/entry.rs`, `commands/reference.rs`, `render.rs`, and the tests `human_step`, `human_note_guards` (CLI and core), `retro_refusals`, `contract`, `skill_text`, `filter_validation`, and `support/mod.rs` in both crates.
+- Docs: `skills/orcnotes/SKILL.md`, `docs/development/cli.md`, `docs/product/overview.md`, and `scripts/bench-cli.sh`.
 
 ### Task observations
 
-Pending.
+- T2.1 (afd7ebf2): `Workflow::shortest_path` is a breadth-first search over the transitions. `TRANSITION_NOT_ALLOWED` keeps its first sentence and adds either the path's commands, with each move's required flags (`--reason`, `--human-note-file`, the next-step pair), or, with no path, only the `workflow transition add` command. `details.path` is null when no path reaches the target.
+- T2.2 (d57a02dc): `human_step::ensure_placed` shell-quotes the given step (`renamed::shell_quote`) in both of its `entry status` advices. Two existing tests split advice on whitespace and broke on the quoted step, so `support::shell_words` now splits it as a shell does, and `human_step` and `retro_refusals` use it.
+- T2.3 (81131ee5): the keep-the-note advice is a sentence after the body-change refusal's existing one, in `entry::edit` only. The test runs the advice: it writes the text output of `entry human-note e1` to a file, as the shell redirect does, then runs the same edit with `--human-note-file`. The note round-trips unchanged.
+- T2.4 (b579b859): `entry::list` builds its `WHERE` in `list_conditions`, which `entry::finished_matches` shares with a done-only scope. `TextSearch` gives one condition per place in `TEXT_PLACES` order: `LIKE` for the substring, and, for `#<n>`, `(' ' || column || ' ') GLOB '*[^0-9]<n>[^0-9]*'` for the whole number. `text_places` evaluates the five conditions as columns for the listed entries only, through `json_each`. The CLI tests were seen red first; the core `text_search` tests were written after the core code.
+- T2.5: the skill's Entries, Next steps, Human notes and Workflows sections and the `HUMAN_NOTE_REQUIRED` row of its error table describe the changes, with tests in `skill_text`. `docs/product/overview.md` and `docs/development/cli.md` agree.
+  - Agreement search over `docs/`, `GLOSSARY.md`, the skill, and the CLI's help text for the changed refusals and `--text`. Searched for: `--text`, "title or body", `TRANSITION_NOT_ALLOWED`, "allowed statuses", and `HUMAN_NOTE_REQUIRED`, `HUMAN_STEP_NEEDS_HUMAN_STATUS`.
+  - Fixed: the `--text` help in `cli.rs` ("Only entries whose title or body contains this text"), the skill's `HUMAN_NOTE_REQUIRED` row, and the bench line in `cli.md`.
+  - Left as it is: ADR 0004's example envelope with empty `details`, which illustrates the envelope, not this code's details.
 
 ### Decisions and corrections
 
-Pending.
+- With exactly 1 finished match, the line reads "1 finished entry also matches; add --all to list it.", and with more, FR-016's "<n> finished entries also match; add --all to list them.". With none, there is no line, and the JSON gives `finished_matches: 0`.
+- `finished_matches` is 0, not left out, when the filter already lists finished entries (`--deleted`, `--group`, or `--status`), since FR-016 has it present whenever `--text` is given without `--all`.
+- FR-012 adds no details field: the advice is text only, so the refusal's details stay as the contract has them.
 
 ### Reusable pattern candidates
 
-Pending.
+- When a refusal's advice gives a command with user text in it, a test that runs the advice must split it as a shell does (`support::shell_words`), never on whitespace.
+- A list filter that searches related tables builds its conditions once and runs them both as the filter and, for the listed rows only, as columns that say where each row matched.
 
 ### Phase completion
 
