@@ -197,11 +197,14 @@ mod changes_nothing {
     }
 
     #[test]
-    fn when_a_write_held_by_the_context_check_is_refused_then_no_table_changes() {
+    fn when_a_write_held_by_the_context_check_is_refused_then_only_the_record_of_its_print_changes()
+    {
         let env = with_entry();
         env.sql("UPDATE sessions SET write_count = write_count + 25 WHERE name = 's1';");
         let changed = changed_by(&env, &["log", "add", "A line."], "CONTEXT_CHECK");
-        assert!(changed.is_empty(), "changed: {changed:?}");
+        // The refusal prints the instructions and counts as that print,
+        // which this machine keeps for `--have-all` (agent-friction FR-009).
+        assert_eq!(changed, ["session_check_prints"]);
     }
 }
 
@@ -271,21 +274,14 @@ mod advice {
     }
 
     #[test]
-    fn when_a_write_is_held_by_the_context_check_then_after_the_advised_check_and_its_have_all_it_goes_through()
-     {
+    fn when_a_write_is_held_by_the_context_check_then_after_its_advised_have_all_it_goes_through() {
         let env = with_entry();
         env.sql("UPDATE sessions SET write_count = write_count + 25 WHERE name = 's1';");
         let refused = s1(&env, &["log", "add", "A line."]);
         assert_refused(&refused, "CONTEXT_CHECK");
-        let check = advised_starting(&refused, "orcnotes session check ");
-        let words: Vec<&str> = check.split_whitespace().skip(1).collect();
-        let printed = env.ok(&words).stdout;
-        let have_all = printed
-            .split('`')
-            .skip(1)
-            .step_by(2)
-            .find(|quoted| quoted.ends_with("--have-all"))
-            .unwrap_or_else(|| panic!("{printed}"));
+        // The refusal prints the instructions itself, so its `--have-all`
+        // answers it straight away (agent-friction FR-009).
+        let have_all = advised_starting(&refused, "orcnotes session check --session s1 --have-all");
         let words: Vec<&str> = have_all.split_whitespace().skip(1).collect();
         env.ok(&words);
         let run = s1(&env, &["log", "add", "A line."]);

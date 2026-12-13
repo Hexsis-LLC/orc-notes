@@ -142,6 +142,44 @@ describe("Given this machine's workspaces and the Mac's", () => {
 	});
 });
 
+// A fresh install, where Settings opens before any CLI command has created
+// the database (issue #214).
+describe('Given no database yet', () => {
+	beforeEach(async () => {
+		backend({
+			workspaces: () => {
+				throw {
+					code: 'DATABASE_MISSING',
+					message: 'No Orc Notes database is at /data/orcnotes.db yet.',
+					details: null
+				};
+			}
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says there are no workspaces yet, not that the read failed', () => {
+		expect(screen.getByText('No workspaces yet.')).toBeTruthy();
+	});
+});
+
+// After `orcnotes skills ack` creates the database and before `orcnotes
+// init` makes a workspace (review of #220).
+describe('Given a database with no workspaces yet', () => {
+	beforeEach(async () => {
+		backend({ workspaces: () => ({ workspaces: [], deleted: [] }) });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says there are no workspaces yet', () => {
+		expect(screen.getByText('No workspaces yet.')).toBeTruthy();
+	});
+});
+
 describe('Given a workspace the delete would refuse here', () => {
 	beforeEach(async () => {
 		backend({

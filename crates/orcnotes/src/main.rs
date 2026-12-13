@@ -323,6 +323,27 @@ fn main() -> ExitCode {
             hold.as_ref().map(|hold| hold.fingerprint.as_str()),
             locate,
         );
+        // A write the context check refused printed the session's
+        // instructions, which counts as the print `--have-all` needs; like
+        // the refusal log's row, it's recorded once the write has rolled
+        // back (agent-friction FR-009).
+        if failure.error.code == orcnotes_core::ErrorCode::ContextCheck
+            && failure
+                .error
+                .details
+                .as_ref()
+                .is_some_and(|details| details.get("instructions").is_some())
+            && let Some(session) = session.as_deref()
+        {
+            let locator = std::env::current_dir()
+                .ok()
+                .and_then(|cwd| orcnotes_core::detect::locate(&cwd, workspace.as_deref()).ok());
+            orcnotes_core::context_check::record_refused_print(
+                &data_dir,
+                locator.as_ref(),
+                session,
+            );
+        }
     }
     output::emit(result, cli.json, &notices, data_moved)
 }

@@ -7,7 +7,7 @@
 	import { afterNavigate, goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$lib/nav/route';
-	import { api, live } from '$lib/api';
+	import { api, databaseStateCodes, live } from '$lib/api';
 	import Announcer from '$lib/components/Announcer.svelte';
 	import Toaster from '$lib/components/shell/Toaster.svelte';
 	import DatabaseState from '$lib/components/DatabaseState.svelte';
@@ -24,6 +24,7 @@
 	import Toolbar from '$lib/components/shell/Toolbar.svelte';
 	import { announceCountChanges } from '$lib/nav/announce.svelte';
 	import { copyReference } from '$lib/nav/copy';
+	import { databaseStandsIn } from '$lib/nav/database-gate';
 	import { currentView } from '$lib/nav/current.svelte';
 	import { drawer } from '$lib/nav/drawer.svelte';
 	import { journey } from '$lib/nav/journey.svelte';
@@ -79,7 +80,15 @@
 		(n) => (n === 1 ? '1 entry waiting on you' : `${n} entries waiting on you`)
 	);
 
-	let ready = $derived(database.value?.state === 'ready');
+	// The database screen stands in only for pages that read work, so Add a
+	// project and Settings open on a fresh install (issue #214).
+	let standsIn = $derived(databaseStandsIn(database.value, page.route.id));
+	// Why what's waiting on you couldn't be read, for the sidebar's "?". A
+	// database that isn't ready holds nothing to wait on, and its screen says
+	// so where work is read.
+	let waitingError = $derived(
+		waiting.error && !databaseStateCodes.includes(waiting.error.code) ? waiting.error.message : null
+	);
 	// Each row names its machine while other machines' are listed too:
 	// another machine's by name, this machine's as This machine (FR-030).
 	let sidebarWorkspaces = $derived.by(() => {
@@ -178,7 +187,7 @@
 		place="drawer"
 		open={drawer.open}
 		waitingCount={waiting.value?.total ?? 0}
-		waitingError={waiting.error?.message ?? null}
+		{waitingError}
 		onclick={() => drawer.close(true)}
 	/>
 {/snippet}
@@ -188,7 +197,7 @@
 		<Sidebar
 			toggle={drawer.narrow ? drawerToggle : undefined}
 			waitingCount={waiting.value?.total ?? 0}
-			waitingError={waiting.error?.message ?? null}
+			{waitingError}
 			workspaces={sidebarWorkspaces}
 			otherMachines={others.value?.machines.length ?? 0}
 			update={update.version}
@@ -204,7 +213,7 @@
 						place="toolbar"
 						open={drawer.open}
 						waitingCount={waiting.value?.total ?? 0}
-						waitingError={waiting.error?.message ?? null}
+						{waitingError}
 						onclick={toggleDrawer}
 					/>
 				{/if}
@@ -221,7 +230,7 @@
 			{/snippet}
 		</Toolbar>
 	{/snippet}
-	{#if database.value && !ready}
+	{#if database.value && standsIn}
 		<DatabaseState status={database.value} />
 	{:else}
 		{@render children()}

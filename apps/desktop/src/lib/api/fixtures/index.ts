@@ -81,6 +81,34 @@ export function setFixtureDatabase(state: 'ready' | 'missing' | 'older' | 'newer
 }
 
 /**
+ * The commands that read this machine's database, which the app refuses
+ * with `DATABASE_MISSING` while there's none, as on a fresh install (issue
+ * #214). The rest, which Add a project and Settings call, answer.
+ */
+const readsDatabase = new Set([
+	'workspaces',
+	'waiting_on_you',
+	'workspace',
+	'entries',
+	'map',
+	'entry',
+	'human_note',
+	'history',
+	'version',
+	'compare',
+	'activity',
+	'session_log',
+	'session_overview',
+	'harnesses',
+	'machine_instructions',
+	'workspace_instructions',
+	'build_reference',
+	'resolve_reference',
+	'workspace_delete_preview',
+	'workspace_delete'
+]);
+
+/**
  * Whether the fixtures report this machine connected, with its copy of the
  * MacBook Pro stopped at the long reason 0.5.0 gave (issue #114): only when
  * a layout test or a dev URL asks, with `?sync=stopped`.
@@ -791,10 +819,12 @@ function deletePreview(workspace: string) {
 	};
 }
 
+const databasePath = '~/Library/Application Support/com.hexsis.orcnotes/orcnotes.db';
+
 const handlers: Record<string, (args: Args) => unknown> = {
 	database_status: () => ({
 		state: fixtureDatabase,
-		path: '~/Library/Application Support/com.hexsis.orcnotes/orcnotes.db',
+		path: databasePath,
 		schema_version: { ready: 3, missing: null, older: 2, newer: 9 }[fixtureDatabase],
 		app_schema_version: 3
 	}),
@@ -1292,6 +1322,14 @@ export function installFixtures(onCall?: (command: string, args: Args) => void):
 					details: { workspace: named, now, renamed_at: '2026-12-04T10:00:00.000Z' }
 				};
 			}
+			if (fixtureDatabase === 'missing' && readsDatabase.has(command))
+				throw {
+					code: 'DATABASE_MISSING',
+					message: `No Orc Notes database is at ${databasePath} yet; the CLI creates it: run \`orcnotes skills install\`, then \`orcnotes skills ack\` once the agent has read the skill, then \`orcnotes init\` in a repository.`,
+					details: null
+				};
+			// A fresh install holds no other machine's copy either.
+			if (fixtureDatabase === 'missing' && command === 'other_machines') return { machines: [] };
 			const handler = handlers[command];
 			if (!handler)
 				throw {

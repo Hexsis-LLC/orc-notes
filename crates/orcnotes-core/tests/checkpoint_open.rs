@@ -762,13 +762,19 @@ mod given_an_open_checkpoint_with_an_item_of_every_settled_kind {
         );
     }
 
+    // agent-friction FR-005: recording the friction in the settle comes
+    // after `--outcome none`, before the plain `--outcome recorded`.
     #[test]
-    fn then_the_friction_item_says_none_or_recorded() {
+    fn then_the_friction_item_says_none_then_recorded_with_its_friction_then_recorded() {
         assert_eq!(
             ways_of(&setup(), ItemKind::Friction),
             (
                 "orcnotes checkpoint settle c2.5 --outcome none --session s1".to_owned(),
-                vec!["orcnotes checkpoint settle c2.5 --outcome recorded --session s1".to_owned()]
+                vec![
+                    "orcnotes checkpoint settle c2.5 --outcome recorded --friction-kind <kind> --friction-key <key> --session s1"
+                        .to_owned(),
+                    "orcnotes checkpoint settle c2.5 --outcome recorded --session s1".to_owned()
+                ]
             )
         );
     }

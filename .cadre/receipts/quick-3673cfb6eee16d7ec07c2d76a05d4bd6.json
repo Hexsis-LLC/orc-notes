@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-3673cfb6eee16d7ec07c2d76a05d4bd6",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "1870198b19bdc271ff163fb0145f4b0b34b88d79f70577cd2a90a1e190070356",
+  "baseCommit": "2fa32b3abc682448d023960f6a0b2fa5569f1c46",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/fresh-install-no-database.json",
+      "sha256": "e828e9bfbf5f2958ed29d8354e53856897d0987b14d5e6e19e98bffdabb9035f"
+    }
+  ]
+}

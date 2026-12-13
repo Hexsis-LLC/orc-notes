@@ -1,0 +1,397 @@
+{
+  "schemaVersion": 1,
+  "quickId": "fresh-install-no-database-review",
+  "title": "Keep the sync worker and Sync now from creating the database before the CLI does, and fix PR #220's three low findings",
+  "intent": "Address PR #220's round-1 review: the app's sync worker and Sync now never open or create orcnotes.db before the CLI creates it (they skip while no database file exists; Settings › Sync says it waits for the database the CLI creates; the watcher wakes the worker once it exists), with a test that connecting on an empty data folder and running the worker leaves no database; Settings › Workspaces says No workspaces yet for an empty database; the no-database layout checks run on macOS and Linux; the DatabaseState order test compares positions.",
+  "outcome": "The sync worker checks for orcnotes.db before each attempt: with none, it reports a new stream state, waiting_for_database, never opens the store (whose open would create and migrate it), and looks again every 2 s or as soon as the data-folder watcher sees the database appear (SyncWorker::database_changed, called from the watcher's on_change in lib.rs). sync_now refuses with DATABASE_MISSING while there's no database. Settings › Sync shows 'Waiting for the database the CLI creates', a note that the app never creates the database and Sync starts once `orcnotes skills ack` creates it after `orcnotes skills install`, and disables Sync now while waiting. tests/sync.rs's app() now creates the database as the CLI does, since the existing sync tests relied on the worker creating it. Settings › Workspaces says 'No workspaces yet.' for an empty database too. The no-database layout checks in views.spec.ts loop over macOS and Linux, as docs/development/desktop-app.md says. The DatabaseState order test compares positions instead of pinning the whole list. docs/design/desktop-app.md describes the waiting state, Sync now's refusal, and the sync_status stream type. Built on 8cc412d7.",
+  "acceptance": [
+    "Connecting from Settings › Sync on an empty data folder and running the sync worker leaves no orcnotes.db.",
+    "While there's no database, the worker's stream is waiting_for_database, Settings › Sync says it waits for the database the CLI creates, and Sync now is disabled and refused with DATABASE_MISSING without creating the database.",
+    "Once the CLI creates the database, the watcher wakes the worker and its stream goes live.",
+    "Settings › Workspaces says 'No workspaces yet.' for an empty database.",
+    "The no-database layout checks run on macOS and on Linux.",
+    "The DatabaseState order test compares positions."
+  ],
+  "affectedPaths": [
+    "apps/desktop/src-tauri/src/commands.rs",
+    "apps/desktop/src-tauri/src/lib.rs",
+    "apps/desktop/src-tauri/src/sync.rs",
+    "apps/desktop/src-tauri/tests/commands.rs",
+    "apps/desktop/src-tauri/tests/sync.rs",
+    "apps/desktop/src/lib/api/types.ts",
+    "apps/desktop/src/lib/components/DatabaseState.test.ts",
+    "apps/desktop/src/lib/components/settings/SyncSettings.svelte",
+    "apps/desktop/src/lib/components/settings/SyncSettings.svelte.test.ts",
+    "apps/desktop/src/lib/components/settings/WorkspaceSettings.svelte",
+    "apps/desktop/src/lib/components/settings/WorkspaceSettings.svelte.test.ts",
+    "apps/desktop/src/lib/nav/database-gate.ts",
+    "apps/desktop/tests/layout/views.spec.ts",
+    "docs/design/desktop-app.md"
+  ],
+  "verification": [
+    {
+      "check": "Tests written first, failing before the fix",
+      "result": "passed",
+      "evidence": "Before the fix: tests/sync.rs given_a_machine_with_no_database_that_connects_from_the_app::when_the_worker_starts_and_runs_a_while_then_no_database_is_created, when_sync_now_runs_then_no_database_is_created, and when_sync_now_runs_then_it_is_refused_as_database_missing failed; SyncSettings.svelte.test.ts 'Given a connected machine waiting for the database the CLI creates' failed 3; WorkspaceSettings.svelte.test.ts 'Given a database with no workspaces yet' failed 1. when_it_has_connected_then_no_database_is_created passed before too (connect never created it). All pass after. The three stream tests (waits for the database, status says so, goes live once the CLI creates it) were written with the new waiting_for_database state, so they had nothing to fail against beforehand."
+    },
+    {
+      "check": "Desktop crate tests (scripts/test-desktop.sh, temporary HOME, ORCNOTES_DATA_DIR, CLAUDE_CONFIG_DIR; in-process sync service only)",
+      "result": "passed",
+      "evidence": "Whole crate passed, no failures: sync 60, commands 32, watcher 12, workspace_delete 33, and every other test binary."
+    },
+    {
+      "check": "Vitest (whole front end)",
+      "result": "passed",
+      "evidence": "87 files, 1266 tests passed."
+    },
+    {
+      "check": "Playwright views.spec.ts -g database",
+      "result": "passed",
+      "evidence": "11 passed, including Add a project and Settings with no database on macos and on linux, at 1200 px and resized 360–1512 px."
+    },
+    {
+      "check": "svelte-check, ESLint, Prettier, docs Prettier",
+      "result": "passed",
+      "evidence": "svelte-check 660 files, 0 errors 0 warnings; ESLint and Prettier clean on the touched files; pnpm lint:docs clean."
+    },
+    {
+      "check": "cargo fmt --check and clippy (orcnotes-desktop, all targets, -D warnings)",
+      "result": "passed",
+      "evidence": "No diffs; clippy finished with no warnings."
+    },
+    {
+      "check": "svelte-autofixer",
+      "result": "passed",
+      "evidence": "SyncSettings.svelte and WorkspaceSettings.svelte: no issues or suggestions."
+    },
+    {
+      "check": "scripts/check-names.sh after git add",
+      "result": "passed",
+      "evidence": "Exit 0."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/quick/fresh-install-no-database.json",
+      "sha256": "e828e9bfbf5f2958ed29d8354e53856897d0987b14d5e6e19e98bffdabb9035f"
+    },
+    {
+      "path": ".cadre/quick/readme-get-started-fresh-install.json",
+      "sha256": "de450f0898ad5ecc46400c9b09aa5af2f817b76636ffdf5bdd0f4e699d6c752c"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/executions/execution-2026-12-11T19-34-24-567Z.json",
+      "sha256": "e0f7847aa51993b16913882c342e8cd4ed5b6b719b905720bce46cdcc2e19813"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/plan.md",
+      "sha256": "c987549c39986e9f455eda763812afd538bc7f40576466e7d164880697fc24cc"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/spec.md",
+      "sha256": "46ef219f4230ed60241ead81f2ef21cf326cca30161fad09a81cc8a344f13073"
+    },
+    {
+      "path": ".cadre/tracks/close-to-menu-bar/state.json",
+      "sha256": "fab3f3d91773cbb132a50962de9f4f08435f8256256b92e7829ac6c8fefdf878"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "9441d7ee3f25706d09872bc0710c7e037cbe70eac9dbfe8f87bd376cdb5a90f6"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/release-deb-rpm/state.json",
+      "sha256": "7d63f566d6927d07dec94d506a3b7de75280c22fc6d1afaca2a53a220aa74590"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/executions/execution-2026-12-02T12-33-35-318Z.json",
+      "sha256": "a38de0cc4c6c0ca43c9f0e5b18354569518eead4b00e20eac4e0da760b7d09d5"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/plan.md",
+      "sha256": "0b7412f0a7feb1f2ff3e414841a7c97bb39083e70c77e0aec8ee369593a3e81f"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/spec.md",
+      "sha256": "6892b17ad3923683922564554ab855da1b964cf154dc809d37de4766f085a20e"
+    },
+    {
+      "path": ".cadre/tracks/retro-findings/state.json",
+      "sha256": "eb2cb3c19d2a5472f589612279de76bdb17706d075615fc52734ae77dd59a2e7"
+    },
+    {
+      "path": ".cadre/tracks/session-overview-harness/state.json",
+      "sha256": "70eb5d102a673ea0fed685d0e70ba2012ecfd44e1f2997cfaa0e0ff262526649"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-12-07T18-21-03-666Z.json",
+      "sha256": "c05cf32d2de06b18c550614f04013b9e0b0d1d19652931bbb483b67ba874a94b"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "56dd9d98785d688a653d054b57ed85f6ab9e2087597e7b12e4adec9484113632"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "ca1a3f817309512b1dd5a1f8ba94e6e245347f51f7eb1c891a53d5e9980caa04"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "13e8f1bee075f6cb7ce6cabdc7c64c61d8a1f72d6f6f9267a680a746d0418e60"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/tracks/workspace-delete/state.json",
+      "sha256": "2b655a9ba1ae186035db35aebc05ed82fd298e91346fcbc2de6da1dab7df31a8"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/executions/execution-2026-12-04T13-49-51-750Z.json",
+      "sha256": "b97908f9cec7b860c573668a0e38d0c751d162065042be7cce72f6ae0f50012f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/plan.md",
+      "sha256": "3423d413a8dbef03bf26009dec0a676bd42a6c4c41642e783f6f28ce6dee346f"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/spec.md",
+      "sha256": "47f2e57a80c09fa1215cfee5c6ba03810f629ce6cf1362c084ad43fcaa0adf8c"
+    },
+    {
+      "path": ".cadre/tracks/workspace-locations/state.json",
+      "sha256": "14ea422e5a400dbbe631686e51feb7457a78ab05974b6e35a5aec531e24baf1e"
+    },
+    {
+      "path": ".cadre/tracks/workspace-rename/state.json",
+      "sha256": "e5383f10605f7c3926990b2f4a2ca1e3734b089cbfcbe5fb4fd9d1207be12f88"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "fresh-install-no-database"
+  ],
+  "operation": "op:quick-ea46fcbe47326bbeecf33ad5662a142b",
+  "product": {
+    "baseCommit": "8cc412d73b481176b3bfa39d5e05c4692359b680",
+    "verificationDigest": "a617944a0a3c9c7c0ae7c7850a9d7525cdd0a1b20e00671f55f960c4716ceca8",
+    "changes": [
+      {
+        "path": "apps/desktop/src-tauri/src/commands.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "2681c4ecbce44bc4930bf9064d104342c59fc825477bbe695874d839daf56799"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8af80fa8370f12b86d8119126d896e3be30cb865b59e4a7349da82e699d7298d"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/src/lib.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "b0dda658ef0ef9f0e31ddc9e52e68a8d047145698623b2484fd97fb747139392"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "3eabbb0b978c66a091485cddf5845b297298f0cdeb31aed938e9343e4ae07950"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/src/sync.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "df664d30db1a2a09d1465ef0d886f9d438f88583dd34a09c62d4e45cd1bdd805"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "dd529e840c761ed7dfcb02350a40f94b1d266065cd700ed9aa16f741a78fa0f4"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/commands.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "bb21e6f710d3bf90e99bac8fd204d64d2337d05231bb1711ef1466fff0a235b7"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "47a0b45a9c1c4e3022386dc89b644e4d9b356e9781b678a942a547e656f140b8"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/sync.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "abb63cb5ef6e88c69df4e19bb6e867990163f85e46c51583f7aa49ac9e78b91c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "ea56edf6ea246373dd49d77438cde0760a9b1b3dfc28bbec14d7f0a7c82f4a44"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/api/types.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "1cb172603ddb1fee11a097968b143075be693c636e4a1771d684faa630e87351"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d9ed02770c9d0506886d142b0ec192f9a814370f61a9e51022cd5b34c7990326"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/DatabaseState.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "adc7a665d06056aae607fd0d339d3072f662672929dcb79ee459369ed64e04cd"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "ef7a4da3455f9c5b275b3e7695f7e95378b3dc67b57a4eb7c8b99838a662950a"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/settings/SyncSettings.svelte",
+        "before": {
+          "mode": "100644",
+          "sha256": "daa388d2b9b80c86fb43fd94a6dccf69e575f73df843c8ab020edc6dd8681a90"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "2ff28089058d5fac8ae9c63b5d7bd938af5daab6455e9e35bbc7ecef46176b7a"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/settings/SyncSettings.svelte.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "f960a94132e451d648a83f857c26c1b4632395308b5f630fa74f0e96d8ecda9f"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "db71d6514770178612763a80c974401b906fe3ca8d6a8872db8c87771dd30d49"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/settings/WorkspaceSettings.svelte",
+        "before": {
+          "mode": "100644",
+          "sha256": "2a05350fa18a5279da1376449b36e8e6e58562c23adf547856c01a0b3c5b734f"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c2118ecf834bf6b4ad8bde9e7c8fdc5061740c8b5cc98b3a63a87cab5235e871"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/components/settings/WorkspaceSettings.svelte.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "dde3780108c3eae0c06b0e780dcfc0c606918ea5367d546149b984b12345c3ca"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "cb08955a7102e04e8071e091ca4a879722d36782c8b1db2c0f99a4fe0c7b3273"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/nav/database-gate.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "057c7d0154c6cc88758478c16266faec47cbd7fd374f7cda0331d1e4eedd6105"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "9ce4c2b8b83a6d5c06320c3fe670b67f8fed3ea5ae7967957be48b881833a120"
+        }
+      },
+      {
+        "path": "apps/desktop/tests/layout/views.spec.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "a3678f0ff179b3e2dfd453a6ae714c77ed22db92a3cae1c44091f1af6e60522f"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d34435b4f9f7d2fa0d9ccca97a1705740cbc01b2d1275c0875fa7736862bcf5c"
+        }
+      },
+      {
+        "path": "docs/design/desktop-app.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "0ce692d274d29682431ea1c981218fc01f7726068b55dfe2eaffb3dc65c5c19e"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "35a942e6524e25155836a7dd8f795c5b639c3ca7e4a22358539c81b1d072dd00"
+        }
+      }
+    ]
+  }
+}

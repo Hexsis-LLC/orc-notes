@@ -2295,3 +2295,84 @@ mod given_a_paused_machine_with_a_delete_unsent {
         );
     }
 }
+
+// agent-friction NFR-002, review round 1 of #222 (L4): the fields phase 1
+// added are pinned exactly, as agents read them.
+mod given_the_agent_friction_fields {
+    use super::*;
+
+    #[test]
+    fn when_the_context_check_refuses_a_write_then_its_details_have_exactly_the_contract_fields() {
+        let env = Env::with_session();
+        env.sql("UPDATE workspaces SET context_check_every = 1;");
+        env.json(&["--session", "s1", "log", "add", "One."]);
+
+        let envelope = env.json(&["--session", "s1", "log", "add", "Two."]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{active_secs:_,after:_,every:_,instructions:[{cadence:_,cue:_,id:_,layer:_}],repeated:_,session:_,writes:_}"
+        );
+    }
+
+    #[test]
+    fn when_a_line_gives_its_entry_a_next_step_then_its_data_has_exactly_the_contract_fields() {
+        let env = Env::with_session();
+        env.write(&[
+            "entry",
+            "add",
+            "Ship",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+            "--next-step",
+            "Start.",
+            "--next-by",
+            "agent",
+        ]);
+
+        let logged = env.write(&[
+            "log",
+            "add",
+            "Plan changed.",
+            "--entry",
+            "e1",
+            "--next-step",
+            "Ship it.",
+            "--next-by",
+            "agent",
+        ]);
+
+        assert_eq!(
+            shape(&logged["data"]),
+            "{log_line:{entries:[_],follow_ups:[],session:_,text:_,written_at:_},next:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}"
+        );
+    }
+
+    #[test]
+    fn when_the_friction_item_is_settled_recording_friction_then_its_data_has_exactly_the_contract_fields()
+     {
+        let env = Env::with_session();
+        env.write(&["checkpoint", "run"]);
+
+        let settled = env.write(&[
+            "checkpoint",
+            "settle",
+            "c2.1",
+            "--outcome",
+            "recorded",
+            "--friction-kind",
+            "shell",
+            "--friction-key",
+            "shell:quote",
+            "--friction-note",
+            "Quoted a backtick.",
+        ]);
+
+        assert_eq!(
+            shape(&settled["data"]["friction"]),
+            "[{key:{count:_,key:_,kind:_,last_outcome:_,pending_session:_,state:_,threshold:_,total:_},occurrence:{key:_,kind:_,note:_,recorded_at:_,session:_}}]"
+        );
+    }
+}

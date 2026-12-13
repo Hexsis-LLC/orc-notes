@@ -138,6 +138,20 @@ fn connected() -> Connected {
     }
 }
 
+/// Opens a checkpoint of s1 with `checkpoint run` and returns the ID of its
+/// friction item.
+fn open_friction_item(connected: &Connected) -> String {
+    let opened = connected.run(&["--session", "s1", "checkpoint", "run"]);
+    opened["data"]["checkpoint"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["kind"] == "friction")
+        .and_then(|item| item["id"].as_str())
+        .expect("a friction item")
+        .to_owned()
+}
+
 impl Connected {
     /// `words` with each `{name}` replaced by the ID under it.
     fn words(&self, words: &[&str]) -> Vec<String> {
@@ -542,6 +556,134 @@ mod given_a_connected_machine {
             )
         );
     }
+    #[test]
+    fn when_a_line_gives_its_entry_a_next_step_then_its_operation_is_body_version_2_with_it() {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "log",
+            "add",
+            "On build.",
+            "--entry",
+            "{build}",
+            "--next-step",
+            "Ship it.",
+            "--next-by",
+            "agent",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["kind"].clone(),
+                operation["body"]["v"].clone(),
+                operation["body"]["next"]["next_step"]["text"].clone(),
+                operation["body"]["next"]["next_step"]["by"].clone()
+            ),
+            (
+                serde_json::json!("log.add"),
+                serde_json::json!(2),
+                serde_json::json!("Ship it."),
+                serde_json::json!("agent")
+            )
+        );
+    }
+
+    // Review round 1 of #222, M1: the step's machine rides in the body.
+    #[test]
+    fn when_a_line_gives_its_entry_a_next_step_on_a_machine_then_its_operation_names_the_machine() {
+        let connected = connected();
+        connected.run(&["machine", "add", "buildbox", "--reason", "The build box."]);
+        connected.run(&[
+            S1,
+            "s1",
+            "log",
+            "add",
+            "On build, on the box.",
+            "--entry",
+            "{build}",
+            "--next-step",
+            "Ship it.",
+            "--next-by",
+            "agent",
+            "--runs-on",
+            "buildbox",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            operation["body"]["next"]["next_step"]["runs_on"]["was"], "buildbox",
+            "{operation}"
+        );
+    }
+
+    #[test]
+    fn when_a_line_gives_no_next_step_then_its_operation_stays_body_version_1() {
+        let connected = connected();
+        connected.run(&[S1, "s1", "log", "add", "Plain.", "--entry", "{build}"]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["body"]["v"].clone(),
+                operation["body"].get("next").cloned()
+            ),
+            (serde_json::json!(1), None)
+        );
+    }
+
+    #[test]
+    fn when_a_friction_item_is_settled_recording_friction_then_its_operation_is_body_version_2_with_it()
+     {
+        let connected = connected();
+        let item = open_friction_item(&connected);
+        connected.run(&[
+            S1,
+            "s1",
+            "checkpoint",
+            "settle",
+            &item,
+            "--outcome",
+            "recorded",
+            "--friction-kind",
+            "shell",
+            "--friction-key",
+            "shell:quote",
+            "--friction-note",
+            "Quoted a backtick.",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["kind"].clone(),
+                operation["body"]["v"].clone(),
+                operation["body"]["friction"].clone()
+            ),
+            (
+                serde_json::json!("checkpoint.settle"),
+                serde_json::json!(2),
+                serde_json::json!([{
+                    "friction_kind": "shell",
+                    "key": "shell:quote",
+                    "note": "Quoted a backtick."
+                }])
+            )
+        );
+    }
+
+    #[test]
+    fn when_a_friction_item_is_settled_without_friction_then_its_operation_stays_body_version_1() {
+        let connected = connected();
+        let item = open_friction_item(&connected);
+        connected.run(&[S1, "s1", "checkpoint", "settle", &item, "--outcome", "none"]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["body"]["v"].clone(),
+                operation["body"].get("friction").cloned()
+            ),
+            (serde_json::json!(1), None)
+        );
+    }
+
     #[test]
     fn when_an_entry_is_parked_then_its_operation_is_body_version_2_with_the_revisit_time() {
         let connected = connected();

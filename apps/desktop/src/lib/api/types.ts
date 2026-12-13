@@ -460,7 +460,9 @@ export type SyncStream =
 	| { state: 'live'; since: string }
 	| { state: 'retrying'; why: string; retry_in_seconds: number }
 	| { state: 'removed' }
-	| { state: 'token_replaced' };
+	| { state: 'token_replaced' }
+	/** Waiting for the CLI to create the database or migrate it to the app's own schema, which the app never does (issue #214). */
+	| { state: 'waiting_for_database' };
 
 /** `sync_status`: the connection and what the app's sync worker knows. */
 export type SyncStatus = {

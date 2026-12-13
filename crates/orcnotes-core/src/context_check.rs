@@ -97,9 +97,14 @@ pub fn state(conn: &Connection, workspace: &Workspace, session: &Session) -> Res
 }
 
 /// Refuses a session write with `CONTEXT_CHECK` while the session's context
-/// check is due (FR-120). The refusal is one line, on the first refusal and
-/// every later one, naming the one command that answers it, and its hold is
-/// the latest start, resume, reopen, or check it counts from.
+/// check is due (FR-120). The refusal prints what a plain `session check`
+/// prints, the session's state and each standing instruction's ID and cue,
+/// and the three answers, on the first refusal and every later one, and
+/// its JSON details give each instruction (agent-friction FR-009). It
+/// counts as that print: the CLI records it with [`record_refused_print`]
+/// after the refused write rolls back, so `--have-all` answers it next. Its
+/// hold is the latest start, resume, reopen, or check it counts from, and a
+/// repeat prints the same list.
 pub fn ensure_not_due(conn: &Connection, workspace: &Workspace, session: &Session) -> Result<()> {
     // Judged once, by the machine that wrote: a replay never refuses over it
     // (sync-service FR-019).
@@ -110,8 +115,9 @@ pub fn ensure_not_due(conn: &Connection, workspace: &Workspace, session: &Sessio
     if !check.is_due() {
         return Ok(());
     }
-    let line = format!(
-        "Refused: this session hasn't had a context check for {} {} and {} of writing; run `orcnotes session check --session {}`, then this command again.",
+    let listing = listing(conn, workspace, session, &[], false)?;
+    let mut lines = vec![format!(
+        "Refused: this session hasn't had a context check for {} {} and {} of writing; this is what `orcnotes session check --session {}` prints, and this refusal counts as that print, so answer it, then run this command again.",
         check.writes_since,
         if check.writes_since == 1 {
             "write"
@@ -120,16 +126,119 @@ pub fn ensure_not_due(conn: &Connection, workspace: &Workspace, session: &Sessio
         },
         hours_and_minutes(check.active_secs),
         session.name
-    );
-    Err(Error::new(ErrorCode::ContextCheck, line.clone())
+    )];
+    lines.extend(list_lines(&listing));
+    lines.extend(answer_lines(&session.name, &session.harness));
+    let message = lines.join("\n");
+    Err(Error::new(ErrorCode::ContextCheck, message.clone())
         .with_details(json!({
             "session": session.name,
             "writes": check.writes_since,
             "active_secs": check.active_secs,
             "every": check.every,
             "after": check.after_secs,
+            "instructions": listing
+                .instructions
+                .iter()
+                .map(|listed| json!({
+                    "id": listed.id,
+                    "layer": listed.layer,
+                    "cadence": listed.cadence,
+                    "cue": listed.cue,
+                }))
+                .collect::<Vec<_>>(),
         }))
-        .with_hold(format!("context:{}", check.event), line))
+        .with_hold(format!("context:{}", check.event), message))
+}
+
+/// What `session check` prints before its answers: the session, its state
+/// line, and each standing instruction's ID and cue, with those printed in
+/// full after them.
+pub fn list_lines(checked: &SessionCheck) -> Vec<String> {
+    let name = &checked.session;
+    let state = &checked.state;
+    let mut lines = vec![
+        format!("Session {name}"),
+        format!(
+            "{} unfinished {}, {} waiting on the human; {}.",
+            state.unfinished,
+            if state.unfinished == 1 {
+                "entry"
+            } else {
+                "entries"
+            },
+            state.needs_human,
+            match &state.checkpoint {
+                Some(id) => format!("open checkpoint {id}"),
+                None => "no open checkpoint".to_owned(),
+            }
+        ),
+    ];
+    let count = checked.instructions.len();
+    lines.push(format!(
+        "You should have {count} standing {} in your context:",
+        if count == 1 {
+            "instruction"
+        } else {
+            "instructions"
+        }
+    ));
+    lines.extend(
+        checked
+            .instructions
+            .iter()
+            .map(|listed| format!("  {}  {}", listed.id, listed.cue)),
+    );
+    let full: Vec<_> = checked
+        .instructions
+        .iter()
+        .filter_map(|listed| listed.text.as_ref().map(|text| (&listed.id, text)))
+        .collect();
+    if !full.is_empty() {
+        lines.push("In full:".to_owned());
+        lines
+            .extend(full.iter().map(|(id, text)| {
+                format!("  {id}  {}", text.trim_end().replace('\n', "\n      "))
+            }));
+    }
+    lines
+}
+
+/// The answers a plain `session check` and the `CONTEXT_CHECK` refusal
+/// give: `--have-all`, `--reload`, `--missing`, and resuming the session.
+pub fn answer_lines(name: &str, harness: &str) -> Vec<String> {
+    vec![
+        format!(
+            "If every one is in your context in full, not only these first words, run `orcnotes session check --session {name} --have-all`; if your context was compacted since you last read them, run `orcnotes session check --session {name} --reload`."
+        ),
+        format!(
+            "If only some aren't in your context, run `orcnotes session check --session {name} --missing <ids>` to print those in full. If you don't recognise the state above, run `orcnotes session resume {name} --harness {harness}`."
+        ),
+    ]
+}
+
+/// Records, after a `CONTEXT_CHECK` refusal of a write in `session` has
+/// rolled back, that the refusal printed the session's instructions, in the
+/// database in `dir`, as a plain `session check` records its print:
+/// machine-local, never synced, so `--have-all` answers the refusal next
+/// (agent-friction FR-009). It never fails the refusal: a database it
+/// can't open or a session it can't find records nothing.
+pub fn record_refused_print(
+    dir: &std::path::Path,
+    locator: Option<&crate::detect::Locator>,
+    session: &str,
+) {
+    let _ = (|| -> Result<()> {
+        let Some(conn) = crate::refusal::open_existing(dir)? else {
+            return Ok(());
+        };
+        let Some(locator) = locator else {
+            return Ok(());
+        };
+        let workspace = workspace::find(&conn, locator)?;
+        let found = session::find(&conn, &workspace, session)?;
+        record_print(&conn, &found)
+    })();
 }
 
 /// A span as hours and minutes, such as `1h12m` or `45m`, or as seconds
@@ -213,8 +322,6 @@ pub fn check(
         Some((CheckAnswer::HaveAll, _)) => ensure_printed(conn, session)?,
         Some(_) => {}
     }
-    let summary = crate::session_work::summary(conn, workspace, session)?;
-    let settings = workspace::settings(conn, workspace)?;
     let applicable =
         instruction::applicable(conn, Some(workspace), Some(session.harness.as_str()))?;
     let full: Vec<String> = match answer {
@@ -225,6 +332,23 @@ pub fn check(
     if let Some((kind, _)) = answer {
         session::record_check(conn, session, kind, &full_if_missing(kind, &full))?;
     }
+    listing(conn, workspace, session, &full, answer.is_some())
+}
+
+/// The session's state and the instructions that apply to it, those `full`
+/// names with their text, as `session check` and the `CONTEXT_CHECK`
+/// refusal print them; `cleared` says whether the check was answered.
+fn listing(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    full: &[String],
+    cleared: bool,
+) -> Result<SessionCheck> {
+    let summary = crate::session_work::summary(conn, workspace, session)?;
+    let settings = workspace::settings(conn, workspace)?;
+    let applicable =
+        instruction::applicable(conn, Some(workspace), Some(session.harness.as_str()))?;
     Ok(SessionCheck {
         session: session.name.clone(),
         state: CheckState {
@@ -242,7 +366,7 @@ pub fn check(
                 text: full.contains(&applies.id).then(|| applies.text.clone()),
             })
             .collect(),
-        cleared: answer.is_some(),
+        cleared,
         every: settings.context_check_every(),
         after_secs: settings.context_check_after_secs(),
     })
@@ -342,9 +466,11 @@ fn record_print(conn: &Connection, session: &Session) -> Result<()> {
 }
 
 /// Refuses `--have-all` with `CONTEXT_CHECK` in one line unless a plain
-/// `session check` printed the instructions since the session's latest
-/// counted write and its latest start, resume, reopen, or check: print
-/// first, then answer (the owner's decision of 2026-12-02, FR-130). A
+/// `session check`, or a `CONTEXT_CHECK` refusal of a write, printed the
+/// instructions since the session's latest counted write and its latest
+/// start, resume, reopen, or check: print first, then answer (the owner's
+/// decision of 2026-12-02, FR-130; the refusal as the print, the owner's
+/// answer of 2026-12-14, agent-friction FR-009). A
 /// replayed answer is never refused for it, since the print stays on the
 /// machine that made it.
 fn ensure_printed(conn: &Connection, session: &Session) -> Result<()> {

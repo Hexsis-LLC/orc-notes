@@ -1,12 +1,15 @@
 <!--
 	What the app says when the database isn't ready (FR-002): missing, at an
 	older schema, or at a newer one, or blocked, when data from before the
-	rename hasn't moved or finding the folder was refused. The app never
-	creates, migrates, or backs up the database itself, so each screen says
-	who does.
+	rename hasn't moved or finding the folder was refused. It stands in for
+	the pages that read work; Add a project and Settings still open (issue
+	#214). The app never creates, migrates, or backs up the database itself,
+	so each screen says who does. A missing one gives the README's first
+	steps in order, since `orcnotes init` alone refuses on a fresh install.
 -->
 <script lang="ts">
 	import type { DatabaseStatus } from '$lib/api';
+	import { resolve } from '$lib/nav/route';
 
 	let { status }: { status: DatabaseStatus } = $props();
 
@@ -33,9 +36,26 @@
 	{#if status.state === 'missing'}
 		<h1 id="database-state-title">No Orc Notes database yet</h1>
 		<p>
-			Orc Notes keeps its data in <code>{status.path}</code>, which doesn't exist yet. Run
-			<code>orcnotes init</code> in a repository to create it. This window picks it up as soon as it exists.
+			Orc Notes keeps its data in <code>{status.path}</code>, which doesn't exist yet. The CLI
+			creates it as you set up your first repository: copy the
+			<a href={resolve('/add-project')}>Add a project</a> prompt to an agent working there, or run these
+			steps in order in a terminal.
 		</p>
+		<ol class="steps">
+			<li>
+				<code>orcnotes skills install</code>
+				<span>installs the skill, so the agent knows how to use the CLI.</span>
+			</li>
+			<li>
+				<code>orcnotes skills ack</code>
+				<span>once the agent has read the skill. This creates the database.</span>
+			</li>
+			<li>
+				<code>orcnotes init</code>
+				<span>in the repository, to create its workspace.</span>
+			</li>
+		</ol>
+		<p>This window picks the database up as soon as it exists.</p>
 	{:else if status.state === 'older'}
 		<h1 id="database-state-title">This database needs an upgrade</h1>
 		<p>
@@ -76,6 +96,25 @@
 	}
 	.detail {
 		font: var(--type-meta);
+	}
+	.steps {
+		margin: var(--space-3) 0 0;
+		padding-left: var(--space-5);
+		color: var(--text-2);
+	}
+	.steps li + li {
+		margin-top: var(--space-2);
+	}
+	.steps li::marker {
+		font: var(--type-meta);
+	}
+	.steps span {
+		text-wrap: pretty;
+	}
+	a {
+		color: var(--text);
+		text-underline-offset: 3px;
+		text-decoration-color: var(--line-2);
 	}
 	code {
 		font: var(--type-id);

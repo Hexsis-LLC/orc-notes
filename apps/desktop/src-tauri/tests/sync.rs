@@ -12,9 +12,12 @@ use std::time::{Duration, Instant};
 use support::sync_service::SyncService;
 use tempfile::TempDir;
 
-/// An app state on an empty data folder, with its Claude Code folder.
+/// An app state on a data folder whose database the CLI has created, as
+/// `orcnotes skills ack` does, with its Claude Code folder. The app never
+/// creates it, and its worker waits for it (issue #214).
 fn app() -> (TempDir, TempDir, AppState) {
     let dir = tempfile::tempdir().unwrap();
+    orcnotes_core::Store::open(dir.path()).unwrap();
     let (state, home) = support::state(dir.path());
     (dir, home, state)
 }
@@ -1205,5 +1208,396 @@ mod given_the_app_live_when_the_services_seq_runs_ahead_of_the_stream {
         }
 
         assert_eq!(saved(), Some(last));
+    }
+}
+
+/// A fresh install, where Settings › Sync connects before any CLI command
+/// has created the database (issue #214): the app never creates it, and its
+/// worker waits for the one the CLI creates (ADR 0007).
+mod given_a_machine_with_no_database_that_connects_from_the_app {
+    use super::*;
+
+    struct Fresh {
+        _service: SyncService,
+        _dir: TempDir,
+        _home: TempDir,
+        state: AppState,
+    }
+
+    fn setup() -> Fresh {
+        let service = SyncService::start();
+        let (_uid, token) = service.add_machine("mac");
+        let dir = tempfile::tempdir().unwrap();
+        let (state, home) = support::state(dir.path());
+        commands::sync_connect(
+            &state,
+            &service.url(),
+            &token,
+            Vec::new(),
+            Default::default(),
+            Vec::new(),
+            &[],
+        )
+        .unwrap();
+        Fresh {
+            _service: service,
+            _dir: dir,
+            _home: home,
+            state,
+        }
+    }
+
+    /// A little longer than the worker waits between looks for the database.
+    pub(super) const LOOK_AGAIN: Duration = Duration::from_millis(2500);
+
+    fn database(state: &AppState) -> bool {
+        state
+            .dir()
+            .join(orcnotes_core::store::DATABASE_FILE)
+            .exists()
+    }
+
+    #[test]
+    fn when_it_has_connected_then_no_database_is_created() {
+        let fresh = setup();
+        assert!(!database(&fresh.state));
+    }
+
+    #[test]
+    fn when_the_worker_starts_and_runs_a_while_then_no_database_is_created() {
+        let fresh = setup();
+        start_worker(&fresh.state);
+        let _ = wait_for(&fresh.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        // A little past the worker's 2 s look for the database, so it has
+        // looked again at least once.
+        std::thread::sleep(LOOK_AGAIN);
+        assert!(!database(&fresh.state));
+    }
+
+    #[test]
+    fn when_the_worker_starts_then_its_stream_waits_for_the_database() {
+        let fresh = setup();
+        start_worker(&fresh.state);
+        let live = wait_for(&fresh.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        assert_eq!(live.stream, Stream::WaitingForDatabase);
+    }
+
+    #[test]
+    fn when_its_status_is_read_then_the_stream_says_it_waits_for_the_database() {
+        let fresh = setup();
+        start_worker(&fresh.state);
+        let _ = wait_for(&fresh.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        let status = commands::sync_status(&fresh.state).unwrap();
+        assert_eq!(status["stream"]["state"], "waiting_for_database");
+    }
+
+    /// The worker and the data-folder watcher that wakes it when the
+    /// database changes or appears, as the app wires them.
+    fn start_following_the_database(state: &AppState) {
+        start_worker(state);
+        let sync = state.sync().clone();
+        orcnotes_desktop::watcher::spawn(
+            state.dir().to_path_buf(),
+            move || sync.database_changed(),
+            |_| {},
+            || {},
+        );
+    }
+
+    #[test]
+    fn when_the_cli_creates_the_database_then_the_stream_goes_live() {
+        let fresh = setup();
+        start_following_the_database(&fresh.state);
+        let _ = wait_for(&fresh.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        orcnotes_core::Store::open(fresh.state.dir()).unwrap();
+        let live = wait_for(&fresh.state, is_live);
+        assert!(is_live(&live), "{live:?}");
+    }
+
+    #[test]
+    fn when_sync_now_runs_then_no_database_is_created() {
+        let fresh = setup();
+        let _ = commands::sync_now(&fresh.state);
+        assert!(!database(&fresh.state));
+    }
+
+    #[test]
+    fn when_sync_now_runs_then_it_is_refused_as_database_missing() {
+        let fresh = setup();
+        let refused = commands::sync_now(&fresh.state).unwrap_err();
+        assert_eq!(refused.code, "DATABASE_MISSING");
+    }
+}
+
+/// The CLI creates the database file, then migrates it in one transaction:
+/// in between, the file holds no schema yet, which the app reads as older.
+/// The app never migrates it (ADR 0007), so the worker and Sync now wait.
+mod given_a_connected_machine_whose_database_the_cli_has_only_begun {
+    use super::given_a_machine_with_no_database_that_connects_from_the_app::LOOK_AGAIN;
+    use super::*;
+
+    pub(super) struct Begun {
+        _service: SyncService,
+        _dir: TempDir,
+        _home: TempDir,
+        pub(super) state: AppState,
+    }
+
+    /// A machine connected from the app, whose data folder then gets the
+    /// database `make` leaves there.
+    pub(super) fn connected_then(make: impl FnOnce(&std::path::Path)) -> Begun {
+        let service = SyncService::start();
+        let (_uid, token) = service.add_machine("mac");
+        let dir = tempfile::tempdir().unwrap();
+        let (state, home) = support::state(dir.path());
+        commands::sync_connect(
+            &state,
+            &service.url(),
+            &token,
+            Vec::new(),
+            Default::default(),
+            Vec::new(),
+            &[],
+        )
+        .unwrap();
+        make(&dir.path().join(orcnotes_core::store::DATABASE_FILE));
+        Begun {
+            _service: service,
+            _dir: dir,
+            _home: home,
+            state,
+        }
+    }
+
+    fn setup() -> Begun {
+        // As the CLI's Store::open leaves it before its migrations commit:
+        // a WAL database at user_version 0.
+        connected_then(|path| {
+            let conn = rusqlite::Connection::open(path).unwrap();
+            conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        })
+    }
+
+    pub(super) fn schema_version(state: &AppState) -> i64 {
+        orcnotes_core::read_only::status(state.dir())
+            .unwrap()
+            .schema_version
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn when_the_worker_starts_then_its_stream_waits_for_the_database() {
+        let begun = setup();
+        start_worker(&begun.state);
+        let live = wait_for(&begun.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        assert_eq!(live.stream, Stream::WaitingForDatabase);
+    }
+
+    #[test]
+    fn when_the_worker_starts_and_runs_a_while_then_it_never_migrates_the_database() {
+        let begun = setup();
+        start_worker(&begun.state);
+        let _ = wait_for(&begun.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        std::thread::sleep(LOOK_AGAIN);
+        assert_eq!(schema_version(&begun.state), 0);
+    }
+
+    #[test]
+    fn when_the_cli_finishes_migrating_it_then_the_stream_goes_live() {
+        let begun = setup();
+        start_worker(&begun.state);
+        let _ = wait_for(&begun.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        orcnotes_core::Store::open(begun.state.dir()).unwrap();
+        let live = wait_for(&begun.state, is_live);
+        assert!(is_live(&live), "{live:?}");
+    }
+
+    #[test]
+    fn when_sync_now_runs_then_it_never_migrates_the_database() {
+        let begun = setup();
+        let _ = commands::sync_now(&begun.state);
+        assert_eq!(schema_version(&begun.state), 0);
+    }
+
+    #[test]
+    fn when_sync_now_runs_then_it_is_refused_as_database_too_old() {
+        let begun = setup();
+        let refused = commands::sync_now(&begun.state).unwrap_err();
+        assert_eq!(refused.code, "DATABASE_TOO_OLD");
+    }
+}
+
+/// A database at a schema older than the app's own that the app still reads,
+/// as an update of the app leaves it until the next CLI command migrates it.
+/// The app reads it through a copy in memory, but never migrates the file
+/// (ADR 0007), so the worker and Sync now wait for the CLI.
+mod given_a_connected_machine_whose_database_is_at_an_older_readable_schema {
+    use super::given_a_connected_machine_whose_database_the_cli_has_only_begun::{
+        Begun, connected_then, schema_version,
+    };
+    use super::given_a_machine_with_no_database_that_connects_from_the_app::LOOK_AGAIN;
+    use super::*;
+
+    const OLDER: i64 = orcnotes_core::schema::SCHEMA_VERSION - 1;
+
+    fn setup() -> Begun {
+        assert!(orcnotes_core::read_only::readable(OLDER));
+        connected_then(|path| {
+            let conn = rusqlite::Connection::open(path).unwrap();
+            orcnotes_core::schema::create_at_version(&conn, OLDER).unwrap();
+        })
+    }
+
+    #[test]
+    fn when_the_worker_starts_then_its_stream_waits_for_the_cli() {
+        let older = setup();
+        start_worker(&older.state);
+        let live = wait_for(&older.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        assert_eq!(live.stream, Stream::WaitingForDatabase);
+    }
+
+    #[test]
+    fn when_the_worker_starts_and_runs_a_while_then_it_never_migrates_the_database() {
+        let older = setup();
+        start_worker(&older.state);
+        let _ = wait_for(&older.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        std::thread::sleep(LOOK_AGAIN);
+        assert_eq!(schema_version(&older.state), OLDER);
+    }
+
+    #[test]
+    fn when_the_cli_migrates_it_then_the_stream_goes_live() {
+        let older = setup();
+        start_worker(&older.state);
+        let _ = wait_for(&older.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        orcnotes_core::Store::open(older.state.dir()).unwrap();
+        let live = wait_for(&older.state, is_live);
+        assert!(is_live(&live), "{live:?}");
+    }
+
+    #[test]
+    fn when_sync_now_runs_then_it_never_migrates_the_database() {
+        let older = setup();
+        let _ = commands::sync_now(&older.state);
+        assert_eq!(schema_version(&older.state), OLDER);
+    }
+
+    #[test]
+    fn when_sync_now_runs_then_it_is_refused_as_database_too_old() {
+        let older = setup();
+        let refused = commands::sync_now(&older.state).unwrap_err();
+        assert_eq!(refused.code, "DATABASE_TOO_OLD");
+    }
+}
+
+/// A database file the app can't even read the state of, as when SQLite
+/// can't open it: the worker can't tell whether it's at the app's own
+/// schema, so it waits as for one the CLI has yet to create or update, and
+/// never opens it read-write.
+mod given_a_connected_machine_whose_database_state_cant_be_read {
+    use super::given_a_connected_machine_whose_database_the_cli_has_only_begun::{
+        Begun, connected_then,
+    };
+    use super::given_a_machine_with_no_database_that_connects_from_the_app::LOOK_AGAIN;
+    use super::*;
+
+    fn setup() -> Begun {
+        let begun = connected_then(|path| {
+            std::fs::write(
+                path,
+                b"not an Orc Notes database, nor SQLite at all ".repeat(8),
+            )
+            .unwrap();
+        });
+        assert!(orcnotes_core::read_only::status(begun.state.dir()).is_err());
+        begun
+    }
+
+    #[test]
+    fn when_the_worker_starts_then_its_stream_waits_for_the_database() {
+        let unreadable = setup();
+        start_worker(&unreadable.state);
+        let live = wait_for(&unreadable.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        assert_eq!(live.stream, Stream::WaitingForDatabase);
+    }
+
+    #[test]
+    fn when_the_worker_looks_again_then_it_logs_why_only_once() {
+        let unreadable = setup();
+        let logs = tempfile::tempdir().unwrap();
+        let log = orcnotes_desktop::applog::open(logs.path()).unwrap();
+        start_worker(&unreadable.state);
+        let _ = wait_for(&unreadable.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        std::thread::sleep(LOOK_AGAIN);
+        let database = unreadable
+            .state
+            .dir()
+            .join(orcnotes_core::store::DATABASE_FILE)
+            .display()
+            .to_string();
+        let lines = std::fs::read_to_string(log)
+            .unwrap()
+            .lines()
+            .filter(|line| line.contains(&database))
+            .count();
+        assert_eq!(lines, 1);
+    }
+}
+
+/// A database at a schema newer than the app's: Sync now gives the app's own
+/// advice, to update Orc Notes, not the CLI's.
+mod given_a_connected_machine_whose_database_is_newer_than_the_app {
+    use super::given_a_connected_machine_whose_database_the_cli_has_only_begun::{
+        Begun, connected_then,
+    };
+    use super::*;
+
+    fn setup() -> Begun {
+        connected_then(|path| {
+            let conn = rusqlite::Connection::open(path).unwrap();
+            orcnotes_core::schema::create_at_version(&conn, orcnotes_core::schema::SCHEMA_VERSION)
+                .unwrap();
+            conn.pragma_update(
+                None,
+                "user_version",
+                orcnotes_core::schema::SCHEMA_VERSION + 1,
+            )
+            .unwrap();
+        })
+    }
+
+    #[test]
+    fn when_sync_now_runs_then_it_says_to_update_orc_notes() {
+        let newer = setup();
+        let refused = commands::sync_now(&newer.state).unwrap_err();
+        assert!(
+            refused.message.contains("update Orc Notes"),
+            "{}",
+            refused.message
+        );
     }
 }

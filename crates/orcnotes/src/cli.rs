@@ -1677,6 +1677,18 @@ pub enum LogCommand {
         entry: Vec<String>,
         #[command(flatten)]
         follow_ups: FollowUpFlags,
+        /// A new next step for the one entry the line names, given as
+        /// `entry next` gives it, in the same command; the line then doesn't
+        /// count toward the entry's drift.
+        #[arg(long, value_name = "TEXT", requires = "next_by")]
+        next_step: Option<String>,
+        /// Who takes that next step: agent, subagent, or human.
+        #[arg(long, value_name = "OWNER", requires = "next_step")]
+        next_by: Option<String>,
+        /// The machine that next step runs on, as `entry next` takes it: a
+        /// connected machine, or one `orcnotes machine add` named.
+        #[arg(long, value_name = "MACHINE", requires = "next_step")]
+        runs_on: Option<String>,
     },
 }
 
@@ -1840,7 +1852,50 @@ pub enum CheckpointCommand {
         note: Option<String>,
         #[command(flatten)]
         follow_ups: FollowUpFlags,
+        #[command(flatten)]
+        friction: Box<FrictionFlags>,
     },
+}
+
+/// The friction `checkpoint settle <friction item> --outcome recorded`
+/// records in the same command, each occurrence as `friction add` records
+/// it, paired by order (spec FR-002).
+#[derive(Debug, Clone, Default, Args)]
+pub struct FrictionFlags {
+    /// The kind of a friction occurrence to record first, as `friction add
+    /// <kind>` takes it; one per --friction-key, in the same order. Only
+    /// with --outcome recorded on a friction item.
+    #[arg(long, value_name = "KIND", requires = "friction_key")]
+    pub friction_kind: Vec<String>,
+    /// The key of each occurrence, one per --friction-kind, in the same
+    /// order.
+    #[arg(long, value_name = "KEY", requires = "friction_kind")]
+    pub friction_key: Vec<String>,
+    /// A note for each occurrence: none, or one per --friction-kind, in the
+    /// same order.
+    #[arg(long, value_name = "TEXT", requires = "friction_kind")]
+    pub friction_note: Vec<String>,
+}
+
+impl FrictionFlags {
+    /// Whether any occurrence was given.
+    pub fn is_empty(&self) -> bool {
+        self.friction_kind.is_empty() && self.friction_key.is_empty()
+    }
+
+    /// Why the counts of `--friction-kind`, `--friction-key`, and
+    /// `--friction-note` can't be paired by order, or `None` when they can.
+    pub fn count_mismatch(&self) -> Option<String> {
+        let kinds = self.friction_kind.len();
+        let keys = self.friction_key.len();
+        let notes = self.friction_note.len();
+        if kinds == keys && (notes == 0 || notes == kinds) {
+            return None;
+        }
+        Some(format!(
+            "--friction-kind and --friction-key pair by order, so give each the same number of times, and --friction-note either not at all or once for each; got {kinds} --friction-kind, {keys} --friction-key, and {notes} --friction-note"
+        ))
+    }
 }
 
 #[derive(Debug, Clone, Args)]
@@ -2089,9 +2144,20 @@ fn parse_group(text: &str) -> Result<StatusGroup, String> {
 
 /// A usage error clap's argument rules can't express, rendered as clap
 /// renders its own, so it exits 2 the same way: follow-up flags whose counts
-/// differ, on `log add` or `checkpoint settle`, and `checkpoint settle
-/// --outcome follow-up` without the follow-ups it creates.
+/// differ, on `log add` or `checkpoint settle`, `checkpoint settle
+/// --outcome follow-up` without the follow-ups it creates, and friction
+/// flags whose counts differ (spec FR-002).
 pub fn usage_error(cli: &Cli) -> Option<clap::Error> {
+    if let Command::Checkpoint(CheckpointCommand::Settle { friction, .. }) = &cli.command
+        && let Some(message) = friction.count_mismatch()
+    {
+        let mut command = <Cli as clap::CommandFactory>::command();
+        command.build();
+        let found = command
+            .find_subcommand_mut("checkpoint")?
+            .find_subcommand_mut("settle")?;
+        return Some(found.error(clap::error::ErrorKind::WrongNumberOfValues, message));
+    }
     let (group, sub, follow_ups, outcome) = match &cli.command {
         Command::Log(LogArgs {
             command: Some(LogCommand::Add { follow_ups, .. }),

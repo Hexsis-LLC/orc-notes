@@ -518,13 +518,16 @@ impl Operation {
     /// The newest body version of this kind that this build writes and
     /// reads; it reads every earlier one too. `entry.next`, `entry.touch`,
     /// and `entry.status` are at 2, which added `revisit` (ADR 0019, ADR
-    /// 0021).
+    /// 0021), and `checkpoint.settle` and `log.add` are at 2, which added
+    /// `friction` and `next` (agent-friction NFR-003).
     pub fn body_version(&self) -> u32 {
         match self {
             Operation::EntryNext(_)
             | Operation::EntryTouch(_)
             | Operation::EntryStatus(_)
-            | Operation::WorkspaceSet(_) => 2,
+            | Operation::WorkspaceSet(_)
+            | Operation::CheckpointSettle(_)
+            | Operation::LogAdd(_) => 2,
             Operation::InstructionAdd(_) | Operation::InstructionEdit(_) => {
                 INSTRUCTIONS_BODY_VERSION
             }
@@ -587,10 +590,19 @@ impl Operation {
             .max(self.body_version())
     }
 
-    /// Gives the body the newest version of its kind, as a write records it.
+    /// Gives the body the version a write records: the newest of its kind,
+    /// except for a kind whose newest version only adds fields a write may
+    /// leave out, which records it only when they're given, so machines on an
+    /// older release go on replaying every write that doesn't use them
+    /// (agent-friction NFR-003): `checkpoint.settle` with friction and
+    /// `log.add` with a next step.
     pub fn set_body_version(&mut self) {
         let version = self.body_version();
         match self {
+            Operation::CheckpointSettle(body) if !body.args.friction.is_empty() => {
+                body.v = version;
+            }
+            Operation::LogAdd(body) if body.args.next.is_some() => body.v = version,
             Operation::EntryNext(body) => body.v = version,
             Operation::EntryTouch(body) => body.v = version,
             Operation::EntryStatus(body) => body.v = version,
@@ -2160,6 +2172,17 @@ pub struct LogAdd {
     pub text: String,
     pub entries: Vec<Ref>,
     pub follow_ups: FollowUps,
+    /// The new next step the line gives its one entry, from body version
+    /// 2, written only when given (agent-friction FR-006, NFR-003).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<LogNext>,
+}
+
+/// The entry a `log.add` gives a new next step, and that step.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogNext {
+    pub entry: Ref,
+    pub next_step: NextStep,
 }
 
 /// `retro record`: the retro's summary and what it links to.
@@ -2213,6 +2236,19 @@ pub struct CheckpointSettle {
     pub outcome: String,
     pub note: Option<String>,
     pub follow_ups: FollowUps,
+    /// The friction recorded before the settle, from body version 2,
+    /// written only when given (agent-friction FR-002, NFR-003).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub friction: Vec<SettleFriction>,
+}
+
+/// One friction occurrence a `checkpoint.settle` records, as `friction add`
+/// would.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettleFriction {
+    pub friction_kind: String,
+    pub key: String,
+    pub note: Option<String>,
 }
 
 /// How a sync conflict was settled, and why (sync-service FR-020).
