@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
 	import type { Session } from '$lib/api';
-	import { harnessName } from '$lib/format/harness';
+	import { harnessName } from '$lib/format/harness.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import Icon from '../Icon.svelte';
 

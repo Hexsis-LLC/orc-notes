@@ -983,12 +983,23 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	// Rust test keeps equal to the core (FR-046).
 	setup_prompt: ({ options }) => {
 		const o = options as SetupOptions;
-		const prompt = (setupPrompts as Record<string, string>)[
-			o.repository_rule ? `${o.harness}+rule` : o.harness
-		];
-		if (!prompt)
-			throw new Refusal('HARNESS_UNKNOWN', `'${o.harness}' isn't a harness Orc Notes knows`);
-		return { prompt };
+		const prompts = setupPrompts as Record<string, string>;
+		const rule = o.repository_rule ? '+rule' : '';
+		const prompt = prompts[`${o.harness}${rule}`];
+		if (prompt) return { prompt };
+		// Another harness: the core's sample for pi-agent, renamed (FR-028).
+		if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(o.harness))
+			throw new Refusal(
+				'INVALID_NAME',
+				`'${o.harness}' isn't a valid harness ID: use lowercase letters and digits joined by single hyphens, at most 64 characters`
+			);
+		if (!o.harness_name)
+			throw new Refusal('HARNESS_UNKNOWN', `'${o.harness}' isn't a harness Orc Notes builds in`);
+		return {
+			prompt: prompts[`pi-agent${rule}`]
+				.replaceAll('pi-agent', o.harness)
+				.replaceAll('Pi Agent', o.harness_name)
+		};
 	},
 	app_versions: () => ({
 		app: { version: APP_VERSION },

@@ -7,7 +7,7 @@
 <script lang="ts">
 	import SessionLink from '../SessionLink.svelte';
 	import Markdown from '$lib/markdown/Markdown.svelte';
-	import { harnessName } from '$lib/format/harness';
+	import { harnessName } from '$lib/format/harness.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import CopyLink from '../CopyLink.svelte';
 	import Icon from '../Icon.svelte';

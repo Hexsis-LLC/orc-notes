@@ -3,6 +3,7 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MachinePlace, WorkspaceCard } from '$lib/api';
 import { clearMocks, mockBackend } from '$lib/api/testing';
+import { setHarnesses } from '$lib/format/harness.svelte';
 import { movedNotice } from '$lib/prefs/preferences.svelte';
 import { summary } from '$lib/testing/entries';
 import Page from './+page.svelte';
@@ -502,9 +503,9 @@ describe("Given this machine's ai-share and the Mac's, read from its copy", () =
 		expect(screen.getByRole('link', { name: 'lead' }).parentElement?.closest('a')).toBeNull();
 	});
 
-	it("Then the Mac's card names its open session and harness", () => {
+	it("Then the Mac's card names its open session's harness by its display name", () => {
 		expect(screen.getByRole('link', { name: 'lead' }).closest('.session')?.textContent).toContain(
-			't3-code'
+			'T3 Code'
 		);
 	});
 
@@ -628,5 +629,37 @@ describe("Given another machine's workspace from a paused connection, with no pl
 
 	it('Then its card names no machines it is on', () => {
 		expect(within(cardFor('ai-share')).queryByRole('button', { name: /On \d/ })).toBeNull();
+	});
+});
+
+describe('Given a workspace with an open session in the registered harness Pi', () => {
+	beforeEach(async () => {
+		setHarnesses([{ id: 'pi', name: 'Pi', built_in: false, machine: null }]);
+		mockBackend({
+			workspaces: () => ({
+				workspaces: [
+					card('ai-share', {
+						open_sessions: 1,
+						sessions: [{ name: 'lead', harness: 'pi', machine: null }]
+					})
+				]
+			}),
+			waiting_on_you: () => ({ total: 0, workspaces: [] }),
+			data_move_record: () => null
+		});
+		render(Page);
+		await settle();
+	});
+
+	afterEach(() => {
+		cleanup();
+		clearMocks();
+		setHarnesses([]);
+	});
+
+	it('When the workspaces show, then its card names the harness by its display name', () => {
+		expect(screen.getByRole('link', { name: 'lead' }).closest('.session')?.textContent).toContain(
+			'Pi'
+		);
 	});
 });

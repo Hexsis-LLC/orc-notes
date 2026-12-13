@@ -3,6 +3,7 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OverviewInstruction, SessionOverview } from '$lib/api';
 import { type Backend, clearMocks, emitDataChanged, mockBackend } from '$lib/api/testing';
+import { setHarnesses } from '$lib/format/harness.svelte';
 import { settle } from '$lib/testing/entries';
 import { testPage } from '$lib/testing/page.svelte';
 import Page from './+page.svelte';
@@ -316,5 +317,44 @@ describe("Given another machine's session whose copy can't tell its check", () =
 				.nextElementSibling?.textContent?.replace(/\s+/g, ' ')
 				.trim()
 		).toBe('Linux desktop Read-only');
+	});
+});
+
+describe('Given a session in the registered harness Pi, moved there from Codex', () => {
+	beforeEach(async () => {
+		setHarnesses([{ id: 'pi', name: 'Pi', built_in: false, machine: null }]);
+		at('lead');
+		const overview = lead();
+		overview.session.harness = 'pi';
+		overview.started_in = 'codex';
+		overview.moves = [{ from: 'codex', to: 'pi', at: minutesAgo(30) }];
+		await show(overview);
+	});
+
+	afterEach(() => {
+		clearMocks();
+		setHarnesses([]);
+	});
+
+	describe('When its Overview renders', () => {
+		it('Then the Harness group names Pi with its ID beside it', () => {
+			expect(within(section('Harness')).getAllByText('Pi')[0].nextElementSibling?.textContent).toBe(
+				'pi'
+			);
+		});
+
+		it('Then its move names Pi by its display name', () => {
+			expect(
+				within(section('Harness'))
+					.getAllByRole('listitem')[0]
+					.querySelector('.move')
+					?.textContent?.replace(/\s+/g, ' ')
+					.trim()
+			).toBe('From Codex to Pi');
+		});
+
+		it("Then its harness instructions' group names Pi", () => {
+			expect(screen.getByRole('region', { name: 'Harness · Pi instructions' })).toBeTruthy();
+		});
 	});
 });

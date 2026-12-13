@@ -408,6 +408,8 @@ export type DatabaseStatus = {
  * repository's path, the session's name, and the repository rule. */
 export type SetupOptions = {
 	harness: string;
+	/** A harness that isn't built in: its display name, which the prompt registers. */
+	harness_name?: string | null;
 	repository: string | null;
 	session: string | null;
 	repository_rule: boolean;

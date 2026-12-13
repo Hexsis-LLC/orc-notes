@@ -3,6 +3,7 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { OtherMachine } from '$lib/api';
 import { clearMocks, mockBackend } from '$lib/api/testing';
+import { setHarnesses } from '$lib/format/harness.svelte';
 import { settle } from '$lib/testing/entries';
 import Page from './+page.svelte';
 
@@ -246,5 +247,43 @@ describe('Given another machine with a global instruction and a codex one kept t
 	it('Then the one kept to this machine says so', () => {
 		const row = screen.getByText('Review before you push.').closest('li')!;
 		expect(row.textContent).toContain('Only on this machine');
+	});
+});
+
+describe('Given another machine with an instruction for its registered harness Pi', () => {
+	beforeEach(async () => {
+		setHarnesses([
+			{ id: 'pi', name: 'Pi', built_in: false, machine: { id: 'm2', name: 'omarchy' } }
+		]);
+		const [codex] = omarchy.instructions.harness;
+		mockBackend({
+			other_machines: () => ({
+				machines: [
+					{
+						...omarchy,
+						instructions: {
+							...omarchy.instructions,
+							harness: [
+								{
+									harness: 'pi',
+									instructions: [{ ...codex.instructions[0], harness: 'pi' }]
+								}
+							]
+						}
+					}
+				]
+			}),
+			workspaces: () => ({ workspaces: [omarchyCard] })
+		});
+		await show();
+	});
+
+	afterEach(() => {
+		clearMocks();
+		setHarnesses([]);
+	});
+
+	it('When Other machines renders, then its harness group is named by its display name', () => {
+		expect(screen.getByRole('region', { name: 'Pi instructions on omarchy' })).toBeTruthy();
 	});
 });

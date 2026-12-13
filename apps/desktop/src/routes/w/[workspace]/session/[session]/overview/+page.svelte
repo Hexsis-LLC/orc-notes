@@ -12,7 +12,7 @@
 	import Icon from '$lib/components/Icon.svelte';
 	import { logPath } from '$lib/components/workspace/views';
 	import { cadenceLabel } from '$lib/format/cadence';
-	import { harnessName } from '$lib/format/harness';
+	import { harnessName } from '$lib/format/harness.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { exactTime } from '$lib/format/time';
 	import { setCurrentTarget } from '$lib/nav/current.svelte';

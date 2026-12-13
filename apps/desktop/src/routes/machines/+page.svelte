@@ -15,7 +15,7 @@
 	import { api, live, onSyncChanged, type Instruction } from '$lib/api';
 	import StoppedCopy from '$lib/components/sync/StoppedCopy.svelte';
 	import { cadenceLabel } from '$lib/format/cadence';
-	import { harnessName } from '$lib/format/harness';
+	import { harnessName } from '$lib/format/harness.svelte';
 	import { appliesOn } from '$lib/format/scope';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 

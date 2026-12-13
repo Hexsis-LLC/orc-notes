@@ -15,11 +15,20 @@ const FIXTURE: &str = concat!(
     "/../src/lib/api/fixtures/setup-prompts.json"
 );
 
-/// The core's prompt on macOS for every harness, with and without the
-/// repository rule, keyed `<harness>` and `<harness>+rule`.
+/// The harness that isn't built in whose prompt the fixtures hold, which
+/// they rename for any other ID (session-overview-harness FR-028).
+const OTHER: (&str, &str) = ("pi-agent", "Pi Agent");
+
+/// The core's prompt on macOS for every built-in harness and for `OTHER`,
+/// with and without the repository rule, keyed `<harness>` and
+/// `<harness>+rule`.
 fn core_prompts() -> Value {
     let mut prompts = Map::new();
-    for (harness, _) in BUILT_IN {
+    let harnesses = BUILT_IN
+        .iter()
+        .map(|(harness, _)| (*harness, None))
+        .chain([(OTHER.0, Some(OTHER.1))]);
+    for (harness, name) in harnesses {
         for rule in [false, true] {
             let key = if rule {
                 format!("{harness}+rule")
@@ -28,6 +37,7 @@ fn core_prompts() -> Value {
             };
             let options = SetupOptions {
                 harness: harness.to_owned(),
+                harness_name: name.map(str::to_owned),
                 repository_rule: rule,
                 ..Default::default()
             };
@@ -69,6 +79,34 @@ mod given_the_page_s_options {
         })
         .unwrap_err();
         assert_eq!(error.code, "HARNESS_UNKNOWN");
+    }
+
+    /// Add a project's Other harness (session-overview-harness FR-028).
+    #[test]
+    fn when_another_harness_is_named_then_the_prompt_registers_it() {
+        let result = commands::setup_prompt(&SetupArgs {
+            harness: "pi-agent".to_owned(),
+            harness_name: Some("Pi Agent".to_owned()),
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(
+            result["prompt"]
+                .as_str()
+                .unwrap()
+                .contains("orcnotes harness add pi-agent --name \"Pi Agent\"")
+        );
+    }
+
+    #[test]
+    fn when_another_harness_s_id_isnt_kebab_case_then_it_is_refused_as_an_invalid_name() {
+        let error = commands::setup_prompt(&SetupArgs {
+            harness: "Pi Agent".to_owned(),
+            harness_name: Some("Pi Agent".to_owned()),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert_eq!(error.code, "INVALID_NAME");
     }
 }
 

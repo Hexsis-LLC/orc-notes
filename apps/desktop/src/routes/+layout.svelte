@@ -32,6 +32,7 @@
 	import { listenForDeepLinks } from '$lib/nav/deep-links';
 	import { setDeleteFollower, setRenameFollower } from '$lib/api/commands';
 	import { followDelete } from '$lib/nav/deleted';
+	import { followHarnesses } from '$lib/format/harness.svelte';
 	import { followRename } from '$lib/nav/renamed';
 	import { listenForMenu } from '$lib/nav/menu';
 	import { manualRefresh } from '$lib/nav/refresh.svelte';
@@ -66,6 +67,8 @@
 	const waiting = live(() => api.waitingOnYou());
 	// The other machines' work this machine holds, so the sidebar offers it only then.
 	const others = live(() => api.otherMachines());
+	// The harnesses' display names, which every screen shows (FR-026).
+	followHarnesses();
 	// The newer release the last check found, which the sidebar offers above Settings.
 	const update = updateOffer();
 

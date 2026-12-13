@@ -14,6 +14,7 @@
 	import { resolve } from '$lib/nav/route';
 	import type { MachinePlace, WorkspaceCard } from '$lib/api';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import { harnessName } from '$lib/format/harness.svelte';
 	import { locationKind as kindLabel, NO_LOCATION, NO_LOCATION_WHY } from '$lib/format/location';
 	import CopyLink from './CopyLink.svelte';
 	import Icon from './Icon.svelte';
@@ -85,7 +86,7 @@
 					{#if index > 0},{/if}
 					<span class="session">
 						<SessionLink workspace={key} session={open.name} />
-						<span class="harness">{open.harness}</span>
+						<span class="harness">{harnessName(open.harness)}</span>
 					</span>
 				{/each}
 			</span>
