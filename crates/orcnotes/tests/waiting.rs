@@ -281,3 +281,109 @@ mod given_the_macs_asked_entry_held_on_the_pc {
         assert_eq!(waiting_ids(&envelope), ["e1"]);
     }
 }
+
+mod given_a_workspace_linked_by_the_mac_and_the_pc_with_an_entry_asked_on_each {
+    use super::*;
+
+    const ORIGIN: &str = "git@github.com:Acme/App.git";
+
+    fn set_origin(env: &Env) {
+        std::fs::write(
+            env.repo.join(".git/config"),
+            format!("[core]\n\tbare = false\n[remote \"origin\"]\n\turl = {ORIGIN}\n"),
+        )
+        .unwrap();
+    }
+
+    fn connect(env: &Env, service: &SyncService, token: &str) {
+        env.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            token,
+            "--share-workspaces",
+        ]);
+    }
+
+    fn ask(env: &Env, session: &str, title: &str) {
+        let run = env.run(&[
+            "--json",
+            "--session",
+            session,
+            "entry",
+            "add",
+            title,
+            "--workflow",
+            "question",
+            "--status",
+            "asked",
+            "--human-note",
+            &noted("Names."),
+        ]);
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+
+    /// The mac's workspace `repo`, with "Pick a name" asked in its session
+    /// s1; and the pc, a checkout of the same repository that links it, with
+    /// "Pick a colour" asked in its session p1; both caught up.
+    fn setup() -> (SyncService, Env) {
+        let service = SyncService::start();
+        let (_, token) = service.add_machine("mac");
+        let mac = Env::new();
+        set_origin(&mac);
+        mac.ok(&["init"]);
+        mac.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+        mac.ack_pending("s1");
+        ask(&mac, "s1", "Pick a name");
+        connect(&mac, &service, &token);
+        mac.ok(&["sync", "now"]);
+        let (_, token) = service.add_machine("pc");
+        let pc = Env::new();
+        set_origin(&pc);
+        connect(&pc, &service, &token);
+        pc.ok(&["sync", "now"]);
+        pc.ok(&[
+            "workspace",
+            "link",
+            "repo",
+            "--reason",
+            "Answer the questions from the pc too.",
+        ]);
+        pc.ok(&["session", "start", "p1", "--harness", "codex"]);
+        pc.ack_pending("p1");
+        ask(&pc, "p1", "Pick a colour");
+        pc.ok(&["sync", "now"]);
+        mac.ok(&["sync", "now"]);
+        pc.ok(&["sync", "now"]);
+        (service, pc)
+    }
+
+    #[test]
+    fn when_the_pc_reads_waiting_then_it_lists_both_machines_entries_each_with_its_machine() {
+        let (_service, pc) = setup();
+        let envelope = pc.run(&["--json", "waiting"]).json();
+        let mut owners: Vec<(String, String)> = envelope["data"]["waiting_on_human"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| {
+                (
+                    item["title"].as_str().unwrap().to_owned(),
+                    item["owner"]["machine"]["name"]
+                        .as_str()
+                        .unwrap()
+                        .to_owned(),
+                )
+            })
+            .collect();
+        owners.sort();
+        assert_eq!(
+            owners,
+            [
+                ("Pick a colour".to_owned(), "pc".to_owned()),
+                ("Pick a name".to_owned(), "mac".to_owned()),
+            ]
+        );
+    }
+}
