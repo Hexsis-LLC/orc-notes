@@ -1,0 +1,636 @@
+{
+  "decisionAuthority": {
+    "policyVersion": 1,
+    "policy": "ask",
+    "originExecutionId": "2026-12-13T18-38-04-894Z",
+    "authorizedAt": "2026-12-13T18:38:04.894Z",
+    "authorization": "Explicit implementation invocation",
+    "baseline": "9948e36a2bd90ea091b9c42bd9065e24bc79f5d9c0c584b78f4c119f66594d60"
+  },
+  "decisions": [],
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-13T18-38-04-894Z",
+  "trackId": "wake-triggers-deadlines",
+  "status": "in_progress",
+  "checkpoint": "T1.4:completed",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "phase",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 2,
+  "planCommit": "bd0a3c459dafb9d5d24f6437d7cb87e6e7073989",
+  "planSource": ".cadre/tracks/wake-triggers-deadlines/plan.md",
+  "graphDigest": "c2cbab3b1f3749ec6c0265a1438402ece90991dc96baeacb990cb98b37885ea7",
+  "baseCommit": "bd0a3c459dafb9d5d24f6437d7cb87e6e7073989",
+  "startedAt": "2026-12-13T18:38:04.894Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "running",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "decisions",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "58e379a1",
+      "mergeCommit": null,
+      "verification": "Prettier --check passes on docs/product-decisions.md and docs/product/overview.md; scripts/check-names.sh passes after git add; every anchor added (#park-entries-until-another-entry-finishes-and-give-them-deadlines, #enforce-the-staleness-rules-agents-declare, #run-checkpoints-for-the-agent-and-settle-each-item) matches a register heading. Agreement search over docs/, GLOSSARY.md, README.md, skills/ for revisit, deadline, due date, waiting on you, wake, parked, --asked: docs/product/overview.md's 'no due dates' line contradicted the decision and was amended; the other hits (overview revisit and Waiting on you lines, design/desktop-app.md, development/cli.md, ADRs 0004/0007/0010/0018/0020/0021, prototypes, README) describe today's behaviour without contradicting it, and phase 4 extends the product docs.",
+      "approval": "Phase approval mode (persisted, execution 2026-12-13T18-38-04-894Z); orchestrator approved revise c40692a7… and relayed the owner's answers of 2026-12-14 to record in the register.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The owner's 2026-12-14 answers match the spec's proposals (FR-015 2d, FR-005 --reason), so no second revise; the spec's Open questions section still lists them and can be closed in a later revise.",
+          "Register entry dated 2026-12-05 also records #102's owner direction of 2026-12-04 (no --asked; a Waiting on you section in every update)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Commit waiting-core (T1.2).",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "bc6467cc63d2fbac44a6fe04baa81f1f54e017d5edf6cbc06bdfa25d7f4d743b"
+          },
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "5c51b8e581ab50132294b9f9ac974d75f54439838e2c7eabfed8cb4f2a86a223"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "feca5f667b11f1b39f7d659b4b86b5b425514ec7612ea8b99a8f0d1903b1cb45"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "waiting-core",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5327f32f",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes-core --test waiting: 12 passed (longest waiting first; waiting_since from the version that re-entered the human's group by written_at; waiting_secs; need extraction; pre-rule note gives None; session filter; SESSION_NOT_FOUND; note_shape::section ignores headings in code blocks and quotes, keeps sub-headings, None when missing or empty). Full cargo test -p orcnotes -p orcnotes-core with temporary HOME, ORCNOTES_DATA_DIR, CLAUDE_CONFIG_DIR: 4700 passed, 0 failed. cargo clippy -p orcnotes -p orcnotes-core --all-targets -D warnings clean; cargo fmt applied; scripts/check-names.sh passes.",
+      "approval": "Phase approval mode (persisted, execution 2026-12-13T18-38-04-894Z).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The plan's test over a linked workspace's other-machine session can't run on main: linked workspaces (ADR 0027) arrive with #206. Read-only copies are covered (CLI --machine test in T1.3); the linked-workspace test moves to phase 2, after #206 merges.",
+          "waiting_since walks entry_versions by version descending while snapshot needs_human is true, taking the earliest written_at; falls back to updated_at with no versions."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Commit waiting-cli (T1.3).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/waiting.rs",
+            "sha256": "ec7395aa44d7cede2d8a91aeb6f53febecc175076a4dbfd4c1b15a70939a87dd"
+          },
+          {
+            "path": "crates/orcnotes-core/src/note_shape.rs",
+            "sha256": "c30dac382d46f0251a0105ec3f79d941b68c150168c9ddbe9e013f4f662b45d2"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/waiting.rs",
+            "sha256": "c2097834812cfedff497e04b520dd3365e03220acfb138b5bf9a9bf65e23d35f"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "waiting-cli",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "57d622fa",
+      "mergeCommit": null,
+      "verification": "With temporary HOME, ORCNOTES_DATA_DIR, CLAUDE_CONFIG_DIR: cargo test -p orcnotes --test waiting 13 passed (text heading count, age line, need text, excludes non-human entries, JSON fields, none when empty, pre-rule note null need and its advice command run and prints the note, --session limit, SESSION_NOT_FOUND, --machine read of the mac's copy through the in-process SyncService); --test contract 35 passed with the waiting shape pinned and `orcnotes waiting` in the command tree; --test skill_text 15 passed (names every top-level command, plus three FR-026 rule tests). Full orcnotes + orcnotes-core: 4700 passed, 0 failed. Clippy -D warnings clean. scripts/bench-cli.sh run alone: waiting 9.3 ms, reads average 11.8 ms, writes 27.6 ms, every target met (exit 0); an earlier run that overlapped the test suite missed the checkpoint-opening write (219.5 ms) and passed when rerun alone.",
+      "approval": "Phase approval mode (persisted, execution 2026-12-13T18-38-04-894Z).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "JSON items add `owner` ({harness, machine, session}) beyond FR-025's list, as other reads name a session's machine (FR-020).",
+          "The bench seeds 50 needs-human entries (e401-e450) with human notes so the timed waiting read has work."
+        ],
+        "failedApproaches": [
+          "Timing the bench while cargo test ran in parallel: contention pushed the checkpoint write past 100 ms."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.4: headless manual verification, then complete P1 with learning.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/waiting.rs",
+            "sha256": "b363d766394e5ed5c3768dd90bbbb593f95188d0bb762aa7026561bc1218ad4f"
+          },
+          {
+            "path": "crates/orcnotes/tests/waiting.rs",
+            "sha256": "58cb64a16a071b2c5b6e4fa6649d4891e5c0dba96f1a63596b4b5b61d5549b83"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "8e27dd752f450c584ff112318119a20b1cb159d2bf47f8927829dac60ca03437"
+          },
+          {
+            "path": "scripts/bench-cli.sh",
+            "sha256": "67508c1405f316d0f724e8c047cc0350537d9d62fad34636e65c52d654f1895c"
+          },
+          {
+            "path": "crates/orcnotes/tests/contract.rs",
+            "sha256": "ff52591d3b3e2490c4934441f7387a15190b81ff927cbed0c17e8f9baff3b132"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "id": "T1.4",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "57d622fa",
+      "mergeCommit": null,
+      "verification": "Agents ran it headless at 57d622fa's debug build, with temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR over a scratch repository acme-shop (never the owner's data, ~/.claude, or orc.ex3.dev). Sessions s1 (claude-code) and s2 (codex); e1, e2, e3 asked in s1 with a shaped human note, e4 work/todo, e5 asked in s2; e3's note replaced with a pre-rule note by SQL. `orcnotes waiting` printed 'Waiting on you (4):' longest first (e1 20s, e2 14s, e3 14s, e5 6s), each with 'waiting <span>, since <RFC 3339>' and 'What I need from you:' with the note's text; e4 was left out; e3 showed the advice `orcnotes entry human-note e3`, which, run as given, printed the pre-rule note. `--session s2 waiting` listed only e5. `--json --session s1 waiting` gave waiting_on_human [e1,e2,e3] with entry, title, session, status, waiting_since, waiting_secs, need, owner; e3's need null. `--session typo waiting` exited 1 with the session-not-found refusal. `--machine` was checked by the integration test against the in-process sync service (no real service, by rule). scripts/bench-cli.sh alone: waiting 9.3 ms, every target met.",
+      "approval": "Phase approval mode (persisted): phase work runs autonomously; agents run every check headless (NFR-008, owner decision 'Let agents run every check headless, never the owner').",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "schema",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.2": {
+      "commitGroup": "wake-core",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.3": {
+      "commitGroup": "wake-sync",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.4": {
+      "commitGroup": "wake-cli",
+      "id": "T2.4",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.5": {
+      "id": "T2.5",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3",
+        "T2.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "deadline-core",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.2": {
+      "commitGroup": "deadline-sync",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.3": {
+      "commitGroup": "deadline-cli",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.4": {
+      "id": "T3.4",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "waiting-sections-core",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.2": {
+      "commitGroup": "waiting-sections-cli",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.3": {
+      "commitGroup": "waiting-docs",
+      "id": "T4.3",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.4": {
+      "id": "T4.4",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1",
+        "T4.2",
+        "T4.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "app-reads",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.2": {
+      "commitGroup": "app-views",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.3": {
+      "id": "T5.3",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1",
+        "T5.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.1": {
+      "id": "T6.1",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}

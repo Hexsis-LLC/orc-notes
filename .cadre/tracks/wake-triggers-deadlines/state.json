@@ -3,8 +3,8 @@
   "trackId": "wake-triggers-deadlines",
   "title": "Wake triggers, deadlines, and the waiting view",
   "type": "feature",
-  "status": "planned",
-  "checkpoint": "ready",
+  "status": "in_progress",
+  "checkpoint": "executing",
   "revision": 2,
   "dependencies": [],
   "commits": {
@@ -13,7 +13,33 @@
     "dependencyContext": "op:revise-14dc6f5a9c5d87a4410f3f8bcb50680c"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-13T18-38-04-894Z",
+      "authorizedAt": "2026-12-13T18:38:04.894Z",
+      "authorization": "Explicit implementation invocation",
+      "baseline": "9948e36a2bd90ea091b9c42bd9065e24bc79f5d9c0c584b78f4c119f66594d60"
+    },
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "bd0a3c459dafb9d5d24f6437d7cb87e6e7073989",
+    "expectedCommit": "cadre(implement): start wake-triggers-deadlines",
+    "approvedArtifacts": [
+      "executions/execution-2026-12-13T18-38-04-894Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-12-13T18:38:04.894Z",
+    "executionId": "2026-12-13T18-38-04-894Z",
+    "journal": "executions/execution-2026-12-13T18-38-04-894Z.json",
+    "mode": "sequential",
+    "approvalMode": "phase",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "c2cbab3b1f3749ec6c0265a1438402ece90991dc96baeacb990cb98b37885ea7",
+    "planRevision": 2
+  },
   "lastExecution": null,
   "reviewCycles": [],
   "history": [
