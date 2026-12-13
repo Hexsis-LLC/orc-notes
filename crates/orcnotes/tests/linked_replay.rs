@@ -1530,3 +1530,80 @@ mod given_another_machines_session_with_a_harness_this_build_doesnt_know {
         }
     }
 }
+
+mod given_the_pc_logs_a_line_that_gives_its_entry_a_new_next_step {
+    use super::*;
+
+    /// The pc adds "Parse the flags" in p1, then logs a line about it with
+    /// `--next-step` (`log.add` at body version 2, agent-friction FR-006),
+    /// and both machines sync.
+    fn act() -> (SyncService, Env, Env, String) {
+        let (service, mac, pc) = setup();
+        let added = write_in(
+            &pc,
+            "p1",
+            &[
+                "entry",
+                "add",
+                "Parse the flags",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ],
+        );
+        let entry = added["data"]["entry"]["id"].as_str().unwrap().to_owned();
+        write_in(
+            &pc,
+            "p1",
+            &[
+                "log",
+                "add",
+                "Parsing them now.",
+                "--entry",
+                &entry,
+                "--next-step",
+                "Parse them today.",
+                "--next-by",
+                "agent",
+            ],
+        );
+        let op = last_op(&pc);
+        pc.ok(&["sync", "now"]);
+        mac.ok(&["sync", "now"]);
+        (service, mac, pc, op)
+    }
+
+    #[test]
+    fn then_the_mac_applies_it() {
+        let (_service, mac, _pc, op) = act();
+
+        assert_eq!(applied(&mac, &op).0, "applied");
+    }
+
+    #[test]
+    fn then_the_mac_holds_the_entrys_new_next_step() {
+        let (_service, mac, _pc, _op) = act();
+
+        assert_eq!(
+            one::<String>(
+                &mac,
+                "SELECT next_step FROM entries WHERE title = 'Parse the flags'"
+            ),
+            "Parse them today."
+        );
+    }
+
+    #[test]
+    fn then_the_mac_holds_the_line() {
+        let (_service, mac, _pc, _op) = act();
+
+        assert_eq!(
+            one::<i64>(
+                &mac,
+                "SELECT COUNT(*) FROM log_lines WHERE text = 'Parsing them now.'"
+            ),
+            1
+        );
+    }
+}
