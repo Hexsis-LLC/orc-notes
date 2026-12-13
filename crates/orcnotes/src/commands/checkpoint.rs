@@ -217,15 +217,22 @@ pub fn settled_text(item: &Item) -> String {
     format!("settled as {outcome}{note}{at}")
 }
 
-/// What is still pending in a checkpoint after a settle.
+/// What is still pending in a checkpoint after a settle: one line, the
+/// count and the first pending item's line as `CHECKPOINT_PENDING` gives
+/// it, pointing at `checkpoint show` for the rest (spec FR-001).
 fn remaining(checkpoint: &Checkpoint) -> String {
     let pending: Vec<&Item> = checkpoint.pending().collect();
-    if pending.is_empty() {
+    let Some(first) = pending.first() else {
         return format!("The checkpoint {} is fully settled.", checkpoint.id);
-    }
-    let mut lines = vec![format!("Still pending in {}:", checkpoint.id)];
-    for item in pending {
-        lines.extend(item_lines(item, &checkpoint.session));
-    }
-    lines.join("\n")
+    };
+    let count = match pending.len() {
+        1 => "1 pending item".to_owned(),
+        n => format!("{n} pending items"),
+    };
+    format!(
+        "{} has {count}; next: {}. All of them: `orcnotes checkpoint show --session {}`.",
+        checkpoint.id,
+        checkpoint::pending_line(first, &checkpoint.session),
+        checkpoint.session
+    )
 }

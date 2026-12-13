@@ -62,6 +62,197 @@ mod given_an_open_checkpoint_with_four_pending_items {
         }
     }
 
+    mod when_s1_settles_the_line_item_in_text {
+        use super::*;
+
+        fn act() -> Run {
+            let env = setup();
+            env.run(&[
+                "--session",
+                "s1",
+                "checkpoint",
+                "settle",
+                "c2.3",
+                "--outcome",
+                "no-promise",
+            ])
+        }
+
+        #[test]
+        fn then_it_prints_the_item_it_settled() {
+            let stdout = act().stdout;
+            assert!(
+                stdout
+                    .lines()
+                    .any(|line| line == "Settled c2.3 as no-promise."),
+                "{stdout}"
+            );
+        }
+
+        #[test]
+        fn then_it_counts_the_pending_items_and_gives_the_first_items_line() {
+            let stdout = act().stdout;
+            assert!(
+                stdout.contains("c2 has 3 pending items; next: c2.1 [entry_not_updated] e1 "),
+                "{stdout}"
+            );
+        }
+
+        #[test]
+        fn then_it_points_at_checkpoint_show_for_all_of_them() {
+            let stdout = act().stdout;
+            assert!(
+                stdout.contains("All of them: `orcnotes checkpoint show --session s1`."),
+                "{stdout}"
+            );
+        }
+
+        #[test]
+        fn then_it_prints_no_line_for_the_other_pending_items() {
+            let stdout = act().stdout;
+            assert!(
+                !stdout.contains("c2.2") && !stdout.contains("c2.4"),
+                "{stdout}"
+            );
+        }
+    }
+
+    mod when_s1_settles_the_line_item {
+        use super::*;
+
+        fn act() -> Value {
+            let env = setup();
+            env.json(&[
+                "--session",
+                "s1",
+                "checkpoint",
+                "settle",
+                "c2.3",
+                "--outcome",
+                "no-promise",
+            ])
+        }
+
+        #[test]
+        fn then_its_checkpoint_still_lists_every_item() {
+            let settled = act();
+            assert_eq!(
+                settled["data"]["checkpoint"]["items"]
+                    .as_array()
+                    .map(Vec::len),
+                Some(4),
+                "{settled}"
+            );
+        }
+    }
+
+    mod when_s1_settles_all_but_the_friction_item {
+        use super::*;
+
+        fn act() -> Run {
+            let env = setup();
+            env.ok(&[
+                "--session",
+                "s1",
+                "checkpoint",
+                "settle",
+                "c2.1",
+                "--outcome",
+                "no-update-needed",
+                "--note",
+                "Checked.",
+            ]);
+            env.ok(&[
+                "--session",
+                "s1",
+                "checkpoint",
+                "settle",
+                "c2.2",
+                "--outcome",
+                "still-open",
+                "--note",
+                "Checked.",
+            ]);
+            env.run(&[
+                "--session",
+                "s1",
+                "checkpoint",
+                "settle",
+                "c2.3",
+                "--outcome",
+                "no-promise",
+            ])
+        }
+
+        #[test]
+        fn then_it_counts_one_pending_item() {
+            let stdout = act().stdout;
+            assert!(
+                stdout.contains("c2 has 1 pending item; next: c2.4 [friction] "),
+                "{stdout}"
+            );
+        }
+    }
+
+    mod when_s1_settles_the_last_item {
+        use super::*;
+
+        fn act() -> Run {
+            let env = setup();
+            env.ok(&[
+                "--session",
+                "s1",
+                "checkpoint",
+                "settle",
+                "c2.1",
+                "--outcome",
+                "no-update-needed",
+                "--note",
+                "Checked.",
+            ]);
+            env.ok(&[
+                "--session",
+                "s1",
+                "checkpoint",
+                "settle",
+                "c2.2",
+                "--outcome",
+                "still-open",
+                "--note",
+                "Checked.",
+            ]);
+            env.ok(&[
+                "--session",
+                "s1",
+                "checkpoint",
+                "settle",
+                "c2.3",
+                "--outcome",
+                "no-promise",
+            ]);
+            env.run(&[
+                "--session",
+                "s1",
+                "checkpoint",
+                "settle",
+                "c2.4",
+                "--outcome",
+                "none",
+            ])
+        }
+
+        #[test]
+        fn then_it_says_the_checkpoint_is_fully_settled() {
+            let stdout = act().stdout;
+            assert!(
+                stdout
+                    .lines()
+                    .any(|line| line == "The checkpoint c2 is fully settled."),
+                "{stdout}"
+            );
+        }
+    }
+
     mod when_s1_logs_a_line {
         use super::*;
 
