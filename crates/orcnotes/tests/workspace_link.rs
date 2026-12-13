@@ -1131,6 +1131,159 @@ mod refusals {
         }
     }
 
+    /// Round 3 of PR #209's review, M (#213): the pc followed the advice,
+    /// so the mac's `app`, renamed from `repo`, is linked here beside the
+    /// pc's `tools`, which was `repo` here first.
+    mod given_the_pc_linked_the_macs_workspace_by_following_the_reserved_name_advice {
+        use super::*;
+
+        fn linked() -> (SyncService, Env, Env) {
+            let (service, mac, pc) = setup();
+            let other = pc.root.path().join("elsewhere").join("repo");
+            std::fs::create_dir_all(other.join(".git")).unwrap();
+            let run = |args: &[&str]| {
+                let mut all = vec!["--json"];
+                all.extend_from_slice(args);
+                let done = pc.run_with(&other, &all, &[]).json();
+                assert_eq!(done["ok"], true, "{args:?}: {done}");
+            };
+            run(&["init"]);
+            run(&["session", "start", "o1", "--harness", "claude-code"]);
+            let pending = pc
+                .run_with(
+                    &other,
+                    &["--json", "--session", "o1", "instructions", "pending"],
+                    &[],
+                )
+                .json();
+            for instruction in pending["data"]["pending_instructions"].as_array().unwrap() {
+                run(&[
+                    "--session",
+                    "o1",
+                    "instructions",
+                    "ack",
+                    instruction["id"].as_str().unwrap(),
+                ]);
+            }
+            run(&[
+                "--session",
+                "o1",
+                "workspace",
+                "rename",
+                "tools",
+                "--reason",
+                "The other checkout is the tools.",
+            ]);
+            let refused = link(&pc, &["repo", "--reason", REASON]);
+            let why = "'The pc has its own repo workspace.'";
+            follow(
+                &mac,
+                &advice(&refused, "orcnotes --session"),
+                &[("<session>", "s1"), ("<new-name>", "app"), ("'<why>'", why)],
+            );
+            mac.ok(&["sync", "now"]);
+            follow(&pc, &advice(&refused, "orcnotes sync now"), &[]);
+            let done = follow(
+                &pc,
+                &advice(&refused, "orcnotes workspace link"),
+                &[("<new-name>", "app"), ("'<why>'", why)],
+            );
+            assert_eq!(done["ok"], true, "{done}");
+            (service, mac, pc)
+        }
+
+        #[test]
+        fn when_repo_is_named_with_workspace_then_it_is_refused_naming_tools() {
+            let (_service, _mac, pc) = linked();
+
+            let refused = json_outside(&pc, &["--workspace", "repo", "workspace", "show"]);
+
+            assert_eq!(
+                (
+                    refused["error"]["code"].as_str(),
+                    refused["error"]["details"]["now"].as_str()
+                ),
+                (Some("WORKSPACE_RENAMED"), Some("tools")),
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn when_a_reference_to_repo_is_shown_then_it_is_refused_naming_tools() {
+            let (_service, _mac, pc) = linked();
+
+            let refused = json_outside(&pc, &["show", "orcnotes://repo/entry/e1"]);
+
+            assert_eq!(
+                (
+                    refused["error"]["code"].as_str(),
+                    refused["error"]["details"]["now"].as_str()
+                ),
+                (Some("WORKSPACE_RENAMED"), Some("tools")),
+                "{refused}"
+            );
+        }
+    }
+
+    /// Round 3 of PR #209's review, M (#213): the pc links the mac's
+    /// `app`, renamed from `repo`, while the pc's own workspace is still
+    /// named `repo`, and only then renames its own to `tools`.
+    mod given_the_pc_renamed_its_repo_after_linking_the_macs_former_repo {
+        use super::*;
+
+        #[test]
+        fn when_repo_is_named_with_workspace_then_it_is_refused_naming_tools() {
+            let (_service, mac, pc) = setup();
+            let why = "The pc has its own repo workspace.";
+            mac.write(&["workspace", "rename", "app", "--reason", why]);
+            mac.ok(&["sync", "now"]);
+            pc.ok(&["sync", "now"]);
+            let other = pc.root.path().join("elsewhere").join("repo");
+            std::fs::create_dir_all(other.join(".git")).unwrap();
+            let run = |args: &[&str]| {
+                let mut all = vec!["--json"];
+                all.extend_from_slice(args);
+                let done = pc.run_with(&other, &all, &[]).json();
+                assert_eq!(done["ok"], true, "{args:?}: {done}");
+                done
+            };
+            run(&["init"]);
+            let linked = link(&pc, &["app", "--reason", REASON]);
+            assert_eq!(linked["ok"], true, "{linked}");
+            run(&["session", "start", "o1", "--harness", "claude-code"]);
+            let pending = run(&["--session", "o1", "instructions", "pending"]);
+            for instruction in pending["data"]["pending_instructions"].as_array().unwrap() {
+                run(&[
+                    "--session",
+                    "o1",
+                    "instructions",
+                    "ack",
+                    instruction["id"].as_str().unwrap(),
+                ]);
+            }
+            run(&[
+                "--session",
+                "o1",
+                "workspace",
+                "rename",
+                "tools",
+                "--reason",
+                "The other checkout is the tools.",
+            ]);
+
+            let refused = json_outside(&pc, &["--workspace", "repo", "workspace", "show"]);
+
+            assert_eq!(
+                (
+                    refused["error"]["code"].as_str(),
+                    refused["error"]["details"]["now"].as_str()
+                ),
+                (Some("WORKSPACE_RENAMED"), Some("tools")),
+                "{refused}"
+            );
+        }
+    }
+
     /// Review of PR #209, M1: the copy waits to pull operations again, so
     /// its cursor is ahead of what it applied.
     mod given_a_copy_that_waits_to_pull_again {
