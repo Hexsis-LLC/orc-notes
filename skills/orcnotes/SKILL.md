@@ -192,6 +192,12 @@ While an entry is in such a status, `entry edit` that changes the body (`--body`
 
 **Reading notes.** No other view prints a note's text; JSON entries carry `has_human_note`, and history names the changed field `human_note`. Read a note with `orcnotes entry human-note <entry> [--version <n>]`.
 
+## Waiting on you
+
+`orcnotes waiting` lists what waits on the user: each live entry in a status that needs the human, in the workspace or, with `--session <name>`, in one session, longest waiting first. It takes `--workspace` and `--machine` as other reads do, so `orcnotes waiting --workspace <workspace> --machine <machine>` reads another machine's read-only copy. It only reads, so no hold refuses it. Its section `Waiting on you (<n>)` gives each entry's ID, status, title, and session, how long it has waited and since when, and the text under its human note's `## What I need from you` heading. An entry has waited since the earliest version from which every version up to now has had a status that needs the human, by the time each version was written, so every machine gives the same time. A note from before the shape rule has no such heading: the line then gives the `orcnotes entry human-note <entry>` command that prints the note. An empty section says `none`. JSON: `{waiting_on_human: [{entry, title, session, status, waiting_since, waiting_secs, need, owner}]}`, `need` null when the note has no such section, and `owner` the session's `{session, harness, machine}` as other reads give it.
+
+**The "Waiting on you" section.** While any entry waits on the user, every status update you give, and every reply that reports progress, ends with its own "Waiting on you" section. It lists each item in plain words, with how long it has waited and what the person must do. Never fold it into one line at the end, and never leave it out because nothing changed since the last update. Build it from `orcnotes waiting`: where your harness shows command output to the user, paste its list rather than retyping it.
+
 ## Session log
 
 Each session keeps a log: a chronological, append-only journal whose lines each have their text, time, and session. Log what isn't one entry's state: decisions, approvals, merges, the user's answers, and handoffs. An entry's own progress belongs in the entry, its status, body, and next step.
