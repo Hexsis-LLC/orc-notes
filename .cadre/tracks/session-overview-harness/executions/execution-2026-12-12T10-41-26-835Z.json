@@ -13,7 +13,7 @@
   "executionId": "2026-12-12T10-41-26-835Z",
   "trackId": "session-overview-harness",
   "status": "in_progress",
-  "checkpoint": "T3.2:completed",
+  "checkpoint": "T3.4:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -438,16 +438,27 @@
         "P2",
         "T3.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "18b0a9d3",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: SessionsMenu.test.ts (Overview link before Log), versions.svelte.test.ts, log.svelte.test.ts, workspaces.svelte.test.ts (a copy's card links to /m/id-mac/w/ai-share/session/lead/overview, no nested link), MapScreen.svelte.test.ts (a session map's header opens its Overview), MapView.svelte.test.ts (lane names link to each session's Overview), EntryDetail and HumanNote tests. Full vitest 1132 pass; svelte-check 0 errors 0 warnings; eslint clean on touched files; svelte-autofixer clean on SessionLink, SessionsMenu, WorkspaceHeader, MapScreen, MapView, WorkspaceCard, EntryDetail, HumanNote, VersionList, the version page and the Log page; scripts/check-names.sh clean.",
+      "approval": "Orchestrator's go-ahead for phase 3 on 2026-12-13 under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A shared SessionLink component links every session name (version by-lines, entry detail, human note, Log heading, workspace cards, map lanes) to the session's Overview.",
+          "A session map had no header; MapScreen now shows one with the session's name and an 'Open overview' link.",
+          "Map lane labels used to open the session map; they now open the Overview, which links back to the session map."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.4: harness display names from the harness list, and Add a project's Other harness.",
+        "sources": []
+      }
     },
     "T3.4": {
       "commitGroup": "harness-names",
@@ -459,16 +470,30 @@
         "P2",
         "T3.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "65c372c8",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first. harness.svelte.test.ts: built-in names before any read, an unknown ID shows as itself, a registered harness by its display name, and the follower reads once and again on data-changed, refresh and sync-changed (the sync-changed test was checked to fail with the listener removed). Display-name tests for a registered harness: Sessions menu, workspace card, Overview (heading, moves, harness group), human note's Answer line, Instructions screen's harness group, Other machines' harness group. add-project.svelte.test.ts: Other harness shows ID and display name fields, Copy prompt off until both are given, the prompt carries harness_name, the core's ID refusal shows inline with the ID field invalid and Copy off, and going back to a built-in drops the name. Desktop: setup_prompt tests for a named other harness (registers it) and a non-kebab ID (INVALID_NAME); the dev fixtures' sample prompts now include pi-agent and still equal the core's text. Full vitest 1154 pass; svelte-check 0/0; eslint clean on touched files; svelte-autofixer clean on the Add a project page, harness.svelte.ts, WorkspaceCard, the root layout and FollowHarnesses; cargo fmt --check and clippy -D warnings clean on orcnotes-desktop; scripts/check-names.sh clean.",
+      "approval": "Orchestrator's go-ahead for phase 3 on 2026-12-13 under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "harness names live in $lib/format/harness.svelte.ts: harnessName reads the root layout's live harnesses read (followHarnesses), falling back to the built-in names and then the ID; setHarnesses gives a fixed list for tests.",
+          "Settings' skill rows still call harnessName; the built-in names are the same either way, so they keep them.",
+          "Add a project's Other harness reads nothing until both its ID and display name are given, and says so; the core's refusal of the ID marks the ID field invalid, a session refusal the session field.",
+          "The dev fixtures hold the core's pi-agent prompt and rename it for any other well-formed ID."
+        ],
+        "failedApproaches": [
+          "Writing the list into module state from an $effect: svelte-autofixer flags a state write inside an effect, so harnessName reads the live query directly."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.5: the Overview in the layout tests at every width, light and dark, and the headless screenshots.",
+        "sources": []
+      }
     },
     "T3.5": {
       "commitGroup": "overview-layout",
