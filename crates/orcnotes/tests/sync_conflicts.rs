@@ -1526,4 +1526,145 @@ mod given_the_pc_started_a_session_the_mac_had_started_by_that_name {
             assert_eq!(log_texts(&machines.pc, false), Vec::<String>::new());
         }
     }
+
+    /// The pc's conflict's ID.
+    fn id_of(machines: &Machines) -> String {
+        the_conflict(machines)["id"].as_str().unwrap().to_owned()
+    }
+
+    /// A start whose name another machine's session holds never applies,
+    /// that session deleted or not, so every hint leads to dropping it and
+    /// starting under another name (review round 3 of PR #212, L).
+    mod when_the_pc_follows_the_conflicts_hints {
+        use super::*;
+
+        #[test]
+        fn then_a_write_in_the_held_session_is_refused_offering_no_redo() {
+            let machines = two_sessions_of_one_name();
+
+            let message = refused(
+                &machines.pc,
+                &["--session", "both", "log", "add", "Once more."],
+            )["message"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+
+            assert!(!message.contains("--redo"), "{message}");
+        }
+
+        #[test]
+        fn then_a_write_in_the_held_session_is_refused_saying_to_start_under_another_name() {
+            let machines = two_sessions_of_one_name();
+
+            let message = refused(
+                &machines.pc,
+                &["--session", "both", "log", "add", "Once more."],
+            )["message"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+
+            assert!(
+                message.contains("start the session under another name"),
+                "{message}"
+            );
+        }
+
+        #[test]
+        fn then_sync_show_offers_only_the_drop() {
+            let machines = two_sessions_of_one_name();
+            let id = id_of(&machines);
+
+            assert_eq!(
+                the_conflict(&machines)["commands"],
+                serde_json::json!([format!("orcnotes sync settle {id} --drop --reason <why>")])
+            );
+        }
+
+        #[test]
+        fn then_sync_show_names_no_session_command() {
+            let machines = two_sessions_of_one_name();
+
+            let message = the_conflict(&machines)["message"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+
+            assert!(!message.contains("orcnotes session"), "{message}");
+        }
+
+        #[test]
+        fn then_starting_the_session_again_is_refused_as_held_by_the_conflict() {
+            let machines = two_sessions_of_one_name();
+
+            assert_eq!(
+                refused(
+                    &machines.pc,
+                    &["session", "start", "both", "--harness", "codex"]
+                )["code"],
+                "SYNC_CONFLICT_PENDING"
+            );
+        }
+
+        #[test]
+        fn then_a_redo_is_refused_as_invalid_input() {
+            let machines = two_sessions_of_one_name();
+            let id = id_of(&machines);
+
+            assert_eq!(
+                refused(
+                    &machines.pc,
+                    &["sync", "settle", &id, "--redo", "--reason", WHY]
+                )["code"],
+                "INVALID_INPUT"
+            );
+        }
+
+        #[test]
+        fn then_dropping_it_and_starting_under_another_name_starts_that_session() {
+            let machines = two_sessions_of_one_name();
+            let id = id_of(&machines);
+            json(
+                &machines.pc,
+                &["sync", "settle", &id, "--drop", "--reason", WHY],
+            );
+
+            let started = json(
+                &machines.pc,
+                &["session", "start", "both-pc", "--harness", "codex"],
+            );
+
+            assert_eq!(started["session"]["name"], "both-pc");
+        }
+    }
+
+    mod when_the_mac_deletes_its_session_and_the_pc_redoes_it {
+        use super::*;
+
+        #[test]
+        fn then_the_refusal_names_no_session_command() {
+            let machines = two_sessions_of_one_name();
+            machines.mac.ack_pending("both");
+            // The first close stores its close instructions as pending.
+            machines.mac.run(&["session", "close", "both"]);
+            machines.mac.ack_pending("both");
+            machines.mac.ok(&["session", "close", "both"]);
+            machines
+                .mac
+                .ok(&["session", "delete", "both", "--reason", WHY]);
+            machines.sync_all();
+            let id = id_of(&machines);
+
+            let message = refused(
+                &machines.pc,
+                &["sync", "settle", &id, "--redo", "--reason", WHY],
+            )["message"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+
+            assert!(!message.contains("orcnotes session"), "{message}");
+        }
+    }
 }

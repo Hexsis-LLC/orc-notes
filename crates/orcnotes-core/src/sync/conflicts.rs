@@ -67,6 +67,28 @@ impl Conflict {
     pub fn id(&self) -> Option<String> {
         (self.number > 0).then(|| format!("sc{}", self.number))
     }
+
+    /// Whether it's a session's start refused because another machine's
+    /// session holds its name. A deleted session keeps its name, so the
+    /// start never applies again: it can only be dropped, and the session
+    /// started under another name (review round 3 of PR #212, L).
+    pub fn is_taken_name(&self) -> bool {
+        self.kind == "session.start" && self.code == "SESSION_EXISTS"
+    }
+
+    /// Its refusal as shown and in the refusals of writes it holds. A taken
+    /// name's says only what happened: the start's own advice is for a name
+    /// taken on one machine, and here leads back to the conflict.
+    pub fn refusal(&self) -> String {
+        if self.is_taken_name() {
+            format!(
+                "another machine's session holds the name '{}', and names are unique regardless of case, deleted sessions included, so this start never applies",
+                self.session_name.as_deref().unwrap_or("?")
+            )
+        } else {
+            self.message.clone()
+        }
+    }
 }
 
 /// The session an operation acts in, by global ID: its acting session, or

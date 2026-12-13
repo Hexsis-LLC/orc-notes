@@ -23,7 +23,14 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
     match command {
         SessionCommand::Start { name, harness } => {
             let folder = ctx.named_folder()?;
+            let replaying = ctx.is_replaying();
             let (started, due) = ctx.write(|tx, workspace| {
+                // While this machine's start of a session by that name is
+                // held, its next step is to drop it, not to start it again
+                // (review round 3 of PR #212, L).
+                if !replaying {
+                    crate::context::ensure_no_conflicting_start(tx, workspace, name)?;
+                }
                 let started = session::start(tx, workspace, name, harness)?;
                 if let Some(folder) = &folder {
                     orcnotes_core::workspace::record_folder(tx, workspace, folder)?;

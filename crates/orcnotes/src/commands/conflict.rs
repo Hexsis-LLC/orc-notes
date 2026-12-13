@@ -103,10 +103,17 @@ fn commands(listed: &Listed, holdings: &Holdings) -> Vec<String> {
         .as_ref()
         .is_some_and(|this| this.id == conflict.machine);
     match conflict.id() {
-        Some(id) if listed.copy.is_none() && mine && conflict.settled_at.is_none() => vec![
-            format!("orcnotes sync settle {id} --redo --reason <why>"),
-            format!("orcnotes sync settle {id} --drop --reason <why>"),
-        ],
+        Some(id) if listed.copy.is_none() && mine && conflict.settled_at.is_none() => {
+            let drop = format!("orcnotes sync settle {id} --drop --reason <why>");
+            if conflict.is_taken_name() {
+                vec![drop]
+            } else {
+                vec![
+                    format!("orcnotes sync settle {id} --redo --reason <why>"),
+                    drop,
+                ]
+            }
+        }
         _ => Vec::new(),
     }
 }
@@ -120,7 +127,7 @@ fn to_json(listed: &Listed, holdings: &Holdings) -> Value {
         "machine": name_of(holdings, &conflict.machine),
         "kind": conflict.kind,
         "code": conflict.code,
-        "message": conflict.message,
+        "message": conflict.refusal(),
         "held": conflict.held.iter().map(|held| json!({"op": held.op, "kind": held.kind})).collect::<Vec<_>>(),
         "raised_at": conflict.raised_at,
         "settled": conflict.settled_at.as_ref().map(|at| json!({
@@ -155,7 +162,9 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
         ),
         format!(
             "  its {} was refused where the sync service ordered it: {}: {}",
-            conflict.kind, conflict.code, conflict.message
+            conflict.kind,
+            conflict.code,
+            conflict.refusal()
         ),
         format!("  holds {}: {}", held.len(), held.join(", ")),
     ];
@@ -175,6 +184,9 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
         lines.push(format!("  settled on {machine}, by the session's agent"));
     } else if !commands.is_empty() {
         lines.push(format!("  settle: {}", commands.join(" or ")));
+        if conflict.is_taken_name() {
+            lines.push("  then start the session under another name".to_owned());
+        }
     }
     lines.join("\n")
 }
@@ -220,6 +232,17 @@ pub fn settle(id: &str, redo: bool, reason: &str, ctx: &mut Context) -> CommandR
     };
     if conflict.machine != this.id {
         return Err(on_other_machine(id, &conflict, &holdings).into());
+    }
+    if redo && conflict.is_taken_name() && conflict.settled_at.is_none() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{id} holds this machine's start of the session '{}', whose name another machine's session holds, deleted or not, so it never applies and can't be redone; run `orcnotes sync settle {id} --drop --reason <why>`, then start the session under another name",
+                conflict.session_name.as_deref().unwrap_or("?")
+            ),
+        )
+        .with_details(json!({ "conflict": id, "session": conflict.session_name }))
+        .into());
     }
     if let Some(at) = &conflict.settled_at {
         return Err(Error::new(
@@ -322,10 +345,17 @@ fn settle_here(ctx: &mut Context, number: i64, settlement: &str, redo: bool) -> 
 fn on_other_machine(id: &str, conflict: &Conflict, holdings: &Holdings) -> Error {
     let machine = name_of(holdings, &conflict.machine);
     let session = conflict.session_name.as_deref().unwrap_or("?");
+    let settles = if conflict.is_taken_name() {
+        format!("run `orcnotes sync settle {id} --drop --reason <why>` on {machine}")
+    } else {
+        format!(
+            "run `orcnotes sync settle {id} --redo --reason <why>` or `--drop --reason <why>` on {machine}"
+        )
+    };
     Error::new(
         ErrorCode::InvalidInput,
         format!(
-            "{id} holds the session '{session}' on {machine}, and only that session's agent settles it: run `orcnotes sync settle {id} --redo --reason <why>` or `--drop --reason <why>` on {machine}"
+            "{id} holds the session '{session}' on {machine}, and only that session's agent settles it: {settles}"
         ),
     )
     .with_details(json!({ "conflict": id, "machine": machine, "session": session }))

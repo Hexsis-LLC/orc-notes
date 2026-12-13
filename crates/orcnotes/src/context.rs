@@ -790,13 +790,23 @@ fn held_by(session: &str, conflict: &orcnotes_core::sync::conflicts::Conflict) -
         ),
     };
     let message = match conflict.id() {
+        Some(id) if conflict.is_taken_name() => format!(
+            "the session '{}' is held by the sync conflict {id}: its {} was refused where the sync service ordered it ({}: {}){together}; let the held operations go with `orcnotes sync settle {id} --drop --reason <why>`, then start the session under another name (reads and the sync commands still work)",
+            session,
+            conflict.kind,
+            conflict.code,
+            conflict.refusal()
+        ),
         Some(id) => format!(
             "the session '{}' is held by the sync conflict {id}: its {} was refused where the sync service ordered it ({}: {}){together}; read it with `orcnotes sync show {id}`, then put right what refused it and run `orcnotes sync settle {id} --redo --reason <why>`, or let the held operations go with `orcnotes sync settle {id} --drop --reason <why>` (reads and the sync commands still work)",
             session, conflict.kind, conflict.code, conflict.message
         ),
         None => format!(
             "the session '{}' is held by a sync conflict: its {} was refused when this machine applied it again after another machine's work ({}: {}){together}; run `orcnotes sync now`, which gives the conflict its ID, then `orcnotes sync show` for the commands that settle it (reads and the sync commands still work)",
-            session, conflict.kind, conflict.code, conflict.message
+            session,
+            conflict.kind,
+            conflict.code,
+            conflict.refusal()
         ),
     };
     Error::new(ErrorCode::SyncConflictPending, message).with_details(serde_json::json!({
