@@ -71,6 +71,9 @@ pub enum Command {
     Map(MapArgs),
     /// List the entries changed since a time, duration, or version.
     Changes(ChangesArgs),
+    /// List what waits on the human: each entry in a status that needs the
+    /// human, with how long it has waited and what its human note asks.
+    Waiting,
     /// List the session log, or write a line in it.
     Log(LogArgs),
     /// Record friction, settle it under the user's policy, and read it.
@@ -219,9 +222,11 @@ impl Command {
                 | FogCommand::Move { .. }
                 | FogCommand::Dismiss { .. } => Kind::Write,
             },
-            Command::Map(_) | Command::Changes(_) | Command::Link(_) | Command::Show(_) => {
-                Kind::Read
-            }
+            Command::Map(_)
+            | Command::Changes(_)
+            | Command::Waiting
+            | Command::Link(_)
+            | Command::Show(_) => Kind::Read,
             Command::Log(args) => match &args.command {
                 None => Kind::Read,
                 Some(LogCommand::Add { .. }) => Kind::Write,
@@ -355,7 +360,7 @@ impl Command {
                 Some(_) => Some(MAPS_AN_ENTRY),
                 None => uses(true),
             },
-            Command::Changes(_) | Command::Log(_) => uses(true),
+            Command::Changes(_) | Command::Waiting | Command::Log(_) => uses(true),
             Command::Friction(command) => match command {
                 FrictionCommand::List { .. } | FrictionCommand::Show { .. } => uses(false),
                 FrictionCommand::Policy(args) => match &args.command {
@@ -541,9 +546,11 @@ impl Command {
                 | FogCommand::Move { .. }
                 | FogCommand::Dismiss { .. } => takes(true),
             },
-            Command::Map(_) | Command::Changes(_) | Command::Link(_) | Command::Show(_) => {
-                takes(false)
-            }
+            Command::Map(_)
+            | Command::Changes(_)
+            | Command::Waiting
+            | Command::Link(_)
+            | Command::Show(_) => takes(false),
             Command::Log(args) => match &args.command {
                 None => takes(false),
                 Some(LogCommand::Add { .. }) => takes(true),

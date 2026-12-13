@@ -142,6 +142,7 @@ mod tests {
         "orcnotes fog history <fog>",
         "orcnotes map --entry",
         "orcnotes changes --since",
+        "orcnotes waiting",
         "orcnotes log --since --limit",
         "orcnotes log add <text> --entry --follow-up --follow-up-next --follow-up-by --follow-up-runs-on --follow-up-workflow --follow-up-status --next-step --next-by --runs-on",
         "orcnotes friction",

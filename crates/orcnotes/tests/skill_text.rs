@@ -111,6 +111,30 @@ mod given_the_repository_skill {
         );
     }
 
+    // While anything waits on the human, every update ends with its own
+    // "Waiting on you" section, built from `orcnotes waiting`
+    // (wake-triggers-deadlines FR-026).
+    #[test]
+    fn then_its_waiting_on_you_section_has_every_update_end_with_its_own_section() {
+        assert!(
+            skill_section("## Waiting on you")
+                .contains("ends with its own \"Waiting on you\" section")
+        );
+    }
+
+    #[test]
+    fn then_its_waiting_on_you_section_builds_the_section_from_orcnotes_waiting() {
+        assert!(skill_section("## Waiting on you").contains("Build it from `orcnotes waiting`"));
+    }
+
+    #[test]
+    fn then_its_waiting_on_you_section_never_leaves_it_out_because_nothing_changed() {
+        assert!(
+            skill_section("## Waiting on you")
+                .contains("never leave it out because nothing changed")
+        );
+    }
+
     #[test]
     fn then_it_mentions_orcnotes_session_only_to_say_it_was_removed() {
         let other: Vec<&str> = SKILL

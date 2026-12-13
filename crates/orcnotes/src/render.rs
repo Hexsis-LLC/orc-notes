@@ -11,11 +11,7 @@ use orcnotes_core::version::Snapshot;
 
 /// One entry as a list line.
 pub fn entry_line(entry: &EntrySummary) -> String {
-    // Its owner's harness and machine, once a machine is known: on a
-    // connected machine, or reading another's copy (sync-service FR-029).
-    let owner = machine_of(entry.owner.machine.as_ref())
-        .map(|machine| format!(" ({}) on {machine}", entry.owner.harness))
-        .unwrap_or_default();
+    let owner = owner_suffix(&entry.owner);
     let mut line = format!(
         "{}  [{}/{}]  {}  (session {}{owner}, changed {})",
         entry.id,
@@ -236,6 +232,16 @@ pub fn session_line(session: &Session) -> String {
 
 /// The machine a row names, or else the one whose work is read, when one
 /// is known (sync-service FR-029).
+/// An entry owner's harness and machine after its session's name, as
+/// ` (claude-code) on mac`, once a machine is known: on a connected
+/// machine, or reading another's copy (sync-service FR-029); empty
+/// otherwise.
+pub fn owner_suffix(owner: &orcnotes_core::entry::Owner) -> String {
+    machine_of(owner.machine.as_ref())
+        .map(|machine| format!(" ({}) on {machine}", owner.harness))
+        .unwrap_or_default()
+}
+
 fn machine_of(machine: Option<&orcnotes_core::machine::MachineRef>) -> Option<String> {
     machine
         .map(|machine| machine.name.clone())

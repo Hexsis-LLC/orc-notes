@@ -1,0 +1,283 @@
+//! `orcnotes waiting`: what waits on the human, with how long and what the
+//! human note asks (wake-triggers-deadlines FR-020 to FR-025).
+
+mod support;
+
+use serde_json::Value;
+use support::sync_service::SyncService;
+use support::{Env, noted};
+
+/// A session `s1` with e1, a question asked of the human, and e2, work in
+/// progress.
+fn asked() -> Env {
+    let env = Env::with_session();
+    env.write(&[
+        "entry",
+        "add",
+        "Pick a name",
+        "--workflow",
+        "question",
+        "--status",
+        "asked",
+        "--human-note",
+        &noted("Names."),
+    ]);
+    env.write(&[
+        "entry",
+        "add",
+        "Ship it",
+        "--workflow",
+        "work",
+        "--status",
+        "todo",
+    ]);
+    env
+}
+
+fn waiting_ids(envelope: &Value) -> Vec<String> {
+    envelope["data"]["waiting_on_human"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["entry"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The backticked commands in `text` that start with `orcnotes`, without
+/// the program name.
+fn quoted_commands(text: &str) -> Vec<Vec<String>> {
+    text.split('`')
+        .skip(1)
+        .step_by(2)
+        .filter_map(|quoted| quoted.strip_prefix("orcnotes "))
+        .map(|command| command.split(' ').map(str::to_owned).collect())
+        .collect()
+}
+
+mod given_an_entry_asked_of_the_human {
+    use super::*;
+
+    mod when_waiting_is_read_as_text {
+        use super::*;
+
+        fn act() -> String {
+            asked().ok(&["waiting"]).stdout
+        }
+
+        #[test]
+        fn then_it_counts_what_waits_in_its_heading() {
+            assert!(act().contains("Waiting on you (1):"), "{}", act());
+        }
+
+        #[test]
+        fn then_it_says_how_long_the_entry_has_waited() {
+            let stdout = act();
+            let line = stdout.lines().find(|line| line.contains("e1")).unwrap();
+            assert!(
+                line.contains(": waiting ") && line.contains("s, since "),
+                "{line}"
+            );
+        }
+
+        #[test]
+        fn then_it_gives_what_the_human_note_needs_from_the_person() {
+            assert!(act().contains("What I need from you:\n      An answer."));
+        }
+
+        #[test]
+        fn then_it_leaves_out_an_entry_that_doesnt_need_the_human() {
+            assert!(!act().contains("Ship it"));
+        }
+    }
+
+    mod when_waiting_is_read_as_json {
+        use super::*;
+
+        fn act() -> Value {
+            asked().json(&["waiting"])
+        }
+
+        #[test]
+        fn then_it_lists_the_entry() {
+            assert_eq!(waiting_ids(&act()), ["e1"]);
+        }
+
+        #[test]
+        fn then_the_item_gives_when_it_began_waiting() {
+            assert!(act()["data"]["waiting_on_human"][0]["waiting_since"].is_string());
+        }
+
+        #[test]
+        fn then_the_item_gives_the_notes_need() {
+            assert_eq!(act()["data"]["waiting_on_human"][0]["need"], "An answer.");
+        }
+    }
+}
+
+mod given_nothing_waits_on_the_human {
+    use super::*;
+
+    #[test]
+    fn when_waiting_is_read_then_its_section_says_none() {
+        let env = Env::with_session();
+        assert_eq!(
+            env.ok(&["waiting"]).stdout.trim(),
+            "Waiting on you (0): none"
+        );
+    }
+}
+
+mod given_an_entry_whose_note_predates_the_shape_rule {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = asked();
+        env.sql("UPDATE entries SET human_note = 'Please decide the name.' WHERE number = 1");
+        env
+    }
+
+    #[test]
+    fn when_waiting_is_read_as_json_then_it_has_a_human_note() {
+        assert_eq!(
+            setup().json(&["waiting"])["data"]["waiting_on_human"][0]["has_human_note"],
+            true
+        );
+    }
+
+    #[test]
+    fn when_waiting_is_read_as_json_then_its_need_is_null() {
+        assert!(setup().json(&["waiting"])["data"]["waiting_on_human"][0]["need"].is_null());
+    }
+
+    #[test]
+    fn when_the_command_its_text_gives_is_run_then_it_prints_the_note() {
+        let env = setup();
+        let stdout = env.ok(&["waiting"]).stdout;
+        let commands = quoted_commands(&stdout);
+        assert_eq!(commands.len(), 1, "{stdout}");
+        let args: Vec<&str> = commands[0].iter().map(String::as_str).collect();
+        assert!(env.ok(&args).stdout.contains("Please decide the name."));
+    }
+}
+
+mod given_an_entry_waiting_with_no_human_note {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = asked();
+        env.sql("UPDATE entries SET human_note = NULL WHERE number = 1");
+        env
+    }
+
+    #[test]
+    fn when_waiting_is_read_as_text_then_it_says_the_entry_has_no_human_note() {
+        assert!(
+            setup()
+                .ok(&["waiting"])
+                .stdout
+                .contains("    It has no human note.")
+        );
+    }
+
+    #[test]
+    fn when_waiting_is_read_as_json_then_it_has_no_human_note() {
+        assert_eq!(
+            setup().json(&["waiting"])["data"]["waiting_on_human"][0]["has_human_note"],
+            false
+        );
+    }
+}
+
+mod given_entries_waiting_in_two_sessions {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = asked();
+        env.ok(&["session", "start", "s2", "--harness", "claude-code"]);
+        env.ack_pending("s2");
+        env.ok(&[
+            "--session",
+            "s2",
+            "entry",
+            "add",
+            "Another ask",
+            "--workflow",
+            "question",
+            "--status",
+            "asked",
+            "--human-note",
+            &noted("Other."),
+        ]);
+        env
+    }
+
+    #[test]
+    fn when_waiting_is_read_for_one_session_then_only_its_entries_are_listed() {
+        assert_eq!(
+            waiting_ids(&setup().json(&["--session", "s2", "waiting"])),
+            ["e3"]
+        );
+    }
+
+    #[test]
+    fn when_waiting_is_read_for_a_session_that_doesnt_exist_then_it_is_refused_as_not_found() {
+        let envelope = setup()
+            .run(&["--json", "--session", "typo", "waiting"])
+            .json();
+        assert_eq!(envelope["error"]["code"], "SESSION_NOT_FOUND");
+    }
+}
+
+mod given_the_macs_asked_entry_held_on_the_pc {
+    use super::*;
+
+    /// The Mac's repository workspace `repo`, with e1 asked of the human,
+    /// fetched into the PC's copy of the Mac.
+    fn setup() -> (SyncService, Env) {
+        let service = SyncService::start();
+        let (_, mac_token) = service.add_machine("mac");
+        let mac = asked();
+        mac.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &mac_token,
+            "--share-workspaces",
+        ]);
+        mac.ok(&["sync", "now"]);
+        let (_, pc_token) = service.add_machine("pc");
+        let pc = Env::new();
+        pc.run_with(&pc.outside(), &["init", "--workspace", "notes"], &[]);
+        pc.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &pc_token,
+            "--share-workspaces",
+        ]);
+        pc.ok(&["sync", "now"]);
+        (service, pc)
+    }
+
+    #[test]
+    fn when_waiting_is_read_with_machine_then_it_lists_the_macs_entry() {
+        let (_service, pc) = setup();
+        let envelope = pc
+            .run_with(
+                &pc.outside(),
+                &[
+                    "--json",
+                    "waiting",
+                    "--workspace",
+                    "repo",
+                    "--machine",
+                    "mac",
+                ],
+                &[],
+            )
+            .json();
+        assert_eq!(waiting_ids(&envelope), ["e1"]);
+    }
+}

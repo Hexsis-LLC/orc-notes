@@ -293,6 +293,8 @@ Changed on 2026-11-30: on a connected machine, only this machine's stale session
 
 Changed on 2026-12-01: an entry given a revisit time with `--revisit` isn't overdue until that time, and from then its rule counts from the revisit time; the time is the agent's own, with no built-in limit ([decision](#run-retros-on-sessions-continuously-and-build-what-they-find)).
 
+Changed on 2026-12-14: a parked entry isn't overdue, whether a revisit time or a wake trigger parks it. Once its trigger finishes, its rule counts from the latest of its last check, its passed revisit time, and when the trigger finished. A park by `entry next` or `entry status` requires `--reason` ([decision](#park-entries-until-another-entry-finishes-and-give-them-deadlines)).
+
 ## Require a reason for every consequential change
 
 Accepted on 2026-11-29. A status or a transition can require a reason, and the baseline requires one for every move to `dropped` and for reopening `done`. A reason is also always required to delete an entry, to remove a link, to move an entry or a fog item to another session, to reopen, delete, or restore a session, to dismiss a fog item, to remove an instruction, and for a workflow change that moves entries. Every reason is kept in history: on the entry's version, the workflow change, the session's events, the fog item's events, or the instruction's history ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
@@ -458,6 +460,8 @@ Accepted on 2026-11-29. OR Notes runs each **Checkpoint** for the agent instead 
 The checkpoint replaces the baseline's workspace instruction to list unfinished entries and open fog every 10 writes ([issue #33](https://github.com/exaby73/or-notes/issues/33)). A new workspace's baseline no longer adds it, and the skill tells the agent to remove it from an existing workspace. The defaults change for a workspace only on the user's word, recorded with `--user-said`. This narrows the same two lines as [Refuse writes to an entry whose next step has drifted](#refuse-writes-to-an-entry-whose-next-step-has-drifted), and "CLI updates never change an existing workspace" in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows): the checkpoint and its defaults apply to existing workspaces once the CLI is updated, but the CLI still changes no workspace's workflows or instructions.
 
 Changed on 2026-12-01: a checkpoint also raises `human_step_misplaced`, `blocker_finished`, and `revisit_due` for entries, in that order after `next_step_missing`, and one `checklist_open` item for each entry with open checklist items. An entry parked with a revisit time raises no `next_step_stale` item until that time ([decision](#run-retros-on-sessions-continuously-and-build-what-they-find)).
+
+Changed on 2026-12-14: a checkpoint also raises `deadline_near` from the workspace's deadline warning, 2 days by default, before an entry's deadline, and `deadline_passed` once it has passed, each once per deadline and beside the entry's other items. An entry parked on a wake trigger raises no `next_step_stale` item while the trigger is unfinished, and `blocker_finished` once it finishes. The deadline warning changes only on the user's words, recorded with `--user-said` ([decision](#park-entries-until-another-entry-finishes-and-give-them-deadlines)).
 
 Changed on 2026-12-14: while a checkpoint is open, `log add` goes through when the line declares its promise, with `--follow-up` or `--no-promise`, and meets every other hold as before; an undeclared line stays held. Checkpoints raise no item for a line written with `--no-promise` ([decision](#take-the-recommended-options-for-agent-friction)).
 
@@ -885,6 +889,31 @@ Accepted on 2026-12-13. The owner said, relayed by the orchestrator: "Frontend s
 - Times stay stored and sent in UTC, as RFC 3339 ([ADR 0002](adr/0002-storage-location-and-schema-shape.md), [ADR 0004](adr/0004-cli-output-contract.md)). The front end formats each one into the person's zone, and the core doesn't format times for the app. Where a refusal's message names a date, the front end rewrites it from the refusal's time in its details. What the CLI prints for agents doesn't change, and neither does what the app copies or shows for agents and tools: references, commands, and file paths stay machine-readable.
 - The sync service's web UI shows no UTC time either. It is rendered on the server with no JavaScript ([tech stack](../.cadre/tech-stack.md)), so it can't learn the reader's time zone: the Connect token page says how long the token works, "for the next hour", in place of the UTC time it stops, and the other pages say how long ago a machine was seen. The orchestrator chose this under the owner's standing rules, since a script would change the stack.
 - The front-end tests run in Asia/Kolkata, UTC+5:30, so a time shown in UTC fails them, on CI's UTC runners too, and review screenshots use the time zone of the machine that takes them, never UTC ([desktop-app.md](development/desktop-app.md#check-every-layout)). The desktop crate's tests pin the wording of the two refusals' dates that the front end rewrites.
+
+## Park entries until another entry finishes, and give them deadlines
+
+Accepted on 2026-12-05. Most parked entries wait on an event, so agents invented revisit dates; a due date lived only in a title; and nothing listed what was parked, or how long each item had waited on the person. Of the five options on [issue #140](https://github.com/Hexsis-LLC/orc-notes/issues/140), the owner said: "build 1 (a wake trigger: park an entry until another entry finishes, with a date as a fallback), 2 (a deadline separate from revisit, with a warning before it), and 3 (a deferred view, folded into #102's `waiting` command). Skip 4 (waiting on an outside party) and 5 (recording who agreed)."
+
+So:
+
+1. **A wake trigger.** `--wake-on <entry>` on `entry touch`, `entry next`, and `entry status` parks an entry until another entry finishes, with an optional revisit time as the fallback. The trigger is one of the entry's blockers, and the same write adds the "blocked by" link when it is missing. When the trigger finishes, nothing writes to the parked entry; its next checkpoint raises `blocker_finished`. A parked entry isn't overdue.
+2. **A deadline,** separate from the revisit time: the revisit time is when the agent looks again, and a deadline is when the real world needs the entry. Checkpoints, `session resume`, `orcnotes waiting`, and the app warn before a deadline and when it has passed.
+3. **`orcnotes waiting`** lists what waits on the person, each item with how long it has waited and what its human note asks, then the parked entries, then the entries whose deadline is near or passed.
+
+Waiting on an outside party and recording who agreed to park an entry stay out.
+
+This also settles [issue #102](https://github.com/Hexsis-LLC/orc-notes/issues/102). On 2026-12-04 the owner turned down its first proposal, a required `--asked <how>` on a touch or park: "The 'how it asks' one is not going to solve the issue. What should happen is that, in the instructions, the agent is instructed to ensure that any open questions are visible in the status updates or in the responses they give. Putting it as its own section, 'Hey, these are things still waiting on you,' instead of just one line at the end of a long message. … rather than having the agent put a reason or a method of how it asks (which an agent can still just put whatever it wants and just snooze that message anyway)." So, while any entry waits on the person, the skill has every status update and every reply that reports progress end with its own "Waiting on you" section, built from `orcnotes waiting`, that says for each item how long it has waited and what the person must do; it is never one line at the end, and never left out because nothing changed. The app's Waiting on you shows each item's age and deadline, and the entry view an entry's park and deadline, read-only.
+
+The orchestrator settled these engineering choices: "parked" is derived from the entry's trigger and the trigger's state, so no write follows the trigger's finish; `--wake-on` adds a missing "blocked by" link rather than refusing; a park has one trigger; and the deadline warning is a workspace threshold that changes only on the user's words, like drift and checkpoints.
+
+On 2026-12-14 the owner answered the two questions the track left open, relayed by the orchestrator:
+
+1. The default deadline warning is 2 days: "2 days (Recommended)".
+2. A park by `entry next --revisit` or `entry status --revisit` requires `--reason`: "Require --reason (Recommended)". Every park records why, as `entry touch --note` already does.
+
+The same day the orchestrator put #102's clause "rather than having the agent put a reason or a method of how it asks" to the owner beside answer 2. The owner answered: "Keep --reason required". The two record different things. `--reason` says why the agent parks the entry, for the waiting view and the entry's history. The rejected `--asked` was to record how the agent asked the person, as proof that the person had been told, which an agent could fill in with anything. `--reason` doesn't replace the "Waiting on you" section, which stays the fix #102 asked for.
+
+The Cadre track `wake-triggers-deadlines` builds it ([spec](../.cadre/tracks/wake-triggers-deadlines/spec.md)). This narrows [Enforce the staleness rules agents declare](#enforce-the-staleness-rules-agents-declare) and [Run checkpoints for the agent and settle each item](#run-checkpoints-for-the-agent-and-settle-each-item).
 
 ## Take the recommended options for agent friction
 

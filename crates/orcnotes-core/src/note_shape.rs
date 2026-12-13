@@ -243,6 +243,56 @@ fn sections(text: &str) -> Vec<Section> {
     sections
 }
 
+/// The Markdown under the note's first top-level ATX `## <heading>`, up to
+/// the next top-level level-1 or level-2 heading, trimmed; `None` when the
+/// note has no such heading or nothing but whitespace under it. It reads the
+/// note as [`check`] does, so a heading inside a code block, quote, or list
+/// doesn't count, and deeper headings stay part of the text.
+pub fn section(text: &str, heading: &str) -> Option<String> {
+    let text = without_bom(text);
+    let mut depth = 0usize;
+    // The top-level heading being read: whether it's an ATX `##` one, and
+    // its text so far.
+    let mut open: Option<(bool, String)> = None;
+    // Where the wanted section's text starts, once its heading is read.
+    let mut start: Option<usize> = None;
+    let mut end = text.len();
+    for (event, range) in Parser::new_ext(text, Options::empty()).into_offset_iter() {
+        match event {
+            Event::Start(Tag::Heading { level, .. })
+                if depth == 0 && matches!(level, HeadingLevel::H1 | HeadingLevel::H2) =>
+            {
+                if start.is_some() {
+                    end = range.start;
+                    break;
+                }
+                open = Some((
+                    level == HeadingLevel::H2 && is_atx(&text[range]),
+                    String::new(),
+                ));
+            }
+            Event::End(TagEnd::Heading(_)) if depth == 0 && open.is_some() => {
+                if let Some((atx, read)) = open.take()
+                    && atx
+                    && trim_invisible(&read) == heading
+                {
+                    start = Some(range.end);
+                }
+            }
+            Event::Start(tag) if is_container(&tag) => depth += 1,
+            Event::End(end) if is_container_end(&end) => depth = depth.saturating_sub(1),
+            Event::Text(content) | Event::Code(content) => {
+                if let Some((_, read)) = open.as_mut() {
+                    read.push_str(&content);
+                }
+            }
+            _ => {}
+        }
+    }
+    let found = text[start?..end].trim();
+    visible(found).then(|| found.to_owned())
+}
+
 fn mark_text(sections: &mut [Section]) {
     if let Some(last) = sections.last_mut() {
         last.has_text = true;

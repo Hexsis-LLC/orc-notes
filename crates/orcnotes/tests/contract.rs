@@ -209,6 +209,7 @@ fn shapes() -> Vec<(String, String)> {
         "--human-note",
         &noted("Please answer."),
     ]);
+    record("waiting", env.json(&["waiting"]));
     // The line creates a follow-up, so its `follow_ups` holds an item.
     record(
         "log add",
@@ -1820,6 +1821,10 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     (
         "changes",
         "{changes:[{changed:[_],deleted:_,drifting:_,has_human_note:_,id:_,next_by:_,next_step:_,next_step_changed_at:_,reasons:[{reason:_,version:_}],session:_,status:_,title:_,version:_,written_at:_}],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[{at:_,details:{entry:_,session:_,title:_},fog:_,kind:_,reason:_,session:_,title:_}],friction:{occurrences:[],policy_events:[],settlements:[]},retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_,workspace_renames:[]}",
+    ),
+    (
+        "waiting",
+        "{waiting_on_human:[{entry:_,has_human_note:_,need:_,owner:{harness:_,machine:_,session:_},session:_,status:_,title:_,waiting_secs:_,waiting_since:_}]}",
     ),
     (
         "log add",
