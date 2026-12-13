@@ -14,7 +14,7 @@
   "executionId": "2026-12-13T07-39-13-814Z",
   "trackId": "session-overview-harness",
   "status": "in_progress",
-  "checkpoint": "T4.1:completed",
+  "checkpoint": "T4.3:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -613,16 +613,25 @@
         "P3",
         "T4.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b7b07c23dd9a8bf027ec76385abe8261bd2a4db5",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Affected checks before the push: pnpm lint:docs, task fmt, link and anchor check on the three docs, scripts/check-names.sh (front end, desktop crate and layout suites had run green on the merged tree at c3c92ae9, and phase 4 touched only Markdown and Cadre files). Pushed b7b07c23; PR #205's description rewritten for the whole track with what was and wasn't checked and where the screenshots are (published as a Pane by the orchestrator). CI's task check at b7b07c23: success (run 49083104846).",
+      "approval": "Orchestrator's go-ahead for phase 4 on 2026-12-13 under the owner's standing rules.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "PR #205 already carried the track, so it was updated rather than a new pull request opened; it stays a draft for the orchestrator's review."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.3 User Manual Verification, then the phase 4 checkpoint.",
+        "sources": []
+      }
     },
     "T4.3": {
       "id": "T4.3",
@@ -634,15 +643,15 @@
         "T4.1",
         "T4.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b7b07c23dd9a8bf027ec76385abe8261bd2a4db5",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Run headless by the agent with temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR over a scratch repository. The built CLI's skills install wrote the skill there and skills ack acknowledged it; the installed skill names `orcnotes session resume <name> --harness <harness>` (5 times), says to pass it on every resume, after every compaction too, to register with `orcnotes harness add <id> --name <display name>`, and lists HARNESS_REQUIRED and HARNESS_EXISTS. Then: harness add pi-agent registered it; session start lead --harness pi-agent started; session resume lead without --harness was refused with the exact command naming the recorded harness; resume with --harness pi-agent resumed. The three docs' relative links and anchors resolve, and pnpm lint:docs passes; CI's task check at b7b07c23 is green. Not checked: the app window itself, and a real sync service.",
+      "approval": "Plan rule: every User Manual Verification is the agents' to run, headless and with test data (docs/product-decisions.md#let-agents-run-every-check-headless-never-the-owner).",
       "blocker": null
     },
     "P5": {

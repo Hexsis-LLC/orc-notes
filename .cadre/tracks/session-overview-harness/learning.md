@@ -119,21 +119,24 @@ The scope-guards pattern doesn't apply: the track adds no rule over many rows or
 
 ### Inputs read
 
-Pending.
+- Phase 1 and phase 3 learning; `skills/orcnotes/SKILL.md`; `docs/product/overview.md`, `docs/development/cli.md`, `docs/design/desktop-app.md`, the README; the register entry as revision 2 left it; PR #205's description.
 
 ### Task observations
 
-Pending.
+- T4.1 (c0af53ba): the skill and the README's first steps already said what FR-031 asks, from phase 1 (b5d14b12), which changed them with the CLI as `cli.md` requires. The skill's version is the CLI's and its marker hash follows the text, so it needs no bump of its own. What remained was the app: `desktop-app.md`'s route, the two commands, `setup_prompt`'s `harness_name`, and a section on the Overview; `overview.md`'s Overview tab and display names; and `cli.md`'s 0.2.0 upgrade step, which still resumed without `--harness`.
+- T4.2 (b7b07c23, CI green): PR #205 already carried the track, so its description was rewritten for the whole track rather than a new pull request opened. GitHub runs no `pull_request` check on a pull request that conflicts with `main`: before phase 4, `main` was merged in (c3c92ae9), with the command lists at 43 (`main`'s three close commands and this track's two) and the register keeping `main`'s two new entries before this track's.
+- T4.3, headless with temporary `HOME`, `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR`: the skill the built CLI installs names `--harness` on every resume, after compaction too, `harness add`, and both new codes; `harness add`, `session start` in a registered harness, a resume refused without `--harness` with the exact command, and a resume with it all behave as the skill says.
 
 ### Decisions and corrections
 
-Pending.
+- Revision 2 (3aa1c095, approved by the orchestrator on digest e5438a49…): FR-016, the scope, decision 2 and the register say Overview comes first, before List, as the owner chose on 2026-12-13. The plan gained completed-task markers copied from the journal exactly as it recorded them, short SHAs included: Cadre refused full SHAs where the journal held short ones.
 
 ### Reusable pattern candidates
 
-Pending.
+- When a revise must carry completed-task markers, copy each commit string exactly as the execution journal records it.
+- A pull request that conflicts with `main` gets no `pull_request` CI run; merge `main` in before waiting on CI.
 
 ### Phase completion
 
-- Commit: pending
-- Human verification: pending
+- Commit: b7b07c23
+- Human verification: run headless by the agent (T4.3)
