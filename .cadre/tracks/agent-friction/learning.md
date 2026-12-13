@@ -25,19 +25,42 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
 
 ### Inputs read
 
-Pending.
+- The spec (revision 2) and plan (revision 2), `.cadre/workflow.md`, the pattern seed's patterns, and the 2026-12-14 register entry "Take the recommended options for agent friction".
+- Code: `crates/orcnotes-core/src/{checkpoint,context_check,drift,friction,log,next_step,session_work}.rs`, `sync/operation.rs`, and `crates/orcnotes/src/{cli,contract,main}.rs`, `commands/{checkpoint,log,session}.rs`, `operations/map.rs`, with their tests (`checkpoint_text`, `context_check`, `retro_refusals`, `operations`, `replay`, `skill_text`, `contract`, `checkpoint_open`).
+- Docs: `skills/orcnotes/SKILL.md`, `docs/development/cli.md`, `docs/product/overview.md`, ADR 0019, ADR 0022.
 
 ### Task observations
 
-Pending.
+- T1.1 (d4451907): `remaining()` prints one line, using `checkpoint::pending_line` for the next item. The tests that read the old list now check only what their names say.
+- T1.2 (f9e37097): `checkpoint::settle_recording` records each occurrence through `friction::add` and then settles, in one `session_write_with(skipping_checkpoint)` transaction. Clippy's `large_enum_variant` forced `Box<FrictionFlags>` in `CheckpointCommand::Settle`. These tests were written after the core code; the other tasks' tests were seen red first.
+- T1.3 (eac362cc): `log::add_giving_next_step` leaves out the drift and missing-next-step checks for the one entry only when its step is new (`next_step::is_current`). A new step resolves `ENTRIES_OVERDUE` the same way `entry next` does: the existing resolving path lets the whole hold through, so the test checks parity with `entry next`, not that only that entry gets through.
+- T1.4 (137fe99a): the `CONTEXT_CHECK` message is the full `session check` listing (`context_check::list_lines` and `answer_lines`, which `session check` shares). `main.rs` records the print through `context_check::record_refused_print` after the refusal log's row, so `--have-all` answers it next.
+- T1.5 (24036f23): the replay workday writes a `log add --next-step` and a friction settle. So the full-stream replay and the two-machine catch-up cover both version 2 bodies, and the workday's plain line and settle cover version 1.
+- T1.6 (796ba70c): the skill, `docs/development/cli.md`, `docs/product/overview.md`, ADR 0019 and ADR 0022 are updated; the ADR notes use the existing "> Amended on" form.
+  - Agreement search over `docs/`, the skill and `.cadre/product.md` for the changed commands. Searched for: `CONTEXT_CHECK` "in one line", "Still pending in", "print first", "once you have recorded it with `friction add`", and `log add`/drift wording.
+  - Fixed: the skill's error-table rows for `ENTRY_DRIFTING` and `CONTEXT_CHECK`, and its order-of-refusals lines.
+  - Left as it is: history that a dated note supersedes, namely ADR 0022's body under its 2026-12-14 note and the 2026-12-02 register entry under the 2026-12-14 one.
+- 6ca39de5: `checkpoint_open`'s friction-ways test now expects FR-005's one-command form.
+- A full suite run showed spurious `operations` and `overdue` failures: a concurrent `cargo test` rebuilt the `orcnotes` binary in the middle of the run (`cargo_bin(...).unwrap()` panicked). Never run two cargo test runs at once.
+- Review round 1 of #222 fixes:
+  - M1: `log add --runs-on`, carried in `log.add` v2's `next_step.runs_on`. A true repeat keeps its machine and counts as a plain line. The drift advice names the entry's machine.
+  - L1: the same-command advice is offered only for an entry in the acting session.
+  - L2: the skill says the friction form meets checks 6 to 8 and 10 and skips only 9. Start step 10 answers a `CONTEXT_CHECK` refusal from what it printed.
+  - L3: the exit-2 tests assert the "pair by order" message. New tests cover a refusal partway through the occurrences, a key of the wrong shape, and a line item left pending.
+  - L4: contract pins for `details.instructions`, `log add`'s `next`, and the settle's `friction`.
 
 ### Decisions and corrections
 
-Pending.
+- A kind's newest body version is written only when its new field is given (`Operation::set_body_version`), so older machines keep replaying every write that doesn't use it. ADR 0019's note records this.
+- The context-check refusal's repeat prints the full list too, since it counts as the print. The hold's one-line repeat form doesn't apply to it.
+- Review M1: a next step's machine is part of what "the same step" means. A command that gives a next step must take `--runs-on` wherever `entry next` does, or a repeat silently clears the machine.
+- Review L1: advice that gives a command run in the acting session is offered only when that command can succeed there.
+- Review L2: a settle that records friction is a session write, so the skill's holds must describe it the way they describe `friction add`, not the way they describe a plain settle.
 
 ### Reusable pattern candidates
 
-Pending.
+- When a command gains a way to give a next step, give it the whole next-step flag set (`--next-step`, `--next-by`, `--runs-on`) and test a true repeat on an entry whose step runs on a machine.
+- A test that a usage error exits 2 also asserts the rule's message, since clap gives exit 2 for any unknown flag.
 
 ### Phase completion
 
