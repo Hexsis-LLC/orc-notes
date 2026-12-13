@@ -110,6 +110,14 @@ describe('Given an entry with a human note and a body', () => {
 			expect(note.querySelector('strong')?.textContent).toBe('one');
 		});
 
+		it("Then its Session field links to the session's Overview", () => {
+			const field = screen.getByText('Session', { selector: 'dt' }).nextElementSibling!;
+
+			expect(field.querySelector('a')?.getAttribute('href')).toBe(
+				'/w/ws/session/orchestrator/overview'
+			);
+		});
+
 		it('Then the body is inside a collapsed Agent notes section', () => {
 			expect(agentNotes().open).toBe(false);
 		});

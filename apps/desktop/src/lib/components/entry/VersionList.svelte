@@ -4,6 +4,7 @@
 	compare it with the version before.
 -->
 <script lang="ts">
+	import SessionLink from '../SessionLink.svelte';
 	import { resolve } from '$lib/nav/route';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import Icon from '../Icon.svelte';
@@ -43,7 +44,9 @@
 				</a>
 				<span class="main">
 					<span>{v.changed.map(fieldName).join(', ')}</span>
-					<span class="by">{v.session} · <RelativeTime iso={v.written_at} /></span>
+					<span class="by">
+						<SessionLink {workspace} session={v.session} /> · <RelativeTime iso={v.written_at} />
+					</span>
 				</span>
 				{#if v.version > 1}
 					<a

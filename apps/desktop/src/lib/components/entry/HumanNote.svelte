@@ -5,6 +5,7 @@
 	for one through the human-note reference, it says that too (FR-025).
 -->
 <script lang="ts">
+	import SessionLink from '../SessionLink.svelte';
 	import Markdown from '$lib/markdown/Markdown.svelte';
 	import { harnessName } from '$lib/format/harness';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
@@ -58,7 +59,9 @@
 			</svelte:element>
 			{#if written}
 				<span class="meta">
-					Written in {session} · v{written.version} · <RelativeTime iso={written.at} />
+					Written in <SessionLink {workspace} {session} /> · v{written.version} · <RelativeTime
+						iso={written.at}
+					/>
 				</span>
 			{/if}
 		</header>

@@ -130,6 +130,20 @@
 			Open detail<Icon name="arrowRight" />
 		</a>
 	</div>
+{:else if scope.session}
+	<!-- Whose map this is: a session's, which opens its Overview (FR-023). -->
+	<div class="root">
+		<span class="glyph" title="{scope.session}'s map"><Icon name="session" /></span>
+		<h2>{scope.session}</h2>
+		<a
+			href={resolve('/w/[workspace]/session/[session]/overview', {
+				workspace,
+				session: scope.session
+			})}
+		>
+			Open overview<Icon name="arrowRight" />
+		</a>
+	</div>
 {/if}
 
 <div class="screen">

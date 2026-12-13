@@ -31,7 +31,8 @@ describe('Given an open session and a closed one', () => {
 			],
 			filterHref: (name: string | null) =>
 				name ? `/w/orc-notes/list?session=${name}` : '/w/orc-notes/list',
-			logHref: (name: string) => `/w/orc-notes/session/${name}/log`
+			logHref: (name: string) => `/w/orc-notes/session/${name}/log`,
+			overviewHref: (name: string) => `/w/orc-notes/session/${name}/overview`
 		});
 		await userEvent.click(screen.getByRole('button', { name: /all sessions/i }));
 	});
@@ -61,6 +62,12 @@ describe('Given an open session and a closed one', () => {
 			const link = within(panel()).getByText('orchestrator').closest('a');
 
 			expect(link?.getAttribute('href')).toBe('/w/orc-notes/list?session=orchestrator');
+		});
+
+		it('Then the session offers its Overview tab', () => {
+			expect(within(panel()).getByRole('link', { name: 'Overview' }).getAttribute('href')).toBe(
+				'/w/orc-notes/session/orchestrator/overview'
+			);
 		});
 
 		it('Then the session offers its Log tab', () => {

@@ -51,6 +51,24 @@ describe('Given a human note in the six-section shape', () => {
 		});
 	});
 
+	describe('When it shows where it was written', () => {
+		beforeEach(() => {
+			render(HumanNote, {
+				note,
+				workspace: 'orc-notes',
+				entry: 'e30',
+				session: 'orchestrator',
+				written: { version: 2, at: '2026-12-12T10:00:00.000Z' }
+			});
+		});
+
+		it("Then its session links to the session's Overview", () => {
+			expect(screen.getByRole('link', { name: 'orchestrator' }).getAttribute('href')).toBe(
+				'/w/orc-notes/session/orchestrator/overview'
+			);
+		});
+	});
+
 	describe('When it shows under a level-4 "Note for you", as on Waiting on you', () => {
 		beforeEach(() => {
 			render(HumanNote, {

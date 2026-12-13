@@ -2,7 +2,8 @@
 	The workspace's sessions (FR-010): the open ones by default, the closed
 	ones on request. Each shows its harness, last activity, unfinished
 	entries, and open fog; choosing one sets the session filter, and each
-	offers its Log tab (FR-031).
+	offers its Overview tab (session-overview-harness FR-023) and its Log tab
+	(FR-031).
 -->
 <script lang="ts">
 	import type { Session } from '$lib/api';
@@ -14,11 +15,13 @@
 		sessions,
 		selected = null,
 		filterHref,
+		overviewHref,
 		logHref
 	}: {
 		sessions: Session[];
 		selected?: string | null;
 		filterHref: (session: string | null) => string;
+		overviewHref: (session: string) => string;
 		logHref: (session: string) => string;
 	} = $props();
 
@@ -91,6 +94,9 @@
 									<span>active <RelativeTime iso={session.last_activity_at} /></span>
 								{/if}
 							</span>
+						</a>
+						<a class="log" href={overviewHref(session.name)} onclick={close}>
+							<Icon name="overview" /><span>Overview</span>
 						</a>
 						<a class="log" href={logHref(session.name)} onclick={close}>
 							<Icon name="log" /><span>Log</span>
@@ -166,11 +172,12 @@
 		flex-direction: column;
 		gap: 2px;
 	}
+	/* Its name, then its Overview and its Log. */
 	.row {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-columns: minmax(0, 1fr) auto auto;
 		align-items: center;
-		gap: var(--space-2);
+		gap: var(--space-1);
 	}
 	.all,
 	.name {

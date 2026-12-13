@@ -104,6 +104,7 @@
 			{sessions}
 			selected={session}
 			{filterHref}
+			overviewHref={(name) => overviewPath(workspace.name, name)}
 			logHref={(name) => logPath(workspace.name, name)}
 		/>
 	</div>

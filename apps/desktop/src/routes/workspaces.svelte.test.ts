@@ -492,8 +492,20 @@ describe("Given this machine's ai-share and the Mac's, read from its copy", () =
 		expect(screen.getByText("mac's workspace", { exact: false })).toBeTruthy();
 	});
 
+	it("Then the Mac's card's session links to its Overview on the Mac's copy", () => {
+		expect(screen.getByRole('link', { name: 'lead' }).getAttribute('href')).toBe(
+			'/m/id-mac/w/ai-share/session/lead/overview'
+		);
+	});
+
+	it("Then the session's link sits inside no other link", () => {
+		expect(screen.getByRole('link', { name: 'lead' }).parentElement?.closest('a')).toBeNull();
+	});
+
 	it("Then the Mac's card names its open session and harness", () => {
-		expect(screen.getByText('lead', { exact: false }).textContent).toContain('t3-code');
+		expect(screen.getByRole('link', { name: 'lead' }).closest('.session')?.textContent).toContain(
+			't3-code'
+		);
 	});
 
 	// sync-service FR-030: both are identified, this machine's as This machine.

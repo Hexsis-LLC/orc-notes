@@ -6,6 +6,7 @@
 	and highlighted (FR-033).
 -->
 <script lang="ts">
+	import SessionLink from '../SessionLink.svelte';
 	import { api, live } from '$lib/api';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
@@ -136,7 +137,7 @@
 					</div>
 					<div class="kv">
 						<dt>Session</dt>
-						<dd>{e.session}</dd>
+						<dd><SessionLink {workspace} session={e.session} /></dd>
 					</div>
 					<div class="kv">
 						<dt>Part of</dt>

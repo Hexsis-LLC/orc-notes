@@ -147,3 +147,28 @@ describe('Given e4, in progress, with e33 waiting on you two levels inside it', 
 		});
 	});
 });
+
+describe('Given a workspace map with lanes for sessions s1 and s2', () => {
+	const workspaceMap = {
+		scope: 'workspace' as const,
+		entry: null,
+		sessions: [
+			{ session: 's1', entries: [node('e1')], fog: [] },
+			{ session: 's2', entries: [node('e2', { session: 's2' })], fog: [] }
+		]
+	};
+
+	describe('When it renders', () => {
+		beforeEach(() => {
+			render(MapView, {
+				props: { layout: layoutMap(workspaceMap), workspace: 'ws', label: 'Workspace map: ws' }
+			});
+		});
+
+		it("Then each lane's heading links to its session's Overview", () => {
+			expect(
+				['s1', 's2'].map((s) => screen.getByRole('link', { name: s }).getAttribute('href'))
+			).toEqual(['/w/ws/session/s1/overview', '/w/ws/session/s2/overview']);
+		});
+	});
+});
