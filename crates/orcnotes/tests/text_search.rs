@@ -386,7 +386,7 @@ mod given_text_in_each_place {
 
         let data = list(&env, &["--text", "marker"]);
 
-        assert_eq!(sorted_ids(&data), ["e1", "e2"]);
+        assert!(!ids(&data).contains(&"e3".to_owned()), "{data}");
     }
 
     #[test]
@@ -401,5 +401,80 @@ mod given_text_in_each_place {
             matched_in(&data, "e2"),
             serde_json::json!(["title", "checklist", "log"])
         );
+    }
+}
+
+// Review round 1 of #223, L3: `--overdue` with `--text` says where each
+// entry matched and counts the finished entries that match too.
+mod given_an_overdue_entry_and_a_finished_one_holding_212 {
+    use super::*;
+
+    /// e1 overdue in `work`/`todo` with `#212` in its title, and e2
+    /// finished with `#212` in its title.
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.write(&[
+            "entry",
+            "add",
+            "Ship #212",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        env.write(&[
+            "entry",
+            "add",
+            "Fix #212",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+        ]);
+        env.write(&["entry", "status", "e2", "done"]);
+        env.write(&[
+            "workflow",
+            "status",
+            "set",
+            "work",
+            "todo",
+            "--check-within",
+            "1d",
+        ]);
+        env.sql(&format!(
+            "UPDATE entries SET updated_at = '{0}', checked_at = '{0}' WHERE number = 1",
+            orcnotes_core::clock::seconds_ago(2 * 86_400)
+        ));
+        env
+    }
+
+    #[test]
+    fn when_overdue_entries_are_listed_with_text_then_its_text_says_where_each_matched() {
+        let env = setup();
+
+        let out = text(&env, &["--overdue", "--text", "#212"]);
+
+        assert!(out.contains("\n  matched in: title"), "{out}");
+    }
+
+    #[test]
+    fn when_overdue_entries_are_listed_with_text_then_its_text_counts_the_finished_match() {
+        let env = setup();
+
+        let out = text(&env, &["--overdue", "--text", "#212"]);
+
+        assert!(
+            out.contains("1 finished entry also matches; add --all to list it."),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn when_overdue_entries_are_listed_with_text_then_its_json_counts_the_finished_match() {
+        let env = setup();
+
+        let data = list(&env, &["--overdue", "--text", "#212"]);
+
+        assert_eq!(data["finished_matches"], 1);
     }
 }

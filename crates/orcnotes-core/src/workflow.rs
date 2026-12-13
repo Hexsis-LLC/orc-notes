@@ -207,13 +207,20 @@ impl Workflow {
         stranded(&statuses, &transitions)
     }
 
-    /// Whether a move from `from` to `to` needs a reason: the target status
-    /// requires one, or the transition the move uses does.
     /// The shortest path of moves its transitions allow from `from` to
     /// `to`, as the statuses from `from` to `to` inclusive, or `None` when
     /// they reach `to` from `from` by no path; ties go to the earlier
-    /// statuses (agent-friction FR-010).
+    /// statuses (agent-friction FR-010). The path never passes through a
+    /// done-group status, which would finish the entry on the way, or one
+    /// that needs the human, which would show it as waiting on the person
+    /// (review round 1 of #223, M3).
     pub fn shortest_path(&self, from: &str, to: &str) -> Option<Vec<String>> {
+        let passable = |name: &str| {
+            name == to
+                || self.statuses.iter().any(|status| {
+                    status.name == name && status.group != StatusGroup::Done && !status.needs_human
+                })
+        };
         let mut came_from: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
         let mut queue = std::collections::VecDeque::from([from.to_owned()]);
@@ -227,7 +234,7 @@ impl Workflow {
                 return Some(path);
             }
             for next in self.allowed_from(&at) {
-                if next != from && !came_from.contains_key(&next) {
+                if next != from && !came_from.contains_key(&next) && passable(&next) {
                     came_from.insert(next.clone(), at.clone());
                     queue.push_back(next);
                 }
@@ -236,6 +243,8 @@ impl Workflow {
         None
     }
 
+    /// Whether a move from `from` to `to` needs a reason: the target status
+    /// requires one, or the transition the move uses does.
     pub fn move_requires_reason(&self, from: &str, to: &str) -> bool {
         let status = self
             .statuses

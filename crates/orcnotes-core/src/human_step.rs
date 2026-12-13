@@ -10,7 +10,7 @@
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::next_step::{NextBy, NextStep};
-use crate::renamed::shell_quote;
+use crate::renamed::{shell_quote, shell_word};
 use crate::types::StatusGroup;
 use crate::version::entry_id;
 use crate::workflow::{self, Status, Workflow};
@@ -146,11 +146,20 @@ pub(crate) fn ensure_placed(
     let step = next.map_or_else(|| "<text>".to_owned(), |next| shell_quote(next.text()));
     let advice = match (from, reachable.first(), statuses.first()) {
         (None, _, Some(_)) => format!(
-            "give the step to `agent` or `subagent` in this command, then move {id} to one that does ({}) with `orcnotes entry status {id} <status> --human-note-file <path> --next-step {step} --next-by human --session {session}`",
-            statuses.join(", ")
+            "give the step to `agent` or `subagent` in this command, then move {id} to one that does ({}) with {}",
+            statuses.join(", "),
+            code_span(&format!(
+                "orcnotes entry status {id} <status> --human-note-file <path> --next-step {step} --next-by human --session {}",
+                shell_word(&session)
+            ))
         ),
         (Some(_), Some(target), _) => format!(
-            "move it there with `orcnotes entry status {id} {target} --human-note-file <path> --next-step {step} --next-by human --session {session}`, or give the step to `agent` or `subagent`"
+            "move it there with {}, or give the step to `agent` or `subagent`",
+            code_span(&format!(
+                "orcnotes entry status {id} {} --human-note-file <path> --next-step {step} --next-by human --session {}",
+                shell_word(target),
+                shell_word(&session)
+            ))
         ),
         (Some(from), None, Some(first)) => format!(
             "no transition from '{from}' reaches one ({}), so give the step to `agent` or `subagent` for now, or add one with `orcnotes workflow transition add {} --from {from} --to {first} --session {session}`",
@@ -272,4 +281,15 @@ pub(crate) fn ensure_still_placed(conn: &Connection, before: &[i64]) -> Result<(
             }))
             .collect::<Vec<_>>(),
     })))
+}
+
+/// `text` as a Markdown code span: in single backticks, or in double ones
+/// when it holds a backtick, which would end a single-backtick span early
+/// (review round 1 of #223, L2).
+fn code_span(text: &str) -> String {
+    if text.contains('`') {
+        format!("``{text}``")
+    } else {
+        format!("`{text}`")
+    }
 }

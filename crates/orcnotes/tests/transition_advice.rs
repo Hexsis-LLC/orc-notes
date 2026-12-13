@@ -7,7 +7,7 @@
 mod support;
 
 use serde_json::Value;
-use support::{Env, Run, noted};
+use support::{Env, Run, noted, shell_words};
 
 const ADD: &str = "orcnotes workflow transition add work --from needs-human --to done --session s1";
 
@@ -132,9 +132,7 @@ mod given_e1_in_needs_human {
             let env = setup();
             let refused = move_to(&env, "done");
             for command in &commands(&refused)[..2] {
-                let filled = command
-                    .replace("<text>", "'Ship it now.'")
-                    .replace("<owner>", "agent");
+                let filled = filled(command);
                 let run = run_command(&env, &filled);
                 assert_eq!(run.code, 0, "{filled}: {}", run.stdout);
             }
@@ -183,6 +181,218 @@ mod given_e1_done {
                 ]
             );
         }
+    }
+}
+
+mod given_e1_done_and_moved_to_needs_human {
+    use super::*;
+
+    fn setup() -> (Env, Run) {
+        let env = Env::with_session();
+        env.write(&[
+            "entry",
+            "add",
+            "Ship",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+        ]);
+        env.write(&["entry", "status", "e1", "done"]);
+        let refused = move_to(&env, "needs-human");
+        (env, refused)
+    }
+
+    // Review round 1 of #223, M2: a transition out of a finished status
+    // reopens, so the one the refusal advises requires a reason.
+    #[test]
+    fn then_its_add_transition_command_requires_a_reason() {
+        let (_, refused) = setup();
+        assert_eq!(
+            refused.json()["error"]["details"]["add_transition"],
+            "orcnotes workflow transition add work --from done --to needs-human --requires-reason --session s1"
+        );
+    }
+
+    mod when_the_add_command_is_run_then_the_move_without_a_reason {
+        use super::*;
+
+        fn act() -> Run {
+            let (env, refused) = setup();
+            let add = refused.json()["error"]["details"]["add_transition"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let added = run_command(&env, &add);
+            assert_eq!(added.code, 0, "{}", added.stdout);
+            run_command(
+                &env,
+                &filled(
+                    "orcnotes --json --session s1 entry status e1 needs-human --human-note-file <path> --next-step <text> --next-by human",
+                ),
+            )
+        }
+
+        #[test]
+        fn then_the_move_is_refused_as_reason_required() {
+            assert_eq!(act().json()["error"]["code"], "REASON_REQUIRED");
+        }
+    }
+}
+
+// Review round 1 of #223, M3: a path never passes through a finished
+// status or one that needs the human.
+mod given_e1_in_doing_and_moved_to_todo {
+    use super::*;
+
+    fn act() -> Run {
+        let env = Env::with_session();
+        env.write(&[
+            "entry",
+            "add",
+            "Ship",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+        ]);
+        move_to(&env, "todo")
+    }
+
+    #[test]
+    fn then_its_details_give_no_path_through_a_finished_status() {
+        assert_eq!(act().json()["error"]["details"]["path"], Value::Null);
+    }
+
+    #[test]
+    fn then_its_only_command_is_the_add_transition_command() {
+        assert_eq!(
+            commands(&act()),
+            ["orcnotes workflow transition add work --from doing --to todo --session s1"]
+        );
+    }
+}
+
+mod given_a_status_reached_only_through_needs_human {
+    use super::*;
+
+    /// `review` in `work`, reached only from `needs-human`, and e1 in
+    /// `doing`.
+    fn act() -> Run {
+        let env = Env::with_session();
+        env.write(&[
+            "workflow",
+            "status",
+            "add",
+            "work",
+            "review",
+            "--group",
+            "in_progress",
+        ]);
+        env.write(&[
+            "workflow",
+            "transition",
+            "add",
+            "work",
+            "--from",
+            "needs-human",
+            "--to",
+            "review",
+        ]);
+        env.write(&[
+            "entry",
+            "add",
+            "Ship",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+        ]);
+        move_to(&env, "review")
+    }
+
+    #[test]
+    fn then_its_details_give_no_path_through_needs_human() {
+        assert_eq!(act().json()["error"]["details"]["path"], Value::Null);
+    }
+
+    #[test]
+    fn then_its_only_command_is_the_add_transition_command() {
+        assert_eq!(
+            commands(&act()),
+            ["orcnotes workflow transition add work --from doing --to review --session s1"]
+        );
+    }
+}
+
+// Review round 1 of #223, M1: names that need quoting are quoted.
+mod given_a_status_named_in_review {
+    use super::*;
+
+    /// `in review` in `work`, reached from `doing`, and e1 in `todo`.
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.write(&[
+            "workflow",
+            "status",
+            "add",
+            "work",
+            "in review",
+            "--group",
+            "in_progress",
+        ]);
+        env.write(&[
+            "workflow",
+            "transition",
+            "add",
+            "work",
+            "--from",
+            "doing",
+            "--to",
+            "in review",
+        ]);
+        env.write(&[
+            "entry",
+            "add",
+            "Ship",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        env
+    }
+
+    #[test]
+    fn when_the_paths_commands_are_run_then_the_entry_is_in_review() {
+        let env = setup();
+        let refused = move_to(&env, "in review");
+        for command in commands(&refused) {
+            if command.contains(" transition add ") {
+                continue;
+            }
+            let command = filled(&command);
+            let run = run_command(&env, &command);
+            assert_eq!(run.code, 0, "{command}: {}", run.stdout);
+        }
+
+        assert_eq!(status_of(&env), "in review");
+    }
+
+    #[test]
+    fn when_the_add_command_is_run_then_the_move_succeeds() {
+        let env = setup();
+        let refused = move_to(&env, "in review");
+        let add = refused.json()["error"]["details"]["add_transition"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let added = run_command(&env, &add);
+        assert_eq!(added.code, 0, "{add}: {}", added.stdout);
+
+        let run = move_to(&env, "in review");
+
+        assert_eq!(run.code, 0, "{}", run.stdout);
     }
 }
 
@@ -270,31 +480,22 @@ fn commands(run: &Run) -> Vec<String> {
         .collect()
 }
 
-/// Runs `command`, an `orcnotes` command line whose quoted words are single
-/// quoted, writing a human note file for `--human-note-file <path>`.
+/// Runs `command`, an `orcnotes` command line split as a shell splits it,
+/// writing a human note file for `--human-note-file <path>`.
 fn run_command(env: &Env, command: &str) -> Run {
     let note = env.outside().join("note.md");
     std::fs::write(&note, noted("Approve the release.")).unwrap();
     let command = command.replace("<path>", note.to_str().unwrap());
-    let mut words: Vec<String> = Vec::new();
-    let mut word = String::new();
-    let mut quoted = false;
-    for c in command.chars() {
-        match c {
-            '\'' => quoted = !quoted,
-            ' ' if !quoted => {
-                if !word.is_empty() {
-                    words.push(std::mem::take(&mut word));
-                }
-            }
-            c => word.push(c),
-        }
-    }
-    if !word.is_empty() {
-        words.push(word);
-    }
+    let words = shell_words(&command);
     let args: Vec<&str> = words.iter().skip(1).map(String::as_str).collect();
     env.run(&args)
+}
+
+/// `command` with real values in place of `<text>` and `<owner>`.
+fn filled(command: &str) -> String {
+    command
+        .replace("<text>", "'Ship it now.'")
+        .replace("<owner>", "agent")
 }
 
 fn status_of(env: &Env) -> String {

@@ -143,6 +143,32 @@ mod given_e1_in_doing {
             message(&run)
         );
     }
+
+    // Review round 1 of #223, L2: a backtick in the step would end a
+    // one-backtick code span early, so the command takes a two-backtick one.
+    #[test]
+    fn when_a_step_with_a_backtick_is_given_then_its_advice_holds_the_whole_command_in_one_span() {
+        let env = setup();
+        let run = s1(
+            &env,
+            &[
+                "entry",
+                "next",
+                "e1",
+                "--next-step",
+                "Run `task check`",
+                "--next-by",
+                "human",
+            ],
+        );
+        assert!(
+            message(&run).contains(
+                "``orcnotes entry status e1 needs-human --human-note-file <path> --next-step 'Run `task check`' --next-by human --session s1``"
+            ),
+            "{}",
+            message(&run)
+        );
+    }
 }
 
 mod given_e1_deleted_while_in_doing {

@@ -651,23 +651,11 @@ pub fn list(args: &EntryListArgs, ctx: &mut Context) -> CommandResult {
     } else {
         entries
             .iter()
-            .map(|entry| {
-                let mut line = entry_with_next_step(entry, 2);
-                if let Some(places) = &entry.matched_in {
-                    line.push_str(&format!("\n  matched in: {}", places.join(", ")));
-                }
-                line
-            })
+            .map(|entry| entry_with_next_step(entry, 2) + &matched_in_line(entry))
             .collect::<Vec<_>>()
             .join("\n")
     };
-    match finished {
-        Some(1) => text.push_str("\n1 finished entry also matches; add --all to list it."),
-        Some(n) if n > 1 => text.push_str(&format!(
-            "\n{n} finished entries also match; add --all to list them."
-        )),
-        _ => {}
-    }
+    text.push_str(&finished_line(finished));
     if !open_fog.is_empty() {
         text.push_str("\n\n");
         text.push_str(&section("Open fog", open_fog.iter().map(fog_line)));
@@ -683,24 +671,57 @@ pub fn list(args: &EntryListArgs, ctx: &mut Context) -> CommandResult {
 /// first, each with its status's rule and how long past it the entry is.
 fn list_overdue(args: &ListArgs, ctx: &mut Context) -> CommandResult {
     let filter = filter(args, ctx.session_flag.clone());
-    let overdue = ctx.read(|tx, workspace| staleness::list_overdue(tx, workspace, &filter))?;
-    let text = if overdue.is_empty() {
+    let (overdue, finished) = ctx.read(|tx, workspace| {
+        Ok((
+            staleness::list_overdue(tx, workspace, &filter)?,
+            entry::finished_matches(tx, workspace, &filter)?,
+        ))
+    })?;
+    let mut text = if overdue.is_empty() {
         "No entries are overdue.".to_owned()
     } else {
         overdue
             .iter()
             .map(|item| {
                 format!(
-                    "{}  overdue by {} (check within {})",
+                    "{}  overdue by {} (check within {}){}",
                     entry_line(&item.entry),
                     clock::span(item.overdue_by),
-                    item.check_within
+                    item.check_within,
+                    matched_in_line(&item.entry)
                 )
             })
             .collect::<Vec<_>>()
             .join("\n")
     };
-    Ok(Output::new(json!({"entries": to_value(&overdue)}), text))
+    text.push_str(&finished_line(finished));
+    let mut data = json!({"entries": to_value(&overdue)});
+    if let Some(finished) = finished {
+        data["finished_matches"] = finished.into();
+    }
+    Ok(Output::new(data, text))
+}
+
+/// Where a text filter matched `entry`, as a line to follow its own, or
+/// nothing without one (agent-friction FR-015).
+fn matched_in_line(entry: &entry::EntrySummary) -> String {
+    entry
+        .matched_in
+        .as_ref()
+        .map(|places| format!("\n  matched in: {}", places.join(", ")))
+        .unwrap_or_default()
+}
+
+/// The line that ends a text-filtered list when finished entries match too,
+/// or nothing (agent-friction FR-016).
+fn finished_line(finished: Option<i64>) -> String {
+    match finished {
+        Some(1) => "\n1 finished entry also matches; add --all to list it.".to_owned(),
+        Some(n) if n > 1 => {
+            format!("\n{n} finished entries also match; add --all to list them.")
+        }
+        _ => String::new(),
+    }
 }
 
 /// Runs an entry write whose repeat is harmless (issue #141) and reports

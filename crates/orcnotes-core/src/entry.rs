@@ -8,6 +8,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::link::{self, LinkKind};
 use crate::next_step::{self, NextBy, NextStep};
 use crate::note_shape;
+use crate::renamed::shell_word;
 use crate::session::Session;
 use crate::types::{HumanNote, Reason, StatusGroup};
 use crate::version::{self, Snapshot, entry_id};
@@ -620,7 +621,20 @@ pub fn edit(
         "UPDATE entries SET body = ?2 WHERE id = ?1",
         params![entry.row, body],
     )?;
-    write_human_note(conn, entry.row, edit.human_note.as_ref())?;
+    // `entry human-note` prints a note with one line break at its end, so a
+    // note printed to a file to keep it comes back differing only there:
+    // keep the stored note's bytes then (review round 1 of #223, M4).
+    let stored: Option<String> = conn.query_row(
+        "SELECT human_note FROM entries WHERE id = ?1",
+        [entry.row],
+        |row| row.get(0),
+    )?;
+    let note = edit.human_note.as_ref().filter(|note| {
+        stored
+            .as_deref()
+            .is_none_or(|stored| stored.trim_end() != note.as_str().trim_end())
+    });
+    write_human_note(conn, entry.row, note)?;
     let changed_next = match &edit.next_step {
         Some(next) => write_next_step_if_new(conn, entry.row, next)?,
         None => false,
@@ -1435,9 +1449,20 @@ fn transition_not_allowed(
     session: &str,
 ) -> Error {
     let id = &entry.id;
+    // A transition out of a finished status reopens, so the one advised
+    // requires a reason, as the baseline's reopening transitions do (review
+    // round 1 of #223, M2).
+    let reopens = workflow
+        .statuses
+        .iter()
+        .any(|status| status.name == entry.status && status.group == StatusGroup::Done);
     let add = format!(
-        "orcnotes workflow transition add {} --from {} --to {to} --session {session}",
-        workflow.name, entry.status
+        "orcnotes workflow transition add {} --from {} --to {}{} --session {}",
+        shell_word(&workflow.name),
+        shell_word(&entry.status),
+        shell_word(to),
+        if reopens { " --requires-reason" } else { "" },
+        shell_word(session)
     );
     let path = workflow.shortest_path(&entry.status, to);
     let way = match &path {
@@ -1446,9 +1471,10 @@ fn transition_not_allowed(
                 .windows(2)
                 .map(|step| {
                     format!(
-                        "`orcnotes entry status {id} {}{} --session {session}`",
-                        step[1],
-                        move_flags(workflow, &step[0], &step[1])
+                        "`orcnotes entry status {id} {}{} --session {}`",
+                        shell_word(&step[1]),
+                        move_flags(workflow, &step[0], &step[1]),
+                        shell_word(session)
                     )
                 })
                 .collect();

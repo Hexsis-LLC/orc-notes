@@ -8,7 +8,7 @@ use orcnotes_core::drift;
 use orcnotes_core::entry;
 use orcnotes_core::log::{self, FollowUp, FollowUps, LogFilter};
 use orcnotes_core::next_step::NextStep;
-use orcnotes_core::renamed::shell_quote;
+use orcnotes_core::renamed::{shell_quote, shell_word};
 use orcnotes_core::session_work::WriteOptions;
 use orcnotes_core::{Error, ErrorCode};
 use serde_json::json;
@@ -186,18 +186,4 @@ pub fn follow_ups_from(flags: &FollowUpFlags) -> Result<Option<FollowUps>, Error
         status: status.clone(),
         items,
     }))
-}
-
-/// `word` as one shell word: as it is when it needs no quoting, as a machine
-/// name usually doesn't, or quoted.
-fn shell_word(word: &str) -> String {
-    let plain = !word.is_empty()
-        && word
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
-    if plain {
-        word.to_owned()
-    } else {
-        shell_quote(word)
-    }
 }

@@ -120,6 +120,21 @@ pub fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
+/// `word` as one shell word: as it is when it holds only letters, digits,
+/// and `.`, `_`, `/`, or `-`, as most names do, or quoted with
+/// [`shell_quote`].
+pub fn shell_word(word: &str) -> String {
+    let plain = !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | '-'));
+    if plain {
+        word.to_owned()
+    } else {
+        shell_quote(word)
+    }
+}
+
 /// Whether this process can create and remove files in `dir`, so advice
 /// to remove one there needs no `sudo`.
 #[cfg(unix)]

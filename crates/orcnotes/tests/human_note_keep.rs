@@ -177,3 +177,118 @@ mod given_e1_in_needs_human_with_a_note {
         }
     }
 }
+
+// Review round 1 of #223, M4: printing a note ends it with one line break,
+// so a note stored with none, or with two, comes back with one; the edit
+// keeps the stored note as it was.
+mod given_e1_in_needs_human_with_a_note_ending_otherwise {
+    use super::*;
+
+    /// e1 in `needs-human` with `note`, through `--human-note-file`, which
+    /// keeps the text as given.
+    fn setup_with(note: &str) -> Env {
+        let env = Env::with_session();
+        let path = env.root.path().join("first.md");
+        std::fs::write(&path, note).unwrap();
+        env.write(&[
+            "entry",
+            "add",
+            "Ship",
+            "--workflow",
+            "work",
+            "--status",
+            "needs-human",
+            "--body",
+            "Waiting on the user.",
+            "--human-note-file",
+            path.to_str().unwrap(),
+        ]);
+        env
+    }
+
+    /// Follows the advice: prints the note to a file and runs the same edit
+    /// with it.
+    fn follow(env: &Env) {
+        let advice = message(&s1(env, &EDIT));
+        let path = env.root.path().join("note.md");
+        let path = path.to_string_lossy().into_owned();
+        let print = commands(&advice)
+            .into_iter()
+            .find(|command| command.starts_with("orcnotes entry human-note"))
+            .unwrap();
+        print_note_to(env, &print, &path);
+        let mut again = EDIT.to_vec();
+        again.extend(["--human-note-file", &path]);
+        let run = s1(env, &again);
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+
+    /// The fields the latest version of e1 changed.
+    fn last_changed(env: &Env) -> Vec<String> {
+        let history = env.json(&["entry", "history", "e1"]);
+        let versions = history["data"]["versions"].as_array().unwrap();
+        versions
+            .iter()
+            .max_by_key(|version| version["version"].as_i64())
+            .unwrap()["changed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|field| field.as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    fn without_a_trailing_line_break() -> String {
+        noted("Please decide.").trim_end().to_owned()
+    }
+
+    fn with_two_trailing_line_breaks() -> String {
+        format!("{}\n", noted("Please decide."))
+    }
+
+    #[test]
+    fn when_a_note_without_a_trailing_line_break_is_kept_then_it_is_byte_for_byte_the_same() {
+        let note = without_a_trailing_line_break();
+        let env = setup_with(&note);
+
+        follow(&env);
+
+        assert_eq!(super::note(&env), note);
+    }
+
+    #[test]
+    fn when_a_note_without_a_trailing_line_break_is_kept_then_the_version_doesnt_change_it() {
+        let env = setup_with(&without_a_trailing_line_break());
+
+        follow(&env);
+
+        assert!(
+            !last_changed(&env).contains(&"human_note".to_owned()),
+            "{:?}",
+            last_changed(&env)
+        );
+    }
+
+    #[test]
+    fn when_a_note_with_two_trailing_line_breaks_is_kept_then_it_is_byte_for_byte_the_same() {
+        let note = with_two_trailing_line_breaks();
+        let env = setup_with(&note);
+
+        follow(&env);
+
+        assert_eq!(super::note(&env), note);
+    }
+
+    #[test]
+    fn when_a_note_with_two_trailing_line_breaks_is_kept_then_the_version_doesnt_change_it() {
+        let env = setup_with(&with_two_trailing_line_breaks());
+
+        follow(&env);
+
+        assert!(
+            !last_changed(&env).contains(&"human_note".to_owned()),
+            "{:?}",
+            last_changed(&env)
+        );
+    }
+}
