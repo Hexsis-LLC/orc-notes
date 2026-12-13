@@ -13,7 +13,7 @@
   "executionId": "2026-12-12T10-41-26-835Z",
   "trackId": "session-overview-harness",
   "status": "in_progress",
-  "checkpoint": "P1:completed",
+  "checkpoint": "T2.2:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "track",
@@ -302,16 +302,29 @@
       "kind": "task",
       "phaseId": "P2",
       "dependencies": [],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "86a87c53",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Prototype rendered headless in Chromium over the dev fixtures with neutral demo data: nine variants (macOS/Linux, light/dark, 1000 px, 375 px, another machine). A sweep from 320 to 1400 px showed no tab-row overflow with Overview first and the 800/600 px fold. The orchestrator relayed the owner's approval of Pane v3 on 2026-12-13.",
+      "approval": "Owner approved Pane v3 (https://glasspage.ai/p/ejmnyhqvbdhy9pwrx1a3), relayed by the orchestrator on 2026-12-13: Overview first, groups in v3's order; start phase 3.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Overview is the first tab when a session is chosen (owner, round 1 comment).",
+          "Groups in v3's order: Harness and Basics, Its work and Context check, then Instructions (owner, 2026-12-13).",
+          "With a session chosen the tab row drops its icons below an 800 px bar and folds into the View menu below 600 px (orchestrator-approved build fix)."
+        ],
+        "failedApproaches": [
+          "Round 1 put Overview last, before nothing; the owner asked for it first."
+        ],
+        "openQuestions": [],
+        "nextAction": "Complete T2.2 and P2, then start phase 3 with T3.1 (session_overview and harnesses commands, test first).",
+        "sources": []
+      }
     },
     "T2.2": {
       "id": "T2.2",
@@ -320,15 +333,15 @@
       "dependencies": [
         "T2.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "86a87c53",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "The owner reviewed the prototype on Glass Page (round 1 comment: Overview first; round 2, Pane v3, approved as shown) and the orchestrator relayed the approval on 2026-12-13.",
+      "approval": "Owner's approval of Pane v3, relayed by the orchestrator under the owner's standing rules on 2026-12-13.",
       "blocker": null
     },
     "P3": {

@@ -62,24 +62,26 @@ The scope-guards pattern doesn't apply: the track adds no rule over many rows or
 
 ### Inputs read
 
-Pending.
+- `docs/design/prototypes/quiet-neutral/` and its notes; the `impeccable` skill; `WorkspaceHeader.svelte`'s tab row and its 680 px and 500 px container breakpoints; the dev fixtures.
 
 ### Task observations
 
-Pending.
+- T2.1 (commit 86a87c53): the prototype drops the Overview into the real app shell over the dev fixtures, headless, with every fixture name swapped for neutral demo data, so it shows the real header, sidebar and tokens. Recorded under `docs/design/prototypes/session-overview/`.
+- With seven tabs the row needs about 775 px with icons and 573 px without, past the header's 680 px and 500 px breakpoints; a width sweep from 320 px to 1400 px catches what nine screenshots miss.
 
 ### Decisions and corrections
 
-Pending.
+- Round 1 put Overview last; the owner asked for it first (Glass Page comment, 2026-12-12). Round 2, Pane v3, approved on 2026-12-13 with the groups in its order: Harness and Basics, Its work and Context check, then Instructions.
+- With a session chosen, the tab row drops its icons below an 800 px bar and folds into the View menu below 600 px (orchestrator-approved build fix).
 
 ### Reusable pattern candidates
 
-Pending.
+- Prototype a new view inside the real app shell over scrubbed dev fixtures, and sweep widths for overflow rather than trusting a few screenshots.
 
 ### Phase completion
 
-- Commit: pending
-- Human verification: pending
+- Commit: 86a87c53
+- Human verification: the owner approved Pane v3 on 2026-12-13, relayed by the orchestrator
 
 ## Phase 3: The app
 
