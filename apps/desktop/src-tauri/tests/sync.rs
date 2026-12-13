@@ -1509,3 +1509,95 @@ mod given_a_connected_machine_whose_database_is_at_an_older_readable_schema {
         assert_eq!(refused.code, "DATABASE_TOO_OLD");
     }
 }
+
+/// A database file the app can't even read the state of, as when SQLite
+/// can't open it: the worker can't tell whether it's at the app's own
+/// schema, so it waits as for one the CLI has yet to create or update, and
+/// never opens it read-write.
+mod given_a_connected_machine_whose_database_state_cant_be_read {
+    use super::given_a_connected_machine_whose_database_the_cli_has_only_begun::{
+        Begun, connected_then,
+    };
+    use super::given_a_machine_with_no_database_that_connects_from_the_app::LOOK_AGAIN;
+    use super::*;
+
+    fn setup() -> Begun {
+        let begun = connected_then(|path| {
+            std::fs::write(
+                path,
+                b"not an Orc Notes database, nor SQLite at all ".repeat(8),
+            )
+            .unwrap();
+        });
+        assert!(orcnotes_core::read_only::status(begun.state.dir()).is_err());
+        begun
+    }
+
+    #[test]
+    fn when_the_worker_starts_then_its_stream_waits_for_the_database() {
+        let unreadable = setup();
+        start_worker(&unreadable.state);
+        let live = wait_for(&unreadable.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        assert_eq!(live.stream, Stream::WaitingForDatabase);
+    }
+
+    #[test]
+    fn when_the_worker_looks_again_then_it_logs_why_only_once() {
+        let unreadable = setup();
+        let logs = tempfile::tempdir().unwrap();
+        let log = orcnotes_desktop::applog::open(logs.path()).unwrap();
+        start_worker(&unreadable.state);
+        let _ = wait_for(&unreadable.state, |live| {
+            live.stream == Stream::WaitingForDatabase
+        });
+        std::thread::sleep(LOOK_AGAIN);
+        let database = unreadable
+            .state
+            .dir()
+            .join(orcnotes_core::store::DATABASE_FILE)
+            .display()
+            .to_string();
+        let lines = std::fs::read_to_string(log)
+            .unwrap()
+            .lines()
+            .filter(|line| line.contains(&database))
+            .count();
+        assert_eq!(lines, 1);
+    }
+}
+
+/// A database at a schema newer than the app's: Sync now gives the app's own
+/// advice, to update Orc Notes, not the CLI's.
+mod given_a_connected_machine_whose_database_is_newer_than_the_app {
+    use super::given_a_connected_machine_whose_database_the_cli_has_only_begun::{
+        Begun, connected_then,
+    };
+    use super::*;
+
+    fn setup() -> Begun {
+        connected_then(|path| {
+            let conn = rusqlite::Connection::open(path).unwrap();
+            orcnotes_core::schema::create_at_version(&conn, orcnotes_core::schema::SCHEMA_VERSION)
+                .unwrap();
+            conn.pragma_update(
+                None,
+                "user_version",
+                orcnotes_core::schema::SCHEMA_VERSION + 1,
+            )
+            .unwrap();
+        })
+    }
+
+    #[test]
+    fn when_sync_now_runs_then_it_says_to_update_orc_notes() {
+        let newer = setup();
+        let refused = commands::sync_now(&newer.state).unwrap_err();
+        assert!(
+            refused.message.contains("update Orc Notes"),
+            "{}",
+            refused.message
+        );
+    }
+}

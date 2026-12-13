@@ -1340,9 +1340,10 @@ pub fn sync_status(state: &AppState) -> CommandResult {
 /// or why it couldn't.
 pub fn sync_now(state: &AppState) -> CommandResult {
     // Sync now reads and writes the database, which would create or migrate
-    // it: until the CLI has, it's refused as the worker waits (issue #214).
+    // it: until the CLI has, it's refused as the worker waits, and a newer
+    // database is refused with the app's advice, not the CLI's (issue #214).
     let status = state.status()?;
-    if crate::sync::awaits_the_cli(&status) {
+    if !crate::sync::at_the_apps_schema(&status) {
         return Err(CommandError::not_ready(&status));
     }
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
