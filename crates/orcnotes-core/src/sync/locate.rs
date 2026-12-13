@@ -12,7 +12,7 @@ use crate::error::Result;
 use crate::sync::operation::{self, Body, MachineInfo, New, Operation, Ref, WorkspaceLocate};
 use crate::sync::scope;
 use crate::workspace;
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 /// The `sync_state` key of what this machine last recorded as the location
 /// of the workspace with global ID `gid`.
@@ -26,7 +26,7 @@ pub fn located_key(gid: &str) -> String {
 /// operation ID. Outside a connected or paused machine's write it records
 /// nothing. A workspace received from another machine is left out: where a
 /// checkout linked to one lives is for sync phase 4 (#115) to send.
-pub fn record_unlocated(tx: &Transaction<'_>) -> Result<()> {
+pub fn record_unlocated(tx: &Connection) -> Result<()> {
     let Some(writer) = scope::writer() else {
         return Ok(());
     };

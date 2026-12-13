@@ -48,3 +48,30 @@ mod given_text_that_is_not_a_time {
         );
     }
 }
+
+mod given_a_stamp_given_after_this_machines_clock {
+    use super::*;
+
+    /// Far past any clock a test runs at.
+    const AHEAD: &str = "2999-01-01T00:00:00.000Z";
+
+    #[test]
+    fn when_the_next_stamp_is_given_then_it_is_a_millisecond_later() {
+        assert_eq!(clock::stamp_after(Some(AHEAD)), "2999-01-01T00:00:00.001Z");
+    }
+}
+
+mod given_a_stamp_given_before_this_machines_clock {
+    use super::*;
+
+    const BEHIND: &str = "2020-01-01T00:00:00.000Z";
+
+    #[test]
+    fn when_the_next_stamp_is_given_then_it_is_this_machines_clock() {
+        let before = clock::system_now();
+
+        let stamp = clock::stamp_after(Some(BEHIND));
+
+        assert!(stamp >= before && stamp <= clock::system_now(), "{stamp}");
+    }
+}

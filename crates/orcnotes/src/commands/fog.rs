@@ -11,7 +11,7 @@ use orcnotes_core::session::Session;
 use orcnotes_core::session_work::WriteOptions;
 use orcnotes_core::types::Reason;
 use orcnotes_core::workspace::Workspace;
-use rusqlite::Transaction;
+use rusqlite::Connection;
 use serde_json::json;
 
 pub fn run(command: &FogCommand, ctx: &mut Context) -> CommandResult {
@@ -82,7 +82,12 @@ pub fn run(command: &FogCommand, ctx: &mut Context) -> CommandResult {
             reason,
         } => {
             let reason = Reason::new(reason, "reason")?;
+            let replaying = ctx.is_replaying();
             fog_write(ctx, id, "Moved", |tx, workspace, session| {
+                // As `entry move` (review round 2 of PR #212, M).
+                if !replaying {
+                    crate::context::ensure_no_conflicting_start(tx, workspace, to_session)?;
+                }
                 fog::move_to(
                     tx,
                     workspace,
@@ -131,7 +136,7 @@ fn fog_write(
     ctx: &mut Context,
     id: &str,
     verb: &str,
-    f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<FogItem, Error>,
+    f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<FogItem, Error>,
 ) -> CommandResult {
     match ctx.session_write_or_repeat(WriteOptions::on_fog(id), f)? {
         Outcome::Changed(fog, due) => {

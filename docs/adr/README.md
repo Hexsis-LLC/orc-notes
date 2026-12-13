@@ -30,3 +30,5 @@ Each ADR records an engineering choice that is hard to reverse and had real alte
 | [0024](0024-rename-a-workspace-with-former-names.md)               | Rename a workspace and answer its former names with a pointer                                                               | Accepted |
 | [0025](0025-read-other-machines-work-and-qualify-references.md)    | Read other machines' work from their copies, and name the machine in references                                             | Accepted |
 | [0026](0026-registered-harnesses.md)                               | Register harnesses in schema version 10, and sync them like machine-level rows                                              | Accepted |
+| [0027](0027-shared-workspaces.md)                                  | Share a workspace by linking a checkout, and apply its operations on every machine that links it                            | Accepted |
+| [0028](0028-two-way-replay.md)                                     | Replay a linked workspace in the service's order, rewinding own writes through an undo log                                  | Accepted |

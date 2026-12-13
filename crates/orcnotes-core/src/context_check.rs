@@ -106,6 +106,11 @@ pub fn state(conn: &Connection, workspace: &Workspace, session: &Session) -> Res
 /// hold is the latest start, resume, reopen, or check it counts from, and a
 /// repeat prints the same list.
 pub fn ensure_not_due(conn: &Connection, workspace: &Workspace, session: &Session) -> Result<()> {
+    // Judged once, by the machine that wrote: a replay never refuses over it
+    // (sync-service FR-019).
+    if crate::sync::scope::replaying() {
+        return Ok(());
+    }
     let check = state(conn, workspace, session)?;
     if !check.is_due() {
         return Ok(());

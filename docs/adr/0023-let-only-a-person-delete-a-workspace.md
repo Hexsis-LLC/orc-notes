@@ -4,6 +4,8 @@ status: accepted
 
 # Let only a person delete a workspace, and delete a shared one everywhere
 
+> Amended on 2026-12-12: a person on any machine that links a shared workspace can delete it, not only on the machine that first shared it, and the delete erases it from every linking machine's database, the owning machine's included, and from every copy ([decision](../product-decisions.md#let-any-linked-machine-rename-and-delete-a-shared-workspace), [ADR 0027](0027-shared-workspaces.md)). The service takes the delete from any linking machine, and it erases the operations of every workspace merged into it too. A delete ordered before an unlink also removes the fork that unlink made. A machine that doesn't link the workspace is still refused with `WORKSPACE_ON_OTHER_MACHINE`.
+
 No command deleted a workspace, so a leftover one was shared when a machine connected ([issue #96](https://github.com/Hexsis-LLC/orc-notes/issues/96)). The owner decided that only a person deletes a workspace, from the CLI or the app, that agents can still create one, and that deleting a shared one erases it from the sync service and every other machine ([decision](../product-decisions.md#let-only-a-person-delete-a-workspace)). The Cadre track `workspace-delete` builds it ([spec](../../.cadre/tracks/workspace-delete/spec.md)).
 
 ## Telling a person from an agent

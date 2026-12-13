@@ -104,6 +104,12 @@ pub enum Operation {
     /// repository's root or its folder (workspace-locations FR-003).
     #[serde(rename = "workspace.locate")]
     WorkspaceLocate(Body<WorkspaceLocate>),
+    /// The sending machine linked a checkout to another machine's workspace
+    /// (sync-service FR-039): from then on it writes the workspace too, and
+    /// every machine counts it among the workspace's linked machines
+    /// (FR-040). Its envelope's `workspace` names the workspace.
+    #[serde(rename = "workspace.link")]
+    WorkspaceLink(Body<WorkspaceLink>),
     /// One part of an operation too large to send whole, such as a big
     /// workspace's snapshot: the sending machine splits it at send time
     /// ([`crate::sync::outbox::split_oversized`]), and a receiver applies
@@ -240,6 +246,12 @@ pub enum Operation {
     CheckpointRun(Body<Nothing>),
     #[serde(rename = "checkpoint.settle")]
     CheckpointSettle(Body<CheckpointSettle>),
+    /// A session's agent settled a sync conflict holding it (sync-service
+    /// FR-020): with `redo`, the operations it held apply again in order;
+    /// with `drop`, they never apply. Its envelope's `workspace` names the
+    /// workspace, and its `session` the session the conflict held.
+    #[serde(rename = "sync.settle")]
+    SyncSettle(Body<SyncSettle>),
 }
 
 /// What every kind's body carries beside its own fields.
@@ -662,6 +674,15 @@ impl Operation {
                 effects: &body.effects,
             }),
             Operation::WorkspaceLocate(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::WorkspaceLink(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
                 carry_out: &body.carry_out,
@@ -1201,6 +1222,15 @@ impl Operation {
                 expect: &body.expect,
                 effects: &body.effects,
             }),
+            Operation::SyncSettle(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
         }
     }
 
@@ -1234,6 +1264,12 @@ impl Operation {
                 body.effects = effects;
             }
             Operation::WorkspaceLocate(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::WorkspaceLink(body) => {
                 body.new = new;
                 body.writer = writer;
                 body.expect = expect;
@@ -1593,6 +1629,12 @@ impl Operation {
                 body.expect = expect;
                 body.effects = effects;
             }
+            Operation::SyncSettle(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
         }
     }
 }
@@ -1629,6 +1671,14 @@ pub struct WorkspaceLocate {
     pub workspace: Ref,
     pub path: String,
     pub kind: crate::workspace::LocationKind,
+}
+
+/// A machine's link of a checkout to another machine's workspace, and why
+/// (sync-service FR-039).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceLink {
+    pub workspace: Ref,
+    pub reason: String,
 }
 
 /// One part of an operation split for sending: the whole operation's ID,
@@ -2199,6 +2249,19 @@ pub struct SettleFriction {
     pub friction_kind: String,
     pub key: String,
     pub note: Option<String>,
+}
+
+/// How a sync conflict was settled, and why (sync-service FR-020).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncSettle {
+    /// The conflicting operation, by its ID.
+    pub conflict: String,
+    /// The conflict's number, the `N` of `sc<N>`: the service's sequence
+    /// number of the conflicting operation.
+    pub number: i64,
+    /// `redo` or `drop`.
+    pub settlement: String,
+    pub reason: String,
 }
 
 #[cfg(test)]

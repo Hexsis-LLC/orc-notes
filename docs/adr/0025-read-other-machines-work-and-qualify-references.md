@@ -4,6 +4,8 @@ status: accepted
 
 # Read other machines' work from their copies, and name the machine in references
 
+> Amended on 2026-12-12: from 0.7.0 a workspace linked on this machine leaves its owning machine's copy for this machine's database, which the option "Folding the copies into the main database first" below left for later ([ADR 0027](0027-shared-workspaces.md), [ADR 0028](0028-two-way-replay.md)). It keeps its owning machine, the machine that first shared it: the holdings list it once, as this machine's, with its owning machine and the machines that link it, and its references are qualified with its owning machine and resolve here. A workspace not linked here is read from its owning machine's copy as before, and that copy holds the work of every machine that links it.
+
 Until two-way sync, a machine keeps every other machine's work in a **Read-only copy** per machine (`sync/machines/<machine>/`), and its own work in its own database. The owner wants every machine's workspaces in the app's main views, references copied on one machine that open on another, and agents that can read other machines' work and see who owns an entry ([decision](../product-decisions.md#show-every-machines-work-in-the-main-views-read-only), the Cadre track `sync-service`, phase 4).
 
 ## Where work is held, and one resolver

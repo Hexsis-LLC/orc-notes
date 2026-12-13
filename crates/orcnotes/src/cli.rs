@@ -260,7 +260,10 @@ impl Command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
-                | SyncCommand::Now => Kind::Skills,
+                | SyncCommand::Now
+                | SyncCommand::Rebuild { .. } => Kind::Skills,
+                SyncCommand::Show { .. } => Kind::Read,
+                SyncCommand::Settle { .. } => Kind::Write,
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => Kind::Write,
@@ -277,6 +280,8 @@ impl Command {
 const NO_SESSION: &str = "it neither acts in a session nor filters by one";
 const NAMES_ITS_SESSION: &str =
     "a `session` subcommand acts in the session it names as its argument";
+const SETTLES_IN_ITS_SESSION: &str =
+    "`sync settle` acts in the session the conflict holds, which it names";
 const MAPS_AN_ENTRY: &str =
     "`map --entry` maps the entry wherever it is, so it can't be limited to a session";
 
@@ -400,7 +405,10 @@ impl Command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
-                | SyncCommand::Now => uses(false),
+                | SyncCommand::Now
+                | SyncCommand::Show { .. }
+                | SyncCommand::Rebuild { .. } => uses(false),
+                SyncCommand::Settle { .. } => Some(SETTLES_IN_ITS_SESSION),
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => uses(false),
@@ -431,13 +439,15 @@ impl Command {
     /// Whether `--machine` scopes the command's instruction to a machine,
     /// rather than reading a copy: `instructions add` and `instructions
     /// edit` (sync-service FR-032).
+    /// `workspace link` takes it too, naming the machine whose workspace
+    /// it links (sync-service FR-039).
     pub fn scopes_machine(&self) -> bool {
         matches!(
             self,
             Command::Instructions(InstructionsArgs {
                 command: Some(InstructionsCommand::Add { .. } | InstructionsCommand::Edit { .. }),
                 ..
-            })
+            }) | Command::Workspace(WorkspaceCommand::Link { .. })
         )
     }
 
@@ -454,6 +464,8 @@ impl Command {
         }) = self
         {
             *scope = machine;
+        } else if let Command::Workspace(WorkspaceCommand::Link { machine: scope, .. }) = self {
+            *scope = machine;
         }
     }
 
@@ -463,6 +475,9 @@ impl Command {
             // instructions due in a session belong to this machine's
             // sessions.
             Command::Show(_) | Command::Session(SessionCommand::Check { .. }) => false,
+            // `sync show` lists the conflicts in this machine's database and
+            // every copy here.
+            Command::Sync(_) => false,
             Command::Instructions(args) => {
                 matches!(args.command, Some(InstructionsCommand::List { .. }))
             }
@@ -586,7 +601,10 @@ impl Command {
                 SyncCommand::Connect { .. }
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. }
-                | SyncCommand::Now => takes(false),
+                | SyncCommand::Now
+                | SyncCommand::Show { .. }
+                | SyncCommand::Settle { .. }
+                | SyncCommand::Rebuild { .. } => takes(false),
             },
             Command::Machine(command) => match command {
                 MachineCommand::Add { .. } => takes(false),
@@ -629,11 +647,25 @@ pub enum WorkspaceCommand {
         /// The workspace's name.
         name: String,
     },
-    /// Link this checkout to a synced workspace another machine made for
-    /// the same repository.
+    /// Link this checkout to another machine's workspace for the same
+    /// repository, on a connected machine. The workspace moves from that
+    /// machine's read-only copy into this machine's database, with every
+    /// row and its history, and this checkout is its checkout here. From
+    /// then on agents here write it, shared with every machine that links
+    /// it; other machines' sessions in it stay theirs. The link is sent as
+    /// every write is.
     Link {
-        /// The synced workspace's name.
+        /// The workspace's name, as `orcnotes workspace list --all-machines`
+        /// lists it.
         name: String,
+        /// The machine whose workspace it is, by name, when several
+        /// machines' copies hold a workspace of that name; the global
+        /// `--machine`.
+        #[arg(skip)]
+        machine: Option<String>,
+        /// Why this checkout joins that workspace, sent with the link.
+        #[arg(long)]
+        reason: String,
     },
     /// Rename the workspace, a session write. Its former name is then
     /// refused with WORKSPACE_RENAMED, naming the new one, and stays
@@ -2032,6 +2064,40 @@ pub enum SyncCommand {
     /// Send everything this machine queued and fetch the other machines'
     /// work now, without waiting after a failed send.
     Now,
+    /// Show the sync conflicts this machine holds, its copies' included:
+    /// each with the refusal, the session it holds, the operations held with
+    /// it, and the exact commands that settle it.
+    Show {
+        /// One conflict, such as sc12.
+        id: Option<String>,
+    },
+    /// Settle a sync conflict holding a session of this machine, in that
+    /// session: --redo applies the operations it holds again, in order,
+    /// once what refused them is put right; --drop lets them go. Every
+    /// machine settles it the same way.
+    Settle {
+        /// The conflict, such as sc12.
+        id: String,
+        /// Apply the held operations again, in order.
+        #[arg(long, conflicts_with = "drop", required_unless_present = "drop")]
+        redo: bool,
+        /// Let the held operations go: they never apply anywhere.
+        #[arg(long)]
+        drop: bool,
+        /// Why, kept with the conflict on every machine.
+        #[arg(long, value_name = "TEXT")]
+        reason: String,
+    },
+    /// Sync a linked workspace again whose sync stopped here, from where it
+    /// stopped: `orcnotes sync status` lists each one, and a write to it is
+    /// refused with SYNC_WORKSPACE_STOPPED until then.
+    Rebuild {
+        /// The workspace's name.
+        workspace: String,
+        /// Why, kept in this machine's sync records.
+        #[arg(long, value_name = "TEXT")]
+        reason: String,
+    },
 }
 
 /// An on-or-off switch.

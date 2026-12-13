@@ -785,7 +785,7 @@ fn write(
     test: &mut TestWorkspace,
     session: &Session,
     options: WriteOptions<'_>,
-    f: impl FnOnce(&rusqlite::Transaction<'_>, &orcnotes_core::workspace::Workspace) -> Result<()>,
+    f: impl FnOnce(&rusqlite::Connection, &orcnotes_core::workspace::Workspace) -> Result<()>,
 ) {
     let workspace = test.workspace.clone();
     test.write(|tx| {

@@ -10,7 +10,7 @@ use orcnotes_core::session::{self, Session};
 use orcnotes_core::session_work::{self, WriteOptions};
 use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{Error, ErrorCode, Result, Store};
-use rusqlite::Transaction;
+use rusqlite::{Connection, OptionalExtension};
 use std::path::PathBuf;
 
 /// The environment variable that once named the acting session. It is never
@@ -157,6 +157,19 @@ impl Context {
         }
     }
 
+    /// Takes the store out, opening it first, for work that holds it
+    /// whole, as replaying an operation does; [`Context::put_store`] gives
+    /// it back.
+    pub fn take_store(&mut self) -> Result<Store> {
+        self.store()?;
+        Ok(self.store.take().expect("opened above"))
+    }
+
+    /// Gives back the store [`Context::take_store`] took.
+    pub fn put_store(&mut self, store: Store) {
+        self.store = Some(store);
+    }
+
     /// The store, given back after a replay.
     pub fn into_store(self) -> Store {
         self.store.expect("a replaying context holds its store")
@@ -177,7 +190,7 @@ impl Context {
     /// Runs `f` in one write transaction of the store, recording the
     /// command's operation in it, or, when the command replays one,
     /// checking the holds it raised against the operation's.
-    pub fn store_write<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+    pub fn store_write<T>(&mut self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let recording = self.recording.clone();
         let replaying = self.replaying.clone();
         let located = self.locator().ok();
@@ -228,6 +241,14 @@ impl Context {
                 }
                 _ => None,
             };
+            // A write to a linked workspace whose sync stopped here would
+            // land on one that differs from the other machines', so it's
+            // refused until `sync rebuild` (sync-service FR-019).
+            if let Some(gid) = draft.as_ref().and_then(|draft| draft.workspace.as_deref())
+                && let Some(refusal) = orcnotes_core::sync::stopped::refusal(tx, gid)?
+            {
+                return Err(refusal);
+            }
             let value = f(tx)?;
             if let Some(draft) = draft {
                 crate::operations::record(tx, draft)?;
@@ -437,7 +458,7 @@ impl Context {
 
     /// Runs a read against the database: this machine's, or, with
     /// `--machine`, the other machine's read-only copy.
-    pub fn read_db<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+    pub fn read_db<T>(&mut self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         if let Some(copy) = &self.reading {
             return copy.open()?.read(f);
         }
@@ -448,10 +469,7 @@ impl Context {
     /// reads another machine's copy: only for checks this machine makes,
     /// such as whether it accepts a harness, never to read its work in the
     /// copy's place (sync-service FR-028).
-    pub fn read_this_machine<T>(
-        &mut self,
-        f: impl FnOnce(&Transaction<'_>) -> Result<T>,
-    ) -> Result<T> {
+    pub fn read_this_machine<T>(&mut self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let reading = self.reading.take();
         let read = self.store().and_then(|store| store.read(f));
         self.reading = reading;
@@ -459,10 +477,7 @@ impl Context {
     }
 
     /// Runs a read against the current workspace.
-    pub fn read<T>(
-        &mut self,
-        f: impl FnOnce(&Transaction<'_>, &Workspace) -> Result<T>,
-    ) -> Result<T> {
+    pub fn read<T>(&mut self, f: impl FnOnce(&Connection, &Workspace) -> Result<T>) -> Result<T> {
         if let Some(copy) = &self.reading {
             let name = self.workspace_flag.clone().ok_or_else(|| {
                 Error::new(
@@ -490,10 +505,7 @@ impl Context {
     }
 
     /// Runs a write against the current workspace that names no session.
-    pub fn write<T>(
-        &mut self,
-        f: impl FnOnce(&Transaction<'_>, &Workspace) -> Result<T>,
-    ) -> Result<T> {
+    pub fn write<T>(&mut self, f: impl FnOnce(&Connection, &Workspace) -> Result<T>) -> Result<T> {
         let locator = self.locator()?;
         self.store_write(|tx| {
             let workspace = workspace::find(tx, &locator)?;
@@ -510,7 +522,7 @@ impl Context {
     /// refused.
     pub fn session_write<T>(
         &mut self,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
         self.write_in_session(WriteOptions::default(), f)
     }
@@ -525,7 +537,7 @@ impl Context {
     pub fn session_write_resolving<T>(
         &mut self,
         entry: &str,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
         self.write_in_session(WriteOptions::resolving(entry), f)
     }
@@ -537,7 +549,7 @@ impl Context {
     pub fn session_write_with<T>(
         &mut self,
         options: WriteOptions<'_>,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
         self.write_in_session(options, f)
     }
@@ -553,7 +565,7 @@ impl Context {
     pub fn session_write_or_repeat<T>(
         &mut self,
         options: WriteOptions<'_>,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<Outcome<T>> {
         match self.write_in_session(options, f) {
             Ok((value, due)) => Ok(Outcome::Changed(value, due)),
@@ -581,7 +593,7 @@ impl Context {
     fn write_in_session<T>(
         &mut self,
         options: WriteOptions<'_>,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
         let carry_out = self.carry_out.clone();
         let command = self.command.clone();
@@ -602,7 +614,7 @@ impl Context {
     /// instruction due (ADR 0006).
     pub fn session_ack<T>(
         &mut self,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<T> {
         self.in_acting_session(f)
     }
@@ -613,7 +625,7 @@ impl Context {
     /// write (ADR 0006).
     pub fn session_settle_friction<T>(
         &mut self,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<T> {
         self.in_acting_session(|tx, workspace, acting| {
             session_work::settle_friction(tx, acting, || f(tx, workspace, acting))
@@ -625,7 +637,7 @@ impl Context {
     /// settles or overdue entries, and not counted as a write (ADR 0006).
     pub fn session_settle_checkpoint<T>(
         &mut self,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<T> {
         self.in_acting_session(|tx, workspace, acting| {
             session_work::settle_checkpoint(tx, workspace, acting, || f(tx, workspace, acting))
@@ -646,14 +658,15 @@ impl Context {
     /// command is refused.
     fn in_acting_session<T>(
         &mut self,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<T> {
         let name = self.acting_name()?;
         let locator = self.locator()?;
+        let replaying = self.is_replaying();
         let mut known = None;
         let result = self.store_write(|tx| {
             let workspace = workspace::find(tx, &locator)?;
-            let acting = session::acting(tx, &workspace, &name)?;
+            let acting = acting_session(tx, &workspace, &name, replaying)?;
             known = Some(acting.name.clone());
             f(tx, &workspace, &acting)
         });
@@ -668,7 +681,7 @@ impl Context {
     /// machine's record that it printed (retro-findings FR-123, FR-130).
     pub fn session_check<T>(
         &mut self,
-        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace, &Session) -> Result<T>,
     ) -> Result<T> {
         self.in_acting_session(f)
     }
@@ -679,15 +692,24 @@ impl Context {
     pub fn session_command<T>(
         &mut self,
         name: &str,
-        f: impl FnOnce(&Transaction<'_>, &Workspace) -> Result<T>,
+        f: impl FnOnce(&Connection, &Workspace) -> Result<T>,
     ) -> Result<T> {
         let locator = self.locator()?;
+        let replaying = self.is_replaying();
         let mut known = None;
         let result = self.store_write(|tx| {
             let workspace = workspace::find(tx, &locator)?;
-            known = session::find(tx, &workspace, name)
-                .ok()
-                .map(|found| found.name);
+            // The name may find another machine's session while this
+            // machine's own start of one by that name is held (review round
+            // 2 of PR #212, M).
+            if !replaying {
+                ensure_no_conflicting_start(tx, &workspace, name)?;
+            }
+            let found = session::find(tx, &workspace, name).ok();
+            known = found.as_ref().map(|found| found.name.clone());
+            if !replaying && let Some(found) = &found {
+                ensure_no_conflict(tx, found)?;
+            }
             f(tx, &workspace)
         });
         if let Some(name) = known {
@@ -695,4 +717,113 @@ impl Context {
         }
         result
     }
+}
+
+/// The acting session `name` of a session write in `workspace`, refused
+/// with `SYNC_CONFLICT_PENDING` while a sync conflict holds it (sync-service
+/// FR-020): every session write finds its session here, so none applies
+/// here while it's held everywhere else (review of PR #212, H2). A replay
+/// applies what was written, so it isn't refused.
+pub(crate) fn acting_session(
+    tx: &Connection,
+    workspace: &Workspace,
+    name: &str,
+    replaying: bool,
+) -> Result<Session> {
+    if !replaying {
+        ensure_no_conflicting_start(tx, workspace, name)?;
+    }
+    let acting = session::acting(tx, workspace, name)?;
+    if !replaying {
+        ensure_no_conflict(tx, &acting)?;
+    }
+    Ok(acting)
+}
+
+/// Refuses a write naming the session `name` while an unsettled conflict
+/// holds this machine's own start of a session by that name: rewound, it's
+/// gone, and the name would find another machine's session of that name
+/// (review of PR #212, M1).
+pub(crate) fn ensure_no_conflicting_start(
+    tx: &Connection,
+    workspace: &Workspace,
+    name: &str,
+) -> Result<()> {
+    let this_machine: Option<String> = tx
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = 'this_machine'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(this_machine) = this_machine else {
+        return Ok(());
+    };
+    let gid: Option<String> = tx.query_row(
+        "SELECT gid FROM workspaces WHERE id = ?1",
+        [workspace.id],
+        |row| row.get(0),
+    )?;
+    let held = orcnotes_core::sync::conflicts::unsettled(tx)?
+        .into_iter()
+        .find(|conflict| {
+            Some(&conflict.workspace) == gid.as_ref()
+                && conflict.kind == "session.start"
+                && conflict.machine == this_machine
+                && conflict.session_name.as_deref() == Some(name)
+        });
+    match held {
+        Some(conflict) => Err(held_by(name, &conflict)),
+        None => Ok(()),
+    }
+}
+
+/// Refuses a write in `session` while a sync conflict holds it, with
+/// `SYNC_CONFLICT_PENDING` and the exact commands that settle it
+/// (sync-service FR-020): reads, `sync show`, `sync settle`, and the other
+/// `sync` commands still run (ADR 0006).
+fn ensure_no_conflict(tx: &Connection, session: &Session) -> Result<()> {
+    match orcnotes_core::sync::conflicts::pending_in(tx, session.id)? {
+        Some(conflict) => Err(held_by(&session.name, &conflict)),
+        None => Ok(()),
+    }
+}
+
+/// The refusal of a write in the session `session` the conflict `conflict`
+/// holds.
+fn held_by(session: &str, conflict: &orcnotes_core::sync::conflicts::Conflict) -> Error {
+    let held = conflict.held.len();
+    let together = match held {
+        1 => String::new(),
+        n => format!(
+            ", with the session's {} later operations held together",
+            n - 1
+        ),
+    };
+    let message = match conflict.id() {
+        Some(id) if conflict.is_taken_name() => format!(
+            "the session '{}' is held by the sync conflict {id}: its {} was refused where the sync service ordered it ({}: {}){together}; let the held operations go with `orcnotes sync settle {id} --drop --reason <why>`, then start the session under another name (reads and the sync commands still work)",
+            session,
+            conflict.kind,
+            conflict.code,
+            conflict.refusal()
+        ),
+        Some(id) => format!(
+            "the session '{}' is held by the sync conflict {id}: its {} was refused where the sync service ordered it ({}: {}){together}; read it with `orcnotes sync show {id}`, then put right what refused it and run `orcnotes sync settle {id} --redo --reason <why>`, or let the held operations go with `orcnotes sync settle {id} --drop --reason <why>` (reads and the sync commands still work)",
+            session, conflict.kind, conflict.code, conflict.message
+        ),
+        None => format!(
+            "the session '{}' is held by a sync conflict: its {} was refused when this machine applied it again after another machine's work ({}: {}){together}; run `orcnotes sync now`, which gives the conflict its ID, then `orcnotes sync show` for the commands that settle it (reads and the sync commands still work)",
+            session,
+            conflict.kind,
+            conflict.code,
+            conflict.refusal()
+        ),
+    };
+    Error::new(ErrorCode::SyncConflictPending, message).with_details(serde_json::json!({
+        "conflict": conflict.id(),
+        "session": session,
+        "code": conflict.code,
+        "held": held,
+    }))
 }
