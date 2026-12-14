@@ -167,9 +167,9 @@ pub(crate) fn is_current(conn: &Connection, row: i64, next: &NextStep) -> Result
 /// counts from (ADR 0010).
 pub(crate) fn write(conn: &Connection, row: i64, next: Option<&NextStep>) -> Result<()> {
     let runs_on = next
-        .and_then(NextStep::machine)
-        .map(|name| crate::machine::resolve(conn, name))
-        .transpose()?;
+        .map(|next| machine_row(conn, next))
+        .transpose()?
+        .flatten();
     conn.execute(
         "UPDATE entries SET next_step = ?2, next_by = ?3, next_step_changed_at = ?4,
                 next_step_log_mark = (SELECT MAX(id) FROM log_lines), runs_on = ?5
@@ -183,6 +183,38 @@ pub(crate) fn write(conn: &Connection, row: i64, next: Option<&NextStep>) -> Res
         ],
     )?;
     Ok(())
+}
+
+/// The row of the machine `next` runs on, if it names one. Once more than
+/// one machine is connected, a subagent's next step must name the machine
+/// its subagent runs on, so the agent there takes it: one that names none
+/// is refused with `INVALID_INPUT`, listing the connected machines
+/// (sync-service FR-021). A replay applies what was written.
+pub(crate) fn machine_row(conn: &Connection, next: &NextStep) -> Result<Option<i64>> {
+    if next.by == NextBy::Subagent
+        && next.runs_on.is_none()
+        && !crate::sync::scope::replaying()
+        && let Some(writer) = crate::sync::scope::writer()
+        && writer.known.len() > 1
+    {
+        let mut machines: Vec<String> = writer
+            .known
+            .iter()
+            .map(|machine| machine.name.clone())
+            .collect();
+        machines.sort_by_key(|name| name.to_lowercase());
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "a subagent's next step needs --runs-on while more than one machine is connected, so the agent on that machine takes it: add `--runs-on <machine>`, one of {}",
+                machines.join(", ")
+            ),
+        )
+        .with_details(json!({"next_by": next.by.as_str(), "machines": machines})));
+    }
+    next.machine()
+        .map(|name| crate::machine::resolve(conn, name))
+        .transpose()
 }
 
 /// Clears the next step of an entry in a done-group status, as part of the

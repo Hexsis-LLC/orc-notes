@@ -1685,6 +1685,7 @@ mod given_the_error_codes {
                 "CONTEXT_CHECK",
                 "WORKSPACE_RENAMED",
                 "WORKSPACE_ON_OTHER_MACHINE",
+                "SESSION_ON_OTHER_MACHINE",
                 "HUMAN_ONLY",
                 "DELETE_NOT_CONFIRMED",
                 "WORKSPACE_DELETED",

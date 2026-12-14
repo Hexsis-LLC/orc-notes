@@ -430,12 +430,15 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                     harness: harness.clone(),
                 })?)
             }
-            SessionCommand::Resume { name, harness } => {
-                Operation::SessionResume(n.body(op::SessionResume {
-                    target: n.session(name)?,
-                    harness: harness.clone(),
-                })?)
-            }
+            SessionCommand::Resume {
+                name,
+                harness,
+                reason,
+            } => Operation::SessionResume(n.body(op::SessionResume {
+                target: n.session(name)?,
+                harness: harness.clone(),
+                reason: reason.clone(),
+            })?),
             SessionCommand::Close { name } => Operation::SessionClose(n.body(op::SessionOnly {
                 target: n.session(name)?,
             })?),
@@ -1486,6 +1489,7 @@ pub fn command_of(
         Operation::SessionResume(b) => Command::Session(SessionCommand::Resume {
             name: n.session(&b.args.target)?,
             harness: b.args.harness.clone(),
+            reason: b.args.reason.clone(),
         }),
         Operation::SessionClose(b) => Command::Session(SessionCommand::Close {
             name: n.session(&b.args.target)?,

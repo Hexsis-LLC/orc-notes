@@ -688,10 +688,32 @@ impl Context {
 
     /// Runs a `session` subcommand's write against the session it names,
     /// which is the session it acts in: once that session is found, the
-    /// output names it, even when the command is refused.
+    /// output names it, even when the command is refused. One that runs on
+    /// another machine is refused with `SESSION_ON_OTHER_MACHINE`
+    /// (sync-service FR-021).
     pub fn session_command<T>(
         &mut self,
         name: &str,
+        f: impl FnOnce(&Connection, &Workspace) -> Result<T>,
+    ) -> Result<T> {
+        self.session_command_in(name, true, f)
+    }
+
+    /// Runs `session resume` as [`Context::session_command`] runs a
+    /// subcommand, on a session wherever it runs: the resume judges a move
+    /// itself.
+    pub fn resume_command<T>(
+        &mut self,
+        name: &str,
+        f: impl FnOnce(&Connection, &Workspace) -> Result<T>,
+    ) -> Result<T> {
+        self.session_command_in(name, false, f)
+    }
+
+    fn session_command_in<T>(
+        &mut self,
+        name: &str,
+        on_this_machine: bool,
         f: impl FnOnce(&Connection, &Workspace) -> Result<T>,
     ) -> Result<T> {
         let locator = self.locator()?;
@@ -709,6 +731,9 @@ impl Context {
             known = found.as_ref().map(|found| found.name.clone());
             if !replaying && let Some(found) = &found {
                 ensure_no_conflict(tx, found)?;
+            }
+            if on_this_machine && let Some(found) = &found {
+                session::ensure_on_this_machine(tx, found)?;
             }
             f(tx, &workspace)
         });
@@ -737,6 +762,7 @@ pub(crate) fn acting_session(
     if !replaying {
         ensure_no_conflict(tx, &acting)?;
     }
+    session::ensure_on_this_machine(tx, &acting)?;
     Ok(acting)
 }
 

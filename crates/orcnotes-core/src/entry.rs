@@ -431,9 +431,9 @@ pub(crate) fn insert(
     let runs_on = new
         .next_step
         .as_ref()
-        .and_then(NextStep::machine)
-        .map(|name| crate::machine::resolve(conn, name))
-        .transpose()?;
+        .map(|next| next_step::machine_row(conn, next))
+        .transpose()?
+        .flatten();
     let number = crate::numbering::next(conn, workspace.id, crate::numbering::Numbered::Entry)?;
     let now = clock::now();
     conn.execute(

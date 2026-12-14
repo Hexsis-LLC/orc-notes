@@ -346,12 +346,50 @@ pub fn resume(
     name: &str,
     harness: Option<&str>,
 ) -> Result<(Session, Option<HarnessChange>)> {
+    resume_with(conn, workspace, name, harness, None)
+}
+
+/// Resumes a session as [`resume`] does, with `reason`, why it resumes.
+/// With a reason, the session runs on the writing machine from now on: a
+/// resume on a machine that links its workspace moves another machine's
+/// session there, and needs the reason (`REASON_REQUIRED`), kept on the
+/// `resumed` event with the machine it moved to (sync-service FR-021). A
+/// replay moves it wherever the writer's resume gave a reason, so every
+/// machine agrees on where it runs.
+pub fn resume_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    name: &str,
+    harness: Option<&str>,
+    reason: Option<&Reason>,
+) -> Result<(Session, Option<HarnessChange>)> {
     let session = find(conn, workspace, name)?;
     if session.state == SessionState::Closed {
         return Err(Error::new(
             ErrorCode::SessionClosed,
             format!("the session '{name}' is closed; run `orcnotes session reopen {name}` first"),
         ));
+    }
+    let moves_without_reason =
+        reason.is_none() && !crate::sync::scope::replaying() && !runs_here(conn, &session)?;
+    if moves_without_reason {
+        let machine = session
+            .machine
+            .as_ref()
+            .map_or("another machine", |machine| machine.name.as_str());
+        return Err(Error::new(
+            ErrorCode::ReasonRequired,
+            format!(
+                "the session '{}' runs on {machine}; moving it to this machine needs a reason: run `orcnotes session resume {} --reason <why> --harness <harness>`, with the harness you run in here",
+                session.name, session.name,
+            ),
+        )
+        .with_details(json!({"session": session.name, "machine": machine})));
+    }
+    // A resume without a reason the old machine wrote before it learned of
+    // a move is refused on replay as any other write of it is.
+    if reason.is_none() {
+        ensure_on_this_machine(conn, &session)?;
     }
     match harness {
         Some(harness) => crate::harness::check(conn, harness)?,
@@ -394,6 +432,18 @@ pub fn resume(
         "UPDATE sessions SET harness = COALESCE(?2, harness), last_activity_at = ?3 WHERE id = ?1",
         params![session.id, harness, clock::now()],
     )?;
+    // With a reason, it runs on the machine that writes; written by a
+    // machine that isn't connected, it stays where it is.
+    let moved_to = match reason {
+        Some(_) => crate::machine::this_machine(conn)?,
+        None => None,
+    };
+    if let Some(row) = moved_to {
+        conn.execute(
+            "UPDATE sessions SET machine_id = ?2 WHERE id = ?1",
+            params![session.id, row],
+        )?;
+    }
     let change = harness
         .filter(|harness| *harness != session.harness)
         .map(|harness| HarnessChange {
@@ -410,14 +460,102 @@ pub fn resume(
         )?;
     }
     reset_active_time(conn, session.id)?;
+    let mut details = start_details(session.write_count);
+    if let (Some(row), Some(Value::Object(map))) = (moved_to, details.as_mut()) {
+        let gid: String = conn.query_row("SELECT gid FROM machines WHERE id = ?1", [row], |r| {
+            r.get(0)
+        })?;
+        map.insert(
+            MOVED_TO.to_owned(),
+            json!({"id": gid, "name": crate::machine::name_of(conn, row)?}),
+        );
+    }
     record_event(
         conn,
         session.id,
         EventKind::Resumed,
-        None,
-        start_details(session.write_count),
+        reason.map(Reason::as_str),
+        details,
     )?;
     Ok((started(conn, workspace, session.id)?, change))
+}
+
+/// The key of a `resumed` event's details naming the machine the resume
+/// moved the session to, `{id, name}`.
+const MOVED_TO: &str = "moved_to";
+
+/// Whether the session runs on this machine: it names none, so it runs on
+/// the machine whose database holds it; or it names one of this machine's
+/// identities. A machine that never connected has no other.
+pub fn runs_here(conn: &Connection, session: &Session) -> Result<bool> {
+    is_here(
+        conn,
+        session.machine.as_ref().map(|machine| machine.id.as_str()),
+    )
+}
+
+/// Whether a session on the machine `gid`, or on none, runs on this
+/// machine, as [`runs_here`] judges it.
+pub(crate) fn is_here(conn: &Connection, gid: Option<&str>) -> Result<bool> {
+    let Some(gid) = gid else {
+        return Ok(true);
+    };
+    if crate::sync::scope::writer().is_some_and(|writer| writer.this.gid == gid) {
+        return Ok(true);
+    }
+    let (this, identities, mine): (bool, bool, bool) = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sync_state WHERE key = 'this_machine'),
+                EXISTS (SELECT 1 FROM sync_state WHERE key LIKE 'identity:%'),
+                EXISTS (SELECT 1 FROM sync_state
+                         WHERE (key = 'this_machine' AND value = ?1) OR key = ?2)",
+        params![gid, crate::sync::identity::key(gid)],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    Ok(mine || !(this || identities))
+}
+
+/// Refuses a write in `session`, or `session keep`, `close`, `reopen`, or
+/// `delete` on it, with `SESSION_ON_OTHER_MACHINE` while it runs on
+/// another machine, naming that machine and the resume that moves it here
+/// (sync-service FR-021). A replay is refused only when a resume moved the
+/// session to the machine it runs on and another machine wrote: a write
+/// that machine queued before it learned of the move, which becomes a sync
+/// conflict. A machine removed and added again writes in its own sessions
+/// under its new identity, so a session no resume moved isn't judged again.
+pub fn ensure_on_this_machine(conn: &Connection, session: &Session) -> Result<()> {
+    let Some(machine) = &session.machine else {
+        return Ok(());
+    };
+    let elsewhere = if crate::sync::scope::replaying() {
+        let Some(writer) = crate::sync::scope::writer() else {
+            return Ok(());
+        };
+        writer.this.gid != machine.id && moved_to(conn, session.id, &machine.id)?
+    } else {
+        !runs_here(conn, session)?
+    };
+    if !elsewhere {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::SessionOnOtherMachine,
+        format!(
+            "the session '{}' runs on {}, so only {} writes in it; run this there, or ask the agent working on {}; to carry the session on here instead, run `orcnotes session resume {} --reason <why> --harness <harness>`",
+            session.name, machine.name, machine.name, machine.name, session.name,
+        ),
+    )
+    .with_details(json!({"session": session.name, "machine": machine.name})))
+}
+
+/// Whether a resume moved the session `session_id` to the machine `gid`.
+fn moved_to(conn: &Connection, session_id: i64, gid: &str) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM session_events
+                         WHERE session_id = ?1 AND kind = 'resumed'
+                           AND json_extract(details, '$.moved_to.id') = ?2)",
+        params![session_id, gid],
+        |row| row.get(0),
+    )?)
 }
 
 /// A move between harnesses, from a `harness_changed` event.

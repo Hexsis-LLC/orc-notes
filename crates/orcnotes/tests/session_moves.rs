@@ -1,0 +1,730 @@
+//! Sessions across machines (sync-service FR-021, AC-018, AC-020), through
+//! the in-process sync service: the mac, whose workspace `repo` is, with
+//! the session s1; the pc, a checkout of the same repository that links it,
+//! with the session p1 and the harness `pi` registered only there; and the
+//! box, which doesn't link `repo` and holds the mac's work in its copy.
+//!
+//! A session runs on one machine. `session resume --reason --harness` on a
+//! machine that links its workspace moves it there; a write in it, and
+//! `session keep` or `close` on it, from any other machine is refused with
+//! `SESSION_ON_OTHER_MACHINE`, and a write the old machine queued before it
+//! learned of the move becomes a sync conflict.
+
+mod support;
+
+use orcnotes_core::clock;
+use serde_json::Value;
+use support::Env;
+use support::sync_service::SyncService;
+
+const ORIGIN: &str = "git@github.com:Acme/App.git";
+const MOVED: &str = "The mac is off for the night; the pc carries on.";
+
+fn set_origin(env: &Env) {
+    std::fs::write(
+        env.repo.join(".git/config"),
+        format!("[core]\n\tbare = false\n[remote \"origin\"]\n\turl = {ORIGIN}\n"),
+    )
+    .unwrap();
+}
+
+fn connect(env: &Env, service: &SyncService, token: &str) {
+    env.ok(&[
+        "sync",
+        "connect",
+        &service.url(),
+        "--token",
+        token,
+        "--share-workspaces",
+    ]);
+}
+
+/// The three machines, caught up.
+struct Machines {
+    _service: SyncService,
+    mac: Env,
+    pc: Env,
+    bx: Env,
+}
+
+impl Machines {
+    /// Each machine syncs, in the order mac, pc, box, and the mac and pc
+    /// once more, so every machine has received every operation.
+    fn sync_all(&self) {
+        for env in [&self.mac, &self.pc, &self.bx, &self.mac, &self.pc] {
+            env.ok(&["sync", "now"]);
+        }
+    }
+}
+
+/// The mac, with the workspace `repo`, its session s1 and the entry e1; the
+/// pc, linked to it, with its session p1 and the harness `pi`; and the box;
+/// all caught up.
+fn setup() -> Machines {
+    let service = SyncService::start();
+    let (_, token) = service.add_machine("mac");
+    let mac = Env::new();
+    set_origin(&mac);
+    mac.ok(&["init"]);
+    mac.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+    mac.ack_pending("s1");
+    mac.write(&[
+        "entry",
+        "add",
+        "Ship the parser",
+        "--workflow",
+        "work",
+        "--status",
+        "todo",
+    ]);
+    connect(&mac, &service, &token);
+    mac.ok(&["sync", "now"]);
+    let (_, token) = service.add_machine("pc");
+    let pc = Env::new();
+    set_origin(&pc);
+    connect(&pc, &service, &token);
+    pc.ok(&["sync", "now"]);
+    pc.ok(&[
+        "workspace",
+        "link",
+        "repo",
+        "--reason",
+        "Work on the parser from the pc too.",
+    ]);
+    pc.ok(&["harness", "add", "pi", "--name", "Pi"]);
+    pc.ok(&["session", "start", "p1", "--harness", "codex"]);
+    pc.ack_pending("p1");
+    pc.ok(&["sync", "now"]);
+    let (_, token) = service.add_machine("box");
+    let bx = Env::new();
+    connect(&bx, &service, &token);
+    let machines = Machines {
+        _service: service,
+        mac,
+        pc,
+        bx,
+    };
+    machines.sync_all();
+    machines
+}
+
+/// Runs a command with `--json`, whatever its outcome, and returns its
+/// envelope.
+fn envelope(env: &Env, args: &[&str]) -> Value {
+    let mut all = vec!["--json"];
+    all.extend_from_slice(args);
+    env.run(&all).json()
+}
+
+/// Runs a command with `--json`, requiring success, and returns its data.
+fn data(env: &Env, args: &[&str]) -> Value {
+    let mut all = vec!["--json"];
+    all.extend_from_slice(args);
+    let run = env.run(&all);
+    assert_eq!(run.code, 0, "{all:?} failed: {}{}", run.stdout, run.stderr);
+    run.json()["data"].clone()
+}
+
+/// The error of a command that must be refused.
+fn refused(env: &Env, args: &[&str]) -> Value {
+    let mut all = vec!["--json"];
+    all.extend_from_slice(args);
+    let run = env.run(&all);
+    assert_ne!(run.code, 0, "{all:?} succeeded: {}", run.stdout);
+    run.json()["error"].clone()
+}
+
+/// `session resume s1 --reason MOVED --harness pi` on `env`.
+fn move_s1(env: &Env) -> Value {
+    envelope(
+        env,
+        &[
+            "session",
+            "resume",
+            "s1",
+            "--reason",
+            MOVED,
+            "--harness",
+            "pi",
+        ],
+    )
+}
+
+/// The machine `env` shows the session `name` running on.
+fn machine_of(env: &Env, name: &str) -> Value {
+    data(env, &["session", "show", name])["session"]["machine"]["name"].clone()
+}
+
+/// The texts of the log lines `env` holds of the workspace.
+fn log_texts(env: &Env) -> Vec<String> {
+    data(env, &["log"])["log_lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line["text"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The sync conflicts `env` lists.
+fn conflicts(env: &Env) -> Vec<Value> {
+    data(env, &["sync", "show"])["conflicts"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+/// Marks `env`'s last send failed just now, so its next writes queue
+/// rather than send, as an offline machine's do.
+fn go_offline(env: &Env) {
+    env.sql(&format!(
+        "INSERT INTO sync_state (key, value) VALUES ('{}', '{}')
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        orcnotes_core::sync::outbox::SEND_FAILED_KEY,
+        clock::now()
+    ));
+}
+
+/// Marks `env`'s session `name` last active `seconds` ago.
+fn age_session(env: &Env, name: &str, seconds: i64) {
+    env.sql(&format!(
+        "UPDATE sessions SET last_activity_at = '{}' WHERE name = '{name}'",
+        clock::seconds_ago(seconds)
+    ));
+}
+
+mod given_the_macs_session_s1_on_the_pc {
+    use super::*;
+
+    mod when_the_pc_resumes_it_with_a_reason_and_a_harness {
+        use super::*;
+
+        fn act() -> (Machines, Value) {
+            let machines = setup();
+            let resumed = move_s1(&machines.pc);
+            (machines, resumed)
+        }
+
+        #[test]
+        fn then_it_resumes() {
+            let (_machines, resumed) = act();
+
+            assert_eq!(resumed["ok"], true, "{resumed}");
+        }
+
+        #[test]
+        fn then_it_runs_on_the_pc() {
+            let (machines, _) = act();
+
+            assert_eq!(machine_of(&machines.pc, "s1"), "pc");
+        }
+
+        #[test]
+        fn then_it_runs_in_the_harness_registered_on_the_pc() {
+            let (machines, _) = act();
+
+            let shown = data(&machines.pc, &["session", "show", "s1"]);
+
+            assert_eq!(shown["session"]["harness"], "pi");
+        }
+
+        #[test]
+        fn then_its_resume_event_keeps_the_reason() {
+            let (machines, _) = act();
+
+            let events = data(&machines.pc, &["session", "show", "s1"])["events"].clone();
+
+            assert!(
+                events
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|event| event["kind"] == "resumed" && event["reason"] == MOVED),
+                "{events}"
+            );
+        }
+
+        #[test]
+        fn then_the_mac_shows_it_on_the_pc() {
+            let (machines, _) = act();
+            machines.sync_all();
+
+            assert_eq!(machine_of(&machines.mac, "s1"), "pc");
+        }
+
+        #[test]
+        fn then_a_write_in_it_on_the_pc_is_applied() {
+            let (machines, _) = act();
+            machines.pc.ack_pending("s1");
+
+            let logged = envelope(
+                &machines.pc,
+                &["--session", "s1", "log", "add", "Picked up on the pc."],
+            );
+
+            assert_eq!(logged["ok"], true, "{logged}");
+        }
+
+        #[test]
+        fn then_a_write_in_it_on_the_mac_is_refused_as_on_another_machine() {
+            let (machines, _) = act();
+            machines.sync_all();
+
+            let error = refused(
+                &machines.mac,
+                &["--session", "s1", "log", "add", "Still here."],
+            );
+
+            assert_eq!(error["code"], "SESSION_ON_OTHER_MACHINE");
+        }
+
+        #[test]
+        fn then_the_macs_refusal_names_the_pc() {
+            let (machines, _) = act();
+            machines.sync_all();
+
+            let error = refused(
+                &machines.mac,
+                &["--session", "s1", "log", "add", "Still here."],
+            );
+
+            assert_eq!(error["details"]["machine"], "pc");
+        }
+
+        #[test]
+        fn then_the_mac_holds_no_conflict() {
+            let (machines, _) = act();
+            machines.sync_all();
+
+            assert_eq!(conflicts(&machines.mac), Vec::<Value>::new());
+        }
+    }
+
+    mod when_the_pc_resumes_it_without_a_reason {
+        use super::*;
+
+        fn act() -> (Machines, Value) {
+            let machines = setup();
+            let resumed = envelope(
+                &machines.pc,
+                &["session", "resume", "s1", "--harness", "pi"],
+            );
+            (machines, resumed)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_reason_required() {
+            let (_machines, resumed) = act();
+
+            assert_eq!(resumed["error"]["code"], "REASON_REQUIRED");
+        }
+
+        #[test]
+        fn then_it_still_runs_on_the_mac() {
+            let (machines, _) = act();
+
+            assert_eq!(machine_of(&machines.pc, "s1"), "mac");
+        }
+    }
+
+    mod when_the_pc_writes_in_it {
+        use super::*;
+
+        #[test]
+        fn then_it_is_refused_as_on_another_machine() {
+            let machines = setup();
+
+            let error = refused(
+                &machines.pc,
+                &["--session", "s1", "log", "add", "From the pc."],
+            );
+
+            assert_eq!(error["code"], "SESSION_ON_OTHER_MACHINE");
+        }
+
+        #[test]
+        fn then_the_refusal_names_the_mac() {
+            let machines = setup();
+
+            let error = refused(
+                &machines.pc,
+                &["--session", "s1", "log", "add", "From the pc."],
+            );
+
+            assert_eq!(error["details"]["machine"], "mac");
+        }
+
+        #[test]
+        fn then_the_refusal_gives_the_resume_command_that_moves_it() {
+            let machines = setup();
+
+            let error = refused(
+                &machines.pc,
+                &["--session", "s1", "log", "add", "From the pc."],
+            );
+
+            assert!(
+                error["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("`orcnotes session resume s1 --reason <why> --harness <harness>`"),
+                "{error}"
+            );
+        }
+    }
+
+    mod when_the_pc_keeps_it {
+        use super::*;
+
+        #[test]
+        fn then_it_is_refused_as_on_another_machine() {
+            let machines = setup();
+
+            let error = refused(
+                &machines.pc,
+                &["session", "keep", "s1", "--reason", "Still in use."],
+            );
+
+            assert_eq!(error["code"], "SESSION_ON_OTHER_MACHINE");
+        }
+    }
+
+    mod when_the_pc_closes_it {
+        use super::*;
+
+        #[test]
+        fn then_it_is_refused_as_on_another_machine() {
+            let machines = setup();
+
+            let error = refused(&machines.pc, &["session", "close", "s1"]);
+
+            assert_eq!(error["code"], "SESSION_ON_OTHER_MACHINE");
+        }
+    }
+}
+
+mod given_the_mac_queued_a_write_in_s1_before_the_pc_moved_it {
+    use super::*;
+
+    const QUEUED: &str = "Written on the mac, offline.";
+
+    /// The mac logs a line in s1 offline; the pc moves s1 and sends it;
+    /// then every machine catches up.
+    fn act() -> Machines {
+        let machines = setup();
+        go_offline(&machines.mac);
+        machines.mac.write(&["log", "add", QUEUED]);
+        let moved = move_s1(&machines.pc);
+        assert_eq!(moved["ok"], true, "{moved}");
+        machines.pc.ok(&["sync", "now"]);
+        machines.sync_all();
+        machines
+    }
+
+    #[test]
+    fn then_the_mac_lists_a_conflict_over_the_session_on_another_machine() {
+        let machines = act();
+
+        let codes: Vec<Value> = conflicts(&machines.mac)
+            .iter()
+            .map(|conflict| conflict["code"].clone())
+            .collect();
+
+        assert_eq!(codes, vec![Value::from("SESSION_ON_OTHER_MACHINE")]);
+    }
+
+    #[test]
+    fn then_the_pc_lists_the_same_conflict() {
+        let machines = act();
+
+        let ids = |env: &Env| -> Vec<Value> {
+            conflicts(env)
+                .iter()
+                .map(|conflict| conflict["id"].clone())
+                .collect()
+        };
+
+        assert_eq!(ids(&machines.pc), ids(&machines.mac));
+    }
+
+    #[test]
+    fn then_the_mac_holds_no_queued_line() {
+        let machines = act();
+
+        assert!(!log_texts(&machines.mac).contains(&QUEUED.to_owned()));
+    }
+
+    #[test]
+    fn then_the_pc_holds_no_queued_line() {
+        let machines = act();
+
+        assert!(!log_texts(&machines.pc).contains(&QUEUED.to_owned()));
+    }
+}
+
+mod given_s1_is_stale_on_the_mac {
+    use super::*;
+
+    const FOUR_DAYS: i64 = 4 * 86_400;
+
+    /// The workspace's idle-after rule of 3d, and s1 last active four days
+    /// ago on the pc.
+    fn stale() -> Machines {
+        let machines = setup();
+        machines
+            .mac
+            .ok(&["--session", "s1", "workspace", "set", "--idle-after", "3d"]);
+        machines.sync_all();
+        age_session(&machines.pc, "s1", FOUR_DAYS);
+        machines
+    }
+
+    #[test]
+    fn when_the_pc_starts_a_session_then_it_starts() {
+        let machines = stale();
+
+        let started = envelope(
+            &machines.pc,
+            &["session", "start", "p2", "--harness", "codex"],
+        );
+
+        assert_eq!(started["ok"], true, "{started}");
+    }
+
+    #[test]
+    fn when_the_pc_resumes_its_own_session_then_it_resumes() {
+        let machines = stale();
+
+        let resumed = envelope(
+            &machines.pc,
+            &["session", "resume", "p1", "--harness", "codex"],
+        );
+
+        assert_eq!(resumed["ok"], true, "{resumed}");
+    }
+
+    #[test]
+    fn when_a_pc_session_is_stale_too_then_the_pcs_start_is_refused_as_stale_sessions() {
+        let machines = stale();
+        age_session(&machines.pc, "p1", FOUR_DAYS);
+
+        let started = envelope(
+            &machines.pc,
+            &["session", "start", "p2", "--harness", "codex"],
+        );
+
+        assert_eq!(started["error"]["code"], "STALE_SESSIONS");
+    }
+
+    #[test]
+    fn when_the_pc_lists_its_sessions_then_s1_is_shown_stale_on_the_mac() {
+        let machines = stale();
+
+        let listed = machines.pc.ok(&["session", "list"]).stdout;
+        let line = listed
+            .lines()
+            .find(|line| line.starts_with("s1 "))
+            .unwrap_or_default();
+
+        assert!(
+            line.contains(", on mac)") && line.ends_with("  stale"),
+            "{listed}"
+        );
+    }
+}
+
+mod given_more_than_one_connected_machine {
+    use super::*;
+
+    const STEP: &str = "Review the parser in a subagent";
+
+    #[test]
+    fn when_an_entry_gets_a_subagents_next_step_on_no_machine_then_it_is_refused_as_invalid_input()
+    {
+        let machines = setup();
+
+        let error = refused(
+            &machines.pc,
+            &[
+                "--session",
+                "p1",
+                "entry",
+                "add",
+                "Review the parser",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+                "--next-step",
+                STEP,
+                "--next-by",
+                "subagent",
+            ],
+        );
+
+        assert_eq!(error["code"], "INVALID_INPUT");
+    }
+
+    #[test]
+    fn when_the_refusal_lists_the_connected_machines_then_it_names_each() {
+        let machines = setup();
+
+        let error = refused(
+            &machines.pc,
+            &[
+                "--session",
+                "p1",
+                "entry",
+                "add",
+                "Review the parser",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+                "--next-step",
+                STEP,
+                "--next-by",
+                "subagent",
+            ],
+        );
+
+        assert_eq!(
+            error["details"]["machines"],
+            serde_json::json!(["box", "mac", "pc"])
+        );
+    }
+
+    #[test]
+    fn when_an_entrys_next_step_moves_to_a_subagent_on_no_machine_then_it_is_refused_as_invalid_input()
+     {
+        let machines = setup();
+        let added = data(
+            &machines.pc,
+            &[
+                "--session",
+                "p1",
+                "entry",
+                "add",
+                "Review the parser",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+                "--next-step",
+                "Read it",
+                "--next-by",
+                "agent",
+            ],
+        );
+        let id = added["entry"]["id"].as_str().unwrap().to_owned();
+
+        let error = refused(
+            &machines.pc,
+            &[
+                "--session",
+                "p1",
+                "entry",
+                "next",
+                &id,
+                "--next-step",
+                STEP,
+                "--next-by",
+                "subagent",
+            ],
+        );
+
+        assert_eq!(error["code"], "INVALID_INPUT");
+    }
+
+    #[test]
+    fn when_an_entry_gets_a_subagents_next_step_on_a_named_machine_then_it_is_added() {
+        let machines = setup();
+
+        let added = envelope(
+            &machines.pc,
+            &[
+                "--session",
+                "p1",
+                "entry",
+                "add",
+                "Review the parser",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+                "--next-step",
+                STEP,
+                "--next-by",
+                "subagent",
+                "--runs-on",
+                "pc",
+            ],
+        );
+
+        assert_eq!(added["ok"], true, "{added}");
+    }
+}
+
+mod given_one_connected_machine {
+    use super::*;
+
+    #[test]
+    fn when_an_entry_gets_a_subagents_next_step_on_no_machine_then_it_is_added() {
+        let service = SyncService::start();
+        let (_, token) = service.add_machine("mac");
+        let mac = Env::with_session();
+        connect(&mac, &service, &token);
+        mac.ok(&["sync", "now"]);
+
+        let added = envelope(
+            &mac,
+            &[
+                "--session",
+                "s1",
+                "entry",
+                "add",
+                "Review the parser",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+                "--next-step",
+                "Review the parser in a subagent",
+                "--next-by",
+                "subagent",
+            ],
+        );
+
+        assert_eq!(added["ok"], true, "{added}");
+    }
+}
+
+mod given_the_box_which_doesnt_link_repo {
+    use super::*;
+
+    #[test]
+    fn when_it_resumes_s1_in_repo_then_it_is_refused_as_workspace_on_other_machine() {
+        let machines = setup();
+
+        let resumed = machines
+            .bx
+            .run_with(
+                &machines.bx.outside(),
+                &[
+                    "--json",
+                    "--workspace",
+                    "repo",
+                    "session",
+                    "resume",
+                    "s1",
+                    "--reason",
+                    MOVED,
+                    "--harness",
+                    "claude-code",
+                ],
+                &[],
+            )
+            .json();
+
+        assert_eq!(resumed["error"]["code"], "WORKSPACE_ON_OTHER_MACHINE");
+    }
+}

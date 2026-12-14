@@ -838,6 +838,11 @@ pub enum SessionCommand {
         /// Record that the session now runs in this harness.
         #[arg(long)]
         harness: Option<String>,
+        /// Why it resumes here, kept on its events: the session runs on
+        /// this machine from now on. Required to move a session that runs
+        /// on another machine.
+        #[arg(long)]
+        reason: Option<String>,
     },
     /// Show a session as `session resume` does, without resuming it: it
     /// records nothing and makes no instruction pending.

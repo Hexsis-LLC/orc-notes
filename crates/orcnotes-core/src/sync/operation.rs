@@ -527,6 +527,7 @@ impl Operation {
             | Operation::EntryStatus(_)
             | Operation::WorkspaceSet(_)
             | Operation::CheckpointSettle(_)
+            | Operation::SessionResume(_)
             | Operation::LogAdd(_) => 2,
             Operation::InstructionAdd(_) | Operation::InstructionEdit(_) => {
                 INSTRUCTIONS_BODY_VERSION
@@ -603,6 +604,7 @@ impl Operation {
                 body.v = version;
             }
             Operation::LogAdd(body) if body.args.next.is_some() => body.v = version,
+            Operation::SessionResume(body) if body.args.reason.is_some() => body.v = version,
             Operation::EntryNext(body) => body.v = version,
             Operation::EntryTouch(body) => body.v = version,
             Operation::EntryStatus(body) => body.v = version,
@@ -1788,6 +1790,10 @@ pub struct SessionStart {
 pub struct SessionResume {
     pub target: Ref,
     pub harness: Option<String>,
+    /// Why it resumes, which moves it to the writing machine, from body
+    /// version 2, written only when given (sync-service FR-021).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
