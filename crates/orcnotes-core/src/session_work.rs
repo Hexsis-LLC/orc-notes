@@ -31,7 +31,8 @@ pub struct WriteOptions<'a> {
     pub subject: Option<Subject<'a>>,
     /// Whether the checkpoint never holds the write: `friction add`, so the
     /// agent can record the friction a checkpoint's `friction` item asks
-    /// about.
+    /// about, and a `log add` that declares its promise (agent-friction
+    /// FR-019).
     pub skips_checkpoint: bool,
     /// The next step the write gives its subject entry, if any: when it
     /// differs from the entry's current one, the checkpoint doesn't hold the
@@ -46,7 +47,8 @@ pub struct WriteOptions<'a> {
     /// The entry `log add --next-step` gives a next step, and that step:
     /// when it is new, the session's overdue entries don't hold the write
     /// for that entry, as for `entry next`, but the checkpoint still holds
-    /// it, as it holds every `log add` (agent-friction FR-007).
+    /// it, as it holds every `log add` that declares nothing (agent-friction
+    /// FR-007, FR-019).
     pub log_next_step: Option<(&'a str, &'a NextStep)>,
 }
 
@@ -141,6 +143,22 @@ impl<'a> WriteOptions<'a> {
     /// FR-043). No other write uses it.
     pub fn giving_next_step(self, next_step: Option<&'a NextStep>) -> WriteOptions<'a> {
         WriteOptions { next_step, ..self }
+    }
+
+    /// The options of `log add` writing `line`: an open checkpoint doesn't
+    /// hold a line that declares its promise, with `--no-promise` or a
+    /// follow-up, and every other hold applies as before (agent-friction
+    /// FR-019); a new next step for its one entry is
+    /// [`WriteOptions::logging_next_step`]'s.
+    pub fn logging(line: &crate::log::Line<'a>) -> WriteOptions<'a> {
+        let options = match (line.next, line.entries) {
+            (Some(next), [one]) => WriteOptions::logging_next_step(one, next),
+            _ => WriteOptions::default(),
+        };
+        WriteOptions {
+            skips_checkpoint: line.declares_its_promise(),
+            ..options
+        }
     }
 
     /// The options of `log add` giving `entry` the next step `next`.

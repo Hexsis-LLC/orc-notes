@@ -160,9 +160,14 @@ pub fn fog_event_line(event: &FogEvent) -> String {
     line
 }
 
-/// One log line: its age, session, text, and the entries it names, then
-/// the follow-ups it created on a line of their own. Further lines of a
-/// multi-line text are indented under it.
+/// How a line that declares it promises nothing is marked (agent-friction
+/// FR-018).
+pub const NO_PROMISE: &str = "(no promise)";
+
+/// One log line: its age, session, text, the entries it names, and
+/// [`NO_PROMISE`] when it declares it promises nothing, then the follow-ups
+/// it created on a line of their own. Further lines of a multi-line text
+/// are indented under it.
 pub fn log_line(line: &LogLine) -> String {
     let mut rendered = format!(
         "{}  {}  {}",
@@ -172,6 +177,9 @@ pub fn log_line(line: &LogLine) -> String {
     );
     if !line.entries.is_empty() {
         rendered.push_str(&format!("  ({})", line.entries.join(", ")));
+    }
+    if line.no_promise {
+        rendered.push_str(&format!("  {NO_PROMISE}"));
     }
     if !line.follow_ups.is_empty() {
         rendered.push_str(&format!(

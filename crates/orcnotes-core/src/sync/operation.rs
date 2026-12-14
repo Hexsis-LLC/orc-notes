@@ -518,16 +518,17 @@ impl Operation {
     /// The newest body version of this kind that this build writes and
     /// reads; it reads every earlier one too. `entry.next`, `entry.touch`,
     /// and `entry.status` are at 2, which added `revisit` (ADR 0019, ADR
-    /// 0021), and `checkpoint.settle` and `log.add` are at 2, which added
-    /// `friction` and `next` (agent-friction NFR-003).
+    /// 0021), `checkpoint.settle` is at 2, which added `friction`
+    /// (agent-friction NFR-003), and `log.add` is at 3: 2 added `next`, and
+    /// 3 `no_promise` (agent-friction FR-025).
     pub fn body_version(&self) -> u32 {
         match self {
+            Operation::LogAdd(_) => 3,
             Operation::EntryNext(_)
             | Operation::EntryTouch(_)
             | Operation::EntryStatus(_)
             | Operation::WorkspaceSet(_)
-            | Operation::CheckpointSettle(_)
-            | Operation::LogAdd(_) => 2,
+            | Operation::CheckpointSettle(_) => 2,
             Operation::InstructionAdd(_) | Operation::InstructionEdit(_) => {
                 INSTRUCTIONS_BODY_VERSION
             }
@@ -594,15 +595,17 @@ impl Operation {
     /// except for a kind whose newest version only adds fields a write may
     /// leave out, which records it only when they're given, so machines on an
     /// older release go on replaying every write that doesn't use them
-    /// (agent-friction NFR-003): `checkpoint.settle` with friction and
-    /// `log.add` with a next step.
+    /// (agent-friction NFR-003): `checkpoint.settle` with friction, and
+    /// `log.add` at 3 with `no_promise` and at 2 with a next step alone
+    /// (FR-025).
     pub fn set_body_version(&mut self) {
         let version = self.body_version();
         match self {
             Operation::CheckpointSettle(body) if !body.args.friction.is_empty() => {
                 body.v = version;
             }
-            Operation::LogAdd(body) if body.args.next.is_some() => body.v = version,
+            Operation::LogAdd(body) if body.args.no_promise => body.v = version,
+            Operation::LogAdd(body) if body.args.next.is_some() => body.v = 2,
             Operation::EntryNext(body) => body.v = version,
             Operation::EntryTouch(body) => body.v = version,
             Operation::EntryStatus(body) => body.v = version,
@@ -2176,6 +2179,11 @@ pub struct LogAdd {
     /// 2, written only when given (agent-friction FR-006, NFR-003).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next: Option<LogNext>,
+    /// Whether the line declares that it promises nothing, from body
+    /// version 3, written only when it does (agent-friction FR-018,
+    /// FR-025).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_promise: bool,
 }
 
 /// The entry a `log.add` gives a new next step, and that step.

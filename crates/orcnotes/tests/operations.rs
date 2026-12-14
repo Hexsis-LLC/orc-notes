@@ -617,6 +617,78 @@ mod given_a_connected_machine {
     }
 
     #[test]
+    fn when_a_line_declares_no_promise_then_its_operation_is_body_version_3_with_it() {
+        let connected = connected();
+        connected.run(&[S1, "s1", "log", "add", "Read the logs.", "--no-promise"]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["kind"].clone(),
+                operation["body"]["v"].clone(),
+                operation["body"]["no_promise"].clone()
+            ),
+            (
+                serde_json::json!("log.add"),
+                serde_json::json!(3),
+                serde_json::json!(true)
+            )
+        );
+    }
+
+    #[test]
+    fn when_a_line_declares_no_promise_and_gives_a_next_step_then_its_operation_is_body_version_3_with_both()
+     {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "log",
+            "add",
+            "On build.",
+            "--no-promise",
+            "--entry",
+            "{build}",
+            "--next-step",
+            "Ship it.",
+            "--next-by",
+            "agent",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["body"]["v"].clone(),
+                operation["body"]["no_promise"].clone(),
+                operation["body"]["next"]["next_step"]["text"].clone()
+            ),
+            (
+                serde_json::json!(3),
+                serde_json::json!(true),
+                serde_json::json!("Ship it.")
+            )
+        );
+    }
+
+    #[test]
+    fn when_a_line_gives_a_next_step_without_declaring_then_its_operation_has_no_no_promise() {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "log",
+            "add",
+            "On build.",
+            "--entry",
+            "{build}",
+            "--next-step",
+            "Ship it.",
+            "--next-by",
+            "agent",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(operation["body"].get("no_promise").cloned(), None);
+    }
+
+    #[test]
     fn when_a_line_gives_no_next_step_then_its_operation_stays_body_version_1() {
         let connected = connected();
         connected.run(&[S1, "s1", "log", "add", "Plain.", "--entry", "{build}"]);

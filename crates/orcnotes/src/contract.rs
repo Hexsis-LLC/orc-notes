@@ -144,7 +144,7 @@ mod tests {
         "orcnotes changes --since",
         "orcnotes waiting",
         "orcnotes log --since --limit",
-        "orcnotes log add <text> --entry --follow-up --follow-up-next --follow-up-by --follow-up-runs-on --follow-up-workflow --follow-up-status --next-step --next-by --runs-on",
+        "orcnotes log add <text> --entry --follow-up --follow-up-next --follow-up-by --follow-up-runs-on --follow-up-workflow --follow-up-status --next-step --next-by --runs-on --no-promise",
         "orcnotes friction",
         "orcnotes friction add <kind> --key --note",
         "orcnotes friction settle <key> --outcome --note --link --add-instruction --layer --harness --cadence --reason",

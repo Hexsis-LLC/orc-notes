@@ -83,6 +83,23 @@ mod given_a_drifting_entry {
     }
 }
 
+mod given_an_entry {
+    use super::*;
+
+    // A follow-up is a promise, so a line can't also declare that it
+    // promises nothing (agent-friction FR-018).
+    #[test]
+    fn when_a_log_line_with_no_promise_and_a_follow_up_is_refused_then_no_table_changes() {
+        let env = with_entry();
+        let mut args = log_with_follow_up();
+        args.push("--no-promise");
+
+        let changed = changed_by(&env, &args, "INVALID_INPUT");
+
+        assert!(changed.is_empty(), "changed: {changed:?}");
+    }
+}
+
 mod given_an_open_checkpoint {
     use super::*;
 
@@ -95,11 +112,14 @@ mod given_an_open_checkpoint {
         env
     }
 
+    // A line with a follow-up declares its promise, so it goes through an
+    // open checkpoint (agent-friction FR-019); one that declares nothing is
+    // still refused.
     #[test]
-    fn when_a_log_line_with_a_follow_up_is_refused_then_no_table_changes() {
+    fn when_a_log_line_that_declares_nothing_is_refused_then_no_table_changes() {
         let env = setup();
 
-        let changed = changed_by(&env, &log_with_follow_up(), "CHECKPOINT_PENDING");
+        let changed = changed_by(&env, &["log", "add", "Merged #212."], "CHECKPOINT_PENDING");
 
         assert!(changed.is_empty(), "changed: {changed:?}");
     }

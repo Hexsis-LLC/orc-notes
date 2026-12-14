@@ -37,6 +37,9 @@ pub struct LogLine {
     pub entries: Vec<String>,
     /// The IDs of the follow-up entries the line created, empty when none.
     pub follow_ups: Vec<String>,
+    /// Whether the line declared that it promises nothing (`log add
+    /// --no-promise`), so no checkpoint raises it (agent-friction FR-018).
+    pub no_promise: bool,
     pub written_at: String,
 }
 
@@ -55,6 +58,31 @@ pub struct FollowUps {
     pub workflow: String,
     pub status: String,
     pub items: Vec<FollowUp>,
+}
+
+/// A line to write in the acting session's log, and what its command does
+/// with it (`log add`).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Line<'a> {
+    pub text: &'a str,
+    /// The entries the line is about, each by ID, each named once.
+    pub entries: &'a [String],
+    /// The follow-ups the line creates (`--follow-up`), a promise it keeps.
+    pub follow_ups: Option<&'a FollowUps>,
+    /// The new next step the line gives its one entry (`--next-step`).
+    pub next: Option<&'a NextStep>,
+    /// Whether the line declares that it promises nothing (`--no-promise`,
+    /// agent-friction FR-018).
+    pub no_promise: bool,
+}
+
+impl Line<'_> {
+    /// Whether the line declares its promise, with `--no-promise` or a
+    /// follow-up, so an open checkpoint doesn't hold it (agent-friction
+    /// FR-019).
+    pub fn declares_its_promise(&self) -> bool {
+        self.no_promise || self.follow_ups.is_some()
+    }
 }
 
 /// A line just written and the follow-up entries its command created, in
@@ -125,12 +153,24 @@ pub fn add_with_follow_ups(
     entries: &[String],
     follow_ups: Option<&FollowUps>,
 ) -> Result<Logged> {
-    add_giving_next_step(conn, workspace, acting, text, entries, follow_ups, None)
+    add_line(
+        conn,
+        workspace,
+        acting,
+        &Line {
+            text,
+            entries,
+            follow_ups,
+            ..Default::default()
+        },
+    )
 }
 
-/// [`add_with_follow_ups`], also giving the line's one entry `next` as its
-/// next step, when given, as `entry next` does, in the same transaction
-/// (`log add --next-step --next-by`, agent-friction FR-006, FR-007): the
+/// Writes `line`: [`add_with_follow_ups`], keeping the line's declaration
+/// that it promises nothing, when it makes one, and also giving the line's
+/// one entry its next step, when given, as `entry next` does, in the same
+/// transaction (`log add --next-step --next-by`, agent-friction FR-006,
+/// FR-007): the
 /// entry must be in the acting session, and the rules of `entry next`
 /// refuse a finished one or a human step outside a status that needs the
 /// human. The step is written after the line, so the line isn't counted
@@ -138,16 +178,28 @@ pub fn add_with_follow_ups(
 /// while it drifts or has none, as `entry next` does; the entry's current
 /// one is no new next step, so it gives no version, and its drift and
 /// missing next step refuse the line as they refuse a plain `log add`.
-/// `next` with no entry, or several, is refused with `INVALID_INPUT`.
-pub fn add_giving_next_step(
+/// `next` with no entry, or several, is refused with `INVALID_INPUT`, and
+/// so is a declaration that it promises nothing with follow-ups, which are
+/// a promise (agent-friction FR-018).
+pub fn add_line(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
-    text: &str,
-    entries: &[String],
-    follow_ups: Option<&FollowUps>,
-    next: Option<&NextStep>,
+    line: &Line<'_>,
 ) -> Result<Logged> {
+    let Line {
+        text,
+        entries,
+        follow_ups,
+        next,
+        no_promise,
+    } = *line;
+    if no_promise && follow_ups.is_some() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "--no-promise declares that the line promises nothing, and a follow-up is a promise, so give one or the other: the --follow-up flags to create what the line promises, or --no-promise alone".to_owned(),
+        ));
+    }
     if next.is_some() && entries.len() != 1 {
         return Err(Error::new(
             ErrorCode::InvalidInput,
@@ -190,8 +242,8 @@ pub fn add_giving_next_step(
         check_follow_ups(conn, workspace, acting, follow_ups)?;
     }
     conn.execute(
-        "INSERT INTO log_lines (session_id, text, written_at) VALUES (?1, ?2, ?3)",
-        params![acting.id, text, clock::now()],
+        "INSERT INTO log_lines (session_id, text, written_at, no_promise) VALUES (?1, ?2, ?3, ?4)",
+        params![acting.id, text, clock::now(), no_promise],
     )?;
     let line = conn.last_insert_rowid();
     for row in &rows {
@@ -431,11 +483,11 @@ fn create_follow_ups(
 }
 
 fn load(conn: &Connection, row: i64) -> Result<LogLine> {
-    let (text, session, written_at): (String, String, String) = conn.query_row(
-        "SELECT l.text, s.name, l.written_at FROM log_lines l
-           JOIN sessions s ON s.id = l.session_id WHERE l.id = ?1",
+    let (text, session, written_at, no_promise): (String, String, String, bool) = conn.query_row(
+        "SELECT l.text, s.name, l.written_at, l.no_promise FROM log_lines l
+               JOIN sessions s ON s.id = l.session_id WHERE l.id = ?1",
         [row],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
     )?;
     Ok(LogLine {
         row,
@@ -443,6 +495,7 @@ fn load(conn: &Connection, row: i64) -> Result<LogLine> {
         session,
         entries: line_entries(conn, row)?,
         follow_ups: line_follow_ups(conn, row)?,
+        no_promise,
         written_at,
     })
 }

@@ -63,7 +63,8 @@ pub enum ItemKind {
     ChecklistOpen,
     /// An open fog item of the session.
     OpenFog,
-    /// A covered log line of the session that created no follow-up.
+    /// A covered log line of the session that created no follow-up and
+    /// didn't declare that it promises nothing (agent-friction FR-018).
     LogLine,
     /// The question "any friction since the last check?".
     Friction,
@@ -598,7 +599,8 @@ fn open(
 /// The items a checkpoint of `session` raises, covering its log lines above
 /// `covered_after` (spec FR-034): one per live unfinished entry of the
 /// session, of the first kind that applies; one per open fog item; one per
-/// covered line that created no follow-up; and the friction question. A
+/// covered line that created no follow-up and didn't declare that it
+/// promises nothing (agent-friction FR-018); and the friction question. A
 /// few grouped queries, so a session of a thousand entries and thousands of
 /// lines stays within the CLI's speed targets (NFR-001).
 fn compute(
@@ -679,7 +681,7 @@ fn compute(
     }
     let mut stmt = conn.prepare_cached(
         "SELECT l.id FROM log_lines l
-          WHERE l.session_id = ?1 AND l.id > ?2
+          WHERE l.session_id = ?1 AND l.id > ?2 AND l.no_promise = 0
             AND NOT EXISTS (SELECT 1 FROM log_line_follow_ups f WHERE f.log_line_id = l.id)
           ORDER BY l.id",
     )?;
@@ -1468,9 +1470,11 @@ fn subject_is_pending(
 /// the write that resolves the item can run, a write that resolves an
 /// overdue entry of the session, which may have gone overdue after the
 /// checkpoint opened and so have no item, and the commands that record or
-/// settle what the checkpoint asks about. `log add` and `fog add` resolve no
-/// item, so they stay held even when they name a pending item's entry.
-pub const GOES_THROUGH: &str = "Still going through: an `entry` command on the entry a pending item is about, `entry delete` included, a `fog` command on the fog item a pending item is about, `entry status`, `entry workflow`, `entry move`, `entry touch`, `entry next`, or `entry edit` with a next step on an overdue entry of the session, `entry next` with a new next step on any entry of the session, `friction add`, and the settle commands; `log add` and `fog add` stay held, even with --entry";
+/// settle what the checkpoint asks about, and a `log add` that declares its
+/// promise, which the next checkpoint covers (agent-friction FR-019). A
+/// `log add` that declares nothing, and `fog add`, resolve no item, so they
+/// stay held even when they name a pending item's entry.
+pub const GOES_THROUGH: &str = "Still going through: an `entry` command on the entry a pending item is about, `entry delete` included, a `fog` command on the fog item a pending item is about, `entry status`, `entry workflow`, `entry move`, `entry touch`, `entry next`, or `entry edit` with a next step on an overdue entry of the session, `entry next` with a new next step on any entry of the session, a `log add` that declares its promise, with `--no-promise` or a `--follow-up`, `friction add`, and the settle commands; a `log add` that declares nothing and `fog add` stay held, even with --entry";
 
 /// The `CHECKPOINT_PENDING` refusal of what `acting` tried (`write again`,
 /// `close`, or `open another checkpoint`) while `open` has pending items: a

@@ -598,6 +598,7 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                     next_step,
                     next_by,
                     runs_on,
+                    no_promise,
                 }),
             ..
         }) => Operation::LogAdd(n.body(op::LogAdd {
@@ -611,6 +612,7 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                 }),
                 _ => None,
             },
+            no_promise: *no_promise,
         })?),
         Command::Friction(friction) => match friction {
             FrictionCommand::Add { kind, key, note } => {
@@ -1810,6 +1812,7 @@ pub fn command_of(
                     .and_then(|next| next.next_step.runs_on.as_ref())
                     .map(|machine| n.machine(machine))
                     .transpose()?,
+                no_promise: b.args.no_promise,
             }),
         }),
         Operation::FrictionAdd(b) => Command::Friction(FrictionCommand::Add {

@@ -6,7 +6,7 @@ use crate::output::{CommandResult, Output, to_value};
 use crate::render::log_line;
 use orcnotes_core::drift;
 use orcnotes_core::entry;
-use orcnotes_core::log::{self, FollowUp, FollowUps, LogFilter};
+use orcnotes_core::log::{self, FollowUp, FollowUps, Line, LogFilter};
 use orcnotes_core::next_step::NextStep;
 use orcnotes_core::renamed::{Arg, command, flag};
 use orcnotes_core::session_work::WriteOptions;
@@ -22,6 +22,7 @@ pub fn run(args: &LogArgs, ctx: &mut Context) -> CommandResult {
             next_step,
             next_by,
             runs_on,
+            no_promise,
         }) => {
             let follow_ups = follow_ups_from(follow_ups)?;
             let next = match (next_step, next_by) {
@@ -30,21 +31,17 @@ pub fn run(args: &LogArgs, ctx: &mut Context) -> CommandResult {
                 }
                 _ => None,
             };
-            let options = match (&next, entry.as_slice()) {
-                (Some(next), [one]) => WriteOptions::logging_next_step(one, next),
-                _ => WriteOptions::default(),
+            let line = Line {
+                text,
+                entries: entry,
+                follow_ups: follow_ups.as_ref(),
+                next: next.as_ref(),
+                no_promise: *no_promise,
             };
-            let written = ctx.session_write_with(options, |tx, workspace, session| {
-                log::add_giving_next_step(
-                    tx,
-                    workspace,
-                    session,
-                    text,
-                    entry,
-                    follow_ups.as_ref(),
-                    next.as_ref(),
-                )
-            });
+            let written = ctx
+                .session_write_with(WriteOptions::logging(&line), |tx, workspace, session| {
+                    log::add_line(tx, workspace, session, &line)
+                });
             let (logged, due) = match (written, entry.as_slice(), &next) {
                 (Err(refused), [one], None) => {
                     return Err(offer_same_command(ctx, refused, text, one, args).into());
@@ -59,6 +56,9 @@ pub fn run(args: &LogArgs, ctx: &mut Context) -> CommandResult {
             );
             if !line.entries.is_empty() {
                 text.push_str(&format!("  ({})", line.entries.join(", ")));
+            }
+            if line.no_promise {
+                text.push_str(&format!("  {}", crate::render::NO_PROMISE));
             }
             for created in &logged.follow_ups {
                 text.push_str(&format!(
@@ -132,8 +132,9 @@ fn offer_same_command(
 /// The refused `log add` of `text` naming `entry` again, with `--next-step
 /// <new step> --next-by <owner>` added, and the entry's `--runs-on` when its
 /// next step runs on a machine, so the new step keeps it (review of #222,
-/// M1). The follow-up flags it was given are left out: they're the agent's
-/// to give again.
+/// M1), and `--no-promise` when it was given, so the line keeps its
+/// declaration (agent-friction FR-018). The follow-up flags it was given are
+/// left out: they're the agent's to give again.
 fn same_with_next_step(
     text: &str,
     entry: &str,
@@ -145,6 +146,9 @@ fn same_with_next_step(
         Some(LogCommand::Add { follow_ups, .. }) if !follow_ups.follow_up.is_empty() => {
             " <the same --follow-up flags>"
         }
+        Some(LogCommand::Add {
+            no_promise: true, ..
+        }) => " --no-promise",
         _ => "",
     };
     let runs_on = runs_on

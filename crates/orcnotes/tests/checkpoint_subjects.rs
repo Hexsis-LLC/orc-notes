@@ -1,9 +1,10 @@
 //! The writes an open checkpoint lets through: `entry` commands on the
 //! entry a pending item is about, `entry delete` among them, and `fog`
 //! commands on the fog item one is about, and a write that resolves an
-//! overdue entry of the session; `log add` and `fog add` stay held even
-//! when they name that entry, and the refusal says exactly that
-//! (spec FR-037, AC-034; review finding `subject-writes-held-by-checkpoint`).
+//! overdue entry of the session; a `log add` that declares nothing and
+//! `fog add` stay held even when they name that entry, and the refusal says
+//! exactly that (spec FR-037, AC-034; review finding
+//! `subject-writes-held-by-checkpoint`; agent-friction FR-019).
 //!
 //! Every test here turns off the helpers that fill in next steps and settle
 //! a session's first checkpoint.
@@ -108,7 +109,9 @@ mod given_a_pending_item_about_the_unfinished_entry_e1 {
         fn then_its_message_says_log_add_and_fog_add_stay_held_even_naming_that_entry() {
             let message = act();
             assert!(
-                message.contains("`log add` and `fog add` stay held, even with --entry"),
+                message.contains(
+                    "a `log add` that declares nothing and `fog add` stay held, even with --entry"
+                ),
                 "{message}"
             );
         }

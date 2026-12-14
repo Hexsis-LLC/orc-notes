@@ -1691,6 +1691,11 @@ pub enum LogCommand {
         /// connected machine, or one `orcnotes machine add` named.
         #[arg(long, value_name = "MACHINE", requires = "next_step")]
         runs_on: Option<String>,
+        /// Declares that the line promises nothing, so no checkpoint asks
+        /// about it, and lets it through an open checkpoint; not with
+        /// --follow-up, which is a promise.
+        #[arg(long)]
+        no_promise: bool,
     },
 }
 
