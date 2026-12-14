@@ -292,10 +292,9 @@ mod given_a_schema_11_snapshot {
     }
 }
 
-/// Schema 13 adds a log line's declaration that it promises nothing and an
-/// entry version's record that its human note was kept unchanged
-/// (agent-friction FR-024): a schema 12 snapshot carries neither, and its
-/// rows read both as false.
+/// Schema 13 adds an entry's wake trigger, park reason, and deadline, and a
+/// workspace's deadline warning (wake-triggers-deadlines FR-033): a schema
+/// 12 snapshot carries none, which is right, since schema 12 had none.
 mod given_a_schema_12_snapshot {
     use super::*;
 
@@ -311,30 +310,47 @@ mod given_a_schema_12_snapshot {
 
     #[test]
     fn when_it_is_migrated_then_its_tables_are_unchanged() {
-        let mut migrated = snapshot(&["workspaces", "log_lines", "entry_versions"]);
+        let mut migrated = snapshot(&["workspaces", "entries"]);
         migrate(&mut migrated, 12).unwrap();
-        assert_eq!(
-            migrated,
-            snapshot(&["workspaces", "log_lines", "entry_versions"])
-        );
+        assert_eq!(migrated, snapshot(&["workspaces", "entries"]));
     }
 
     #[test]
-    fn when_its_log_lines_carry_no_promise_then_it_is_refused() {
-        let mut migrated = carrying("log_lines", "no_promise");
+    fn when_its_entries_carry_a_wake_trigger_then_it_is_refused() {
+        let mut migrated = carrying("entries", "wake_on_id");
         let error = migrate(&mut migrated, 12).unwrap_err();
         assert!(error.message.contains("doesn't have"));
     }
 
     #[test]
-    fn when_its_entry_versions_carry_human_note_unchanged_then_it_is_refused() {
-        let mut migrated = carrying("entry_versions", "human_note_unchanged");
+    fn when_its_entries_carry_a_wake_trigger_version_then_it_is_refused() {
+        let mut migrated = carrying("entries", "wake_on_version");
+        let error = migrate(&mut migrated, 12).unwrap_err();
+        assert!(error.message.contains("doesn't have"));
+    }
+
+    #[test]
+    fn when_its_versions_carry_a_wake_trigger_version_then_it_is_refused() {
+        let mut migrated = carrying("entry_versions", "wake_on_version");
+        let error = migrate(&mut migrated, 12).unwrap_err();
+        assert!(error.message.contains("doesn't have"));
+    }
+
+    #[test]
+    fn when_its_entries_carry_a_deadline_then_it_is_refused() {
+        let mut migrated = carrying("entries", "deadline_at");
+        let error = migrate(&mut migrated, 12).unwrap_err();
+        assert!(error.message.contains("doesn't have"));
+    }
+
+    #[test]
+    fn when_its_workspace_carries_a_deadline_warning_then_it_is_refused() {
+        let mut migrated = carrying("workspaces", "deadline_warning_secs");
         let error = migrate(&mut migrated, 12).unwrap_err();
         assert!(error.message.contains("doesn't have"));
     }
 }
 
-/// Schema 13 changes none of a machine's own tables.
 mod given_a_schema_12_machine_share {
     use super::*;
     use orcnotes_core::sync::operation::MachineSnapshot;

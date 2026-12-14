@@ -261,7 +261,12 @@ pub fn add_line(
     };
     let next = match given {
         Some((id, next)) => Some(entry::set_next_step_with(
-            conn, workspace, acting, &id, next, None,
+            conn,
+            workspace,
+            acting,
+            &id,
+            next,
+            crate::park::ParkGiven::default(),
         )?),
         None => None,
     };

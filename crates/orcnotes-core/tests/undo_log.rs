@@ -573,3 +573,112 @@ mod given_a_checkpoint_with_items_naming_a_session_an_unconfirmed_write_started 
         }
     }
 }
+
+/// The titles of the entries `store` holds, in order.
+fn titles(store: &Store) -> Vec<String> {
+    let mut stmt = store
+        .connection()
+        .prepare("SELECT title FROM entries ORDER BY id")
+        .unwrap();
+    stmt.query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+fn write_entry(store: &mut Store, number: i64) {
+    store
+        .write_unscoped(|tx| add_entry(tx, number).map_err(Into::into))
+        .unwrap();
+}
+
+/// The undo log of entry 1's write alone, captured from a fresh store.
+fn first_write_alone() -> String {
+    let (_dir, mut store) = seeded();
+    store.capture_undo();
+    write_entry(&mut store, 1);
+    store.take_undo().unwrap()
+}
+
+/// Entry 1 written, then entry 2 written in an atomic unit that commits
+/// when `commit`, every write captured for an undo log, in a catch-up when
+/// `catching_up`. Returns the store, with the catch-up ended, and the undo
+/// log (#227).
+fn atomic_after_a_write(commit: bool, catching_up: bool) -> (tempfile::TempDir, Store, String) {
+    let (dir, mut store) = seeded();
+    if catching_up {
+        store.begin_catch_up().unwrap();
+    }
+    store.capture_undo();
+    write_entry(&mut store, 1);
+    let atomic = store.begin_atomic().unwrap();
+    write_entry(&mut store, 2);
+    store.end_atomic(atomic, commit).unwrap();
+    let undo = store.take_undo().unwrap();
+    store.end_catch_up(true).unwrap();
+    (dir, store, undo)
+}
+
+/// The tests of an atomic unit after a write, in a catch-up when
+/// `$catching_up`.
+macro_rules! an_atomic_unit_after_a_write {
+    ($catching_up:expr) => {
+        mod when_the_unit_rolls_back {
+            use super::*;
+
+            #[test]
+            fn then_the_database_holds_only_the_first_write() {
+                let (_dir, store, _undo) = atomic_after_a_write(false, $catching_up);
+
+                assert_eq!(titles(&store), ["entry 1"]);
+            }
+
+            #[test]
+            fn then_the_undo_log_holds_only_the_first_write() {
+                let (_dir, _store, undo) = atomic_after_a_write(false, $catching_up);
+
+                assert_eq!(undo, first_write_alone());
+            }
+        }
+
+        mod when_the_unit_commits {
+            use super::*;
+
+            #[test]
+            fn then_the_database_holds_both_writes() {
+                let (_dir, store, _undo) = atomic_after_a_write(true, $catching_up);
+
+                assert_eq!(titles(&store), ["entry 1", "entry 2"]);
+            }
+
+            #[test]
+            fn then_the_undo_log_takes_back_both_writes() {
+                let (_dir, store, undo) = atomic_after_a_write(true, $catching_up);
+                apply(&store, &undo);
+
+                assert_eq!(titles(&store), Vec::<String>::new());
+            }
+        }
+    };
+}
+
+mod given_an_atomic_unit_after_a_write_in_a_catch_up {
+    use super::*;
+
+    an_atomic_unit_after_a_write!(true);
+}
+
+mod given_an_atomic_unit_after_a_write_outside_a_catch_up {
+    use super::*;
+
+    an_atomic_unit_after_a_write!(false);
+
+    #[test]
+    fn when_the_unit_ends_then_the_store_is_no_longer_in_a_transaction() {
+        let (_dir, mut store) = seeded();
+        let atomic = store.begin_atomic().unwrap();
+        store.end_atomic(atomic, true).unwrap();
+
+        assert!(!store.catching_up());
+    }
+}

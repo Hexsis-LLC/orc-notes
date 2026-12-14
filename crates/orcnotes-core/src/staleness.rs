@@ -46,15 +46,18 @@ struct Overdue {
 /// entries (ADR 0005, amended). Most
 /// overdue first, then by entry number.
 fn overdue(conn: &Connection, workspace_id: i64, session_id: Option<i64>) -> Result<Vec<Overdue>> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT e.number, e.title, st.name, e.checked_at, st.check_within_secs, e.revisit_at
+    let mut stmt = conn.prepare_cached(concat!(
+        "SELECT e.number, e.title, st.name, e.checked_at, st.check_within_secs, e.revisit_at,
+                e.wake_on_id IS NOT NULL, ",
+        crate::park::wake_ended_at!(),
+        "
            FROM entries e
            JOIN statuses st ON st.id = e.status_id
            JOIN sessions s ON s.id = e.session_id
           WHERE e.workspace_id = ?1 AND (?2 IS NULL OR e.session_id = ?2)
             AND s.deleted_at IS NULL AND e.deleted_at IS NULL
-            AND st.status_group != 'done' AND st.check_within_secs IS NOT NULL",
-    )?;
+            AND st.status_group != 'done' AND st.check_within_secs IS NOT NULL"
+    ))?;
     let rows = stmt.query_map(params![workspace_id, session_id], |row| {
         Ok((
             row.get::<_, i64>(0)?,
@@ -62,19 +65,24 @@ fn overdue(conn: &Connection, workspace_id: i64, session_id: Option<i64>) -> Res
             row.get::<_, String>(2)?,
             row.get::<_, String>(3)?,
             row.get::<_, Option<i64>>(4)?,
-            row.get::<_, Option<String>>(5)?,
+            crate::park::ParkTimes {
+                revisit_at: row.get(5)?,
+                wake_on: row.get(6)?,
+                wake_ended_at: row.get(7)?,
+            },
         ))
     })?;
     let mut found = Vec::new();
     for row in rows {
-        let (number, title, status, checked_at, secs, revisit_at) = row?;
-        // A parked entry isn't overdue until its revisit time, and from
-        // then its rule counts from the later of its last check and that
-        // time (retro-findings FR-034).
-        if crate::revisit::is_parked(revisit_at.as_deref()) {
+        let (number, title, status, checked_at, secs, park) = row?;
+        // A parked entry isn't overdue, and once its park ends its rule
+        // counts from the latest of its last check, its passed revisit
+        // time, and its trigger's finish (retro-findings FR-034,
+        // wake-triggers-deadlines FR-008, FR-010).
+        if park.is_parked() {
             continue;
         }
-        let since = std::cmp::max(checked_at, revisit_at.unwrap_or_default());
+        let since = park.counts_from(&checked_at);
         let (Some(rule), Some(age)) = (stored_rule(secs), clock::seconds_since(&since)) else {
             continue;
         };

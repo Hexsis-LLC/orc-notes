@@ -17,6 +17,7 @@ use orcnotes_core::entry::{
 use orcnotes_core::fog::{self, FogItem};
 use orcnotes_core::link::{self, LinkKind};
 use orcnotes_core::next_step::NextStep;
+use orcnotes_core::park::ParkGiven;
 use orcnotes_core::session::Session;
 use orcnotes_core::session_work::WriteOptions;
 use orcnotes_core::staleness;
@@ -25,6 +26,7 @@ use orcnotes_core::workspace::Workspace;
 use orcnotes_core::{Error, ErrorCode};
 use rusqlite::Connection;
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::io::Read;
 
 pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
@@ -122,20 +124,32 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             human_note,
             next_step,
             revisit,
+            wake_on,
         } => {
             let reason = optional_reason(reason)?;
             let human_note = read_human_note(human_note)?;
             let next_step = optional_next_step(next_step)?;
+            let since = ctx.replayed_wake_since();
             let notes = ChangeNotes {
                 reason: reason.as_ref(),
                 human_note: human_note.as_ref(),
                 next_step: next_step.as_ref(),
-                revisit: revisit.as_deref(),
+                park: ParkGiven {
+                    revisit: revisit.as_deref(),
+                    wake_on: wake_on.as_deref(),
+                    since: since.as_ref(),
+                    replaying: ctx.is_replaying(),
+                    ..ParkGiven::default()
+                },
             };
             let options = WriteOptions::resolving(id);
-            entry_write(ctx, options, id, "Moved", |tx, workspace, session| {
-                entry::set_status_with(tx, workspace, session, id, status, notes)
-            })
+            let linked = Cell::new(None);
+            let moved = entry_write(ctx, options, id, "Moved", |tx, workspace, session| {
+                noting_link(&linked, tx, workspace, id, || {
+                    entry::set_status_with(tx, workspace, session, id, status, notes)
+                })
+            });
+            with_link_note(moved, linked)
         }
         EntryCommand::Transitions { entry: id } => {
             let (found, moves) = ctx.read(|tx, workspace| {
@@ -196,7 +210,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 reason: reason.as_ref(),
                 human_note: human_note.as_ref(),
                 next_step: next_step.as_ref(),
-                revisit: None,
+                park: ParkGiven::default(),
             };
             let options = WriteOptions::resolving(id);
             entry_write(ctx, options, id, "Moved", |tx, workspace, session| {
@@ -241,6 +255,8 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             next_by,
             runs_on,
             revisit,
+            wake_on,
+            reason,
             ..
         } => {
             // clap requires --next-step and --next-by without --still-current.
@@ -249,29 +265,50 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 next_by.as_deref().unwrap_or_default(),
             )?
             .runs_on(runs_on.as_deref());
+            let reason = optional_reason(reason)?;
             let options = WriteOptions::resolving(id).giving_next_step(Some(&next_step));
             let verb = "Changed the next step of";
-            entry_write(ctx, options, id, verb, |tx, workspace, session| {
-                entry::set_next_step_with(
-                    tx,
-                    workspace,
-                    session,
-                    id,
-                    &next_step,
-                    revisit.as_deref(),
-                )
-            })
+            let since = ctx.replayed_wake_since();
+            let park = ParkGiven {
+                revisit: revisit.as_deref(),
+                wake_on: wake_on.as_deref(),
+                reason: reason.as_ref().map(Reason::as_str),
+                since: since.as_ref(),
+                replaying: ctx.is_replaying(),
+            };
+            let linked = Cell::new(None);
+            let changed = entry_write(ctx, options, id, verb, |tx, workspace, session| {
+                noting_link(&linked, tx, workspace, id, || {
+                    entry::set_next_step_with(tx, workspace, session, id, &next_step, park)
+                })
+            });
+            with_link_note(changed, linked)
         }
         EntryCommand::Touch {
             entry: id,
             note,
             revisit,
+            wake_on,
         } => {
             let note = Reason::new(note, "note")?;
+            let since = ctx.replayed_wake_since();
+            let park = ParkGiven {
+                revisit: revisit.as_deref(),
+                wake_on: wake_on.as_deref(),
+                since: since.as_ref(),
+                replaying: ctx.is_replaying(),
+                ..ParkGiven::default()
+            };
+            let linked = Cell::new(None);
             let (touched, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
-                entry::touch_with(tx, workspace, session, id, &note, revisit.as_deref())
+                noting_link(&linked, tx, workspace, id, || {
+                    entry::touch_with(tx, workspace, session, id, &note, park)
+                })
             })?;
-            Ok(changed("Touched", &touched).with_instructions(due))
+            with_link_note(
+                Ok(changed("Touched", &touched).with_instructions(due)),
+                linked,
+            )
         }
         EntryCommand::History { entry: id } => {
             let (history, linked) = ctx.read(|tx, workspace| {
@@ -355,7 +392,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 reason: Some(&reason),
                 human_note: human_note.as_ref(),
                 next_step: next_step.as_ref(),
-                revisit: None,
+                park: ParkGiven::default(),
             };
             let options = WriteOptions::on_entry(id);
             let (restored, due) = ctx.session_write_with(options, |tx, workspace, session| {
@@ -376,7 +413,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 reason: Some(&reason),
                 human_note: human_note.as_ref(),
                 next_step: Some(&next_step),
-                revisit: None,
+                park: ParkGiven::default(),
             };
             let options = WriteOptions::on_entry(id);
             let (reopened, due) = ctx.session_write_with(options, |tx, workspace, session| {
@@ -530,7 +567,13 @@ fn unlink(args: &UnlinkArgs, ctx: &mut Context) -> CommandResult {
     let (kind, target) = link_target(&args.target)?;
     let reason = Reason::new(&args.reason, "reason")?;
     let options = WriteOptions::on_entry(&args.entry);
+    let trigger = Cell::new(None);
     let (linked, due) = ctx.session_write_with(options, |tx, workspace, session| {
+        trigger.set(
+            entry::get(tx, workspace, &args.entry)?
+                .wake_on
+                .map(|wake| wake.entry),
+        );
         link::unlink(
             tx,
             workspace,
@@ -543,6 +586,19 @@ fn unlink(args: &UnlinkArgs, ctx: &mut Context) -> CommandResult {
     })?;
     let mut output = changed("Unlinked", &linked);
     output.text = format!("Unlinked {} from {} {target}.", linked.id, kind.label());
+    // Removing the link to the wake trigger clears the trigger
+    // (wake-triggers-deadlines FR-007).
+    if let Some(cleared) = trigger.into_inner()
+        && linked.wake_on.is_none()
+    {
+        let still = match (&linked.revisit_at, linked.parked) {
+            (Some(at), true) => format!("its revisit time still parks it until {at}"),
+            _ => "nothing parks it now".to_owned(),
+        };
+        output.text.push_str(&format!(
+            " {cleared} was the entry it waited on, so that wake trigger is cleared; {still}."
+        ));
+    }
     Ok(output.with_instructions(due))
 }
 
@@ -841,6 +897,38 @@ fn entry_write(
     }
 }
 
+/// Runs `write`, a write of the entry `id` that may park it, keeping in
+/// `linked` the trigger it added the "blocked by" link to, if it added one
+/// (wake-triggers-deadlines FR-004).
+fn noting_link(
+    linked: &Cell<Option<String>>,
+    tx: &Connection,
+    workspace: &Workspace,
+    id: &str,
+    write: impl FnOnce() -> Result<Entry, Error>,
+) -> Result<Entry, Error> {
+    let before = entry::get(tx, workspace, id)?.blocked_by;
+    let entry = write()?;
+    if let Some(wake) = &entry.wake_on
+        && !before.contains(&wake.entry)
+    {
+        linked.set(Some(wake.entry.clone()));
+    }
+    Ok(entry)
+}
+
+/// `result` with a line saying which "blocked by" link the park added, if
+/// it added one.
+fn with_link_note(result: CommandResult, linked: Cell<Option<String>>) -> CommandResult {
+    let mut output = result?;
+    if let Some(trigger) = linked.into_inner() {
+        output.text.push_str(&format!(
+            " It is now blocked by {trigger}, the entry it waits on, as the park added that link."
+        ));
+    }
+    Ok(output)
+}
+
 fn changed(verb: &str, entry: &Entry) -> Output {
     let text = format!(
         "{verb} {}  [{}/{}]  {} (version {}).",
@@ -934,10 +1022,17 @@ pub fn entry_output(entry: &Entry, deleted_links: &[String], fog_items: &[FogIte
         if let Some(marker) = drift_marker(entry.drifting, entry.drift_count) {
             line.push_str(&format!("  {marker}"));
         }
-        if let Some(marker) = crate::render::revisit_marker(entry.revisit_at.as_deref()) {
+        if let Some(marker) = crate::render::park_marker(
+            entry.parked,
+            entry.revisit_at.as_deref(),
+            entry.wake_on.as_ref(),
+        ) {
             line.push_str(&format!("  {marker}"));
         }
         lines.push(line);
+        if let Some(reason) = &entry.park_reason {
+            lines.push(format!("  park reason: {reason}"));
+        }
     }
     lines.extend(checklist_lines(&entry.checklist));
     if !fog_items.is_empty() {

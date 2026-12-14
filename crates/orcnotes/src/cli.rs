@@ -1332,8 +1332,9 @@ pub enum EntryCommand {
     Status {
         entry: String,
         status: String,
-        /// Why it moves, kept in its history; required when the status or
-        /// the transition requires a reason.
+        /// Why it moves, kept in its history, and as its park reason with
+        /// --revisit or --wake-on; required then, and when the status or the
+        /// transition requires a reason.
         #[arg(long)]
         reason: Option<String>,
         #[command(flatten)]
@@ -1345,6 +1346,11 @@ pub enum EntryCommand {
         /// then it isn't overdue and its next step isn't questioned.
         #[arg(long, value_name = "WHEN")]
         revisit: Option<String>,
+        /// Park the entry until another entry finishes or is deleted; with
+        /// --revisit, until whichever comes first. Adds the "blocked by" link
+        /// to it when the entry doesn't have one.
+        #[arg(long, value_name = "ENTRY")]
+        wake_on: Option<String>,
     },
     /// List the statuses an entry can move to.
     Transitions { entry: String },
@@ -1407,6 +1413,15 @@ pub enum EntryCommand {
         /// are required, so the conflicts refuse --note alone too.)
         #[arg(long, conflicts_with_all = ["next_step", "next_by", "runs_on", "revisit"])]
         note: Option<String>,
+        /// Park the entry until another entry finishes or is deleted; with
+        /// --revisit, until whichever comes first. Adds the "blocked by" link
+        /// to it when the entry doesn't have one.
+        #[arg(long, value_name = "ENTRY")]
+        wake_on: Option<String>,
+        /// Why the entry is parked, kept as its park reason; required with
+        /// --revisit or --wake-on.
+        #[arg(long)]
+        reason: Option<String>,
     },
     /// Keep an unfinished entry fresh: write a version with a note on where
     /// it stands, which restarts its status's check-within clock.
@@ -1420,6 +1435,11 @@ pub enum EntryCommand {
         /// then it isn't overdue and its next step isn't questioned.
         #[arg(long, value_name = "WHEN")]
         revisit: Option<String>,
+        /// Park the entry until another entry finishes or is deleted; with
+        /// --revisit, until whichever comes first. Adds the "blocked by" link
+        /// to it when the entry doesn't have one.
+        #[arg(long, value_name = "ENTRY")]
+        wake_on: Option<String>,
     },
     /// List an entry's versions.
     History { entry: String },

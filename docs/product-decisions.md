@@ -982,7 +982,7 @@ On 2026-12-14 the owner answered the two questions the track left open, relayed 
 
 The same day the orchestrator put #102's clause "rather than having the agent put a reason or a method of how it asks" to the owner beside answer 2. The owner answered: "Keep --reason required". The two record different things. `--reason` says why the agent parks the entry, for the waiting view and the entry's history. The rejected `--asked` was to record how the agent asked the person, as proof that the person had been told, which an agent could fill in with anything. `--reason` doesn't replace the "Waiting on you" section, which stays the fix #102 asked for.
 
-The Cadre track `wake-triggers-deadlines` builds it ([spec](../.cadre/tracks/wake-triggers-deadlines/spec.md)). This narrows [Enforce the staleness rules agents declare](#enforce-the-staleness-rules-agents-declare) and [Run checkpoints for the agent and settle each item](#run-checkpoints-for-the-agent-and-settle-each-item).
+The Cadre track `wake-triggers-deadlines` builds it ([spec](../.cadre/tracks/wake-triggers-deadlines/spec.md), [ADR 0029](adr/0029-wake-triggers-and-deadlines.md)). This narrows [Enforce the staleness rules agents declare](#enforce-the-staleness-rules-agents-declare) and [Run checkpoints for the agent and settle each item](#run-checkpoints-for-the-agent-and-settle-each-item).
 
 ## Take the recommended options for agent friction
 

@@ -150,6 +150,9 @@ pub enum ErrorCode {
     HarnessRequired,
     /// `harness add` for an ID registered with another name (ADR 0026).
     HarnessExists,
+    /// A wake trigger that is already finished or deleted, so a park would
+    /// wait on nothing (wake-triggers-deadlines FR-003).
+    WakeOnFinished,
     StaleSessions,
     InvalidInput,
     InvalidReference,
@@ -267,6 +270,7 @@ impl ErrorCode {
         ErrorCode::SyncDeleteUnsent,
         ErrorCode::HarnessRequired,
         ErrorCode::HarnessExists,
+        ErrorCode::WakeOnFinished,
         ErrorCode::StaleSessions,
         ErrorCode::InvalidInput,
         ErrorCode::InvalidReference,
@@ -384,6 +388,7 @@ impl ErrorCode {
             ErrorCode::SyncDeleteUnsent => "SYNC_DELETE_UNSENT",
             ErrorCode::HarnessRequired => "HARNESS_REQUIRED",
             ErrorCode::HarnessExists => "HARNESS_EXISTS",
+            ErrorCode::WakeOnFinished => "WAKE_ON_FINISHED",
             ErrorCode::StaleSessions => "STALE_SESSIONS",
             ErrorCode::InvalidInput => "INVALID_INPUT",
             ErrorCode::InvalidReference => "INVALID_REFERENCE",

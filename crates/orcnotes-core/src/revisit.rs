@@ -11,7 +11,6 @@
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
-use rusqlite::{Connection, params};
 use serde_json::json;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -60,22 +59,18 @@ fn invalid(text: &str) -> Error {
     .with_details(json!({"revisit": text}))
 }
 
-/// Sets the entry's revisit time, or clears it for `None`.
-pub(crate) fn write(conn: &Connection, row: i64, at: Option<&str>) -> Result<()> {
-    conn.execute(
-        "UPDATE entries SET revisit_at = ?2 WHERE id = ?1",
-        params![row, at],
-    )?;
-    Ok(())
-}
-
-/// Refuses a revisit time for a change into a done-group status, which
-/// has nothing left to revisit.
-pub(crate) fn refuse_on_done(entry: &str, status: &str) -> Error {
+/// Refuses a park for a change into a done-group status, which has nothing
+/// left to revisit or wait on.
+pub(crate) fn refuse_on_done(entry: &str, status: &str, park: crate::park::ParkGiven<'_>) -> Error {
+    let flags = match (park.revisit.is_some(), park.wake_on.is_some()) {
+        (true, true) => "--revisit or --wake-on",
+        (false, true) => "--wake-on",
+        _ => "--revisit",
+    };
     Error::new(
         ErrorCode::InvalidInput,
         format!(
-            "'{status}' is a done-group status, and a finished entry has nothing to revisit, so this change takes no --revisit; run it again without it"
+            "'{status}' is a done-group status, and a finished entry has nothing to revisit or wait on, so this change takes no {flags}; run it again without it"
         ),
     )
     .with_details(json!({"entry": entry, "status": status}))

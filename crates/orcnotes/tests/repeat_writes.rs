@@ -512,7 +512,11 @@ mod given_an_entry_parked_by_a_touch_after_its_next_step_changed {
 #[test]
 fn given_an_entry_parked_by_entry_next_when_it_runs_again_then_its_version_is_unchanged() {
     let env = setup();
-    let park = [&NEXT_E1[..], &["--revisit", PARKED]].concat();
+    let park = [
+        &NEXT_E1[..],
+        &["--revisit", PARKED, "--reason", "Waits on the account."],
+    ]
+    .concat();
     s1(&env, &park);
     let before = version(&env, "e1");
 
@@ -546,6 +550,8 @@ mod given_a_batch_the_context_check_refused_partway {
             "agent",
             "--revisit",
             PARKED,
+            "--reason",
+            "Waits on the account.",
         ],
         &[
             "entry",

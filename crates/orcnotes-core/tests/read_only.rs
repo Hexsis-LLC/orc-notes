@@ -150,10 +150,11 @@ mod given_a_database_one_schema_behind {
 // reads as empty: linked nowhere (sync-service phase 6). Schema 12 only adds
 // the time this machine received a row, which an older database reads as
 // NULL: `--since` then takes the time written (sync-service phase 6).
-// Schema 13 only adds a log line's `no_promise` and an entry version's
-// `human_note_unchanged`, which an older database's copy in memory reads as
-// false: no line declared and no note kept (agent-friction FR-024). A later
-// schema must revisit which versions the app reads before this pin changes.
+// Schema 13 only adds an entry's wake trigger, park reason, and deadline, and
+// a workspace's deadline warning, which an older database reads as NULL: no
+// park on a trigger and no deadline; the two tables it rebuilds keep every
+// row (ADR 0029). A later schema must revisit which versions the app reads
+// before this pin changes.
 mod given_the_schemas_the_app_reads {
     use super::*;
 

@@ -489,6 +489,9 @@ pub struct Replaying {
     /// The acting session, by global ID: a machine-level write names no
     /// workspace, but its session is found in the session's own.
     pub session_gid: Option<String>,
+    /// The wake trigger's version a replayed park was written against,
+    /// which the command has no flag for (ADR 0029).
+    pub wake_since: Option<orcnotes_core::park::WakeSince>,
 }
 
 /// After a replayed write runs in `tx`: checks that it raised exactly the
@@ -916,6 +919,14 @@ fn replay_with(
         Ok(None) => return (store, Ok(())),
         Err(error) => return (store, Err(error)),
     };
+    // The command's writes commit as one with the check that they did what
+    // the operation recorded, which runs once they're done: a replay that
+    // made more rows or fewer leaves nothing it wrote, in the database or
+    // in an undo log being kept (#227).
+    let atomic = match store.begin_atomic() {
+        Ok(atomic) => atomic,
+        Err(error) => return (store, Err(error)),
+    };
     preload(replayed.human_notes.clone());
     let replaying = Replaying {
         effects,
@@ -928,6 +939,12 @@ fn replay_with(
             _ => None,
         },
         session_gid,
+        wake_since: match operation {
+            Operation::EntryNext(body) => body.args.wake_since.clone(),
+            Operation::EntryTouch(body) => body.args.wake_since.clone(),
+            Operation::EntryStatus(body) => body.args.wake_since.clone(),
+            _ => None,
+        },
     };
     let mut ctx = crate::context::Context::replaying(
         replayed.session,
@@ -952,7 +969,9 @@ fn replay_with(
         },
     );
     preload(None);
-    (ctx.into_store(), result)
+    let mut store = ctx.into_store();
+    let ended = store.end_atomic(atomic, result.is_ok());
+    (store, ended.and(result))
 }
 
 /// Every operation in the store's outbox, oldest first.

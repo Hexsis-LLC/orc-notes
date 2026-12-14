@@ -525,10 +525,11 @@ impl Operation {
     /// `next`, and 3 `no_promise` (agent-friction FR-025).
     pub fn body_version(&self) -> u32 {
         match self {
-            Operation::LogAdd(_) | Operation::EntryNext(_) => 3,
-            Operation::EntryTouch(_)
-            | Operation::EntryEdit(_)
-            | Operation::EntryStatus(_)
+            Operation::LogAdd(_)
+            | Operation::EntryNext(_)
+            | Operation::EntryTouch(_)
+            | Operation::EntryStatus(_) => 3,
+            Operation::EntryEdit(_)
             | Operation::WorkspaceSet(_)
             | Operation::CheckpointSettle(_) => 2,
             Operation::InstructionAdd(_) | Operation::InstructionEdit(_) => {
@@ -599,9 +600,11 @@ impl Operation {
     /// older release go on replaying every write that doesn't use them
     /// (agent-friction NFR-003): `checkpoint.settle` with friction,
     /// `log.add` at 3 with `no_promise` and at 2 with a next step alone
-    /// (FR-025), `entry.next` at 3 with `still_current` and at 2
-    /// otherwise (FR-020), and `entry.edit` with `human_note_unchanged`
-    /// (FR-022).
+    /// (FR-025), `entry.next` at 3 with `still_current` (FR-020) or with a
+    /// wake trigger or reason and at 2 otherwise, `entry.touch` and
+    /// `entry.status` at 3 with a wake trigger and at 2 otherwise
+    /// (wake-triggers-deadlines FR-032), and `entry.edit` with
+    /// `human_note_unchanged` (FR-022).
     pub fn set_body_version(&mut self) {
         let version = self.body_version();
         match self {
@@ -612,9 +615,26 @@ impl Operation {
             Operation::LogAdd(body) if body.args.next.is_some() => body.v = 2,
             Operation::EntryNext(body) if body.args.still_current.is_some() => body.v = version,
             Operation::EntryEdit(body) if body.args.human_note_unchanged => body.v = version,
-            Operation::EntryNext(body) => body.v = 2,
-            Operation::EntryTouch(body) => body.v = version,
-            Operation::EntryStatus(body) => body.v = version,
+            // Version 3 adds only the wake trigger and `entry.next`'s reason
+            // (wake-triggers-deadlines FR-032).
+            Operation::EntryNext(body) => {
+                let new = body.args.wake_on.is_some() || body.args.reason.is_some();
+                body.v = if new { version } else { version - 1 };
+            }
+            Operation::EntryTouch(body) => {
+                body.v = if body.args.wake_on.is_some() {
+                    version
+                } else {
+                    version - 1
+                };
+            }
+            Operation::EntryStatus(body) => {
+                body.v = if body.args.wake_on.is_some() {
+                    version
+                } else {
+                    version - 1
+                };
+            }
             Operation::WorkspaceSet(body) => body.v = version,
             Operation::InstructionAdd(body) => body.v = version,
             Operation::InstructionEdit(body) => body.v = version,
@@ -2038,6 +2058,14 @@ pub struct EntryStatus {
     /// body version 2 (retro-findings FR-007, FR-032).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revisit: Option<String>,
+    /// The wake trigger, named by global ID as `entry.link` names a blocker,
+    /// from body version 3 (wake-triggers-deadlines FR-032).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_on: Option<Ref>,
+    /// The trigger's version the park was written against, as the writer
+    /// saw it, so every machine ends the park at the same finish (ADR 0029).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_since: Option<crate::park::WakeSince>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2068,6 +2096,18 @@ pub struct EntryNext {
     /// body version 2 (retro-findings FR-007, FR-032).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revisit: Option<String>,
+    /// The wake trigger, named by global ID as `entry.link` names a blocker,
+    /// from body version 3 (wake-triggers-deadlines FR-032).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_on: Option<Ref>,
+    /// The trigger's version the park was written against, as the writer
+    /// saw it, so every machine ends the park at the same finish (ADR 0029).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_since: Option<crate::park::WakeSince>,
+    /// Why the entry is parked, from body version 3
+    /// (wake-triggers-deadlines FR-005, FR-032).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     /// `--still-current`: the next step is confirmed, with its note, rather
     /// than changed, from body version 3 (agent-friction FR-020).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2113,6 +2153,14 @@ pub struct EntryTouch {
     /// body version 2 (retro-findings FR-007, FR-032).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revisit: Option<String>,
+    /// The wake trigger, named by global ID as `entry.link` names a blocker,
+    /// from body version 3 (wake-triggers-deadlines FR-032).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_on: Option<Ref>,
+    /// The trigger's version the park was written against, as the writer
+    /// saw it, so every machine ends the park at the same finish (ADR 0029).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_since: Option<crate::park::WakeSince>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

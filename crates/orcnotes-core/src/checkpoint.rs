@@ -19,6 +19,7 @@ use crate::entry::Entry;
 use crate::error::{Error, ErrorCode, Result};
 use crate::log::FollowUps;
 use crate::next_step;
+use crate::park::{ParkTimes, blocker_finished_at, wake_ended_at};
 use crate::session::Session;
 use crate::session_work::{Retry, Subject};
 use crate::types::{Reason, StalenessRule};
@@ -620,7 +621,8 @@ fn compute(
                 {},
                 {},
                 (SELECT COUNT(*) FROM entry_checklist_items c
-                  WHERE c.entry_id = e.id AND c.state = 'open')
+                  WHERE c.entry_id = e.id AND c.state = 'open'),
+                e.wake_on_id IS NOT NULL, {}
            FROM entries e
            JOIN statuses st ON st.id = e.status_id
           WHERE e.session_id = ?1 AND e.deleted_at IS NULL AND st.status_group != 'done'
@@ -628,7 +630,8 @@ fn compute(
         *drift::COLUMNS,
         *STALE_SQL,
         BLOCKER_FINISHED_UNRAISED_SQL,
-        REVISIT_DUE_SQL
+        REVISIT_DUE_SQL,
+        crate::park::WAKE_ENDED_AT_SQL
     );
     let mut stmt = conn.prepare_cached(&sql)?;
     let rows = stmt.query_map(params![session.id, covered_after], |row| {
@@ -641,7 +644,11 @@ fn compute(
                 drift: Drift::new(row.get(4)?, row.get(5)?),
                 latest_covered_line: row.get(6)?,
                 stale: row.get(7)?,
-                revisit_at: row.get(8)?,
+                park: ParkTimes {
+                    revisit_at: row.get(8)?,
+                    wake_on: row.get(13)?,
+                    wake_ended_at: row.get(14)?,
+                },
                 human_step_misplaced: row.get(9)?,
                 blocker_finished: row.get(10)?,
                 revisit_due: row.get(11)?,
@@ -732,36 +739,21 @@ pub(crate) fn next_step_stale(conn: &Connection, row: i64) -> Result<bool> {
     )?)
 }
 
-/// When the blocker `b` actually finished: the time of the version that
-/// moved it into a done-group status after its latest version outside one,
-/// or, with no such version, its deletion. A later version of the finished
-/// blocker, such as an edit to its body, doesn't move it (retro-findings
-/// FR-127).
-macro_rules! blocker_finished_at {
-    () => {
-        "COALESCE(
-            (SELECT MIN(fv.written_at) FROM entry_versions fv
-              WHERE fv.entry_id = b.id
-                AND json_extract(fv.snapshot, '$.status_group') = 'done'
-                AND fv.version > COALESCE(
-                      (SELECT MAX(uv.version) FROM entry_versions uv
-                        WHERE uv.entry_id = b.id
-                          AND json_extract(uv.snapshot, '$.status_group') != 'done'), 0)),
-            b.deleted_at, b.updated_at)"
-    };
-}
-
 /// Whether a blocker of the entry `e` finished or was deleted since `e`'s
-/// next step last changed: what keeps a `blocker_finished` item pending.
+/// next step last changed, or is `e`'s wake trigger and finished at all:
+/// what keeps a `blocker_finished` item pending. A park replayed after
+/// another machine finished its trigger is written after the finish, yet
+/// still waits on it (wake-triggers-deadlines FR-034); the write that
+/// settles the item clears the park.
 const BLOCKER_FINISHED_SQL: &str = concat!(
     "EXISTS (SELECT 1 FROM links lk
          JOIN entries b ON b.id = lk.target_id
          JOIN statuses bs ON bs.id = b.status_id
         WHERE lk.entry_id = e.id AND lk.kind = 'blocked_by'
           AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL)
-          AND ",
+          AND (b.id IS e.wake_on_id OR ",
     blocker_finished_at!(),
-    " > COALESCE(e.next_step_changed_at, ''))"
+    " > COALESCE(e.next_step_changed_at, '')))"
 );
 
 /// [`BLOCKER_FINISHED_SQL`], with no `blocker_finished` item about the
@@ -772,13 +764,13 @@ const BLOCKER_FINISHED_SQL: &str = concat!(
 const BLOCKER_FINISHED_UNRAISED_SQL: &str = concat!(
     "EXISTS (SELECT 1 FROM (SELECT ",
     blocker_finished_at!(),
-    " AS finished_at
+    " AS finished_at, b.id IS e.wake_on_id AS is_trigger
            FROM links lk
            JOIN entries b ON b.id = lk.target_id
            JOIN statuses bs ON bs.id = b.status_id
           WHERE lk.entry_id = e.id AND lk.kind = 'blocked_by'
             AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL)) fb
-        WHERE fb.finished_at > COALESCE(e.next_step_changed_at, '')
+        WHERE (fb.is_trigger OR fb.finished_at > COALESCE(e.next_step_changed_at, ''))
           AND NOT EXISTS (SELECT 1 FROM checkpoint_items bi
                 JOIN checkpoints bk ON bk.id = bi.checkpoint_id
                WHERE bi.entry_id = e.id AND bi.kind = 'blocker_finished'
@@ -792,13 +784,14 @@ fn finished_blockers(conn: &Connection, entry: i64) -> Result<String> {
     let mut stmt = conn.prepare_cached(concat!(
         "SELECT number, title, finished_at FROM (SELECT b.number, b.title, ",
         blocker_finished_at!(),
-        " AS finished_at, e.next_step_changed_at AS changed_at FROM links lk
+        " AS finished_at, e.next_step_changed_at AS changed_at,
+                b.id IS e.wake_on_id AS is_trigger FROM links lk
            JOIN entries e ON e.id = lk.entry_id
            JOIN entries b ON b.id = lk.target_id
            JOIN statuses bs ON bs.id = b.status_id
           WHERE lk.entry_id = ?1 AND lk.kind = 'blocked_by'
             AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL))
-          WHERE finished_at > COALESCE(changed_at, '')
+          WHERE is_trigger OR finished_at > COALESCE(changed_at, '')
           ORDER BY finished_at"
     ))?;
     let blockers: Vec<serde_json::Value> = stmt
@@ -839,13 +832,20 @@ fn blocker_finished_text(title: &str, details: Option<&str>) -> String {
 }
 
 /// Whether the entry `e`'s revisit time has passed with no earlier
-/// `revisit_due` item raised for it since that time.
-const REVISIT_DUE_SQL: &str = "(e.revisit_at IS NOT NULL
+/// `revisit_due` item raised for it since that time, and its wake trigger,
+/// if any, didn't finish first: then the trigger ended the park, and
+/// `blocker_finished` says so (wake-triggers-deadlines FR-009).
+const REVISIT_DUE_SQL: &str = concat!(
+    "(e.revisit_at IS NOT NULL
           AND e.revisit_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+          AND IFNULL(",
+    wake_ended_at!(),
+    ", e.revisit_at) >= e.revisit_at
           AND NOT EXISTS (SELECT 1 FROM checkpoint_items ri
                 JOIN checkpoints rk ON rk.id = ri.checkpoint_id
                WHERE ri.entry_id = e.id AND ri.kind = 'revisit_due'
-                 AND rk.opened_at >= e.revisit_at))";
+                 AND rk.opened_at >= e.revisit_at))"
+);
 
 /// What decides the kind of an entry's item.
 struct EntryFacts {
@@ -855,8 +855,9 @@ struct EntryFacts {
     drift: Drift,
     latest_covered_line: Option<String>,
     stale: bool,
-    /// When the entry is parked until, if it is (retro-findings FR-034).
-    revisit_at: Option<String>,
+    /// What decides whether the entry is parked (retro-findings FR-034,
+    /// wake-triggers-deadlines FR-010).
+    park: ParkTimes,
     human_step_misplaced: bool,
     blocker_finished: bool,
     revisit_due: bool,
@@ -866,11 +867,8 @@ struct EntryFacts {
 impl EntryFacts {
     /// The first kind in FR-034's order that applies, or `None`.
     fn kind(&self) -> Option<ItemKind> {
-        let parked = crate::revisit::is_parked(self.revisit_at.as_deref());
-        let since = std::cmp::max(
-            self.checked_at.clone(),
-            self.revisit_at.clone().unwrap_or_default(),
-        );
+        let parked = self.park.is_parked();
+        let since = self.park.counts_from(&self.checked_at);
         let overdue = !parked
             && self.rule.is_some_and(|rule| {
                 clock::seconds_since(&since).is_some_and(|age| age > rule.secs())
@@ -1261,7 +1259,7 @@ impl Ways {
                 vec![
                     finish,
                     format!(
-                        "orcnotes entry next {subject} --next-step <text> --next-by <owner> --revisit <when> --session {session}"
+                        "orcnotes entry next {subject} --next-step <text> --next-by <owner> --revisit <when> --reason <text> --session {session}"
                     ),
                 ],
             ),
@@ -1660,7 +1658,8 @@ static RESOLVED_ENTRY_ITEMS: std::sync::LazyLock<String> = std::sync::LazyLock::
                 e.next_step IS NULL, e.checked_at, st.check_within_secs, {}, {},
                 (IFNULL(e.next_by, '') = 'human' AND st.needs_human = 0), {}, e.revisit_at,
                 (SELECT COUNT(*) FROM entry_checklist_items cl
-                  WHERE cl.entry_id = e.id AND cl.state = 'open')
+                  WHERE cl.entry_id = e.id AND cl.state = 'open'),
+                e.wake_on_id IS NOT NULL, {}
            {OPEN_ITEMS}
            JOIN entries e ON e.id = i.entry_id
            JOIN statuses st ON st.id = e.status_id
@@ -1668,7 +1667,8 @@ static RESOLVED_ENTRY_ITEMS: std::sync::LazyLock<String> = std::sync::LazyLock::
           GROUP BY i.id",
         *drift::COLUMNS,
         *STALE_SQL,
-        BLOCKER_FINISHED_SQL
+        BLOCKER_FINISHED_SQL,
+        crate::park::WAKE_ENDED_AT_SQL
     )
 });
 
@@ -1714,7 +1714,12 @@ pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<
             let same_session: bool = row.get(6)?;
             // A write that leaves the entry parked settles its stale and
             // overdue items (retro-findings FR-108).
-            let parked = row.get::<_, Option<String>>(15)?.is_some_and(|at| at > now);
+            let park = ParkTimes {
+                revisit_at: row.get(15)?,
+                wake_on: row.get(17)?,
+                wake_ended_at: row.get(18)?,
+            };
+            let parked = park.is_parked();
             let still = live
                 && same_session
                 && match ItemKind::parse(&kind) {
@@ -1728,8 +1733,10 @@ pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<
                     Some(ItemKind::HumanStepMisplaced) => row.get(13)?,
                     Some(ItemKind::BlockerFinished) => row.get(14)?,
                     Some(ItemKind::RevisitDue) => {
-                        let revisit_at: Option<String> = row.get(15)?;
-                        revisit_at.is_some_and(|at| at <= now)
+                        park.revisit_at
+                            .as_deref()
+                            .is_some_and(|at| at <= now.as_str())
+                            && !park.ended_by_trigger_first()
                     }
                     Some(ItemKind::ChecklistOpen) => row.get::<_, i64>(16)? > 0,
                     _ => true,

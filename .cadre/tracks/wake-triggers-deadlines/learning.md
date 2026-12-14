@@ -51,3 +51,23 @@ Round 1 at `c097abcd` found 0 High, 2 Medium, 5 Low; all seven are fixed in `f15
 - `has_human_note` is in `waiting_on_human`'s JSON, the contract, and the skill.
 - The glossary's Park reason lasts until the park is cleared, and a Wake trigger's park ends when it finishes or is deleted. In the register, "parked", never "deferred", outside the owner's quote. The spec's "deferred" (its goal and scope, and FR-026) means the user's view of what waits, and phase 4's skill text for FR-026 says "parked", since the glossary lists "deferred" under Avoid. The overview says deadlines are being built; T4.3 describes them.
 - Plan task markers stay `[ ]` until `execution_finish` renders them, as on earlier tracks.
+
+## Phase 2: Schema step and wake triggers
+
+### Task observations
+
+- **T2.1** (`7ebb5d50`): #206 was on `main` (259d3c97, merged here). Schema 13 was free (sync phase 6 took 11 and 12), so no revise was needed; ADR 0029 records the columns, the two rebuilt tables, the derived park, the body versions (entry.next, entry.touch and entry.status at 3, written only with the new fields) and the replay rechecks.
+- **T2.2** (`d9c97465`): `park.rs` derives the park from the revisit time and the trigger's finish (`blocker_finished_at!`, moved there); `counts_from` is the latest of the last check, the passed revisit time, and the trigger's finish. A trigger counts for `blocker_finished` even when the park was written after it finished, which covers a replayed park over a trigger another machine finished first. `trigger` is a SQL keyword: the alias is `is_trigger`.
+- **T2.3** (`d4fae501`): replay skips the writer-only checks (`REASON_REQUIRED`, `WAKE_ON_FINISHED`) through `ParkGiven.replaying`; `LINK_SELF`, `ENTRY_NOT_FOUND` and `LINK_LOOP` still apply and become a sync conflict, which `sync settle --redo` (already on `main`) applies once the loop is gone. A body at a version this build doesn't read, in a linked workspace, is logged as a conflict and reported under `ignored` by `sync now`; it doesn't stop the workspace, unlike FR-033's wording, flagged to the orchestrator.
+- **T2.4** (`1ab25402`): `REASON_REQUIRED` lives in `park::resolve`, so every writer path refuses a park without a reason, and existing CLI tests that park now pass `--reason`. `entry next`'s advice keeps `--next-step <text> --next-by <owner>` placeholders like the rest of next-step advice. The phase 1 linked-workspace test of `waiting` had already landed in `da055b30`.
+- The two groups share `commands/entry.rs`: wake-sync carries only the flag passthrough, wake-cli the output notes, each commit tested alone.
+- **T2.5:** headless with temporary folders, in IST: main's binary (schema 12) wrote a database that this branch migrated to 13 with `orcnotes.db.backup-v12-…`, entries unchanged and no park, trigger or deadline invented; park, finish the trigger, `blocker_finished` at the next checkpoint and its advice settled it; `REASON_REQUIRED` and `WAKE_ON_FINISHED` advice run as written. Replay ran on in-process machines only (linked workspace, the box's and the PC's copies), through the tests.
+
+### Review rounds of #228
+
+Three rounds on #228 (round 3 at `e33723ba`: 0 High, 0 Medium, 2 Low) were fixed as product commits after the groups, test first, with no Cadre operation: nothing in the spec or plan changed.
+
+- A park counts from the trigger's version it was written against (`entries.wake_on_version`, and per version `entry_versions.wake_on_version`, both schema 13), so a trigger reopened after it finished doesn't park the entry again, and the retro counts each past park from its own version. The operation names that version by the operation that wrote it (`wake_since`), since rewinds renumber versions; ADR 0029 records both.
+- A change into the status the entry is in moves nothing, so a live write refuses to park it there and names `entry next`; replayed after another machine moved the entry there, the write applies its park, next step and reason whenever they change anything (M2, L7).
+- `entry next --reason` without a park is refused, except on replay.
+- #232's atomic replay unit covers these paths: a replayed park that diverges from its operation leaves no park, row, or undo log (probe at `0480ea50`).
