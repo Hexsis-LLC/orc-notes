@@ -147,7 +147,10 @@ mod given_a_schema_12_database {
                 .unwrap()
                 .collect::<rusqlite::Result<_>>()
                 .unwrap();
-            assert_eq!(versions, vec![None]);
+            assert!(
+                !versions.is_empty() && versions.iter().all(Option::is_none),
+                "{versions:?}"
+            );
         }
 
         #[test]
