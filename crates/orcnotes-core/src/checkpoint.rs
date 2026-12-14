@@ -720,6 +720,18 @@ static STALE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     )
 });
 
+/// Whether the next step of the entry at `row` is stale by [`STALE_SQL`]:
+/// what `entry next --still-current` has to confirm, so with neither a
+/// counted line nor a second version since the step changed it is a repeat
+/// (agent-friction FR-021).
+pub(crate) fn next_step_stale(conn: &Connection, row: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        &format!("SELECT {} FROM entries e WHERE e.id = ?1", *STALE_SQL),
+        [row],
+        |r| r.get(0),
+    )?)
+}
+
 /// When the blocker `b` actually finished: the time of the version that
 /// moved it into a done-group status after its latest version outside one,
 /// or, with no such version, its deletion. A later version of the finished

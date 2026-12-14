@@ -405,6 +405,68 @@ mod given_an_entry_with_a_pending_next_step_stale_item {
     }
 }
 
+mod given_an_entry_whose_next_step_two_edits_alone_made_stale {
+    use super::*;
+
+    /// e1 with two versions and no line naming it since its next step
+    /// changed, so its next step is stale while it doesn't drift, then c2
+    /// opened with a `next_step_stale` item about it (review of #233, M1).
+    fn setup() -> Env {
+        let env = with_e1();
+        env.write(&["entry", "edit", "e1", "--append", "More."]);
+        env.write(&["entry", "edit", "e1", "--append", "Even more."]);
+        env.ok(&["--session", "s1", "checkpoint", "run"]);
+        env
+    }
+
+    mod when_its_next_step_is_confirmed {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            let run = confirm(&env, &[]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_gives_changed_true() {
+            let (_, run) = act();
+            assert_eq!(run.json()["data"]["changed"], true, "{}", run.stdout);
+        }
+
+        #[test]
+        fn then_the_stale_item_is_settled_as_resolved() {
+            let (env, _) = act();
+            let items = items_of(&env, "next_step_stale");
+            assert_eq!(items[0]["outcome"], "resolved", "{items:?}");
+        }
+    }
+
+    mod when_its_next_step_is_confirmed_twice_straight_after {
+        use super::*;
+
+        fn act() -> (Env, usize, Run) {
+            let env = setup();
+            confirm(&env, &[]);
+            let before = versions(&env).len();
+            let run = confirm(&env, &[]);
+            (env, before, run)
+        }
+
+        #[test]
+        fn then_the_second_gives_changed_false() {
+            let (_, _, run) = act();
+            assert_eq!(run.json()["data"]["changed"], false, "{}", run.stdout);
+        }
+
+        #[test]
+        fn then_the_second_writes_no_version() {
+            let (env, before, _) = act();
+            assert_eq!(versions(&env).len(), before);
+        }
+    }
+}
+
 mod given_an_overdue_entry_named_in_the_log {
     use super::*;
 

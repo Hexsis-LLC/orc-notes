@@ -96,15 +96,6 @@ struct Drifting {
     drift: Drift,
 }
 
-/// How many log lines count toward the drift of the entry `row`, whatever
-/// its status or next step.
-pub(crate) fn count(conn: &Connection, row: i64) -> Result<i64> {
-    let sql = format!(
-        "SELECT COUNT(*) FROM entries e JOIN log_line_entries le ON {COUNTED} WHERE e.id = ?1"
-    );
-    Ok(conn.query_row(&sql, [row], |r| r.get(0))?)
-}
-
 /// The lines that count toward the drift of the entry `row`, oldest first.
 fn counted_lines(conn: &Connection, row: i64) -> Result<Vec<CountedLine>> {
     let sql = format!(

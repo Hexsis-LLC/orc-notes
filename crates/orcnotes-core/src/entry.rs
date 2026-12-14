@@ -855,9 +855,10 @@ pub const NEXT_STEP_CONFIRMED_FIELD: &str = "next_step_confirmed";
 /// clock, as a new next step does, leaving the step's text, owner, machine,
 /// and revisit time as they are. It meets the rules `entry next` meets: an
 /// entry in another session, a finished one, and one with no next step are
-/// refused. With no log line counting toward the entry's drift, as straight
-/// after a confirmation, it is a repeat and changes nothing (`NO_CHANGE`,
-/// as a repeat).
+/// refused. With nothing to confirm, as straight after a confirmation (no
+/// log line counting toward the entry's drift and no second version since
+/// its next step changed, so the step isn't stale), it is a repeat and
+/// changes nothing (`NO_CHANGE`, as a repeat).
 pub fn confirm_next_step(
     conn: &Connection,
     workspace: &Workspace,
@@ -879,11 +880,11 @@ pub fn confirm_next_step(
         )
         .with_details(json!({"entry": entry.id})));
     }
-    if crate::drift::count(conn, entry.row)? == 0 {
+    if !crate::checkpoint::next_step_stale(conn, entry.row)? {
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
-                "no log line has named {} since its next step last changed or was confirmed, so there is nothing to confirm; nothing changed",
+                "neither a log line nor another version has named {} since its next step last changed or was confirmed, so there is nothing to confirm; nothing changed",
                 entry.id
             ),
         )
