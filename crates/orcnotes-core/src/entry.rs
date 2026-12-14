@@ -2066,11 +2066,15 @@ pub fn set_status_with(
         let given = notes.park_given();
         let park = crate::park::resolve(conn, workspace, &entry, given, next_retry)?;
         let park_current = park.is_current(&entry);
-        if given.parks() && !park_current && given.replaying {
+        if given.parks()
+            && given.replaying
+            && !notes_leave_as_is(conn, &entry, notes, park_current)?
+        {
             // Replayed after another machine's write moved the entry into
             // this status, the writer's move still gives its park and next
-            // step, so they apply as the move would have (review round 2
-            // of #228, M2).
+            // step, so they apply as the move would have, a park on the
+            // same trigger with a new step and reason too (review rounds 2
+            // and 3 of #228, M2 and L7).
             notes.write_next_step(conn, entry.row)?;
             crate::human_step::ensure_placed(
                 conn,
