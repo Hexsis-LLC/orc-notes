@@ -221,6 +221,26 @@ mod given_a_drifting_entry_with_a_pending_drifting_item {
         }
     }
 
+    mod when_a_line_that_declares_nothing_is_held_by_the_checkpoint {
+        use super::*;
+
+        #[test]
+        fn then_its_refusal_says_entry_next_still_current_goes_through() {
+            let env = setup();
+            let run = env.run(&["--json", "--session", "s1", "log", "add", "Plain."]);
+            let message = run.json()["error"]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            assert!(
+                message.contains(
+                    "`entry next` with a new next step or with `--still-current` on any entry of the session"
+                ),
+                "{message}"
+            );
+        }
+    }
+
     mod when_its_next_step_is_confirmed_twice_straight_after {
         use super::*;
 
