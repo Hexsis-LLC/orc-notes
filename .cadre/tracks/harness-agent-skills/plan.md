@@ -1,11 +1,11 @@
 # Plan: Orc Notes skills for Claude Code, Codex, Antigravity, and Grok Build
 
 - Track: `harness-agent-skills`
-- Spec revision: 1
-- Plan revision: 1
+- Spec revision: 2
+- Plan revision: 2
 - Status: proposed
 
-The track declares no Cadre dependency. It starts only once `agent-friction`, `sync-service` through phase 7, and `wake-triggers-deadlines` have merged their pull requests on `main`; T1.1 checks that, and stops and reports if any hasn't. The plan assumes the recommended answer to each of the spec's open questions Q1 to Q11; T1.2 records the owner's answers, and any other answer sends the track through Cadre's revise before phase 2.
+The track declares no Cadre dependency. It starts only once `agent-friction`, `sync-service` through phase 7, and `wake-triggers-deadlines` have merged their pull requests on `main`; T1.1 checks that, and stops and reports if any hasn't. The owner answered the spec's questions Q1 to Q11 on 2026-12-14, accepting every recommendation, and pull request #229 recorded the answers in the register; T1.2 checks that they still stand.
 
 - **One pull request per phase** against `main`, each reviewed under `docs/agents/review.md` and ready only when CI's `task check` is green at its head. A phase builds on the previous phase's branch, and merges `main` in once that phase has merged. The track's Cadre bookkeeping travels in the phase's pull request.
 - **Contract:** the `skills` commands' change is breaking (ADR 0004). It lands in phase 3 with the skill's text and the contract test in the same commit, and ships in a minor version after the track, under `docs/operations/release.md`.
@@ -21,20 +21,20 @@ Rules for every phase:
 - Before each push, run the tests the change affects, `task fmt` for the touched files, Prettier on the touched docs, and `scripts/check-names.sh` after `git add`. Desktop crate tests run through `scripts/test-desktop.sh`. CI runs `task check`; nothing merges until it is green at the head.
 - Bring `main` in by merge, never rebase; never force-push.
 
-## Phase 1: Start conditions, the owner's answers, and the decisions
+## Phase 1: Start conditions and the decisions
 
 - Phase dependencies: none
 
 ### Outcome
 
-The tracks this one follows have merged and `main` is in the branch. The register records the owner's answer to each of Q1 to Q11, under its own entry, with dated Changed notes on the decisions they narrow, and its Open section no longer lists them. An ADR records the skill folders, the shared folder, and the other skill folders the gate reads. The glossary names the new built-in harnesses and any new term. No product code changes.
+The tracks this one follows have merged and `main` is in the branch. The register's entry of 2026-12-14 with the owner's answers to Q1 to Q11, and its dated notes on the decisions they narrow or confirm, still stand and agree with every doc merged since. An ADR records the skill folders, the shared folder, and the other skill folders the gate reads. The glossary names the new built-in harnesses and any new term. No product code changes.
 
 Manual verification (agents, headless): every relative link and anchor in the touched docs resolves; the agreement search of FR-050 names each doc that mentions the skill's folders or harness list and says whether it agrees, was amended, or got a note; Prettier and `scripts/check-names.sh` pass.
 
 - [ ] T1.1 Check the start conditions: the pull requests of `agent-friction`, `sync-service` phases 6 and 7, and `wake-triggers-deadlines` have merged on `main` (`gh pr list --state merged` and each track's state). Merge `main` into the track's branch. Re-read `docs/research/agent-skills-per-harness-2026-12-14.md` and spot-check each table row against its cited page; record any vendor change since 2026-12-14 in the phase learning and stop for a revise if a folder moved. Stop and report if any track hasn't merged.
   - Task dependencies: none
   - Commit group: start
-- [ ] T1.2 Load `docs-governance` and `domain-modeling`. Record the owner's answers to Q1 to Q11 in `docs/product-decisions.md`, quoting their words, as one entry, "Install the Orc Notes skill for each managed harness", with dated Changed notes on "Install and update the skill from the CLI", "Gate writes on a current, acknowledged skill", "Keep the desktop app read-only for work", and "Show each session's overview in the app, and let agents register harnesses"; remove the questions from Open. If any answer differs from the spec's recommendation, stop and route the track through Cadre's revise. Run the agreement search and record each outcome in the phase learning.
+- [ ] T1.2 Load `docs-governance` and `domain-modeling`. Check that the register's entry "Install the Orc Notes skill for each managed harness" of 2026-12-14 and its dated notes on "Scope workspaces to repositories and keep data out of them", "Keep the desktop app read-only for work", "Install and update the skill from the CLI", "Gate writes on a current, acknowledged skill", and "Show each session's overview in the app, and let agents register harnesses" still match the spec, and that no later entry changes them; if one does, stop and route the track through Cadre's revise. Run the agreement search over the docs merged since 2026-12-14 and record each outcome in the phase learning.
   - Task dependencies: T1.1
   - Commit group: decisions
 - [ ] T1.3 Write ADR 0029 (or the next free number), "Skill folders per managed harness": the table of managed harnesses, Orc Notes' two skill folders, the other skill folders and per-project folders the gate reads, why the shared folder, and how a vendor's move is handled. List it in `docs/adr/README.md`. Update `GLOSSARY.md`: the **Harness** entry's built-in list (Q10), and **Skill folder** and **Managed harness** if the domain model keeps them.
