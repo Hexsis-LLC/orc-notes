@@ -87,6 +87,8 @@ Changed on 2026-12-04: a workspace for work outside any repository now keeps the
 
 Changed on 2026-12-12: a checkout can join another machine's workspace for the same repository with `orcnotes workspace link`, and leave it with `orcnotes workspace unlink` ([decision](#share-a-workspace-per-checkout-with-workspace-link)); and two workspaces for one repository, one made on each machine, can merge into one, with the owner's words ([decision](#merge-two-workspaces-for-one-repository-with-the-owners-words)). There is still no team sharing: only the owner's own machines link a workspace.
 
+Confirmed on 2026-12-14: Orc Notes' skill copies stay out of repositories too. The CLI writes only the user-level copies, and checks the per-project copies others made ([decision](#install-the-orc-notes-skill-for-each-managed-harness), Q3).
+
 ## Let agents define and evolve their own workflows
 
 Accepted on 2026-11-28. Agents define each **Workflow**, its statuses, and the transitions between them, and reshape them as they learn how the user, their subagents, and the project work; the CLI moves existing entries to match. OR Notes enforces the transitions agents define and maps every status to a **Status group**. A new workspace starts from the CLI's baseline, from nothing, or from another workspace's workflows and instructions, and CLI updates never change an existing workspace. The agent's own instructions live in the database beside a reference generated from the live workflows, so an agent always reads how the workspace works today, not what the skill's examples said. OR Notes has no built-in threshold for stale work: the skill tells agents to check often and lets each decide what stale means.
@@ -159,6 +161,8 @@ Changed on 2026-12-01: connecting from Settings › Sync may renumber instructio
 
 Changed on 2026-12-03: the app may delete a whole workspace, from Settings › Workspaces after the person types its name, a second exception after connecting; it still changes no session, entry, or instruction ([decision](#let-only-a-person-delete-a-workspace)).
 
+Changed on 2026-12-14: the app's Settings may install, update, and remove Orc Notes' skill copy in each managed harness's skill folder, the shared `~/.agents/skills/` included, as managing "its skill". Removing the shared copy asks the person to confirm first, since it removes the skill for Codex, Antigravity, and Grok Build together. The app still writes only Orc Notes' own file ([decision](#install-the-orc-notes-skill-for-each-managed-harness), Q8).
+
 ## Install and update the skill from the CLI
 
 Accepted on 2026-11-28. The CLI writes the OR Notes skill into the global skill folders of Claude Code and Codex, refreshes it after the CLI is upgraded, and warns when a copy installed inside a project is older. The skill is also published from this repository, for anyone who installs it per project.
@@ -170,6 +174,8 @@ Changed on 2026-11-29: the skill becomes `orcnotes`, installed into an `orcnotes
 Changed on 2026-12-01: `orcnotes skills install` also writes a marked block into Claude Code's and Codex's user-level instruction files and adds Orc Notes' hooks to their user settings, and `orcnotes skills remove` takes both out ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
 
 Changed on 2026-12-02: the owner removed the block and the hooks before any release wrote them, so `orcnotes skills install` writes only the skill again ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
+
+Changed on 2026-12-14: the CLI is to install the skill for four managed harnesses: Claude Code into its own folder, and Codex, Antigravity, and Grok Build into the shared `~/.agents/skills/`, which all three read. `orcnotes skills install` and `orcnotes skills remove` will require `--harness <harness>` or `--all`, which breaks the bare `orcnotes skills install`; the change ships in a minor version. An upgrade refreshes every copy Orc Notes installed, and installs none it didn't. Removing for one harness is refused while the shared folder serves another, and uninstalling Orc Notes leaves the copies. The CLI writes no per-project copy. The Cadre track `harness-agent-skills` builds it; until then, the CLI writes only Claude Code's copy ([decision](#install-the-orc-notes-skill-for-each-managed-harness), Q1, Q2, Q3, Q4, Q6, Q7).
 
 ## Ship one bundle from GitHub Releases, macOS first
 
@@ -320,6 +326,8 @@ Accepted on 2026-11-29. The CLI refuses writes while its skill isn't in order: m
 Changed on 2026-12-01: a build that isn't the installed CLI also needs `CODEX_HOME` set, since `orcnotes skills install` now writes into Codex's folder too ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
 
 Changed on 2026-12-02: with the block and the hooks removed, a build that isn't the installed CLI again needs only `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` ([decision](#recover-an-agents-context-after-compaction-in-any-harness)).
+
+Changed on 2026-12-14: the gate is to cover every copy a managed harness can load. A session write is refused until a folder that the session's own harness reads holds a current copy (for `t3-code`, Claude Code's folder or the shared one). A stale `orcnotes` copy in another skill folder a managed harness reads, or in a per-project folder, refuses writes. A build that isn't the installed CLI will also need `HOME` set to a folder other than the account's home, because the shared folder has no variable of its own. The Cadre track `harness-agent-skills` builds it ([decision](#install-the-orc-notes-skill-for-each-managed-harness), Q5, Q9).
 
 ## End fog by promoting or dismissing it
 
@@ -940,6 +948,8 @@ This reverses part of [Make every write explicit](#make-every-write-explicit): h
 
 Changed on 2026-12-13: the owner approved the Overview's prototype (Pane v3) with Overview first in the tab row, then List, Map, Kanban, Activity, Instructions, and Log, where decision 2 first put it beside the Log tab. Relayed by the orchestrator; revision 2 of the track's spec says the same.
 
+Changed on 2026-12-14: `antigravity` (Antigravity) and `grok-build` (Grok Build) are to become built-in harnesses beside `claude-code`, `codex`, and `t3-code`, built by the Cadre track `harness-agent-skills`. A machine where an agent registered either ID sees it once, as built in ([decision](#install-the-orc-notes-skill-for-each-managed-harness), Q10).
+
 ## Show every time in the person's local time zone
 
 Accepted on 2026-12-13. The owner said, relayed by the orchestrator: "Frontend should show time (wherever we are showing date and/or time) in local time, not UTC. We can save time in UTC." The owner saw UTC times in the review screenshots of the Session Overview tab ([PR #205](https://github.com/Hexsis-LLC/orc-notes/pull/205)), which ran in a headless browser set to UTC. So:
@@ -987,20 +997,24 @@ Accepted on 2026-12-14. The Cadre track `agent-friction`, for issues #150 to #15
 
 Revision 2 of the track carries out 1 to 5, with one schema step and new sync body versions after sync phase 6 ([spec](../.cadre/tracks/agent-friction/spec.md)).
 
+## Install the Orc Notes skill for each managed harness
+
+Accepted on 2026-12-14. The planning of the Cadre track `harness-agent-skills`, after the owner's "Plan it now", raised eleven questions, each with options and a recommendation ([spec](../.cadre/tracks/harness-agent-skills/spec.md#open-questions-for-the-owner), [research](research/agent-skills-per-harness-2026-12-14.md), [pull request #229](https://github.com/Hexsis-LLC/orc-notes/pull/229)). Asked whether to accept every recommendation or to go through them one by one, the owner chose "Accept all ★ (Recommended)". So they accepted the recommendation listed for each question:
+
+- **Q1, harnesses:** the first release manages all four: Claude Code, Codex, Antigravity, and Grok Build.
+- **Q2, folders:** Claude Code's copy goes into its own skill folder, and one copy for Codex, Antigravity, and Grok Build into the shared `~/.agents/skills/`, which all three read.
+- **Q3, project copies:** Orc Notes writes no file into a repository. The CLI checks the per-project copies others made in every managed harness's project folder ([decision](#scope-workspaces-to-repositories-and-keep-data-out-of-them)).
+- **Q4, the install command:** `orcnotes skills install` and `orcnotes skills remove` require `--harness <harness>` or `--all`, and the bare command is refused. This is a breaking change, shipped in a minor version. The README, the install guide, the app's first steps, and the setup prompt will say `orcnotes skills install --all`.
+- **Q5, the session's harness:** a session write in a `claude-code`, `codex`, `antigravity`, or `grok-build` session is refused until a folder that harness reads holds a current copy. A `t3-code` session needs Claude Code's folder or the shared one, and a registered harness needs any copy.
+- **Q6, upgrades:** the installed CLI refreshes every copy Orc Notes installed, in both folders, on its first run after an upgrade, and installs none it didn't.
+- **Q7, removal:** removing for one of Codex, Antigravity, or Grok Build is refused while the shared folder serves another of them; `--all`, or naming all three, removes it. Uninstalling Orc Notes leaves the copies, and the install guide says to run `orcnotes skills remove --all` first.
+- **Q8, Settings:** Settings installs, updates, and removes the copy in each skill folder, as managing "its skill", and confirms before removing the shared copy ([decision](#keep-the-desktop-app-read-only-for-work)).
+- **Q9, builds that aren't the installed CLI:** they need `ORCNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and a `HOME` other than the account's home ([decision](#gate-writes-on-a-current-acknowledged-skill)).
+- **Q10, built-in harnesses:** `antigravity` and `grok-build` become built in ([decision](#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses)).
+- **Q11, the overview:** it already says the CLI writes only Claude Code's copy, and this track makes Codex's real.
+
+This narrows [Install and update the skill from the CLI](#install-and-update-the-skill-from-the-cli) and [Gate writes on a current, acknowledged skill](#gate-writes-on-a-current-acknowledged-skill), and confirms [Scope workspaces to repositories and keep data out of them](#scope-workspaces-to-repositories-and-keep-data-out-of-them) and [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work). The track builds it after `agent-friction`, `sync-service` phases 6 and 7, and `wake-triggers-deadlines`; until then, the CLI and the app behave as before.
+
 ## Open
 
-### The Orc Notes skill for each managed harness
-
-Raised on 2026-12-14 by the planning of the Cadre track `harness-agent-skills`, after the owner said "Plan it now". The [spec](../.cadre/tracks/harness-agent-skills/spec.md#open-questions-for-the-owner) gives each question's options and the recommendation, and the [research](research/agent-skills-per-harness-2026-12-14.md) the evidence. Each needs the owner's answer before the track's phase 2.
-
-- **Q1.** Which harnesses come in the first release: all four (Claude Code, Codex, Antigravity, Grok Build), or Claude Code and Codex first?
-- **Q2.** Does Orc Notes write one copy for Codex, Antigravity, and Grok Build into the shared `~/.agents/skills/`, which all three read, or a folder of each harness's own where it has one?
-- **Q3.** Does Orc Notes write per-project copies, narrowing [Scope workspaces to repositories and keep data out of them](#scope-workspaces-to-repositories-and-keep-data-out-of-them), or only check the copies others made?
-- **Q4.** Does `orcnotes skills install` require `--harness` or `--all`, a breaking change, or keep installing Claude Code's copy when given neither?
-- **Q5.** Is a session write refused until a folder the session's own harness reads holds a current copy?
-- **Q6.** Does an upgrade refresh every copy Orc Notes installed, or only Claude Code's?
-- **Q7.** How does removal work when one folder serves several harnesses, and does uninstalling Orc Notes remove the copies?
-- **Q8.** May Settings install, update, and remove the copies for every managed harness, under [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work)'s "its skill"?
-- **Q9.** What must a build that isn't the installed CLI have set, now that the shared folder has no variable of its own?
-- **Q10.** Do `antigravity` and `grok-build` become built-in harnesses?
-- **Q11.** The [overview](product/overview.md#the-cli) said the CLI writes Codex's skill folder too, which it doesn't; it now says so, and the track makes Codex's copy real. Should it?
+Nothing is open.
