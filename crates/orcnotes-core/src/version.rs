@@ -42,10 +42,22 @@ pub struct Snapshot {
     /// schema version 7 read as `None` (ADR 0021).
     #[serde(default)]
     pub revisit_at: Option<String>,
+    /// The entry it is parked until, such as `e9`, or `None`. Versions
+    /// written before schema version 13 read as `None` (ADR 0029).
+    #[serde(default)]
+    pub wake_on: Option<String>,
+    /// Why the agent parked it, until the park is cleared, or `None`.
+    /// Versions written before schema version 13 read as `None`.
+    #[serde(default)]
+    pub park_reason: Option<String>,
+    /// When the real world needs it by, or `None`. Versions written before
+    /// schema version 13 read as `None`.
+    #[serde(default)]
+    pub deadline_at: Option<String>,
 }
 
 /// The field names a snapshot comparison reports, in order.
-pub const FIELDS: [&str; 15] = [
+pub const FIELDS: [&str; 18] = [
     "title",
     "body",
     "workflow",
@@ -61,6 +73,9 @@ pub const FIELDS: [&str; 15] = [
     "next_by",
     "checklist",
     "revisit_at",
+    "wake_on",
+    "park_reason",
+    "deadline_at",
 ];
 
 impl Snapshot {
@@ -89,12 +104,14 @@ pub fn entry_id(number: i64) -> String {
 pub fn snapshot(conn: &Connection, entry_row: i64) -> Result<Snapshot> {
     let mut snapshot = conn.query_row(
         "SELECT e.title, e.body, w.name, st.name, st.status_group, st.needs_human, s.name,
-                p.number, e.deleted_at IS NOT NULL, e.next_step, e.next_by, e.revisit_at
+                p.number, e.deleted_at IS NOT NULL, e.next_step, e.next_by, e.revisit_at,
+                k.number, e.park_reason, e.deadline_at
            FROM entries e
            JOIN workflows w ON w.id = e.workflow_id
            JOIN statuses st ON st.id = e.status_id
            JOIN sessions s ON s.id = e.session_id
            LEFT JOIN entries p ON p.id = e.parent_id
+           LEFT JOIN entries k ON k.id = e.wake_on_id
           WHERE e.id = ?1",
         [entry_row],
         |row| {
@@ -117,6 +134,9 @@ pub fn snapshot(conn: &Connection, entry_row: i64) -> Result<Snapshot> {
                     .and_then(|by| by.parse().ok()),
                 checklist: Vec::new(),
                 revisit_at: row.get(11)?,
+                wake_on: row.get::<_, Option<i64>>(12)?.map(entry_id),
+                park_reason: row.get(13)?,
+                deadline_at: row.get(14)?,
             })
         },
     )?;

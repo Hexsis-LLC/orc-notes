@@ -1,0 +1,72 @@
+---
+status: accepted
+---
+
+# Store wake triggers, park reasons, and deadlines in schema version 13, and derive the park
+
+The owner chose a wake trigger, a deadline separate from the revisit time, and a waiting view ([decision](../product-decisions.md#park-entries-until-another-entry-finishes-and-give-them-deadlines)), and the Cadre track `wake-triggers-deadlines` builds them ([spec](../../.cadre/tracks/wake-triggers-deadlines/spec.md)). This records the schema step, how an entry's park is decided, how the new writes sync, and what replay checks again: choices that are hard to reverse once machines sync them.
+
+Sync phase 6 took schema versions 11 and 12, so this step is version 13. Like every migration, it runs forward only, backs the database up first inside the migration's write lock ([ADR 0002](0002-storage-location-and-schema-shape.md)), and keeps every row. It invents no park, trigger, or deadline.
+
+## Columns
+
+| Column                             | Holds                                                                                                                                                      |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entries.wake_on_id`               | The entry's **Wake trigger**: a foreign key to `entries`, or null.                                                                                         |
+| `entries.park_reason`              | Why the entry was parked, kept until the park is cleared, or null. Parks from before this version have none.                                               |
+| `entries.deadline_at`              | The entry's **Deadline**, an RFC 3339 time, or null. Independent of the park.                                                                              |
+| `workspaces.deadline_warning_secs` | The workspace's **Deadline warning** threshold, null for the default of 2 days. Its changes are rows in `workspace_setting_events`, like other thresholds. |
+
+The step adds columns to tables that already sync and adds no table. Because the trigger is a foreign key, workspace snapshots, read-only copies, and the undo log's set-aside of rows that name a rewound row carry it by global ID without code of their own: each finds row references through `pragma_foreign_key_list` ([ADR 0028](0028-two-way-replay.md)).
+
+Two tables are rebuilt, because SQLite can't change a `CHECK` constraint:
+
+- `checkpoint_items`: its kinds gain `deadline_near` and `deadline_passed`, each about an entry, and its outcomes gain `on-track` and `still-needed`.
+- `workspace_setting_events`: its setting names gain `deadline_warning_secs`.
+
+Each keeps every row, global ID, index, and trigger it had: the global-ID trigger and index of `checkpoint_items`, its received-time triggers from schema 12, and the history trigger of `workspace_setting_events`. The step installs them again after the rebuild, from the same definitions the earlier steps used, and a test compares both tables' triggers and indexes with a database still at version 12.
+
+An entry version's snapshot gains `wake_on` (the trigger's short ID), `park_reason`, and `deadline_at`. A snapshot from before version 13 reads them as none, so `entry diff` and `changes` report a change to them.
+
+A workspace snapshot at version 12 is brought to version 13 on arrival, one step, as every earlier step is ([ADR 0024](0024-rename-a-workspace-with-former-names.md)); one that already carries a column version 12 doesn't have is refused. A machine share needs no step, since it carries no entries or workspaces.
+
+## The park is derived
+
+An entry is **parked** while it has a revisit time in the future, or a trigger that is live and unfinished, or both, and the park ends at whichever ends first. Nothing is stored for "parked": the CLI, checkpoints, the retro, and the app compute it from the entry's revisit time, its trigger, and the trigger's state.
+
+So when a trigger finishes or is deleted, no write follows on the parked entry, on this machine or any other. Its next checkpoint raises `blocker_finished`, since the trigger is one of its blockers. An entry's staleness counts from the latest of its last check, its revisit time once that has passed, and the time its trigger finished. A trigger finished when its latest run of versions has had a finished status, from the earliest of them, by each version's time written, or when it was deleted; the time written is the writer's, so every machine computes the same time.
+
+A park has one trigger, and the trigger is always one of the entry's blockers: `--wake-on` adds the "blocked by" link when it is missing, under every rule `entry link` keeps. Removing that link clears the trigger. Any write that sets the entry's next step, status, or workflow without `--revisit` or `--wake-on` clears the whole park, and so does finishing the entry. The deadline is never part of the park.
+
+### Options considered
+
+- **Store a parked flag and clear it when the trigger finishes.** Rejected: the trigger's finish would need a second write on the parked entry, on every machine that holds it, which replay would have to order and could conflict on. A derived park needs neither.
+- **Wake a parked entry by changing it when the trigger finishes**, for example by setting its revisit time to now. Rejected for the same reason, and because it would put a write in the entry's history that no agent made.
+- **Allow several triggers.** Rejected by the orchestrator: one trigger covers the cases seen, and several need rules for "any" or "all" that no one asked for.
+
+## What syncs
+
+Each new field has a field in a typed operation ([ADR 0019](0019-typed-sync-operations.md)), at the kind's next body version:
+
+- `entry.next`, `entry.touch`, and `entry.status` are at 2 and go to 3. They add `wake_on`, which names the trigger by global ID, as `entry.link` names its blocker, and `entry.next` adds its `reason`. `entry.status` keeps its `reason` as the park's reason, and `entry.touch` its note.
+- `entry.add` goes to 2 with `deadline`; `workspace.set` goes to 3 with the deadline warning; a new kind, `entry.deadline`, at 1, carries a set, move, or clear with its reason.
+- `entry.unlink` keeps its body: clearing the trigger follows from replaying it.
+
+An operation records the new version only when it carries a new field; one that doesn't is written at the version before, as `log.add` and `checkpoint.settle` do. So a machine on an older build keeps replaying every write that doesn't use the new fields, and a build that doesn't know a body version refuses that operation and stops the workspace's sync at it until Orc Notes is updated ([ADR 0028](0028-two-way-replay.md)). Readers for every earlier version are kept.
+
+## What replay checks again
+
+Every new write replays through the same rules, in the service's order, on every machine that applies it ([ADR 0028](0028-two-way-replay.md)). Replay checks again only what keeps the data whole:
+
+- the trigger names a live entry of the same workspace, other than the entry itself;
+- the added "blocked by" link keeps every rule `entry link` keeps, `LINK_LOOP` among them;
+- `entry.deadline` changes an unfinished entry.
+
+A failure there becomes a sync conflict that holds its session (`SYNC_CONFLICT_PENDING`), with the same short ID on every machine.
+
+The writer alone judges `WAKE_ON_FINISHED`, `REASON_REQUIRED`, `NO_CHANGE`, and that a revisit time or deadline is in the future: these depend on what the writer saw when it wrote. So a park whose trigger another machine finished or deleted first applies, with its park already ended, and the next checkpoint raises `blocker_finished`; a deadline change whose effect is already so applies as nothing. Durations are read against the operation's time, as revisit times are.
+
+### Options considered
+
+- **Recheck every rule on replay.** Rejected: a write that was valid when its writer made it would become a conflict whenever another machine moved first, though nothing is lost by applying it. A conflict holds the session until an agent settles it, so it is kept for data that would otherwise break.
+- **Drop a park whose trigger finished first.** Rejected: it would lose the reason and the revisit fallback the writer recorded, and the entry's history would differ from what its writer saw.
