@@ -13,7 +13,7 @@
   "executionId": "2026-12-13T18-38-04-894Z",
   "trackId": "wake-triggers-deadlines",
   "status": "in_progress",
-  "checkpoint": "P2:completed",
+  "checkpoint": "T3.3:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -473,7 +473,7 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -492,16 +492,41 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "135362aa",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 135362aa: cargo test -p orcnotes-core --test deadline 55 passed (shifted clock through sync::scope::record, no sleeps): set, move with reason, clear with reason, REASON_REQUIRED, NO_CHANGE, INVALID_INPUT on a finished entry with reopen advice built through renamed.rs, NOT_IN_ACTING_SESSION, NEXT_STEP_REQUIRED, met and missed, the threshold and its --user-said history, deadline_near and deadline_passed raised once per deadline value beside the entry's item, settled by on-track, still-needed, move, clear or finish, a deadline-only version not making the next step stale, session deadlines; cargo test -p orcnotes --test contract 40 passed. At c42d9602 (final): cargo test -p orcnotes-core 2478 passed.",
+      "approval": "Phase approval mode: regular phase work runs under the implement invocation; the orchestrator approved this record by naming this proposal's SHA-256.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A version whose changed fields are only deadline_at does not make the next step stale (STALE_SQL), as for the checklist.",
+          "deadline::set and clear check ownership and the current next step before anything else, then refuse a finished entry."
+        ],
+        "failedApproaches": [
+          "A replay shortcut for NO_CHANGE in deadline::set: redundant, since operations::verdict already applies a NO_CHANGE refusal as nothing (noop); removed."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.4 manual verification after review and CI.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/deadline.rs",
+            "sha256": "5b27aaa9b2bcc4c44582940567fc34e4cb8b68b0680f327e16a481fdfb0acd12"
+          },
+          {
+            "path": "crates/orcnotes-core/src/checkpoint.rs",
+            "sha256": "47f9b5cac7e6be0cc60f46d510b0f7a1772355ee0a45c470cc65eab99f517952"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/deadline.rs",
+            "sha256": "759ffe8131496e3123c95b8c614e5f7cce532727b443969cbdcf1486a3fcca1d"
+          }
+        ]
+      }
     },
     "T3.2": {
       "commitGroup": "deadline-sync",
@@ -512,16 +537,44 @@
         "P2",
         "T3.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b3d7fcc8",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At b3d7fcc8: cargo test -p orcnotes --test deadline_sync 15 passed on mac, pc and a read-only copy with the sync service in-process: set, move with reason, clear, entry add with a deadline (entry.add v2), the deadline warning (workspace.set v3), a reasonless set over another machine's deadline applying as written, the same deadline on both machines applying as nothing (noop in sync_applied, no conflict), a change on an entry the other machine finished first becoming an INVALID_INPUT sync conflict with the same ID everywhere; --test replay 22 passed (the day of work covers entry.add v2, workspace.set v3 and entry.deadline v1); --test contract 40 passed. At c42d9602: cargo test -p orcnotes-sync-server -p orcnotes-sync-client 261 passed.",
+      "approval": "Phase approval mode: regular phase work runs under the implement invocation; the orchestrator approved this record by naming this proposal's SHA-256.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry.deadline v1 carries {entry, deadline, reason}; deadline null means clear.",
+          "Each kind records its new body version only when it carries a new field.",
+          "replay.rs's workspace instruction cadence moved from every:50 to every:100, since the added writes made it due mid-scenario."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.4 manual verification after review and CI.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/operation.rs",
+            "sha256": "226b77fe574167fde0503355e1b03020fd576b6b1514d3728adc43621b43c7b4"
+          },
+          {
+            "path": "crates/orcnotes/src/operations/map.rs",
+            "sha256": "83f2cfa17f62eaa2f24fbaddefdb13585ae092b1495c4644941bcab56f1d5317"
+          },
+          {
+            "path": "crates/orcnotes/tests/deadline_sync.rs",
+            "sha256": "838fcc0b88053603bdf803249c1f1d6f901c7981b712e06daafe79da0e828f44"
+          },
+          {
+            "path": "crates/orcnotes/tests/replay.rs",
+            "sha256": "7fa6b13b65f1489fca347a6e14b49875ace69d9ad82cb6d4831fc2ca6213f587"
+          }
+        ]
+      }
     },
     "T3.3": {
       "commitGroup": "deadline-cli",
@@ -532,16 +585,42 @@
         "P2",
         "T3.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "c42d9602753d2f00d32e79d731d067473e6c4d36",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At c42d9602: cargo test -p orcnotes --test deadline 30 passed (entry add --deadline, entry deadline set|clear and their refusals, workspace set --deadline-warning|--clear-deadline-warning, checkpoint settle --outcome on-track|still-needed, the deadline in entry show, entry list, workspace show and session resume|show, text and JSON); --test contract 40 passed; --test skill_text 29 passed; cargo test -p orcnotes 3054 passed; scripts/test-desktop.sh 452 passed; cargo clippy --workspace --all-targets -- -D warnings clean; cargo fmt --check clean; scripts/check-names.sh passed after git add. sync settle --redo carries no new flags: sync phase 7 has not landed.",
+      "approval": "Phase approval mode: regular phase work runs under the implement invocation; the orchestrator approved this record by naming this proposal's SHA-256.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "render::deadline_marker prints \"deadline <at> (in 1d, near)\", \"(passed 3h ago)\", \"(met)\" or \"(missed)\", on the next-step line, or the main line of a finished entry."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.4 manual verification after review and CI.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/entry.rs",
+            "sha256": "8dffa004603d4e7ff9037c7540ff2ab8343f620ac1fe6cfa871d04e5b3d4e19c"
+          },
+          {
+            "path": "crates/orcnotes/src/render.rs",
+            "sha256": "3e0d51d1ed59b94a4ef440e706b551ff9056ca60fd42581cdd29ca57c35d71f2"
+          },
+          {
+            "path": "crates/orcnotes/tests/deadline.rs",
+            "sha256": "3e14b4d2fbb8c84861bed0a5289ffcac13cedce23eacee49f750bd7c71ef7b71"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "cdf5a6af6b6fd96663af99ecd7c960458d37ca0b2587ea5126bee6387bea3d07"
+          }
+        ]
+      }
     },
     "T3.4": {
       "id": "T3.4",
