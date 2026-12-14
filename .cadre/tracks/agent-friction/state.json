@@ -3,14 +3,14 @@
   "trackId": "agent-friction",
   "title": "Reduce agent friction at checkpoints and in everyday writes",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "in_progress",
+  "checkpoint": "ready",
   "revision": 4,
   "dependencies": [],
   "commits": {
     "spec": "op:revise-549902fbd56667d945f7bc6adc1b59a4",
-    "plan": "op:revise-549902fbd56667d945f7bc6adc1b59a4",
-    "dependencyContext": "op:revise-549902fbd56667d945f7bc6adc1b59a4"
+    "plan": "op:review-d02507154ee5c84657fbb1ac351d311f",
+    "dependencyContext": "op:review-d02507154ee5c84657fbb1ac351d311f"
   },
   "artifactProgress": [],
   "operation": null,
@@ -32,7 +32,20 @@
     "headCommit": "47526da6cdae12b7e86663de86769a5bbeb34624",
     "completedAt": "2026-12-14T17:49:15.073Z"
   },
-  "reviewCycles": [],
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "outcome": "changes_requested",
+      "executionId": "2026-12-14T15-21-47-964Z",
+      "planRevision": 4,
+      "graphDigest": "5e26dfe157ac0168928f111ef014f8f49007ab8567d99281108b178210092567",
+      "reviewedHead": "47526da6cdae12b7e86663de86769a5bbeb34624",
+      "commitRange": "303821cc80098fa6252ca479fab9c5e28ccac8db..47526da6cdae12b7e86663de86769a5bbeb34624",
+      "bugs": [
+        "tracks/agent-friction/bugs/review-1.md"
+      ]
+    }
+  ],
   "history": [
     {
       "action": "track",
@@ -123,6 +136,10 @@
     {
       "action": "implement",
       "commit": "op:implement-436630a3a944ac6c850ab68e5e3883ed"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-d02507154ee5c84657fbb1ac351d311f"
     }
   ]
 }
