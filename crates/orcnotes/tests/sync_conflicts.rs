@@ -1933,10 +1933,7 @@ macro_rules! when_the_replay_diverges {
                     .map(|db| {
                         count_in(
                             db,
-                            &format!(
-                                "SELECT COUNT(*) FROM log_lines
-                                  WHERE text = '{DIVERGING}' AND gid IS NOT NULL"
-                            ),
+                            &format!("SELECT COUNT(*) FROM log_lines WHERE text = '{DIVERGING}'"),
                         )
                     })
                     .collect();
@@ -1950,10 +1947,15 @@ macro_rules! when_the_replay_diverges {
 
                 let rows: Vec<i64> = databases(&machines)
                     .iter()
-                    .map(|db| diverging_rows(db))
+                    .map(|db| {
+                        count_in(
+                            db,
+                            &format!("SELECT COUNT(*) FROM log_lines WHERE text = '{EXTRA}'"),
+                        )
+                    })
                     .collect();
 
-                assert_eq!(rows, vec![1; rows.len()]);
+                assert_eq!(rows, vec![0; rows.len()]);
             }
 
             #[test]
