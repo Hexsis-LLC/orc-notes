@@ -3,7 +3,7 @@
 //!
 //! An entry's drift count is the number of log lines naming it whose row is
 //! above its `next_step_log_mark`, the highest log line row when its next
-//! step last changed, leaving out the line that created it as a follow-up. A live unfinished entry with a next step is drifting
+//! step last changed or was confirmed, leaving out the line that created it as a follow-up. A live unfinished entry with a next step is drifting
 //! when its count is at least its workspace's effective `drift_after`; an
 //! entry with no next step never is, since it meets `NEXT_STEP_REQUIRED`
 //! instead. Drift is computed from rows on every read and check, never

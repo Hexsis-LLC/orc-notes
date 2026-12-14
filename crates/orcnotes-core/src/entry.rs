@@ -59,7 +59,7 @@ pub struct Entry {
     pub next_step: Option<String>,
     /// Who takes the next step.
     pub next_by: Option<NextBy>,
-    /// When the next step last changed, clearing included.
+    /// When the next step last changed or was confirmed, clearing included.
     pub next_step_changed_at: Option<String>,
     /// The machine its next step runs on, when `--runs-on` named one
     /// (sync-service FR-014), or null.
@@ -83,7 +83,7 @@ pub struct Entry {
     /// trigger (wake-triggers-deadlines FR-001).
     pub parked: bool,
     /// How many log lines count toward its drift: those naming it since its
-    /// next step last changed, or 0 when it can't drift. For text output
+    /// next step last changed or was confirmed, or 0 when it can't drift. For text output
     /// only: `--json` gives `drifting`, the read contract of ADR 0010.
     #[serde(skip_serializing)]
     pub drift_count: i64,
@@ -121,7 +121,7 @@ pub struct EntrySummary {
     pub next_step: Option<String>,
     /// Who takes the next step.
     pub next_by: Option<NextBy>,
-    /// When the next step last changed, clearing included.
+    /// When the next step last changed or was confirmed, clearing included.
     pub next_step_changed_at: Option<String>,
     /// Whether the entry is drifting (spec FR-014).
     pub drifting: bool,
@@ -908,7 +908,7 @@ pub const NEXT_STEP_CONFIRMED_FIELD: &str = "next_step_confirmed";
 /// entry in another session, a finished one, and one with no next step are
 /// refused. With nothing to confirm, as straight after a confirmation (no
 /// log line counting toward the entry's drift and no second version since
-/// its next step changed, so the step isn't stale), it is a repeat and
+/// its next step last changed or was confirmed, so the step isn't stale), it is a repeat and
 /// changes nothing (`NO_CHANGE`, as a repeat), unless the entry is overdue:
 /// then it counts as a check, as a repeat of `entry next` does, restarting
 /// the drift count and staleness clock as a confirmation does and writing a
@@ -3432,7 +3432,7 @@ pub struct Change {
     pub next_step: Option<String>,
     /// Who takes the next step.
     pub next_by: Option<NextBy>,
-    /// When the next step last changed, clearing included.
+    /// When the next step last changed or was confirmed, clearing included.
     pub next_step_changed_at: Option<String>,
     /// Whether the entry is drifting now (spec FR-014).
     pub drifting: bool,
