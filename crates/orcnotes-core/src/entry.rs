@@ -2685,7 +2685,7 @@ pub struct VersionInfo {
     pub has_human_note: bool,
     /// Whether the agent kept the human note unchanged in this version
     /// (`entry edit --append --human-note-unchanged`, agent-friction
-    /// FR-022); false for every version from before schema 13.
+    /// FR-022); false for every version from before schema 14.
     pub human_note_unchanged: bool,
     /// The entry as this version left it, for text output only: `--json`
     /// leaves it out so the output contract stays as it was.

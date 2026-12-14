@@ -1262,8 +1262,8 @@ CREATE INDEX checkpoint_items_entry ON checkpoint_items(entry_id, kind);
 /// entry's human note unchanged (`entry edit --append
 /// --human-note-unchanged`) (agent-friction FR-018, FR-022, FR-024). It
 /// invents no declaration: every line and version from before reads as
-/// false. Phase 3 of the `agent-friction` track takes 13 while #228 is open,
-/// and whichever of the two lands second moves its step to the next number.
+/// false. Phase 3 of the `agent-friction` track took 13 while #228 was open;
+/// #228 landed first with 13, so this step follows it as 14.
 const MIGRATION_14: &str = r#"
 ALTER TABLE log_lines ADD COLUMN no_promise INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE entry_versions ADD COLUMN human_note_unchanged INTEGER NOT NULL DEFAULT 0;

@@ -1591,9 +1591,9 @@ fn step_12_to_13(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
     Ok(())
 }
 
-/// Schema 13 only adds a log line's declaration that it promises nothing
+/// Schema 14 only adds a log line's declaration that it promises nothing
 /// and an entry version's record that its human note was kept unchanged
-/// (agent-friction FR-024): a schema 12 snapshot carries neither, and its
+/// (agent-friction FR-024): a schema 13 snapshot carries neither, and its
 /// rows take each column's default, false, as they are written.
 fn step_13_to_14(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
     let new = [
