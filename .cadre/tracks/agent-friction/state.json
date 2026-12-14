@@ -4,16 +4,19 @@
   "title": "Reduce agent friction at checkpoints and in everyday writes",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 3,
+  "checkpoint": "ready",
+  "revision": 4,
   "dependencies": [],
   "commits": {
-    "spec": "op:revise-cca647ef760914df329bdb891d6bfa19",
-    "plan": "op:revise-cca647ef760914df329bdb891d6bfa19",
-    "dependencyContext": "op:revise-cca647ef760914df329bdb891d6bfa19"
+    "spec": "op:revise-549902fbd56667d945f7bc6adc1b59a4",
+    "plan": "op:revise-549902fbd56667d945f7bc6adc1b59a4",
+    "dependencyContext": "op:revise-549902fbd56667d945f7bc6adc1b59a4"
   },
   "artifactProgress": [],
-  "operation": {
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-14T14-07-34-193Z",
+    "journal": "executions/execution-2026-12-14T14-07-34-193Z.json",
     "decisionAuthority": {
       "policyVersion": 1,
       "policy": "ask",
@@ -22,39 +25,10 @@
       "authorization": "Explicit implementation invocation",
       "baseline": "c2d7024a91602b877d931a71d25c4001007e03623b29ae8a8a5afcd0a2ed645a"
     },
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "adddac6ea4ececb222c6eb7931b114aa02390756",
-    "expectedCommit": "cadre(implement): start agent-friction",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-14T14-07-34-193Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-14T14:07:34.193Z",
-    "executionId": "2026-12-14T14-07-34-193Z",
-    "journal": "executions/execution-2026-12-14T14-07-34-193Z.json",
-    "mode": "sequential",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
-    "graphDigest": "73d4e43200db69c3b27d4e146c3d48dd23b9182981232d8c016aaf25d7f58420",
-    "planRevision": 3
-  },
-  "lastExecution": {
-    "executionId": "2026-12-13T18-51-35-823Z",
-    "journal": "executions/execution-2026-12-13T18-51-35-823Z.json",
-    "decisionAuthority": {
-      "policyVersion": 1,
-      "policy": "ask",
-      "originExecutionId": "2026-12-13T18-51-35-823Z",
-      "authorizedAt": "2026-12-13T18:51:35.823Z",
-      "authorization": "Default ask policy",
-      "baseline": "77caafca138fd687c6714394e24b956fa8ea7262a4afb8e5a7298335f267e003"
-    },
-    "approvalMode": "track",
-    "approvalPolicyVersion": 2,
-    "planRevision": 2,
-    "graphDigest": "ed4af4a2ad1afe2bca57acdccb3b2d265a9e8cfd42bfd82af042b4c21cdac8a2"
+    "planRevision": 3,
+    "graphDigest": "73d4e43200db69c3b27d4e146c3d48dd23b9182981232d8c016aaf25d7f58420"
   },
   "reviewCycles": [],
   "history": [
@@ -95,6 +69,53 @@
         "approvalPolicyVersion": 2,
         "graphDigest": "ed4af4a2ad1afe2bca57acdccb3b2d265a9e8cfd42bfd82af042b4c21cdac8a2",
         "planRevision": 2
+      }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-549902fbd56667d945f7bc6adc1b59a4",
+      "previousExecution": {
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-14T14-07-34-193Z",
+          "authorizedAt": "2026-12-14T14:07:34.193Z",
+          "authorization": "Explicit implementation invocation",
+          "baseline": "c2d7024a91602b877d931a71d25c4001007e03623b29ae8a8a5afcd0a2ed645a"
+        },
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "adddac6ea4ececb222c6eb7931b114aa02390756",
+        "expectedCommit": "cadre(implement): start agent-friction",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-14T14-07-34-193Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-14T14:07:34.193Z",
+        "executionId": "2026-12-14T14-07-34-193Z",
+        "journal": "executions/execution-2026-12-14T14-07-34-193Z.json",
+        "mode": "sequential",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "73d4e43200db69c3b27d4e146c3d48dd23b9182981232d8c016aaf25d7f58420",
+        "planRevision": 3
+      },
+      "previousLastExecution": {
+        "executionId": "2026-12-13T18-51-35-823Z",
+        "journal": "executions/execution-2026-12-13T18-51-35-823Z.json",
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-13T18-51-35-823Z",
+          "authorizedAt": "2026-12-13T18:51:35.823Z",
+          "authorization": "Default ask policy",
+          "baseline": "77caafca138fd687c6714394e24b956fa8ea7262a4afb8e5a7298335f267e003"
+        },
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "planRevision": 2,
+        "graphDigest": "ed4af4a2ad1afe2bca57acdccb3b2d265a9e8cfd42bfd82af042b4c21cdac8a2"
       }
     }
   ]

@@ -4,7 +4,7 @@ Generated from track-local `state.json` files by the Cadre MCP server.
 
 | Track | Type | Status | Revision |
 | --- | --- | --- | ---: |
-| `agent-friction` Reduce agent friction at checkpoints and in everyday writes | feature | in_progress | 3 |
+| `agent-friction` Reduce agent friction at checkpoints and in everyday writes | feature | in_progress | 4 |
 | `cli-proof-of-concept` CLI proof of concept | feature | archived | 1 |
 | `close-to-menu-bar` Ask whether closing the window keeps Orc Notes running | feature | ready_for_review | 1 |
 | `desktop-app` Desktop app (read-only) | feature | archived | 17 |

@@ -1,8 +1,8 @@
 # Plan: Reduce agent friction at checkpoints and in everyday writes
 
 - Track: `agent-friction`
-- Spec revision: 3
-- Plan revision: 3
+- Spec revision: 4
+- Plan revision: 4
 - Status: proposed
 
 The track declares no Cadre dependency. Each delivery phase reaches `main` in its own pull request, which the orchestrator merges with a merge commit, never a squash, so every commit Cadre records stays reachable. Phase 1 runs on the branch `feat/reduce-agent-friction` in this checkout. Phase 2 starts from `main` once phase 1's pull request has merged, on `feat/reduce-agent-friction-p2`; if it must start sooner, it stacks on phase 1's branch and is retargeted at `main` when that merges. Phase 3 starts from `main` once phase 2's pull request and sync phase 6's ([#206](https://github.com/Hexsis-LLC/orc-notes/pull/206)) have merged, on `feat/reduce-agent-friction-p3`. A branch takes `main` by merging it, never by rebasing.

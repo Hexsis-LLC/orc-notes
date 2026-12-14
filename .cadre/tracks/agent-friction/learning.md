@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":3,"planRevision":3,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":4,"planRevision":4,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 3
-- Plan revision: 3
+- Spec revision: 4
+- Plan revision: 4
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -170,6 +170,11 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
   - Agreement search over `docs/`, the skill, `.cadre/product.md`, `README.md` and `GLOSSARY.md` for the changed commands. Searched for: "stay held, even with", "without a follow-up", "created no follow-up", "Only a new next step", "until the same command changes its next step", "3 to 12", "schema 12", "must also rewrite its human note", and the `log_line` row.
   - Fixed beyond the plan's list: ADR 0007's readable range (3 to 13), ADR 0004's contract note for the three flags and two JSON fields, and ADR 0006's note that a declared `log add` and `entry next --still-current` skip the checkpoint. The skill's order of refusals no longer lists "a follow-up" as held.
   - Left as it is: the register's 2026-11-29 entries under their 2026-12-14 "Changed" lines, and ADR 0006's body under its new note.
+- Renumber after #228 (revision 4): #228 merged on `main` first, as cffc5a37, with schema 13 and `entry.next` version 3. `main` was merged into the branch as 5f5f5895, which keeps main's schema 13 and puts this step after it as 14, since two steps can't share a number. Then:
+  - 3f76d27d: schema 14, with `sync/snapshot.rs`'s `step_13_to_14` refusing a schema 13 snapshot that carries either column, an empty machine step 13, `schema_14.rs`, and the readable range pinned at 3 to 14.
+  - e9079cce: `still_current` at `entry.next` version 4; a park is written at 3 and a plain next step at 2. `log.add` 3 and `entry.edit` 2 don't clash with #228, which leaves those kinds at 2 and 1. A linked replay writes #228's version 3 park on the pc and a version 4 confirmation on the mac, with a third machine holding the workspace in a copy, and all three end with the same entries. A body raised past this build's version is refused and listed as ignored; main's test of that moved from 4 to 5.
+  - 1b9a0c1a: `--still-current` refuses #228's `--wake-on` and `--reason` (exit 2), which it otherwise ignored.
+  - Numbers taken: schema 14, `log.add` 3, `entry.next` 4, `entry.edit` 2.
 
 ### Decisions and corrections
 
