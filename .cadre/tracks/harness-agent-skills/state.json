@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 2,
+  "trackId": "harness-agent-skills",
+  "title": "Orc Notes skills for Claude Code, Codex, Antigravity, and Grok Build",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-064affcb5edd3ecbd09aed3c64cff6da",
+    "plan": "op:track-064affcb5edd3ecbd09aed3c64cff6da",
+    "design": null,
+    "dependencyContext": "op:track-064affcb5edd3ecbd09aed3c64cff6da"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-064affcb5edd3ecbd09aed3c64cff6da"
+    }
+  ],
+  "design": {
+    "required": false,
+    "rationale": "The project is on template set v8, before the conditional design contract. The spec's Approach gives the design, and phase 1's ADR records the two choices that are hard to reverse: the shared ~/.agents/skills folder and the other skill folders the gate reads.",
+    "revision": 0
+  }
+}
