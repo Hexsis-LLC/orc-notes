@@ -1249,6 +1249,11 @@ mod given_the_mac_logged_about_an_entry_the_pc_deleted_before_the_pc_moved_s1 {
     const PCS: &str = "The pc's line after the move.";
 
     fn act() -> Machines {
+        act_with_entry().0
+    }
+
+    /// The machines, and the ID of the pc's deleted entry.
+    fn act_with_entry() -> (Machines, String) {
         let machines = setup();
         let id = add_entry(&machines.pc, "p1");
         machines.sync_all();
@@ -1265,6 +1270,26 @@ mod given_the_mac_logged_about_an_entry_the_pc_deleted_before_the_pc_moved_s1 {
         data(&machines.pc, &["--session", "s1", "log", "add", PCS]);
         machines.mac.ok(&["sync", "now"]);
         machines.pc.ok(&["sync", "now"]);
+        machines.sync_all();
+        (machines, id)
+    }
+
+    /// The pc restores its entry, and every machine catches up (review
+    /// round 3 of #234, L1).
+    fn restored() -> Machines {
+        let (machines, id) = act_with_entry();
+        data(
+            &machines.pc,
+            &[
+                "--session",
+                "p1",
+                "entry",
+                "restore",
+                &id,
+                "--reason",
+                "The mac still logs it.",
+            ],
+        );
         machines.sync_all();
         machines
     }
@@ -1349,6 +1374,57 @@ mod given_the_mac_logged_about_an_entry_the_pc_deleted_before_the_pc_moved_s1 {
         let machines = dropped();
 
         assert!(mac_copy_texts(&machines).contains(&PCS.to_owned()));
+    }
+    #[test]
+    fn when_the_pc_restores_the_entry_then_the_mac_is_offered_only_the_drop() {
+        let machines = restored();
+        let id = the_macs_conflict(&machines);
+
+        assert_eq!(
+            conflicts(&machines.mac)[0]["commands"],
+            serde_json::json!([format!(
+                "orcnotes sync settle {} --drop --reason <why>",
+                id.as_str().unwrap()
+            )])
+        );
+    }
+
+    #[test]
+    fn when_the_pc_restores_the_entry_then_the_macs_redo_is_refused_as_invalid_input() {
+        let machines = restored();
+        let id = the_macs_conflict(&machines);
+
+        let error = refused(
+            &machines.mac,
+            &[
+                "sync",
+                "settle",
+                id.as_str().unwrap(),
+                "--redo",
+                "--reason",
+                "The entry is back.",
+            ],
+        );
+
+        assert_eq!(error["code"], "INVALID_INPUT");
+    }
+
+    #[test]
+    fn when_the_pc_restores_the_entry_then_the_macs_held_refusals_advice_settles_it() {
+        let machines = restored();
+        let error = refused(
+            &machines.mac,
+            &["--session", "s1", "log", "add", "Still the mac."],
+        );
+
+        follow(
+            &machines.mac,
+            &error["message"],
+            "sync settle",
+            "claude-code",
+        );
+
+        assert_eq!(conflicts(&machines.mac), Vec::<Value>::new(), "{error}");
     }
 }
 
