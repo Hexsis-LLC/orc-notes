@@ -148,11 +148,15 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
 
 ### Inputs read
 
-Pending.
+- The spec (revision 2) and plan (revision 2), `.cadre/workflow.md`, the pattern seed's patterns, and phases 1 and 2's learning above.
+- `main` at bc614256 (#223's merge), with #206 merged as 259d3c97; and #228's branch (`feat/wake-triggers-deadlines`, 587f144d, open) for its schema step and body versions.
 
 ### Task observations
 
-Pending.
+- T3.1 (gate): #206 merged on `main` as 259d3c97, and `feat/reduce-agent-friction-p3` starts from `main` at bc614256, which holds it. `main`'s schema is 12 (`SCHEMA_VERSION` is `MIGRATIONS.len()`); its body versions are `log.add` 2, `entry.next` 2, and `entry.edit` 1.
+  - #228 (#140 phase 2, open) takes schema 13, and moves `entry.next`, `entry.touch`, and `entry.status` to body version 3 (`wake_on`, and `entry.next`'s `reason`), written only with them. It leaves `log.add` and `entry.edit` alone.
+  - Taken here, by the orchestrator's decision `schema-step-number` (`thirteen-now-renumber`): schema 13, `log.add` 3 (`no_promise`), `entry.next` 3 (`still_current`), and `entry.edit` 2 (`human_note_unchanged`), each the next after `main`'s.
+  - The plan to renumber: whichever of phase 3 and #228 lands second merges `main` in and moves to the next free numbers. If #228 lands first, this step becomes schema 14 (the migration, its `after()` hook, the `sync/snapshot.rs` step, the schema test, and ADR 0002's note), and `entry.next` with `still_current` becomes body version 4, whose reader reads #228's version 3 fields (`wake_on`, `reason`) and this phase's; a test then replays a #228 version 3 `entry.next` and a `still_current` one on one machine. `log.add` 3 and `entry.edit` 2 don't clash.
 
 ### Decisions and corrections
 

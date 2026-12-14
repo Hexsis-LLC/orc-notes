@@ -7,13 +7,62 @@
     "authorization": "Default ask policy",
     "baseline": "77caafca138fd687c6714394e24b956fa8ea7262a4afb8e5a7298335f267e003"
   },
-  "decisions": [],
+  "decisions": [
+    {
+      "id": "schema-step-number",
+      "question": "Phase 3's schema step: the orchestrator said to take 14, since #228 (open) takes 13, and whichever lands second renumbers. But SCHEMA_VERSION is MIGRATIONS.len() and main ends at MIGRATION_12, so a branch from main can't hold a step 14 without #228's step 13 under it. Which number does phase 3's step take on its branch?",
+      "category": "technical",
+      "affectedTasks": [
+        "T3.1",
+        "T3.2"
+      ],
+      "options": [
+        {
+          "id": "thirteen-now-renumber",
+          "description": "Build the step as MIGRATION_13, the next after main's 12, so phase 3 goes on now. If #228 merges first, merge main into phase 3 and move the step to 14: the const, after() hook, snapshot.rs step, schema test, and ADR 0002 note. If phase 3 merges first, #228 renumbers."
+        },
+        {
+          "id": "wait-for-228",
+          "description": "Wait for #228 to merge, merge main into phase 3, and take 14, as the spec's constraint says (the later schema phase merges the other's step in first). The schema step and everything after it (T3.2 to T3.10) wait."
+        },
+        {
+          "id": "merge-228-branch",
+          "description": "Merge #228's branch (587f144d) into phase 3 now and take 14 on top of its 13. Phase 3's PR then holds #228's changes until #228 merges, and can't merge before it."
+        }
+      ],
+      "recommendation": "thirteen-now-renumber",
+      "evidence": "schema.rs: MIGRATIONS ends at MIGRATION_12 on main bc614256, and SCHEMA_VERSION = MIGRATIONS.len(). #228 (feat/wake-triggers-deadlines, 587f144d, open) adds MIGRATION_13 with an after() hook for version 13. Spec FR-024 and its constraints: take the next free number, and the later schema phase takes the next number and merges the other's step in first. Body versions on main: log.add 2, entry.next 2, entry.edit 1, so phase 3 takes 3, 3 and 2.",
+      "sources": [
+        {
+          "path": "crates/orcnotes-core/src/schema.rs",
+          "sha256": "585f1530700851f157c221edd5f09c246f1c3a65d24761012cbb894aa8d5d239"
+        },
+        {
+          "path": ".cadre/tracks/agent-friction/spec.md",
+          "sha256": "513797c50c5e71e87b01a8b0479bea87502afa147a51a08066525a17745201e4"
+        },
+        {
+          "path": "crates/orcnotes-core/src/sync/operation.rs",
+          "sha256": "6d0c734006262e2ce3af8a49af03a3c75da6644f438ac86b32b2e9569b9739f0"
+        }
+      ],
+      "digest": "9b7ed7b9c46a6371008eccfd70a31447c0b57b78c6dda631b949f544c2594382",
+      "status": "resolved",
+      "resolution": {
+        "optionId": "thirteen-now-renumber",
+        "authority": "human",
+        "rationale": "Phase 3 can proceed now; whichever of phase 3 and #228 lands second renumbers its schema step to 14 when it merges main in. Body versions follow the same rule: take the next after main's now, and the second to land moves to the next free version and reads the other's shape too.",
+        "authorization": "The orchestrator chose thirteen-now-renumber naming digest 9b7ed7b9c46a6371008eccfd70a31447c0b57b78c6dda631b949f544c2594382, as Cadre's approval under the owner's standing rules.",
+        "verification": "schema.rs on main bc614256 ends at MIGRATION_12 with SCHEMA_VERSION = MIGRATIONS.len(); #228 (587f144d) adds MIGRATION_13."
+      }
+    }
+  ],
   "executionContract": "cohesive-v1",
   "schemaVersion": 1,
   "executionId": "2026-12-13T18-51-35-823Z",
   "trackId": "agent-friction",
   "status": "in_progress",
-  "checkpoint": "P2:completed",
+  "checkpoint": "T3.2:resolve_decision",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -717,7 +766,7 @@
         "P1",
         "P2"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
