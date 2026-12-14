@@ -1,8 +1,8 @@
 # Plan: Orc Notes skills for Claude Code, Codex, Antigravity, and Grok Build
 
 - Track: `harness-agent-skills`
-- Spec revision: 2
-- Plan revision: 2
+- Spec revision: 3
+- Plan revision: 3
 - Status: proposed
 
 The track declares no Cadre dependency. It starts only once `agent-friction`, `sync-service` through phase 7, and `wake-triggers-deadlines` have merged their pull requests on `main`; T1.1 checks that, and stops and reports if any hasn't. The owner answered the spec's questions Q1 to Q11 on 2026-12-14, accepting every recommendation, and pull request #229 recorded the answers in the register; T1.2 checks that they still stand.
@@ -31,7 +31,7 @@ The tracks this one follows have merged and `main` is in the branch. The registe
 
 Manual verification (agents, headless): every relative link and anchor in the touched docs resolves; the agreement search of FR-050 names each doc that mentions the skill's folders or harness list and says whether it agrees, was amended, or got a note; Prettier and `scripts/check-names.sh` pass.
 
-- [ ] T1.1 Check the start conditions: the pull requests of `agent-friction`, `sync-service` phases 6 and 7, and `wake-triggers-deadlines` have merged on `main` (`gh pr list --state merged` and each track's state). Merge `main` into the track's branch. Re-read `docs/research/agent-skills-per-harness-2026-12-14.md` and spot-check each table row against its cited page; record any vendor change since 2026-12-14 in the phase learning and stop for a revise if a folder moved. Stop and report if any track hasn't merged.
+- [ ] T1.1 Check the start conditions first: the pull requests of `agent-friction`, `sync-service` phases 6 and 7, and `wake-triggers-deadlines` have merged on `main` (`gh pr list --state merged` and each track's state). If any hasn't, stop and report, and merge nothing. Only then merge `main` into the track's branch. Re-read `docs/research/agent-skills-per-harness-2026-12-14.md` and spot-check each table row against its cited page; record any vendor change since 2026-12-14 in the phase learning, and stop for a revise if a folder moved.
   - Task dependencies: none
   - Commit group: start
 - [ ] T1.2 Load `docs-governance` and `domain-modeling`. Check that the register's entry "Install the Orc Notes skill for each managed harness" of 2026-12-14 and its dated notes on "Scope workspaces to repositories and keep data out of them", "Keep the desktop app read-only for work", "Install and update the skill from the CLI", "Gate writes on a current, acknowledged skill", and "Show each session's overview in the app, and let agents register harnesses" still match the spec, and that no later entry changes them; if one does, stop and route the track through Cadre's revise. Run the agreement search over the docs merged since 2026-12-14 and record each outcome in the phase learning.
@@ -50,17 +50,17 @@ Manual verification (agents, headless): every relative link and anchor in the to
 
 ### Outcome
 
-`orcnotes-core`'s `skill` module holds the table of managed harnesses and folders (FR-001 to FR-004) and installs, refreshes, reads, and removes Orc Notes' copy per skill folder, with today's rules in each. The harness module builds in `antigravity` and `grok-build` (FR-006). The CLI and the app compile against the new API with their behaviour unchanged, Claude Code's folder only, until phases 3 and 4.
+`orcnotes-core`'s `skill` module holds the table of managed harnesses and folders (FR-001 to FR-004) and installs, refreshes, reads, and removes Orc Notes' copy per skill folder, with today's rules in each. The harness module builds in `antigravity` and `grok-build` (FR-006). The CLI and the app compile against the new API, and keep Claude Code's folder only until phases 3 and 4; the one change agents see in this phase is the two new built-in harnesses (T2.3).
 
 Manual verification (agents, headless): `cargo test --locked -p orcnotes-core` passes; a throwaway test binary run with a temporary `HOME` resolves every folder under it and nothing outside it; with `CODEX_HOME` and `GROK_HOME` set, the deprecated Codex folder and Grok Build's folder move and the shared folder doesn't.
 
 - [ ] T2.1 Tests first, then the table: `SkillFolder` (`claude`, `agents`) and `ManagedHarness` (`claude-code`, `codex`, `antigravity`, `grok-build`) with the folders each is served by, the other skill folders it reads, and the per-project folders it reads, resolved from `HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, and `GROK_HOME` (FR-001 to FR-004). Tests: each harness's folders under a temporary `HOME`; `CLAUDE_CONFIG_DIR` moving Claude Code's folder only; `CODEX_HOME` not moving the shared folder; an empty variable treated as unset.
   - Task dependencies: none
   - Commit group: table
-- [ ] T2.2 Tests first, then per-folder operations: install, refresh, status, and remove for a skill folder, keeping the marker, no downgrade (`SKILL_NEWER_THAN_CLI`), the symbolic-link refusals at each of the three levels, `NO_CHANGE` for a missing copy, and removal of the `orcnotes` folder only when empty (FR-005, FR-011, FR-013, NFR-003). Reading of other skill folders' and per-project folders' copies, returning each with its readers and state (FR-003, FR-004). Keep `skill::path()` and its callers working on Claude Code's folder.
+- [ ] T2.2 Tests first, then per-folder operations: install, refresh, status, and remove for a skill folder, keeping the marker, no downgrade (`SKILL_NEWER_THAN_CLI`), the symbolic-link refusals at each of the three levels, `NO_CHANGE` for a missing copy, and removal of the `orcnotes` folder only when empty (FR-005, FR-011, FR-013, NFR-003). A file without Orc Notes' marker is never rewritten, refreshed, or removed, and install and remove refuse it (FR-007), with tests in Claude Code's folder and the shared one. Reading of other skill folders' and per-project folders' copies, returning each with its readers and state (FR-003, FR-004). Keep `skill::path()` and its callers working on Claude Code's folder.
   - Task dependencies: T2.1
   - Commit group: operations
-- [ ] T2.3 Tests first, then built-in `antigravity` ("Antigravity") and `grok-build` ("Grok Build") in `harness::BUILT_IN` (FR-006): `harness list` shows each once as built in, including on a database where it was registered; a replayed `harness.add` for either is accepted under issue #217's rule; sessions start and resume with either. Check the session overview and `contract.rs` for the harness list.
+- [ ] T2.3 Tests first, then built-in `antigravity` ("Antigravity") and `grok-build` ("Grok Build") in `harness::BUILT_IN` (FR-006): `harness list` shows each once as built in, including on a database where it was registered; a replayed `harness.add` for either is accepted under issue #217's rule; sessions start and resume with either. Check the session overview and `contract.rs` for the harness list, and update `skills/orcnotes/SKILL.md`'s list of built-in harnesses and its text test in the same commit.
   - Task dependencies: none
   - Commit group: built-in-harnesses
 - [ ] T2.4 User Manual Verification
@@ -75,7 +75,7 @@ Manual verification (agents, headless): `cargo test --locked -p orcnotes-core` p
 
 `orcnotes skills install`, `status`, and `remove` work per harness and for all (FR-010 to FR-015); the gate refreshes both folders, requires the session's harness to be served, and refuses on stale copies in other skill folders and per-project folders (FR-020 to FR-024); a build that isn't the installed CLI also needs a temporary `HOME` (FR-025); the skill describes all of it and the after-compaction steps per harness near its top (FR-040 to FR-043); the contract pins every addition.
 
-Manual verification (agents, headless), with a temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR` and the built binary linked as the only `orcnotes` on a temporary `PATH`: run each of AC-001 to AC-011 and AC-013 as a command sequence, recording the output and `find "$HOME" -type f` before and after; `task bench` passes; `cargo test --locked -p orcnotes` passes.
+Manual verification (agents, headless), with a temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR` and the built binary linked as the only `orcnotes` on a temporary `PATH`: run each of AC-001 to AC-011, AC-013, and AC-016 as a command sequence, recording the output and `find "$HOME" -type f` before and after; `task bench` passes; `cargo test --locked -p orcnotes` passes.
 
 - [ ] T3.1 Tests first (`crates/orcnotes/tests/skills.rs`), then `skills install --harness <harness>... | --all` and `skills remove --harness <harness>... | --all` (FR-010, FR-011, FR-013), with the refusals for no flag, both forms, an unmanaged harness (`t3-code` naming Claude Code and Codex), every folder current (`NO_CHANGE`), and the shared folder (`SKILL_FOLDER_SHARED` or the name ADR 0029 settles). Tests assert the exact files written under the temporary `HOME` (AC-001 to AC-003, AC-005, AC-009). Update `SKILL.md`, `cli.rs`'s help text, and `contract.rs`.
   - Task dependencies: none
@@ -83,13 +83,13 @@ Manual verification (agents, headless), with a temporary `HOME`, `ORCNOTES_DATA_
 - [ ] T3.2 Tests first, then `skills status [--harness <harness>]` (FR-012): every managed harness with its folder and state, then other skill folders' and per-project copies with their readers, then the acknowledgement, in text and JSON (AC-004). Update `SKILL.md` and `contract.rs`.
   - Task dependencies: T3.1
   - Commit group: commands
-- [ ] T3.3 Tests first (`crates/orcnotes/tests/skill_gate.rs`), then the gate (FR-020 to FR-024): refresh of every Orc Notes folder holding an outdated copy with one notice each (AC-006); `SKILL_MISSING` while no copy exists; the per-harness refusal for a session write, with `t3-code` served by either folder and registered harnesses by any (AC-007); the other-copy and per-project refusals over every folder FR-003 and FR-004 list (AC-008); the refusals' place in the fixed order, and none holding a `skills` command. Each refusal's advice is run by a test, as the actionable-refusals pattern asks. Add every new code to `ErrorCode::ALL` inside the range `skill_text.rs` reads, and to `SKILL.md`'s order of refusals and error codes table.
+- [ ] T3.3 Tests first (`crates/orcnotes/tests/skill_gate.rs`), then the gate (FR-020 to FR-024): refresh of every Orc Notes folder holding an outdated copy with one notice each (AC-006); `SKILL_MISSING` while no copy exists; the per-harness refusal for a session write, with `t3-code` served by either folder and registered harnesses by any (AC-007); the other-copy and per-project refusals over every folder FR-003 and FR-004 list (AC-008); the foreign-copy refusal, and writes held while a copy without the marker sits in a skill folder (FR-007, AC-016); the refusals' place in the fixed order, and none holding a `skills` command. Each refusal's advice is run by a test, as the actionable-refusals pattern asks. Add every new code to `ErrorCode::ALL` inside the range `skill_text.rs` reads, and to `SKILL.md`'s order of refusals and error codes table.
   - Task dependencies: T3.1
   - Commit group: gate
-- [ ] T3.4 Tests first, then the installed-CLI check (FR-025, AC-010): a build that isn't the installed CLI with `HOME` equal to the account's home from the password database is refused with `NOT_INSTALLED_CLI` naming `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`. Update `crates/orcnotes/tests/support/mod.rs` so every test's `HOME` is temporary, add a guard test that fails if a run writes outside it (NFR-006), and update `SKILL.md`'s `NOT_INSTALLED_CLI` row.
+- [ ] T3.4 Tests first, then the installed-CLI check (FR-025, AC-010): a build that isn't the installed CLI is refused with `NOT_INSTALLED_CLI`, naming every variable it needs, when `HOME` equals the account's home, or `CODEX_HOME` or `GROK_HOME` is set outside `HOME`. A debug build takes the account's home from `ORCNOTES_TEST_ACCOUNT_HOME`, so every test sets that to a temporary folder and none compares against the real home. Update `crates/orcnotes/tests/support/mod.rs` so every test's `HOME` is temporary and `CODEX_HOME` and `GROK_HOME` are removed or set under it, do the same in `scripts/test-desktop.sh` and the bench task, add a guard test that fails if a run writes outside the temporary `HOME` (NFR-006), and update `SKILL.md`'s `NOT_INSTALLED_CLI` row.
   - Task dependencies: T3.3
   - Commit group: gate
-- [ ] T3.5 Tests first (`crates/orcnotes/tests/skill_text.rs`), then the skill's text (FR-040 to FR-043, AC-013): a section near the top on which harness loads the skill from where, the shared folder, and installing for your own harness; the after-compaction steps per harness (Claude Code `/orcnotes`; Codex `$orcnotes` or the file; Antigravity the file; Grok Build `/orcnotes`), then `session check --reload`, inside the first 16,000 bytes; the "After compaction" section and the Install section rewritten to match; frontmatter checks for `name` and the 1,024-character `description`. Keep every existing skill text test passing.
+- [ ] T3.5 Tests first (`crates/orcnotes/tests/skill_text.rs`), then the skill's text (FR-040 to FR-044, AC-013): a section near the top on which harness loads the skill from where, the shared folder, and installing for your own harness; the after-compaction steps per harness (Claude Code `/orcnotes`; Codex `$orcnotes` or the file; Antigravity the file; Grok Build `/orcnotes`), then `session check --reload`, inside the first 16,000 bytes; the statement that the skill is long and the instruction to read it in parts to its marker line before `skills ack` and after compaction, inside the same 16,000 bytes (FR-044); the "After compaction" section and the Install section rewritten to match; frontmatter checks for `name` and the 1,024-character `description`. Keep every existing skill text test passing.
   - Task dependencies: T3.2, T3.3
   - Commit group: skill-text
 - [ ] T3.6 Update `docs/development/cli.md` (trying a build with a temporary `HOME`, the skill section, the gate's codes), `docs/product/overview.md`'s CLI section, `README.md`'s first steps and removal, `docs/operations/install.md`'s "Install the skill" and each removal step (`orcnotes skills remove --all`), and the setup prompt in `crates/orcnotes-core/src/setup_prompt.rs` with its test (FR-051). Run Prettier on the docs.
@@ -107,7 +107,7 @@ Manual verification (agents, headless), with a temporary `HOME`, `ORCNOTES_DATA_
 
 Settings' Versions group shows a row per skill folder with the harnesses it serves and Install, Update, and Remove, confirms removal of the shared copy, and lists stale copies in other skill folders and per-project folders read-only (FR-030 to FR-033). The app's commands take a skill folder's ID, and ADR 0007 and the design doc's contract agree.
 
-Manual verification (agents, headless): `scripts/test-desktop.sh` passes, with each skill command writing only its folder's copy under a temporary `HOME`; the front end's tests pass; headless Chromium over the dev fixtures, at 1440 px and at phone width, in light and dark, shows both rows, the confirmation naming Codex, Antigravity, and Grok Build, and a stale other copy listed read-only (AC-012); `svelte-autofixer` reports nothing on each changed component.
+Manual verification (agents, headless): `scripts/test-desktop.sh` passes, with each skill command writing only its folder's copy under a temporary `HOME`; the front end's tests pass; headless Chromium over the dev fixtures, at 1440 px and at phone width, in light and dark, shows both rows, the confirmation naming Codex, Antigravity, and Grok Build, and a stale other copy listed read-only (AC-012); `task app:dev`'s precondition refuses without a temporary `HOME` (AC-017); `svelte-autofixer` reports nothing on each changed component.
 
 - [ ] T4.1 Tests first (`apps/desktop/src-tauri`), then the commands: `app_versions` returns `skill_folders: [{id, path, harnesses, installed, version, content, copy}]` and `other_copies: [{path, harnesses, copy}]` in place of `skills` and `project_copies`; `skill_install`, `skill_update`, and `skill_remove` take `{ folder }` and refuse an unknown one (FR-032). The capability and command tests pin them; the isolation test keeps every path under a temporary `HOME`. Amend ADR 0007 with a dated note and update `docs/design/desktop-app.md`'s command table and Versions description.
   - Task dependencies: none
@@ -118,7 +118,10 @@ Manual verification (agents, headless): `scripts/test-desktop.sh` passes, with e
 - [ ] T4.3 Re-capture any README screenshot of Settings that shows the skill rows, from the made-up `acme-shop` demo in headless Chromium as `docs/screenshots/` says, or record that none shows them.
   - Task dependencies: T4.2
   - Commit group: app-ui
-- [ ] T4.4 User Manual Verification
+- [ ] T4.4 Tests first where a script can be tested, then `task app:dev`'s precondition in `Taskfile.yml` and `docs/development/desktop-app.md`'s run steps: require a temporary `HOME` beside `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR`, and `CODEX_HOME` and `GROK_HOME` unset or under that `HOME` (FR-034, AC-017).
+  - Task dependencies: none
+  - Commit group: app-dev
+- [ ] T4.5 User Manual Verification
 
 - Phase completion commit: pending
 
