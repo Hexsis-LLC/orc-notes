@@ -604,7 +604,9 @@ impl Operation {
                 body.v = version;
             }
             Operation::LogAdd(body) if body.args.next.is_some() => body.v = version,
-            Operation::SessionResume(body) if body.args.reason.is_some() => body.v = version,
+            Operation::SessionResume(body) if body.args.reason.is_some() || body.args.moves => {
+                body.v = version;
+            }
             Operation::EntryNext(body) => body.v = version,
             Operation::EntryTouch(body) => body.v = version,
             Operation::EntryStatus(body) => body.v = version,
@@ -1790,10 +1792,15 @@ pub struct SessionStart {
 pub struct SessionResume {
     pub target: Ref,
     pub harness: Option<String>,
-    /// Why it resumes, which moves it to the writing machine, from body
-    /// version 2, written only when given (sync-service FR-021).
+    /// Why it resumes, from body version 2, written only when given
+    /// (sync-service FR-021).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// Whether it moves the session to the writing machine, as that machine
+    /// judged it before the resume ran, from body version 2, written only
+    /// when it does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub moves: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

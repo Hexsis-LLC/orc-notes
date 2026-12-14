@@ -49,6 +49,7 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             name,
             harness,
             reason,
+            moves,
         } => {
             let reason = reason
                 .as_deref()
@@ -62,6 +63,7 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
                     name,
                     harness.as_deref(),
                     reason.as_ref(),
+                    *moves,
                 )?;
                 if let Some(folder) = &folder {
                     orcnotes_core::workspace::record_folder(tx, workspace, folder)?;

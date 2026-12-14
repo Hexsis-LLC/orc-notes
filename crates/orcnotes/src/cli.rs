@@ -843,6 +843,10 @@ pub enum SessionCommand {
         /// on another machine.
         #[arg(long)]
         reason: Option<String>,
+        /// Whether a replayed resume moves the session, as its operation
+        /// recorded; never given on the command line.
+        #[arg(skip)]
+        moves: bool,
     },
     /// Show a session as `session resume` does, without resuming it: it
     /// records nothing and makes no instruction pending.

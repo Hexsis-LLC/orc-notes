@@ -346,22 +346,24 @@ pub fn resume(
     name: &str,
     harness: Option<&str>,
 ) -> Result<(Session, Option<HarnessChange>)> {
-    resume_with(conn, workspace, name, harness, None)
+    resume_with(conn, workspace, name, harness, None, false)
 }
 
-/// Resumes a session as [`resume`] does, with `reason`, why it resumes.
-/// With a reason, the session runs on the writing machine from now on: a
-/// resume on a machine that links its workspace moves another machine's
-/// session there, and needs the reason (`REASON_REQUIRED`), kept on the
-/// `resumed` event with the machine it moved to (sync-service FR-021). A
-/// replay moves it wherever the writer's resume gave a reason, so every
-/// machine agrees on where it runs.
+/// Resumes a session as [`resume`] does, with `reason`, why it resumes,
+/// kept on its `resumed` event. A resume on a machine that links the
+/// workspace of a session that runs on another machine moves the session
+/// here, and needs the reason (`REASON_REQUIRED`); the event also keeps the
+/// machine it moved to (sync-service FR-021). Whether it moves is judged
+/// once, by the machine that writes it, and a replay takes `replayed_move`,
+/// what the operation recorded, so every machine agrees on where it runs. A
+/// resume that doesn't move the session is judged as any write in it is.
 pub fn resume_with(
     conn: &Connection,
     workspace: &Workspace,
     name: &str,
     harness: Option<&str>,
     reason: Option<&Reason>,
+    replayed_move: bool,
 ) -> Result<(Session, Option<HarnessChange>)> {
     let session = find(conn, workspace, name)?;
     if session.state == SessionState::Closed {
@@ -370,9 +372,13 @@ pub fn resume_with(
             format!("the session '{name}' is closed; run `orcnotes session reopen {name}` first"),
         ));
     }
-    let moves_without_reason =
-        reason.is_none() && !crate::sync::scope::replaying() && !runs_here(conn, &session)?;
-    if moves_without_reason {
+    let replaying = crate::sync::scope::replaying();
+    let moves = if replaying {
+        replayed_move
+    } else {
+        !runs_here(conn, &session)?
+    };
+    if moves && reason.is_none() && !replaying {
         let machine = session
             .machine
             .as_ref()
@@ -386,9 +392,9 @@ pub fn resume_with(
         )
         .with_details(json!({"session": session.name, "machine": machine})));
     }
-    // A resume without a reason the old machine wrote before it learned of
-    // a move is refused on replay as any other write of it is.
-    if reason.is_none() {
+    // A resume the old machine wrote before it learned of a move, with a
+    // reason or not, is refused on replay as any other write of it is.
+    if !moves {
         ensure_on_this_machine(conn, &session)?;
     }
     match harness {
@@ -432,11 +438,10 @@ pub fn resume_with(
         "UPDATE sessions SET harness = COALESCE(?2, harness), last_activity_at = ?3 WHERE id = ?1",
         params![session.id, harness, clock::now()],
     )?;
-    // With a reason, it runs on the machine that writes; written by a
-    // machine that isn't connected, it stays where it is.
-    let moved_to = match reason {
-        Some(_) => crate::machine::this_machine(conn)?,
-        None => None,
+    // Moved, it runs on the machine that writes.
+    let moved_to = match moves {
+        true => crate::machine::this_machine(conn)?,
+        false => None,
     };
     if let Some(row) = moved_to {
         conn.execute(
@@ -496,7 +501,7 @@ pub fn runs_here(conn: &Connection, session: &Session) -> Result<bool> {
 
 /// Whether a session on the machine `gid`, or on none, runs on this
 /// machine, as [`runs_here`] judges it.
-pub(crate) fn is_here(conn: &Connection, gid: Option<&str>) -> Result<bool> {
+pub fn is_here(conn: &Connection, gid: Option<&str>) -> Result<bool> {
     let Some(gid) = gid else {
         return Ok(true);
     };
