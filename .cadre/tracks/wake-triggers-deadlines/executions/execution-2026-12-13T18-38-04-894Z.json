@@ -13,7 +13,7 @@
   "executionId": "2026-12-13T18-38-04-894Z",
   "trackId": "wake-triggers-deadlines",
   "status": "in_progress",
-  "checkpoint": "P1:completed",
+  "checkpoint": "T2.1:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -203,7 +203,7 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -222,16 +222,50 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "7ebb5d50",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR; CARGO_TARGET_DIR in the worktree. cargo test -p orcnotes-core --lib --test schema_13 (16) --test snapshot_migrate (28) --test schema_12 (9) --test read_only (16): all pass. cargo test -p orcnotes --test migration (12) --test changes (16) --test version (1): pass. scripts/test-desktop.sh --test schemas (22) --test sync (73): pass. cargo clippy -p orcnotes-core -p orcnotes --all-targets -D warnings: clean. cargo fmt, prettier on docs, scripts/check-names.sh: clean.",
+      "approval": "Phase approval mode: regular phase work runs autonomously under the persisted execution; the orchestrator (thread 1eba98bb) instructed phase 2 to start after #206 merged as 259d3c97.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Schema 13 taken (sync phase 6 took 11 and 12); no revise needed.",
+          "Rebuilt checkpoint_items and workspace_setting_events and reinstalled their gid, received-time and history triggers from the same definitions as earlier steps; a test compares triggers and indexes with a schema 12 database.",
+          "Version snapshots gain wake_on, park_reason, deadline_at, read as None from older versions.",
+          "Snapshot step 12->13 refuses a schema 12 snapshot carrying the new columns; machine shares need no step.",
+          "ADR 0029 records the derived park, body versions (v3 only when new fields are given) and replay rechecks."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.2 wake-core: park.rs derived parked state, WAKE_ON_FINISHED, link addition and park clearing, staleness/checkpoint/retro use of the derived park.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/schema.rs",
+            "sha256": "b21c2de02f2794b1548c004fd1aa4c207f5f86d018c6f2e453cfb2d1262a0fe5"
+          },
+          {
+            "path": "crates/orcnotes-core/src/version.rs",
+            "sha256": "0ff86b4fb167d8fedb4dfd0aec65c740591d47639cafc6b24515097679f7a1ff"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "e3c773422da15a4415881156cd4e3783037488ed9ffe83494b9f84e429d64d76"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/schema_13.rs",
+            "sha256": "102ba969447d3e30ef6457dd238086eb8b0023df76cf11048a70e08bf066f37b"
+          },
+          {
+            "path": "docs/adr/0029-wake-triggers-and-deadlines.md",
+            "sha256": "68b61e5ee62d06f78cfcbab074f264fe44d5d582f31cfcb6de1a95a8d820ae30"
+          }
+        ]
+      }
     },
     "T2.2": {
       "commitGroup": "wake-core",
