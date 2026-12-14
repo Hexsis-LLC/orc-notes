@@ -140,8 +140,9 @@ impl Default for Live {
     }
 }
 
-/// The file a live app holds locked in the data folder.
-pub const LIVE_LOCK: &str = "sync-live.lock";
+/// The file a live app holds locked in the data folder, so the CLI takes no
+/// catch-up before a command while the worker applies what arrives.
+pub const LIVE_LOCK: &str = copies::LIVE_LOCK;
 
 #[derive(Default)]
 struct Shared {

@@ -1770,8 +1770,7 @@ pub fn catch_up(
     timeouts: orcnotes_sync_client::Timeouts,
 ) -> Result<CaughtUp> {
     use orcnotes_core::{Error, ErrorCode};
-    use orcnotes_sync_client::{Client, ServiceUrl};
-    let data = files.dir();
+    use orcnotes_sync_client::ServiceUrl;
     let connection = files.connection()?.ok_or_else(|| {
         Error::new(
             ErrorCode::SyncNotConnected,
@@ -1786,21 +1785,92 @@ pub fn catch_up(
     })?;
     let url = ServiceUrl::parse(&connection.service.url)
         .map_err(|why| Error::new(ErrorCode::Storage, why))?;
-    let client = Client::new(&url, timeouts);
-    let failed = |failure| crate::sync_now::refusal(files, url.as_str(), failure, None);
+    catch_up_within(
+        files.dir(),
+        &connection.machine.id,
+        &url,
+        &token,
+        Limits::Fixed(timeouts),
+    )
+    .map_err(|failed| match failed {
+        Failed::Local(error) => error,
+        Failed::Network { failure, .. } => {
+            crate::sync_now::refusal(files, url.as_str(), failure, None)
+        }
+    })
+}
+
+/// The time limits of a catch-up's requests: the same for each, as `sync
+/// now` and the app keep, or what's left of a command's budget.
+#[derive(Clone, Copy)]
+enum Limits<'a> {
+    Fixed(orcnotes_sync_client::Timeouts),
+    Budget(&'a orcnotes_sync_client::Budget),
+}
+
+impl Limits<'_> {
+    /// A client for the next request, or `None` when too little of the
+    /// budget is left to try one.
+    fn client(self, url: &orcnotes_sync_client::ServiceUrl) -> Option<orcnotes_sync_client::Client> {
+        let timeouts = match self {
+            Limits::Fixed(timeouts) => Some(timeouts),
+            Limits::Budget(budget) => budget.timeouts(),
+        }?;
+        Some(orcnotes_sync_client::Client::new(url, timeouts))
+    }
+}
+
+/// Why a catch-up stopped before it was done.
+enum Failed {
+    /// Something here failed, such as the database.
+    Local(orcnotes_core::Error),
+    /// A request failed; `answered` says whether one before it in this
+    /// catch-up got its answer.
+    Network {
+        failure: orcnotes_sync_client::Failure,
+        answered: bool,
+    },
+}
+
+impl From<orcnotes_core::Error> for Failed {
+    fn from(error: orcnotes_core::Error) -> Failed {
+        Failed::Local(error)
+    }
+}
+
+/// The catch-up [`catch_up`] and [`before_command`] share, each request
+/// within `limits`. When a budget runs out before a request, it ends there,
+/// keeping what it applied: each page commits as it goes (FR-019), so the
+/// next catch-up goes on from this machine's cursor.
+fn catch_up_within(
+    data: &Path,
+    this_machine: &str,
+    url: &orcnotes_sync_client::ServiceUrl,
+    token: &str,
+    limits: Limits<'_>,
+) -> std::result::Result<CaughtUp, Failed> {
+    let failed = |answered: bool| move |failure| Failed::Network { failure, answered };
     // Only what's past the cursor counts as received: a rebuild fetches
     // again what this machine had already seen.
     let seen = cursor(data)?;
     let mut caught = CaughtUp {
-        rebuilt: ensure_cursor_current(data, &client, &token).map_err(failed)?,
+        cursor: seen,
         ..CaughtUp::default()
     };
+    let Some(client) = limits.client(url) else {
+        return Ok(caught);
+    };
+    caught.rebuilt = ensure_cursor_current(data, &client, token).map_err(failed(false))?;
     let mut tried = Vec::new();
     loop {
+        let Some(client) = limits.client(url) else {
+            caught.cursor = cursor(data)?;
+            return Ok(caught);
+        };
         let after = cursor(data)?;
-        let answer = client.catch_up(&token, after).map_err(failed)?;
+        let answer = client.catch_up(token, after).map_err(failed(true))?;
         let count = answer.ops.len();
-        let page = apply_relayed(data, &connection.machine.id, &answer.ops, seen)?;
+        let page = apply_relayed(data, this_machine, &answer.ops, seen)?;
         caught.received += page.received;
         caught.applied += page.applied;
         caught.replays += page.replays;
@@ -1819,16 +1889,134 @@ pub fn catch_up(
     // for the next sync (review of #184). A machine stopped at an operation
     // it can't read pulls nothing again, since what it would pull may come
     // after it.
-    if caught.update_required.is_none() {
-        let pulled = repull(data, &client, &token, &tried).map_err(failed)?;
+    if caught.update_required.is_none()
+        && let Some(client) = limits.client(url)
+    {
+        let pulled = repull(data, &client, token, &tried).map_err(failed(true))?;
         caught.stopped.extend(pulled.stopped);
         caught.ignored.extend(pulled.ignored);
     }
     caught.cursor = cursor(data)?;
-    client
-        .report_cursor(&token, caught.cursor)
-        .map_err(failed)?;
+    if let Some(client) = limits.client(url) {
+        client
+            .report_cursor(token, caught.cursor)
+            .map_err(failed(true))?;
+    }
     Ok(caught)
+}
+
+/// The file a live app holds locked in the data folder, while its worker
+/// applies the other machines' operations as they arrive.
+pub const LIVE_LOCK: &str = "sync-live.lock";
+
+/// Whether an app holds [`LIVE_LOCK`] in the data folder `data`.
+pub fn app_is_live(data: &Path) -> bool {
+    let Ok(file) = std::fs::OpenOptions::new()
+        .read(true)
+        .open(data.join(LIVE_LOCK))
+    else {
+        return false;
+    };
+    match file.try_lock() {
+        Ok(()) => {
+            let _ = file.unlock();
+            false
+        }
+        Err(std::fs::TryLockError::WouldBlock) => true,
+        Err(std::fs::TryLockError::Error(_)) => false,
+    }
+}
+
+/// The CLI's catch-up before a command (sync-service FR-021, FR-038): on a
+/// connected machine where no app is live, within what's left of the
+/// command's network `budget`, which it starts, and not within 30 seconds
+/// of a request that failed. It never refuses the command: what it can't
+/// do waits for the next command, and the notices it returns say what the
+/// command should know, such as a stop at an operation this build can't
+/// read. A request that gets no answer, or fails, before the service
+/// answered one starts the 30-second skip; running out of budget after an
+/// answer starts none.
+pub fn before_command(
+    files: &orcnotes_core::sync::settings::Files,
+    budget: &orcnotes_sync_client::Budget,
+) -> Vec<String> {
+    use orcnotes_sync_client::ServiceUrl;
+    let data = files.dir();
+    let Ok(Some(connection)) = files.connection() else {
+        return Vec::new();
+    };
+    if connection.removed_at.is_some() || app_is_live(data) {
+        return Vec::new();
+    }
+    let (Ok(Some(token)), Ok(url)) = (files.token(), ServiceUrl::parse(&connection.service.url))
+    else {
+        return Vec::new();
+    };
+    if skipping(data) {
+        return Vec::new();
+    }
+    budget.start();
+    if let Err(error) = know_this_machine(data, &connection.machine.id, &connection.machine.name) {
+        return vec![couldnt(&error.message)];
+    }
+    match catch_up_within(
+        data,
+        &connection.machine.id,
+        &url,
+        &token,
+        Limits::Budget(budget),
+    ) {
+        Ok(caught) => caught
+            .update_required
+            .map(|stop| {
+                let refusal = crate::sync_now::update_required(files, &stop);
+                format!("{}: {}", refusal.code.as_str(), refusal.message)
+            })
+            .into_iter()
+            .collect(),
+        Err(Failed::Local(error)) => vec![couldnt(&error.message)],
+        Err(Failed::Network { failure, answered }) => {
+            // A removed machine is marked so, as `sync now` marks it, so
+            // its writes are refused from the next command on.
+            let _ = crate::sync_now::refusal(files, url.as_str(), failure, None);
+            if !answered {
+                start_skip(data);
+            }
+            Vec::new()
+        }
+    }
+}
+
+/// The notice for a catch-up before a command that failed here, `why`.
+fn couldnt(why: &str) -> String {
+    format!(
+        "this machine couldn't catch up with the other machines before this command ({why}); the command went ahead on what it holds, and `orcnotes sync now` tries again"
+    )
+}
+
+/// Whether a request failed within the last 30 seconds, so commands skip
+/// the network.
+fn skipping(data: &Path) -> bool {
+    let Ok(store) = Store::open(data) else {
+        return false;
+    };
+    let Ok(Some(failed)) = orcnotes_core::sync::outbox::send_failed_at(store.connection()) else {
+        return false;
+    };
+    let since = orcnotes_core::clock::seconds_since(&failed).unwrap_or(i64::MAX);
+    (0..orcnotes_sync_client::send::SKIP_AFTER_FAILURE.as_secs() as i64).contains(&since)
+}
+
+/// Starts the 30-second skip, once and without waiting: after a request
+/// only the budget's reserve is left, so one another process holds the
+/// database for is left out, and the next command tries the service again.
+fn start_skip(data: &Path) {
+    if let Ok(mut store) = Store::open(data) {
+        let now = orcnotes_core::clock::system_now();
+        let _ = store.write_within(std::time::Duration::ZERO, |tx| {
+            orcnotes_core::sync::outbox::set_send_failed_at(tx, Some(&now))
+        });
+    }
 }
 
 /// What applying operations as the service relayed them did.
