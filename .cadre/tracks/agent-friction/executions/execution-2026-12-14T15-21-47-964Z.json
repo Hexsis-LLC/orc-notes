@@ -13,8 +13,8 @@
   "schemaVersion": 1,
   "executionId": "2026-12-14T15-21-47-964Z",
   "trackId": "agent-friction",
-  "status": "in_progress",
-  "checkpoint": "P3:completed",
+  "status": "completed",
+  "checkpoint": "completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -26,8 +26,8 @@
   "graphDigest": "5e26dfe157ac0168928f111ef014f8f49007ab8567d99281108b178210092567",
   "baseCommit": "303821cc80098fa6252ca479fab9c5e28ccac8db",
   "startedAt": "2026-12-14T15:21:47.964Z",
-  "completedAt": null,
-  "headCommit": null,
+  "completedAt": "2026-12-14T17:49:15.073Z",
+  "headCommit": "47526da6cdae12b7e86663de86769a5bbeb34624",
   "nodes": {
     "P1": {
       "id": "P1",
@@ -1240,15 +1240,15 @@
         "P2",
         "P3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "47526da6cdae12b7e86663de86769a5bbeb34624",
+      "mergeCommit": "47526da6cdae12b7e86663de86769a5bbeb34624",
+      "verification": "T4.1 is complete at main 47526da6, the fully integrated track head, with CI task check green there. The learning records it.",
+      "approval": "Track approval mode, persisted in execution 2026-12-14T15-21-47-964Z. The orchestrator approved this proposal by its SHA-256 on the owner's behalf, under the owner's standing rules; agents run every check headless.",
       "blocker": null
     },
     "T4.1": {
@@ -1260,15 +1260,15 @@
         "P2",
         "P3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "47526da6cdae12b7e86663de86769a5bbeb34624",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Headless at main 47526da6, with target/debug/orcnotes built from it, on temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, each AC in a new workspace. AC-001: a settle prints its line and `c2 has 2 pending items; next: …` with no line for the other items; the last prints `The checkpoint c2 is fully settled.`; the settle JSON lists every item. AC-002: one settle with two kind and key pairs records both with their notes and settles the item as recorded, and friction show lists each; an unknown kind (FRICTION_KIND_UNKNOWN), a log_line item named (INVALID_INPUT) and an already pending key (FRICTION_PENDING) are each refused, recording and settling nothing. AC-003: with friction-after 2, the occurrence that reaches it prints `Friction due:`, and the next write gets FRICTION_PENDING. AC-004: a third line with --next-step and --next-by writes the line and a next_step version, and the drift count restarts (two more lines not drifting, a third drifting); on the drifting entry a line without the flags gets ENTRY_DRIFTING, and its first command, run with a real step, succeeds. The AC's wording reads as refusing the third line; the product and phase 1's tests refuse the next one, by the drift rule. AC-005: two --entry flags give INVALID_INPUT and --next-by human on doing gives HUMAN_STEP_NEEDS_HUMAN_STATUS, neither writing a line; the current next step on a drifting entry gives ENTRY_DRIFTING. AC-006: the CONTEXT_CHECK refusal prints each instruction's ID and first five words and names --have-all, --missing and --reload; --have-all straight after it, then the write, succeed; in a second session, --reload after the refusal, then the write, succeed. AC-007: needs-human to done gives TRANSITION_NOT_ALLOWED with the path through doing as two commands and the transition add command (details path and add_transition); the path commands finish e2; the add command, then the move again, finish e1. AC-008: the advice holds `--next-step 'Ask the user about it'`. AC-009: the keep-the-note commands append the text and the note's hash is unchanged. AC-010: '#212' lists e1 with `matched in: body` and \"1 finished entry also matches\"; '#213' lists e2 with `matched in: log`; 21 lists both; '#21' lists e2 only; the JSON gives matched_in and finished_matches. AC-013 to AC-016: T3.10's scripts give the same output as at dc8fba97, including the schema 13 to 14 migration of a database from main at cffc5a37, with a v13 backup and old rows reading false. AC-011 and AC-016's replays: linked_replay and replay pass, on the in-process sync service. AC-012: task bench passes (reads average 13.5 ms, writes 25.6 ms, entry list --text 13.4 ms, every desktop read under 9 ms); cargo test --no-fail-fast -p orcnotes-core -p orcnotes passes, 5567 tests in 243 binaries, and so does scripts/test-desktop.sh; replay's 10 s timing test missed (10.4 to 13.1 s) only at a load average of 33 from another worktree's tests, and passed at a load of 14. Not checked by hand: the desktop version views (T3.7's tests cover them), and a replay outside the tests.",
+      "approval": "Track approval mode, persisted in execution 2026-12-14T15-21-47-964Z. The orchestrator approved this proposal by its SHA-256 on the owner's behalf, under the owner's standing rules; agents run every check headless.",
       "blocker": null
     }
   }
