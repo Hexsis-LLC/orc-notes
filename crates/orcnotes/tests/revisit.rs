@@ -38,6 +38,14 @@ fn s1(env: &Env, args: &[&str]) -> Run {
     env.run(&all)
 }
 
+/// The exit code and the error code `run` printed, if it printed JSON.
+fn error_code(run: &Run) -> (i32, Option<String>) {
+    let code = serde_json::from_str::<Value>(&run.stdout)
+        .ok()
+        .and_then(|out| out["error"]["code"].as_str().map(str::to_owned));
+    (run.code, code)
+}
+
 fn revisit_at(env: &Env) -> Value {
     env.json(&["entry", "show", "e1"])["data"]["entry"]["revisit_at"].clone()
 }
@@ -97,6 +105,13 @@ mod given_an_entry_in_doing {
     fn when_it_is_parked_until_a_past_time_then_it_is_refused_as_invalid_input() {
         let run = park(&setup(), "2001-01-01");
         assert_eq!(run.json()["error"]["code"], json!("INVALID_INPUT"));
+    }
+
+    #[test]
+    fn when_it_is_parked_for_a_duration_past_the_last_storable_time_then_it_is_refused_as_invalid_input()
+     {
+        let run = park(&setup(), "99999999d");
+        assert_eq!(error_code(&run), (1, Some("INVALID_INPUT".to_owned())));
     }
 
     #[test]

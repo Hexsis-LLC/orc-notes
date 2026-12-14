@@ -53,8 +53,10 @@ pub fn resolve_as(text: &str, named: Named, future_only: bool) -> Result<String>
     let now = clock::now();
     let invalid = || invalid(text, named);
     let at = if let Some(duration) = clock::parse_duration(text) {
+        // A duration past the last time that can be stored is refused, not
+        // a panic (review round 1 of #236, L1).
         let now = OffsetDateTime::parse(&now, &Rfc3339).map_err(|_| invalid())?;
-        clock::format(now + duration)
+        clock::format(now.checked_add(duration).ok_or_else(invalid)?)
     } else if is_date(text) {
         clock::parse_rfc3339(&format!("{text}T00:00:00Z")).map_err(|_| invalid())?
     } else {

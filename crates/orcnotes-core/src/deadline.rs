@@ -188,7 +188,7 @@ pub fn set(
 ) -> Result<Entry> {
     let entry = entry::get_live(conn, workspace, id)?;
     entry::ensure_in_acting_session(conn, &entry, acting)?;
-    refuse_finished(&entry, "set a deadline on")?;
+    refuse_finished(&entry, acting, "set a deadline on")?;
     crate::next_step::ensure_current(conn, &[entry.row])?;
     let at = crate::revisit::resolve_as(when, crate::revisit::Named::Deadline, !given.replaying)?;
     if entry.deadline_at.as_deref() == Some(at.as_str()) {
@@ -233,7 +233,7 @@ pub fn clear(
 ) -> Result<Entry> {
     let entry = entry::get_live(conn, workspace, id)?;
     entry::ensure_in_acting_session(conn, &entry, acting)?;
-    refuse_finished(&entry, "clear the deadline of")?;
+    refuse_finished(&entry, acting, "clear the deadline of")?;
     crate::next_step::ensure_current(conn, &[entry.row])?;
     if entry.deadline_at.is_none() {
         return Err(Error::new(
@@ -248,7 +248,7 @@ pub fn clear(
 
 /// Refuses a finished entry with `INVALID_INPUT`, naming `entry reopen`: its
 /// deadline stays in its history as met or missed (FR-013, FR-014).
-fn refuse_finished(entry: &Entry, what: &str) -> Result<()> {
+fn refuse_finished(entry: &Entry, acting: &Session, what: &str) -> Result<()> {
     if entry.status_group != StatusGroup::Done {
         return Ok(());
     }
@@ -256,8 +256,9 @@ fn refuse_finished(entry: &Entry, what: &str) -> Result<()> {
         "orcnotes entry reopen",
         &[Arg::Name(&entry.id)],
         &format!(
-            " --reason <text> {} --session <name>",
-            crate::next_step::FLAGS
+            " --reason <text> {} --session {}",
+            crate::next_step::FLAGS,
+            acting.name
         ),
     );
     Err(Error::new(

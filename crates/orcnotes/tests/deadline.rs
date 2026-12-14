@@ -48,11 +48,12 @@ fn deadline_in(env: &Env, offset: &str) {
     ));
 }
 
+/// The exit code and the error code `run` printed, if it printed JSON.
 fn error_code(run: &Run) -> (i32, Option<String>) {
-    (
-        run.code,
-        run.json()["error"]["code"].as_str().map(str::to_owned),
-    )
+    let code = serde_json::from_str::<Value>(&run.stdout)
+        .ok()
+        .and_then(|out| out["error"]["code"].as_str().map(str::to_owned));
+    (run.code, code)
 }
 
 mod given_an_entry_without_a_deadline {
@@ -86,6 +87,15 @@ mod given_an_entry_without_a_deadline {
         );
 
         assert_eq!(error_code(&run), (1, Some("NO_CHANGE".to_owned())));
+    }
+
+    #[test]
+    fn when_a_deadline_past_the_last_storable_time_is_set_then_it_is_refused_as_invalid_input() {
+        let env = setup();
+
+        let run = s1(&env, &["entry", "deadline", "set", "e1", "99999999d"]);
+
+        assert_eq!(error_code(&run), (1, Some("INVALID_INPUT".to_owned())));
     }
 
     #[test]
@@ -248,6 +258,21 @@ mod given_a_finished_entry {
 
         assert_eq!(error_code(&run), (1, Some("INVALID_INPUT".to_owned())));
     }
+
+    #[test]
+    fn when_a_deadline_is_set_then_the_refusals_reopen_command_names_the_acting_session() {
+        let env = setup();
+        env.write(&["entry", "status", "e1", "done"]);
+
+        let run = s1(&env, &["entry", "deadline", "set", "e1", "3d"]);
+        let message = run.json()["error"]["message"].as_str().unwrap().to_owned();
+
+        assert!(
+            message.contains("`orcnotes entry reopen e1 --reason <text>")
+                && message.contains("--session s1`"),
+            "{message}"
+        );
+    }
 }
 
 mod given_a_new_entry {
@@ -273,6 +298,29 @@ mod given_a_new_entry {
             added["data"]["entry"]["deadline_at"],
             "2099-06-01T00:00:00.000Z"
         );
+    }
+
+    #[test]
+    fn when_it_is_added_with_a_deadline_past_the_last_storable_time_then_it_is_refused_as_invalid_input()
+     {
+        let env = setup();
+
+        let run = s1(
+            &env,
+            &env.args_with_next_step(&[
+                "entry",
+                "add",
+                "Write the notes",
+                "--workflow",
+                "work",
+                "--status",
+                "doing",
+                "--deadline",
+                "99999999d",
+            ]),
+        );
+
+        assert_eq!(error_code(&run), (1, Some("INVALID_INPUT".to_owned())));
     }
 
     #[test]
@@ -316,6 +364,42 @@ mod given_the_deadline_warning {
         let text = env.ok(&["workspace", "show"]).stdout;
 
         assert!(text.contains("deadline warning: 1d"), "{text}");
+    }
+
+    #[test]
+    fn when_it_is_set_past_ten_years_then_it_is_refused_as_invalid_input() {
+        let env = setup();
+
+        let run = s1(
+            &env,
+            &[
+                "workspace",
+                "set",
+                "--deadline-warning",
+                "3651d",
+                "--user-said",
+                "Warn me forever.",
+            ],
+        );
+
+        assert_eq!(error_code(&run), (1, Some("INVALID_INPUT".to_owned())));
+    }
+
+    #[test]
+    fn when_it_is_set_to_ten_years_then_workspace_show_prints_it() {
+        let env = setup();
+        env.write(&[
+            "workspace",
+            "set",
+            "--deadline-warning",
+            "3650d",
+            "--user-said",
+            "Warn me a decade before.",
+        ]);
+
+        let text = env.ok(&["workspace", "show"]).stdout;
+
+        assert!(text.contains("deadline warning: 3650d"), "{text}");
     }
 
     #[test]

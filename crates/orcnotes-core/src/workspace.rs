@@ -233,10 +233,18 @@ impl Threshold {
 
     /// Refuses a value below 1 with `INVALID_INPUT`.
     fn validate(self, value: i64) -> Result<()> {
+        let flag = self.flag();
+        if self == Threshold::DeadlineWarning && value > MAX_DEADLINE_WARNING_SECS {
+            // A warning this long would reach past the last time that can
+            // be stored and warn of nothing (review round 1 of #236, L2).
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!("{flag} must be at most 3650d (ten years), not {value}s"),
+            ));
+        }
         if value >= 1 {
             return Ok(());
         }
-        let flag = self.flag();
         let message = if self.is_duration() {
             format!("{flag} must be a duration above zero, such as 20m, not {value}s")
         } else {
@@ -408,6 +416,9 @@ pub struct ThresholdChange {
     pub threshold: Threshold,
     pub value: Option<i64>,
 }
+
+/// The longest deadline warning: ten years.
+pub const MAX_DEADLINE_WARNING_SECS: i64 = 3650 * 86_400;
 
 impl ThresholdChange {
     pub fn new(threshold: Threshold, value: Option<i64>) -> ThresholdChange {
