@@ -1668,3 +1668,322 @@ mod given_the_pc_started_a_session_the_mac_had_started_by_that_name {
         }
     }
 }
+
+/// The line the pc logs whose replay doesn't do what its operation
+/// recorded (#227).
+const DIVERGING: &str = "Parsed the first file.";
+
+/// A row a replay makes that its operation didn't record, in
+/// [`Divergence::More`].
+const EXTRA: &str = "An extra line.";
+
+/// How a database's replay of the pc's line comes to differ from what its
+/// operation recorded: making one row fewer, with the log lines' global ID
+/// trigger gone, or one row more, with a trigger that logs a second line.
+#[derive(Clone, Copy)]
+enum Divergence {
+    Fewer,
+    More,
+}
+
+impl Divergence {
+    fn break_in(self, db: &std::path::Path) {
+        let conn = rusqlite::Connection::open(db).unwrap();
+        match self {
+            Divergence::Fewer => conn.execute_batch("DROP TRIGGER log_lines_gid").unwrap(),
+            Divergence::More => conn
+                .execute_batch(&format!(
+                    "CREATE TRIGGER log_lines_twice AFTER INSERT ON log_lines
+                      WHEN NEW.text = '{DIVERGING}'
+                     BEGIN
+                       INSERT INTO log_lines (session_id, text, written_at)
+                       VALUES (NEW.session_id, '{EXTRA}', NEW.written_at);
+                     END;"
+                ))
+                .unwrap(),
+        }
+    }
+
+    fn put_right_in(self, db: &std::path::Path, gid_trigger: &str) {
+        let conn = rusqlite::Connection::open(db).unwrap();
+        match self {
+            Divergence::Fewer => conn.execute_batch(gid_trigger).unwrap(),
+            Divergence::More => conn.execute_batch("DROP TRIGGER log_lines_twice").unwrap(),
+        }
+    }
+}
+
+/// Every database a replay of the pc's line runs in: the mac's, the pc's,
+/// and the box's copies.
+fn databases(machines: &Machines) -> Vec<std::path::PathBuf> {
+    let mut all = vec![
+        machines.mac.data.join("orcnotes.db"),
+        machines.pc.data.join("orcnotes.db"),
+    ];
+    for dir in std::fs::read_dir(machines.bx.data.join("sync").join("machines")).unwrap() {
+        let db = dir.unwrap().path().join("orcnotes.db");
+        if db.exists() {
+            all.push(db);
+        }
+    }
+    all
+}
+
+fn count_in(db: &std::path::Path, sql: &str) -> i64 {
+    rusqlite::Connection::open(db)
+        .unwrap()
+        .query_row(sql, [], |row| row.get(0))
+        .unwrap()
+}
+
+/// The log lines `db` holds that the pc's line made, the extra one
+/// included, with a global ID or without.
+fn diverging_rows(db: &std::path::Path) -> i64 {
+    count_in(
+        db,
+        &format!("SELECT COUNT(*) FROM log_lines WHERE text IN ('{DIVERGING}', '{EXTRA}')"),
+    )
+}
+
+/// The mac adds an entry and syncs; the pc, before receiving it, logs
+/// [`DIVERGING`] in p1, which it sends; then every database breaks the
+/// way `divergence` says, and every machine catches up. The pc rewinds its
+/// line, applies the mac's entry, and applies its line again; the mac
+/// applies the pc's line, and the box applies it in its copy of the mac:
+/// each replay differs from what the line's operation recorded. Returns
+/// the machines and the global ID trigger as the schema made it.
+fn a_line_whose_replay_diverges(divergence: Divergence) -> (Machines, String) {
+    let machines = setup();
+    json_in(
+        &machines.mac,
+        "s1",
+        &[
+            "entry",
+            "add",
+            "Write the docs",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ],
+    );
+    machines.mac.ok(&["sync", "now"]);
+    json_in(&machines.pc, "p1", &["log", "add", DIVERGING]);
+    let gid_trigger: String = rusqlite::Connection::open(machines.pc.data.join("orcnotes.db"))
+        .unwrap()
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'log_lines_gid'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    for db in databases(&machines) {
+        divergence.break_in(&db);
+    }
+    machines.sync_all();
+    (machines, gid_trigger)
+}
+
+/// [`a_line_whose_replay_diverges`], then every database put right, and
+/// the pc settles its conflict with `--redo`, and every machine catches
+/// up.
+fn a_diverged_line_redone(divergence: Divergence) -> Machines {
+    let (machines, gid_trigger) = a_line_whose_replay_diverges(divergence);
+    for db in databases(&machines) {
+        divergence.put_right_in(&db, &gid_trigger);
+    }
+    let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+    json(
+        &machines.pc,
+        &["sync", "settle", &id, "--redo", "--reason", WHY],
+    );
+    machines.sync_all();
+    machines
+}
+
+/// The tests of a replay that diverges the way `$divergence` says, on every
+/// machine and in the box's copy (#227).
+macro_rules! when_the_replay_diverges {
+    ($divergence:expr) => {
+        mod when_every_machine_catches_up {
+            use super::*;
+
+            #[test]
+            fn then_no_database_holds_a_row_of_the_line() {
+                let (machines, _) = a_line_whose_replay_diverges($divergence);
+
+                let rows: Vec<i64> = databases(&machines)
+                    .iter()
+                    .map(|db| diverging_rows(db))
+                    .collect();
+
+                assert_eq!(rows, vec![0; rows.len()]);
+            }
+
+            #[test]
+            fn then_the_pc_lists_one_conflict() {
+                let (machines, _) = a_line_whose_replay_diverges($divergence);
+
+                assert_eq!(ids(&machines.pc).len(), 1);
+            }
+
+            #[test]
+            fn then_the_conflict_holds_one_operation() {
+                let (machines, _) = a_line_whose_replay_diverges($divergence);
+
+                let held = the_conflict(&machines)["held"].as_array().unwrap().len();
+
+                assert_eq!(held, 1);
+            }
+
+            #[test]
+            fn then_the_mac_lists_the_same_conflict() {
+                let (machines, _) = a_line_whose_replay_diverges($divergence);
+
+                assert_eq!(ids(&machines.mac), ids(&machines.pc));
+            }
+
+            #[test]
+            fn then_the_boxs_copy_lists_the_same_conflict() {
+                let (machines, _) = a_line_whose_replay_diverges($divergence);
+
+                assert_eq!(ids(&machines.bx), ids(&machines.pc));
+            }
+
+            #[test]
+            fn then_the_boxs_copy_doesnt_stop() {
+                let (machines, _) = a_line_whose_replay_diverges($divergence);
+
+                assert!(!box_copy_stopped(&machines.bx));
+            }
+
+            #[test]
+            fn then_no_database_keeps_an_undo_log() {
+                let (machines, _) = a_line_whose_replay_diverges($divergence);
+
+                let logs: Vec<i64> = databases(&machines)
+                    .iter()
+                    .map(|db| count_in(db, "SELECT COUNT(*) FROM sync_undo"))
+                    .collect();
+
+                assert_eq!(logs, vec![0; logs.len()]);
+            }
+        }
+
+        mod when_the_pc_redoes_it_before_its_database_is_put_right {
+            use super::*;
+
+            fn act() -> (Machines, Value) {
+                let (machines, _) = a_line_whose_replay_diverges($divergence);
+                let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+                let error = refused(
+                    &machines.pc,
+                    &["sync", "settle", &id, "--redo", "--reason", WHY],
+                );
+                (machines, error)
+            }
+
+            #[test]
+            fn then_it_is_refused_saying_the_conflict_stays() {
+                let (_machines, error) = act();
+
+                assert!(
+                    error["message"].as_str().unwrap().contains("stays"),
+                    "{error}"
+                );
+            }
+
+            #[test]
+            fn then_the_conflict_stays() {
+                let (machines, _error) = act();
+
+                assert_eq!(ids(&machines.pc).len(), 1);
+            }
+
+            #[test]
+            fn then_the_pc_holds_no_row_of_the_line() {
+                let (machines, _error) = act();
+
+                assert_eq!(diverging_rows(&machines.pc.data.join("orcnotes.db")), 0);
+            }
+
+            #[test]
+            fn then_the_pc_keeps_no_undo_log() {
+                let (machines, _error) = act();
+
+                assert_eq!(
+                    count_in(
+                        &machines.pc.data.join("orcnotes.db"),
+                        "SELECT COUNT(*) FROM sync_undo"
+                    ),
+                    0
+                );
+            }
+        }
+
+        mod when_every_database_is_put_right_and_the_pc_redoes_it {
+            use super::*;
+
+            #[test]
+            fn then_every_database_holds_the_line_once() {
+                let machines = a_diverged_line_redone($divergence);
+
+                let lines: Vec<i64> = databases(&machines)
+                    .iter()
+                    .map(|db| {
+                        count_in(
+                            db,
+                            &format!(
+                                "SELECT COUNT(*) FROM log_lines
+                                  WHERE text = '{DIVERGING}' AND gid IS NOT NULL"
+                            ),
+                        )
+                    })
+                    .collect();
+
+                assert_eq!(lines, vec![1; lines.len()]);
+            }
+
+            #[test]
+            fn then_no_database_holds_another_row_of_it() {
+                let machines = a_diverged_line_redone($divergence);
+
+                let rows: Vec<i64> = databases(&machines)
+                    .iter()
+                    .map(|db| diverging_rows(db))
+                    .collect();
+
+                assert_eq!(rows, vec![1; rows.len()]);
+            }
+
+            #[test]
+            fn then_no_machine_lists_a_conflict() {
+                let machines = a_diverged_line_redone($divergence);
+
+                let listed: Vec<Vec<String>> = [&machines.mac, &machines.pc, &machines.bx]
+                    .into_iter()
+                    .map(ids)
+                    .collect();
+
+                assert_eq!(listed, vec![Vec::<String>::new(); 3]);
+            }
+        }
+    };
+}
+
+/// A replay that makes one row fewer than its operation recorded changes
+/// nothing, where the pc applies its own line again after a rewind and
+/// where the mac and the box's copy apply the pc's (#227).
+mod given_the_pcs_line_replays_one_row_fewer_than_it_recorded {
+    use super::*;
+
+    when_the_replay_diverges!(Divergence::Fewer);
+}
+
+/// A replay that makes one row more than its operation recorded changes
+/// nothing either (#227).
+mod given_the_pcs_line_replays_one_row_more_than_it_recorded {
+    use super::*;
+
+    when_the_replay_diverges!(Divergence::More);
+}
