@@ -92,13 +92,13 @@ impl Conflict {
     }
 
     /// Whether it holds the session's later operations from `machine`, by
-    /// global ID. A conflict holds every later operation of its session,
-    /// which its agent wrote knowing what the refused one did, but a moved
-    /// session's conflict holds only the old machine's: the machine the
-    /// session moved to never saw the refused write, and its own writes
-    /// apply (review round 1 of #234, H1).
+    /// global ID: those of its own machine, whose agent wrote them knowing
+    /// what the refused one did. A session runs on one machine at a time,
+    /// so in a session that never moved that's every later operation; in
+    /// one that moved, the other machine never saw the refused write, and
+    /// its writes apply (ADR 0028, review round 2 of #234, H1).
     pub fn holds_writes_of(&self, machine: &str) -> bool {
-        !self.is_moved_session() || self.machine == machine
+        self.machine == machine
     }
 
     /// Its refusal as shown and in the refusals of writes it holds. A taken
@@ -462,8 +462,8 @@ pub fn not_found(id: &str) -> Error {
 }
 
 /// The unsettled conflict holding this machine's writes in the session with
-/// row `session`, if any: a moved session's conflict holds only the old
-/// machine's ([`Conflict::holds_writes_of`]).
+/// row `session`, if any: a conflict holds only its own machine's
+/// ([`Conflict::holds_writes_of`]).
 pub fn pending_in(conn: &Connection, session: i64) -> Result<Option<Conflict>> {
     let found: Option<(String, String)> = conn
         .query_row(
@@ -475,8 +475,7 @@ pub fn pending_in(conn: &Connection, session: i64) -> Result<Option<Conflict>> {
         .optional()?;
     match found {
         Some((session, workspace)) => holding(conn, &workspace, &session, |conflict| {
-            Ok(!conflict.is_moved_session()
-                || crate::session::is_here(conn, Some(&conflict.machine))?)
+            crate::session::is_here(conn, Some(&conflict.machine))
         }),
         None => Ok(None),
     }
