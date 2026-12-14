@@ -1,7 +1,8 @@
 <!--
 	An entry's versions (FR-014): each with its number, changed fields, acting
 	session, and time, a link to the entry as it was then, and a link to
-	compare it with the version before.
+	compare it with the version before. A version that kept the human note
+	as it was says so (agent-friction FR-022).
 -->
 <script lang="ts">
 	import SessionLink from '../SessionLink.svelte';
@@ -18,11 +19,23 @@
 	}: {
 		workspace: string;
 		entry: string;
-		versions: { version: number; written_at: string; session: string; changed: string[] }[];
+		versions: {
+			version: number;
+			written_at: string;
+			session: string;
+			changed: string[];
+			human_note_unchanged?: boolean;
+		}[];
 		current?: number | null;
 	} = $props();
 
 	let newestFirst = $derived([...versions].reverse());
+
+	/** What a version changed, in words, ending with a kept human note. */
+	function described(v: (typeof versions)[number]): string {
+		const kept = v.human_note_unchanged ? ['human note kept'] : [];
+		return [...v.changed.map(fieldName), ...kept].join(', ');
+	}
 </script>
 
 <section aria-labelledby="versions-title">
@@ -43,7 +56,7 @@
 					v{v.version}
 				</a>
 				<span class="main">
-					<span>{v.changed.map(fieldName).join(', ')}</span>
+					<span>{described(v)}</span>
 					<span class="by">
 						<SessionLink {workspace} session={v.session} /> · <RelativeTime iso={v.written_at} />
 					</span>
