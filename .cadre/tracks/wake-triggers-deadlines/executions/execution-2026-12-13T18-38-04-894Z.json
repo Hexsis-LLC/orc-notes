@@ -13,7 +13,7 @@
   "executionId": "2026-12-13T18-38-04-894Z",
   "trackId": "wake-triggers-deadlines",
   "status": "in_progress",
-  "checkpoint": "T3.3:completed",
+  "checkpoint": "P3:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -473,15 +473,15 @@
       "dependencies": [
         "P2"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "d6e43a20ce8864465250e65f0bddb4a73b417a41",
+      "mergeCommit": "d6e43a20ce8864465250e65f0bddb4a73b417a41",
+      "verification": "T3.1 to T3.4 complete. PR #236 review round 1 had 0 High, 0 Medium and 6 Low, all six fixed in 0a3ea8d1, b13944e9, 68fec6fb and 85075ca5; the orchestrator diffed c42d9602..7c67a279. task check passed at d6e43a20 (run 49373966950). Local runs on the merged tree at 7c67a279: orcnotes-core 2489, orcnotes 3271 (session_moves 77, sync_conflicts 122, linked_replay 115), sync server and client 261, and scripts/test-desktop.sh 452, all passed; clippy with -D warnings and cargo fmt --check clean.",
+      "approval": "Phase completion approved by the orchestrator under the owner's standing rules by naming this proposal's SHA-256.",
       "blocker": null
     },
     "T3.1": {
@@ -632,15 +632,15 @@
         "T3.2",
         "T3.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d6e43a20ce8864465250e65f0bddb4a73b417a41",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Headless, run against 7b06e549's build (the same product tree as d6e43a20), with a temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, test data only, and the clock shifted by moving stored times, never by sleeping (umv.sh, umv.log).\nA deadline inside the warning: e1 was parked with --revisit 3d --reason, and entry deadline set e1 1d printed \"(in 23h, near)\" under the default 2d warning, which workspace show printed. With e1's revisit time moved an hour into the past, checkpoint run raised revisit_due for e1 beside deadline_near for e1 (c2.1 and c2.2), with deadline_near for e2, e3 and e4 too; entry list printed each deadline and the passed revisit.\nSettled each way: c2.2 on-track --note (outcome on-track); e2's deadline moved with --reason, e3's cleared with --reason, and e4 finished, each resolving its item through a version (outcome resolved, settled_version_id set); entry next settled revisit_due. The checkpoint closed.\ndeadline_passed: e5's deadline moved 3h into the past; entry show printed \"(passed 3h ago)\"; the next checkpoint raised deadline_passed (c3.1), settled still-needed --note. e6's passed item (c4.1) was resolved by moving the deadline with --reason.\nOnce per deadline value: the next checkpoint raised deadline_near only for e2 and e5, whose deadlines had changed, and not for e1, which had been settled on-track at the same deadline.\nRefusals: the same fixed deadline set again gave NO_CHANGE; clearing finished e4's deadline gave INVALID_INPUT, and its advice named entry reopen e4 ... --session s1; 99999999d was refused with INVALID_INPUT; --deadline-warning 3651d was refused with INVALID_INPUT. Writes on other entries were held while deadline items were pending.\nsession show s1 and session resume s1 list e1, e5 and e2 under Deadlines. Finished entries read met (e4, finished before its deadline) and missed (e6, finished an hour after it), with deadline_state missed in JSON.\nReplay on in-process machines (FR-032, FR-034, AC-016), through the tests at the same head: deadline_sync 15 of 15 (a linked mac and pc and the box's read-only copy; set, move with its reason, clear, add with a deadline, the warning, a reasonless set over the other machine's deadline, the same deadline on both machines applying as nothing with noop logged, a change on an entry the other machine finished first becoming an INVALID_INPUT conflict with the same ID everywhere); operations 102 of 102 (body-version pins: entry.add v1 without a deadline and v2 with one, workspace.set v3 with the warning and v2 without it, entry.deadline v1); replay 22 of 22 (replay2.log). In replay.log, under --test-threads 8 at load average 24, the timing test when_another_machine_catches_up_then_it_takes_seconds took 10.9s against its 10s bound; it passed alone 3 times out of 3 and in the full rerun.\nNot run: nothing from the plan's list was skipped.",
+      "approval": "Phase-mode manual verification approved by the orchestrator under the owner's standing rules (decision of 2026-12-11: agents run the checks headless), by naming this proposal's SHA-256; the owner ran no check.",
       "blocker": null
     },
     "P4": {

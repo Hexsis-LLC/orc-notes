@@ -71,3 +71,24 @@ Three rounds on #228 (round 3 at `e33723ba`: 0 High, 0 Medium, 2 Low) were fixed
 - A change into the status the entry is in moves nothing, so a live write refuses to park it there and names `entry next`; replayed after another machine moved the entry there, the write applies its park, next step and reason whenever they change anything (M2, L7).
 - `entry next --reason` without a park is refused, except on replay.
 - #232's atomic replay unit covers these paths: a replayed park that diverges from its operation leaves no park, row, or undo log (probe at `0480ea50`).
+
+## Phase 3: Deadlines
+
+### Task observations
+
+- **T3.1** (`135362aa`): `deadline.rs` checks ownership and the current next step, then refuses a finished entry. The time is resolved through `revisit::resolve_as` with `Named::Deadline`. A deadline write records a version but doesn't restart the last check. A version that changes only `deadline_at` doesn't count toward `next_step_stale`, as with the checklist (FR-111). ADR 0029 records this since review round 1, L4.
+- **T3.2** (`b3d7fcc8`): no replay shortcut is needed for `NO_CHANGE`: `operations::verdict` already applies such a refusal as nothing and logs `noop`. Replay skips only `REASON_REQUIRED` and the future-time check, through `Given.replaying`. `replay.rs`'s instruction cadence went from every:50 to every:100, since the added writes made it due mid-scenario.
+- **T3.3** (`c42d9602`): `render::deadline_marker` prints the deadline with how far off it is. `sync settle --redo` carries no new flags, since sync phase 7 hadn't landed.
+- The three groups were split by file, with minimal compile pieces in the earlier commits, and each commit was tested alone.
+- **T3.4:** headless with temporary folders and stored times moved instead of sleeps. Replay ran on in-process machines only, through the tests. Under heavy machine load, `replay.rs`'s 10s catch-up timing test can flake; it passed when rerun.
+
+### Review round 1 of #236
+
+0 High, 0 Medium, 6 Low, fixed as product commits after the groups, with no Cadre operation:
+
+- A duration past year 9999 in `--revisit` or `--deadline` panicked: `resolve_as` now uses `checked_add` and refuses it.
+- A deadline warning is capped at 3650d.
+- The finished-entry advice names the acting session.
+- Pins cover the new body versions.
+
+#233 (`entry.next` v4, schema 14) and #234 (`session.resume` v2) were merged in; each side's `body_version` arms were kept.
