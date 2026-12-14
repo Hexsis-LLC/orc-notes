@@ -12,6 +12,7 @@ pub mod checkpoint;
 pub mod clock;
 pub mod context_check;
 pub mod data_move;
+pub mod deadline;
 pub mod deletion;
 pub mod detect;
 pub mod drift;

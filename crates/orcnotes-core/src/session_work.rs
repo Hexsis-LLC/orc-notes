@@ -486,6 +486,9 @@ pub struct SessionSummary {
     /// The friction keys pending in the session, each with the settle
     /// command its policy allows.
     pub pending_friction: Vec<friction::FrictionDue>,
+    /// Its unfinished entries whose deadline is near or passed, soonest
+    /// first (wake-triggers-deadlines FR-018).
+    pub deadlines: Vec<crate::deadline::Upcoming>,
 }
 
 /// How many recent versions a summary shows.
@@ -540,8 +543,10 @@ pub fn summary(
         .filter(|entry| entry.needs_human)
         .cloned()
         .collect();
+    let deadlines = crate::deadline::upcoming(&unfinished);
     Ok(SessionSummary {
         session: session.clone(),
+        deadlines,
         unfinished,
         waiting_on_human,
         fog: fog::list(conn, workspace, Some(&session.name), None)?,

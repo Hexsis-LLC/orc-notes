@@ -143,6 +143,16 @@ fn work(env: &Env) {
         "--user-said",
         "Five, and check every 500 writes or each day.",
     ]);
+    // `workspace.set` body version 3, with the deadline warning
+    // (wake-triggers-deadlines FR-032).
+    s1(&[
+        "workspace",
+        "set",
+        "--deadline-warning",
+        "1d",
+        "--user-said",
+        "Warn me a day before a deadline.",
+    ]);
     let added = id(
         s1(&[
             "instructions",
@@ -151,7 +161,7 @@ fn work(env: &Env) {
             "--layer",
             "workspace",
             "--cadence",
-            "every:50",
+            "every:100",
         ]),
         "instruction",
     );
@@ -265,6 +275,9 @@ fn work(env: &Env) {
             "subagent",
             "--runs-on",
             "buildbox",
+            // `entry.add` body version 2 (wake-triggers-deadlines FR-032).
+            "--deadline",
+            "5d",
         ]),
         "entry",
     );
@@ -346,6 +359,25 @@ fn work(env: &Env) {
         "3",
         "--reason",
         "Covered by CI.",
+    ]);
+    // `entry.deadline`: a move with its reason, then a clear
+    // (wake-triggers-deadlines FR-032).
+    s1(&[
+        "entry",
+        "deadline",
+        "set",
+        &child,
+        "7d",
+        "--reason",
+        "The launch moved.",
+    ]);
+    s1(&[
+        "entry",
+        "deadline",
+        "clear",
+        &child,
+        "--reason",
+        "No date any more.",
     ]);
     s1(&[
         "entry",

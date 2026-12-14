@@ -83,6 +83,12 @@ pub fn entry_with_next_step(entry: &EntrySummary, indent: usize) -> String {
         ) {
             line.push_str(&format!("  {marker}"));
         }
+        if let Some(marker) = deadline_marker(entry.deadline_at.as_deref(), entry.deadline_state) {
+            line.push_str(&format!("  {marker}"));
+        }
+    } else if let Some(marker) = deadline_marker(entry.deadline_at.as_deref(), entry.deadline_state)
+    {
+        line.push_str(&format!("  {marker}"));
     }
     line
 }
@@ -116,6 +122,24 @@ pub fn park_marker(
         (_, Some(at)) => Some(format!("revisit {}", time(at))),
         _ => None,
     }
+}
+
+/// An entry's deadline as text (wake-triggers-deadlines FR-018, FR-019):
+/// `deadline <time> (in 5d)`, `deadline <time> (in 1d, near)`, or
+/// `deadline <time> (passed 3h ago)` while it is unfinished, and `deadline
+/// <time> (met)` or `(missed)` once it finished; `None` without one.
+pub fn deadline_marker(
+    deadline_at: Option<&str>,
+    state: Option<orcnotes_core::deadline::DeadlineState>,
+) -> Option<String> {
+    use orcnotes_core::deadline::{DeadlineState, relative};
+    let at = deadline_at?;
+    let how = match state {
+        Some(state @ (DeadlineState::Met | DeadlineState::Missed)) => state.as_str().to_owned(),
+        Some(DeadlineState::Near) => format!("{}, near", relative(at, &clock::now())),
+        _ => relative(at, &clock::now()),
+    };
+    Some(format!("deadline {at} ({how})"))
 }
 
 /// One fog item as a list line; a dismissed one says so, with its reason.
