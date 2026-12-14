@@ -522,12 +522,8 @@ impl Operation {
     /// `friction` and `next` (agent-friction NFR-003).
     pub fn body_version(&self) -> u32 {
         match self {
-            Operation::EntryNext(_)
-            | Operation::EntryTouch(_)
-            | Operation::EntryStatus(_)
-            | Operation::WorkspaceSet(_)
-            | Operation::CheckpointSettle(_)
-            | Operation::LogAdd(_) => 2,
+            Operation::EntryNext(_) | Operation::EntryTouch(_) | Operation::EntryStatus(_) => 3,
+            Operation::WorkspaceSet(_) | Operation::CheckpointSettle(_) | Operation::LogAdd(_) => 2,
             Operation::InstructionAdd(_) | Operation::InstructionEdit(_) => {
                 INSTRUCTIONS_BODY_VERSION
             }
@@ -594,8 +590,10 @@ impl Operation {
     /// except for a kind whose newest version only adds fields a write may
     /// leave out, which records it only when they're given, so machines on an
     /// older release go on replaying every write that doesn't use them
-    /// (agent-friction NFR-003): `checkpoint.settle` with friction and
-    /// `log.add` with a next step.
+    /// (agent-friction NFR-003): `checkpoint.settle` with friction,
+    /// `log.add` with a next step, and `entry.next`, `entry.touch`, and
+    /// `entry.status` with a wake trigger or `entry.next`'s reason
+    /// (wake-triggers-deadlines FR-032).
     pub fn set_body_version(&mut self) {
         let version = self.body_version();
         match self {
@@ -603,9 +601,26 @@ impl Operation {
                 body.v = version;
             }
             Operation::LogAdd(body) if body.args.next.is_some() => body.v = version,
-            Operation::EntryNext(body) => body.v = version,
-            Operation::EntryTouch(body) => body.v = version,
-            Operation::EntryStatus(body) => body.v = version,
+            // Version 3 adds only the wake trigger and `entry.next`'s reason
+            // (wake-triggers-deadlines FR-032).
+            Operation::EntryNext(body) => {
+                let new = body.args.wake_on.is_some() || body.args.reason.is_some();
+                body.v = if new { version } else { version - 1 };
+            }
+            Operation::EntryTouch(body) => {
+                body.v = if body.args.wake_on.is_some() {
+                    version
+                } else {
+                    version - 1
+                };
+            }
+            Operation::EntryStatus(body) => {
+                body.v = if body.args.wake_on.is_some() {
+                    version
+                } else {
+                    version - 1
+                };
+            }
             Operation::WorkspaceSet(body) => body.v = version,
             Operation::InstructionAdd(body) => body.v = version,
             Operation::InstructionEdit(body) => body.v = version,
@@ -2025,6 +2040,10 @@ pub struct EntryStatus {
     /// body version 2 (retro-findings FR-007, FR-032).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revisit: Option<String>,
+    /// The wake trigger, named by global ID as `entry.link` names a blocker,
+    /// from body version 3 (wake-triggers-deadlines FR-032).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_on: Option<Ref>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2052,6 +2071,14 @@ pub struct EntryNext {
     /// body version 2 (retro-findings FR-007, FR-032).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revisit: Option<String>,
+    /// The wake trigger, named by global ID as `entry.link` names a blocker,
+    /// from body version 3 (wake-triggers-deadlines FR-032).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_on: Option<Ref>,
+    /// Why the entry is parked, from body version 3
+    /// (wake-triggers-deadlines FR-005, FR-032).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 /// `entry checklist add`: the items, in order, read from the file when one
@@ -2086,6 +2113,10 @@ pub struct EntryTouch {
     /// body version 2 (retro-findings FR-007, FR-032).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revisit: Option<String>,
+    /// The wake trigger, named by global ID as `entry.link` names a blocker,
+    /// from body version 3 (wake-triggers-deadlines FR-032).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_on: Option<Ref>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

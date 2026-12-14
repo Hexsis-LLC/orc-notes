@@ -1668,3 +1668,147 @@ mod given_the_pc_started_a_session_the_mac_had_started_by_that_name {
         }
     }
 }
+
+/// The pc adds "Test the parser" and every machine catches up; the mac
+/// makes e1 blocked by it and syncs; the pc, before receiving that, parks
+/// its entry until e1 finishes, which adds the link the other way; then
+/// every machine catches up. Replayed after the mac's link, the park would
+/// close a loop (wake-triggers-deadlines FR-034).
+fn a_park_closing_a_loop() -> Machines {
+    let machines = setup();
+    let Machines { mac, pc, .. } = &machines;
+    let added = json_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "add",
+            "Test the parser",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ],
+    );
+    let entry = added["data"]["entry"]["id"].as_str().unwrap().to_owned();
+    machines.sync_all();
+    let theirs = json(mac, &["entry", "list"])["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|listed| listed["title"] == "Test the parser")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    json_in(mac, "s1", &["entry", "link", "e1", "--blocked-by", &theirs]);
+    mac.ok(&["sync", "now"]);
+    json_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "next",
+            &entry,
+            "--next-step",
+            "Test it once the parser ships.",
+            "--next-by",
+            "agent",
+            "--wake-on",
+            "e1",
+            "--reason",
+            "Waits on the parser.",
+        ],
+    );
+    machines.sync_all();
+    machines
+}
+
+mod given_the_pc_parked_its_entry_on_one_the_mac_made_wait_on_it {
+    use super::*;
+
+    mod when_every_machine_catches_up {
+        use super::*;
+
+        #[test]
+        fn then_the_conflict_names_the_loop() {
+            let machines = a_park_closing_a_loop();
+
+            assert_eq!(the_conflict(&machines)["code"], "LINK_LOOP");
+        }
+
+        #[test]
+        fn then_every_machine_and_the_boxs_copy_list_it_with_the_same_id() {
+            let machines = a_park_closing_a_loop();
+
+            assert_eq!(
+                (ids(&machines.mac), ids(&machines.bx)),
+                (ids(&machines.pc), ids(&machines.pc))
+            );
+        }
+
+        #[test]
+        fn then_no_machine_holds_the_park() {
+            let machines = a_park_closing_a_loop();
+
+            assert_eq!(parks(&machines), vec![0, 0]);
+        }
+    }
+
+    mod when_the_mac_drops_its_link_and_the_pc_redoes_the_park {
+        use super::*;
+
+        fn act() -> Machines {
+            let machines = a_park_closing_a_loop();
+            let theirs = json(&machines.mac, &["entry", "show", "e1"])["entry"]["blocked_by"][0]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            json_in(
+                &machines.mac,
+                "s1",
+                &[
+                    "entry",
+                    "unlink",
+                    "e1",
+                    "--blocked-by",
+                    &theirs,
+                    "--reason",
+                    "The pc's entry waits on e1 instead.",
+                ],
+            );
+            machines.sync_all();
+            let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+            json(
+                &machines.pc,
+                &["sync", "settle", &id, "--redo", "--reason", WHY],
+            );
+            machines.sync_all();
+            machines
+        }
+
+        #[test]
+        fn then_both_machines_hold_the_park_on_e1() {
+            let machines = act();
+
+            assert_eq!(parks(&machines), vec![1, 1]);
+        }
+    }
+
+    /// How many entries the mac and the pc each hold parked on a trigger.
+    fn parks(machines: &Machines) -> Vec<i64> {
+        [&machines.mac, &machines.pc]
+            .into_iter()
+            .map(|env| {
+                rusqlite::Connection::open(env.data.join("orcnotes.db"))
+                    .unwrap()
+                    .query_row(
+                        "SELECT COUNT(*) FROM entries WHERE wake_on_id IS NOT NULL",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .unwrap()
+            })
+            .collect()
+    }
+}

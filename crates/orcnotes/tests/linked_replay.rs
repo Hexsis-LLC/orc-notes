@@ -1672,3 +1672,280 @@ mod given_the_pc_settles_a_friction_item_recording_its_friction {
         );
     }
 }
+
+/// The pc's entry `title` in p1, added and returned by its ID.
+fn add_pc_entry(pc: &Env, title: &str) -> String {
+    let added = write_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "add",
+            title,
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ],
+    );
+    added["data"]["entry"]["id"].as_str().unwrap().to_owned()
+}
+
+/// Parks `entry` in p1 until `trigger` finishes (`entry.next` at body
+/// version 3, wake-triggers-deadlines FR-032).
+fn park_until(pc: &Env, entry: &str, trigger: &str) {
+    write_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "next",
+            entry,
+            "--next-step",
+            "Test it once the parser ships.",
+            "--next-by",
+            "agent",
+            "--wake-on",
+            trigger,
+            "--reason",
+            "Waits on the parser.",
+        ],
+    );
+}
+
+/// The global ID of the trigger of the entry titled `title`, or null.
+fn trigger_gid(env: &Env, title: &str) -> Option<String> {
+    one(
+        env,
+        &format!(
+            "SELECT k.gid FROM entries e LEFT JOIN entries k ON k.id = e.wake_on_id
+              WHERE e.title = '{title}'"
+        ),
+    )
+}
+
+mod given_the_pc_parks_its_entry_until_the_macs_finishes {
+    use super::*;
+
+    /// The pc adds "Test the parser", parks it until the mac's e1 finishes,
+    /// and both machines sync.
+    fn act() -> (SyncService, Env, Env, String) {
+        let (service, mac, pc) = setup();
+        let entry = add_pc_entry(&pc, "Test the parser");
+        park_until(&pc, &entry, "e1");
+        let op = last_op(&pc);
+        pc.ok(&["sync", "now"]);
+        mac.ok(&["sync", "now"]);
+        (service, mac, pc, op)
+    }
+
+    #[test]
+    fn then_the_mac_applies_it() {
+        let (_service, mac, _pc, op) = act();
+
+        assert_eq!(applied(&mac, &op).0, "applied");
+    }
+
+    #[test]
+    fn then_the_mac_holds_the_trigger_by_its_global_id() {
+        let (_service, mac, pc, _op) = act();
+
+        assert_eq!(
+            trigger_gid(&mac, "Test the parser"),
+            trigger_gid(&pc, "Test the parser")
+        );
+    }
+
+    #[test]
+    fn then_the_mac_holds_the_park_reason() {
+        let (_service, mac, _pc, _op) = act();
+
+        assert_eq!(
+            one::<String>(
+                &mac,
+                "SELECT park_reason FROM entries WHERE title = 'Test the parser'"
+            ),
+            "Waits on the parser."
+        );
+    }
+
+    #[test]
+    fn then_the_mac_holds_the_blocked_by_link_the_park_added() {
+        let (_service, mac, _pc, _op) = act();
+
+        assert_eq!(
+            one::<i64>(
+                &mac,
+                "SELECT COUNT(*) FROM links l JOIN entries e ON e.id = l.entry_id
+                   JOIN entries t ON t.id = l.target_id
+                  WHERE e.title = 'Test the parser' AND t.title = 'Ship the parser'
+                    AND l.kind = 'blocked_by'"
+            ),
+            1
+        );
+    }
+}
+
+mod given_the_mac_finished_the_trigger_before_the_pc_parked_on_it {
+    use super::*;
+
+    /// The pc adds "Test the parser" and both catch up; the mac drops e1
+    /// and syncs; the pc, before receiving it, parks its entry until e1
+    /// finishes, and syncs, so its park is ordered after the finish.
+    fn act() -> (SyncService, Env, Env, String, String) {
+        let (service, mac, pc) = setup();
+        let entry = add_pc_entry(&pc, "Test the parser");
+        pc.ok(&["sync", "now"]);
+        mac.ok(&["sync", "now"]);
+        write_in(
+            &mac,
+            "s1",
+            &[
+                "entry",
+                "status",
+                "e1",
+                "dropped",
+                "--reason",
+                "Shipped elsewhere.",
+            ],
+        );
+        mac.ok(&["sync", "now"]);
+        park_until(&pc, &entry, "e1");
+        let op = last_op(&pc);
+        pc.ok(&["sync", "now"]);
+        (service, mac, pc, op, entry)
+    }
+
+    #[test]
+    fn then_the_pcs_park_is_applied() {
+        let (_service, _mac, pc, op, _entry) = act();
+
+        assert_eq!(applied(&pc, &op).0, "applied");
+    }
+
+    #[test]
+    fn then_its_park_has_already_ended_on_the_pc() {
+        let (_service, _mac, pc, _op, entry) = act();
+
+        let shown = pc.json(&["entry", "show", &entry]);
+
+        assert_eq!(shown["data"]["entry"]["parked"], false, "{shown}");
+    }
+
+    #[test]
+    fn then_the_pcs_next_checkpoint_raises_blocker_finished_for_it() {
+        let (_service, _mac, pc, _op, entry) = act();
+
+        let run = write_in(&pc, "p1", &["checkpoint", "run"]);
+        let kinds: Vec<&Value> = run["data"]["checkpoint"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["subject"] == entry.as_str())
+            .map(|item| &item["kind"])
+            .collect();
+
+        assert_eq!(kinds, vec!["blocker_finished"], "{run}");
+    }
+
+    #[test]
+    fn then_the_mac_applies_it_too() {
+        let (_service, mac, _pc, op, _entry) = act();
+        mac.ok(&["sync", "now"]);
+
+        assert_eq!(applied(&mac, &op).0, "applied");
+    }
+}
+
+mod given_the_pc_added_a_trigger_and_parked_on_it_before_catching_up {
+    use super::*;
+
+    /// The mac logs a line and syncs; the pc, before receiving it, adds
+    /// "Review the parser" and parks its "Test the parser" until it
+    /// finishes, then syncs, so both are rewound under the mac's line and
+    /// applied again.
+    fn act() -> (SyncService, Env, Env) {
+        let (service, mac, pc) = setup();
+        let entry = add_pc_entry(&pc, "Test the parser");
+        pc.ok(&["sync", "now"]);
+        mac.ok(&["sync", "now"]);
+        write_in(&mac, "s1", &["log", "add", "Parsed the first file."]);
+        mac.ok(&["sync", "now"]);
+        let trigger = add_pc_entry(&pc, "Review the parser");
+        park_until(&pc, &entry, &trigger);
+        pc.ok(&["sync", "now"]);
+        (service, mac, pc)
+    }
+
+    #[test]
+    fn then_the_pcs_park_names_its_trigger_after_the_rewind() {
+        let (_service, _mac, pc) = act();
+
+        assert_eq!(
+            trigger_gid(&pc, "Test the parser"),
+            Some(one::<String>(
+                &pc,
+                "SELECT gid FROM entries WHERE title = 'Review the parser'"
+            ))
+        );
+    }
+
+    #[test]
+    fn then_both_machines_name_the_same_trigger_once_the_mac_syncs() {
+        let (_service, mac, pc) = act();
+        mac.ok(&["sync", "now"]);
+
+        assert_eq!(
+            trigger_gid(&mac, "Test the parser"),
+            trigger_gid(&pc, "Test the parser")
+        );
+    }
+
+    #[test]
+    fn then_no_undo_log_is_left() {
+        let (_service, _mac, pc) = act();
+
+        assert_eq!(one::<i64>(&pc, "SELECT COUNT(*) FROM sync_undo"), 0);
+    }
+}
+
+/// A park at body version 3 reaches a machine that reads only version 2 of
+/// `entry.next`, simulated by raising the body to one past this build's
+/// version: the machine refuses it, as it refuses any body it doesn't read
+/// (wake-triggers-deadlines FR-033, ADR 0028).
+mod given_the_pcs_park_at_a_body_version_the_mac_doesnt_read {
+    use super::*;
+
+    fn act() -> (SyncService, Env, Value) {
+        let (service, mac, pc) = setup();
+        let entry = add_pc_entry(&pc, "Test the parser");
+        park_until(&pc, &entry, "e1");
+        let op = last_op(&pc);
+        pc.ok(&["sync", "now"]);
+        service.execute(&format!(
+            "UPDATE operations SET envelope = json_set(envelope, '$.body.v', 4)
+              WHERE op = '{op}';"
+        ));
+        let synced = mac.json(&["sync", "now"]);
+        (service, mac, synced)
+    }
+
+    #[test]
+    fn when_the_mac_syncs_then_it_says_it_doesnt_read_the_body() {
+        let (_service, _mac, synced) = act();
+
+        assert!(
+            synced["data"]["ignored"][0]
+                .as_str()
+                .is_some_and(|why| why.contains("body is version 4, which this build doesn't read")),
+            "{synced}"
+        );
+    }
+
+    #[test]
+    fn when_the_mac_syncs_then_it_holds_no_park_of_the_entry() {
+        let (_service, mac, _synced) = act();
+
+        assert_eq!(trigger_gid(&mac, "Test the parser"), None);
+    }
+}

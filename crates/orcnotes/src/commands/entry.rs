@@ -121,6 +121,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             human_note,
             next_step,
             revisit,
+            wake_on,
         } => {
             let reason = optional_reason(reason)?;
             let human_note = read_human_note(human_note)?;
@@ -131,6 +132,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 next_step: next_step.as_ref(),
                 park: ParkGiven {
                     revisit: revisit.as_deref(),
+                    wake_on: wake_on.as_deref(),
                     replaying: ctx.is_replaying(),
                     ..ParkGiven::default()
                 },
@@ -228,14 +230,18 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             entry: id,
             next_step,
             revisit,
+            wake_on,
+            reason,
         } => {
             let next_step = required_next_step(next_step)?;
+            let reason = optional_reason(reason)?;
             let options = WriteOptions::resolving(id).giving_next_step(Some(&next_step));
             let verb = "Changed the next step of";
             let park = ParkGiven {
                 revisit: revisit.as_deref(),
+                wake_on: wake_on.as_deref(),
+                reason: reason.as_ref().map(Reason::as_str),
                 replaying: ctx.is_replaying(),
-                ..ParkGiven::default()
             };
             entry_write(ctx, options, id, verb, |tx, workspace, session| {
                 entry::set_next_step_with(tx, workspace, session, id, &next_step, park)
@@ -245,10 +251,12 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             entry: id,
             note,
             revisit,
+            wake_on,
         } => {
             let note = Reason::new(note, "note")?;
             let park = ParkGiven {
                 revisit: revisit.as_deref(),
+                wake_on: wake_on.as_deref(),
                 replaying: ctx.is_replaying(),
                 ..ParkGiven::default()
             };
