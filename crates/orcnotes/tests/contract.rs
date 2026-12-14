@@ -155,6 +155,21 @@ fn shapes() -> Vec<(String, String)> {
         ]),
     );
     record(
+        "entry deadline set",
+        env.write(&["entry", "deadline", "set", "e1", "3d"]),
+    );
+    record(
+        "entry deadline clear",
+        env.write(&[
+            "entry",
+            "deadline",
+            "clear",
+            "e1",
+            "--reason",
+            "No date any more.",
+        ]),
+    );
+    record(
         "entry link",
         env.write(&["entry", "link", "e2", "--related-to", "e1"]),
     );
@@ -1789,6 +1804,14 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry checklist waive",
+        "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+    ),
+    (
+        "entry deadline set",
+        "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+    ),
+    (
+        "entry deadline clear",
         "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (

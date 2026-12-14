@@ -337,6 +337,15 @@ pub(crate) fn view_sections(view: &SessionView) -> Vec<String> {
                 .iter()
                 .map(|entry| entry_with_next_step(entry, 4)),
         ),
+        section(
+            "Deadlines",
+            summary.deadlines.iter().map(|item| {
+                let marker =
+                    crate::render::deadline_marker(Some(&item.deadline_at), item.deadline_state)
+                        .unwrap_or_default();
+                format!("{}  {}  {marker}", item.entry, item.title)
+            }),
+        ),
         section("Fog", summary.fog.iter().map(fog_line)),
         section("Recent log", summary.log_lines.iter().map(log_line)),
         section("Recent versions", recent),

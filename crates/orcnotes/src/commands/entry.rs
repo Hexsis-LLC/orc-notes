@@ -444,7 +444,13 @@ fn deadline(command: &DeadlineCommand, ctx: &mut Context) -> CommandResult {
             ("Cleared the deadline of", cleared, due)
         }
     };
-    Ok(changed(verb, &written).with_instructions(due))
+    let mut output = changed(verb, &written);
+    if let Some(marker) =
+        crate::render::deadline_marker(written.deadline_at.as_deref(), written.deadline_state)
+    {
+        output.text = format!("{}\n  {marker}", output.text);
+    }
+    Ok(output.with_instructions(due))
 }
 
 fn checklist(command: &ChecklistCommand, ctx: &mut Context) -> CommandResult {
@@ -1049,6 +1055,11 @@ pub fn entry_output(entry: &Entry, deleted_links: &[String], fog_items: &[FogIte
         if let Some(reason) = &entry.park_reason {
             lines.push(format!("  park reason: {reason}"));
         }
+    }
+    if let Some(marker) =
+        crate::render::deadline_marker(entry.deadline_at.as_deref(), entry.deadline_state)
+    {
+        lines.push(format!("  {marker}"));
     }
     lines.extend(checklist_lines(&entry.checklist));
     if !fog_items.is_empty() {
