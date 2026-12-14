@@ -13,7 +13,7 @@
   "executionId": "2026-12-13T18-38-04-894Z",
   "trackId": "wake-triggers-deadlines",
   "status": "in_progress",
-  "checkpoint": "T2.2:completed",
+  "checkpoint": "T2.4:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -341,16 +341,56 @@
         "P1",
         "T2.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d4fae501",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At d4fae501 alone (wake-cli files set aside), with a temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR and CARGO_TARGET_DIR=$PWD/target: cargo clippy -p orcnotes -p orcnotes-core --all-targets -D warnings clean; cargo fmt --check clean; scripts/check-names.sh clean; cargo test -p orcnotes-core all green; cargo test -p orcnotes --test linked_replay (76) --test sync_conflicts (83) --test operations --test contract --test skill_text --test skills --test replay --test revisit --test checkpoint_kinds --test repeat_writes --test offline all green. Covered: park replayed on a second in-process machine in a linked workspace (4), a trigger the mac finished first leaves the park ended and raises blocker_finished (4), a trigger created and parked on before catching up is set aside and restored by global ID (3), a body at version 4 is refused by this build and holds no park (2), a park closing a loop through the mac's earlier link is the same LINK_LOOP conflict on mac, pc and box with no park held (3), and settle --redo applies the park once the mac drops its link (1).",
+      "approval": "Phase approval mode persisted at execution_start (2026-12-13T18-38-04-894Z): regular phase work runs autonomously; the orchestrator's brief of 2026-12-14 directs building phase 2 through Cadre's implement.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry.next, entry.touch and entry.status bodies go to version 3 only when wake_on (or entry.next's reason) is given; otherwise they stay at version 2 so older builds still read them (ADR 0029).",
+          "Replay skips the writer-only checks (REASON_REQUIRED, WAKE_ON_FINISHED) and keeps LINK_SELF, ENTRY_NOT_FOUND and LINK_LOOP, which become a sync conflict.",
+          "An unreadable body version in a linked workspace is logged as a conflict and reported as ignored by sync now; it does not stop the workspace. Flagged to the orchestrator against FR-033's wording."
+        ],
+        "failedApproaches": [
+          "The first v4-body test expected a workspace stop; actual behaviour is a conflict/ignored, so the test asserts that."
+        ],
+        "openQuestions": [
+          "Whether FR-033's 'stops that workspace's sync' must hold for an unreadable body in a linked workspace, or the conflict/ignored behaviour is accepted."
+        ],
+        "nextAction": "Complete T2.4 (wake-cli, 1ab25402), then run the T2.5 headless manual verification.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/operation.rs",
+            "sha256": "5e034acc0490b566fe54e082b512bfc9deb351c9bfe6333f2259dbffc1d914df"
+          },
+          {
+            "path": "crates/orcnotes/src/operations/map.rs",
+            "sha256": "f6070d0a94661901b1721ef58e42371cec8dad7d549a66c586e61e52cf5333c9"
+          },
+          {
+            "path": "crates/orcnotes/src/cli.rs",
+            "sha256": "84a39ce12dfebbb618214a6d6ba0f62ff2e2e404ea1429ce53e897d3611d1321"
+          },
+          {
+            "path": "crates/orcnotes/tests/linked_replay.rs",
+            "sha256": "45d8b3b7aa6e3fd299c417a0448d6015eba9fa57766109dded206cdb6effe9f9"
+          },
+          {
+            "path": "crates/orcnotes/tests/sync_conflicts.rs",
+            "sha256": "94150436bbfedf6a6782ab18a02734c3358cd5a9e4313a04dad54e941c99120b"
+          },
+          {
+            "path": "crates/orcnotes/tests/operations.rs",
+            "sha256": "46e77126663915f179e93188aece3cfd1b7c2fd4eaf3eea37d014cedcd53da41"
+          }
+        ]
+      }
     },
     "T2.4": {
       "commitGroup": "wake-cli",
@@ -361,16 +401,48 @@
         "P1",
         "T2.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "1ab25402",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 1ab25402, with a temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR and CARGO_TARGET_DIR=$PWD/target: cargo test -p orcnotes-core -p orcnotes -p orcnotes-sync-server --no-fail-fast, every binary green (253 result lines, 0 failed); scripts/test-desktop.sh green (37 result lines); cargo clippy -p orcnotes --tests -D warnings clean; cargo fmt --check clean; scripts/check-names.sh clean after git add. New crates/orcnotes/tests/wake_on.rs (23): --wake-on on entry next, touch and status; REASON_REQUIRED and WAKE_ON_FINISHED with their backticked advice extracted and run successfully; LINK_SELF; ENTRY_NOT_FOUND; show/list 'parked until e2 finishes' and 'or <time>'; 'park reason:' line; JSON wake_on {entry,title,finished}, parked, park_reason, blocked_by; the link-added and trigger-cleared output notes; blocker_finished at the next checkpoint after the trigger finishes. skill_text (26), skills, skill_gate, skill_ack and core skill tests green after the SKILL.md update. sync settle --redo exists on main and carries the park (test in T2.3's group).",
+      "approval": "Phase approval mode persisted at execution_start (2026-12-13T18-38-04-894Z): regular phase work runs autonomously; the orchestrator's brief of 2026-12-14 directs building phase 2 through Cadre's implement.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "REASON_REQUIRED is enforced in the core park::resolve for writers only, so existing CLI tests that park through entry next now pass --reason.",
+          "entry next's park advice keeps the next-step placeholders (--next-step <text> --next-by <owner>) like the rest of next-step advice; the advice tests substitute them.",
+          "The linked-workspace test of waiting::read moved from phase 1 already landed in da055b30; nothing more was needed."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Run T2.5's headless manual verification: migrate a schema-12 copy, park and finish the trigger to see blocker_finished, run each new refusal's advice, replay on a second in-process machine in a linked workspace and a copy.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/park.rs",
+            "sha256": "6ca3ddcc9ace47ac10df4a7636523d4545f84b33d05734057e6d19f4c71e8b59"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/entry.rs",
+            "sha256": "db1eeabc80911a5f086ce82f2dc18f5a61e4a685e45eaf7fe6517501d485f70c"
+          },
+          {
+            "path": "crates/orcnotes/src/render.rs",
+            "sha256": "505c5ef02fb25c3140b48f06921f9fa55a3a6ab8d74eabcc902c087021c98ba2"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "69bdc943a12b9c84fc59af409cfd13ecb128500edd9d7c940d3d5ec80ff8e80f"
+          },
+          {
+            "path": "crates/orcnotes/tests/wake_on.rs",
+            "sha256": "5ce39a45951bf6e0dfa0f50340c183843c9f0541c6aa2db16ae4f7b42e149cdb"
+          }
+        ]
+      }
     },
     "T2.5": {
       "id": "T2.5",
