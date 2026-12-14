@@ -739,6 +739,23 @@ pub(crate) fn next_step_stale(conn: &Connection, row: i64) -> Result<bool> {
     )?)
 }
 
+/// When the next step of the entry `e` last really changed: the time of its
+/// latest version that changed `next_step` or `next_by`, or of the one that
+/// created it. A confirmation (`entry next --still-current`) moves
+/// `next_step_changed_at` without changing the step, so the blocker queries
+/// can't compare with that column: a confirmation settles only `drifting`
+/// and `next_step_stale` items (agent-friction FR-021, review round 2 of
+/// #239). The `(entry_id, version)` index finds the newest first.
+macro_rules! next_step_last_changed_at {
+    () => {
+        "(SELECT nv.written_at FROM entry_versions nv
+           WHERE nv.entry_id = e.id
+             AND (nv.changed LIKE '%\"next_step\"%' OR nv.changed LIKE '%\"next_by\"%'
+                  OR nv.changed LIKE '%\"created\"%')
+           ORDER BY nv.version DESC LIMIT 1)"
+    };
+}
+
 /// Whether a blocker of the entry `e` finished or was deleted since `e`'s
 /// next step last changed, or is `e`'s wake trigger and finished at all:
 /// what keeps a `blocker_finished` item pending. A park replayed after
@@ -753,7 +770,9 @@ const BLOCKER_FINISHED_SQL: &str = concat!(
           AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL)
           AND (b.id IS e.wake_on_id OR ",
     blocker_finished_at!(),
-    " > COALESCE(e.next_step_changed_at, '')))"
+    " > COALESCE(",
+    next_step_last_changed_at!(),
+    ", '')))"
 );
 
 /// [`BLOCKER_FINISHED_SQL`], with no `blocker_finished` item about the
@@ -770,7 +789,9 @@ const BLOCKER_FINISHED_UNRAISED_SQL: &str = concat!(
            JOIN statuses bs ON bs.id = b.status_id
           WHERE lk.entry_id = e.id AND lk.kind = 'blocked_by'
             AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL)) fb
-        WHERE (fb.is_trigger OR fb.finished_at > COALESCE(e.next_step_changed_at, ''))
+        WHERE (fb.is_trigger OR fb.finished_at > COALESCE(",
+    next_step_last_changed_at!(),
+    ", ''))
           AND NOT EXISTS (SELECT 1 FROM checkpoint_items bi
                 JOIN checkpoints bk ON bk.id = bi.checkpoint_id
                WHERE bi.entry_id = e.id AND bi.kind = 'blocker_finished'
@@ -784,7 +805,9 @@ fn finished_blockers(conn: &Connection, entry: i64) -> Result<String> {
     let mut stmt = conn.prepare_cached(concat!(
         "SELECT number, title, finished_at FROM (SELECT b.number, b.title, ",
         blocker_finished_at!(),
-        " AS finished_at, e.next_step_changed_at AS changed_at,
+        " AS finished_at, ",
+        next_step_last_changed_at!(),
+        " AS changed_at,
                 b.id IS e.wake_on_id AS is_trigger FROM links lk
            JOIN entries e ON e.id = lk.entry_id
            JOIN entries b ON b.id = lk.target_id

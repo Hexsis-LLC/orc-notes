@@ -586,7 +586,9 @@ mod given_an_entry_whose_only_change_is_its_checklist {
 }
 
 /// Session s1 with e1 "build" blocked by e2 "approve", e2 finished two days
-/// ago and e1's next step set three days ago, both moved back in the tables.
+/// ago and e1's next step set three days ago, both moved back in the tables:
+/// e1's versions as well as its `next_step_changed_at`, since a blocker's
+/// finish is compared with the latest version that changed the next step.
 fn blocker_finished_two_days_ago() -> Env {
     let env = setup();
     env.write(&[
@@ -608,7 +610,9 @@ fn blocker_finished_two_days_ago() -> Env {
             AND version = (SELECT MAX(version) FROM entry_versions
                             WHERE entry_id = (SELECT id FROM entries WHERE number = 2));
          UPDATE entries SET updated_at = '{two_days}' WHERE number = 2;
-         UPDATE entries SET next_step_changed_at = '{three_days}' WHERE number = 1;"
+         UPDATE entries SET next_step_changed_at = '{three_days}' WHERE number = 1;
+         UPDATE entry_versions SET written_at = '{three_days}'
+          WHERE entry_id = (SELECT id FROM entries WHERE number = 1);"
     ));
     env
 }
