@@ -14,7 +14,7 @@
   "executionId": "2026-12-14T15-21-47-964Z",
   "trackId": "agent-friction",
   "status": "in_progress",
-  "checkpoint": "approved",
+  "checkpoint": "P3:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -718,15 +718,15 @@
         "P1",
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "dc8fba97fe2fd18a71bd41487c46ee40ab1f865c",
+      "mergeCommit": "dc8fba97fe2fd18a71bd41487c46ee40ab1f865c",
+      "verification": "T3.1 to T3.10 are complete at dc8fba97, the phase's verified head, with CI task check green there. The learning records phase 3's observations and its completion.",
+      "approval": "Track approval mode, persisted in execution 2026-12-14T15-21-47-964Z. The orchestrator approved this proposal by its SHA-256 on the owner's behalf, under the owner's standing rules; agents run every check headless.",
       "blocker": null
     },
     "T3.1": {
@@ -1178,16 +1178,30 @@
         "P2",
         "T3.8"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "dc8fba97fe2fd18a71bd41487c46ee40ab1f865c",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "task bench passed at dc8fba97, after dc8fba97 fixed the bench for #228's --revisit requiring --reason. Reads average 10.8 ms and writes 30.7 ms; the slowest is a log add opening a checkpoint, at 90.3 ms. Every desktop read is under 50 ms. The affected checks at dc8fba97 passed: cargo test -p orcnotes-core -p orcnotes and scripts/test-desktop.sh, 280 binaries and 6019 tests, with clippy -D warnings and fmt --check clean. PR #233 is open, and CI task check is green at dc8fba97.",
+      "approval": "Track approval mode, persisted in execution 2026-12-14T15-21-47-964Z. The orchestrator approved this proposal by its SHA-256 on the owner's behalf, under the owner's standing rules; agents run every check headless.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The bench's parked entries get a reason, since #228 made --revisit require one; this is a fix for a bug on main."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.10, then P3's complete.",
+        "sources": [
+          {
+            "path": "scripts/bench-cli.sh",
+            "sha256": "b3989ebbc81f7bc26c5a4a2bc723d2c6d59c1c1121e935283dbfa60beae9c668"
+          }
+        ]
+      }
     },
     "T3.10": {
       "id": "T3.10",
@@ -1206,15 +1220,15 @@
         "T3.8",
         "T3.9"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "dc8fba97fe2fd18a71bd41487c46ee40ab1f865c",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Headless at dc8fba97 on temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR. AC-013: while a checkpoint is open, --no-promise and --follow-up lines go through and a plain line gets CHECKPOINT_PENDING; --no-promise --follow-up gets INVALID_INPUT and writes nothing; the next checkpoint has a log_line item only for the plain line; log --json gives no_promise true and false correctly. AC-014: ENTRY_DRIFTING's advice offers --still-current; --still-current --note settles the drifting item as resolved, writes next_step_confirmed with the note, and keeps the step and owner; the repeat gives changed: false; after the confirmation two more lines don't make the entry drift and a third does; it exits 2 without --note and with each of the five change flags. Stale by versions alone (M1): the next_step_stale item is resolved and the repeat gives changed: false. AC-015: HUMAN_NOTE_REQUIRED's first command succeeds when run as given, with human_note_unchanged: true and the note's hash the same before and after; --body, a missing --append, and doing each give INVALID_INPUT and write no version. AC-016: a schema 13 database from main's build at cffc5a37 migrates to 14 with a v13 backup, and old rows read false; the snapshot step and the two-machine replay pass in schema_14, snapshot_migrate and read_only (57 tests) and linked_replay (115 tests, in-process sync service). AC-012: contract (40), skill_text (34), no_promise (27), still_current (41) and human_note_unchanged (24) pass. Not checked by hand: the desktop version views (covered by T3.7's tests), and a replay outside the tests.",
+      "approval": "Track approval mode, persisted in execution 2026-12-14T15-21-47-964Z. The orchestrator approved this proposal by its SHA-256 on the owner's behalf, under the owner's standing rules; agents run every check headless.",
       "blocker": null
     },
     "P4": {
