@@ -634,9 +634,10 @@ impl SyncWorker {
                         send_queued();
                         report(&mut reported);
                     }
-                    // Read and applied as a catch-up's page is, so an
-                    // operation this build can't read stops its machine's
-                    // copy and is never skipped (review round 3 of PR #101).
+                    // Read and applied as a catch-up's page is, so at an
+                    // operation this build can't read the machine stops,
+                    // applying nothing after it until Orc Notes is updated,
+                    // and never skips it (sync-service FR-021).
                     "op" => match serde_json::from_str::<serde_json::Value>(&event.data) {
                         Ok(raw) => match apply_one(dir, connection, raw, &mut stream_seq) {
                             Ok(applied) => {
@@ -649,15 +650,22 @@ impl SyncWorker {
                                     .iter()
                                     .map(|retrying| retrying.machine.clone())
                                     .collect();
-                                match copies::repull(dir, &client, token, &tried) {
-                                    Ok(pulled) => {
-                                        applied.ignored.extend(pulled.ignored);
-                                        applied.retrying.extend(pulled.retrying);
-                                        applied.stopped.extend(pulled.stopped);
+                                if let Some(stop) = &applied.update_required {
+                                    crate::applog::line(format!(
+                                        "sync: {}",
+                                        orcnotes::sync_now::update_required(&files, stop).message
+                                    ));
+                                } else {
+                                    match copies::repull(dir, &client, token, &tried) {
+                                        Ok(pulled) => {
+                                            applied.ignored.extend(pulled.ignored);
+                                            applied.retrying.extend(pulled.retrying);
+                                            applied.stopped.extend(pulled.stopped);
+                                        }
+                                        Err(failure) => crate::applog::line(format!(
+                                            "sync: couldn't pull a copy's operations again: {failure}"
+                                        )),
                                     }
-                                    Err(failure) => crate::applog::line(format!(
-                                        "sync: couldn't pull a copy's operations again: {failure}"
-                                    )),
                                 }
                                 for ignored in &applied.ignored {
                                     crate::applog::line(format!("sync: ignored {ignored}"));

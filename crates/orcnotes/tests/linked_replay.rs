@@ -822,68 +822,6 @@ mod given_a_broken_undo_log_of_the_pcs_write {
     }
 }
 
-/// Review round 2 of PR #209, L: an operation of the mac's in the linked
-/// workspace that this build can't read.
-mod given_an_unreadable_operation_of_the_linked_workspace {
-    use super::*;
-
-    fn act() -> (SyncService, Env, Env) {
-        let (service, mac, pc) = setup();
-        service.execute(
-            "INSERT INTO operations
-               (op, machine_id, machine_seq, workspace, kind, envelope, size, received_at)
-             SELECT '0193a1b2-0000-7000-8000-00000000ffff', machine_id, 100000, workspace,
-                    'entry.teleport',
-                    json_set(envelope, '$.op', '0193a1b2-0000-7000-8000-00000000ffff',
-                             '$.machine_seq', 100000, '$.kind', 'entry.teleport'),
-                    100, received_at
-               FROM operations
-              WHERE workspace IS NOT NULL
-                AND machine_id = (SELECT id FROM machines WHERE name = 'mac')
-              ORDER BY seq DESC LIMIT 1;",
-        );
-        pc.ok(&["sync", "now"]);
-        (service, mac, pc)
-    }
-
-    #[test]
-    fn when_the_pc_syncs_then_sync_status_shows_the_workspace_stopped() {
-        let (_service, _mac, pc) = act();
-
-        let status = pc.json(&["sync", "status"]);
-
-        assert_eq!(
-            status["data"]["stopped_workspaces"][0]["workspace"], "repo",
-            "{status}"
-        );
-    }
-
-    #[test]
-    fn when_the_pc_syncs_then_a_write_to_the_workspace_is_refused_with_sync_workspace_stopped() {
-        let (_service, _mac, pc) = act();
-
-        let refused = pc.run(&[
-            "--json",
-            "--session",
-            "p1",
-            "entry",
-            "add",
-            "After the teleport",
-            "--workflow",
-            "work",
-            "--status",
-            "todo",
-        ]);
-
-        assert_eq!(
-            refused.json()["error"]["code"],
-            "SYNC_WORKSPACE_STOPPED",
-            "{}",
-            refused.stdout
-        );
-    }
-}
-
 /// A row outside the pc's rewound operations that names a row they take
 /// back is set aside and put back by its global ID (sync-service FR-019,
 /// AC-045; review of PR #210, M1).

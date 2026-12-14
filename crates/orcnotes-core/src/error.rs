@@ -102,6 +102,11 @@ pub enum ErrorCode {
     /// A linked workspace's sync stopped here, at a rewind this machine
     /// couldn't make (sync-service FR-019).
     SyncWorkspaceStopped,
+    /// This machine stopped at the first operation the sync service relayed
+    /// that this build can't read: an unknown kind, or an envelope or body
+    /// version newer than it reads (sync-service FR-021). It applies nothing
+    /// after it until Orc Notes is updated; its own writes still send.
+    SyncUpdateRequired,
     MachineUnknown,
     InstructionRenumbered,
     /// The instruction belongs to another machine, kept here from its copy
@@ -255,6 +260,7 @@ impl ErrorCode {
         ErrorCode::SyncConflictPending,
         ErrorCode::SyncConflictNotFound,
         ErrorCode::SyncWorkspaceStopped,
+        ErrorCode::SyncUpdateRequired,
         ErrorCode::MachineUnknown,
         ErrorCode::InstructionRenumbered,
         ErrorCode::InstructionOnOtherMachine,
@@ -374,6 +380,7 @@ impl ErrorCode {
             ErrorCode::SyncConflictPending => "SYNC_CONFLICT_PENDING",
             ErrorCode::SyncConflictNotFound => "SYNC_CONFLICT_NOT_FOUND",
             ErrorCode::SyncWorkspaceStopped => "SYNC_WORKSPACE_STOPPED",
+            ErrorCode::SyncUpdateRequired => "SYNC_UPDATE_REQUIRED",
             ErrorCode::MachineUnknown => "MACHINE_UNKNOWN",
             ErrorCode::InstructionRenumbered => "INSTRUCTION_RENUMBERED",
             ErrorCode::InstructionOnOtherMachine => "INSTRUCTION_ON_OTHER_MACHINE",

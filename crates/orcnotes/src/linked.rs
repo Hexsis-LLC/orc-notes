@@ -688,9 +688,11 @@ pub(crate) fn rebuild(
             if raw["envelope"]["workspace"].as_str() != Some(gid.as_str()) {
                 continue;
             }
-            let envelope = match Envelope::from_json(&raw["envelope"].to_string()) {
+            // Read as a catch-up reads it, so a newer body version stops
+            // the rebuild too (sync-service FR-021).
+            let envelope = match copies::readable(&raw["envelope"]) {
                 Ok(envelope) => envelope,
-                Err(error) => {
+                Err(why) => {
                     own.record_stop(&stopped::Stop {
                         workspace: gid.clone(),
                         seq: after,
@@ -698,7 +700,7 @@ pub(crate) fn rebuild(
                             .as_str()
                             .unwrap_or_default()
                             .to_owned(),
-                        why: error.message,
+                        why,
                         at: orcnotes_core::clock::now(),
                     })?;
                     break 'pages;

@@ -1673,6 +1673,7 @@ mod given_the_error_codes {
                 "SYNC_CONFLICT_PENDING",
                 "SYNC_CONFLICT_NOT_FOUND",
                 "SYNC_WORKSPACE_STOPPED",
+                "SYNC_UPDATE_REQUIRED",
                 "MACHINE_UNKNOWN",
                 "INSTRUCTION_RENUMBERED",
                 "INSTRUCTION_ON_OTHER_MACHINE",

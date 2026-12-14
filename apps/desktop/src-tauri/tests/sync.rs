@@ -865,10 +865,10 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
     }
 
     /// Review round 3 of PR #101: the worker reads a relayed operation as a
-    /// catch-up does, so one this build can't read stops its machine's copy
-    /// rather than being skipped or applied in part.
+    /// catch-up does, so at one this build can't read the machine stops,
+    /// rather than skipping it or applying it in part (sync-service FR-021).
     #[test]
-    fn when_an_operation_of_a_kind_it_doesnt_know_comes_while_live_then_the_copy_stops() {
+    fn when_an_operation_of_a_kind_it_doesnt_know_comes_while_live_then_the_machine_stops_at_it() {
         let (connected, omarchy) = setup();
         eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
 
@@ -879,16 +879,16 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
             });
 
         let stopped = eventually(|| {
-            orcnotes::copies::stopped(connected.state.dir())
+            orcnotes::copies::update_required(connected.state.dir())
                 .unwrap()
-                .iter()
-                .any(|copy| copy.machine == omarchy)
+                .is_some_and(|stop| stop.machine == omarchy)
         });
         assert!(stopped);
     }
 
     #[test]
-    fn when_an_operation_with_a_field_it_doesnt_know_comes_while_live_then_the_copy_stops() {
+    fn when_an_operation_with_a_field_it_doesnt_know_comes_while_live_then_the_machine_stops_at_it()
+    {
         let (connected, omarchy) = setup();
         eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
 
@@ -899,10 +899,9 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
             });
 
         let stopped = eventually(|| {
-            orcnotes::copies::stopped(connected.state.dir())
+            orcnotes::copies::update_required(connected.state.dir())
                 .unwrap()
-                .iter()
-                .any(|copy| copy.machine == omarchy)
+                .is_some_and(|stop| stop.machine == omarchy)
         });
         assert!(stopped);
     }

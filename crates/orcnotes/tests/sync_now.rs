@@ -443,8 +443,8 @@ mod given_a_copy_this_version_stopped {
 }
 
 /// Review round 2 of PR #101: 510 operations, then one of omarchy's this
-/// version can't read, newest, so the cursor stops on it past the first
-/// page of 500.
+/// version can't read, newest, so the machine stops at it past the first
+/// page of 500 (sync-service FR-021).
 mod given_an_unreadable_newest_operation_after_more_than_500 {
     use super::*;
 
@@ -484,30 +484,42 @@ mod given_an_unreadable_newest_operation_after_more_than_500 {
     }
 
     #[test]
-    fn when_the_machine_syncs_now_then_the_copy_stops_at_it() {
-        let (_service, omarchy_id, mac) = setup();
+    fn when_the_machine_syncs_now_then_it_stops_at_it() {
+        let (service, _, mac) = setup();
+
         let synced = mac.json(&["sync", "now"]);
+
         assert_eq!(
-            synced["data"]["stopped"][0]["machine"],
-            omarchy_id.as_str(),
+            synced["error"]["details"]["seq"],
+            service.last_seq(),
             "{synced}"
         );
     }
 
     #[test]
-    fn when_the_machine_syncs_now_twice_then_the_second_rebuilds_nothing() {
-        let (_service, _, mac) = setup();
-        mac.ok(&["sync", "now"]);
-        let again = mac.json(&["sync", "now"]);
-        assert_eq!(again["data"]["rebuilt"], false, "{again}");
+    fn when_the_machine_syncs_now_then_its_cursor_stays_just_before_it() {
+        let (service, _, mac) = setup();
+
+        mac.run(&["sync", "now"]);
+
+        assert_eq!(
+            orcnotes::copies::cursor(&mac.data).unwrap(),
+            service.last_seq() - 1
+        );
     }
 
     #[test]
-    fn when_the_machine_syncs_now_twice_then_the_second_receives_nothing() {
-        let (_service, _, mac) = setup();
-        mac.ok(&["sync", "now"]);
+    fn when_the_machine_syncs_now_twice_then_the_second_stops_at_it_again() {
+        let (service, _, mac) = setup();
+        mac.run(&["sync", "now"]);
+
         let again = mac.json(&["sync", "now"]);
-        assert_eq!(again["data"]["received"], 0, "{again}");
+
+        assert_eq!(
+            again["error"]["details"]["seq"],
+            service.last_seq(),
+            "{again}"
+        );
     }
 }
 

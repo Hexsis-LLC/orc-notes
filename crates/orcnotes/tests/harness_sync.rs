@@ -192,10 +192,12 @@ mod given_the_mac_recorded_a_resume_without_a_harness {
         let pc = connected(&service, "pc");
         mac.ok(&["session", "resume", "s1", "--harness", "codex"]);
         mac.ok(&["sync", "now"]);
-        // As an older build wrote it: no harness in its arguments, so its
-        // replay can't move the session to codex.
+        // As a build writes a resume given no harness: `null` in its
+        // arguments, so its replay can't move the session to codex. Every
+        // build since 0.4.0 writes the field, so removing it would make an
+        // operation no build reads (sync-service FR-021).
         service.execute(
-            "UPDATE operations SET envelope = json_remove(envelope, '$.body.harness')
+            "UPDATE operations SET envelope = json_set(envelope, '$.body.harness', json('null'))
               WHERE kind = 'session.resume'",
         );
 

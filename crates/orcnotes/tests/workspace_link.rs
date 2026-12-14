@@ -1759,13 +1759,14 @@ mod given_the_pc_removed_from_the_service {
 }
 
 /// Review of PR #209, L3: an operation of a linked workspace this build
-/// can't read stops the copy it would apply into, the owning machine's,
-/// not only its writer's.
+/// can't read, written by a machine other than the one whose copy holds the
+/// workspace: the machine stops at it, so the owning machine's copy never
+/// goes on missing it (sync-service FR-021).
 mod given_an_unreadable_operation_of_a_linked_workspace {
     use super::*;
 
     #[test]
-    fn when_the_box_applies_it_then_the_macs_copy_stops() {
+    fn when_the_box_applies_it_then_the_box_stops_at_it() {
         let (service, mac, pc) = setup();
         let linked = link(&pc, &["repo", "--reason", REASON]);
         assert_eq!(linked["ok"], true, "{linked}");
@@ -1798,10 +1799,15 @@ mod given_an_unreadable_operation_of_a_linked_workspace {
             .unwrap()
             .unwrap();
         let seen = orcnotes::copies::cursor(&bx.data).unwrap();
-        assert!(copy_of(&bx, "mac").stopped.is_none());
+        let seq = raw["seq"].as_i64().unwrap();
 
         orcnotes::copies::apply_relayed(&bx.data, &settings.machine.id, &[raw], seen).unwrap();
 
-        assert!(copy_of(&bx, "mac").stopped.is_some());
+        assert_eq!(
+            orcnotes::copies::update_required(&bx.data)
+                .unwrap()
+                .map(|stop| stop.seq),
+            Some(seq)
+        );
     }
 }

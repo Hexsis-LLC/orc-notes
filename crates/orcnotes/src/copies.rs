@@ -64,6 +64,86 @@ pub const COPY_MACHINE_NAME: &str = "copy_machine_name";
 /// last `seq` it has seen, which its operations carry as `base_seq` and
 /// it reports to the service.
 pub const CURSOR: &str = "cursor";
+/// The `sync_state` key, in this machine's database, of the operation it
+/// stopped at because this build can't read it: an [`UpdateRequired`]
+/// (sync-service FR-021). Until that operation reads, nothing after it
+/// applies.
+pub const UPDATE_REQUIRED: &str = "update_required";
+
+/// The first operation the service relayed that this build can't read: an
+/// unknown kind, or an envelope or body version newer than it reads. This
+/// machine's cursor stays before it and nothing after it applies, in its
+/// own database or a copy, until a build that reads it takes it
+/// (sync-service FR-021, FR-050).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateRequired {
+    /// The service's sequence number of the operation.
+    pub seq: i64,
+    /// The operation's global ID.
+    pub op: String,
+    /// The writing machine's global ID.
+    pub machine: String,
+    /// The operation's kind, as its envelope gives it.
+    pub kind: String,
+    /// Why this build can't read it.
+    pub why: String,
+    /// The Orc Notes version that stopped at it.
+    pub version: String,
+}
+
+/// The operation this machine stopped at because this build can't read it,
+/// if it did.
+pub fn update_required(data: &Path) -> Result<Option<UpdateRequired>> {
+    if !data.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        return Ok(None);
+    }
+    let store = Store::open(data)?;
+    Ok(read_text(store.connection(), UPDATE_REQUIRED)?
+        .and_then(|text| serde_json::from_str(&text).ok()))
+}
+
+/// Records `stop`, or clears the record with `None`.
+fn record_update_required(data: &Path, stop: Option<&UpdateRequired>) -> Result<()> {
+    let mut store = Store::open(data)?;
+    store.write_unscoped(|tx| {
+        match stop {
+            Some(stop) => {
+                tx.execute(
+                    "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    rusqlite::params![UPDATE_REQUIRED, serde_json::to_string(stop)?],
+                )?;
+            }
+            None => {
+                tx.execute("DELETE FROM sync_state WHERE key = ?1", [UPDATE_REQUIRED])?;
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Reads the envelope the service relayed in `raw`, or says why this build
+/// can't: a kind or field it doesn't know, or an envelope or body version
+/// newer than it reads (ADR 0019). The body version is checked against the
+/// newest this build reads for the kind, so a version a later build adds is
+/// refused here, before any of it applies.
+pub(crate) fn readable(raw: &serde_json::Value) -> std::result::Result<Envelope, String> {
+    let envelope = Envelope::from_json(&raw.to_string()).map_err(|error| error.message)?;
+    if envelope.v != orcnotes_core::sync::operation::ENVELOPE_VERSION {
+        return Err(format!(
+            "its envelope is version {}, which this build doesn't read",
+            envelope.v
+        ));
+    }
+    let version = envelope.operation.common(|common| common.v);
+    let newest = envelope.operation.readable_body_version();
+    if version == 0 || version > newest {
+        return Err(format!(
+            "its body is version {version}, which this build doesn't read: it reads up to version {newest}"
+        ));
+    }
+    Ok(envelope)
+}
 
 /// One operation as the service relays it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1443,8 +1523,8 @@ pub fn reset(data: &Path) -> Result<()> {
     let mut store = Store::open(data)?;
     store.write(|tx| {
         tx.execute(
-            "DELETE FROM sync_state WHERE key IN (?1, ?2)",
-            rusqlite::params![CURSOR, CURSOR_OP],
+            "DELETE FROM sync_state WHERE key IN (?1, ?2, ?3)",
+            rusqlite::params![CURSOR, CURSOR_OP, UPDATE_REQUIRED],
         )?;
         Ok(())
     })
@@ -1673,13 +1753,16 @@ pub struct CaughtUp {
     /// How many operations this machine's own database applied or took
     /// back, as [`Applied::replays`] counts them.
     pub replays: usize,
+    /// The operation this build can't read that this machine stopped at.
+    pub update_required: Option<UpdateRequired>,
 }
 
 /// Fetches every operation the service holds after this machine's cursor,
 /// 500 at a time, applies each other machine's into its copy, and reports
 /// the cursor (sync-service FR-016, FR-018): what the app's worker does from
-/// the stream, for a machine to catch up on request. An operation this build
-/// can't read stops its machine's copy, as one it can't apply does. When the
+/// the stream, for a machine to catch up on request. At an operation this
+/// build can't read, the machine stops ([`UpdateRequired`]): what came
+/// before it is applied, and nothing after it is fetched. When the
 /// service no longer holds the operation at this machine's cursor, as after
 /// a restore from an earlier backup, the copies are rebuilt from the start.
 pub fn catch_up(
@@ -1724,15 +1807,23 @@ pub fn catch_up(
         caught.stopped.extend(page.stopped);
         caught.ignored.extend(page.ignored);
         tried.extend(page.retrying.into_iter().map(|retrying| retrying.machine));
+        if page.update_required.is_some() {
+            caught.update_required = page.update_required;
+            break;
+        }
         if count < orcnotes_sync_client::send::CATCH_UP_PAGE {
             break;
         }
     }
     // Once the pages are applied, so a copy whose delete just failed waits
-    // for the next sync (review of #184).
-    let pulled = repull(data, &client, &token, &tried).map_err(failed)?;
-    caught.stopped.extend(pulled.stopped);
-    caught.ignored.extend(pulled.ignored);
+    // for the next sync (review of #184). A machine stopped at an operation
+    // it can't read pulls nothing again, since what it would pull may come
+    // after it.
+    if caught.update_required.is_none() {
+        let pulled = repull(data, &client, &token, &tried).map_err(failed)?;
+        caught.stopped.extend(pulled.stopped);
+        caught.ignored.extend(pulled.ignored);
+    }
     caught.cursor = cursor(data)?;
     client
         .report_cursor(&token, caught.cursor)
@@ -1756,16 +1847,22 @@ pub struct Page {
     /// How many operations this machine's own database applied or took
     /// back, as [`Applied::replays`] counts them.
     pub replays: usize,
+    /// The operation this build can't read that this machine stopped at,
+    /// when it stopped in this page.
+    pub update_required: Option<UpdateRequired>,
 }
 
 /// Applies operations as the service relays them, `{seq, received_at,
 /// envelope}` each, in order: what a catch-up's page and the app's stream
 /// both hand over (review round 3 of PR #101). Each envelope is read as
-/// [`Envelope::from_json`] reads it, so an unknown kind or field is
-/// unreadable, not dropped: the operations before it are applied first, then
-/// its machine's copy stops and this machine's cursor moves past it, naming
-/// it, so nothing earlier is skipped if applying fails. `seen` is the cursor
-/// before, for counting what's new.
+/// [`readable`] reads it, so an unknown kind or field, or a newer envelope
+/// or body version, is unreadable, not dropped: the operations before it
+/// are applied first, then this machine stops at it, its cursor staying
+/// before it, and applies nothing after it, in its own database or a copy,
+/// until a build that reads it takes it (sync-service FR-021). The stop is
+/// recorded, so the app's stream, which hands over one operation at a time,
+/// skips what follows too. `seen` is the cursor before, for counting what's
+/// new.
 pub fn apply_relayed(
     data: &Path,
     this_machine: &str,
@@ -1784,74 +1881,52 @@ pub fn apply_relayed(
         ops.clear();
         Ok(())
     };
+    let mut stopped_at = update_required(data)?;
     for raw in raws {
         let seq = raw["seq"].as_i64().unwrap_or_default();
+        if stopped_at.as_ref().is_some_and(|stop| seq > stop.seq) {
+            continue;
+        }
         let machine = raw["envelope"]["machine"].as_str().unwrap_or_default();
         if machine != this_machine && seq > seen {
             page.received += 1;
         }
-        match Envelope::from_json(&raw["envelope"].to_string()) {
-            Ok(envelope) => ops.push(Relayed {
-                seq,
-                received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
-                envelope,
-            }),
-            Err(error) => {
+        match readable(&raw["envelope"]) {
+            Ok(envelope) => {
+                if stopped_at.as_ref().is_some_and(|stop| stop.seq == seq) {
+                    record_update_required(data, None)?;
+                    stopped_at = None;
+                }
+                ops.push(Relayed {
+                    seq,
+                    received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
+                    envelope,
+                });
+            }
+            Err(why) => {
                 flush(&mut ops, &mut page)?;
-                if is_machine_id(machine) && machine != this_machine {
-                    page.stopped.push(stop(data, machine, seq, &error.message)?);
-                }
-                // The copy it would apply into stops too, so a linked
-                // workspace's copy never goes on missing it (review of PR
-                // #209, L3); and a workspace linked here stops its sync
-                // here, so its later operations wait rather than apply on
-                // top (review round 2 of PR #209, L).
-                match route_raw(data, &raw["envelope"]) {
-                    Route::Copy(holder)
-                        if holder != machine
-                            && holder != this_machine
-                            && is_machine_id(&holder) =>
-                    {
-                        page.stopped.push(stop(data, &holder, seq, &error.message)?);
-                    }
-                    Route::Own => stop_linked(data, &raw["envelope"], seq, &error.message)?,
-                    Route::Copy(_) | Route::Unsettled(_) => {}
-                }
-                let op = raw["envelope"]["op"].as_str().unwrap_or_default();
-                set_cursor(data, seq, op)?;
+                let stop = UpdateRequired {
+                    seq,
+                    op: raw["envelope"]["op"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    machine: machine.to_owned(),
+                    kind: raw["envelope"]["kind"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    why,
+                    version: orcnotes_core::VERSION.to_owned(),
+                };
+                record_update_required(data, Some(&stop))?;
+                page.update_required = Some(stop);
+                return Ok(page);
             }
         }
     }
     flush(&mut ops, &mut page)?;
     Ok(page)
-}
-
-/// Stops the sync here of the workspace linked here that `raw`, an
-/// operation at the service's `seq` this build can't read, is of, `why`,
-/// unless it stopped already, at an earlier one: its own cursor stays
-/// before it, so `orcnotes sync rebuild` takes it up from there.
-fn stop_linked(data: &Path, raw: &serde_json::Value, seq: i64, why: &str) -> Result<()> {
-    use orcnotes_core::sync::stopped;
-    let Some(gid) = raw["workspace"].as_str() else {
-        return Ok(());
-    };
-    let _lock = lock_copy(&linked_dir(data))?;
-    let mut store = Store::open(data)?;
-    store.write_unscoped(|tx| {
-        if stopped::of(tx, gid)?.is_some() {
-            return Ok(());
-        }
-        stopped::record(
-            tx,
-            &stopped::Stop {
-                workspace: gid.to_owned(),
-                seq,
-                op: raw["op"].as_str().unwrap_or_default().to_owned(),
-                why: format!("this build can't read the operation: {why}"),
-                at: orcnotes_core::clock::now(),
-            },
-        )
-    })
 }
 
 /// Checks that the service still holds the operation at this machine's
@@ -1889,31 +1964,6 @@ pub fn ensure_cursor_current(
     }
     reset(data).map_err(local)?;
     Ok(true)
-}
-
-/// Moves this machine's cursor to `seq`, the operation `op`, unless it's
-/// already past it.
-fn set_cursor(data: &Path, seq: i64, op: &str) -> Result<()> {
-    let mut store = Store::open(data)?;
-    store.write(|tx| {
-        let before = read_key(tx, CURSOR)?.unwrap_or(0);
-        advance(tx, CURSOR, seq)?;
-        if seq >= before {
-            tx.execute(
-                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                rusqlite::params![CURSOR_OP, op],
-            )?;
-        }
-        Ok(())
-    })
-}
-
-/// Stops the copy of `machine` at `seq`, for `why`.
-fn stop(data: &Path, machine: &str, seq: i64, why: &str) -> Result<Stopped> {
-    let stopped = Stopped::new(machine, seq, why);
-    write_stopped(&copy_dir(data, machine), &stopped)?;
-    Ok(stopped)
 }
 
 /// Records `stopped` in the copy in `dir`.
