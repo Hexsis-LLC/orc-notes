@@ -370,3 +370,80 @@ mod given_a_schema_12_machine_share {
         assert_eq!(migrated, share());
     }
 }
+
+/// Schema 14 adds a log line's declaration that it promises nothing and an
+/// entry version's record that its human note was kept unchanged
+/// (agent-friction FR-024): a schema 13 snapshot carries neither, and its
+/// rows read both as false.
+mod given_a_schema_13_snapshot {
+    use super::*;
+
+    fn carrying(table: &str, column: &str) -> WorkspaceSnapshot {
+        let mut snapshot = snapshot(&["workspaces"]);
+        snapshot.tables.push(SnapshotTable {
+            table: table.to_owned(),
+            columns: vec!["id".to_owned(), column.to_owned()],
+            rows: Vec::new(),
+        });
+        snapshot
+    }
+
+    #[test]
+    fn when_it_is_migrated_then_its_tables_are_unchanged() {
+        let mut migrated = snapshot(&["workspaces", "log_lines", "entry_versions"]);
+        migrate(&mut migrated, 13).unwrap();
+        assert_eq!(
+            migrated,
+            snapshot(&["workspaces", "log_lines", "entry_versions"])
+        );
+    }
+
+    #[test]
+    fn when_its_log_lines_carry_no_promise_then_it_is_refused() {
+        let mut migrated = carrying("log_lines", "no_promise");
+        let error = migrate(&mut migrated, 13).unwrap_err();
+        assert!(
+            error.message.contains("schema 13 doesn't have"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn when_its_entry_versions_carry_human_note_unchanged_then_it_is_refused() {
+        let mut migrated = carrying("entry_versions", "human_note_unchanged");
+        let error = migrate(&mut migrated, 13).unwrap_err();
+        assert!(
+            error.message.contains("schema 13 doesn't have"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn when_its_entries_carry_a_wake_trigger_then_it_is_migrated() {
+        let mut migrated = carrying("entries", "wake_on_id");
+        assert!(migrate(&mut migrated, 13).is_ok());
+    }
+}
+
+/// Schema 14 changes none of a machine's own tables.
+mod given_a_schema_13_machine_share {
+    use super::*;
+    use orcnotes_core::sync::operation::MachineSnapshot;
+    use orcnotes_core::sync::snapshot::migrate_machine;
+
+    #[test]
+    fn when_it_is_migrated_then_its_tables_are_unchanged() {
+        let share = || MachineSnapshot {
+            tables: vec![SnapshotTable {
+                table: "instructions".to_owned(),
+                columns: vec!["id".to_owned(), "owner_machine".to_owned()],
+                rows: Vec::new(),
+            }],
+        };
+        let mut migrated = share();
+        migrate_machine(&mut migrated, 13).unwrap();
+        assert_eq!(migrated, share());
+    }
+}

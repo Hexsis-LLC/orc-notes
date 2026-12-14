@@ -17,6 +17,7 @@ const MIGRATIONS: &[&str] = &[
     MIGRATION_11,
     MIGRATION_12,
     MIGRATION_13,
+    MIGRATION_14,
 ];
 
 /// Builds the schema only up to `target`, on a database that has none, so
@@ -1254,4 +1255,16 @@ DROP TABLE checkpoint_items;
 ALTER TABLE checkpoint_items_v13 RENAME TO checkpoint_items;
 CREATE UNIQUE INDEX checkpoint_items_number ON checkpoint_items(checkpoint_id, number);
 CREATE INDEX checkpoint_items_entry ON checkpoint_items(entry_id, kind);
+"#;
+
+/// A log line's declaration that it promises nothing (`log add
+/// --no-promise`), and an entry version's record that the agent kept the
+/// entry's human note unchanged (`entry edit --append
+/// --human-note-unchanged`) (agent-friction FR-018, FR-022, FR-024). It
+/// invents no declaration: every line and version from before reads as
+/// false. Phase 3 of the `agent-friction` track took 13 while #228 was open;
+/// #228 landed first with 13, so this step follows it as 14.
+const MIGRATION_14: &str = r#"
+ALTER TABLE log_lines ADD COLUMN no_promise INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE entry_versions ADD COLUMN human_note_unchanged INTEGER NOT NULL DEFAULT 0;
 "#;

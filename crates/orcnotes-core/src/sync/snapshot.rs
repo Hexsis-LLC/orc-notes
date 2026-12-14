@@ -1413,6 +1413,7 @@ pub fn migrate(snapshot: &mut WorkspaceSnapshot, schema: i64) -> Result<()> {
             10 => step_10_to_11(snapshot)?,
             11 => step_11_to_12(snapshot)?,
             12 => step_12_to_13(snapshot)?,
+            13 => step_13_to_14(snapshot)?,
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -1455,6 +1456,8 @@ pub fn migrate_machine(share: &mut MachineSnapshot, schema: i64) -> Result<()> {
             // Schema 13 adds only columns of entries and workspaces, which
             // no share carries.
             12 => {}
+            // Schema 14 adds only columns of tables no share carries.
+            13 => {}
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -1581,6 +1584,30 @@ fn step_12_to_13(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
                 ErrorCode::Storage,
                 format!(
                     "a snapshot at schema 12 carries {name}.{column}, which schema 12 doesn't have"
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Schema 14 only adds a log line's declaration that it promises nothing
+/// and an entry version's record that its human note was kept unchanged
+/// (agent-friction FR-024): a schema 13 snapshot carries neither, and its
+/// rows take each column's default, false, as they are written.
+fn step_13_to_14(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
+    let new = [
+        ("log_lines", "no_promise"),
+        ("entry_versions", "human_note_unchanged"),
+    ];
+    for table in &snapshot.tables {
+        if let Some((name, column)) = new.iter().find(|(name, column)| {
+            table.table == *name && table.columns.iter().any(|c| c == column)
+        }) {
+            return Err(Error::new(
+                ErrorCode::Storage,
+                format!(
+                    "a snapshot at schema 13 carries {name}.{column}, which schema 13 doesn't have"
                 ),
             ));
         }

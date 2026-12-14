@@ -24,7 +24,8 @@ const fieldNames: Record<string, string> = {
 	human_note: 'human note',
 	blocked_by: 'blocked by',
 	related_to: 'related to',
-	created: 'created'
+	created: 'created',
+	next_step_confirmed: 'next step confirmed'
 };
 
 /** A changed field's name as people read it. */

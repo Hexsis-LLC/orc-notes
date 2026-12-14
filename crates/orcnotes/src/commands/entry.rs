@@ -8,7 +8,7 @@ use crate::context::{Context, Outcome};
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::{
     EntryState, describe_changes, drift_marker, entry_line, entry_with_next_step, fog_line,
-    next_step_line, reason_text, section,
+    next_step_line, only_confirms, reason_text, section,
 };
 use orcnotes_core::clock;
 use orcnotes_core::entry::{
@@ -94,6 +94,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             clear_body,
             human_note,
             next_step,
+            human_note_unchanged,
         } => {
             refuse_two_stdin_reads(body, human_note)?;
             let edit = EntryEdit {
@@ -103,6 +104,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 human_note: read_human_note(human_note)?,
                 clear_body: *clear_body,
                 next_step: optional_next_step(next_step)?,
+                human_note_unchanged: *human_note_unchanged,
             };
             // An edit that gives the next step resolves its entry being
             // overdue, as `entry next` does; only `entry next` itself goes
@@ -235,12 +237,34 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
         }
         EntryCommand::Next {
             entry: id,
+            still_current: true,
+            note,
+            ..
+        } => {
+            // clap requires --note with --still-current.
+            let note = Reason::new(note.as_deref().unwrap_or_default(), "note")?;
+            let options = WriteOptions::confirming_next_step(id);
+            let verb = "Confirmed the next step of";
+            entry_write(ctx, options, id, verb, |tx, workspace, session| {
+                entry::confirm_next_step(tx, workspace, session, id, &note)
+            })
+        }
+        EntryCommand::Next {
+            entry: id,
             next_step,
+            next_by,
+            runs_on,
             revisit,
             wake_on,
             reason,
+            ..
         } => {
-            let next_step = required_next_step(next_step)?;
+            // clap requires --next-step and --next-by without --still-current.
+            let next_step = NextStep::new(
+                next_step.as_deref().unwrap_or_default(),
+                next_by.as_deref().unwrap_or_default(),
+            )?
+            .runs_on(runs_on.as_deref());
             let reason = optional_reason(reason)?;
             let options = WriteOptions::resolving(id).giving_next_step(Some(&next_step));
             let verb = "Changed the next step of";
@@ -310,17 +334,26 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                     } else {
                         "  not final"
                     };
+                    // A confirmation names its note in its change, so it
+                    // isn't repeated as the reason.
+                    let reason = if only_confirms(&version.changed) {
+                        String::new()
+                    } else {
+                        format!("  ({})", reason_text(version.reason.as_deref()))
+                    };
                     format!(
-                        "v{}  {}  by {}{on}  {}  ({}){unsettled}",
+                        "v{}  {}  by {}{on}  {}{reason}{unsettled}",
                         version.version,
                         clock::age(&version.written_at),
                         version.session,
                         describe_changes(
                             &version.changed,
-                            &EntryState::from(&version.snapshot).at(&version.written_at),
+                            &EntryState::from(&version.snapshot)
+                                .at(&version.written_at)
+                                .confirming(version.reason.as_deref())
+                                .keeping_note(version.human_note_unchanged),
                         )
                         .join("; "),
-                        reason_text(version.reason.as_deref())
                     )
                 })
                 .collect::<Vec<_>>()

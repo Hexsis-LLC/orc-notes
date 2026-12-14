@@ -253,6 +253,46 @@ mod given_the_repository_skill {
     }
 
     #[test]
+    fn then_its_session_log_section_gives_log_add_with_no_promise() {
+        assert!(skill_section("## Session log").contains(
+            "`orcnotes log add <text> [--entry <entry>]... --no-promise --session <name>`"
+        ));
+    }
+
+    #[test]
+    fn then_its_next_steps_section_gives_entry_next_still_current() {
+        assert!(skill_section("## Next steps").contains(
+            "`orcnotes entry next <entry> --still-current --note <why> --session <name>`"
+        ));
+    }
+
+    #[test]
+    fn then_its_drift_section_names_the_confirmation() {
+        assert!(skill_section("## Drift").contains("`orcnotes entry next <entry> --still-current"));
+    }
+
+    #[test]
+    fn then_its_human_notes_section_gives_edit_append_human_note_unchanged() {
+        assert!(skill_section("## Human notes").contains(
+            "`orcnotes entry edit <entry> --append <text> --human-note-unchanged --session <name>`"
+        ));
+    }
+
+    #[test]
+    fn then_its_checkpoint_holds_bullet_lets_a_line_that_declares_its_promise_through() {
+        let holds = SKILL
+            .lines()
+            .find(|line| line.starts_with("- **Holds.**"))
+            .unwrap_or_default();
+        assert!(
+            holds.contains(
+                "a `log add` that declares its promise, with `--no-promise` or a `--follow-up`"
+            ) && holds.contains("`entry next --still-current` on any entry of the session"),
+            "{holds}"
+        );
+    }
+
+    #[test]
     fn then_its_entries_section_says_what_text_searches() {
         let section = skill_section("## Entries");
         assert!(

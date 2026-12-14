@@ -64,7 +64,8 @@ pub enum ItemKind {
     ChecklistOpen,
     /// An open fog item of the session.
     OpenFog,
-    /// A covered log line of the session that created no follow-up.
+    /// A covered log line of the session that created no follow-up and
+    /// didn't declare that it promises nothing (agent-friction FR-018).
     LogLine,
     /// The question "any friction since the last check?".
     Friction,
@@ -599,7 +600,8 @@ fn open(
 /// The items a checkpoint of `session` raises, covering its log lines above
 /// `covered_after` (spec FR-034): one per live unfinished entry of the
 /// session, of the first kind that applies; one per open fog item; one per
-/// covered line that created no follow-up; and the friction question. A
+/// covered line that created no follow-up and didn't declare that it
+/// promises nothing (agent-friction FR-018); and the friction question. A
 /// few grouped queries, so a session of a thousand entries and thousands of
 /// lines stays within the CLI's speed targets (NFR-001).
 fn compute(
@@ -686,7 +688,7 @@ fn compute(
     }
     let mut stmt = conn.prepare_cached(
         "SELECT l.id FROM log_lines l
-          WHERE l.session_id = ?1 AND l.id > ?2
+          WHERE l.session_id = ?1 AND l.id > ?2 AND l.no_promise = 0
             AND NOT EXISTS (SELECT 1 FROM log_line_follow_ups f WHERE f.log_line_id = l.id)
           ORDER BY l.id",
     )?;
@@ -724,6 +726,18 @@ static STALE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         drift::COUNTED
     )
 });
+
+/// Whether the next step of the entry at `row` is stale by [`STALE_SQL`]:
+/// what `entry next --still-current` has to confirm, so with neither a
+/// counted line nor a second version since the step changed it is a repeat
+/// (agent-friction FR-021).
+pub(crate) fn next_step_stale(conn: &Connection, row: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        &format!("SELECT {} FROM entries e WHERE e.id = ?1", *STALE_SQL),
+        [row],
+        |r| r.get(0),
+    )?)
+}
 
 /// Whether a blocker of the entry `e` finished or was deleted since `e`'s
 /// next step last changed, or is `e`'s wake trigger and finished at all:
@@ -1253,9 +1267,11 @@ impl Ways {
                 format!("orcnotes entry touch {subject} --note <text> --session {session}"),
                 vec![finish, park.clone()],
             ),
-            ItemKind::Drifting | ItemKind::NextStepMissing => {
-                (next_step::next_command(subject, session), vec![finish])
-            }
+            ItemKind::Drifting => (
+                next_step::next_command(subject, session),
+                vec![finish, next_step::still_current_command(subject, session)],
+            ),
+            ItemKind::NextStepMissing => (next_step::next_command(subject, session), vec![finish]),
             ItemKind::EntryNotUpdated => (
                 format!("orcnotes entry edit {subject} --append <text> --session {session}"),
                 vec![outcome("no-update-needed --note <text>")],
@@ -1351,7 +1367,12 @@ pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session:
             alternative(0),
             alternative(1)
         ),
-        ItemKind::Drifting | ItemKind::NextStepMissing => format!(
+        ItemKind::Drifting => format!(
+            "give it a next step with `{settle}`, finish it, `{}`, or, if its next step and owner are still right, confirm them with `{}`, which restarts its count; any of them settles it",
+            alternative(0),
+            alternative(1)
+        ),
+        ItemKind::NextStepMissing => format!(
             "give it a next step with `{settle}`, or finish it, `{}`, which also settles it",
             alternative(0)
         ),
@@ -1466,9 +1487,11 @@ fn subject_is_pending(
 /// the write that resolves the item can run, a write that resolves an
 /// overdue entry of the session, which may have gone overdue after the
 /// checkpoint opened and so have no item, and the commands that record or
-/// settle what the checkpoint asks about. `log add` and `fog add` resolve no
-/// item, so they stay held even when they name a pending item's entry.
-pub const GOES_THROUGH: &str = "Still going through: an `entry` command on the entry a pending item is about, `entry delete` included, a `fog` command on the fog item a pending item is about, `entry status`, `entry workflow`, `entry move`, `entry touch`, `entry next`, or `entry edit` with a next step on an overdue entry of the session, `entry next` with a new next step on any entry of the session, `friction add`, and the settle commands; `log add` and `fog add` stay held, even with --entry";
+/// settle what the checkpoint asks about, and a `log add` that declares its
+/// promise, which the next checkpoint covers (agent-friction FR-019). A
+/// `log add` that declares nothing, and `fog add`, resolve no item, so they
+/// stay held even when they name a pending item's entry.
+pub const GOES_THROUGH: &str = "Still going through: an `entry` command on the entry a pending item is about, `entry delete` included, a `fog` command on the fog item a pending item is about, `entry status`, `entry workflow`, `entry move`, `entry touch`, `entry next`, or `entry edit` with a next step on an overdue entry of the session, `entry next` with a new next step or with `--still-current` on any entry of the session, a `log add` that declares its promise, with `--no-promise` or a `--follow-up`, `friction add`, and the settle commands; a `log add` that declares nothing and `fog add` stay held, even with --entry";
 
 /// The `CHECKPOINT_PENDING` refusal of what `acting` tried (`write again`,
 /// `close`, or `open another checkpoint`) while `open` has pending items: a
