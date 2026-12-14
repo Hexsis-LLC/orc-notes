@@ -201,6 +201,7 @@ impl Command {
                     | ChecklistCommand::Tick { .. }
                     | ChecklistCommand::Waive { .. },
                 ) => Kind::Write,
+                EntryCommand::Deadline(_) => Kind::Write,
                 EntryCommand::Add { .. }
                 | EntryCommand::Edit { .. }
                 | EntryCommand::Status { .. }
@@ -337,7 +338,7 @@ impl Command {
                 | EntryCommand::History { .. }
                 | EntryCommand::Diff { .. } => uses(false),
                 EntryCommand::HumanNote(args) => uses(args.command.is_some()),
-                EntryCommand::Checklist(_) => uses(true),
+                EntryCommand::Checklist(_) | EntryCommand::Deadline(_) => uses(true),
                 EntryCommand::List(_)
                 | EntryCommand::Add { .. }
                 | EntryCommand::Edit { .. }
@@ -539,7 +540,7 @@ impl Command {
                 | EntryCommand::History { .. }
                 | EntryCommand::Diff { .. } => takes(false),
                 EntryCommand::HumanNote(args) => takes(args.command.is_some()),
-                EntryCommand::Checklist(_) => takes(true),
+                EntryCommand::Checklist(_) | EntryCommand::Deadline(_) => takes(true),
                 EntryCommand::Add { .. }
                 | EntryCommand::Edit { .. }
                 | EntryCommand::Status { .. }
@@ -710,6 +711,8 @@ pub enum WorkspaceCommand {
                 "clear_context_check_every",
                 "context_check_after",
                 "clear_context_check_after",
+                "deadline_warning",
+                "clear_deadline_warning",
             ])
     ))]
     #[command(group(
@@ -729,6 +732,8 @@ pub enum WorkspaceCommand {
                 "clear_context_check_every",
                 "context_check_after",
                 "clear_context_check_after",
+                "deadline_warning",
+                "clear_deadline_warning",
             ])
     ))]
     Set {
@@ -815,6 +820,19 @@ pub enum WorkspaceCommand {
         /// Return context check after to its default.
         #[arg(long)]
         clear_context_check_after: bool,
+        /// How long before an entry's deadline it is near, so checkpoints
+        /// raise deadline_near and `session resume` lists it, such as 1d
+        /// (default 2d).
+        #[arg(
+            long,
+            value_name = "DURATION",
+            allow_negative_numbers = true,
+            conflicts_with = "clear_deadline_warning"
+        )]
+        deadline_warning: Option<String>,
+        /// Return the deadline warning to its default.
+        #[arg(long)]
+        clear_deadline_warning: bool,
         /// The user's words that asked for the threshold change, recorded
         /// with it. Required with every threshold flag.
         #[arg(long, value_name = "TEXT", requires = "threshold")]
@@ -1305,6 +1323,11 @@ pub enum EntryCommand {
         blocked_by: Vec<String>,
         #[arg(long, value_name = "ENTRY")]
         related_to: Vec<String>,
+        /// When the real world needs it by, apart from its revisit time: a
+        /// duration from now (`3d`), a time (`2026-12-05T09:00:00Z`), or a
+        /// date (`2026-12-05`, 00:00 UTC).
+        #[arg(long, value_name = "WHEN")]
+        deadline: Option<String>,
     },
     /// Show an entry, or one of its versions.
     Show {
@@ -1502,6 +1525,10 @@ pub enum EntryCommand {
     /// done, such as a plan's checks, before it can finish.
     #[command(subcommand)]
     Checklist(ChecklistCommand),
+    /// Set, move, or clear an unfinished entry's deadline: when the real
+    /// world needs it, apart from its revisit time.
+    #[command(subcommand)]
+    Deadline(DeadlineCommand),
     /// Link an entry to another.
     Link(LinkArgs),
     /// Remove a link.
@@ -1534,6 +1561,28 @@ pub enum HumanNoteCommand {
         /// Read the note from a file, or `-` for standard input.
         #[arg(long, value_name = "PATH")]
         file: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Subcommand)]
+pub enum DeadlineCommand {
+    /// Set or move an unfinished entry's deadline.
+    Set {
+        entry: String,
+        /// When: a duration from now (`3d`), a time
+        /// (`2026-12-05T09:00:00Z`), or a date (`2026-12-05`, 00:00 UTC).
+        when: String,
+        /// Why it moves, kept in its history; required to move a deadline
+        /// the entry already has.
+        #[arg(long)]
+        reason: Option<String>,
+    },
+    /// Clear an unfinished entry's deadline.
+    Clear {
+        entry: String,
+        /// Why, kept in its history.
+        #[arg(long)]
+        reason: String,
     },
 }
 
