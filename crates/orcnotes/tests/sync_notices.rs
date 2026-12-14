@@ -226,3 +226,51 @@ mod given_the_pc_changed_a_status_rule {
         assert!(noticed(&written, "pc's `workflow.status.set`"), "{written}");
     }
 }
+
+/// Review round 1 of PR #240, L3: a notice kept for s1 that its next write
+/// can't take, because the database refuses to delete it.
+mod given_a_notice_for_s1_that_cant_be_taken {
+    use super::*;
+
+    const LINE: &str = "A line while the notices are held.";
+
+    fn held() -> Env {
+        let env = Env::with_session();
+        env.sql(
+            "INSERT INTO sync_state (key, value)
+             SELECT 'sync_notice:' || id || ':000000000001:000',
+                    'the pc''s `entry.move` moved or regrouped its entry 1 in this session'
+               FROM sessions WHERE name = 's1';
+             CREATE TRIGGER hold_notices BEFORE DELETE ON sync_state
+               WHEN old.key LIKE 'sync_notice:%'
+               BEGIN SELECT RAISE(ABORT, 'the notices are held'); END;",
+        );
+        env
+    }
+
+    #[test]
+    fn when_s1_logs_a_line_then_the_write_succeeds() {
+        let env = held();
+
+        let run = env.run(&["--json", "--session", "s1", "log", "add", LINE]);
+
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+
+    #[test]
+    fn when_s1_logs_a_line_then_a_notice_says_its_sync_notices_wait() {
+        let env = held();
+
+        let run = env.run(&["--json", "--session", "s1", "log", "add", LINE]);
+
+        let logged = run.json();
+        assert!(
+            logged["notices"]
+                .as_array()
+                .is_some_and(|notices| notices.iter().any(|notice| notice
+                    .as_str()
+                    .is_some_and(|notice| notice.contains("couldn't take"))),),
+            "{logged}"
+        );
+    }
+}

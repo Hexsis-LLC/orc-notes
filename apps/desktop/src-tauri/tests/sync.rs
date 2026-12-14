@@ -906,6 +906,30 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
         assert!(stopped);
     }
 
+    /// Review round 1 of PR #240, M1: Settings › Sync shows the stop.
+    #[test]
+    fn when_an_operation_of_a_kind_it_doesnt_know_comes_while_live_then_sync_status_names_it() {
+        let (connected, omarchy) = setup();
+        eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
+        connected
+            .service
+            .inject_as(&omarchy, "later", 2, |envelope| {
+                envelope["kind"] = "entry.teleport".into();
+            });
+        eventually(|| {
+            orcnotes::copies::update_required(connected.state.dir())
+                .unwrap()
+                .is_some()
+        });
+
+        let status = commands::sync_status(&connected.state).unwrap();
+
+        assert_eq!(
+            status["update_required"]["kind"], "entry.teleport",
+            "{status}"
+        );
+    }
+
     /// Issue #173: an earlier version wrote this machine's own instruction
     /// into its copy of another machine with no owner, as that machine's
     /// own; the worker gives it its owner when its stream opens.

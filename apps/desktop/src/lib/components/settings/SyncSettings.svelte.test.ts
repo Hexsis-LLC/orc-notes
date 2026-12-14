@@ -680,6 +680,41 @@ describe('Given a connected machine whose copy of another machine stopped', () =
 	});
 });
 
+// Review round 1 of PR #240, M1: while the app is live, Settings › Sync is
+// where a person learns the machine stopped (sync-service FR-021, FR-050).
+describe("Given a connected machine that stopped at an operation this build can't read", () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => ({
+				...live([omarchy]),
+				update_required: {
+					seq: 9,
+					op: 'op9',
+					machine: 'm2',
+					kind: 'entry.teleport',
+					why: "its body is version 9, which this build doesn't read",
+					version: '0.6.0'
+				}
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says in one plain line where this machine stopped', () => {
+		expect(
+			screen.getByText(
+				"This machine stopped at the sync service's operation 9, from omarchy, which Orc Notes 0.6.0 can't read."
+			)
+		).toBeTruthy();
+	});
+
+	it('Then it says to update Orc Notes, then press Sync now', () => {
+		expect(screen.getByText(/Update Orc Notes, then press Sync now/)).toBeTruthy();
+	});
+});
+
 describe('Given a connected machine', () => {
 	describe('When Sync now is pressed and the service answers', () => {
 		beforeEach(async () => {

@@ -869,3 +869,31 @@ mod listed_machines_tests {
         assert_eq!(listed.map(|(_, seq)| seq), Some(Some(9)));
     }
 }
+
+#[cfg(test)]
+mod live_lock_tests {
+    use super::*;
+
+    /// Review round 1 of PR #240, L4: a CLI's probe of the lock holds it
+    /// for a moment; the app still takes it.
+    #[test]
+    fn given_a_probe_holds_the_lock_for_a_moment_when_the_app_locks_it_then_it_holds_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let probe = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.path().join(LIVE_LOCK))
+            .unwrap();
+        probe.try_lock().unwrap();
+        let released = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            drop(probe);
+        });
+
+        let lock = live_lock(dir.path());
+
+        released.join().unwrap();
+        assert!(lock.is_some());
+    }
+}

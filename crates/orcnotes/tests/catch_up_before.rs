@@ -241,6 +241,23 @@ mod given_a_service_that_never_answers {
         assert_eq!(taken.load(Ordering::SeqCst), 1);
     }
 
+    /// Review round 1 of PR #240, L6: what the timing test below relies on,
+    /// in a test of its own.
+    #[test]
+    fn when_the_box_reads_three_times_with_the_skip_cleared_then_each_read_waits_on_the_service() {
+        let (_service, bx, taken) = setup_silent();
+
+        for _ in 0..3 {
+            bx.sql(&format!(
+                "DELETE FROM sync_state WHERE key = '{}'",
+                orcnotes_core::sync::outbox::SEND_FAILED_KEY
+            ));
+            bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+        }
+
+        assert_eq!(taken.load(Ordering::SeqCst), 3);
+    }
+
     #[test]
     fn when_the_box_reads_then_it_takes_at_most_1_5_seconds_longer_than_unconnected() {
         let (_service, bx, taken) = setup_silent();
@@ -266,12 +283,36 @@ mod given_a_service_that_never_answers {
             })
             .min()
             .unwrap();
-        assert_eq!(taken.load(Ordering::SeqCst), 3, "each read waited on it");
 
         let added = connected.saturating_sub(baseline);
 
         // 1.5 seconds on the network, and a little for the CLI's own work
         // on a busy machine.
         assert!(added < Duration::from_millis(2000), "{added:?}");
+    }
+}
+
+/// Review round 1 of PR #240, L1: a box whose cursor is 0, as one reset
+/// after its service was restored, so its catch-up's first request is the
+/// first page, and a service that takes its connections and never answers.
+mod given_a_box_at_cursor_0_and_a_service_that_never_answers {
+    use super::*;
+
+    fn setup_silent() -> (SyncService, Env, Arc<AtomicUsize>) {
+        let (service, _mac, bx) = setup();
+        bx.sql("DELETE FROM sync_state WHERE key IN ('cursor', 'cursor_op')");
+        let (url, _, taken) = answers_at_most(&service, 0);
+        point_at(&bx, &url);
+        (service, bx, taken)
+    }
+
+    #[test]
+    fn when_the_box_reads_twice_then_the_second_skips_the_network() {
+        let (_service, bx, taken) = setup_silent();
+        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+
+        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+
+        assert_eq!(taken.load(Ordering::SeqCst), 1);
     }
 }
