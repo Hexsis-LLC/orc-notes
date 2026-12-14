@@ -801,6 +801,49 @@ mod given_e1s_blocker_finished {
             assert!(items.is_empty(), "{items:?}");
         }
     }
+
+    mod when_only_e1s_deadline_is_set {
+        use super::*;
+
+        fn act() -> Vec<Value> {
+            let env = with_e1_blocked_and_named();
+            drop_e2(&env);
+            env.write(&["entry", "deadline", "set", "e1", "30d"]);
+            blocker_items_for_e1(&env)
+        }
+
+        #[test]
+        fn then_a_checkpoint_raises_blocker_finished_for_e1() {
+            let items = act();
+            assert_eq!(items.len(), 1, "{items:?}");
+        }
+    }
+
+    mod when_e1_is_given_a_new_next_step_then_only_its_deadline_is_set {
+        use super::*;
+
+        fn act() -> Vec<Value> {
+            let env = with_e1_blocked_and_named();
+            drop_e2(&env);
+            env.write(&[
+                "entry",
+                "next",
+                "e1",
+                "--next-step",
+                "Ship it without approval.",
+                "--next-by",
+                "agent",
+            ]);
+            env.write(&["entry", "deadline", "set", "e1", "30d"]);
+            blocker_items_for_e1(&env)
+        }
+
+        #[test]
+        fn then_a_checkpoint_raises_no_blocker_finished_for_e1() {
+            let items = act();
+            assert!(items.is_empty(), "{items:?}");
+        }
+    }
 }
 
 mod given_an_entry_neither_overdue_nor_stale {
