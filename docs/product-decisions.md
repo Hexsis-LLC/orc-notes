@@ -999,7 +999,7 @@ Revision 2 of the track carries out 1 to 5, with one schema step and new sync bo
 
 ## Install the Orc Notes skill for each managed harness
 
-Accepted on 2026-12-14. The planning of the Cadre track `harness-agent-skills`, after the owner's "Plan it now", raised eleven questions, each with options and a recommendation ([spec](../.cadre/tracks/harness-agent-skills/spec.md#open-questions-for-the-owner), [research](research/agent-skills-per-harness-2026-12-14.md), [pull request #229](https://github.com/Hexsis-LLC/orc-notes/pull/229)). Asked whether to accept every recommendation or to go through them one by one, the owner chose "Accept all ★ (Recommended)". So they accepted the recommendation listed for each question:
+Accepted on 2026-12-14. The planning of the Cadre track `harness-agent-skills`, after the owner's "Plan it now", raised eleven questions, each with options and a recommendation ([spec](../.cadre/tracks/harness-agent-skills/spec.md#questions-and-the-owners-answers), [research](research/agent-skills-per-harness-2026-12-14.md), [pull request #229](https://github.com/Hexsis-LLC/orc-notes/pull/229)). Asked whether to accept every recommendation or to go through them one by one, the owner chose "Accept all ★ (Recommended)". So they accepted the recommendation listed for each question:
 
 - **Q1, harnesses:** the first release manages all four: Claude Code, Codex, Antigravity, and Grok Build.
 - **Q2, folders:** Claude Code's copy goes into its own skill folder, and one copy for Codex, Antigravity, and Grok Build into the shared `~/.agents/skills/`, which all three read.
