@@ -6,7 +6,12 @@
 //! A write on this machine makes each one fresh and records it, so its
 //! operation can carry them; replaying an operation hands back the ones it
 //! recorded, in the same order, so every machine names the rows it adds the
-//! same way. The database reaches the scope through the SQL functions
+//! same way. A row two machines can make apart under one name, such as a
+//! friction key, takes a global ID derived from that name instead
+//! ([`derived_gid`], [`next_gid_as`]), still recorded, and a replay that
+//! finds the row already held here under the next recorded global ID
+//! passes over it without making it ([`pass_over_gid`]). The database
+//! reaches the scope through the SQL functions
 //! [`register`] adds: an insert trigger gives each synced row its global ID
 //! with `orcnotes_gid()`, and each history row its operation, machine, and
 //! time applied.

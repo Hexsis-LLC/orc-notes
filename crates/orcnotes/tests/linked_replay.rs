@@ -1701,12 +1701,17 @@ mod friction_on_one_key {
     /// Records friction on [`KEY`] in `session` on `env`, with `note`, and
     /// returns its operation.
     pub fn record(env: &Env, session: &str, how: Recording, note: &str) -> String {
+        record_as(env, session, how, "shell", note)
+    }
+
+    /// [`record`], as friction of `kind`.
+    pub fn record_as(env: &Env, session: &str, how: Recording, kind: &str, note: &str) -> String {
         match how {
             Recording::FrictionAdd => {
                 write_in(
                     env,
                     session,
-                    &["friction", "add", "shell", "--key", KEY, "--note", note],
+                    &["friction", "add", kind, "--key", KEY, "--note", note],
                 );
             }
             Recording::CheckpointSettle => {
@@ -1730,7 +1735,7 @@ mod friction_on_one_key {
                         "--outcome",
                         "recorded",
                         "--friction-kind",
-                        "shell",
+                        kind,
                         "--friction-key",
                         KEY,
                         "--friction-note",
@@ -1742,25 +1747,63 @@ mod friction_on_one_key {
         last_op(env)
     }
 
+    /// What a race left: the service, the mac, and the pc, then the key's
+    /// global ID on the machine that recorded first, as it recorded it, and
+    /// the other machine's operation.
+    pub struct Raced {
+        /// Kept running until the race is dropped.
+        pub _service: SyncService,
+        pub mac: Env,
+        pub pc: Env,
+        pub first_key_gid: String,
+        pub second_op: String,
+    }
+
     /// The mac and the pc each record friction on [`KEY`] the way `how`
-    /// says: `first` records and syncs, then the other records before it
-    /// has caught up, and both sync.
-    pub fn race(
+    /// says: `first` records and syncs, then the other records friction of
+    /// `second_kind` before it has caught up, and both sync.
+    pub fn race_as(
         (service, mac, pc): (SyncService, Env, Env),
         first: First,
         how: Recording,
-    ) -> (SyncService, Env, Env) {
+        second_kind: &str,
+    ) -> Raced {
         let (one, one_session, one_note, other, other_session, other_note) = match first {
             First::Mac => (&mac, "s1", "From the mac.", &pc, "p1", "From the pc."),
             First::Pc => (&pc, "p1", "From the pc.", &mac, "s1", "From the mac."),
         };
         record(one, one_session, how, one_note);
+        let first_key_gid = key_gid(one);
         one.ok(&["sync", "now"]);
-        record(other, other_session, how, other_note);
+        let second_op = record_as(other, other_session, how, second_kind, other_note);
         other.ok(&["sync", "now"]);
         one.ok(&["sync", "now"]);
         other.ok(&["sync", "now"]);
-        (service, mac, pc)
+        Raced {
+            _service: service,
+            mac,
+            pc,
+            first_key_gid,
+            second_op,
+        }
+    }
+
+    /// [`race_as`], both machines recording shell friction.
+    pub fn race(machines: (SyncService, Env, Env), first: First, how: Recording) -> Raced {
+        race_as(machines, first, how, "shell")
+    }
+
+    /// The first global ID `op`, on `env`, records for a new row.
+    pub fn first_new_gid(env: &Env, op: &str) -> String {
+        let envelope: String = one(
+            env,
+            &format!("SELECT envelope FROM sync_outbox WHERE op = '{op}'"),
+        );
+        let envelope: Value = serde_json::from_str(&envelope).unwrap();
+        envelope["body"]["new"]["gids"][0]
+            .as_str()
+            .unwrap_or_else(|| panic!("no new global ID: {envelope}"))
+            .to_owned()
     }
 
     pub fn conflicts(env: &Env) -> i64 {
@@ -1798,24 +1841,27 @@ mod friction_on_one_key {
             mod $name {
                 use super::*;
 
-                fn act() -> (SyncService, Env, Env) {
+                fn act() -> Raced {
                     race(setup(), $first, $how)
                 }
 
                 #[test]
                 fn then_neither_machine_records_a_sync_conflict() {
-                    let (_service, mac, pc) = act();
+                    let raced = act();
 
-                    assert_eq!((conflicts(&mac), conflicts(&pc)), (0, 0));
+                    assert_eq!((conflicts(&raced.mac), conflicts(&raced.pc)), (0, 0));
                 }
 
+                // Fails without #224's fix only once a replay that makes
+                // fewer rows than it recorded leaves none of them (#227):
+                // until then the conflicting replay keeps the occurrence.
                 #[test]
                 fn then_both_machines_hold_both_occurrences_on_the_key() {
-                    let (_service, mac, pc) = act();
+                    let raced = act();
 
                     let both = ["From the mac.", "From the pc."];
                     assert_eq!(
-                        (notes(&mac), notes(&pc)),
+                        (notes(&raced.mac), notes(&raced.pc)),
                         (
                             both.map(String::from).to_vec(),
                             both.map(String::from).to_vec()
@@ -1824,10 +1870,14 @@ mod friction_on_one_key {
                 }
 
                 #[test]
-                fn then_both_machines_name_the_key_by_the_same_global_id() {
-                    let (_service, mac, pc) = act();
+                fn then_the_second_operation_names_the_key_by_the_first_machines_global_id() {
+                    let raced = act();
+                    let second = match $first {
+                        First::Mac => &raced.pc,
+                        First::Pc => &raced.mac,
+                    };
 
-                    assert_eq!(key_gid(&mac), key_gid(&pc));
+                    assert_eq!(first_new_gid(second, &raced.second_op), raced.first_key_gid);
                 }
             }
         };
@@ -1858,6 +1908,9 @@ mod friction_on_one_key {
         );
     }
 
+    // These guard #224's fix rather than reproduce its bug, which a key
+    // both machines already hold never had: they fail when a replay passes
+    // over a recorded global ID the key here doesn't have.
     mod given_a_key_both_machines_hold_with_a_global_id_from_before_the_change {
         use super::*;
 
@@ -1865,7 +1918,7 @@ mod friction_on_one_key {
         /// the key's global ID is then set to [`OLD_GID`] on both, as one
         /// made fresh before #224, and both record on it again, the mac
         /// first.
-        fn act() -> (SyncService, Env, Env) {
+        fn act() -> Raced {
             let (service, mac, pc) = setup();
             record(&mac, "s1", Recording::FrictionAdd, "Before.");
             mac.ok(&["sync", "now"]);
@@ -1878,14 +1931,14 @@ mod friction_on_one_key {
 
         #[test]
         fn then_neither_machine_records_a_sync_conflict() {
-            let (_service, mac, pc) = act();
+            let Raced { mac, pc, .. } = act();
 
             assert_eq!((conflicts(&mac), conflicts(&pc)), (0, 0));
         }
 
         #[test]
         fn then_both_machines_hold_all_three_occurrences_on_that_key() {
-            let (_service, mac, pc) = act();
+            let Raced { mac, pc, .. } = act();
 
             let all = ["Before.", "From the mac.", "From the pc."].map(String::from);
             assert_eq!(
@@ -1900,6 +1953,8 @@ mod friction_on_one_key {
         }
     }
 
+    // A guard too: it fails when a replay passes over a recorded global ID
+    // whatever the key here is named by.
     mod given_the_mac_holds_the_key_under_another_global_id_than_the_pcs_write_records {
         use super::*;
 
@@ -1930,6 +1985,36 @@ mod friction_on_one_key {
                     &format!("SELECT COUNT(*) FROM sync_conflicts WHERE op = '{op}'")
                 ),
                 1
+            );
+        }
+    }
+
+    // What #224's fix keeps, with or without it: a key keeps its kind, so
+    // another kind recorded on it still conflicts (T6.7).
+    mod given_a_key_neither_machine_holds_yet_when_the_second_records_it_as_another_kind {
+        use super::*;
+
+        /// The mac records shell friction on [`KEY`] and sends it; the pc,
+        /// before it has the mac's, records it as a tool gap, and both sync.
+        fn act() -> Raced {
+            race_as(setup(), First::Mac, Recording::FrictionAdd, "tool-gap")
+        }
+
+        #[test]
+        fn then_each_machine_records_one_sync_conflict() {
+            let raced = act();
+
+            assert_eq!((conflicts(&raced.mac), conflicts(&raced.pc)), (1, 1));
+        }
+
+        #[test]
+        fn then_the_conflict_on_each_machine_is_the_pcs_operation() {
+            let raced = act();
+            let of = |env: &Env| -> String { one(env, "SELECT op FROM sync_conflicts") };
+
+            assert_eq!(
+                (of(&raced.mac), of(&raced.pc)),
+                (raced.second_op.clone(), raced.second_op.clone())
             );
         }
     }
