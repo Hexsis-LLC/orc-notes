@@ -91,9 +91,45 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
   - Agreement search over `docs/`, `GLOSSARY.md`, the skill, and the CLI's help text for the changed refusals and `--text`. Searched for: `--text`, "title or body", `TRANSITION_NOT_ALLOWED`, "allowed statuses", and `HUMAN_NOTE_REQUIRED`, `HUMAN_STEP_NEEDS_HUMAN_STATUS`.
   - Fixed: the `--text` help in `cli.rs` ("Only entries whose title or body contains this text"), the skill's `HUMAN_NOTE_REQUIRED` row, and the bench line in `cli.md`.
   - Left as it is: ADR 0004's example envelope with empty `details`, which illustrates the envelope, not this code's details.
+- T2.6: `scripts/bench-cli.sh` at b579b859: `entry list --text` 12.1 ms over 1,000 entries and 5,000 log lines; reads average 10.6 ms, writes 23.9 ms, the slowest a `log add` opening a checkpoint at 64.3 ms. `scripts/bench-desktop.sh` at c0091c30: every read under 7 ms, `entries (text filter)` 2.2 ms. The desktop app's `entries` command calls `entry::list`, so its text filter searches the same places and its JSON carries `matched_in` with a text filter; `scripts/test-desktop.sh` passes. PR #223 opened at 3f900eb2.
+- T2.7, headless, at 3f900eb2's product code, on temporary `HOME`, `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR`:
+  - `entry status e1 done` from `needs-human` was refused with the path `needs-human, doing, done`, the two `entry status` commands, and `orcnotes workflow transition add work --from needs-human --to done --session umv` (AC-007).
+  - `entry next e2 --next-step "Ask the user's OK" --next-by human` on an entry in `doing` was refused, advising `--next-step 'Ask the user'\''s OK'` (AC-008).
+  - `entry edit e1 --append` on `needs-human` was refused with the keep-the-note advice; `entry human-note e1 > kept.md`, then the same edit with `--human-note-file kept.md`, succeeded (version 3), and the note was byte-for-byte the note written before (AC-009).
+  - AC-010's workspace: `--text '#212'` listed e1 with `matched in: body` and "1 finished entry also matches; add --all to list it."; `#213` listed e2 with `matched in: log`; `21` listed e1 and e2; `#21` listed e2 only. JSON gave `matched_in: ["body"]` and `finished_matches: 1`.
+
+- Review round 1 of #223 fixes (141d4948), each test seen failing first (16 of them):
+  - M1: the transition advice quotes the workflow, status and session names with `renamed::shell_word`, now in the core and shared with `log add`'s advice, for any name outside `[A-Za-z0-9._/-]`. Tests run both the path's commands and the add command with a status `in review`.
+  - M2: the advised `workflow transition add` out of a done-group status takes `--requires-reason`, so following it can't reopen an entry without a reason. A test checks that the next move is refused with `REASON_REQUIRED`.
+  - M3: `shortest_path` never steps into a done-group or needs-human status in the middle of a path; with no other path, the refusal gives only the add command. Tests cover `doing` to `todo` and a status reached only through `needs-human`.
+  - M4: `entry::edit` keeps the stored note's bytes when the given note equals it after `trim_end`, so a note printed to a file and given back records no note change. Tests cover a note with no trailing line break and one with two.
+  - L1: `move_requires_reason`'s doc comment is back on it.
+  - L2: an advised command holding a backtick goes in a two-backtick code span (`human_step::code_span`).
+  - L3: `entry list --overdue --text` prints `matched in:` and the finished line, and gives `finished_matches`.
+  - L4: `transition_advice`'s `run_command` splits with `support::shell_words`.
+  - L5: the human-note test asserts only that e3 isn't listed.
+  - The skill says a path never passes through a finished or needs-human status, and that the advised transition out of a finished status takes `--requires-reason`.
+
+- Review round 2 of #223 fixes, each test seen failing first:
+  - M: `entry list --overdue --text` gives `finished_matches: 0` and no finished line, since no finished entry is ever overdue and `--overdue --all` lists none.
+  - L1: `renamed::flag` gives a flag's value after `=` when it starts with `-`. `renamed::command` puts the positional arguments after `--`, with the flags first, when a name or text starts with `-`. Tests run the advised commands with a status `-x` and a log line `- Fourth.`, and check that a step starting with `-` still runs.
+  - L2: `renamed::code_span` fences a command with one more backtick than its longest run of backticks, padding with a space when it starts or ends with one. The transition refusal's spans use it, and so do the human-step advice and the drift refusal's same-command `log add`. Tests use a status ``in`review`` and a log line holding a backtick.
+  - The pre-existing bug on `main`: `human_step`'s `workflow transition add` advice quotes its names and takes `--requires-reason` out of a done-group status. A test checks the next move is refused with `REASON_REQUIRED`.
+  - Also: every human-step advice and phase 1's `log add` same-command advice now build their commands with `flag` and `command`; the line text stays always quoted (`Arg::Text`), so phase 1's pinned `'Fourth.'` holds. `tests/advice_words.rs` covers the helpers.
+  - Left as it is: a name holding a backtick in the refusal's prose, such as `'in`review'`, can still upset a Markdown renderer. Agents read the text as it is, and every command is in a span it can't end.
+
+- Merge of `origin/main` at 259d3c97 (sync phase 6, #206) as 0c8d359c. The one conflict was the skill's Entries section: phase 2's `--text` sentences in the `entry list` bullet and main's sync wording in the history bullet, both kept. Phase 2 adds no operation, body version, table or schema, so nothing needs a route, a `LOCAL_TABLES` entry or schema 13. `linked_replay` gains a test of `entry edit` keeping a printed note on a linked workspace: the mac applies it with the note byte-for-byte as it was.
+- Review round 3 of #223 fixes (c53faa47), each test seen failing first:
+  - L1: the human-step advice that leaves the status to fill (after a workflow move or restore) puts its flags first and `-- <entry> <status>` when a listed status starts with `-` (`renamed::command_with`); the follow-up advice, which can't see the statuses, always does. Tests run both with a status `-human` and check the entry moved.
+  - L2: the advised move gives `--reason <text>` where `move_requires_reason` says so. A test runs it on a reopen whose transition to `needs-human` requires a reason.
+  - L3: three test names now say what they assert.
+  - Left for #225: older advice on `main` that prints a name starting with `-` bare.
 
 ### Decisions and corrections
 
+- Review round 2: an advised command must parse for every name `validate_name` allows. Use the `=` form for a value and `--` before positional arguments only when a name starts with `-`, so the usual advice keeps the form the skill teaches.
+- Review M3 (the orchestrator's decision): a path that finishes the entry, or shows it as waiting on the person, on the way isn't a path to advise. With no other path, the refusal gives only the add command.
+- Review M2: advice that adds a transition must keep the workflow's holds. A transition out of a finished status reopens, so it requires a reason, as the baseline's reopening transitions do.
 - With exactly 1 finished match, the line reads "1 finished entry also matches; add --all to list it.", and with more, FR-016's "<n> finished entries also match; add --all to list them.". With none, there is no line, and the JSON gives `finished_matches: 0`.
 - `finished_matches` is 0, not left out, when the filter already lists finished entries (`--deleted`, `--group`, or `--status`), since FR-016 has it present whenever `--text` is given without `--all`.
 - FR-012 adds no details field: the advice is text only, so the refusal's details stay as the contract has them.
@@ -105,8 +141,8 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
 
 ### Phase completion
 
-- Commit: pending
-- Human verification: pending
+- Commit: 9a000ec956f6e25d395f0029f52fb6a51fae561b (PR #223, with origin/main 259d3c97 merged in at 0c8d359c; CI `task check` green at this head).
+- Human verification: none needed. T2.7 ran headless by the agent, on temporary data, at 3f900eb2's product code, under the decision to let agents run every check headless; the review rounds' fixes are covered by their tests at 9a000ec9.
 
 ## Phase 3: The owner's answers of 2026-12-14
 

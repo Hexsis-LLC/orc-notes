@@ -13,7 +13,7 @@
   "executionId": "2026-12-13T18-51-35-823Z",
   "trackId": "agent-friction",
   "status": "in_progress",
-  "checkpoint": "T2.5:completed",
+  "checkpoint": "P2:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -367,15 +367,15 @@
       "dependencies": [
         "P1"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "9a000ec956f6e25d395f0029f52fb6a51fae561b",
+      "mergeCommit": "9a000ec956f6e25d395f0029f52fb6a51fae561b",
+      "verification": "All phase 2 tasks T2.1-T2.7 completed; CI task check green at 9a000ec956f6e25d395f0029f52fb6a51fae561b (PR #223, origin/main 259d3c97 merged in at 0c8d359c); headless verification recorded at T2.7; phase learning and completion lines written in learning.md.",
+      "approval": "Track approval mode (persisted at execution start); the orchestrator, under the owner's standing rules, directed completing phase 2 after reading CI green at 9a000ec9.",
       "blocker": null
     },
     "T2.1": {
@@ -620,16 +620,70 @@
         "P1",
         "T2.5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "9a000ec956f6e25d395f0029f52fb6a51fae561b",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "scripts/bench-cli.sh at b579b859: entry list --text 12.1 ms over 1,000 entries and 5,000 log lines; reads average 10.6 ms, writes 23.9 ms. scripts/bench-desktop.sh at c0091c30: every read under 7 ms. PR #223 opened at 3f900eb2; review rounds 1-3 and the merge review fixed (141d4948, 6d9bb33b, c53faa47, 9a000ec9); origin/main 259d3c97 merged in as 0c8d359c. Affected checks before each push: crate tests, clippy -D warnings, fmt --check, scripts/check-names.sh, on temporary HOME/ORCNOTES_DATA_DIR/CLAUDE_CONFIG_DIR. CI task check green at 9a000ec956f6e25d395f0029f52fb6a51fae561b, read with gh run list.",
+      "approval": "Track approval mode (persisted at execution start); the orchestrator, acting under the owner's standing rules, directed this bookkeeping after reading CI green at 9a000ec9.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "App text filter searches the same places as the CLI (orchestrator approved); the app never surfaces human-note text.",
+          "A path never steps into a done-group or needs_human status midway; with no other path only the transition add command is advised (orchestrator's M3 decision).",
+          "Older dash-led advice on main stays out of this PR (issue #225)."
+        ],
+        "failedApproaches": [
+          "Splitting advised commands on whitespace in tests; replaced by support::shell_words."
+        ],
+        "openQuestions": [],
+        "nextAction": "Record T2.7 headless verification and complete P2; phase 3 starts on a later instruction.",
+        "sources": [
+          {
+            "path": ".cadre/tracks/agent-friction/learning.md",
+            "sha256": "90b82b141be14c3707e4ae762a5680e05c65fb03495f1039541dcb4f2362626a"
+          },
+          {
+            "path": ".cadre/tracks/agent-friction/plan.md",
+            "sha256": "cb19cc44e5e5a01ace9833313e0fa92e99c3489a6e31b4b17ce0cc3f6675bc50"
+          },
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "dac1f46f5a12a7e6a9d8d1cdbdf23029f0da8cb62d9ddf25a24bb4835d2df633"
+          },
+          {
+            "path": "crates/orcnotes-core/src/renamed.rs",
+            "sha256": "e0ae37ba6288c7bbe12af7e759aa14e94a6dfb01e6816e5c25c75be4f0e107d9"
+          },
+          {
+            "path": "crates/orcnotes-core/src/human_step.rs",
+            "sha256": "6944e702d3b46f762af5f67d36f0ff79a64f9b5ed8babdc3c83b627eb1cbdede"
+          },
+          {
+            "path": "crates/orcnotes-core/src/workflow.rs",
+            "sha256": "40df9c871916da6f1e8fe961a3b9b0ad605b953ad435bf38ea7f98c6e466f77c"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/entry.rs",
+            "sha256": "aa509143603c3d3e5062517cab0bcf1e6345b2d18472ff93a73d52a9248ed368"
+          },
+          {
+            "path": "crates/orcnotes/tests/linked_replay.rs",
+            "sha256": "766e38155b13a9779732e83f97f517c6b0c295e2d85b4cb1d8e7166eeb4eb782"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "91b4e8961d5c5be2b47330426e80783d26ba3d66af5a022e2e244ab910e4bca5"
+          },
+          {
+            "path": "scripts/bench-cli.sh",
+            "sha256": "e39d6b2eaabcd8beeaeb4aad1c2a7c5e09de01248d177a5da42ae0477a26ad58"
+          }
+        ]
+      }
     },
     "T2.7": {
       "id": "T2.7",
@@ -644,15 +698,15 @@
         "T2.5",
         "T2.6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "9a000ec956f6e25d395f0029f52fb6a51fae561b",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Headless by the agent on temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, at 3f900eb2's product code: AC-007 entry status from needs-human to done refused with the path needs-human, doing, done, its two entry status commands and the workflow transition add command; AC-008 entry next --next-by human on an entry in doing refused, advising a correctly shell-quoted --next-step; AC-009 entry edit --append on needs-human refused with keep-the-note advice, then entry human-note > kept.md and the same edit with --human-note-file succeeded with the note byte-for-byte unchanged; AC-010 --text '#212' / '#213' / '21' / '#21' listed the expected entries with matched in lines and the finished-matches line, and JSON gave matched_in and finished_matches. The review rounds' fixes after 3f900eb2 are covered by their tests, green in CI task check at 9a000ec9. Details in learning.md Phase 2.",
+      "approval": "Track approval mode: phase-level verification is autonomous; under the owner's decision that agents run every check headless, no owner hands-on check is needed. The orchestrator directed recording it.",
       "blocker": null
     },
     "P3": {
