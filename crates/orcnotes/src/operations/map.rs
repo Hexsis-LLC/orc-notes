@@ -607,6 +607,7 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                     next_step,
                     next_by,
                     runs_on,
+                    no_promise,
                 }),
             ..
         }) => Operation::LogAdd(n.body(op::LogAdd {
@@ -620,6 +621,7 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                 }),
                 _ => None,
             },
+            no_promise: *no_promise,
         })?),
         Command::Friction(friction) => match friction {
             FrictionCommand::Add { kind, key, note } => {
@@ -929,6 +931,7 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             clear_body,
             human_note,
             next_step,
+            human_note_unchanged,
         } => Operation::EntryEdit(n.body(op::EntryEdit {
             entry: n.entry(entry)?,
             title: title.clone(),
@@ -937,6 +940,7 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             clear_body: *clear_body,
             human_note: human_note.human_note.clone(),
             next_step: n.optional(next_step)?,
+            human_note_unchanged: *human_note_unchanged,
         })?),
         EntryCommand::Status {
             entry,
@@ -991,13 +995,23 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
         EntryCommand::Next {
             entry,
             next_step,
+            next_by,
+            runs_on,
             revisit,
+            still_current,
+            note,
             wake_on,
             reason,
         } => Operation::EntryNext(n.body(op::EntryNext {
             entry: n.entry(entry)?,
-            next_step: n.required(next_step)?,
+            next_step: match (next_step, next_by) {
+                (Some(text), Some(by)) => Some(n.next_step(text, by, runs_on.as_deref())?),
+                _ => None,
+            },
             revisit: revisit.clone(),
+            still_current: still_current.then(|| op::StillCurrent {
+                note: note.clone().unwrap_or_default(),
+            }),
             wake_on: wake_on.as_ref().map(|id| n.entry(id)).transpose()?,
             wake_since: n.wake_since(wake_on)?,
             reason: reason.clone(),
@@ -1689,6 +1703,7 @@ pub fn command_of(
                 clear_body: a.clear_body,
                 human_note: note_flags(&a.human_note),
                 next_step: n.optional(&a.next_step)?,
+                human_note_unchanged: a.human_note_unchanged,
             })
         }
         Operation::EntryStatus(b) => {
@@ -1719,13 +1734,20 @@ pub fn command_of(
             to_session: n.session(&b.args.to_session)?,
             reason: b.args.reason.clone(),
         }),
-        Operation::EntryNext(b) => entry(EntryCommand::Next {
-            entry: n.entry(&b.args.entry)?,
-            next_step: n.required(&b.args.next_step)?,
-            revisit: b.args.revisit.clone(),
-            wake_on: b.args.wake_on.as_ref().map(|id| n.entry(id)).transpose()?,
-            reason: b.args.reason.clone(),
-        }),
+        Operation::EntryNext(b) => {
+            let next = b.args.next_step.as_ref().map(|next| n.required(next)).transpose()?;
+            entry(EntryCommand::Next {
+                entry: n.entry(&b.args.entry)?,
+                next_step: next.as_ref().map(|next| next.next_step.clone()),
+                next_by: next.as_ref().map(|next| next.next_by.clone()),
+                runs_on: next.and_then(|next| next.runs_on),
+                revisit: b.args.revisit.clone(),
+                still_current: b.args.still_current.is_some(),
+                note: b.args.still_current.as_ref().map(|still| still.note.clone()),
+                wake_on: b.args.wake_on.as_ref().map(|id| n.entry(id)).transpose()?,
+                reason: b.args.reason.clone(),
+            })
+        }
         Operation::EntryTouch(b) => entry(EntryCommand::Touch {
             entry: n.entry(&b.args.entry)?,
             note: b.args.note.clone(),
@@ -1834,6 +1856,7 @@ pub fn command_of(
                     .and_then(|next| next.next_step.runs_on.as_ref())
                     .map(|machine| n.machine(machine))
                     .transpose()?,
+                no_promise: b.args.no_promise,
             }),
         }),
         Operation::FrictionAdd(b) => Command::Friction(FrictionCommand::Add {

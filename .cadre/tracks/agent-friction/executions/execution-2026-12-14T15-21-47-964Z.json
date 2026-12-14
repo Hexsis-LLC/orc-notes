@@ -1,0 +1,1275 @@
+{
+  "decisionAuthority": {
+    "policyVersion": 1,
+    "policy": "ask",
+    "originExecutionId": "2026-12-14T15-21-47-964Z",
+    "authorizedAt": "2026-12-14T15:21:47.964Z",
+    "authorization": "Explicit implementation invocation",
+    "baseline": "46d0ce5b15e94332520d573aa16224d5102f1084beb3e5aa36653567ac383dc7"
+  },
+  "decisions": [],
+  "previousExecutionId": "2026-12-14T14-07-34-193Z",
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-14T15-21-47-964Z",
+  "trackId": "agent-friction",
+  "status": "in_progress",
+  "checkpoint": "P3:completed",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 4,
+  "planCommit": "303821cc80098fa6252ca479fab9c5e28ccac8db",
+  "planSource": ".cadre/tracks/agent-friction/plan.md",
+  "graphDigest": "5e26dfe157ac0168928f111ef014f8f49007ab8567d99281108b178210092567",
+  "baseCommit": "303821cc80098fa6252ca479fab9c5e28ccac8db",
+  "startedAt": "2026-12-14T15:21:47.964Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7db9e1eb915f0d01cdf1f08cef740f587544270d",
+      "mergeCommit": "7db9e1eb915f0d01cdf1f08cef740f587544270d",
+      "verification": "Every phase 1 node is complete: T1.1 d4451907, T1.2 f9e37097, T1.3 eac362cc, T1.4 137fe99a, T1.5 24036f23, T1.6 796ba70c, T1.7 and T1.8 at 7db9e1eb (review rounds 1 and 2 fixed, main merged by merge commit at 2863d5a2). CI task check green at 7db9e1eb915f0d01cdf1f08cef740f587544270d. The phase's learning is recorded in learning.md, including T1.6's agreement-search result.",
+      "approval": "Track approval mode: regular phase work and phase verification run under persisted-mode authorization; the orchestrator directed completing phase 1 in Cadre.",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "settle-output",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d4451907a23d7f37d49e1880d0c18c706c36ec1b",
+      "mergeCommit": null,
+      "verification": "Test first (seen red, then green): cargo test -p orcnotes --test checkpoint_text (22 passed) at d4451907; with T1.1 alone the full CLI suite passed earlier; cargo clippy -p orcnotes --all-targets -D warnings clean; cargo fmt; scripts/check-names.sh after git add.",
+      "approval": "Track approval mode: the plan revision 2 approved by the orchestrator for the owner; regular phase work runs autonomously.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "remaining() prints one line: '<id> has N pending item(s); next: <pending_line>. All of them: `orcnotes checkpoint show --session <s>`.', or 'fully settled'; JSON unchanged."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Skill and docs describe the one-line settle output (T1.6).",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/checkpoint.rs",
+            "sha256": "6d3005318d69b37ab135dd7bb1a0d38a5506e6d4e401d23600992934eaab7a57"
+          },
+          {
+            "path": "crates/orcnotes/tests/checkpoint_text.rs",
+            "sha256": "c1e7841149bd2a3f01b38a6596e4c65bb928d8d4e69ec2413398f28c3415048e"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "friction-settle",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f9e370973f6b7fe7fbdb6005588f9e60efabb55f",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --test friction_settle (22 passed), --test operations (83 passed, body-version tests for checkpoint.settle v1 and v2), --test checkpoint_text, --test replay, and the contract unit tests at f9e37097; clippy -D warnings clean (CheckpointCommand::Settle boxes FrictionFlags for clippy::large_enum_variant); cargo fmt; check-names after git add. Honest note: T1.2's tests were written after its core code, not seen red first.",
+      "approval": "Track approval mode: the plan revision 2 approved by the orchestrator for the owner; regular phase work runs autonomously.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "checkpoint::settle_recording records each GivenFriction through friction::add (count_write for each occurrence after the first) and then settles, in one session_write_with(skipping_checkpoint) transaction; non-recorded outcomes and non-friction items are refused with INVALID_INPUT.",
+          "Mismatched --friction-kind/--friction-key/--friction-note counts are a usage error (WrongNumberOfValues, exit 2).",
+          "CheckpointSettle body version 2 carries friction [{friction_kind,key,note}]; set_body_version writes v2 only when friction is given."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "ADR 0019 note for the body version; skill Friction and Checkpoints (T1.6).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/checkpoint.rs",
+            "sha256": "736a844343bb5635aebdb8cdf204b19520b56274e2ea261b9198399455782353"
+          },
+          {
+            "path": "crates/orcnotes/tests/friction_settle.rs",
+            "sha256": "887bb95f7e206e90e53dbd63369e22f4e533bcfc1be82b2ced289387e76717be"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/operation.rs",
+            "sha256": "8cf6fdffa9f7ea1c63583ce4005534730ec05aa5c111319ef0956369b6b31539"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "log-next-step",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "eac362cc2a77bd90c9c9dc46fba343dd980b5afc",
+      "mergeCommit": null,
+      "verification": "Test first (seen red, then green): cargo test -p orcnotes --test log_next_step (22 passed, including a test that runs the ENTRY_DRIFTING refusal's new same-command advice), --test operations (85 passed, log.add v1 and v2), --test retro_refusals at eac362cc; clippy -D warnings clean; cargo fmt; check-names after git add.",
+      "approval": "Track approval mode: the plan revision 2 approved by the orchestrator for the owner; regular phase work runs autonomously.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "log::add_giving_next_step requires exactly one entry with a next step, the entry in the acting session; the line skips that entry's drift and the next step is set in the line's transaction; JSON adds data.next.",
+          "WriteOptions::logging_next_step lets an overdue entry's new next step resolve ENTRIES_OVERDUE exactly as entry next does (parity: resolving lets the whole hold through); the checkpoint still holds.",
+          "drift::offering_same_command puts 'give it in this same command, `orcnotes log add ... --next-step <new step> --next-by <owner> --session <s>`, or' into the one-entry refusal."
+        ],
+        "failedApproaches": [
+          "An overdue test expecting only the named entry to be let through was wrong: the existing resolving path lets the whole hold through, so the test now asserts parity with entry next."
+        ],
+        "openQuestions": [],
+        "nextAction": "Skill Session log and Drift sections; ADR 0019 note (T1.6).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/log.rs",
+            "sha256": "13b52e09a3eeebefc2af2034d1103a10b138d12d257fedf9f84fb66aa728aeb5"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/log.rs",
+            "sha256": "d8fcc4adeed1cb45cfb1901079dafb174c775f28f64c5166b3329faf9028e048"
+          },
+          {
+            "path": "crates/orcnotes/tests/log_next_step.rs",
+            "sha256": "ebc998f900dee7b31166b390e5371af23366d973aefb49e27c2984f9d3c0c320"
+          },
+          {
+            "path": "crates/orcnotes-core/src/session_work.rs",
+            "sha256": "364c29da8b7c3296ec83f2a87f35fb36f92aafe4f28702806a9e14d3a164b151"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "context-check-advice",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "137fe99a493d4a6d04897e0a5fd7db5c9bfad83b",
+      "mergeCommit": null,
+      "verification": "Test first (seen red, then green): cargo test -p orcnotes --test context_check (70 passed) and --test retro_refusals (13 passed) at 137fe99a, including session check --have-all straight after the refusal then the write, the --reload form then the write, and --have-all still refused after a later write; clippy -D warnings clean; cargo fmt; check-names after git add.",
+      "approval": "Track approval mode: the plan revision 2 approved by the orchestrator for the owner; regular phase work runs autonomously.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The CONTEXT_CHECK refusal message is the full session check listing (context_check::list_lines + answer_lines) with details.instructions [{id,layer,cadence,cue}]; main.rs records the print through context_check::record_refused_print after log_refusal_in, on every refusal including repeats.",
+          "retro_refusals: a context-check refusal now changes only session_check_prints; the advice test runs the advised --have-all straight after."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "ADR 0022 dated note that the refusal counts as the print; skill After compaction and refusal order (T1.6).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/context_check.rs",
+            "sha256": "758c8369b45b42b301cbb886c56543295f4f82138c37d9fbf80f7c44c7a99e10"
+          },
+          {
+            "path": "crates/orcnotes/tests/context_check.rs",
+            "sha256": "101e1739a362d559b71a4e55579434a58297491450366b3db4f5277628f27480"
+          },
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "eef09e74cf484496ef8bc99d149fb4872a83fcfdbeef415f6f17352c1e5ff915"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "sync-replay",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2",
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "24036f23b68d7ad6b1733476f1e2a9162b8b1482",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes --test replay (22 passed) at 24036f23: the connected machine's workday now writes a log add --next-step (log.add v2) and a checkpoint settle of a friction item with --friction-kind/--friction-key/--friction-note (checkpoint.settle v2); the full-stream replay and given_a_day_of_work_a_machine_sent (a second machine catching up through the in-process sync service) match the writer's rows, versions and events; the workday's existing log add and settle without the new flags cover body version 1.",
+      "approval": "Track approval mode: the plan revision 2 approved by the orchestrator for the owner; regular phase work runs autonomously.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Covered T1.5 by extending replay.rs work() rather than a new test file, so every replay and catch-up assertion covers the two v2 bodies."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.6 skill and docs.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/replay.rs",
+            "sha256": "8ec254240210a6f709225619ea5ec9f3039b4cd59d99af2f9162cc6352a88c28"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "commitGroup": "p1-skill-docs",
+      "id": "T1.6",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "796ba70c87b29c3056385b50558f781bc47b6f97",
+      "mergeCommit": null,
+      "verification": "Test first: five new skill_text tests (the Friction section gives the one-command friction settle, Checkpoints names each friction flag, Session log gives log add --next-step, Drift names it, After compaction says the refusal counts as that print) seen red, then green: cargo test -p orcnotes --test skill_text (17 passed), --test skill_gate, --test skills, --test skill_ack all green. task fmt run (no further changes). check-names after git add. Agreement search over docs/, the skill and .cadre/product.md (CONTEXT_CHECK 'one line', 'Still pending in', 'print first', 'once you have recorded it with friction add', log add and drift): fixed the skill's error-code rows for ENTRY_DRIFTING and CONTEXT_CHECK and its order-of-refusals lines; what remains is history the amendments supersede (ADR 0022's body under its dated note, the 2026-12-02 register entry under the 2026-12-14 one).",
+      "approval": "Track approval mode: the plan revision 2 approved by the orchestrator for the owner; regular phase work runs autonomously.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADR notes follow the existing convention: a '> Amended on 2026-12-14, ...' block under each ADR's title.",
+          "docs/development/cli.md: the 0.4.0 upgrade notes say what changed since agent-friction for the context check, and Operations explains writing a new body version only when its field is given."
+        ],
+        "failedApproaches": [
+          "A nested code span with escaped backticks in the skill's settle-output sentence; Markdown can't escape backticks in a code span, so the sentence was reworded."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.7: task bench, affected checks, push, open the phase 1 PR, and read CI's task check.",
+        "sources": [
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "67011f5cd5dd87fdc03c0632ddd54702a27bcb77ee2fbf0e5d175d44c57fc420"
+          },
+          {
+            "path": "crates/orcnotes/tests/skill_text.rs",
+            "sha256": "7a2f66a172f16cfe99693cb840bd2626a8a15218c6f0b9b008149144cf5a0bba"
+          },
+          {
+            "path": "docs/adr/0019-typed-sync-operations.md",
+            "sha256": "f7b42a6133efd2e287dd83ea4630ddbe855b711678fa23578c6701afbdb35f3f"
+          },
+          {
+            "path": "docs/adr/0022-compaction-recovery.md",
+            "sha256": "07f6e8bf3b1b28301a8c777380e0cf91b33c907ad95f0ca85b5fb294fc9aae8a"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "22691b650f9794a27cfb877818ff94baf7544554d15f2439f97e82e8aaada931"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "f0bdb45f3cdfed0a584b7d4c515d3b8c43347600d449d089c90805074b5decc4"
+          }
+        ]
+      }
+    },
+    "T1.7": {
+      "commitGroup": "p1-pull-request",
+      "id": "T1.7",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.5",
+        "T1.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7db9e1eb915f0d01cdf1f08cef740f587544270d",
+      "mergeCommit": null,
+      "verification": "task bench passed at 33cc9fe4 (reads 11.0 ms, writes 24.5 ms, every desktop read under 50 ms). PR #222 opened against main. Review round 1 (2 Medium, 4 Low) fixed in 3978609b; main merged by merge commit at 2863d5a2 (one conflict in docs/product-decisions.md, both sides kept); review round 2 (3 Low) fixed in 7db9e1eb. Affected tests, cargo fmt --all --check, clippy -D warnings, and scripts/check-names.sh were run before each push. CI's task check at 7db9e1eb915f0d01cdf1f08cef740f587544270d: completed, success (gh api check-runs).",
+      "approval": "Track approval mode: the plan revision 2 approved by the orchestrator for the owner; the orchestrator relayed both review rounds and confirmed CI green at 7db9e1eb.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "log add gained --runs-on (review M1), carried in log.add v2's next_step.runs_on; the same-command drift advice is offered only in the entry's session (L1)."
+        ],
+        "failedApproaches": [
+          "Running two cargo test runs at once rebuilt the orcnotes binary in the middle of a run and gave spurious failures."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.8 phase verification, then complete P1; the orchestrator merges #222.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/log.rs",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      }
+    },
+    "T1.8": {
+      "id": "T1.8",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5",
+        "T1.6",
+        "T1.7"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7db9e1eb915f0d01cdf1f08cef740f587544270d",
+      "mergeCommit": null,
+      "verification": "Headless, by the agent, on temporary HOME/ORCNOTES_DATA_DIR/CLAUDE_CONFIG_DIR and a temporary git repo, with target/debug/orcnotes. At 33cc9fe4: FR-005 one-command form in the friction item; AC-002 one settle recorded two occurrences with notes and settled the item; the refusals (a log_line item named, unknown kind, mismatched counts exit 2, --outcome none with the flags) recorded nothing; AC-001 one line 'c2 has 3 pending items; next: ...'; AC-003 Friction due: at 3 of 3 and FRICTION_PENDING on the next write; AC-004 the drift refusal's same-command form, run with a real step, wrote the line and the new step; AC-005 two --entry, --next-by human on todo, the current pair on a drifting entry (no line written), and --next-step without --next-by (exit 2) all refused; AC-006 the refusal listed i1 and i2 and named --have-all/--missing/--reload, --have-all straight after then the write succeeded, --reload in s2 then the write succeeded, JSON details.instructions [{id,layer,cadence,cue}]. Repeated at the final head 7db9e1eb: the friction settle, the drift advice naming --runs-on buildbox, and log add --runs-on keeping the machine with drifting false. Not checked by hand: --have-all refused after a later write (context_check tests) and AC-011 two machines (replay.rs on an in-process sync service). CI task check green at 7db9e1eb.",
+      "approval": "Track approval mode: phase verification runs under persisted-mode authorization; every User Manual Verification is the agents' to run headless (plan, decision 'Let agents run every check headless, never the owner'); the orchestrator directed recording T1.8.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9a000ec956f6e25d395f0029f52fb6a51fae561b",
+      "mergeCommit": "9a000ec956f6e25d395f0029f52fb6a51fae561b",
+      "verification": "All phase 2 tasks T2.1-T2.7 completed; CI task check green at 9a000ec956f6e25d395f0029f52fb6a51fae561b (PR #223, origin/main 259d3c97 merged in at 0c8d359c); headless verification recorded at T2.7; phase learning and completion lines written in learning.md.",
+      "approval": "Track approval mode (persisted at execution start); the orchestrator, under the owner's standing rules, directed completing phase 2 after reading CI green at 9a000ec9.",
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "transition-advice",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "afd7ebf21bfa322475230119f802d2341b692c36",
+      "mergeCommit": null,
+      "verification": "Test first (9 of 13 red, then green): cargo test -p orcnotes --test transition_advice (13 passed). Covers needs-human to done giving the path through doing, details.path and details.add_transition, running the add command then the move, running the path's commands with real values, the flags each move needs (--reason, --human-note-file, next step), and a status with no path giving only the add command. The existing entry, output and contract tests pass, plus a new contract pin of the details. Clippy -D warnings and cargo fmt are clean; check-names ran after git add.",
+      "approval": "Track approval mode: plan revision 2 approved by the orchestrator for the owner; the orchestrator directed starting phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "workflow::Workflow::shortest_path is a breadth-first search over allowed_from; ties go to the earlier statuses.",
+          "The first sentence of the refusal stays as it was. The path, then the add command, follow it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Skill Workflows section (T2.5).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "d9598e274b6ff04cf8d9819a6a4127a908ee6d2ae1fbcbea408aa92429b88b9e"
+          },
+          {
+            "path": "crates/orcnotes-core/src/workflow.rs",
+            "sha256": "c26cd6916e40fef326cdeb5540fca163059564b49a91a3cf0a65ee77edc6c571"
+          },
+          {
+            "path": "crates/orcnotes/tests/transition_advice.rs",
+            "sha256": "95860af0c480b6c7aceb0438c61d49d022121003ba8908783a60a2ef72d744da"
+          }
+        ]
+      }
+    },
+    "T2.2": {
+      "commitGroup": "human-step-advice",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d57a02dcc4276fe714bb6c01f18224d017b14ca0",
+      "mergeCommit": null,
+      "verification": "Test first (7 red, then green): cargo test -p orcnotes --test human_step_advice (7 passed) covers entry next, entry edit, entry status, entry workflow, entry restore and entry reopen, each advising --next-step 'Ask the user about it', and a step holding a quote advised as 'Ask for the user'\\''s OK'. The existing human_step and retro_refusals advice-following tests now split the advice as a shell does (support::shell_words); contract, log_next_step, follow_ups and human_note_shape pass. Clippy -D warnings and fmt are clean; check-names ran after git add.",
+      "approval": "Track approval mode: plan revision 2 approved by the orchestrator for the owner; the orchestrator directed starting phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "human_step::ensure_placed shell-quotes the given step in both of its entry status advices; with no step given it keeps <text>.",
+          "Reopen's advice gives an entry status command only when a transition from the finished status reaches a status that needs the human, so that test adds done -> needs-human."
+        ],
+        "failedApproaches": [
+          "Deleting an unfinished entry through the CLI is refused (ENTRY_UNFINISHED), so the restore test marks it deleted through SQL, as human_step.rs does."
+        ],
+        "openQuestions": [],
+        "nextAction": "Skill Next steps section (T2.5).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/human_step.rs",
+            "sha256": "e58da188f08543d2dc563b9754dc5d3982a00f435f2847e300dbb8b899185689"
+          },
+          {
+            "path": "crates/orcnotes/tests/human_step_advice.rs",
+            "sha256": "3f778385ad2844ee905d19a7333169f134fdfc717f93574a965ad4cadba22c6a"
+          },
+          {
+            "path": "crates/orcnotes/tests/support/mod.rs",
+            "sha256": "159994eb705d83b44d335be486f99eaf5b8f98c5dc809c8c1c49d1a78428c48f"
+          }
+        ]
+      }
+    },
+    "T2.3": {
+      "commitGroup": "human-note-advice",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "81131ee5563967712d954fc2bc3bd0aadc926e23",
+      "mergeCommit": null,
+      "verification": "Test first (6 red, then green): cargo test -p orcnotes --test human_note_keep (7 passed) checks the advice gives `orcnotes entry human-note e1 > <path>`, says to check the file, and gives the same entry edit with --human-note-file <path>; following it (printing the note to a file as a shell redirect does, then the same edit with the file) succeeds, appends the text to the body and leaves the human note as it was (AC-009). Affected: CLI human_note_guards, strict_loop, contract, human_note_shape; core human_note_guards, body_validation all pass. Clippy -D warnings and fmt clean; check-names after git add.",
+      "approval": "Track approval mode: plan revision 2 approved by the orchestrator for the owner; the orchestrator directed starting phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The keep-the-note advice is a sentence after the existing one in the body-change refusal in entry::edit only; the refusal of a move into a needs-human status (ensure_human_note_written) is unchanged, since that is not a body change.",
+          "No new details field: FR-012 asks only for the advice text, and the contract's details stay as they were."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Human notes section of the skill (T2.5).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "ef95725d12ff38af275e6a7c25a7bf231e671ac76b72e5db899ad99ec0e67f64"
+          },
+          {
+            "path": "crates/orcnotes/tests/human_note_keep.rs",
+            "sha256": "9a52e4d6e736e5f4930bd5565509bb15eaa7d35ca08b8be8e868a43f9cfe3758"
+          }
+        ]
+      }
+    },
+    "T2.4": {
+      "commitGroup": "text-search",
+      "id": "T2.4",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b579b8595162131a563887bea824f426c4319ffd",
+      "mergeCommit": null,
+      "verification": "CLI test first (19 of 25 red, then green): cargo test -p orcnotes --test text_search (25 passed) covers AC-010 (#212 lists the pull/212 entry with matched in: body and 1 finished match; #213 lists the log-named entry with matched in: log; 21 matches both; #21 matches only #213), whole-number matching (PR 212, #212, start and end, not 2120 or 1212; 212 and #abc stay substrings), next step, checklist and log places in order, human notes never searched, finished_matches present only with --text and without --all. Core: cargo test -p orcnotes-core --test text_search (7 passed, written after the core code). Contract pin for entry list --text data (contract 40 passed). Full orcnotes-core and orcnotes suites pass. Clippy -D warnings and fmt clean; check-names after git add. scripts/bench-cli.sh passed: entry list --text 12.1 ms over 1,000 entries and 5,000 log lines (target under 50 ms); reads average 10.6 ms, writes 23.9 ms.",
+      "approval": "Track approval mode: plan revision 2 approved by the orchestrator for the owner; the orchestrator directed starting phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry::list's WHERE is built by list_conditions, shared with finished_matches through a done-only scope; TextSearch gives one condition per TEXT_PLACES entry (LIKE for the substring, and for #<n> a GLOB '*[^0-9]<n>[^0-9]*' over the column padded with spaces).",
+          "matched_in is computed for the listed entries only (json_each), evaluating the same five conditions as columns.",
+          "finished_matches is 0, not absent, when --deleted, --group or --status already list finished entries; the text line is singular for one match ('1 finished entry also matches; add --all to list it.') and absent for none."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Entries section of the skill and the --text help text (T2.5).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "26e602a499d8bc89b5e11fa7469100c7333b95b10ec50b2172a1feaec22bfd7a"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/text_search.rs",
+            "sha256": "cc57129c15e689c74bf338b4dbf35d95b5ee7419ad30394a3045c2eed23f8e60"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/entry.rs",
+            "sha256": "73d44d798deb968a187c2fec7d573f3714fb0ee6294e7e576348af8915f1ba0d"
+          },
+          {
+            "path": "crates/orcnotes/tests/contract.rs",
+            "sha256": "8b16dc9bc4b9950d589210ce01ee391d7d7224a58273ed3af9db24067789f392"
+          },
+          {
+            "path": "crates/orcnotes/tests/text_search.rs",
+            "sha256": "6b17a92486f820d8c3faab1f95946993d5c0fcb911a6f24cbff721a4bbd8088a"
+          },
+          {
+            "path": "scripts/bench-cli.sh",
+            "sha256": "e39d6b2eaabcd8beeaeb4aad1c2a7c5e09de01248d177a5da42ae0477a26ad58"
+          }
+        ]
+      }
+    },
+    "T2.5": {
+      "commitGroup": "p2-skill-docs",
+      "id": "T2.5",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3",
+        "T2.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c0091c3001c9ee6a7143badacc694643c630e5e3",
+      "mergeCommit": null,
+      "verification": "Six new skill_text tests (Workflows: same two moves recur with the needs-human/done and answered/asked examples, details.path and details.add_transition; Next steps: the quoted step; Human notes: keeping the note; Entries: what --text searches and #<n>) were seen failing against the previous SKILL.md (6 failed), then pass (skill_text 29 passed). skills, skill_ack, skill_gate, old_installs, output_failure, session_log, session_show, contract and core skill tests pass. task fmt ran (Rust, front end, docs Markdown unchanged by it). Clippy -D warnings clean; check-names after git add. Agreement search over docs/, GLOSSARY.md, the skill and the CLI help for --text, 'title or body', TRANSITION_NOT_ALLOWED, 'allowed statuses', HUMAN_NOTE_REQUIRED and HUMAN_STEP_NEEDS_HUMAN_STATUS: fixed the --text help in cli.rs, the skill's HUMAN_NOTE_REQUIRED row and cli.md's bench line; recorded in learning.md Phase 2.",
+      "approval": "Track approval mode: plan revision 2 approved by the orchestrator for the owner; the orchestrator directed starting phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The Workflows section gains a 'Shape the workflows to the work' bullet; the Entries section's TRANSITION_NOT_ALLOWED sentence links to it.",
+          "ADR 0004's example envelope with empty details is left as it is: it illustrates the envelope, not these details."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Push the branch and open the phase 2 PR (T2.6).",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/cli.rs",
+            "sha256": "c0e06d96f9181f6c4be1d3059d23b43bf4915175d7871971be332e0c998497ea"
+          },
+          {
+            "path": "crates/orcnotes/tests/skill_text.rs",
+            "sha256": "19b3780ff332aa8169d7c989de7d31c420ea23943390066b08834bd249dc4618"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "67e4b8e8d094c0496bc05d492b54bb28d253918ed2828124901f21079ce8ef79"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "16befd3e6662e2f7f0f139e82aaee0dd7f7645afb6c73f946b0253e59c11d25d"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "21b0ff5a55b00fc1510b7a2f513b714c93043d0dc7dde0073703779301b1e9af"
+          }
+        ]
+      }
+    },
+    "T2.6": {
+      "commitGroup": "p2-pull-request",
+      "id": "T2.6",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9a000ec956f6e25d395f0029f52fb6a51fae561b",
+      "mergeCommit": null,
+      "verification": "scripts/bench-cli.sh at b579b859: entry list --text 12.1 ms over 1,000 entries and 5,000 log lines; reads average 10.6 ms, writes 23.9 ms. scripts/bench-desktop.sh at c0091c30: every read under 7 ms. PR #223 opened at 3f900eb2; review rounds 1-3 and the merge review fixed (141d4948, 6d9bb33b, c53faa47, 9a000ec9); origin/main 259d3c97 merged in as 0c8d359c. Affected checks before each push: crate tests, clippy -D warnings, fmt --check, scripts/check-names.sh, on temporary HOME/ORCNOTES_DATA_DIR/CLAUDE_CONFIG_DIR. CI task check green at 9a000ec956f6e25d395f0029f52fb6a51fae561b, read with gh run list.",
+      "approval": "Track approval mode (persisted at execution start); the orchestrator, acting under the owner's standing rules, directed this bookkeeping after reading CI green at 9a000ec9.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "App text filter searches the same places as the CLI (orchestrator approved); the app never surfaces human-note text.",
+          "A path never steps into a done-group or needs_human status midway; with no other path only the transition add command is advised (orchestrator's M3 decision).",
+          "Older dash-led advice on main stays out of this PR (issue #225)."
+        ],
+        "failedApproaches": [
+          "Splitting advised commands on whitespace in tests; replaced by support::shell_words."
+        ],
+        "openQuestions": [],
+        "nextAction": "Record T2.7 headless verification and complete P2; phase 3 starts on a later instruction.",
+        "sources": [
+          {
+            "path": ".cadre/tracks/agent-friction/learning.md",
+            "sha256": "90b82b141be14c3707e4ae762a5680e05c65fb03495f1039541dcb4f2362626a"
+          },
+          {
+            "path": ".cadre/tracks/agent-friction/plan.md",
+            "sha256": "cb19cc44e5e5a01ace9833313e0fa92e99c3489a6e31b4b17ce0cc3f6675bc50"
+          },
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "dac1f46f5a12a7e6a9d8d1cdbdf23029f0da8cb62d9ddf25a24bb4835d2df633"
+          },
+          {
+            "path": "crates/orcnotes-core/src/renamed.rs",
+            "sha256": "e0ae37ba6288c7bbe12af7e759aa14e94a6dfb01e6816e5c25c75be4f0e107d9"
+          },
+          {
+            "path": "crates/orcnotes-core/src/human_step.rs",
+            "sha256": "6944e702d3b46f762af5f67d36f0ff79a64f9b5ed8babdc3c83b627eb1cbdede"
+          },
+          {
+            "path": "crates/orcnotes-core/src/workflow.rs",
+            "sha256": "40df9c871916da6f1e8fe961a3b9b0ad605b953ad435bf38ea7f98c6e466f77c"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/entry.rs",
+            "sha256": "aa509143603c3d3e5062517cab0bcf1e6345b2d18472ff93a73d52a9248ed368"
+          },
+          {
+            "path": "crates/orcnotes/tests/linked_replay.rs",
+            "sha256": "766e38155b13a9779732e83f97f517c6b0c295e2d85b4cb1d8e7166eeb4eb782"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "91b4e8961d5c5be2b47330426e80783d26ba3d66af5a022e2e244ab910e4bca5"
+          },
+          {
+            "path": "scripts/bench-cli.sh",
+            "sha256": "e39d6b2eaabcd8beeaeb4aad1c2a7c5e09de01248d177a5da42ae0477a26ad58"
+          }
+        ]
+      }
+    },
+    "T2.7": {
+      "id": "T2.7",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3",
+        "T2.4",
+        "T2.5",
+        "T2.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9a000ec956f6e25d395f0029f52fb6a51fae561b",
+      "mergeCommit": null,
+      "verification": "Headless by the agent on temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, at 3f900eb2's product code: AC-007 entry status from needs-human to done refused with the path needs-human, doing, done, its two entry status commands and the workflow transition add command; AC-008 entry next --next-by human on an entry in doing refused, advising a correctly shell-quoted --next-step; AC-009 entry edit --append on needs-human refused with keep-the-note advice, then entry human-note > kept.md and the same edit with --human-note-file succeeded with the note byte-for-byte unchanged; AC-010 --text '#212' / '#213' / '21' / '#21' listed the expected entries with matched in lines and the finished-matches line, and JSON gave matched_in and finished_matches. The review rounds' fixes after 3f900eb2 are covered by their tests, green in CI task check at 9a000ec9. Details in learning.md Phase 2.",
+      "approval": "Track approval mode: phase-level verification is autonomous; under the owner's decision that agents run every check headless, no owner hands-on check is needed. The orchestrator directed recording it.",
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "dc8fba97fe2fd18a71bd41487c46ee40ab1f865c",
+      "mergeCommit": "dc8fba97fe2fd18a71bd41487c46ee40ab1f865c",
+      "verification": "T3.1 to T3.10 are complete at dc8fba97, the phase's verified head, with CI task check green there. The learning records phase 3's observations and its completion.",
+      "approval": "Track approval mode, persisted in execution 2026-12-14T15-21-47-964Z. The orchestrator approved this proposal by its SHA-256 on the owner's behalf, under the owner's standing rules; agents run every check headless.",
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "p3-gate",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "dfe6b487d97e9875b8a902a6a2a2a297ef400554",
+      "mergeCommit": null,
+      "verification": "gh pr view 206: MERGED as 259d3c97; git merge-base --is-ancestor 259d3c97 HEAD true; branch from origin/main bc614256. schema.rs: MIGRATIONS ends at 12. operation.rs: log.add 2, entry.next 2, entry.edit 1. #228 at 587f144d: schema 13, entry.next/touch/status v3. Recorded in learning.md Phase 3.",
+      "approval": "Track approval mode; schema and version numbers by the orchestrator's resolved decision schema-step-number (thirteen-now-renumber).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Schema 13, log.add v3 (no_promise), entry.next v3 (still_current), entry.edit v2 (human_note_unchanged); the second of phase 3 and #228 to land renumbers to 14 / entry.next v4 and reads the other's shape."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.2: the schema step test first.",
+        "sources": [
+          {
+            "path": ".cadre/tracks/agent-friction/learning.md",
+            "sha256": "beb3a278e9e4a369597d20f6031c07cd9b39bd7c88ca7a15195bcd693fb3b084"
+          },
+          {
+            "path": "crates/orcnotes-core/src/schema.rs",
+            "sha256": "585f1530700851f157c221edd5f09c246f1c3a65d24761012cbb894aa8d5d239"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/operation.rs",
+            "sha256": "6d0c734006262e2ce3af8a49af03a3c75da6644f438ac86b32b2e9569b9739f0"
+          }
+        ]
+      }
+    },
+    "T3.2": {
+      "commitGroup": "p3-schema",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "3100fa910476751bcc0f5b4e22c433fa8b8ea2a1",
+      "mergeCommit": null,
+      "verification": "Test first: schema_13.rs (6 tests) and snapshot_migrate.rs's schema 12 cases seen failing (7 failed) before MIGRATION_13 and step_12_to_13; then cargo test -p orcnotes-core (all pass, read_only's pin moved to 3..13) and cargo test -p orcnotes (all pass), clippy -D warnings, fmt --check, check-names, on temporary HOME/ORCNOTES_DATA_DIR/CLAUDE_CONFIG_DIR.",
+      "approval": "Track approval mode; schema number by the resolved decision schema-step-number.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "MIGRATION_13 adds log_lines.no_promise and entry_versions.human_note_unchanged, INTEGER NOT NULL DEFAULT 0; no after() hook.",
+          "snapshot step_12_to_13 refuses a schema 12 snapshot carrying either column, else leaves it as it is; the machine share's step 12 is empty.",
+          "The app reads older databases through the in-memory migrated copy, so read_only's pin moves to (3, 13)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.3 log add --no-promise, test first.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/schema.rs",
+            "sha256": "12b9ad6915daa56987b208eecf7a426b5597cc7366fcc769cda817d7c6e8c202"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "486a85060e26703c84b82f0f12e5d0f57577d5de1f65db23c85c78792b2c69c9"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/schema_13.rs",
+            "sha256": "4555f2b74b50e12b2f29f30257634e1c8736afd65fe7e67f5271ffe66577d57a"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/snapshot_migrate.rs",
+            "sha256": "14abf9528234236d020f21e260e6e8f2e5223a1e1ea7078af0111b2bdaea8c36"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/read_only.rs",
+            "sha256": "3b871c540a093cbc10673e050121b653bbb58c98c16765e56039a9284a1d5650"
+          }
+        ]
+      }
+    },
+    "T3.3": {
+      "commitGroup": "p3-no-promise",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a3121e16174501cb24e7aad7325720452daff3f6",
+      "mergeCommit": null,
+      "verification": "Test first: no_promise.rs (23 tests) seen failing before the flag; the checkpoint test seen failing before the no_promise filter; the drift advice tests seen failing before --no-promise was kept; operations.rs body version 3 tests seen failing before set_body_version. Then cargo test -p orcnotes-core -p orcnotes all pass (refusals_change_nothing and checkpoint_subjects updated for FR-019), contract shapes and PINNED updated, clippy -D warnings, fmt --check, check-names, desktop cargo check; on temporary HOME/ORCNOTES_DATA_DIR/CLAUDE_CONFIG_DIR.",
+      "approval": "Track approval mode (persisted at execution start).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "log::add_line takes a Line {text, entries, follow_ups, next, no_promise}; --no-promise with follow-ups is INVALID_INPUT before anything is written.",
+          "WriteOptions::logging(line) skips only the checkpoint hold for a line that declares its promise (--no-promise or a follow-up), with or without --next-step; every other hold applies.",
+          "log.add body version 3 carries no_promise, written only when true; 2 when only next is given; 1 otherwise.",
+          "Every log line in JSON carries no_promise; text views mark it '(no promise)' through render::log_line.",
+          "ENTRY_DRIFTING's same-command advice keeps --no-promise."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.4 entry next --still-current, test first.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/log.rs",
+            "sha256": "babef6965c0ed1bef92b70d2c352fd1acf89450a1203476bf83bb5610a94224d"
+          },
+          {
+            "path": "crates/orcnotes-core/src/session_work.rs",
+            "sha256": "a68bed5515d833eecbcabc7b3595e3011f93232b3d8e354a42f011d86d887f07"
+          },
+          {
+            "path": "crates/orcnotes-core/src/checkpoint.rs",
+            "sha256": "061911e69472a99d09219f32adbd32b51e22b3e279051d18112d3054e2359d64"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/operation.rs",
+            "sha256": "1c47f17c95db03f26e4b6bfd560f9f6b4d1d25140d1affc0c905930b06a88fe3"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/log.rs",
+            "sha256": "31343b3e1b3aa1fa184d59d44e7995a2b8a82f730a2e8920cf44222cd54d72dc"
+          },
+          {
+            "path": "crates/orcnotes/src/operations/map.rs",
+            "sha256": "f5feacdf1e2d9d030a625d5a6a5252efa7c27294b6e400a115c5c385a7a2e3e2"
+          },
+          {
+            "path": "crates/orcnotes/tests/no_promise.rs",
+            "sha256": "f11d75db09e5782f75162b7361c46691d02d97f29e07c34be0b97efd1e73c1af"
+          },
+          {
+            "path": "crates/orcnotes/tests/contract.rs",
+            "sha256": "7d9f85c246dfb3d53ebcc354568930bf2840c6a4d4e449da41363e891cdf30a2"
+          }
+        ]
+      }
+    },
+    "T3.4": {
+      "commitGroup": "p3-still-current",
+      "id": "T3.4",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "43910379f02f5ae20b66c916caff24362d809452",
+      "mergeCommit": null,
+      "verification": "Test first: crates/orcnotes/tests/still_current.rs written and run red (20 of 29 failed) before the code; then 29/29 pass. Two new operations.rs body tests pass (entry.next v3 with still_current.note and no next_step; a plain entry next stays v2). Full `cargo test -p orcnotes-core -p orcnotes` green (239 test binaries, exit 0) with temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR. Rerun on the committed tree: still_current, operations, contract, human_note_keep pass. clippy -D warnings and fmt --check clean; scripts/check-names.sh ok after git add.",
+      "approval": "Persisted track approval mode: regular phase work runs autonomously within the approved spec and plan (FR-020, FR-021, FR-025, AC-014).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry next gains --still-current (requires --note; conflicts with --next-step, --next-by, --revisit); --note conflicts with the change flags, since clap's requires on a bool flag didn't refuse --note alone.",
+          "entry::confirm_next_step writes a version changed=[next_step_confirmed], reason=note, sets next_step_changed_at and next_step_log_mark to the latest line; revisit_at kept. A confirm with drift count 0 is NO_CHANGE as a repeat (exit 0, changed:false).",
+          "WriteOptions::confirming_next_step skips the checkpoint and resolves overdue for its entry, like a new next step.",
+          "ENTRY_DRIFTING (one and several entries) and the drifting item's alternatives offer `orcnotes entry next <e> --still-current --note <why> --session <s>`, built by next_step::still_current_command through renamed.rs helpers.",
+          "entry.next body version 3 (next_step optional, still_current{note}), written only with --still-current; otherwise 2. #228 also bumps entry.next to 3: whichever lands second renumbers and reads both shapes (decision schema-step-number).",
+          "History and changes render `next step confirmed: <note>` and do not repeat that note as the reason; Change carries a text-only `confirmed` (serde skip)."
+        ],
+        "failedApproaches": [
+          "The first stale-item test setup (edit then line) raised entry_not_updated, not next_step_stale; the line now comes before the edit."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.5: restore the drafted --human-note-unchanged work from the scratchpad, see its tests red, then implement and commit as p3-human-note-unchanged.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "38decd1946856473e59768274c1fd622653b8eb022cdca9916e2d25f81c8c220"
+          },
+          {
+            "path": "crates/orcnotes-core/src/drift.rs",
+            "sha256": "07baa175b0b4652d5130dc3bcf9cf834e1b7284bd32d3ac0fe8bba3cc6ca7e47"
+          },
+          {
+            "path": "crates/orcnotes-core/src/checkpoint.rs",
+            "sha256": "360d0ca9363784d0abb76e079b73cb55689112957ac16f10f6dd6b075287e2ed"
+          },
+          {
+            "path": "crates/orcnotes-core/src/next_step.rs",
+            "sha256": "d8d1202b59e7e34e80b2792d12acd576fc301b64e0d02145dce63a77d601e548"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/operation.rs",
+            "sha256": "6f95c8876709e83e8756c0f1563da51083c461d087ab03cf8622166e80aad483"
+          },
+          {
+            "path": "crates/orcnotes/src/cli.rs",
+            "sha256": "d749cdd0ab154a53651e61dbb2cd0df69af6319e5ef2770062294e46680d3aea"
+          },
+          {
+            "path": "crates/orcnotes/tests/still_current.rs",
+            "sha256": "79ea1af8c095c8040fb77122e8588efbf9fd074f0ee530a5e326b40d2e1e6c06"
+          }
+        ]
+      }
+    },
+    "T3.5": {
+      "commitGroup": "p3-human-note-unchanged",
+      "id": "T3.5",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c7d3c5f2fa2f61d99d9798199162739a71fcca12",
+      "mergeCommit": null,
+      "verification": "Test first: crates/orcnotes/tests/human_note_unchanged.rs run red against 43910379 (18 of 22 failed; the 4 passing assert unchanged state), then 22/22 pass. New operations.rs tests: entry.edit v2 with human_note_unchanged:true, a plain edit stays v1 with no field. Contract pins for the entry edit line and both version shapes (entry show --version, entry history). Full `cargo test -p orcnotes-core -p orcnotes` green (240 test binaries, exit 0) with temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR; clippy -D warnings and fmt clean; cargo check of orcnotes-desktop clean; scripts/check-names.sh ok after git add.",
+      "approval": "Persisted track approval mode: regular phase work runs autonomously within the approved spec and plan (FR-022, FR-023, FR-025, AC-015).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "EntryEdit gains human_note_unchanged; refused with INVALID_INPUT before any change unless --append is the only body or note change and the entry's status needs the human.",
+          "The version row gets entry_versions.human_note_unchanged = 1; VersionInfo and VersionDetail carry human_note_unchanged on every version (false before schema 13); history text ends the change with `human note kept`.",
+          "HUMAN_NOTE_REQUIRED for an append-only edit gives first `orcnotes entry edit <e> [--title] --append <text> [next-step flags] --human-note-unchanged --session <s>`, built with renamed.rs command/flag, then the existing rewrite and keep-by-file ways.",
+          "entry.edit body version 2, written only with the flag (serde default, skip when false)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.6: run the drafted given_the_pcs_agent_friction_writes module in crates/orcnotes/tests/linked_replay.rs and commit it as p3-sync-replay.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "20072180ef35a14673441939d031fdf2d5b22d8270fe7f222cba0ceac233f79b"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/operation.rs",
+            "sha256": "1f328cbacfdfd5f97085e2acab3af38e31af34f5f30ddfd4e028bbb98337c9e8"
+          },
+          {
+            "path": "crates/orcnotes/src/cli.rs",
+            "sha256": "2f503a9dd3458f00a0444fdbdb8f704006d40c803f4a533f13f1e8d44bdf5196"
+          },
+          {
+            "path": "crates/orcnotes/src/render.rs",
+            "sha256": "2ddc7c318c9f29b97f97fa78cc9b911fbde0f21784d12c313c2e3fa2c23c9753"
+          },
+          {
+            "path": "crates/orcnotes/tests/human_note_unchanged.rs",
+            "sha256": "870940c38fd5e6b7a3e7dc4291525a836d0ab0bd043daddf100347d0ce677ec2"
+          }
+        ]
+      }
+    },
+    "T3.6": {
+      "commitGroup": "p3-sync-replay",
+      "id": "T3.6",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.3",
+        "T3.4",
+        "T3.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "2147288ea90d05a49d0a94100911204da66e32a9",
+      "mergeCommit": null,
+      "verification": "linked_replay.rs gains given_the_pcs_agent_friction_writes (12 tests) on the in-process sync service: the pc writes log add --no-promise, three lines naming an entry then entry next --still-current --note, and entry edit --append --human-note-unchanged on a needs-human entry; the mac applies each and holds no_promise=1, the version [next_step_confirmed] with the note, the next step unchanged, drift count 0, the appended body, the note as it was, and human_note_unchanged on the version. Writes without the new flags go out at body versions 1, 2, 1 (log.add, entry.next, entry.edit) and replay. The kept-note test failed first and found a T3.5 defect (fixed here); a new two-entry CLI test in human_note_unchanged.rs failed on c7d3c5f2 and passes with the fix. linked_replay 78/78 and human_note_unchanged 24/24 pass with temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR; clippy -D warnings and fmt clean; check-names ok.",
+      "approval": "Persisted track approval mode: regular phase work runs autonomously within the approved spec and plan (FR-025, NFR-003, AC-016).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Defect fix carried in this commit: entry::edit marked human_note_unchanged with `WHERE id = <version number>`; write_entry_version returns the version number, so it now updates `WHERE entry_id = ? AND version = ?`.",
+          "The #228 v3 entry.next readability test is not written yet: it needs #228's body shape, so it lands with the renumber when the second of phase 3 and #228 merges main (decision schema-step-number)."
+        ],
+        "failedApproaches": [
+          "The single-entry CLI tests of T3.5 passed only because the version number and the row id were both 2 there."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.7: check the desktop app's version views for a next_step_confirmed version and a kept human note.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "281c8ccfb265a523ec13ff2becca73269df6e450074a3c3d51fcd2504a94f4a3"
+          },
+          {
+            "path": "crates/orcnotes/tests/linked_replay.rs",
+            "sha256": "d865b712dd23a258f7154498c869949d55826802764e9c5c668e2473d2afc20f"
+          },
+          {
+            "path": "crates/orcnotes/tests/human_note_unchanged.rs",
+            "sha256": "4d6a28ab9c6d2f3928196edc59b9ecc6dd9e7d4f2bde6f7652f5e02721504422"
+          }
+        ]
+      }
+    },
+    "T3.7": {
+      "commitGroup": "p3-desktop-views",
+      "id": "T3.7",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.4",
+        "T3.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "49dc1481149ee9f417120dfa56735daa864fe844",
+      "mergeCommit": null,
+      "verification": "Checked the version views: the entry's VersionList names changed fields (the version page shows only the snapshot). next_step_confirmed already read as 'next step confirmed' through fieldName's fallback; a kept human note read only 'body'. Test first: VersionList.svelte.test.ts (3 tests) ran red on the kept note, then passes; diff.test.ts adds the explicit next_step_confirmed name. Desktop vitest 1271/1271 (88 files), svelte-check 0 errors 0 warnings, eslint and prettier clean on touched files, svelte-autofixer on VersionList.svelte: no issues or suggestions; scripts/test-desktop.sh exit 0 (37 test binaries) with temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR; check-names ok. pnpm from asdf (12.23.0); no app launched, no screenshot.",
+      "approval": "Persisted track approval mode: regular phase work runs autonomously within the approved spec and plan (FR-020, FR-022).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "VersionList shows a version's changed fields then 'human note kept' when human_note_unchanged is true; the history API type gains optional human_note_unchanged; fixtures give false.",
+          "fieldNames maps next_step_confirmed to 'next step confirmed' explicitly rather than relying on the underscore fallback."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.8: update the skill, its tests, docs/development/cli.md, docs/product/overview.md, ADR 0019 and ADR 0002 notes; run the agreement search; task fmt.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/entry/VersionList.svelte",
+            "sha256": "26c1453aaba94e482cda587fdcd5d48991b2d8f258ee70e450ff959ddceb4b52"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entry/VersionList.svelte.test.ts",
+            "sha256": "4a906ce40d7ccc814273574c358c1891c8f6197a8a9877bf60f6c65550482318"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entry/diff.ts",
+            "sha256": "6224d2e53390ba128d1d3f1b4c9a864f8a297b8dd995672f8286be8afa2fc234"
+          }
+        ]
+      }
+    },
+    "T3.8": {
+      "commitGroup": "p3-skill-docs",
+      "id": "T3.8",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.3",
+        "T3.4",
+        "T3.5",
+        "T3.6",
+        "T3.7"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "2c5e09de32e83980f01b1395e8e504653c03895b",
+      "mergeCommit": null,
+      "verification": "Skill updated (Next steps, Drift, Human notes, Session log, Checkpoints holds and table, the order of refusals); 5 new skill_text tests pass (34/34), skills/skill_gate/skill_ack and core skill.rs pass. docs/development/cli.md, docs/product/overview.md, and dated notes on ADRs 0002 (schema 13), 0019 (three body versions), 0004 (contract), 0006 (holds), 0007 (readable range 3 to 13). GOES_THROUGH names `entry next --still-current`, with a still_current.rs test seen red first. Agreement search over docs/, the skill, .cadre/product.md, README.md, GLOSSARY.md recorded in learning.md. `task fmt` run; pnpm lint:docs clean; checkpoint_*, no_promise, still_current, skill_text CLI tests pass with temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR; clippy -D warnings clean; check-names ok.",
+      "approval": "Persisted track approval mode: regular phase work runs autonomously within the approved spec and plan (FR-017, AC-012).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Beyond the plan's ADR 0019 and 0002 notes, the agreement search required notes on ADR 0007 (readable range 3 to 13), ADR 0004 (new flags and JSON fields), and ADR 0006 (a declared log add and entry next --still-current skip the checkpoint).",
+          "The skill no longer lists 'a follow-up' among writes held by CHECKPOINT_PENDING, which T3.3 made untrue."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.9: task bench, the affected checks, push, open the phase 3 PR to main, read CI task check at the head.",
+        "sources": [
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "b2d984c76afd88d4c67dbbf9630ccd3da3d85a3214416c699f51e5fea5c91cf2"
+          },
+          {
+            "path": "crates/orcnotes/tests/skill_text.rs",
+            "sha256": "e41db6c313394b994dba83981f92e9b58bae6bc8601c73d6e8b7d4434a83b904"
+          },
+          {
+            "path": "crates/orcnotes-core/src/checkpoint.rs",
+            "sha256": "305aae1a7ebb3ee71375d76724e7d3435c41cf7d0e26592e0441127c6cadb3ad"
+          },
+          {
+            "path": "docs/adr/0019-typed-sync-operations.md",
+            "sha256": "a855dba5bf891c9dcbd89f263d2b4c9a3ace6a62d5da1c431fe9101a61c50fb4"
+          },
+          {
+            "path": "docs/adr/0002-storage-location-and-schema-shape.md",
+            "sha256": "53c852eb03539dfdc8e362db385c7239e84296c2271264f6945d93b274ceb54d"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "20ce084a65570900cd854394cf6c15d1928e8f8f025b4853f3f03fce73f784d6"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "4404ba6067018f4402f61301338ff0b40ae3e497e3fea9c368395d1197bedffe"
+          }
+        ]
+      }
+    },
+    "T3.9": {
+      "commitGroup": "p3-pull-request",
+      "id": "T3.9",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.8"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "dc8fba97fe2fd18a71bd41487c46ee40ab1f865c",
+      "mergeCommit": null,
+      "verification": "task bench passed at dc8fba97, after dc8fba97 fixed the bench for #228's --revisit requiring --reason. Reads average 10.8 ms and writes 30.7 ms; the slowest is a log add opening a checkpoint, at 90.3 ms. Every desktop read is under 50 ms. The affected checks at dc8fba97 passed: cargo test -p orcnotes-core -p orcnotes and scripts/test-desktop.sh, 280 binaries and 6019 tests, with clippy -D warnings and fmt --check clean. PR #233 is open, and CI task check is green at dc8fba97.",
+      "approval": "Track approval mode, persisted in execution 2026-12-14T15-21-47-964Z. The orchestrator approved this proposal by its SHA-256 on the owner's behalf, under the owner's standing rules; agents run every check headless.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The bench's parked entries get a reason, since #228 made --revisit require one; this is a fix for a bug on main."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.10, then P3's complete.",
+        "sources": [
+          {
+            "path": "scripts/bench-cli.sh",
+            "sha256": "b3989ebbc81f7bc26c5a4a2bc723d2c6d59c1c1121e935283dbfa60beae9c668"
+          }
+        ]
+      }
+    },
+    "T3.10": {
+      "id": "T3.10",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P1",
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3",
+        "T3.4",
+        "T3.5",
+        "T3.6",
+        "T3.7",
+        "T3.8",
+        "T3.9"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "dc8fba97fe2fd18a71bd41487c46ee40ab1f865c",
+      "mergeCommit": null,
+      "verification": "Headless at dc8fba97 on temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR. AC-013: while a checkpoint is open, --no-promise and --follow-up lines go through and a plain line gets CHECKPOINT_PENDING; --no-promise --follow-up gets INVALID_INPUT and writes nothing; the next checkpoint has a log_line item only for the plain line; log --json gives no_promise true and false correctly. AC-014: ENTRY_DRIFTING's advice offers --still-current; --still-current --note settles the drifting item as resolved, writes next_step_confirmed with the note, and keeps the step and owner; the repeat gives changed: false; after the confirmation two more lines don't make the entry drift and a third does; it exits 2 without --note and with each of the five change flags. Stale by versions alone (M1): the next_step_stale item is resolved and the repeat gives changed: false. AC-015: HUMAN_NOTE_REQUIRED's first command succeeds when run as given, with human_note_unchanged: true and the note's hash the same before and after; --body, a missing --append, and doing each give INVALID_INPUT and write no version. AC-016: a schema 13 database from main's build at cffc5a37 migrates to 14 with a v13 backup, and old rows read false; the snapshot step and the two-machine replay pass in schema_14, snapshot_migrate and read_only (57 tests) and linked_replay (115 tests, in-process sync service). AC-012: contract (40), skill_text (34), no_promise (27), still_current (41) and human_note_unchanged (24) pass. Not checked by hand: the desktop version views (covered by T3.7's tests), and a replay outside the tests.",
+      "approval": "Track approval mode, persisted in execution 2026-12-14T15-21-47-964Z. The orchestrator approved this proposal by its SHA-256 on the owner's behalf, under the owner's standing rules; agents run every check headless.",
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.1": {
+      "id": "T4.1",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}

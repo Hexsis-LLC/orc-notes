@@ -223,6 +223,8 @@ export const api = {
 				session: string;
 				changed: string[];
 				reason: string | null;
+				/** Whether the agent kept the human note as it was (agent-friction FR-022). */
+				human_note_unchanged?: boolean;
 			}[];
 		}>('history', { ...on(workspace), entry }),
 	version: (workspace: string, entry: string, version: number) =>

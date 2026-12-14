@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":2,"planRevision":2,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":4,"planRevision":4,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 2
-- Plan revision: 2
+- Spec revision: 4
+- Plan revision: 4
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -148,21 +148,55 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
 
 ### Inputs read
 
-Pending.
+- The spec (revision 2) and plan (revision 2), `.cadre/workflow.md`, the pattern seed's patterns, and phases 1 and 2's learning above.
+- `main` at bc614256 (#223's merge), with #206 merged as 259d3c97; and #228's branch (`feat/wake-triggers-deadlines`, 587f144d, open) for its schema step and body versions.
 
 ### Task observations
 
-Pending.
+- T3.1 (gate): #206 merged on `main` as 259d3c97, and `feat/reduce-agent-friction-p3` starts from `main` at bc614256, which holds it. `main`'s schema is 12 (`SCHEMA_VERSION` is `MIGRATIONS.len()`); its body versions are `log.add` 2, `entry.next` 2, and `entry.edit` 1.
+  - #228 (#140 phase 2, open) takes schema 13, and moves `entry.next`, `entry.touch`, and `entry.status` to body version 3 (`wake_on`, and `entry.next`'s `reason`), written only with them. It leaves `log.add` and `entry.edit` alone.
+  - Taken here, by the orchestrator's decision `schema-step-number` (`thirteen-now-renumber`): schema 13, `log.add` 3 (`no_promise`), `entry.next` 3 (`still_current`), and `entry.edit` 2 (`human_note_unchanged`), each the next after `main`'s.
+  - The plan to renumber: whichever of phase 3 and #228 lands second merges `main` in and moves to the next free numbers. If #228 lands first, this step becomes schema 14 (the migration, its `after()` hook, the `sync/snapshot.rs` step, the schema test, and ADR 0002's note), and `entry.next` with `still_current` becomes body version 4, whose reader reads #228's version 3 fields (`wake_on`, `reason`) and this phase's; a test then replays a #228 version 3 `entry.next` and a `still_current` one on one machine. `log.add` 3 and `entry.edit` 2 don't clash.
+- T3.2 (3100fa91): `MIGRATION_13` adds the two columns, with no `after()` hook. `sync/snapshot.rs`'s `step_12_to_13` refuses a schema 12 snapshot that already carries either column, and `migrate_machine`'s step 12 is empty. The app's readable range is pinned at 3 to 13.
+- T3.3 (a3121e16): `log::Line` replaces `add_giving_next_step`; `declares_its_promise()` is the one place that says a line goes through an open checkpoint. The checkpoint's `log_line` query leaves out `no_promise = 1`. A first test of "no item for a declared line" passed only because the setup's `log add`s failed: the setup now uses `env.write`, which requires success, and the test was seen red before the filter.
+- T3.4 (43910379): `entry::confirm_next_step` sets `next_step_changed_at` and `next_step_log_mark` to the latest line, and writes a version `[next_step_confirmed]` with the note as its reason. `WriteOptions::confirming_next_step` gives it what a new next step skips for its entry. A confirmation with no counted line is a repeat. `changes` merges the window's versions per entry, so it carries the latest confirmation's note on `Change.confirmed`, text only.
+  - clap's `requires` on a bool flag didn't refuse `--note` without `--still-current`; `--note` now conflicts with the change flags, which `entry next` requires otherwise.
+  - The stale-item setup that edits before the line raises `entry_not_updated`, not `next_step_stale`: the line comes first.
+- T3.5 (c7d3c5f2): `--human-note-unchanged` is refused before any change unless `--append` is the only body or note change and the status needs the human. `HUMAN_NOTE_REQUIRED` for an append-only edit gives that command first, built with the renamed.rs helpers.
+  - T3.4 and T3.5 were first written in the same files. T3.5's edits were taken out to commit T3.4 on its own, then put back.
+- T3.6 (2147288e): the linked replay of a kept note failed on both machines, which showed a T3.5 defect: `write_entry_version` returns the version's number, not its row, so the flag went to the row whose ID equalled it. The single-entry CLI tests passed only because both were 2. The fix and a two-entry test are in T3.6's commit.
+- T3.7 (49dc1481): the entry's version list named a kept note only as `body`; it now adds `human note kept`. `next_step_confirmed` already read as words through `fieldName`'s fallback, and is named explicitly now. The version page shows only the snapshot.
+- T3.8: the skill (Next steps, Drift, Human notes, Session log, Checkpoints, the order of refusals), `docs/development/cli.md`, `docs/product/overview.md`, and notes on ADRs 0002, 0004, 0006, 0007 and 0019. `GOES_THROUGH`, the checkpoint refusal's list of what goes through, now names `entry next --still-current`, with a test.
+  - Agreement search over `docs/`, the skill, `.cadre/product.md`, `README.md` and `GLOSSARY.md` for the changed commands. Searched for: "stay held, even with", "without a follow-up", "created no follow-up", "Only a new next step", "until the same command changes its next step", "3 to 12", "schema 12", "must also rewrite its human note", and the `log_line` row.
+  - Fixed beyond the plan's list: ADR 0007's readable range (3 to 13), ADR 0004's contract note for the three flags and two JSON fields, and ADR 0006's note that a declared `log add` and `entry next --still-current` skip the checkpoint. The skill's order of refusals no longer lists "a follow-up" as held.
+  - Left as it is: the register's 2026-11-29 entries under their 2026-12-14 "Changed" lines, and ADR 0006's body under its new note.
+- Renumber after #228 (revision 4): #228 merged on `main` first, as cffc5a37, with schema 13 and `entry.next` version 3. `main` was merged into the branch as 5f5f5895, which keeps main's schema 13 and puts this step after it as 14, since two steps can't share a number. Then:
+  - 3f76d27d: schema 14, with `sync/snapshot.rs`'s `step_13_to_14` refusing a schema 13 snapshot that carries either column, an empty machine step 13, `schema_14.rs`, and the readable range pinned at 3 to 14.
+  - e9079cce: `still_current` at `entry.next` version 4; a park is written at 3 and a plain next step at 2. `log.add` 3 and `entry.edit` 2 don't clash with #228, which leaves those kinds at 2 and 1. A linked replay writes #228's version 3 park on the pc and a version 4 confirmation on the mac, with a third machine holding the workspace in a copy, and all three end with the same entries. Main's test of a body raised past this build's version moved from 4 to 5. It checks this build's own version check, which refuses the body and lists it as ignored. A real version-3 reader, such as `main` at cffc5a37, doesn't get that far: `EntryNext` requires `next_step`, so it can't parse a version 4 confirmation, and it stops that workspace's sync with `SYNC_WORKSPACE_STOPPED`.
+  - 1b9a0c1a: `--still-current` refuses #228's `--wake-on` and `--reason` (exit 2), which it otherwise ignored.
+  - Numbers taken: schema 14, `log.add` 3, `entry.next` 4, `entry.edit` 2.
+- Review round 2 of #233 (fe5a861e): one Low, the version 5 test's wording, which said a version-3 reader lists the body as ignored. 1a9cd4b8 rewrote the test's doc comment and the PR body; the learning's renumber note above is reworded with this bookkeeping.
+- T3.9: `task bench` failed on `main` too: #228 made `entry next --revisit` require `--reason`, and `scripts/bench-cli.sh` parked entries without one ("parking e701 needs a reason"). dc8fba97 gives the parked entries a reason. Then, at dc8fba97: reads average 10.8 ms and writes 30.7 ms, the slowest a `log add` opening a checkpoint at 90.3 ms; `retro` 61.4 ms, `session check` 14.1 ms; every desktop read under 50 ms. At dc8fba97 the affected checks passed: `cargo test` of `orcnotes-core` and `orcnotes`, and the desktop crate through `scripts/test-desktop.sh` (280 test binaries, 6019 tests), with `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all --check` clean. CI's `task check` green at dc8fba97.
+- T3.10, headless, at dc8fba97 on temporary `HOME`, `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR`, with the built `target/debug/orcnotes`:
+  - AC-013: with c1 open, `log add --no-promise` and `log add --follow-up` succeeded and a plain `log add` was refused with `CHECKPOINT_PENDING`; `--no-promise --follow-up` was refused with `INVALID_INPUT` and wrote no line. Once c1 was settled, a plain line and `checkpoint run` gave c2 one `log_line` item, for the plain line only. `log --json` gave `no_promise: true` for the declared line and false for the others.
+  - AC-014: e1, named by three lines, was drifting; an `entry edit` on it was refused with `ENTRY_DRIFTING`, whose advice ends with `entry next e1 --still-current --note <why>`. c2 raised a `drifting` item. `entry next e1 --still-current --note …` succeeded at version 2 (`changed: ["next_step_confirmed"]`, the note as its reason, `next step confirmed: <note>` in history), settled the item as `resolved`, and left the next step and owner as they were, not drifting. The same command straight after gave `changed: false`. Two more lines left it not drifting and a third made it drift again, at 3 lines since the confirmation. Without `--note`, and with `--next-step`, `--next-by`, `--revisit`, `--wake-on` or `--reason`, it exited 2.
+  - The review's M1 case: two `entry edit`s and no line made e1's next step stale; `--still-current` gave `changed: true` and settled the `next_step_stale` item as `resolved`, and the repeat gave `changed: false`.
+  - AC-015: on e1 in `needs-human`, a plain `--append` was refused with `HUMAN_NOTE_REQUIRED`, whose first command, run as given, succeeded at version 3 with `human_note_unchanged: true`, `body edited; human note kept` in history, and the note's hash the same before and after. `--human-note-unchanged` with `--body`, without `--append`, and on e2 in `doing` was refused with `INVALID_INPUT`, writing no version.
+  - AC-016, by hand: a database written by `main`'s build at cffc5a37 (schema 13, neither column) opened with this build at schema 14 with both columns, left `orcnotes.db.backup-v13-…` at schema 13, and read every existing line and version as false; a `--no-promise` line then wrote `no_promise: true`. The snapshot step and the two-machine replay are checked by `schema_14`, `snapshot_migrate` and `read_only` (57 passed) and `linked_replay` (115 passed, on the in-process sync service), not by hand.
+  - AC-012: the bench above; `contract` (40), `skill_text` (34), `no_promise` (27), `still_current` (41) and `human_note_unchanged` (24) passed.
+  - Not checked: the desktop app's version views by eye (T3.7's tests cover them); a two-machine replay outside the tests.
 
 ### Decisions and corrections
 
-Pending.
+- Decision `schema-step-number`: `thirteen-now-renumber` (see T3.1).
+- A field's flag written only when given keeps every write without it at the kind's earlier body version, so a machine on an older release replays it; T3.6 checks the bodies written without the flags go out at 1, 2, and 1.
+- A version's number is not its row: mark a version by `(entry_id, version)`.
 
 ### Reusable pattern candidates
 
-Pending.
+- A test whose setup has only one row of a kind can pass when the code picks the wrong row: give such tests a second row before the one under test (T3.6's finding).
 
 ### Phase completion
 
-- Commit: pending
-- Human verification: pending
+- Commit: dc8fba97fe2fd18a71bd41487c46ee40ab1f865c (PR #233, with origin/main cffc5a37 merged in at 5f5f5895; CI `task check` green at this head).
+- Human verification: none needed. T3.10 ran headless by the agent, on temporary data, at dc8fba97, under the decision to let agents run every check headless; the orchestrator approves on the owner's behalf under the owner's standing rules.

@@ -111,7 +111,7 @@ echo "Settled checkpoint items: $settled_items"
 echo "Seeding checklists, revisit times, and blockers..."
 for n in $(seq 601 700); do
   s entry checklist add "e$n" "Check entry $n" >/dev/null
-  s entry next "e$((n + 100))" --next-step "Wait for it." --next-by agent --revisit 3d >/dev/null
+  s entry next "e$((n + 100))" --next-step "Wait for it." --next-by agent --revisit 3d --reason "Waits on it." >/dev/null
   s entry link "e$((n + 200))" --blocked-by "e$((n + 300))" >/dev/null
 done
 # 50 entries waiting on the human, each with a human note, which the timed

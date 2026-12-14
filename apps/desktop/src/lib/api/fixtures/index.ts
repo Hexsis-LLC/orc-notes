@@ -957,7 +957,8 @@ const handlers: Record<string, (args: Args) => unknown> = {
 				written_at: ver.written_at,
 				session: ver.session,
 				changed: ver.changed,
-				reason: ver.reason
+				reason: ver.reason,
+				human_note_unchanged: false
 			}))
 		};
 	},

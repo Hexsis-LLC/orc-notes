@@ -23,6 +23,10 @@ describe('Given changed fields', () => {
 		expect(fieldName('needs_human')).toBe('needs you');
 	});
 
+	it('When the field is next_step_confirmed, then it reads as next step confirmed', () => {
+		expect(fieldName('next_step_confirmed')).toBe('next step confirmed');
+	});
+
 	it('When a value is true, then it reads as yes', () => {
 		expect(fieldValue(true)).toBe('yes');
 	});

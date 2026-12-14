@@ -148,6 +148,9 @@ pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
 }
 
 fn line(change: &Change) -> String {
+    // A confirmation of the next step names its note, which its reason
+    // isn't repeated as.
+    let confirmed = change.confirmed.as_ref();
     let described = describe_changes(
         &change.changed,
         &EntryState {
@@ -158,6 +161,8 @@ fn line(change: &Change) -> String {
             has_next_step: change.next_step.is_some(),
             checklist: &[],
             written_at: None,
+            confirmed: confirmed.and_then(|confirmed| confirmed.reason.as_deref()),
+            human_note_kept: false,
         },
     );
     let marker = if change.deleted && !change.changed.iter().any(|field| field == "deleted") {
@@ -165,7 +170,13 @@ fn line(change: &Change) -> String {
     } else {
         ""
     };
-    let reasons = recorded_reasons(&change.reasons)
+    let others: Vec<_> = change
+        .reasons
+        .iter()
+        .filter(|reason| Some(reason.version) != confirmed.map(|confirmed| confirmed.version))
+        .cloned()
+        .collect();
+    let reasons = recorded_reasons(&others)
         .map(|reasons| format!("  {reasons}"))
         .unwrap_or_default();
     format!(
