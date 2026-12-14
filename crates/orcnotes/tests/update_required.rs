@@ -593,13 +593,27 @@ mod given_the_macs_entry_sent_in_parts_is_of_a_kind_no_build_here_knows {
         (machines, first, seq)
     }
 
-    /// Puts the first part back as the mac sent it: the machine is updated.
+    /// Puts the first part back as the mac sent it, at the service and as
+    /// the pc keeps it until the last part joins it, as a build that reads
+    /// it would read it: the machine is updated.
     fn update_parts(machines: &Machines, first: &str, seq: i64) {
         rusqlite::Connection::open(machines.service.database())
             .unwrap()
             .execute(
                 "UPDATE operations SET envelope = ?2 WHERE seq = ?1",
                 rusqlite::params![seq, first],
+            )
+            .unwrap();
+        let text = serde_json::from_str::<Value>(first).unwrap()["body"]["text"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        rusqlite::Connection::open(machines.pc.data.join("orcnotes.db"))
+            .unwrap()
+            .execute(
+                "UPDATE sync_state SET value = json_set(value, '$.text', ?1)
+                  WHERE key LIKE 'part:%:1'",
+                [text],
             )
             .unwrap();
     }

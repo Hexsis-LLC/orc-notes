@@ -18,7 +18,7 @@
 
 use orcnotes_core::Result;
 use orcnotes_core::sync::operation::Envelope;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The `sync_state` key prefix of a notice, followed by the session's ID,
@@ -194,6 +194,18 @@ fn open_here(conn: &Connection, gid: &str) -> Result<BTreeSet<i64>> {
         }
     }
     Ok(here)
+}
+
+/// Whether any notice is kept for the session `session`.
+pub fn any(conn: &Connection, session: i64) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM sync_state WHERE key LIKE ?1 LIMIT 1",
+            [format!("{KEY}{session}:%")],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
 }
 
 /// Takes the notices kept for the session `session`, oldest first: each is

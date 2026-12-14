@@ -17,6 +17,7 @@ const notConnected: SyncStatus = {
 	service_version: null,
 	skew_seconds: null,
 	stopped: [],
+	update_required: null,
 	to_share: [],
 	to_share_machine: { instructions: [], friction_policies: [] },
 	to_renumber: [],
@@ -51,6 +52,7 @@ const live = (others: SyncStatus['machines'] = []): SyncStatus => ({
 	service_version: '0.4.0',
 	skew_seconds: 0,
 	stopped: [],
+	update_required: null,
 	to_share: [],
 	to_share_machine: { instructions: [], friction_policies: [] },
 	to_renumber: [],
@@ -285,6 +287,7 @@ describe('Given a machine whose instructions connecting renumbers', () => {
 		backend = mockBackend({
 			sync_status: () => ({
 				...notConnected,
+				update_required: null,
 				to_share: ['orc-notes'],
 				to_share_machine: { instructions: ['i10'], friction_policies: [] },
 				to_renumber: [{ from: 'i3', to: 'i10' }]

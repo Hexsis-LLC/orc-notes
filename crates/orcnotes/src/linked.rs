@@ -326,17 +326,27 @@ impl<'a> Own<'a> {
                     }
                 }
                 text.push_str(&part.text);
-                match (missing, Envelope::from_json(&text)) {
-                    (None, Ok(whole)) if whole.machine == envelope.machine => Some(Ok(whole)),
-                    (Some(number), _) => Some(Err(format!(
+                // Read as a catch-up reads a relayed envelope, so a whole
+                // this build can't read stops this machine at its last
+                // part, before anything of it applies (review round 1 of PR
+                // #240, M2).
+                let joined = match missing {
+                    Some(number) => Err(copies::Unjoined::Malformed(format!(
                         "part {number} of the operation {} never arrived",
                         part.of
                     ))),
-                    (None, Ok(whole)) => Some(Err(format!(
+                    None => copies::read_joined(op, &text),
+                };
+                match joined {
+                    Ok(whole) if whole.machine == envelope.machine => Some(Ok(whole)),
+                    Ok(whole) => Some(Err(format!(
                         "the operation {} sent in parts names the machine {}, not the one that sent its parts",
                         part.of, whole.machine
                     ))),
-                    (None, Err(error)) => Some(Err(error.message)),
+                    Err(copies::Unjoined::UpdateRequired(stop)) => {
+                        return Ok(Outcome::UpdateRequired(*stop));
+                    }
+                    Err(copies::Unjoined::Malformed(why)) => Some(Err(why)),
                 }
             }
             _ => None,
@@ -731,6 +741,18 @@ pub(crate) fn rebuild(
             match own.arrive(&op)? {
                 Outcome::Applied => applied += 1,
                 Outcome::Ignored(_) if own.stopped_again => break 'pages,
+                // A whole sent in parts that this build can't read stops
+                // the rebuild at its last part, as one relayed whole does.
+                Outcome::UpdateRequired(stop) => {
+                    own.record_stop(&stopped::Stop {
+                        workspace: gid.clone(),
+                        seq: after,
+                        op: stop.op,
+                        why: stop.why,
+                        at: orcnotes_core::clock::now(),
+                    })?;
+                    break 'pages;
+                }
                 _ => {}
             }
         }

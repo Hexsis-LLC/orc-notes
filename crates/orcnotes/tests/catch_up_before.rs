@@ -116,6 +116,9 @@ fn pipe(mut from: TcpStream, mut to: TcpStream) {
 
 /// Adds `n` operations of the box's own at the service, after everything
 /// it has seen: one more than a catch-up's page of 500 makes two pages.
+/// Each copies the service's smallest operation, so a page is served well
+/// within the command's 1.5 seconds even in a debug build; copies of
+/// the first, a whole workspace's share, made a page take most of them.
 fn add_own_operations(service: &SyncService, bx: &Env, n: usize) {
     let uid = orcnotes_core::sync::settings::Files::in_dir(&bx.data)
         .connection()
@@ -133,7 +136,8 @@ fn add_own_operations(service: &SyncService, bx: &Env, n: usize) {
                 100, t.received_at
            FROM n,
                 (SELECT id, uid FROM machines WHERE uid = '{uid}') m,
-                (SELECT kind, envelope, received_at FROM operations ORDER BY seq LIMIT 1) t;"
+                (SELECT kind, envelope, received_at FROM operations
+                  ORDER BY length(envelope), seq LIMIT 1) t;"
     ));
 }
 
@@ -260,7 +264,7 @@ mod given_a_service_that_never_answers {
 
     #[test]
     fn when_the_box_reads_then_it_takes_at_most_1_5_seconds_longer_than_unconnected() {
-        let (_service, bx, taken) = setup_silent();
+        let (_service, bx, _taken) = setup_silent();
         let unconnected = Env::new();
         unconnected.ok(&["init"]);
         // The fastest of three reads each way, so one read a busy runner

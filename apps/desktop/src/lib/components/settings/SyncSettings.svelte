@@ -126,6 +126,16 @@
 		}))
 	);
 
+	// The operation this machine stopped at, which this version can't read,
+	// with its writer's name (sync-service FR-021, FR-050).
+	let updateRequired = $derived.by(() => {
+		const stop = status.value?.update_required;
+		if (!stop) return null;
+		const name =
+			status.value?.machines.find((machine) => machine.id === stop.machine)?.name ?? stop.machine;
+		return { ...stop, name };
+	});
+
 	function streamText(stream: SyncStream): string {
 		switch (stream.state) {
 			case 'live':
@@ -351,6 +361,20 @@
 				{#snippet note()}
 					Set it right, such as by turning on automatic time in the system's settings: other
 					machines show this machine's work at the time it was written.
+				{/snippet}
+			</SettingsRow>
+		{/if}
+		{#if updateRequired}
+			<SettingsRow label="Update needed">
+				{#snippet value()}
+					<span class="v" role="alert">
+						This machine stopped at the sync service's operation {updateRequired.seq}, from {updateRequired.name},
+						which Orc Notes {updateRequired.version} can't read.
+					</span>
+				{/snippet}
+				{#snippet note()}
+					Nothing after it applies here until then, and this machine's own work still sends. Update
+					Orc Notes, then press Sync now: it goes on from there.
 				{/snippet}
 			</SettingsRow>
 		{/if}

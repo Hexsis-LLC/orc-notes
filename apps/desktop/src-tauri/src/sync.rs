@@ -765,7 +765,9 @@ impl Ended {
 
 /// Locks `sync-live.lock` in the data folder `dir` for as long as the
 /// returned file is held; `None` when another process holds it or it can't
-/// be opened.
+/// be opened. A CLI command's check of whether an app is live holds the
+/// lock for a moment, so the lock is tried a few times, a little apart,
+/// before another app is taken to hold it (review round 1 of PR #240, L4).
 fn live_lock(dir: &Path) -> Option<std::fs::File> {
     let file = std::fs::OpenOptions::new()
         .create(true)
@@ -773,9 +775,20 @@ fn live_lock(dir: &Path) -> Option<std::fs::File> {
         .write(true)
         .open(dir.join(LIVE_LOCK))
         .ok()?;
+    for _ in 1..LIVE_LOCK_TRIES {
+        match file.try_lock() {
+            Ok(()) => return Some(file),
+            Err(std::fs::TryLockError::WouldBlock) => std::thread::sleep(LIVE_LOCK_APART),
+            Err(std::fs::TryLockError::Error(_)) => return None,
+        }
+    }
     file.try_lock().ok()?;
     Some(file)
 }
+
+/// How many times [`live_lock`] tries the lock, and how far apart.
+const LIVE_LOCK_TRIES: u32 = 10;
+const LIVE_LOCK_APART: std::time::Duration = std::time::Duration::from_millis(20);
 
 /// The machines a stream's `name` event, with `data`, lists, and the seq to
 /// save them with: `machines_at`'s own, read before the list; for a bare
