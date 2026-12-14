@@ -1,8 +1,9 @@
 //! `orcnotes entry`.
 
 use crate::cli::{
-    BodyArgs, ChecklistCommand, EntryCommand, EntryListArgs, HumanNoteArgs, HumanNoteCommand,
-    HumanNoteFlags, LinkArgs, LinkTarget, ListArgs, NextStepFlags, RequiredNextStep, UnlinkArgs,
+    BodyArgs, ChecklistCommand, DeadlineCommand, EntryCommand, EntryListArgs, HumanNoteArgs,
+    HumanNoteCommand, HumanNoteFlags, LinkArgs, LinkTarget, ListArgs, NextStepFlags,
+    RequiredNextStep, UnlinkArgs,
 };
 use crate::context::{Context, Outcome};
 use crate::output::{CommandResult, Output, to_value};
@@ -41,6 +42,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             part_of,
             blocked_by,
             related_to,
+            deadline,
         } => {
             refuse_two_stdin_reads(body, human_note)?;
             let next_step = required_next_step(next_step)?;
@@ -54,7 +56,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 related_to: related_to.clone(),
                 human_note: read_human_note(human_note)?,
                 next_step: Some(next_step),
-                deadline: None,
+                deadline: deadline.clone(),
             };
             let (added, due) = ctx
                 .session_write(|tx, workspace, session| entry::add(tx, workspace, session, &new))?;
@@ -391,6 +393,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
         }
         EntryCommand::HumanNote(args) => human_note(args, ctx),
         EntryCommand::Checklist(command) => checklist(command, ctx),
+        EntryCommand::Deadline(command) => deadline(command, ctx),
         EntryCommand::Link(args) => link(args, ctx),
         EntryCommand::Unlink(args) => unlink(args, ctx),
     }
@@ -399,6 +402,51 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
 /// `entry checklist add`, `tick`, and `waive`: writes to the entry they
 /// name, which go through an open checkpoint for a pending item's entry
 /// (retro-findings FR-010 to FR-012, FR-019).
+/// `entry deadline set` and `entry deadline clear`: session writes on the
+/// entry, so they go through while a checkpoint item about it is pending,
+/// and settle its deadline items (wake-triggers-deadlines FR-013, FR-017).
+/// A replayed set keeps its writer's judgement of the reason and the time
+/// (FR-034).
+fn deadline(command: &DeadlineCommand, ctx: &mut Context) -> CommandResult {
+    let replaying = ctx.is_replaying();
+    let (verb, written, due) = match command {
+        DeadlineCommand::Set {
+            entry: id,
+            when,
+            reason,
+        } => {
+            let reason = reason
+                .as_deref()
+                .map(|text| Reason::new(text, "reason"))
+                .transpose()?;
+            let (set, due) =
+                ctx.session_write_with(WriteOptions::on_entry(id), |tx, workspace, session| {
+                    orcnotes_core::deadline::set(
+                        tx,
+                        workspace,
+                        session,
+                        id,
+                        when,
+                        orcnotes_core::deadline::Given {
+                            reason: reason.as_ref(),
+                            replaying,
+                        },
+                    )
+                })?;
+            ("Set the deadline of", set, due)
+        }
+        DeadlineCommand::Clear { entry: id, reason } => {
+            let reason = Reason::new(reason, "reason")?;
+            let (cleared, due) =
+                ctx.session_write_with(WriteOptions::on_entry(id), |tx, workspace, session| {
+                    orcnotes_core::deadline::clear(tx, workspace, session, id, &reason)
+                })?;
+            ("Cleared the deadline of", cleared, due)
+        }
+    };
+    Ok(changed(verb, &written).with_instructions(due))
+}
+
 fn checklist(command: &ChecklistCommand, ctx: &mut Context) -> CommandResult {
     match command {
         ChecklistCommand::Add {

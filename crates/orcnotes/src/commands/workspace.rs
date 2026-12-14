@@ -232,6 +232,8 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
             clear_context_check_every,
             context_check_after,
             clear_context_check_after,
+            deadline_warning,
+            clear_deadline_warning,
             user_said,
         } => {
             let idle_after = match (idle_after, clear_idle_after) {
@@ -266,6 +268,11 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                     Threshold::ContextCheckAfter,
                     context_check_after,
                     clear_context_check_after,
+                ),
+                (
+                    Threshold::DeadlineWarning,
+                    deadline_warning,
+                    clear_deadline_warning,
                 ),
             ] {
                 match (value, clear) {

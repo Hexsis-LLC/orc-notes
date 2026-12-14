@@ -202,6 +202,10 @@ pub enum Operation {
     EntryNext(Body<EntryNext>),
     #[serde(rename = "entry.touch")]
     EntryTouch(Body<EntryTouch>),
+    /// An entry's deadline set, moved, or cleared, with its reason
+    /// (wake-triggers-deadlines FR-032).
+    #[serde(rename = "entry.deadline")]
+    EntryDeadline(Body<EntryDeadline>),
     #[serde(rename = "entry.delete")]
     EntryDelete(Body<EntryReason>),
     #[serde(rename = "entry.restore")]
@@ -519,11 +523,14 @@ impl Operation {
     /// reads; it reads every earlier one too. `entry.next`, `entry.touch`,
     /// and `entry.status` are at 2, which added `revisit` (ADR 0019, ADR
     /// 0021), and `checkpoint.settle` and `log.add` are at 2, which added
-    /// `friction` and `next` (agent-friction NFR-003).
+    /// `friction` and `next` (agent-friction NFR-003). `entry.add` is at 2,
+    /// which added `deadline`, and `workspace.set` at 3, which added the
+    /// deadline warning (wake-triggers-deadlines FR-032).
     pub fn body_version(&self) -> u32 {
         match self {
             Operation::EntryNext(_) | Operation::EntryTouch(_) | Operation::EntryStatus(_) => 3,
-            Operation::WorkspaceSet(_) | Operation::CheckpointSettle(_) | Operation::LogAdd(_) => 2,
+            Operation::WorkspaceSet(_) => 3,
+            Operation::EntryAdd(_) | Operation::CheckpointSettle(_) | Operation::LogAdd(_) => 2,
             Operation::InstructionAdd(_) | Operation::InstructionEdit(_) => {
                 INSTRUCTIONS_BODY_VERSION
             }
@@ -592,8 +599,9 @@ impl Operation {
     /// older release go on replaying every write that doesn't use them
     /// (agent-friction NFR-003): `checkpoint.settle` with friction,
     /// `log.add` with a next step, and `entry.next`, `entry.touch`, and
-    /// `entry.status` with a wake trigger or `entry.next`'s reason
-    /// (wake-triggers-deadlines FR-032).
+    /// `entry.status` with a wake trigger or `entry.next`'s reason,
+    /// `entry.add` with a deadline, and `workspace.set` with the deadline
+    /// warning (wake-triggers-deadlines FR-032).
     pub fn set_body_version(&mut self) {
         let version = self.body_version();
         match self {
@@ -621,7 +629,20 @@ impl Operation {
                     version - 1
                 };
             }
-            Operation::WorkspaceSet(body) => body.v = version,
+            Operation::EntryAdd(body) => {
+                body.v = if body.args.deadline.is_some() {
+                    version
+                } else {
+                    version - 1
+                };
+            }
+            // Version 3 adds only the deadline warning; version 2 the
+            // context-check thresholds, which every body carries.
+            Operation::WorkspaceSet(body) => {
+                let a = &body.args;
+                let new = a.deadline_warning.is_some() || a.clear_deadline_warning;
+                body.v = if new { version } else { version - 1 };
+            }
             Operation::InstructionAdd(body) => body.v = version,
             Operation::InstructionEdit(body) => body.v = version,
             _ => {}
@@ -1031,6 +1052,15 @@ impl Operation {
                 effects: &body.effects,
             }),
             Operation::EntryTouch(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryDeadline(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
                 carry_out: &body.carry_out,
@@ -1512,6 +1542,12 @@ impl Operation {
                 body.expect = expect;
                 body.effects = effects;
             }
+            Operation::EntryDeadline(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
             Operation::EntryDelete(body) => {
                 body.new = new;
                 body.writer = writer;
@@ -1778,6 +1814,12 @@ pub struct WorkspaceSet {
     pub context_check_after: Option<String>,
     #[serde(default)]
     pub clear_context_check_after: bool,
+    /// The deadline warning, from body version 3 (wake-triggers-deadlines
+    /// FR-032); an earlier body has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline_warning: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clear_deadline_warning: bool,
     pub user_said: Option<String>,
 }
 
@@ -2016,6 +2058,10 @@ pub struct EntryAdd {
     pub part_of: Option<Ref>,
     pub blocked_by: Vec<Ref>,
     pub related_to: Vec<Ref>,
+    /// The deadline as given, read against the operation's time, from body
+    /// version 2 (wake-triggers-deadlines FR-032).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2129,6 +2175,16 @@ pub struct EntryTouch {
     /// saw it, so every machine ends the park at the same finish (ADR 0029).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wake_since: Option<crate::park::WakeSince>,
+}
+
+/// `entry deadline set` or `entry deadline clear` (wake-triggers-deadlines
+/// FR-032): `deadline` as given, read against the operation's time, or
+/// none for a clear, with the reason a move or clear gives.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryDeadline {
+    pub entry: Ref,
+    pub deadline: Option<String>,
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
