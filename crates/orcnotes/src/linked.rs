@@ -401,6 +401,14 @@ impl<'a> Own<'a> {
             || envelope.operation.kind(),
             |applying| applying.operation.kind(),
         );
+        // What the arrival may touch of this machine's sessions, read just
+        // before it applies, for their notices (sync-service FR-021).
+        let watch = match &applying {
+            Some(applying) => {
+                crate::sync_notices::before(self.store()?.connection(), &gid, applying)?
+            }
+            None => None,
+        };
         let applied = match (&applying, &whole) {
             (Some(applying), _) if conflicts::applies_with_conflicts(&kind) => {
                 orcnotes_core::sync::scope::with_cursor(&key, op.seq, || {
@@ -421,6 +429,11 @@ impl<'a> Own<'a> {
         };
         let state = applied.state();
         self.store()?.write_unscoped(|tx| {
+            if state == "applied"
+                && let Some(watch) = &watch
+            {
+                watch.after(tx, op.seq)?;
+            }
             copies::advance(tx, &key, op.seq)?;
             tx.execute(
                 "INSERT INTO sync_applied (seq, op, workspace, machine, kind, state, applied_at)

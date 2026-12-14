@@ -1,9 +1,16 @@
 //! A session's next write gets a `notice:` when another machine's change
-//! moves or regroups its entries, changes a threshold or rule it counts
-//! against, or edits or removes an instruction pending in it, given once
-//! and never a refusal (sync-service FR-021, AC-018; T6.10), through the
+//! moves or regroups its entries, or changes a threshold or rule it counts
+//! against, given once and never a refusal (sync-service FR-021, AC-018;
+//! T6.10), through the
 //! in-process sync service: the mac, whose workspace `repo` is, with the
 //! session s1, and the pc, which links it, with the session p1.
+//!
+//! Another machine's edit or removal of an instruction pending in a session
+//! here gets its notice from the instructions kept here (phase 5, FR-033),
+//! for a global, harness, or machine instruction; in a linked workspace,
+//! replay refuses to change a workspace instruction that's pending, as the
+//! acknowledgement model does (ADR 0006), so it's a sync conflict of the
+//! writer's session and changes nothing here to give a notice of.
 
 mod support;
 
@@ -217,92 +224,5 @@ mod given_the_pc_changed_a_status_rule {
         let written = log_in_s1(&mac, "After the rule.");
 
         assert!(noticed(&written, "pc's `workflow.status.set`"), "{written}");
-    }
-}
-
-/// A workspace instruction the mac added, pending in its session s2, which
-/// started after it; the pc, which received the instruction but not yet s2,
-/// then edits or removes it: a pc that knew it was pending would be refused
-/// with `INSTRUCTIONS_PENDING`.
-mod given_an_instruction_pending_in_the_macs_session {
-    use super::*;
-
-    /// The mac's instruction, pending in s2, and its ID.
-    fn pending() -> (SyncService, Env, Env, String) {
-        let (service, mac, pc) = setup();
-        let added = write_in(
-            &mac,
-            "s1",
-            &[
-                "instructions",
-                "add",
-                "Read the parser's notes first.",
-                "--layer",
-                "workspace",
-                "--cadence",
-                "start",
-            ],
-        );
-        let id = added["data"]["instruction"]["id"]
-            .as_str()
-            .unwrap_or_else(|| panic!("{added}"))
-            .to_owned();
-        mac.ok(&["sync", "now"]);
-        pc.ok(&["sync", "now"]);
-        // It's pending in the pc's session too, which then can't write.
-        pc.ack_pending("p1");
-        mac.ok(&["session", "start", "s2", "--harness", "claude-code"]);
-        mac.ok(&["sync", "now"]);
-        (service, mac, pc, id)
-    }
-
-    /// The mac acknowledges what's pending in s2, its next command there.
-    fn ack_in_s2(mac: &Env) -> Value {
-        let listed = mac.json(&["--session", "s2", "instructions", "pending"]);
-        let ids: Vec<String> = listed["data"]["pending_instructions"]
-            .as_array()
-            .unwrap_or_else(|| panic!("{listed}"))
-            .iter()
-            .map(|pending| pending["id"].as_str().unwrap().to_owned())
-            .collect();
-        let mut all = vec!["--json", "--session", "s2", "instructions", "ack"];
-        all.extend(ids.iter().map(String::as_str));
-        mac.run(&all).json()
-    }
-
-    #[test]
-    fn when_the_pc_edits_it_then_the_macs_next_command_in_s2_gets_a_notice_of_the_edit() {
-        let (_service, mac, pc, id) = pending();
-        write_in(
-            &pc,
-            "p1",
-            &[
-                "instructions",
-                "edit",
-                &id,
-                "--text",
-                "Read the parser's notes and its tests first.",
-            ],
-        );
-        the_pc_then_the_mac_syncs(&mac, &pc);
-
-        let acked = ack_in_s2(&mac);
-
-        assert!(noticed(&acked, "pc's `instructions.edit`"), "{acked}");
-    }
-
-    #[test]
-    fn when_the_pc_removes_it_then_the_macs_next_command_in_s2_gets_a_notice_of_the_removal() {
-        let (_service, mac, pc, id) = pending();
-        write_in(
-            &pc,
-            "p1",
-            &["instructions", "remove", &id, "--reason", REASON],
-        );
-        the_pc_then_the_mac_syncs(&mac, &pc);
-
-        let acked = ack_in_s2(&mac);
-
-        assert!(noticed(&acked, "pc's `instructions.remove`"), "{acked}");
     }
 }

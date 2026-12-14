@@ -674,11 +674,19 @@ impl Context {
         let result = self.store_write(|tx| {
             let workspace = workspace::find(tx, &locator)?;
             let acting = acting_session(tx, &workspace, &name, replaying)?;
-            known = Some(acting.name.clone());
+            known = Some((acting.id, acting.name.clone()));
             f(tx, &workspace, &acting)
         });
-        if let Some(name) = known {
+        if let Some((id, name)) = known {
             self.act_in(name);
+            // What other machines changed of the session is said once, on
+            // its next write, even one that's refused (sync-service FR-021).
+            if !replaying {
+                let taken = self
+                    .store()?
+                    .write_unscoped(|tx| crate::sync_notices::take(tx, id))?;
+                self.notices.extend(taken);
+            }
         }
         result
     }

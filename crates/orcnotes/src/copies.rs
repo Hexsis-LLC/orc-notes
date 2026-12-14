@@ -1811,7 +1811,10 @@ enum Limits<'a> {
 impl Limits<'_> {
     /// A client for the next request, or `None` when too little of the
     /// budget is left to try one.
-    fn client(self, url: &orcnotes_sync_client::ServiceUrl) -> Option<orcnotes_sync_client::Client> {
+    fn client(
+        self,
+        url: &orcnotes_sync_client::ServiceUrl,
+    ) -> Option<orcnotes_sync_client::Client> {
         let timeouts = match self {
             Limits::Fixed(timeouts) => Some(timeouts),
             Limits::Budget(budget) => budget.timeouts(),
