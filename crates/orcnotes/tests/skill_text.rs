@@ -267,6 +267,14 @@ mod given_the_repository_skill {
     }
 
     #[test]
+    fn then_its_next_steps_section_says_a_confirmation_with_nothing_to_confirm_checks_an_overdue_entry()
+     {
+        assert!(skill_section("## Next steps").contains(
+            "On an overdue entry with nothing to confirm, `--still-current` counts as a check of it, as a repeat of `entry next` does"
+        ));
+    }
+
+    #[test]
     fn then_its_drift_section_names_the_confirmation() {
         assert!(skill_section("## Drift").contains("`orcnotes entry next <entry> --still-current"));
     }

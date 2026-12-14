@@ -909,7 +909,9 @@ pub const NEXT_STEP_CONFIRMED_FIELD: &str = "next_step_confirmed";
 /// refused. With nothing to confirm, as straight after a confirmation (no
 /// log line counting toward the entry's drift and no second version since
 /// its next step changed, so the step isn't stale), it is a repeat and
-/// changes nothing (`NO_CHANGE`, as a repeat).
+/// changes nothing (`NO_CHANGE`, as a repeat), unless the entry is overdue:
+/// then it counts as a check, writing a `touched` version with `note` as its
+/// reason, as a repeat of `entry next` does.
 pub fn confirm_next_step(
     conn: &Connection,
     workspace: &Workspace,
@@ -932,6 +934,14 @@ pub fn confirm_next_step(
         .with_details(json!({"entry": entry.id})));
     }
     if !crate::checkpoint::next_step_stale(conn, entry.row)? {
+        // A repeat that would resolve an overdue entry counts as a check,
+        // as a repeat of `entry next` does, so it never exits 0 and leaves
+        // the entry overdue (review 1 of agent-friction, BUG-001).
+        if let Some(checked) =
+            check_if_overdue(conn, workspace, acting, &entry, Some(note.as_str()))?
+        {
+            return Ok(checked);
+        }
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(

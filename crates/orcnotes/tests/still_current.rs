@@ -539,6 +539,126 @@ mod given_an_overdue_entry_named_in_the_log {
     }
 }
 
+/// Session s1 holding e1 "ship" in `work`/`doing`, which must be checked
+/// within a day, last checked two days ago with no line or second version
+/// naming it, so it is overdue while its next step isn't stale, and e2
+/// "docs" in `work`/`todo`, which needs no check (review 1, BUG-001).
+fn with_e1_overdue_and_not_stale() -> Env {
+    let env = Env::with_session();
+    env.write(&[
+        "workflow",
+        "status",
+        "set",
+        "work",
+        "doing",
+        "--check-within",
+        "1d",
+    ]);
+    for (title, status) in [("ship", "doing"), ("docs", "todo")] {
+        env.write(&[
+            "entry",
+            "add",
+            title,
+            "--workflow",
+            "work",
+            "--status",
+            status,
+            "--next-step",
+            "Carry on.",
+            "--next-by",
+            "agent",
+        ]);
+    }
+    let ago = clock::seconds_ago(2 * 86_400);
+    env.sql(&format!(
+        "UPDATE entries SET updated_at = '{ago}', checked_at = '{ago}' WHERE number = 1"
+    ));
+    env
+}
+
+mod given_an_overdue_entry_whose_next_step_isnt_stale {
+    use super::*;
+
+    mod when_its_next_step_is_confirmed {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = with_e1_overdue_and_not_stale();
+            let run = confirm(&env, &[]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_gives_changed_true() {
+            let (_, run) = act();
+            assert_eq!(run.json()["data"]["changed"], true, "{}", run.stdout);
+        }
+
+        #[test]
+        fn then_its_latest_version_changes_touched() {
+            let (env, _) = act();
+            let latest = versions(&env).last().unwrap().clone();
+            assert_eq!(latest["changed"], serde_json::json!(["touched"]));
+        }
+
+        #[test]
+        fn then_its_latest_version_has_the_note_as_its_reason() {
+            let (env, _) = act();
+            let latest = versions(&env).last().unwrap().clone();
+            assert_eq!(latest["reason"], NOTE);
+        }
+
+        #[test]
+        fn then_the_sessions_next_write_to_another_entry_goes_through() {
+            let (env, _) = act();
+            let run = env.run(&[
+                "--json",
+                "--session",
+                "s1",
+                "entry",
+                "edit",
+                "e2",
+                "--title",
+                "renamed",
+            ]);
+            assert_eq!(run.code, 0, "{}", run.stdout);
+        }
+    }
+}
+
+mod given_an_entry_neither_overdue_nor_stale {
+    use super::*;
+
+    mod when_its_next_step_is_confirmed {
+        use super::*;
+
+        fn act() -> (Env, usize, Run) {
+            let env = with_e1();
+            let before = versions(&env).len();
+            let run = confirm(&env, &[]);
+            (env, before, run)
+        }
+
+        #[test]
+        fn then_it_exits_0() {
+            let (_, _, run) = act();
+            assert_eq!(run.code, 0, "{}", run.stdout);
+        }
+
+        #[test]
+        fn then_it_gives_changed_false() {
+            let (_, _, run) = act();
+            assert_eq!(run.json()["data"]["changed"], false, "{}", run.stdout);
+        }
+
+        #[test]
+        fn then_it_writes_no_version() {
+            let (env, before, _) = act();
+            assert_eq!(versions(&env).len(), before);
+        }
+    }
+}
+
 /// Session s1 holding e1 "ship" and e2 "docs" in `work`/`doing`, which
 /// must be checked within a day, with a line naming e1, then e2 last
 /// checked two days ago, so e2 is overdue and e1 isn't.
