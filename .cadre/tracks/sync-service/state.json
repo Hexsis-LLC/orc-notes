@@ -4,16 +4,42 @@
   "title": "Sync the owner's machines through a self-hosted service",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "ready",
-  "revision": 18,
+  "checkpoint": "executing",
+  "revision": 19,
   "dependencies": [],
   "commits": {
-    "spec": "op:revise-050d5508920efaebd3090f24b4c6d28d",
-    "plan": "op:revise-050d5508920efaebd3090f24b4c6d28d",
-    "dependencyContext": "op:revise-050d5508920efaebd3090f24b4c6d28d"
+    "spec": "op:revise-98c46dec22b0b4711c8135c6af348555",
+    "plan": "op:revise-98c46dec22b0b4711c8135c6af348555",
+    "dependencyContext": "op:revise-98c46dec22b0b4711c8135c6af348555"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-14T00-06-17-690Z",
+      "authorizedAt": "2026-12-14T00:06:17.690Z",
+      "authorization": "Explicit implementation invocation",
+      "baseline": "cc94e84f545963bfae198a757094acaaa3293b0487282eb2007e6842c95cb3c2"
+    },
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "f833a836ebb39d32ef349da585386d223ca56c8f",
+    "expectedCommit": "cadre(implement): start sync-service",
+    "approvedArtifacts": [
+      "executions/execution-2026-12-14T00-06-17-690Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-12-14T00:06:17.690Z",
+    "executionId": "2026-12-14T00-06-17-690Z",
+    "journal": "executions/execution-2026-12-14T00-06-17-690Z.json",
+    "mode": "sequential",
+    "approvalMode": "phase",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "cdc6534968354ae7297aff870dea58e5abbfcff74ba0ef9c26449a09dcb9421c",
+    "planRevision": 19
+  },
   "lastExecution": {
     "executionId": "2026-12-12T12-29-34-186Z",
     "journal": "executions/execution-2026-12-12T12-29-34-186Z.json",
@@ -358,6 +384,10 @@
     {
       "action": "revise",
       "commit": "op:revise-050d5508920efaebd3090f24b4c6d28d"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-98c46dec22b0b4711c8135c6af348555"
     }
   ]
 }

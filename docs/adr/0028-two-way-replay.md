@@ -24,6 +24,8 @@ status: accepted
 >
 > Amended on 2026-12-13: a workspace's sync also stops at another machine's operation of it that this build can't read, and `sync rebuild` takes it up once Orc Notes is updated (round 3 of PR #210's review, L).
 
+> Amended on 2026-12-14: a friction key's global ID is derived from its workspace's global ID and the key, so two machines that record friction on one new key apart name it alike, and a replay that finds the key already held under the global ID its write recorded passes over it instead of making it; a key held under another global ID still conflicts (sync-service T6.7, [#224](https://github.com/Hexsis-LLC/orc-notes/issues/224)).
+
 A **Linked workspace** is written on several machines at once ([ADR 0027](0027-shared-workspaces.md)). The approved plan says every machine replays every operation in the sync service's order through the same rules, holds are judged once by the machine that wrote, history is rebuilt by replay, and a change that no longer fits holds its session until its agent settles it ([decision](../product-decisions.md#build-sync-to-the-approved-plan)). The owner decided on 2026-12-12 that agents settle those conflicts, except one over the owner's words ([decision](../product-decisions.md#let-agents-settle-sync-conflicts-except-over-the-owners-words)). The Cadre track `sync-service` builds it in phases 6 and 7.
 
 ## One order, and own writes applied at once
