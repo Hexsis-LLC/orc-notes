@@ -1911,7 +1911,8 @@ mod given_the_pc_added_a_trigger_and_parked_on_it_before_catching_up {
 
 /// A park at body version 3 reaches a machine that reads only version 2 of
 /// `entry.next`, simulated by raising the body to one past this build's
-/// version: the machine refuses it, as it refuses any body it doesn't read
+/// version, 5 since agent-friction's confirmation took 4: the machine
+/// refuses it, as it refuses any body it doesn't read
 /// (wake-triggers-deadlines FR-033, ADR 0028). It is logged as a conflict
 /// and listed as ignored while the workspace goes on syncing: that is phase
 /// 6's behaviour, and sync-service T6.8 makes the machine stop at the first
@@ -1927,7 +1928,7 @@ mod given_the_pcs_park_at_a_body_version_the_mac_doesnt_read {
         let op = last_op(&pc);
         pc.ok(&["sync", "now"]);
         service.execute(&format!(
-            "UPDATE operations SET envelope = json_set(envelope, '$.body.v', 4)
+            "UPDATE operations SET envelope = json_set(envelope, '$.body.v', 5)
               WHERE op = '{op}';"
         ));
         let synced = mac.json(&["sync", "now"]);
@@ -1941,7 +1942,7 @@ mod given_the_pcs_park_at_a_body_version_the_mac_doesnt_read {
         assert!(
             synced["data"]["ignored"][0]
                 .as_str()
-                .is_some_and(|why| why.contains("body is version 4, which this build doesn't read")),
+                .is_some_and(|why| why.contains("body is version 5, which this build doesn't read")),
             "{synced}"
         );
     }
@@ -1951,6 +1952,273 @@ mod given_the_pcs_park_at_a_body_version_the_mac_doesnt_read {
         let (_service, mac, _synced) = act();
 
         assert_eq!(trigger_gid(&mac, "Test the parser"), None);
+    }
+}
+
+/// The body version the operation `op` was written at, in `env`'s outbox.
+fn body_version_of(env: &Env, op: &str) -> i64 {
+    one(
+        env,
+        &format!("SELECT json_extract(envelope, '$.body.v') FROM sync_outbox WHERE op = '{op}'"),
+    )
+}
+
+/// Each entry of the workspace in `conn`, by global ID: its title, next
+/// step, park reason, trigger's global ID, and its latest version's changed
+/// fields and reason, sorted: a park and a confirmation, local IDs aside.
+type Held = Vec<(
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    String,
+    Option<String>,
+)>;
+
+fn held(conn: &rusqlite::Connection) -> Held {
+    let mut stmt = conn
+        .prepare(
+            "SELECT e.gid, e.title, e.next_step, e.park_reason, k.gid, v.changed, v.reason
+               FROM entries e
+               LEFT JOIN entries k ON k.id = e.wake_on_id
+               JOIN entry_versions v ON v.entry_id = e.id AND v.version = e.version
+              ORDER BY e.gid",
+        )
+        .unwrap();
+    stmt.query_map([], |row| {
+        Ok((
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+            row.get(5)?,
+            row.get(6)?,
+        ))
+    })
+    .unwrap()
+    .collect::<rusqlite::Result<_>>()
+    .unwrap()
+}
+
+/// The copy `env` holds of another machine's workspace with the session
+/// `session`.
+fn copy_with(env: &Env, session: &str) -> rusqlite::Connection {
+    for entry in std::fs::read_dir(env.data.join("sync").join("machines")).unwrap() {
+        let db = entry.unwrap().path().join("orcnotes.db");
+        if db.exists() {
+            let conn = rusqlite::Connection::open(&db).unwrap();
+            let found: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sessions WHERE name = ?1",
+                    [session],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            if found > 0 {
+                return conn;
+            }
+        }
+    }
+    panic!("no copy holds the session {session}")
+}
+
+const STILL_RIGHT: &str = "Still waiting on the review.";
+
+/// #228's park, `entry.next` at body version 3, and agent-friction's
+/// confirmation, at 4, written on two machines of one linked workspace,
+/// with a third machine holding the workspace in a copy (agent-friction
+/// NFR-003, wake-triggers-deadlines FR-032; the owner's
+/// `thirteen-now-renumber` decision).
+mod given_the_pcs_park_at_body_version_3_and_the_macs_confirmation_at_4 {
+    use super::*;
+
+    /// The box connects, sharing its own workspace and holding `repo` in a
+    /// copy; the pc adds "Test the parser" and parks it until e1 finishes;
+    /// the mac logs a line naming e1 and confirms e1's next step; then
+    /// every machine syncs.
+    fn act() -> (SyncService, Env, Env, Env, String, String) {
+        let (service, mac, pc) = setup();
+        let (_, token) = service.add_machine("box");
+        let boxed = Env::new();
+        boxed.ok(&["init"]);
+        boxed.ok(&["session", "start", "b1", "--harness", "codex"]);
+        boxed.ack_pending("b1");
+        connect(&boxed, &service, &token);
+        boxed.ok(&["sync", "now"]);
+        let entry = add_pc_entry(&pc, "Test the parser");
+        park_until(&pc, &entry, "e1");
+        let park = last_op(&pc);
+        pc.ok(&["sync", "now"]);
+        mac.ok(&["sync", "now"]);
+        write_in(
+            &mac,
+            "s1",
+            &["log", "add", "On the parser.", "--entry", "e1"],
+        );
+        write_in(
+            &mac,
+            "s1",
+            &[
+                "entry",
+                "next",
+                "e1",
+                "--still-current",
+                "--note",
+                STILL_RIGHT,
+            ],
+        );
+        let confirmation = last_op(&mac);
+        mac.ok(&["sync", "now"]);
+        pc.ok(&["sync", "now"]);
+        boxed.ok(&["sync", "now"]);
+        (service, mac, pc, boxed, park, confirmation)
+    }
+
+    #[test]
+    fn then_the_park_is_written_at_body_version_3() {
+        let (_service, _mac, pc, _boxed, park, _) = act();
+
+        assert_eq!(body_version_of(&pc, &park), 3);
+    }
+
+    #[test]
+    fn then_the_confirmation_is_written_at_body_version_4() {
+        let (_service, mac, _pc, _boxed, _, confirmation) = act();
+
+        assert_eq!(body_version_of(&mac, &confirmation), 4);
+    }
+
+    #[test]
+    fn then_the_mac_holds_the_park_and_the_confirmation() {
+        let (_service, mac, _pc, _boxed, _, _) = act();
+
+        let held = held(&connection(&mac));
+        let trigger = one::<String>(&mac, "SELECT gid FROM entries WHERE number = 1");
+        let mut found: Vec<_> = held
+            .into_iter()
+            .map(|(_, title, step, reason, wake, changed, why)| {
+                (title, step, reason, wake, changed, why)
+            })
+            .collect();
+        found.sort();
+        assert_eq!(
+            found,
+            vec![
+                (
+                    "Ship the parser".to_owned(),
+                    Some(one::<String>(
+                        &mac,
+                        "SELECT next_step FROM entries WHERE number = 1"
+                    )),
+                    None,
+                    None,
+                    "[\"next_step_confirmed\"]".to_owned(),
+                    Some(STILL_RIGHT.to_owned()),
+                ),
+                (
+                    "Test the parser".to_owned(),
+                    Some("Test it once the parser ships.".to_owned()),
+                    Some("Waits on the parser.".to_owned()),
+                    Some(trigger),
+                    one::<String>(
+                        &mac,
+                        "SELECT v.changed FROM entries e JOIN entry_versions v
+                           ON v.entry_id = e.id AND v.version = e.version
+                          WHERE e.title = 'Test the parser'"
+                    ),
+                    None,
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn then_the_pc_holds_what_the_mac_holds() {
+        let (_service, mac, pc, _boxed, _, _) = act();
+
+        assert_eq!(held(&connection(&pc)), held(&connection(&mac)));
+    }
+
+    #[test]
+    fn then_the_boxs_copy_holds_what_the_mac_holds() {
+        let (_service, mac, _pc, boxed, _, _) = act();
+
+        assert_eq!(held(&copy_with(&boxed, "s1")), held(&connection(&mac)));
+    }
+}
+
+/// A confirmation at body version 4 reaches a machine that reads only up to
+/// version 3 of `entry.next`, simulated by raising the body to one past this
+/// build's version: the machine refuses it, as it refuses any body it
+/// doesn't read, and as #228's v3 park is refused by a machine that reads
+/// only 2 (ADR 0028). It is logged as a conflict and listed as ignored while
+/// the workspace goes on syncing: sync-service T6.10 makes the machine stop
+/// at the first operation it can't read, with SYNC_UPDATE_REQUIRED, and
+/// updates these tests.
+mod given_the_macs_confirmation_at_a_body_version_the_pc_doesnt_read {
+    use super::*;
+
+    fn act() -> (SyncService, Env, Value) {
+        let (service, mac, pc) = setup();
+        write_in(
+            &mac,
+            "s1",
+            &["log", "add", "On the parser.", "--entry", "e1"],
+        );
+        mac.ok(&["sync", "now"]);
+        pc.ok(&["sync", "now"]);
+        write_in(
+            &mac,
+            "s1",
+            &[
+                "entry",
+                "next",
+                "e1",
+                "--still-current",
+                "--note",
+                STILL_RIGHT,
+            ],
+        );
+        let op = last_op(&mac);
+        mac.ok(&["sync", "now"]);
+        service.execute(&format!(
+            "UPDATE operations SET envelope = json_set(envelope, '$.body.v', 5)
+              WHERE op = '{op}';"
+        ));
+        let synced = pc.json(&["sync", "now"]);
+        (service, pc, synced)
+    }
+
+    #[test]
+    fn when_the_pc_syncs_then_it_says_it_doesnt_read_the_body() {
+        let (_service, _pc, synced) = act();
+
+        assert!(
+            synced["data"]["ignored"]
+                .as_array()
+                .is_some_and(
+                    |ignored| ignored.iter().any(|why| why.as_str().is_some_and(
+                        |why| why.contains("body is version 5, which this build doesn't read")
+                    ))
+                ),
+            "{synced}"
+        );
+    }
+
+    #[test]
+    fn when_the_pc_syncs_then_it_holds_no_confirmation_of_the_entry() {
+        let (_service, pc, _synced) = act();
+
+        assert_eq!(
+            one::<i64>(
+                &pc,
+                "SELECT COUNT(*) FROM entry_versions v JOIN entries e ON e.id = v.entry_id
+                  WHERE e.number = 1 AND v.changed = '[\"next_step_confirmed\"]'"
+            ),
+            0
+        );
     }
 }
 

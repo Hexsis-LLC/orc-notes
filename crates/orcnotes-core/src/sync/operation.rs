@@ -517,18 +517,17 @@ impl Envelope {
 impl Operation {
     /// The newest body version of this kind that this build writes and
     /// reads; it reads every earlier one too. `entry.touch` and
-    /// `entry.status` are at 2, which added `revisit` (ADR 0019, ADR 0021),
-    /// `entry.next` is at 3: 2 added `revisit`, and 3 `still_current`
-    /// (agent-friction FR-020), `entry.edit` is at 2, which added
-    /// `human_note_unchanged` (FR-022), `checkpoint.settle` is at 2, which added
-    /// `friction` (agent-friction NFR-003), and `log.add` is at 3: 2 added
-    /// `next`, and 3 `no_promise` (agent-friction FR-025).
+    /// `entry.status` are at 3: 2 added `revisit` (ADR 0019, ADR 0021), and 3
+    /// the wake trigger (wake-triggers-deadlines FR-032). `entry.next` is at
+    /// 4: 2 added `revisit`, 3 the wake trigger and the park reason, and 4
+    /// `still_current` (agent-friction FR-020). `entry.edit` is at 2, which
+    /// added `human_note_unchanged` (FR-022), `checkpoint.settle` is at 2,
+    /// which added `friction` (agent-friction NFR-003), and `log.add` is at
+    /// 3: 2 added `next`, and 3 `no_promise` (agent-friction FR-025).
     pub fn body_version(&self) -> u32 {
         match self {
-            Operation::LogAdd(_)
-            | Operation::EntryNext(_)
-            | Operation::EntryTouch(_)
-            | Operation::EntryStatus(_) => 3,
+            Operation::EntryNext(_) => 4,
+            Operation::LogAdd(_) | Operation::EntryTouch(_) | Operation::EntryStatus(_) => 3,
             Operation::EntryEdit(_)
             | Operation::WorkspaceSet(_)
             | Operation::CheckpointSettle(_) => 2,
@@ -600,8 +599,8 @@ impl Operation {
     /// older release go on replaying every write that doesn't use them
     /// (agent-friction NFR-003): `checkpoint.settle` with friction,
     /// `log.add` at 3 with `no_promise` and at 2 with a next step alone
-    /// (FR-025), `entry.next` at 3 with `still_current` (FR-020) or with a
-    /// wake trigger or reason and at 2 otherwise, `entry.touch` and
+    /// (FR-025), `entry.next` at 4 with `still_current` (FR-020), at 3 with a
+    /// wake trigger or reason, and at 2 otherwise, `entry.touch` and
     /// `entry.status` at 3 with a wake trigger and at 2 otherwise
     /// (wake-triggers-deadlines FR-032), and `entry.edit` with
     /// `human_note_unchanged` (FR-022).
@@ -616,10 +615,11 @@ impl Operation {
             Operation::EntryNext(body) if body.args.still_current.is_some() => body.v = version,
             Operation::EntryEdit(body) if body.args.human_note_unchanged => body.v = version,
             // Version 3 adds only the wake trigger and `entry.next`'s reason
-            // (wake-triggers-deadlines FR-032).
+            // (wake-triggers-deadlines FR-032), and 4 only `still_current`,
+            // matched above.
             Operation::EntryNext(body) => {
                 let new = body.args.wake_on.is_some() || body.args.reason.is_some();
-                body.v = if new { version } else { version - 1 };
+                body.v = if new { 3 } else { 2 };
             }
             Operation::EntryTouch(body) => {
                 body.v = if body.args.wake_on.is_some() {
@@ -2089,7 +2089,7 @@ pub struct EntryMove {
 pub struct EntryNext {
     pub entry: Ref,
     /// The new next step; absent only in a confirmation (`still_current`),
-    /// from body version 3.
+    /// from body version 4.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_step: Option<NextStep>,
     /// The revisit time as given, read against the operation's time, from
@@ -2109,7 +2109,7 @@ pub struct EntryNext {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     /// `--still-current`: the next step is confirmed, with its note, rather
-    /// than changed, from body version 3 (agent-friction FR-020).
+    /// than changed, from body version 4 (agent-friction FR-020).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub still_current: Option<StillCurrent>,
 }

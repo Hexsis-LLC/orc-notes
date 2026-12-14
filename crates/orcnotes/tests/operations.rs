@@ -856,7 +856,7 @@ mod given_a_connected_machine {
     }
 
     #[test]
-    fn when_a_next_step_is_confirmed_then_its_operation_is_body_version_3_with_the_note() {
+    fn when_a_next_step_is_confirmed_then_its_operation_is_body_version_4_with_the_note() {
         let connected = connected();
         connected.run(&[S1, "s1", "log", "add", "On build.", "--entry", "{build}"]);
         connected.run(&[
@@ -879,7 +879,7 @@ mod given_a_connected_machine {
             ),
             (
                 serde_json::json!("entry.next"),
-                serde_json::json!(3),
+                serde_json::json!(4),
                 serde_json::json!("Still waiting."),
                 None
             )
