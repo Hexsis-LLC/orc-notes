@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 2,
+  "trackId": "harness-agent-skills",
+  "title": "Orc Notes skills for Claude Code, Codex, Antigravity, and Grok Build",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 7,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:revise-367ea36c736c46f10d61e5aee8e30d4b",
+    "plan": "op:revise-367ea36c736c46f10d61e5aee8e30d4b",
+    "design": null,
+    "dependencyContext": "op:revise-367ea36c736c46f10d61e5aee8e30d4b"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-064affcb5edd3ecbd09aed3c64cff6da"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-25847bd1441d28957dd760aba3cedf9d"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-0dc4751932ff3868b50a305d0fffcb38"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-cf180a012a4f3db58012f974bc7369ee"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-f00346f10a2923288148328509d85293"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-0ae0233f36a2cd0f10b59c3083af86c0"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-367ea36c736c46f10d61e5aee8e30d4b"
+    }
+  ],
+  "design": {
+    "required": false,
+    "rationale": "The project is on template set v8, before the conditional design contract. The spec's Approach gives the design, and phase 1's ADR records the two choices that are hard to reverse: the shared ~/.agents/skills folder and the other skill folders the gate reads.",
+    "revision": 0
+  }
+}
