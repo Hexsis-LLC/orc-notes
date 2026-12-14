@@ -248,6 +248,50 @@ pub fn next_gid() -> Result<String> {
     })
 }
 
+/// A UUID version 5 named `name` within `namespace`, itself a UUID, as
+/// text: the same on every machine, so two machines that make the same row
+/// apart name it alike. `None` when `namespace` isn't a UUID.
+pub fn derived_gid(namespace: &str, name: &str) -> Option<String> {
+    let namespace = uuid::Uuid::parse_str(namespace).ok()?;
+    Some(uuid::Uuid::new_v5(&namespace, name.as_bytes()).to_string())
+}
+
+/// The next global ID for a row any machine could make apart under one
+/// name, whose global ID `derived` is derived from that name: `derived`,
+/// recorded, or the next recorded one when replaying. Outside a write it's
+/// `derived`.
+pub fn next_gid_as(derived: String) -> Result<String> {
+    CURRENT.with(|current| {
+        let mut current = current.borrow_mut();
+        match current.as_mut().map(|scope| &mut scope.source) {
+            None => Ok(derived),
+            Some(Source::Fresh(recorded)) => {
+                recorded.gids.push(derived.clone());
+                Ok(derived)
+            }
+            Some(Source::Replay { gids, .. }) => gids
+                .pop_front()
+                .ok_or_else(|| diverged("it made more rows than the operation recorded")),
+        }
+    })
+}
+
+/// Passes over the row named `gid` that this machine already holds, where
+/// the write being replayed made it: when the next recorded global ID is
+/// `gid`, the replay uses it up and makes no row for it. Whether it did.
+pub fn pass_over_gid(gid: &str) -> bool {
+    CURRENT.with(|current| {
+        let mut current = current.borrow_mut();
+        match current.as_mut().map(|scope| &mut scope.source) {
+            Some(Source::Replay { gids, .. }) if gids.front().map(String::as_str) == Some(gid) => {
+                gids.pop_front();
+                true
+            }
+            _ => false,
+        }
+    })
+}
+
 /// The next short-ID number: `compute` picks it from this machine's slot,
 /// if it's connected, and it's recorded; when replaying it's the next
 /// recorded one.
@@ -521,6 +565,81 @@ mod tests {
             );
             assert!(result.is_err());
         }
+    }
+
+    mod given_a_write_that_records_a_derived_global_id_then_a_fresh_one {
+        use super::*;
+
+        const DERIVED: &str = "6f2c0b8e-2d3a-5e7f-9a1b-0c4d5e6f7a8b";
+
+        fn recorded() -> Recorded {
+            record("t".to_owned(), None, || {
+                next_gid_as(DERIVED.to_owned())?;
+                next_gid()
+            })
+            .1
+        }
+
+        fn replay_with(f: impl FnOnce() -> Result<()>) -> Result<()> {
+            replay(
+                "op".to_owned(),
+                "t".to_owned(),
+                "t".to_owned(),
+                None,
+                recorded(),
+                f,
+            )
+        }
+
+        #[test]
+        fn then_it_recorded_the_derived_one_first() {
+            assert_eq!(recorded().gids[0], DERIVED);
+        }
+
+        #[test]
+        fn when_a_replay_passes_over_a_row_it_holds_under_that_global_id_then_it_succeeds() {
+            let result = replay_with(|| {
+                pass_over_gid(DERIVED);
+                next_gid().map(drop)
+            });
+            assert!(result.is_ok());
+        }
+
+        #[test]
+        fn when_a_replay_holds_the_row_under_another_global_id_then_it_doesnt_pass_over() {
+            let mut passed = true;
+            let _ = replay_with(|| {
+                passed = pass_over_gid("01900000-0000-7000-8000-000000000224");
+                Ok(())
+            });
+            assert!(!passed);
+        }
+
+        #[test]
+        fn when_a_replay_holds_the_row_under_another_global_id_then_it_fails() {
+            let result = replay_with(|| {
+                pass_over_gid("01900000-0000-7000-8000-000000000224");
+                next_gid().map(drop)
+            });
+            assert!(result.is_err());
+        }
+    }
+
+    #[test]
+    fn given_one_namespace_and_name_when_derived_twice_then_the_global_ids_match() {
+        let namespace = "01900000-0000-7000-8000-000000000001";
+        assert_eq!(
+            derived_gid(namespace, "friction-key:shell:quote"),
+            derived_gid(namespace, "friction-key:shell:quote")
+        );
+    }
+
+    #[test]
+    fn given_two_namespaces_when_one_name_is_derived_in_each_then_the_global_ids_differ() {
+        assert_ne!(
+            derived_gid("01900000-0000-7000-8000-000000000001", "friction-key:k"),
+            derived_gid("01900000-0000-7000-8000-000000000002", "friction-key:k")
+        );
     }
 
     #[test]
