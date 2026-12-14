@@ -428,3 +428,115 @@ mod given_declared_lines_written_while_a_checkpoint_was_open {
         }
     }
 }
+
+mod given_an_overdue_entry {
+    use super::*;
+
+    /// Session s1 holding e1 "ship" in `work`/`doing`, which must be checked
+    /// within a day, last checked two days ago.
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.write(&[
+            "workflow",
+            "status",
+            "set",
+            "work",
+            "doing",
+            "--check-within",
+            "1d",
+        ]);
+        env.write(&[
+            "entry",
+            "add",
+            "ship",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+            "--next-step",
+            "Carry on.",
+            "--next-by",
+            "agent",
+        ]);
+        let ago = orcnotes_core::clock::seconds_ago(2 * 86_400);
+        env.sql(&format!(
+            "UPDATE entries SET updated_at = '{ago}', checked_at = '{ago}'"
+        ));
+        env
+    }
+
+    mod when_a_line_with_no_promise_is_written {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            let run = log(&env, "Read the logs.", &["--no-promise"]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_entries_overdue() {
+            let (_, run) = act();
+            assert_eq!(
+                run.json()["error"]["code"],
+                "ENTRIES_OVERDUE",
+                "{}",
+                run.stdout
+            );
+        }
+
+        #[test]
+        fn then_it_writes_no_line() {
+            let (env, _) = act();
+            assert_eq!(line(&env, "Read the logs."), Value::Null);
+        }
+    }
+}
+
+mod given_a_pending_instruction {
+    use super::*;
+
+    /// Session s1 with the global instruction i3, asking for a log line
+    /// after every write, which the line after it makes pending.
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.ok(&[
+            "instructions",
+            "add",
+            "Write a log line saying where you are.",
+            "--layer",
+            "global",
+            "--cadence",
+            "every:1",
+        ]);
+        env.write(&["log", "add", "Started.", "--no-promise"]);
+        env
+    }
+
+    mod when_a_line_with_no_promise_is_written {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            let run = log(&env, "Read the logs.", &["--no-promise"]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_instructions_pending() {
+            let (_, run) = act();
+            assert_eq!(
+                run.json()["error"]["code"],
+                "INSTRUCTIONS_PENDING",
+                "{}",
+                run.stdout
+            );
+        }
+
+        #[test]
+        fn then_it_writes_no_line() {
+            let (env, _) = act();
+            assert_eq!(line(&env, "Read the logs."), Value::Null);
+        }
+    }
+}

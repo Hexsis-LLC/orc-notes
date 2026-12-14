@@ -211,12 +211,24 @@ mod given_a_drifting_entry_with_a_pending_drifting_item {
                 "{changes}"
             );
         }
+    }
 
-        #[test]
-        fn then_three_more_lines_naming_it_make_it_drift_again() {
-            let (env, _) = act();
+    mod when_three_more_lines_name_it_after_the_confirmation {
+        use super::*;
+
+        /// e1 confirmed, c2's other items settled, then three more lines
+        /// naming e1.
+        fn act() -> Env {
+            let env = setup();
+            confirm(&env, &[]);
             settle_all_but(&env, "drifting");
             name_in_log(&env, 3);
+            env
+        }
+
+        #[test]
+        fn then_it_drifts_again() {
+            let env = act();
             assert_eq!(shown(&env)["drifting"], true);
         }
     }
@@ -523,6 +535,123 @@ mod given_an_overdue_entry_named_in_the_log {
             let env = setup();
             let run = confirm(&env, &[]);
             assert_eq!(run.code, 0, "{}", run.stdout);
+        }
+    }
+}
+
+/// Session s1 holding e1 "ship" and e2 "docs" in `work`/`doing`, which
+/// must be checked within a day, with a line naming e1, then e2 last
+/// checked two days ago, so e2 is overdue and e1 isn't.
+fn with_e1_named_and_e2_overdue() -> Env {
+    let env = Env::with_session();
+    env.write(&[
+        "workflow",
+        "status",
+        "set",
+        "work",
+        "doing",
+        "--check-within",
+        "1d",
+    ]);
+    for title in ["ship", "docs"] {
+        env.write(&[
+            "entry",
+            "add",
+            title,
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+            "--next-step",
+            "Carry on.",
+            "--next-by",
+            "agent",
+        ]);
+    }
+    name_in_log(&env, 1);
+    let ago = clock::seconds_ago(2 * 86_400);
+    env.sql(&format!(
+        "UPDATE entries SET updated_at = '{ago}', checked_at = '{ago}' WHERE number = 2"
+    ));
+    env
+}
+
+mod given_e1_named_in_the_log_and_another_entry_overdue {
+    use super::*;
+
+    mod when_e1s_next_step_is_confirmed {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = with_e1_named_and_e2_overdue();
+            let run = confirm(&env, &[]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_entries_overdue() {
+            let (_, run) = act();
+            assert_eq!(
+                run.json()["error"]["code"],
+                "ENTRIES_OVERDUE",
+                "{}",
+                run.stdout
+            );
+        }
+
+        #[test]
+        fn then_it_writes_no_version() {
+            let (env, _) = act();
+            assert_eq!(versions(&env).len(), 1);
+        }
+    }
+}
+
+/// Session s1 holding e1 named in the log, then the global instruction i3,
+/// asking for a log line after every write, which the next line naming e1
+/// makes pending.
+fn with_e1_named_and_an_instruction_pending() -> Env {
+    let env = with_e1();
+    env.ok(&[
+        "instructions",
+        "add",
+        "Write a log line saying where you are.",
+        "--layer",
+        "global",
+        "--cadence",
+        "every:1",
+    ]);
+    name_in_log(&env, 1);
+    env
+}
+
+mod given_e1_named_in_the_log_and_a_pending_instruction {
+    use super::*;
+
+    mod when_e1s_next_step_is_confirmed {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = with_e1_named_and_an_instruction_pending();
+            let run = confirm(&env, &[]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_instructions_pending() {
+            let (_, run) = act();
+            assert_eq!(
+                run.json()["error"]["code"],
+                "INSTRUCTIONS_PENDING",
+                "{}",
+                run.stdout
+            );
+        }
+
+        #[test]
+        fn then_it_writes_no_version() {
+            let (env, _) = act();
+            assert_eq!(versions(&env).len(), 1);
         }
     }
 }
