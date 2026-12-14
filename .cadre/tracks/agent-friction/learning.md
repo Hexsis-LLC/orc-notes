@@ -157,14 +157,29 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
   - #228 (#140 phase 2, open) takes schema 13, and moves `entry.next`, `entry.touch`, and `entry.status` to body version 3 (`wake_on`, and `entry.next`'s `reason`), written only with them. It leaves `log.add` and `entry.edit` alone.
   - Taken here, by the orchestrator's decision `schema-step-number` (`thirteen-now-renumber`): schema 13, `log.add` 3 (`no_promise`), `entry.next` 3 (`still_current`), and `entry.edit` 2 (`human_note_unchanged`), each the next after `main`'s.
   - The plan to renumber: whichever of phase 3 and #228 lands second merges `main` in and moves to the next free numbers. If #228 lands first, this step becomes schema 14 (the migration, its `after()` hook, the `sync/snapshot.rs` step, the schema test, and ADR 0002's note), and `entry.next` with `still_current` becomes body version 4, whose reader reads #228's version 3 fields (`wake_on`, `reason`) and this phase's; a test then replays a #228 version 3 `entry.next` and a `still_current` one on one machine. `log.add` 3 and `entry.edit` 2 don't clash.
+- T3.2 (3100fa91): `MIGRATION_13` adds the two columns, with no `after()` hook. `sync/snapshot.rs`'s `step_12_to_13` refuses a schema 12 snapshot that already carries either column, and `migrate_machine`'s step 12 is empty. The app's readable range is pinned at 3 to 13.
+- T3.3 (a3121e16): `log::Line` replaces `add_giving_next_step`; `declares_its_promise()` is the one place that says a line goes through an open checkpoint. The checkpoint's `log_line` query leaves out `no_promise = 1`. A first test of "no item for a declared line" passed only because the setup's `log add`s failed: the setup now uses `env.write`, which requires success, and the test was seen red before the filter.
+- T3.4 (43910379): `entry::confirm_next_step` sets `next_step_changed_at` and `next_step_log_mark` to the latest line, and writes a version `[next_step_confirmed]` with the note as its reason. `WriteOptions::confirming_next_step` gives it what a new next step skips for its entry. A confirmation with no counted line is a repeat. `changes` merges the window's versions per entry, so it carries the latest confirmation's note on `Change.confirmed`, text only.
+  - clap's `requires` on a bool flag didn't refuse `--note` without `--still-current`; `--note` now conflicts with the change flags, which `entry next` requires otherwise.
+  - The stale-item setup that edits before the line raises `entry_not_updated`, not `next_step_stale`: the line comes first.
+- T3.5 (c7d3c5f2): `--human-note-unchanged` is refused before any change unless `--append` is the only body or note change and the status needs the human. `HUMAN_NOTE_REQUIRED` for an append-only edit gives that command first, built with the renamed.rs helpers.
+  - T3.4 and T3.5 were first written in the same files. T3.5's edits were taken out to commit T3.4 on its own, then put back.
+- T3.6 (2147288e): the linked replay of a kept note failed on both machines, which showed a T3.5 defect: `write_entry_version` returns the version's number, not its row, so the flag went to the row whose ID equalled it. The single-entry CLI tests passed only because both were 2. The fix and a two-entry test are in T3.6's commit.
+- T3.7 (49dc1481): the entry's version list named a kept note only as `body`; it now adds `human note kept`. `next_step_confirmed` already read as words through `fieldName`'s fallback, and is named explicitly now. The version page shows only the snapshot.
+- T3.8: the skill (Next steps, Drift, Human notes, Session log, Checkpoints, the order of refusals), `docs/development/cli.md`, `docs/product/overview.md`, and notes on ADRs 0002, 0004, 0006, 0007 and 0019. `GOES_THROUGH`, the checkpoint refusal's list of what goes through, now names `entry next --still-current`, with a test.
+  - Agreement search over `docs/`, the skill, `.cadre/product.md`, `README.md` and `GLOSSARY.md` for the changed commands. Searched for: "stay held, even with", "without a follow-up", "created no follow-up", "Only a new next step", "until the same command changes its next step", "3 to 12", "schema 12", "must also rewrite its human note", and the `log_line` row.
+  - Fixed beyond the plan's list: ADR 0007's readable range (3 to 13), ADR 0004's contract note for the three flags and two JSON fields, and ADR 0006's note that a declared `log add` and `entry next --still-current` skip the checkpoint. The skill's order of refusals no longer lists "a follow-up" as held.
+  - Left as it is: the register's 2026-11-29 entries under their 2026-12-14 "Changed" lines, and ADR 0006's body under its new note.
 
 ### Decisions and corrections
 
-Pending.
+- Decision `schema-step-number`: `thirteen-now-renumber` (see T3.1).
+- A field's flag written only when given keeps every write without it at the kind's earlier body version, so a machine on an older release replays it; T3.6 checks the bodies written without the flags go out at 1, 2, and 1.
+- A version's number is not its row: mark a version by `(entry_id, version)`.
 
 ### Reusable pattern candidates
 
-Pending.
+- A test whose setup has only one row of a kind can pass when the code picks the wrong row: give such tests a second row before the one under test (T3.6's finding).
 
 ### Phase completion
 
