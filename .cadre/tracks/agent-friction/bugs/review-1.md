@@ -1,0 +1,31 @@
+# Review Bugs: agent-friction @ 2026-12-15
+
+- Review cycle: 1
+- Status: approved
+- Reviewed commit range: `303821cc80098fa6252ca479fab9c5e28ccac8db..47526da6cdae12b7e86663de86769a5bbeb34624`
+
+The review covered the whole delivered track against spec revision 4: phase 1 (PR #222, merged as f176ed35), phase 2 (PR #223, bc614256), and phase 3 (PR #233, 47526da6), read on `main` at 1129fb13, whose crates are the same as at 7822e178, where CI's `task check` is green. Every probe ran headless with a debug build on temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`. It found two bugs, a Medium and a Low, and one spec-wording finding, recorded at the end, which needs no code or test change.
+
+## BUG-001: `entry next --still-current` with nothing to confirm exits 0 on an overdue entry and leaves it overdue
+
+- Finding ID: `still-current-overdue-repeat`
+- Severity: Medium
+- Evidence: `crates/orcnotes-core/src/entry.rs:934-944` (`confirm_next_step`) returns its `NO_CHANGE` repeat as soon as the next step isn't stale, while `set_next_step_with`'s repeat (`entry.rs:876-880`) first calls `check_if_overdue`, so a plain `entry next` repeat on an overdue entry counts as a check. `crates/orcnotes/tests/still_current.rs:495` tests only an overdue entry that a log line names, which isn't a repeat.
+- Impact: FR-021's repeat clause cites the 2026-12-05 note on [Make the CLI as strict as possible for agents](../../../../docs/product-decisions.md#make-the-cli-as-strict-as-possible-for-agents), whose exception says a repeat that would resolve an overdue entry counts as a check, "so it never exits 0 and leaves the entry overdue". The skill (`skills/orcnotes/SKILL.md:92`) says a confirmation restarts the staleness clock and goes through the holds a new next step goes through. An agent that confirms an overdue entry's next step is told nothing changed, exit 0, and every other write of the session stays refused with `ENTRIES_OVERDUE`.
+- Reproduction: in `work`, set `doing` to check within 1d; add e1 in `doing` and e2 in `todo`, each with a next step; age e1's `updated_at` and `checked_at` by two days, with no log line naming it. `entry edit e2 --title renamed` is refused with `ENTRIES_OVERDUE`. `entry next e1 --still-current --note "still right"` exits 0 with `changed: false`, and `entry edit e2 --title renamed` is still refused ("e1 is still overdue in this session"). `entry next e1 --next-step "Ship it" --next-by agent`, a plain repeat, gives `changed: true`, after which the edit of e2 succeeds.
+- Approved remediation acceptance criteria: in the repeat case of `--still-current`, `confirm_next_step` calls `check_if_overdue` with the note as its reason before returning `NO_CHANGE`, so on an overdue entry with nothing to confirm it writes a version whose changed field is `touched`, restarts the entry's clock, and gives `changed: true`, and a not-overdue entry's repeat still exits 0 with `changed: false`, writing nothing. Given/When/Then tests, written first and seen failing: given an overdue, not-stale entry, when its next step is confirmed, then its latest version's changed field is `touched` and the session's next write to another entry isn't refused with `ENTRIES_OVERDUE`. The skill's Next steps section gains one sentence saying that on an overdue entry with nothing to confirm, `--still-current` counts as a check, as a repeat of `entry next` does. The `still_current`, `overdue`, and `skill_text` tests pass.
+- Human approval: the orchestrator approved this remediation on the owner's behalf under the owner's standing rules, in its reply to this review's findings.
+
+## BUG-002: after a confirmation, the drift wording says the count runs from the next step's last change
+
+- Finding ID: `drift-wording-after-confirmation`
+- Severity: Low
+- Evidence: `crates/orcnotes-core/src/drift.rs:193` and `drift.rs:202` (the one-entry and several-entry `ENTRY_DRIFTING` messages), `GLOSSARY.md:132` (**Drift**), the opening of the skill's Drift section (`skills/orcnotes/SKILL.md:103`), and `docs/product/overview.md:34` each say the count runs "since its next step last changed", but `entry next --still-current` restarts it without changing the step (FR-020).
+- Impact: after a confirmation the refusal states a count that isn't true of what it names, and the glossary's term disagrees with the product. Phase 3's agreement search (T3.8) included `GLOSSARY.md` and missed it, against FR-017.
+- Reproduction: three lines name e1, then `entry next e1 --still-current --note "still right"`, then three more lines name it. The next `log add --entry e1` is refused with "the session log has named it 3 times since its next step last changed", while six lines have named it since its next step changed.
+- Approved remediation acceptance criteria: the five places say "since its next step last changed or was confirmed" (adapted to each sentence's grammar). A Given/When/Then test, written first and seen failing, refuses a line after a confirmation and three more lines and asserts that wording; the `skill_text` tests and any test that pins the old message are updated so each still asserts only what its name says. `task fmt` leaves the touched docs unchanged.
+- Human approval: the orchestrator approved this remediation on the owner's behalf under the owner's standing rules, in its reply to this review's findings.
+
+## Recorded without remediation: AC-004's wording
+
+AC-004 says that "Without the flags, the line is refused with `ENTRY_DRIFTING`", which reads as the third line naming the entry. The product refuses the line after it: with drift-after 3 and two lines naming e1, a third plain line succeeds and makes e1 drift, and the fourth is refused, with the same `log add` carrying `--next-step <new step> --next-by <owner>` as its first advice, which runs. This follows the owner's decision [Refuse writes to an entry whose next step has drifted](../../../../docs/product-decisions.md#refuse-writes-to-an-entry-whose-next-step-has-drifted): an entry drifts once drift-after lines name it, and lines naming a drifting entry are refused. FR-006 and FR-008 don't change that timing. This is a spec-wording finding, not a bug: no code or test changes. The orchestrator accepts it as a named risk at clean completion, or folds it into a later revise.
