@@ -4,16 +4,19 @@
   "title": "Sync the owner's machines through a self-hosted service",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 19,
+  "checkpoint": "ready",
+  "revision": 20,
   "dependencies": [],
   "commits": {
-    "spec": "op:revise-98c46dec22b0b4711c8135c6af348555",
-    "plan": "op:revise-98c46dec22b0b4711c8135c6af348555",
-    "dependencyContext": "op:revise-98c46dec22b0b4711c8135c6af348555"
+    "spec": "op:revise-118ef97402f92f394d4b82ae2ddbce80",
+    "plan": "op:revise-118ef97402f92f394d4b82ae2ddbce80",
+    "dependencyContext": "op:revise-118ef97402f92f394d4b82ae2ddbce80"
   },
   "artifactProgress": [],
-  "operation": {
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-14T00-06-17-690Z",
+    "journal": "executions/execution-2026-12-14T00-06-17-690Z.json",
     "decisionAuthority": {
       "policyVersion": 1,
       "policy": "ask",
@@ -22,39 +25,10 @@
       "authorization": "Explicit implementation invocation",
       "baseline": "cc94e84f545963bfae198a757094acaaa3293b0487282eb2007e6842c95cb3c2"
     },
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "f833a836ebb39d32ef349da585386d223ca56c8f",
-    "expectedCommit": "cadre(implement): start sync-service",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-14T00-06-17-690Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-14T00:06:17.690Z",
-    "executionId": "2026-12-14T00-06-17-690Z",
-    "journal": "executions/execution-2026-12-14T00-06-17-690Z.json",
-    "mode": "sequential",
     "approvalMode": "phase",
     "approvalPolicyVersion": 2,
-    "graphDigest": "cdc6534968354ae7297aff870dea58e5abbfcff74ba0ef9c26449a09dcb9421c",
-    "planRevision": 19
-  },
-  "lastExecution": {
-    "executionId": "2026-12-12T12-29-34-186Z",
-    "journal": "executions/execution-2026-12-12T12-29-34-186Z.json",
-    "decisionAuthority": {
-      "policyVersion": 1,
-      "policy": "ask",
-      "originExecutionId": "2026-12-12T12-29-34-186Z",
-      "authorizedAt": "2026-12-12T12:29:34.186Z",
-      "authorization": "Default ask policy",
-      "baseline": "c0c67142c77c97e2f8928521b3ad5255a45553713bcefe03d1751f8f68c2c8c8"
-    },
-    "approvalMode": "phase",
-    "approvalPolicyVersion": 2,
-    "planRevision": 10,
-    "graphDigest": "9ade89e99dba2272f72c9751eba4ed9e57006459a09abc2b51228c854984c172"
+    "planRevision": 19,
+    "graphDigest": "cdc6534968354ae7297aff870dea58e5abbfcff74ba0ef9c26449a09dcb9421c"
   },
   "reviewCycles": [],
   "history": [
@@ -388,6 +362,53 @@
     {
       "action": "revise",
       "commit": "op:revise-98c46dec22b0b4711c8135c6af348555"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-118ef97402f92f394d4b82ae2ddbce80",
+      "previousExecution": {
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-14T00-06-17-690Z",
+          "authorizedAt": "2026-12-14T00:06:17.690Z",
+          "authorization": "Explicit implementation invocation",
+          "baseline": "cc94e84f545963bfae198a757094acaaa3293b0487282eb2007e6842c95cb3c2"
+        },
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "f833a836ebb39d32ef349da585386d223ca56c8f",
+        "expectedCommit": "cadre(implement): start sync-service",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-14T00-06-17-690Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-14T00:06:17.690Z",
+        "executionId": "2026-12-14T00-06-17-690Z",
+        "journal": "executions/execution-2026-12-14T00-06-17-690Z.json",
+        "mode": "sequential",
+        "approvalMode": "phase",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "cdc6534968354ae7297aff870dea58e5abbfcff74ba0ef9c26449a09dcb9421c",
+        "planRevision": 19
+      },
+      "previousLastExecution": {
+        "executionId": "2026-12-12T12-29-34-186Z",
+        "journal": "executions/execution-2026-12-12T12-29-34-186Z.json",
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-12T12-29-34-186Z",
+          "authorizedAt": "2026-12-12T12:29:34.186Z",
+          "authorization": "Default ask policy",
+          "baseline": "c0c67142c77c97e2f8928521b3ad5255a45553713bcefe03d1751f8f68c2c8c8"
+        },
+        "approvalMode": "phase",
+        "approvalPolicyVersion": 2,
+        "planRevision": 10,
+        "graphDigest": "9ade89e99dba2272f72c9751eba4ed9e57006459a09abc2b51228c854984c172"
+      }
     }
   ]
 }
