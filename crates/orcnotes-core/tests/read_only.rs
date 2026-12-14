@@ -149,14 +149,17 @@ mod given_a_database_one_schema_behind {
 // the applied and undo logs, and the sync conflicts, which an older database
 // reads as empty: linked nowhere (sync-service phase 6). Schema 12 only adds
 // the time this machine received a row, which an older database reads as
-// NULL: `--since` then takes the time written (sync-service phase 6). A later
+// NULL: `--since` then takes the time written (sync-service phase 6).
+// Schema 13 only adds a log line's `no_promise` and an entry version's
+// `human_note_unchanged`, which an older database's copy in memory reads as
+// false: no line declared and no note kept (agent-friction FR-024). A later
 // schema must revisit which versions the app reads before this pin changes.
 mod given_the_schemas_the_app_reads {
     use super::*;
 
     #[test]
-    fn then_they_are_3_to_12() {
-        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 12));
+    fn then_they_are_3_to_13() {
+        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 13));
     }
 }
 

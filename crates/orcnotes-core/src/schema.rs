@@ -16,6 +16,7 @@ const MIGRATIONS: &[&str] = &[
     MIGRATION_10,
     MIGRATION_11,
     MIGRATION_12,
+    MIGRATION_13,
 ];
 
 /// Builds the schema only up to `target`, on a database that has none, so
@@ -1122,4 +1123,16 @@ BEGIN UPDATE checkpoint_items SET settled_applied_at = orcnotes_applied_at() WHE
 CREATE TRIGGER checkpoint_items_settled AFTER UPDATE OF settled_at ON checkpoint_items
 WHEN NEW.settled_at IS NOT NULL AND OLD.settled_at IS NULL
 BEGIN UPDATE checkpoint_items SET settled_applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
+"#;
+
+/// A log line's declaration that it promises nothing (`log add
+/// --no-promise`), and an entry version's record that the agent kept the
+/// entry's human note unchanged (`entry edit --append
+/// --human-note-unchanged`) (agent-friction FR-018, FR-022, FR-024). It
+/// invents no declaration: every line and version from before reads as
+/// false. Phase 3 of the `agent-friction` track takes 13 while #228 is open,
+/// and whichever of the two lands second moves its step to the next number.
+const MIGRATION_13: &str = r#"
+ALTER TABLE log_lines ADD COLUMN no_promise INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE entry_versions ADD COLUMN human_note_unchanged INTEGER NOT NULL DEFAULT 0;
 "#;
