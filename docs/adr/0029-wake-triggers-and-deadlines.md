@@ -30,6 +30,8 @@ Each keeps every row, global ID, index, and trigger it had: the global-ID trigge
 
 An entry version's snapshot gains `wake_on` (the trigger's short ID), `park_reason`, and `deadline_at`. A snapshot from before version 13 reads them as none, so `entry diff` and `changes` report a change to them.
 
+A version whose only change is to `deadline_at` doesn't count toward `next_step_stale`, as a version whose only change is to the checklist doesn't (retro-findings FR-111): a new deadline doesn't change the work or its next step. Such a version doesn't restart the entry's last check either, so it can't hide overdue work.
+
 A workspace snapshot at version 12 is brought to version 13 on arrival, one step, as every earlier step is ([ADR 0024](0024-rename-a-workspace-with-former-names.md)); one that already carries a column version 12 doesn't have is refused. A machine share needs no step, since it carries no entries or workspaces.
 
 ## The park is derived
