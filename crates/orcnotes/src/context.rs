@@ -695,10 +695,32 @@ impl Context {
 
     /// Runs a `session` subcommand's write against the session it names,
     /// which is the session it acts in: once that session is found, the
-    /// output names it, even when the command is refused.
+    /// output names it, even when the command is refused. One that runs on
+    /// another machine is refused with `SESSION_ON_OTHER_MACHINE`
+    /// (sync-service FR-021).
     pub fn session_command<T>(
         &mut self,
         name: &str,
+        f: impl FnOnce(&Connection, &Workspace) -> Result<T>,
+    ) -> Result<T> {
+        self.session_command_in(name, true, f)
+    }
+
+    /// Runs `session resume` as [`Context::session_command`] runs a
+    /// subcommand, on a session wherever it runs: the resume judges a move
+    /// itself.
+    pub fn resume_command<T>(
+        &mut self,
+        name: &str,
+        f: impl FnOnce(&Connection, &Workspace) -> Result<T>,
+    ) -> Result<T> {
+        self.session_command_in(name, false, f)
+    }
+
+    fn session_command_in<T>(
+        &mut self,
+        name: &str,
+        on_this_machine: bool,
         f: impl FnOnce(&Connection, &Workspace) -> Result<T>,
     ) -> Result<T> {
         let locator = self.locator()?;
@@ -716,6 +738,9 @@ impl Context {
             known = found.as_ref().map(|found| found.name.clone());
             if !replaying && let Some(found) = &found {
                 ensure_no_conflict(tx, found)?;
+            }
+            if on_this_machine && let Some(found) = &found {
+                session::ensure_on_this_machine(tx, found)?;
             }
             f(tx, &workspace)
         });
@@ -744,6 +769,7 @@ pub(crate) fn acting_session(
     if !replaying {
         ensure_no_conflict(tx, &acting)?;
     }
+    session::ensure_on_this_machine(tx, &acting)?;
     Ok(acting)
 }
 
@@ -814,6 +840,14 @@ fn held_by(session: &str, conflict: &orcnotes_core::sync::conflicts::Conflict) -
             conflict.kind,
             conflict.code,
             conflict.refusal()
+        ),
+        Some(id) if conflict.is_moved_session() => format!(
+            "the session '{}' is held by the sync conflict {id}: its {} was refused where the sync service ordered it ({}: {}){together}; the session moved to another machine first, so let the held operations go with `orcnotes sync settle {id} --drop --reason <why>` (reads and the sync commands still work)",
+            session, conflict.kind, conflict.code, conflict.message
+        ),
+        Some(id) if conflict.session_moved_away() => format!(
+            "the session '{}' is held by the sync conflict {id}: its {} was refused where the sync service ordered it ({}: {}){together}; the session has since moved to another machine, where the held operations never apply, so let them go with `orcnotes sync settle {id} --drop --reason <why>` (reads and the sync commands still work)",
+            session, conflict.kind, conflict.code, conflict.message
         ),
         Some(id) => format!(
             "the session '{}' is held by the sync conflict {id}: its {} was refused where the sync service ordered it ({}: {}){together}; read it with `orcnotes sync show {id}`, then put right what refused it and run `orcnotes sync settle {id} --redo --reason <why>`, or let the held operations go with `orcnotes sync settle {id} --drop --reason <why>` (reads and the sync commands still work)",

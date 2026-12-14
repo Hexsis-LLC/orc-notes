@@ -105,7 +105,7 @@ fn commands(listed: &Listed, holdings: &Holdings) -> Vec<String> {
     match conflict.id() {
         Some(id) if listed.copy.is_none() && mine && conflict.settled_at.is_none() => {
             let drop = format!("orcnotes sync settle {id} --drop --reason <why>");
-            if conflict.is_taken_name() {
+            if conflict.drop_only() {
                 vec![drop]
             } else {
                 vec![
@@ -233,6 +233,29 @@ pub fn settle(id: &str, redo: bool, reason: &str, ctx: &mut Context) -> CommandR
     if conflict.machine != this.id {
         return Err(on_other_machine(id, &conflict, &holdings).into());
     }
+    if redo && conflict.is_moved_session() && conflict.settled_at.is_none() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{id} holds this machine's write in the session '{}', which moved to another machine before the write reached the sync service, so it never applies while the session runs there and can't be redone; run `orcnotes sync settle {id} --drop --reason <why>`",
+                conflict.session_name.as_deref().unwrap_or("?")
+            ),
+        )
+        .with_details(json!({ "conflict": id, "session": conflict.session_name }))
+        .into());
+    }
+    if redo && conflict.session_moved_away() && conflict.settled_at.is_none() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{id} holds this machine's writes in the session '{}', which has since moved to {}, so only that machine writes in it and they never apply while it runs there; they can't be redone, so run `orcnotes sync settle {id} --drop --reason <why>`",
+                conflict.session_name.as_deref().unwrap_or("?"),
+                name_of(&holdings, conflict.session_machine.as_deref().unwrap_or("?"))
+            ),
+        )
+        .with_details(json!({ "conflict": id, "session": conflict.session_name }))
+        .into());
+    }
     if redo && conflict.is_taken_name() && conflict.settled_at.is_none() {
         return Err(Error::new(
             ErrorCode::InvalidInput,
@@ -345,7 +368,7 @@ fn settle_here(ctx: &mut Context, number: i64, settlement: &str, redo: bool) -> 
 fn on_other_machine(id: &str, conflict: &Conflict, holdings: &Holdings) -> Error {
     let machine = name_of(holdings, &conflict.machine);
     let session = conflict.session_name.as_deref().unwrap_or("?");
-    let settles = if conflict.is_taken_name() {
+    let settles = if conflict.drop_only() {
         format!("run `orcnotes sync settle {id} --drop --reason <why>` on {machine}")
     } else {
         format!(
