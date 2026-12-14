@@ -107,13 +107,15 @@ mod given_an_entry_in_doing {
             std::fs::write(&note, noted("Install the release.")).unwrap();
             let note = note.to_str().unwrap().to_owned();
             for command in advised(&run) {
-                let words: Vec<String> = command
-                    .split_whitespace()
+                // The advice quotes the step for the shell (agent-friction
+                // FR-011), so it's split as a shell splits it.
+                let words: Vec<String> = support::shell_words(&command)
+                    .into_iter()
                     .skip(1)
-                    .map(|word| match word {
+                    .map(|word| match word.as_str() {
                         "<path>" => note.clone(),
                         "<text>" => "Install it.".to_owned(),
-                        word => word.to_owned(),
+                        _ => word,
                     })
                     .collect();
                 let mut all = vec!["--json".to_owned()];

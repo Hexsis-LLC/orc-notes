@@ -131,7 +131,10 @@ pub fn offering_same_command(mut refusal: Error, command: &str) -> Error {
     {
         refusal.message = refusal.message.replacen(
             DECIDE,
-            &format!("{DECIDE}give it in this same command, `{command}`, or "),
+            &format!(
+                "{DECIDE}give it in this same command, {}, or ",
+                crate::renamed::code_span(command)
+            ),
             1,
         );
     }

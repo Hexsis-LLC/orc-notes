@@ -1,0 +1,125 @@
+//! The words advice gives a command: a name as one shell word, a flag's
+//! value after `=` when it starts with `-`, positional arguments after `--`
+//! when one starts with `-`, and a code span its text can't end early
+//! (review rounds 1 and 2 of #223).
+
+use orcnotes_core::renamed::{Arg, code_span, command, flag, shell_word};
+
+mod given_a_name {
+    use super::*;
+
+    #[test]
+    fn when_it_holds_only_plain_characters_then_it_is_given_as_it_is() {
+        assert_eq!(shell_word("needs-human/2.x_y"), "needs-human/2.x_y");
+    }
+
+    #[test]
+    fn when_it_holds_a_space_then_it_is_quoted() {
+        assert_eq!(shell_word("in review"), "'in review'");
+    }
+
+    #[test]
+    fn when_it_holds_a_quote_then_the_quote_is_escaped() {
+        assert_eq!(shell_word("user's"), r"'user'\''s'");
+    }
+}
+
+mod given_a_flag {
+    use super::*;
+
+    #[test]
+    fn when_its_value_starts_with_a_dash_then_the_value_follows_an_equals_sign() {
+        assert_eq!(flag("from", "-x"), "--from=-x");
+    }
+
+    #[test]
+    fn when_its_value_starts_with_a_dash_and_needs_quoting_then_it_is_quoted_after_the_equals_sign()
+    {
+        assert_eq!(flag("next-step", "- Ask"), "--next-step='- Ask'");
+    }
+
+    #[test]
+    fn when_its_value_is_plain_then_the_value_follows_a_space() {
+        assert_eq!(flag("session", "s1"), "--session s1");
+    }
+}
+
+mod given_a_command {
+    use super::*;
+
+    #[test]
+    fn when_no_argument_starts_with_a_dash_then_the_arguments_come_before_the_flags() {
+        assert_eq!(
+            command(
+                "orcnotes entry status",
+                &[Arg::Name("e1"), Arg::Name("done")],
+                " --session s1"
+            ),
+            "orcnotes entry status e1 done --session s1"
+        );
+    }
+
+    #[test]
+    fn when_a_name_starts_with_a_dash_then_the_arguments_follow_a_double_dash() {
+        assert_eq!(
+            command(
+                "orcnotes entry status",
+                &[Arg::Name("e1"), Arg::Name("-x")],
+                " --session s1"
+            ),
+            "orcnotes entry status --session s1 -- e1 -x"
+        );
+    }
+
+    #[test]
+    fn when_text_starts_with_a_dash_then_it_is_quoted_after_a_double_dash() {
+        assert_eq!(
+            command("orcnotes log add", &[Arg::Text("- Done.")], " --entry e1"),
+            "orcnotes log add --entry e1 -- '- Done.'"
+        );
+    }
+
+    #[test]
+    fn when_text_is_one_plain_word_then_it_is_still_quoted() {
+        assert_eq!(
+            command("orcnotes log add", &[Arg::Text("Done.")], " --entry e1"),
+            "orcnotes log add 'Done.' --entry e1"
+        );
+    }
+
+    #[test]
+    fn when_a_placeholder_is_given_then_it_is_given_as_it_is() {
+        assert_eq!(
+            command(
+                "orcnotes entry status",
+                &[Arg::Name("e1"), Arg::Placeholder("<status>")],
+                ""
+            ),
+            "orcnotes entry status e1 <status>"
+        );
+    }
+}
+
+mod given_text_for_a_code_span {
+    use super::*;
+
+    #[test]
+    fn when_it_holds_no_backtick_then_one_backtick_fences_it() {
+        assert_eq!(code_span("orcnotes log"), "`orcnotes log`");
+    }
+
+    #[test]
+    fn when_it_holds_one_backtick_then_two_fence_it() {
+        assert_eq!(code_span("a ` b"), "``a ` b``");
+    }
+
+    #[test]
+    fn when_it_holds_a_run_of_two_backticks_then_three_fence_it() {
+        assert_eq!(code_span("a `` b"), "```a `` b```");
+    }
+
+    #[test]
+    fn when_it_starts_with_a_backtick_then_a_space_pads_each_fence() {
+        assert_eq!(code_span("`a"), "`` `a ``");
+    }
+}
