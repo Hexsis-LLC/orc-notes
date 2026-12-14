@@ -45,10 +45,26 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             );
             Ok(Output::new(json!({"session": to_value(&started)}), text).with_instructions(due))
         }
-        SessionCommand::Resume { name, harness } => {
+        SessionCommand::Resume {
+            name,
+            harness,
+            reason,
+            moves,
+        } => {
+            let reason = reason
+                .as_deref()
+                .map(|reason| Reason::new(reason, "reason"))
+                .transpose()?;
             let folder = ctx.named_folder()?;
-            let (resumption, due) = ctx.session_command(name, |tx, workspace| {
-                let resumption = session_work::resume(tx, workspace, name, harness.as_deref())?;
+            let (resumption, due) = ctx.resume_command(name, |tx, workspace| {
+                let resumption = session_work::resume_with(
+                    tx,
+                    workspace,
+                    name,
+                    harness.as_deref(),
+                    reason.as_ref(),
+                    *moves,
+                )?;
                 if let Some(folder) = &folder {
                     orcnotes_core::workspace::record_folder(tx, workspace, folder)?;
                 }

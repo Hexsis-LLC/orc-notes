@@ -75,7 +75,7 @@ mod tests {
         "orcnotes workspace set --idle-after --clear-idle-after --drift-after --clear-drift-after --friction-after --clear-friction-after --checkpoint-every --clear-checkpoint-every --checkpoint-min-interval --clear-checkpoint-min-interval --context-check-every --clear-context-check-every --context-check-after --clear-context-check-after --deadline-warning --clear-deadline-warning --user-said",
         "orcnotes session",
         "orcnotes session start <name> --harness",
-        "orcnotes session resume <name> --harness",
+        "orcnotes session resume <name> --harness --reason",
         "orcnotes session show <name>",
         "orcnotes session list --all",
         "orcnotes session close <name>",

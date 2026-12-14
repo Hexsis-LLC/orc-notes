@@ -526,10 +526,12 @@ impl Operation {
     /// 4: 2 added `revisit`, 3 the wake trigger and the park reason, and 4
     /// `still_current` (agent-friction FR-020). `entry.edit` is at 2, which
     /// added `human_note_unchanged` (FR-022), `checkpoint.settle` is at 2,
-    /// which added `friction` (agent-friction NFR-003), and `log.add` is at
-    /// 3: 2 added `next`, and 3 `no_promise` (agent-friction FR-025).
-    /// `entry.add` is at 2, which added `deadline`, and `workspace.set` at 3,
-    /// which added the deadline warning (wake-triggers-deadlines FR-032).
+    /// which added `friction` (agent-friction NFR-003), `session.resume` is at
+    /// 2, which added `reason` and `moves` (sync-service FR-021), and
+    /// `log.add` is at 3: 2 added `next`, and 3 `no_promise` (agent-friction
+    /// FR-025). `entry.add` is at 2, which added `deadline`, and
+    /// `workspace.set` at 3, which added the deadline warning
+    /// (wake-triggers-deadlines FR-032).
     pub fn body_version(&self) -> u32 {
         match self {
             Operation::EntryNext(_) => 4,
@@ -537,7 +539,10 @@ impl Operation {
             | Operation::EntryTouch(_)
             | Operation::EntryStatus(_)
             | Operation::WorkspaceSet(_) => 3,
-            Operation::EntryEdit(_) | Operation::EntryAdd(_) | Operation::CheckpointSettle(_) => 2,
+            Operation::EntryEdit(_)
+            | Operation::EntryAdd(_)
+            | Operation::CheckpointSettle(_)
+            | Operation::SessionResume(_) => 2,
             Operation::InstructionAdd(_) | Operation::InstructionEdit(_) => {
                 INSTRUCTIONS_BODY_VERSION
             }
@@ -610,8 +615,9 @@ impl Operation {
     /// wake trigger or reason, and at 2 otherwise, `entry.touch` and
     /// `entry.status` at 3 with a wake trigger and at 2 otherwise, `entry.add`
     /// at 2 with a deadline, and `workspace.set` at 3 with the deadline
-    /// warning and at 2 otherwise (wake-triggers-deadlines FR-032), and
-    /// `entry.edit` with `human_note_unchanged` (FR-022).
+    /// warning and at 2 otherwise (wake-triggers-deadlines FR-032),
+    /// `entry.edit` with `human_note_unchanged` (FR-022), and `session.resume`
+    /// with a reason or a move (sync-service FR-021).
     pub fn set_body_version(&mut self) {
         let version = self.body_version();
         match self {
@@ -622,6 +628,9 @@ impl Operation {
             Operation::LogAdd(body) if body.args.next.is_some() => body.v = 2,
             Operation::EntryNext(body) if body.args.still_current.is_some() => body.v = version,
             Operation::EntryEdit(body) if body.args.human_note_unchanged => body.v = version,
+            Operation::SessionResume(body) if body.args.reason.is_some() || body.args.moves => {
+                body.v = version;
+            }
             // Version 3 adds only the wake trigger and `entry.next`'s reason
             // (wake-triggers-deadlines FR-032), and 4 only `still_current`,
             // matched above.
@@ -1859,6 +1868,15 @@ pub struct SessionStart {
 pub struct SessionResume {
     pub target: Ref,
     pub harness: Option<String>,
+    /// Why it resumes, from body version 2, written only when given
+    /// (sync-service FR-021).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// Whether it moves the session to the writing machine, as that machine
+    /// judged it before the resume ran, from body version 2, written only
+    /// when it does.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub moves: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

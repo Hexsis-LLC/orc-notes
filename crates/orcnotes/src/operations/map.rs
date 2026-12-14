@@ -443,10 +443,27 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
                     harness: harness.clone(),
                 })?)
             }
-            SessionCommand::Resume { name, harness } => {
+            SessionCommand::Resume {
+                name,
+                harness,
+                reason,
+                ..
+            } => {
+                let target = n.session(name)?;
+                // Whether it moves the session, judged as the resume judges
+                // it, before it runs (review round 1 of #234, M2).
+                let runs_on: Option<String> = n.conn.query_row(
+                    "SELECT m.gid FROM sessions s LEFT JOIN machines m ON m.id = s.machine_id
+                      WHERE s.gid = ?1",
+                    [&target.gid],
+                    |row| row.get(0),
+                )?;
+                let moves = !orcnotes_core::session::is_here(n.conn, runs_on.as_deref())?;
                 Operation::SessionResume(n.body(op::SessionResume {
-                    target: n.session(name)?,
+                    target,
                     harness: harness.clone(),
+                    reason: reason.clone(),
+                    moves,
                 })?)
             }
             SessionCommand::Close { name } => Operation::SessionClose(n.body(op::SessionOnly {
@@ -1544,6 +1561,8 @@ pub fn command_of(
         Operation::SessionResume(b) => Command::Session(SessionCommand::Resume {
             name: n.session(&b.args.target)?,
             harness: b.args.harness.clone(),
+            reason: b.args.reason.clone(),
+            moves: b.args.moves,
         }),
         Operation::SessionClose(b) => Command::Session(SessionCommand::Close {
             name: n.session(&b.args.target)?,

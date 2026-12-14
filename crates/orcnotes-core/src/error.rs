@@ -133,6 +133,10 @@ pub enum ErrorCode {
     /// read-only copy (sync-service FR-028), or this machine first shared it
     /// under an earlier identity, so only its owner may change or delete it.
     WorkspaceOnOtherMachine,
+    /// The session runs on another machine: only that machine writes in it,
+    /// until `session resume --reason --harness` moves it here
+    /// (sync-service FR-021).
+    SessionOnOtherMachine,
     /// A command only a person completes ran off a terminal, or with
     /// `--json` (workspace-delete FR-002).
     HumanOnly,
@@ -263,6 +267,7 @@ impl ErrorCode {
         ErrorCode::ContextCheck,
         ErrorCode::WorkspaceRenamed,
         ErrorCode::WorkspaceOnOtherMachine,
+        ErrorCode::SessionOnOtherMachine,
         ErrorCode::HumanOnly,
         ErrorCode::DeleteNotConfirmed,
         ErrorCode::WorkspaceDeleted,
@@ -381,6 +386,7 @@ impl ErrorCode {
             ErrorCode::ContextCheck => "CONTEXT_CHECK",
             ErrorCode::WorkspaceRenamed => "WORKSPACE_RENAMED",
             ErrorCode::WorkspaceOnOtherMachine => "WORKSPACE_ON_OTHER_MACHINE",
+            ErrorCode::SessionOnOtherMachine => "SESSION_ON_OTHER_MACHINE",
             ErrorCode::HumanOnly => "HUMAN_ONLY",
             ErrorCode::DeleteNotConfirmed => "DELETE_NOT_CONFIRMED",
             ErrorCode::WorkspaceDeleted => "WORKSPACE_DELETED",
