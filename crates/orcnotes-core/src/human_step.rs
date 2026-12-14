@@ -10,6 +10,7 @@
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::next_step::{NextBy, NextStep};
+use crate::renamed::{Arg, code_span, command, command_with, flag};
 use crate::types::StatusGroup;
 use crate::version::entry_id;
 use crate::workflow::{self, Status, Workflow};
@@ -51,7 +52,11 @@ pub(crate) fn ensure_for_new(
         .collect();
     let advice = match statuses.first() {
         Some(first) => format!(
-            "add it in one that does, such as with `--status {first} --human-note-file <path>`, or give the step to `agent` or `subagent`"
+            "add it in one that does, such as with {}, or give the step to `agent` or `subagent`",
+            code_span(&format!(
+                "{} --human-note-file <path>",
+                flag("status", first)
+            ))
         ),
         None => none_needs_human(&workflow.name, session),
     };
@@ -76,8 +81,17 @@ pub(crate) fn ensure_for_new(
 /// The advice for a workflow with no unfinished status that needs the
 /// human.
 fn none_needs_human(workflow: &str, session: &str) -> String {
+    let add = command(
+        "orcnotes workflow status add",
+        &[Arg::Name(workflow), Arg::Placeholder("<status>")],
+        &format!(
+            " --group waiting --needs-human {}",
+            flag("session", session)
+        ),
+    );
     format!(
-        "the workflow '{workflow}' has no status that needs the human, so add one with `orcnotes workflow status add {workflow} <status> --group waiting --needs-human --session {session}` and a transition into it, make the human's step a child entry in a workflow that has one, or give the step to `agent` or `subagent`"
+        "the workflow '{workflow}' has no status that needs the human, so add one with {} and a transition into it, make the human's step a child entry in a workflow that has one, or give the step to `agent` or `subagent`",
+        code_span(&add)
     )
 }
 
@@ -140,19 +154,68 @@ pub(crate) fn ensure_placed(
         .filter(|status| allowed.contains(status))
         .cloned()
         .collect();
+    // The step the command gave, as one shell word, so the advice runs as
+    // given (agent-friction FR-011).
+    let step = next.map_or_else(
+        || "--next-step <text>".to_owned(),
+        |next| flag("next-step", next.text()),
+    );
+    let flags = format!(
+        " --human-note-file <path> {step} --next-by human {}",
+        flag("session", &session)
+    );
     let advice = match (from, reachable.first(), statuses.first()) {
         (None, _, Some(_)) => format!(
-            "give the step to `agent` or `subagent` in this command, then move {id} to one that does ({}) with `orcnotes entry status {id} <status> --human-note-file <path> --next-step <text> --next-by human --session {session}`",
-            statuses.join(", ")
-        ),
-        (Some(_), Some(target), _) => format!(
-            "move it there with `orcnotes entry status {id} {target} --human-note-file <path> --next-step <text> --next-by human --session {session}`, or give the step to `agent` or `subagent`"
-        ),
-        (Some(from), None, Some(first)) => format!(
-            "no transition from '{from}' reaches one ({}), so give the step to `agent` or `subagent` for now, or add one with `orcnotes workflow transition add {} --from {from} --to {first} --session {session}`",
+            "give the step to `agent` or `subagent` in this command, then move {id} to one that does ({}) with {}",
             statuses.join(", "),
-            workflow.name
+            code_span(&command_with(
+                "orcnotes entry status",
+                &[Arg::Name(&id), Arg::Placeholder("<status>")],
+                &flags,
+                statuses.iter().any(|status| status.starts_with('-'))
+            ))
         ),
+        (Some(from), Some(target), _) => {
+            // The move gives a reason where the status or the transition
+            // requires one (review round 3 of #223, L2).
+            let reason = if workflow.move_requires_reason(from, target) {
+                " --reason <text>"
+            } else {
+                ""
+            };
+            format!(
+                "move it there with {}, or give the step to `agent` or `subagent`",
+                code_span(&command(
+                    "orcnotes entry status",
+                    &[Arg::Name(&id), Arg::Name(target)],
+                    &format!("{reason}{flags}")
+                ))
+            )
+        }
+        (Some(from), None, Some(first)) => {
+            // A transition out of a finished status reopens, so the one
+            // advised requires a reason (review round 2 of #223).
+            let reopens = workflow
+                .statuses
+                .iter()
+                .any(|status| status.name == from && status.group == StatusGroup::Done);
+            let add = command(
+                "orcnotes workflow transition add",
+                &[Arg::Name(&workflow.name)],
+                &format!(
+                    " {} {}{} {}",
+                    flag("from", from),
+                    flag("to", first),
+                    if reopens { " --requires-reason" } else { "" },
+                    flag("session", &session)
+                ),
+            );
+            format!(
+                "no transition from '{from}' reaches one ({}), so give the step to `agent` or `subagent` for now, or add one with {}",
+                statuses.join(", "),
+                code_span(&add)
+            )
+        }
         (_, _, None) => none_needs_human(&workflow.name, &session),
     };
     Err(Error::new(
@@ -179,7 +242,19 @@ pub(crate) fn ensure_no_human_follow_up(nexts: &[NextStep], session: &str) -> Re
     Err(Error::new(
         ErrorCode::HumanStepNeedsHumanStatus,
         format!(
-            "{RULE}, and a follow-up can't take a human note, so it can't start in one; create it with `--follow-up-by agent`, then move it with `orcnotes entry status <entry> <status> --human-note-file <path> --next-step <text> --next-by human --session {session}`"
+            "{RULE}, and a follow-up can't take a human note, so it can't start in one; create it with `--follow-up-by agent`, then move it with {}",
+            // The statuses aren't known here, so the entry and status come
+            // after `--`, which takes one starting with `-` too (review
+            // round 3 of #223, L1).
+            code_span(&command_with(
+                "orcnotes entry status",
+                &[Arg::Placeholder("<entry>"), Arg::Placeholder("<status>")],
+                &format!(
+                    " --human-note-file <path> --next-step <text> --next-by human {}",
+                    flag("session", session)
+                ),
+                true
+            ))
         ),
     )
     .with_details(json!({"entry": null, "session": session, "statuses": [], "reachable": []})))
