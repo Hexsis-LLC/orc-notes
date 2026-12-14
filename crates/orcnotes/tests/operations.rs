@@ -752,6 +752,42 @@ mod given_a_connected_machine {
     }
 
     #[test]
+    fn when_an_entry_is_parked_until_another_finishes_then_its_operation_names_the_triggers_version_by_the_operation_that_wrote_it()
+     {
+        let connected = connected();
+        let number: i64 = connected.ids["ask"][1..].parse().unwrap();
+        let wrote: String = rusqlite::Connection::open(connected.env.data.join("orcnotes.db"))
+            .unwrap()
+            .query_row(
+                "SELECT v.op FROM entry_versions v JOIN entries e ON e.id = v.entry_id
+                  WHERE e.number = ?1 ORDER BY v.version DESC LIMIT 1",
+                [number],
+                |row| row.get(0),
+            )
+            .unwrap();
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "next",
+            "{build}",
+            "--next-step",
+            "Wait.",
+            "--next-by",
+            "agent",
+            "--wake-on",
+            "{ask}",
+            "--reason",
+            "Waits on the answer.",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            operation["body"]["wake_since"],
+            serde_json::json!({"op": wrote})
+        );
+    }
+
+    #[test]
     fn when_an_entry_is_touched_with_a_revisit_time_only_then_its_operation_stays_body_version_2() {
         let connected = connected();
         connected.run(&[

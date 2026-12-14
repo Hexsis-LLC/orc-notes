@@ -598,6 +598,20 @@ fn summarize(spans: BTreeMap<i64, (i64, String, i64, bool)>) -> TimeSummary {
     }
 }
 
+/// The entry row `row`'s current wake trigger, by number, and the
+/// trigger's version its park was written against.
+fn current_park(conn: &Connection, row: i64) -> Result<Option<(i64, i64)>> {
+    Ok(conn
+        .query_row(
+            "SELECT k.number, e.wake_on_version FROM entries e
+               JOIN entries k ON k.id = e.wake_on_id
+              WHERE e.id = ?1 AND e.wake_on_version IS NOT NULL",
+            [row],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}
+
 /// The time the session's entries spent overdue in the window, computed
 /// from their versions against each status's current staleness rule: after
 /// each version, an unfinished entry is overdue from its rule's time after
@@ -623,7 +637,8 @@ fn overdue_time(
     };
     let versions = versions(conn, session)?;
     let mut spans: BTreeMap<i64, (i64, String, i64, bool)> = BTreeMap::new();
-    let mut triggers: BTreeMap<i64, Option<String>> = BTreeMap::new();
+    let mut triggers: BTreeMap<(i64, Option<i64>), Option<String>> = BTreeMap::new();
+    let mut current_parks: BTreeMap<i64, Option<(i64, i64)>> = BTreeMap::new();
     for (index, version) in versions.iter().enumerate() {
         let next = versions
             .get(index + 1)
@@ -642,13 +657,31 @@ fn overdue_time(
         let ended = match &snapshot.wake_on {
             Some(trigger) => {
                 let number = crate::entry::parse_id(trigger)?;
-                let ended = match triggers.get(&number) {
+                // The version the park was written against is known for the
+                // entry's current park; a past one counts its trigger's
+                // current finish.
+                let current = match current_parks.get(&version.entry_row) {
+                    Some(current) => *current,
+                    None => {
+                        let current = current_park(conn, version.entry_row)?;
+                        current_parks.insert(version.entry_row, current);
+                        current
+                    }
+                };
+                let since = current
+                    .filter(|(trigger, _)| *trigger == number)
+                    .map(|(_, since)| since);
+                let ended = match triggers.get(&(number, since)) {
                     Some(ended) => ended.clone(),
                     None => {
-                        let ended =
-                            crate::park::trigger_ended_at(conn, session.workspace_id, number)?
-                                .flatten();
-                        triggers.insert(number, ended.clone());
+                        let ended = crate::park::trigger_ended_at(
+                            conn,
+                            session.workspace_id,
+                            number,
+                            since,
+                        )?
+                        .flatten();
+                        triggers.insert((number, since), ended.clone());
                         ended
                     }
                 };

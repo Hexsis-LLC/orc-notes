@@ -13,6 +13,7 @@ Sync phase 6 took schema versions 11 and 12, so this step is version 13. Like ev
 | Column                             | Holds                                                                                                                                                      |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `entries.wake_on_id`               | The entry's **Wake trigger**: a foreign key to `entries`, or null.                                                                                         |
+| `entries.wake_on_version`          | The trigger's version the park was written against, as this machine numbers it, or null with no trigger.                                                   |
 | `entries.park_reason`              | Why the entry was parked, kept until the park is cleared, or null. Parks from before this version have none.                                               |
 | `entries.deadline_at`              | The entry's **Deadline**, an RFC 3339 time, or null. Independent of the park.                                                                              |
 | `workspaces.deadline_warning_secs` | The workspace's **Deadline warning** threshold, null for the default of 2 days. Its changes are rows in `workspace_setting_events`, like other thresholds. |
@@ -32,9 +33,9 @@ A workspace snapshot at version 12 is brought to version 13 on arrival, one step
 
 ## The park is derived
 
-An entry is **parked** while it has a revisit time in the future, or a trigger that is live and unfinished, or both, and the park ends at whichever ends first. Nothing is stored for "parked": the CLI, checkpoints, the retro, and the app compute it from the entry's revisit time, its trigger, and the trigger's state.
+An entry is **parked** while it has a revisit time in the future, or a trigger that hasn't finished since the park was written, or both, and the park ends at whichever ends first. Nothing is stored for "parked": the CLI, checkpoints, the retro, and the app compute it from the entry's revisit time, its trigger, and the trigger's versions after `wake_on_version`.
 
-So when a trigger finishes or is deleted, no write follows on the parked entry, on this machine or any other. Its next checkpoint raises `blocker_finished`, since the trigger is one of its blockers. An entry's staleness counts from the latest of its last check, its revisit time once that has passed, and the time its trigger finished. A trigger finished when its latest run of versions has had a finished status, from the earliest of them, by each version's time written, or when it was deleted; the time written is the writer's, so every machine computes the same time.
+So when a trigger finishes or is deleted, no write follows on the parked entry, on this machine or any other. Its next checkpoint raises `blocker_finished`, since the trigger is one of its blockers. An entry's staleness counts from the latest of its last check, its revisit time once that has passed, and the time its trigger finished. The trigger finished at its first version after `wake_on_version` in a finished status, by that version's time written, or when it was deleted; the time written is the writer's, so every machine computes the same time. A park ends for good: a trigger reopened after it finished doesn't park the entry again, and `--wake-on` on it again parks the entry anew, against its version then.
 
 A park has one trigger, and the trigger is always one of the entry's blockers: `--wake-on` adds the "blocked by" link when it is missing, under every rule `entry link` keeps. Removing that link clears the trigger. Any write that sets the entry's next step, status, or workflow without `--revisit` or `--wake-on` clears the whole park, and so does finishing the entry. The deadline is never part of the park.
 
@@ -48,7 +49,7 @@ A park has one trigger, and the trigger is always one of the entry's blockers: `
 
 Each new field has a field in a typed operation ([ADR 0019](0019-typed-sync-operations.md)), at the kind's next body version:
 
-- `entry.next`, `entry.touch`, and `entry.status` are at 2 and go to 3. They add `wake_on`, which names the trigger by global ID, as `entry.link` names its blocker, and `entry.next` adds its `reason`. `entry.status` keeps its `reason` as the park's reason, and `entry.touch` its note.
+- `entry.next`, `entry.touch`, and `entry.status` are at 2 and go to 3. They add `wake_on`, which names the trigger by global ID, as `entry.link` names its blocker, and `entry.next` adds its `reason`. `entry.status` keeps its `reason` as the park's reason, and `entry.touch` its note. With `wake_on`, each adds `wake_since`: the trigger's version the writer saw, so every machine writes the same `wake_on_version` whatever versions of the trigger it has received since. A version's number can differ between machines in a linked workspace, since a rewind renumbers the versions it applies again, so `wake_since` names the version by the operation that wrote it (`{"op": <id>}`), the ID replay keeps on every machine, and by its number (`{"version": <n>}`) only when no operation wrote it, as for a version from before the workspace synced, which no rewind renumbers. Each machine stores its own number for that version.
 - `entry.add` goes to 2 with `deadline`; `workspace.set` goes to 3 with the deadline warning; a new kind, `entry.deadline`, at 1, carries a set, move, or clear with its reason.
 - `entry.unlink` keeps its body: clearing the trigger follows from replaying it.
 

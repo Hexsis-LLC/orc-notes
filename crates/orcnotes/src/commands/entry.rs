@@ -127,6 +127,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             let reason = optional_reason(reason)?;
             let human_note = read_human_note(human_note)?;
             let next_step = optional_next_step(next_step)?;
+            let since = ctx.replayed_wake_since();
             let notes = ChangeNotes {
                 reason: reason.as_ref(),
                 human_note: human_note.as_ref(),
@@ -134,6 +135,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 park: ParkGiven {
                     revisit: revisit.as_deref(),
                     wake_on: wake_on.as_deref(),
+                    since: since.as_ref(),
                     replaying: ctx.is_replaying(),
                     ..ParkGiven::default()
                 },
@@ -242,10 +244,12 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             let reason = optional_reason(reason)?;
             let options = WriteOptions::resolving(id).giving_next_step(Some(&next_step));
             let verb = "Changed the next step of";
+            let since = ctx.replayed_wake_since();
             let park = ParkGiven {
                 revisit: revisit.as_deref(),
                 wake_on: wake_on.as_deref(),
                 reason: reason.as_ref().map(Reason::as_str),
+                since: since.as_ref(),
                 replaying: ctx.is_replaying(),
             };
             let linked = Cell::new(None);
@@ -263,9 +267,11 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             wake_on,
         } => {
             let note = Reason::new(note, "note")?;
+            let since = ctx.replayed_wake_since();
             let park = ParkGiven {
                 revisit: revisit.as_deref(),
                 wake_on: wake_on.as_deref(),
+                since: since.as_ref(),
                 replaying: ctx.is_replaying(),
                 ..ParkGiven::default()
             };

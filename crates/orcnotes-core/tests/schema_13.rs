@@ -124,15 +124,16 @@ mod given_a_schema_12_database {
         #[test]
         fn then_no_entry_has_a_wake_trigger_park_reason_or_deadline() {
             let (_dir, store) = act();
-            let row: (Option<i64>, Option<String>, Option<String>) = store
+            let row: (Option<i64>, Option<i64>, Option<String>, Option<String>) = store
                 .connection()
                 .query_row(
-                    "SELECT wake_on_id, park_reason, deadline_at FROM entries WHERE id = 1",
+                    "SELECT wake_on_id, wake_on_version, park_reason, deadline_at
+                       FROM entries WHERE id = 1",
                     [],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
                 )
                 .unwrap();
-            assert_eq!(row, (None, None, None));
+            assert_eq!(row, (None, None, None, None));
         }
 
         #[test]

@@ -489,6 +489,9 @@ pub struct Replaying {
     /// The acting session, by global ID: a machine-level write names no
     /// workspace, but its session is found in the session's own.
     pub session_gid: Option<String>,
+    /// The wake trigger's version a replayed park was written against,
+    /// which the command has no flag for (ADR 0029).
+    pub wake_since: Option<orcnotes_core::park::WakeSince>,
 }
 
 /// After a replayed write runs in `tx`: checks that it raised exactly the
@@ -928,6 +931,12 @@ fn replay_with(
             _ => None,
         },
         session_gid,
+        wake_since: match operation {
+            Operation::EntryNext(body) => body.args.wake_since.clone(),
+            Operation::EntryTouch(body) => body.args.wake_since.clone(),
+            Operation::EntryStatus(body) => body.args.wake_since.clone(),
+            _ => None,
+        },
     };
     let mut ctx = crate::context::Context::replaying(
         replayed.session,

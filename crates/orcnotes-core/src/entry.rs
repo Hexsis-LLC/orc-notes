@@ -759,6 +759,23 @@ pub fn set_next_step_with(
     let entry = get_live(conn, workspace, id)?;
     ensure_in_acting_session(conn, &entry, acting)?;
     refuse_next_step_when_finished(&entry)?;
+    // `--reason` is the park's reason: with no park it would be dropped
+    // (review round 1 of #228, L1).
+    if park.reason.is_some() && !park.parks() && !park.replaying {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "--reason on `entry next` gives why the entry is parked, and this change parks nothing; run {} without it, or add `--wake-on <entry>` or `--revisit <when>` to park {}",
+                code_span(&command(
+                    "orcnotes entry next",
+                    &[Arg::Name(&entry.id)],
+                    &format!(" {} {}", next_step::FLAGS, flag("session", &acting.name))
+                )),
+                entry.id
+            ),
+        )
+        .with_details(json!({"entry": entry.id})));
+    }
     let resolved = crate::park::resolve(conn, workspace, &entry, park, |flags| {
         command(
             "orcnotes entry next",
@@ -2032,8 +2049,36 @@ pub fn set_status_with(
         )
     };
     if target.name == entry.status {
-        let park = crate::park::resolve(conn, workspace, &entry, notes.park_given(), retry)?;
-        if notes_leave_as_is(conn, &entry, notes, park.is_current(&entry))? {
+        // A change into the status the entry is in moves nothing, so it
+        // parks nothing: the advice names the `entry next` that does
+        // (review round 1 of #228, M1).
+        let next_retry = |flags: &str| {
+            command(
+                "orcnotes entry next",
+                &[Arg::Name(&entry.id)],
+                &format!(
+                    " {}{flags} --reason <text> {}",
+                    next_step::FLAGS,
+                    flag("session", &acting.name)
+                ),
+            )
+        };
+        let given = notes.park_given();
+        let park = crate::park::resolve(conn, workspace, &entry, given, next_retry)?;
+        let park_current = park.is_current(&entry);
+        if given.parks() && !park_current {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "{} is already in '{}', so this change moves nothing and can't park it; to park it, run {}",
+                    entry.id,
+                    entry.status,
+                    code_span(&next_retry(&given.advice_flags()))
+                ),
+            )
+            .with_details(json!({"entry": entry.id, "status": entry.status})));
+        }
+        if notes_leave_as_is(conn, &entry, notes, park_current)? {
             next_step::ensure_current(conn, &[entry.row])?;
             let reason = notes.reason.map(Reason::as_str);
             if let Some(checked) = check_if_overdue(conn, workspace, acting, &entry, reason)? {

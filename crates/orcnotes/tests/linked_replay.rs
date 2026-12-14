@@ -1912,7 +1912,11 @@ mod given_the_pc_added_a_trigger_and_parked_on_it_before_catching_up {
 /// A park at body version 3 reaches a machine that reads only version 2 of
 /// `entry.next`, simulated by raising the body to one past this build's
 /// version: the machine refuses it, as it refuses any body it doesn't read
-/// (wake-triggers-deadlines FR-033, ADR 0028).
+/// (wake-triggers-deadlines FR-033, ADR 0028). It is logged as a conflict
+/// and listed as ignored while the workspace goes on syncing: that is phase
+/// 6's behaviour, and sync-service T6.8 makes the machine stop at the first
+/// operation it can't read, with SYNC_UPDATE_REQUIRED, and updates these
+/// tests.
 mod given_the_pcs_park_at_a_body_version_the_mac_doesnt_read {
     use super::*;
 

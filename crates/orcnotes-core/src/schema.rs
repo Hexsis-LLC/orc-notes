@@ -1159,7 +1159,12 @@ BEGIN UPDATE checkpoint_items SET settled_applied_at = orcnotes_applied_at() WHE
 /// - `entries.wake_on_id`: the entry a parked entry waits on, a reference
 ///   to `entries`, so snapshots, copies, and the undo log carry it by global
 ///   ID as they carry every reference. Whether the entry is parked is
-///   derived from it and the trigger's state, never stored.
+///   derived from it and the trigger's versions, never stored.
+/// - `entries.wake_on_version`: the trigger's version the park was written
+///   against, as this machine numbers it: the park ends at the first
+///   version after it in a done-group status, so reopening the trigger
+///   doesn't park the entry again. The operation names that version by the
+///   operation that wrote it, or by its number when none did.
 /// - `entries.park_reason`: why the agent parked it, until the park is
 ///   cleared.
 /// - `entries.deadline_at`: when the real world needs the entry.
@@ -1176,6 +1181,7 @@ BEGIN UPDATE checkpoint_items SET settled_applied_at = orcnotes_applied_at() WHE
 /// deadline, and adds no table.
 const MIGRATION_13: &str = r#"
 ALTER TABLE entries ADD COLUMN wake_on_id INTEGER REFERENCES entries(id);
+ALTER TABLE entries ADD COLUMN wake_on_version INTEGER;
 ALTER TABLE entries ADD COLUMN park_reason TEXT;
 ALTER TABLE entries ADD COLUMN deadline_at TEXT;
 ALTER TABLE workspaces ADD COLUMN deadline_warning_secs INTEGER

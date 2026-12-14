@@ -536,3 +536,160 @@ mod given_a_status_named_dash_x_reached_from_doing {
         );
     }
 }
+
+// `entry status` into the status the entry is already in moves nothing,
+// so it can't park it either: its advice names the `entry next` that does
+// (review round 1 of #228, M1).
+mod given_e1_already_in_doing {
+    use super::*;
+
+    /// `entry status e1 doing` with a next step and `extra`.
+    fn status_doing<'a>(extra: &[&'a str]) -> Vec<&'a str> {
+        let mut args = vec![
+            "entry",
+            "status",
+            "e1",
+            "doing",
+            "--next-step",
+            "Ship once reviewed.",
+            "--next-by",
+            "agent",
+        ];
+        args.extend_from_slice(extra);
+        args
+    }
+
+    #[test]
+    fn when_it_is_parked_on_e2_without_a_reason_then_the_advice_as_printed_parks_it() {
+        let env = setup();
+        let refused = s1(&env, &status_doing(&["--wake-on", "e2"]));
+
+        let run = follow(&env, &advised(&refused));
+
+        assert_eq!(
+            (run.code, e1(&env)["wake_on"]["entry"].clone()),
+            (0, json!("e2")),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
+    fn when_it_is_parked_on_e2_with_a_reason_then_the_advice_as_printed_parks_it() {
+        let env = setup();
+        let refused = s1(
+            &env,
+            &status_doing(&["--wake-on", "e2", "--reason", "Waits on the review."]),
+        );
+
+        let run = follow(&env, &advised(&refused));
+
+        assert_eq!(
+            (run.code, e1(&env)["wake_on"]["entry"].clone()),
+            (0, json!("e2")),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
+    fn when_it_is_parked_on_e2_with_a_reason_then_it_isnt_refused_as_no_change() {
+        let refused = s1(
+            &setup(),
+            &status_doing(&["--wake-on", "e2", "--reason", "Waits on the review."]),
+        );
+        assert_ne!(refused.json()["error"]["code"], json!("NO_CHANGE"));
+    }
+
+    #[test]
+    fn when_it_is_parked_for_3_days_with_a_reason_then_the_advice_as_printed_parks_it() {
+        let env = setup();
+        let refused = s1(
+            &env,
+            &status_doing(&["--revisit", "3d", "--reason", "Waits on the review."]),
+        );
+
+        let run = follow(&env, &advised(&refused));
+
+        assert_eq!(
+            (run.code, e1(&env)["revisit_at"].is_string()),
+            (0, true),
+            "{}",
+            run.stdout
+        );
+    }
+}
+
+// `--reason` on `entry next` is the park's reason, so without a park it
+// would be dropped (review round 1 of #228, L1).
+mod given_e1_with_no_park {
+    use super::*;
+
+    fn next_with_reason_alone(env: &Env) -> Run {
+        s1(env, &next_e1(&["--reason", "Waits on the review."]))
+    }
+
+    #[test]
+    fn when_its_next_step_changes_with_a_reason_and_no_park_then_it_is_refused_as_invalid_input() {
+        let run = next_with_reason_alone(&setup());
+        assert_refused(&run, "INVALID_INPUT");
+    }
+
+    #[test]
+    fn when_the_advice_of_that_refusal_is_followed_then_its_next_step_changes() {
+        let env = setup();
+        let refused = next_with_reason_alone(&env);
+
+        let run = follow(&env, &advised(&refused));
+
+        assert_eq!(
+            (run.code, e1(&env)["next_step"].clone()),
+            (0, json!("Waits on the review.")),
+            "{}",
+            run.stdout
+        );
+    }
+}
+
+// A park ends for good once its trigger finishes: reopening the trigger
+// doesn't park the entry again (review round 1 of #228, L2).
+mod given_e1_parked_on_e2_which_finished_and_was_reopened {
+    use super::*;
+
+    fn reopened() -> Env {
+        let env = setup();
+        park_on_e2(&env);
+        finish_e2(&env);
+        env.write(&[
+            "entry",
+            "reopen",
+            "e2",
+            "--reason",
+            "The review found more.",
+            "--next-step",
+            "Review it again.",
+            "--next-by",
+            "agent",
+        ]);
+        env
+    }
+
+    #[test]
+    fn when_e1_is_shown_then_it_isnt_parked() {
+        let env = reopened();
+        assert_eq!(e1(&env)["parked"], json!(false));
+    }
+
+    #[test]
+    fn when_e1_is_shown_then_its_wake_trigger_shows_finished() {
+        let env = reopened();
+        assert_eq!(e1(&env)["wake_on"]["finished"], json!(true));
+    }
+
+    #[test]
+    fn when_e1_is_parked_on_e2_again_then_it_is_parked() {
+        let env = reopened();
+        park_on_e2(&env);
+        assert_eq!(e1(&env)["parked"], json!(true));
+    }
+}

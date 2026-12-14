@@ -1567,6 +1567,7 @@ fn step_11_to_12(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
 fn step_12_to_13(snapshot: &mut WorkspaceSnapshot) -> Result<()> {
     let new = [
         ("entries", "wake_on_id"),
+        ("entries", "wake_on_version"),
         ("entries", "park_reason"),
         ("entries", "deadline_at"),
         ("workspaces", "deadline_warning_secs"),

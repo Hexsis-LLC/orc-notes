@@ -323,6 +323,13 @@ mod given_a_schema_12_snapshot {
     }
 
     #[test]
+    fn when_its_entries_carry_a_wake_trigger_version_then_it_is_refused() {
+        let mut migrated = carrying("entries", "wake_on_version");
+        let error = migrate(&mut migrated, 12).unwrap_err();
+        assert!(error.message.contains("doesn't have"));
+    }
+
+    #[test]
     fn when_its_entries_carry_a_deadline_then_it_is_refused() {
         let mut migrated = carrying("entries", "deadline_at");
         let error = migrate(&mut migrated, 12).unwrap_err();

@@ -13,7 +13,7 @@
 
 mod support;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use support::Env;
 use support::sync_service::SyncService;
 
@@ -1810,5 +1810,209 @@ mod given_the_pc_parked_its_entry_on_one_the_mac_made_wait_on_it {
                     .unwrap()
             })
             .collect()
+    }
+}
+
+/// The `wake_on_version` and whether the entry titled "Test the parser" is
+/// parked, on the mac, the pc, and the box's copy of the mac.
+fn parks_everywhere(machines: &Machines) -> Vec<(Option<i64>, Value)> {
+    let column = |db: &std::path::Path| -> Option<i64> {
+        rusqlite::Connection::open(db)
+            .unwrap()
+            .query_row(
+                "SELECT wake_on_version FROM entries WHERE title = 'Test the parser'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let parked = |env: &Env, copy: bool| -> Value {
+        let mut args = vec!["entry", "list"];
+        if copy {
+            args.extend(["--machine", "mac", "--workspace", "repo"]);
+        }
+        json(env, &args)["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|listed| listed["title"] == "Test the parser")
+            .unwrap()["parked"]
+            .clone()
+    };
+    let copy = std::fs::read_dir(machines.bx.data.join("sync").join("machines"))
+        .unwrap()
+        .map(|dir| dir.unwrap().path().join("orcnotes.db"))
+        .find(|db| db.exists())
+        .unwrap();
+    vec![
+        (
+            column(&machines.mac.data.join("orcnotes.db")),
+            parked(&machines.mac, false),
+        ),
+        (
+            column(&machines.pc.data.join("orcnotes.db")),
+            parked(&machines.pc, false),
+        ),
+        (column(&copy), parked(&machines.bx, true)),
+    ]
+}
+
+/// The pc adds "Test the parser" and every machine catches up; the mac
+/// writes e1 again; the pc, before receiving that, parks its entry until e1
+/// finishes.
+fn a_park_behind_the_macs_write_to_its_trigger() -> Machines {
+    let machines = setup();
+    let Machines { mac, pc, .. } = &machines;
+    json_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "add",
+            "Test the parser",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ],
+    );
+    machines.sync_all();
+    json_in(
+        mac,
+        "s1",
+        &[
+            "entry",
+            "edit",
+            "e1",
+            "--append",
+            "Parse the second format too.",
+        ],
+    );
+    mac.ok(&["sync", "now"]);
+    let theirs = json(pc, &["entry", "list"])["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|listed| listed["title"] == "Test the parser")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    json_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "next",
+            &theirs,
+            "--next-step",
+            "Test it once the parser ships.",
+            "--next-by",
+            "agent",
+            "--wake-on",
+            "e1",
+            "--reason",
+            "Waits on the parser.",
+        ],
+    );
+    machines
+}
+
+fn drop_e1(machines: &Machines) {
+    json_in(
+        &machines.mac,
+        "s1",
+        &[
+            "entry",
+            "status",
+            "e1",
+            "dropped",
+            "--reason",
+            "Shipped elsewhere.",
+        ],
+    );
+}
+
+// Every machine holds the same `wake_on_version` and the same park, the
+// trigger's finish ordered before the park or after it (review round 1 of
+// #228, L2).
+mod given_the_pc_parked_its_entry_behind_the_macs_write_to_e1 {
+    use super::*;
+
+    #[test]
+    fn when_every_machine_catches_up_then_each_holds_the_same_park() {
+        let machines = a_park_behind_the_macs_write_to_its_trigger();
+        machines.sync_all();
+
+        let parks = parks_everywhere(&machines);
+
+        assert_eq!(
+            (parks[0].clone(), parks[1].clone(), parks[2].1.clone()),
+            (parks[2].clone(), parks[2].clone(), json!(true)),
+            "{parks:?}"
+        );
+    }
+
+    #[test]
+    fn when_the_mac_drops_e1_after_the_park_arrives_then_each_holds_the_same_ended_park() {
+        let machines = a_park_behind_the_macs_write_to_its_trigger();
+        machines.sync_all();
+        drop_e1(&machines);
+        machines.sync_all();
+
+        let parks = parks_everywhere(&machines);
+
+        assert_eq!(
+            (parks[0].clone(), parks[1].clone(), parks[2].1.clone()),
+            (parks[2].clone(), parks[2].clone(), json!(false)),
+            "{parks:?}"
+        );
+    }
+
+    #[test]
+    fn when_the_mac_dropped_e1_before_the_park_arrived_then_each_holds_the_same_ended_park() {
+        let machines = a_park_behind_the_macs_write_to_its_trigger();
+        drop_e1(&machines);
+        machines.mac.ok(&["sync", "now"]);
+        machines.sync_all();
+
+        let parks = parks_everywhere(&machines);
+
+        assert_eq!(
+            (parks[0].clone(), parks[1].clone(), parks[2].1.clone()),
+            (parks[2].clone(), parks[2].clone(), json!(false)),
+            "{parks:?}"
+        );
+    }
+
+    #[test]
+    fn when_the_mac_reopens_e1_after_dropping_it_then_no_machine_parks_the_entry_again() {
+        let machines = a_park_behind_the_macs_write_to_its_trigger();
+        machines.sync_all();
+        drop_e1(&machines);
+        machines.sync_all();
+        json_in(
+            &machines.mac,
+            "s1",
+            &[
+                "entry",
+                "reopen",
+                "e1",
+                "--reason",
+                "Not shipped after all.",
+                "--next-step",
+                "Ship it.",
+                "--next-by",
+                "agent",
+            ],
+        );
+        machines.sync_all();
+
+        let parked: Vec<Value> = parks_everywhere(&machines)
+            .into_iter()
+            .map(|(_, parked)| parked)
+            .collect();
+
+        assert_eq!(parked, vec![json!(false); 3]);
     }
 }

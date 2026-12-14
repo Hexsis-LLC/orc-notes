@@ -469,6 +469,20 @@ mod given_an_entry_under_a_one_hour_rule_parked_until_another_since_three_hours_
         let total = report(&mut test, &s1).overdue.total_secs;
         assert!(within_a_minute(total, 3_600), "{total}");
     }
+
+    #[test]
+    fn when_the_other_finished_two_hours_ago_and_was_reopened_then_its_overdue_time_is_still_one_hour()
+     {
+        let (mut test, s1) = setup_parked();
+        let workspace = test.workspace.clone();
+        test.write(|tx| set_status(tx, &workspace, &s1, "e2", "done"));
+        age_versions(&mut test, 2, "-2 hours");
+        test.write(|tx| {
+            set_status_because(tx, &workspace, &s1, "e2", "doing", "The review found more.")
+        });
+        let total = report(&mut test, &s1).overdue.total_secs;
+        assert!(within_a_minute(total, 3_600), "{total}");
+    }
 }
 
 mod given_an_entry_waiting_on_the_human_since_two_hours_ago {

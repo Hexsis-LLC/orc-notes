@@ -2044,6 +2044,10 @@ pub struct EntryStatus {
     /// from body version 3 (wake-triggers-deadlines FR-032).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wake_on: Option<Ref>,
+    /// The trigger's version the park was written against, as the writer
+    /// saw it, so every machine ends the park at the same finish (ADR 0029).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_since: Option<crate::park::WakeSince>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2075,6 +2079,10 @@ pub struct EntryNext {
     /// from body version 3 (wake-triggers-deadlines FR-032).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wake_on: Option<Ref>,
+    /// The trigger's version the park was written against, as the writer
+    /// saw it, so every machine ends the park at the same finish (ADR 0029).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_since: Option<crate::park::WakeSince>,
     /// Why the entry is parked, from body version 3
     /// (wake-triggers-deadlines FR-005, FR-032).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2117,6 +2125,10 @@ pub struct EntryTouch {
     /// from body version 3 (wake-triggers-deadlines FR-032).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wake_on: Option<Ref>,
+    /// The trigger's version the park was written against, as the writer
+    /// saw it, so every machine ends the park at the same finish (ADR 0029).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake_since: Option<crate::park::WakeSince>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

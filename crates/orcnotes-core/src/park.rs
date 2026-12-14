@@ -17,7 +17,7 @@ use crate::renamed::{code_span, flag};
 use crate::version::entry_id;
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 /// When the blocker `b` actually finished: the time of the version that
@@ -41,16 +41,18 @@ macro_rules! blocker_finished_at {
 }
 pub(crate) use blocker_finished_at;
 
-/// When the wake trigger of the entry `e` finished or was deleted, or null
-/// while it is live and unfinished, or when `e` has none (FR-008).
+/// When the wake trigger of the entry `e` first finished after the version
+/// its park was written against, or was deleted, or null while it hasn't,
+/// or when `e` has none (FR-008). A trigger reopened after it finished
+/// leaves the park ended (review round 1 of #228, L2).
 macro_rules! wake_ended_at {
     () => {
-        concat!(
-            "(SELECT CASE WHEN bs.status_group = 'done' OR b.deleted_at IS NOT NULL THEN ",
-            crate::park::blocker_finished_at!(),
-            " END FROM entries b JOIN statuses bs ON bs.id = b.status_id
-              WHERE b.id = e.wake_on_id)"
-        )
+        "(SELECT COALESCE(
+            (SELECT MIN(fv.written_at) FROM entry_versions fv
+              WHERE fv.entry_id = b.id AND fv.version > IFNULL(e.wake_on_version, 0)
+                AND json_extract(fv.snapshot, '$.status_group') = 'done'),
+            b.deleted_at)
+          FROM entries b WHERE b.id = e.wake_on_id)"
     };
 }
 pub(crate) use wake_ended_at;
@@ -159,6 +161,10 @@ pub struct ParkGiven<'a> {
     pub wake_on: Option<&'a str>,
     /// Why the entry is parked.
     pub reason: Option<&'a str>,
+    /// The trigger's version a replayed park was written against, as its
+    /// operation names it; a park without one counts from the trigger's
+    /// last unfinished version.
+    pub since: Option<&'a WakeSince>,
     /// Whether the write replays another machine's operation, so the checks
     /// only the writer makes are left out: a trigger that finished first
     /// applies with its park already ended (FR-034).
@@ -201,16 +207,106 @@ pub(crate) struct Park {
     pub revisit_at: Option<String>,
     /// The trigger's row and ID.
     pub wake_on: Option<(i64, String)>,
+    /// The trigger's version the park is written against, as this machine
+    /// numbers it.
+    pub wake_on_version: Option<i64>,
     pub reason: Option<String>,
 }
 
 impl Park {
     /// Whether it is the park the entry already has, reason aside: the
     /// reason is what the agent says, not the entry's state (issue #141).
+    /// A park on a trigger that has finished since isn't current: giving
+    /// it again parks the entry anew.
     pub fn is_current(&self, entry: &Entry) -> bool {
         self.revisit_at == entry.revisit_at
             && self.wake_on.as_ref().map(|(_, id)| id.as_str())
                 == entry.wake_on.as_ref().map(|wake| wake.entry.as_str())
+            && !entry.wake_on.as_ref().is_some_and(|wake| wake.finished)
+    }
+}
+
+/// The trigger's version a park is written against, as an operation names
+/// it (ADR 0029): by the operation that wrote it, which every machine knows
+/// it by whatever number a rewind gives it, or by its number when no
+/// operation wrote it, as for a version written before the workspace
+/// synced, which no machine renumbers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WakeSince {
+    Op(String),
+    Version(i64),
+}
+
+/// The latest version of the entry row `trigger`: its number here, and how
+/// an operation names it.
+fn latest_version(conn: &Connection, trigger: i64) -> Result<(i64, WakeSince)> {
+    let found: Option<(i64, Option<String>)> = conn
+        .query_row(
+            "SELECT version, op FROM entry_versions WHERE entry_id = ?1
+              ORDER BY version DESC LIMIT 1",
+            [trigger],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    Ok(match found {
+        Some((version, Some(op))) => (version, WakeSince::Op(op)),
+        Some((version, None)) => (version, WakeSince::Version(version)),
+        None => (0, WakeSince::Version(0)),
+    })
+}
+
+/// The latest version of the entry row `trigger` in a status that isn't
+/// finished, or 0: what a park on it counts from when its writer's version
+/// isn't known. A writer's own trigger is unfinished, so it is the latest;
+/// over a trigger finished since, the finish counts.
+fn last_unfinished_version(conn: &Connection, trigger: i64) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT IFNULL(MAX(version), 0) FROM entry_versions
+          WHERE entry_id = ?1
+            AND IFNULL(json_extract(snapshot, '$.status_group'), '') != 'done'",
+        [trigger],
+        |r| r.get(0),
+    )?)
+}
+
+/// The version of the trigger the entry ID `text` names in the workspace row
+/// `workspace` that a park written now is written against, as its operation
+/// names it, or `None` when there is no such entry, which the write
+/// refuses.
+pub fn since_now(conn: &Connection, workspace: i64, text: &str) -> Result<Option<WakeSince>> {
+    let Ok(number) = entry::parse_id(text) else {
+        return Ok(None);
+    };
+    let row: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM entries WHERE workspace_id = ?1 AND number = ?2",
+            params![workspace, number],
+            |r| r.get(0),
+        )
+        .optional()?;
+    row.map(|row| latest_version(conn, row).map(|(_, since)| since))
+        .transpose()
+}
+
+/// The number here of the trigger row `trigger`'s version `since` names: a
+/// replayed park is written against the version its writer saw, so every
+/// machine holds the same one. A version no operation here wrote, which a
+/// held operation can leave, is taken as the last unfinished one.
+fn version_of(conn: &Connection, trigger: i64, since: &WakeSince) -> Result<i64> {
+    match since {
+        WakeSince::Version(number) => Ok(*number),
+        WakeSince::Op(op) => {
+            let found: Option<i64> = conn.query_row(
+                "SELECT MAX(version) FROM entry_versions WHERE entry_id = ?1 AND op = ?2",
+                params![trigger, op],
+                |r| r.get(0),
+            )?;
+            match found {
+                Some(version) => Ok(version),
+                None => last_unfinished_version(conn, trigger),
+            }
+        }
     }
 }
 
@@ -246,9 +342,15 @@ pub(crate) fn resolve(
         Some(text) => Some(trigger(conn, workspace, entry, text, given, &retry)?),
         None => None,
     };
+    let wake_on_version = match (&wake_on, given.since) {
+        (Some((row, _)), Some(since)) if given.replaying => Some(version_of(conn, *row, since)?),
+        (Some((row, _)), _) => Some(last_unfinished_version(conn, *row)?),
+        (None, _) => None,
+    };
     Ok(Park {
         revisit_at,
         wake_on,
+        wake_on_version,
         reason: given.reason.filter(|_| given.parks()).map(str::to_owned),
     })
 }
@@ -312,12 +414,15 @@ fn trigger(
 /// the link.
 pub(crate) fn write(conn: &Connection, entry: &Entry, park: &Park) -> Result<bool> {
     conn.execute(
-        "UPDATE entries SET revisit_at = ?2, wake_on_id = ?3, park_reason = ?4 WHERE id = ?1",
+        "UPDATE entries SET revisit_at = ?2, wake_on_id = ?3, park_reason = ?4,
+                wake_on_version = ?5
+          WHERE id = ?1",
         params![
             entry.row,
             park.revisit_at,
             park.wake_on.as_ref().map(|(row, _)| *row),
-            park.reason
+            park.reason,
+            park.wake_on_version
         ],
     )?;
     let Some((trigger, id)) = &park.wake_on else {
@@ -348,7 +453,8 @@ pub(crate) fn write(conn: &Connection, entry: &Entry, park: &Park) -> Result<boo
 /// trigger, and its reason (FR-006).
 pub(crate) fn clear(conn: &Connection, row: i64) -> Result<()> {
     conn.execute(
-        "UPDATE entries SET revisit_at = NULL, wake_on_id = NULL, park_reason = NULL
+        "UPDATE entries SET revisit_at = NULL, wake_on_id = NULL, wake_on_version = NULL,
+                park_reason = NULL
           WHERE id = ?1",
         [row],
     )?;
@@ -360,7 +466,7 @@ pub(crate) fn clear(conn: &Connection, row: i64) -> Result<()> {
 /// when no revisit time is left (FR-007). Returns whether it cleared one.
 pub(crate) fn clear_trigger(conn: &Connection, row: i64, trigger: i64) -> Result<bool> {
     let cleared = conn.execute(
-        "UPDATE entries SET wake_on_id = NULL,
+        "UPDATE entries SET wake_on_id = NULL, wake_on_version = NULL,
                 park_reason = CASE WHEN revisit_at IS NULL THEN NULL ELSE park_reason END
           WHERE id = ?1 AND wake_on_id = ?2",
         params![row, trigger],
@@ -369,13 +475,30 @@ pub(crate) fn clear_trigger(conn: &Connection, row: i64, trigger: i64) -> Result
 }
 
 /// When the trigger the entry number `number` of the workspace finished or
-/// was deleted: `None` when there is no such entry, `Some(None)` while it is
-/// live and unfinished.
+/// was deleted: `None` when there is no such entry, `Some(None)` while it
+/// hasn't. With `since`, the version a park was written against, it is the
+/// first finish after that version, as [`wake_ended_at`] reads it; without,
+/// for a past park the entry no longer has, its current finish.
 pub(crate) fn trigger_ended_at(
     conn: &Connection,
     workspace_id: i64,
     number: i64,
+    since: Option<i64>,
 ) -> Result<Option<Option<String>>> {
+    if let Some(since) = since {
+        return Ok(conn
+            .query_row(
+                "SELECT COALESCE(
+                    (SELECT MIN(fv.written_at) FROM entry_versions fv
+                      WHERE fv.entry_id = b.id AND fv.version > ?3
+                        AND json_extract(fv.snapshot, '$.status_group') = 'done'),
+                    b.deleted_at)
+                   FROM entries b WHERE b.workspace_id = ?1 AND b.number = ?2",
+                params![workspace_id, number, since],
+                |r| r.get(0),
+            )
+            .optional()?);
+    }
     let sql = concat!(
         "SELECT CASE WHEN bs.status_group = 'done' OR b.deleted_at IS NOT NULL THEN ",
         blocker_finished_at!(),
