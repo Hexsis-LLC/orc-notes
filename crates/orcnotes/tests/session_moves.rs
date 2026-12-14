@@ -1042,3 +1042,60 @@ mod given_the_pc_wrote_in_s1_after_moving_it_and_the_macs_queued_lines_conflict 
         assert_eq!(started["ok"], true, "{started}");
     }
 }
+
+/// Review round 1 of #234, M2: the mac, offline, resumes its own s1 with
+/// a reason; the pc moves s1 and sends the move first.
+mod given_the_mac_queued_a_resume_of_s1_with_a_reason_before_the_pc_moved_it {
+    use super::*;
+
+    fn act() -> Machines {
+        let machines = setup();
+        go_offline(&machines.mac);
+        machines.mac.ok(&[
+            "session",
+            "resume",
+            "s1",
+            "--reason",
+            "Back after compaction.",
+            "--harness",
+            "claude-code",
+        ]);
+        let moved = move_s1(&machines.pc);
+        assert_eq!(moved["ok"], true, "{moved}");
+        machines.pc.ok(&["sync", "now"]);
+        machines.sync_all();
+        machines
+    }
+
+    #[test]
+    fn then_s1_runs_on_the_pc_there() {
+        let machines = act();
+
+        assert_eq!(machine_of(&machines.pc, "s1"), "pc");
+    }
+
+    #[test]
+    fn then_s1_runs_on_the_pc_on_the_mac() {
+        let machines = act();
+
+        assert_eq!(machine_of(&machines.mac, "s1"), "pc");
+    }
+
+    #[test]
+    fn then_the_mac_lists_a_conflict_over_its_resume() {
+        let machines = act();
+
+        let listed: Vec<(Value, Value)> = conflicts(&machines.mac)
+            .iter()
+            .map(|conflict| (conflict["kind"].clone(), conflict["code"].clone()))
+            .collect();
+
+        assert_eq!(
+            listed,
+            vec![(
+                Value::from("session.resume"),
+                Value::from("SESSION_ON_OTHER_MACHINE")
+            )]
+        );
+    }
+}
