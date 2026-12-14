@@ -275,6 +275,14 @@ mod given_the_repository_skill {
     }
 
     #[test]
+    fn then_its_checkpoints_section_says_a_stale_next_step_counts_since_it_last_changed_or_was_confirmed()
+     {
+        assert!(skill_section("## Checkpoints").contains(
+            "| `next_step_stale` | An entry that changed or was logged about since its next step last changed or was confirmed. |"
+        ));
+    }
+
+    #[test]
     fn then_its_drift_section_names_the_confirmation() {
         assert!(skill_section("## Drift").contains("`orcnotes entry next <entry> --still-current"));
     }

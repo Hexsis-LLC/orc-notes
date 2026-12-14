@@ -57,7 +57,7 @@ pub enum ItemKind {
     /// entry-level change since the latest such line.
     EntryNotUpdated,
     /// A live unfinished entry with a version written or a log line naming
-    /// it since its next step last changed.
+    /// it since its next step last changed or was confirmed.
     NextStepStale,
     /// A live unfinished entry with open checklist items, raised beside any
     /// other item about the entry (retro-findings FR-017).
@@ -713,9 +713,9 @@ fn compute(
 
 /// SQL for whether the entry `e`'s next step is stale: it has a next step,
 /// and a version was written or a counted log line names it since the next
-/// step last changed. The version that recorded the change is written at or
-/// after the change in the same command, so a second version at or after
-/// the change is one written since.
+/// step last changed or was confirmed. The version that recorded the change
+/// or confirmation is written at or after it in the same command, so a
+/// second version at or after it is one written since.
 static STALE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!(
         "e.next_step IS NOT NULL AND (
@@ -729,8 +729,8 @@ static STALE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
 
 /// Whether the next step of the entry at `row` is stale by [`STALE_SQL`]:
 /// what `entry next --still-current` has to confirm, so with neither a
-/// counted line nor a second version since the step changed it is a repeat
-/// (agent-friction FR-021).
+/// counted line nor a second version since the step last changed or was
+/// confirmed it is a repeat (agent-friction FR-021).
 pub(crate) fn next_step_stale(conn: &Connection, row: i64) -> Result<bool> {
     Ok(conn.query_row(
         &format!("SELECT {} FROM entries e WHERE e.id = ?1", *STALE_SQL),
