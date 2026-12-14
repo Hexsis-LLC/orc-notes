@@ -9,6 +9,7 @@ use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::instruction::{self, Cadence, Instruction, Layer};
 use crate::session::Session;
+use crate::sync::scope;
 use crate::types::{Reason, UserSaid};
 use crate::workspace::{self, Workspace};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -343,6 +344,19 @@ pub struct Recorded {
     pub due: Option<FrictionDue>,
 }
 
+/// The global ID a new friction key `key` in `workspace` takes: derived
+/// from the workspace's global ID and the key, so two machines that make
+/// the key apart name it alike, and recorded; when replaying, the one the
+/// write recorded. A workspace without a global ID makes it fresh.
+fn key_gid(conn: &Connection, workspace: &Workspace, key: &FrictionKey) -> Result<String> {
+    let derived = workspace::gid(conn, workspace)?
+        .and_then(|gid| scope::derived_gid(&gid, &format!("friction-key:{}", key.as_str())));
+    match derived {
+        Some(derived) => scope::next_gid_as(derived),
+        None => scope::next_gid(),
+    }
+}
+
 /// Records one occurrence of friction of `kind` under `key` in `acting`
 /// (`friction add`, a session write the caller runs through
 /// `session_work::session_write`). A new key takes `kind`; an existing key
@@ -361,16 +375,25 @@ pub fn add(
     note: Option<&Reason>,
 ) -> Result<Recorded> {
     let now = clock::now();
-    let stored: Option<(i64, String)> = conn
+    let stored: Option<(i64, String, Option<String>)> = conn
         .query_row(
-            "SELECT id, kind FROM friction_keys WHERE workspace_id = ?1 AND key = ?2",
+            "SELECT id, kind, gid FROM friction_keys WHERE workspace_id = ?1 AND key = ?2",
             params![workspace.id, key.as_str()],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
     let row = match stored {
-        Some((row, stored_kind)) if stored_kind == kind.as_str() => row,
-        Some((_, stored_kind)) => {
+        Some((row, stored_kind, gid)) if stored_kind == kind.as_str() => {
+            // Another machine may have made the key too, before either had
+            // the other's: a replay of its write passes over the key it
+            // made, when this machine holds the key under the same global
+            // ID (sync-service FR-020).
+            if let Some(gid) = gid {
+                scope::pass_over_gid(&gid);
+            }
+            row
+        }
+        Some((_, stored_kind, _)) => {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
@@ -383,10 +406,11 @@ pub fn add(
             .with_details(serde_json::json!({"key": key.as_str(), "kind": stored_kind})));
         }
         None => {
+            let gid = key_gid(conn, workspace, key)?;
             conn.execute(
-                "INSERT INTO friction_keys (workspace_id, key, kind, created_at)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![workspace.id, key.as_str(), kind.as_str(), now],
+                "INSERT INTO friction_keys (workspace_id, key, kind, created_at, gid)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![workspace.id, key.as_str(), kind.as_str(), now, gid],
             )?;
             conn.last_insert_rowid()
         }
