@@ -129,7 +129,7 @@ _Avoid_: Timeout, deadline, threshold
 ### Catching what slips
 
 **Drift**:
-The state of an unfinished **Entry** that the **Session log** has named a set number of times since its **Next step** last changed, so the next step may no longer say what happens next.
+The state of an unfinished **Entry** that the **Session log** has named a set number of times since its **Next step** last changed or was confirmed, so the next step may no longer say what happens next.
 _Avoid_: Stale, overdue
 
 **Checkpoint**:

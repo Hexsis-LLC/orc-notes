@@ -190,7 +190,7 @@ pub(crate) fn ensure_none_drifting(conn: &Connection, rows: &[i64]) -> Result<()
     let message = match drifting.as_slice() {
         [] => return Ok(()),
         [one] => format!(
-            "{id} is drifting: the session log has named it {count} times since its next step last changed, and an entry drifts once {threshold} lines name it; {rule}. {DECIDE}run `{command}`, then run this command again. A change that gives a new `--next-step` and `--next-by`, or finishes the entry, also goes through. If its next step and owner are still right, confirm them with {still}, which restarts its count, then run this command again",
+            "{id} is drifting: the session log has named it {count} times since its next step last changed or was confirmed, and an entry drifts once {threshold} lines name it; {rule}. {DECIDE}run `{command}`, then run this command again. A change that gives a new `--next-step` and `--next-by`, or finishes the entry, also goes through. If its next step and owner are still right, confirm them with {still}, which restarts its count, then run this command again",
             id = one.id,
             count = one.drift.count,
             threshold = one.drift.threshold,
@@ -199,7 +199,7 @@ pub(crate) fn ensure_none_drifting(conn: &Connection, rows: &[i64]) -> Result<()
                 crate::renamed::code_span(&next_step::still_current_command(&one.id, &one.session)),
         ),
         [first, ..] => format!(
-            "{ids} are drifting: the session log has named each at least {threshold} times since its next step last changed ({counts}); {rule}. Give each a new next step with `orcnotes entry next <entry> {flags} --session <session>` ({sessions}), or, where its next step and owner are still right, confirm them with {still}, then run this command again",
+            "{ids} are drifting: the session log has named each at least {threshold} times since its next step last changed or was confirmed ({counts}); {rule}. Give each a new next step with `orcnotes entry next <entry> {flags} --session <session>` ({sessions}), or, where its next step and owner are still right, confirm them with {still}, then run this command again",
             ids = drifting
                 .iter()
                 .map(|entry| entry.id.as_str())

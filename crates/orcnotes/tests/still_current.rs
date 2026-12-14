@@ -231,6 +231,29 @@ mod given_a_drifting_entry_with_a_pending_drifting_item {
             let env = act();
             assert_eq!(shown(&env)["drifting"], true);
         }
+
+        #[test]
+        fn then_a_line_naming_it_is_refused_counting_since_its_next_step_last_changed_or_was_confirmed()
+         {
+            let env = act();
+            let run = env.run(&[
+                "--json",
+                "--session",
+                "s1",
+                "log",
+                "add",
+                "About e1, again.",
+                "--entry",
+                "e1",
+            ]);
+            let message = run.json()["error"]["message"].as_str().unwrap().to_owned();
+            assert!(
+                message.contains(
+                    "the session log has named it 3 times since its next step last changed or was confirmed"
+                ),
+                "{message}"
+            );
+        }
     }
 
     mod when_a_line_that_declares_nothing_is_held_by_the_checkpoint {
