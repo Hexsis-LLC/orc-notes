@@ -811,6 +811,158 @@ mod given_a_connected_machine {
         );
     }
 
+    /// `entry add` in s1 with `extra` after its required flags, and the
+    /// operation it recorded.
+    fn added_with(extra: &[&str]) -> Value {
+        let connected = connected();
+        let mut words = vec![
+            S1,
+            "s1",
+            "entry",
+            "add",
+            "More",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+            "--next-step",
+            "Go.",
+            "--next-by",
+            "agent",
+        ];
+        words.extend_from_slice(extra);
+        connected.run(&words);
+        last(&connected.env)
+    }
+
+    #[test]
+    fn when_an_entry_is_added_without_a_deadline_then_its_operation_stays_body_version_1() {
+        let operation = added_with(&[]);
+
+        assert_eq!(
+            (
+                operation["body"]["v"].clone(),
+                operation["body"].get("deadline").cloned()
+            ),
+            (serde_json::json!(1), None)
+        );
+    }
+
+    #[test]
+    fn when_an_entry_is_added_with_a_deadline_then_its_operation_is_body_version_2_with_it() {
+        let operation = added_with(&["--deadline", "3d"]);
+
+        assert_eq!(
+            (
+                operation["kind"].clone(),
+                operation["body"]["v"].clone(),
+                operation["body"]["deadline"].clone()
+            ),
+            (
+                serde_json::json!("entry.add"),
+                serde_json::json!(2),
+                serde_json::json!("3d")
+            )
+        );
+    }
+
+    /// `workspace set` in s1 with `flags` and the user's words, and the
+    /// operation it recorded.
+    fn set_with(flags: &[&str]) -> Value {
+        let connected = connected();
+        let mut words = vec![S1, "s1", "workspace", "set"];
+        words.extend_from_slice(flags);
+        words.extend_from_slice(&["--user-said", "Change the threshold."]);
+        connected.run(&words);
+        last(&connected.env)
+    }
+
+    #[test]
+    fn when_the_deadline_warning_is_set_then_its_operation_is_body_version_3_with_it() {
+        let operation = set_with(&["--deadline-warning", "1d"]);
+
+        assert_eq!(
+            (
+                operation["kind"].clone(),
+                operation["body"]["v"].clone(),
+                operation["body"]["deadline_warning"].clone()
+            ),
+            (
+                serde_json::json!("workspace.set"),
+                serde_json::json!(3),
+                serde_json::json!("1d")
+            )
+        );
+    }
+
+    #[test]
+    fn when_the_deadline_warning_is_cleared_then_its_operation_is_body_version_3_with_it() {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "workspace",
+            "set",
+            "--deadline-warning",
+            "1d",
+            "--user-said",
+            "A day.",
+        ]);
+        connected.run(&[
+            S1,
+            "s1",
+            "workspace",
+            "set",
+            "--clear-deadline-warning",
+            "--user-said",
+            "Back to the default.",
+        ]);
+        let operation = last(&connected.env);
+
+        assert_eq!(
+            (
+                operation["body"]["v"].clone(),
+                operation["body"]["clear_deadline_warning"].clone()
+            ),
+            (serde_json::json!(3), serde_json::json!(true))
+        );
+    }
+
+    #[test]
+    fn when_a_threshold_other_than_the_deadline_warning_is_set_then_its_operation_stays_body_version_2()
+     {
+        let operation = set_with(&["--drift-after", "5"]);
+
+        assert_eq!(
+            (
+                operation["body"]["v"].clone(),
+                operation["body"].get("deadline_warning").cloned(),
+                operation["body"].get("clear_deadline_warning").cloned()
+            ),
+            (serde_json::json!(2), None, None)
+        );
+    }
+
+    #[test]
+    fn when_a_deadline_is_set_then_its_operation_is_entry_deadline_body_version_1() {
+        let connected = connected();
+        connected.run(&[S1, "s1", "entry", "deadline", "set", "{build}", "3d"]);
+        let operation = last(&connected.env);
+
+        assert_eq!(
+            (
+                operation["kind"].clone(),
+                operation["body"]["v"].clone(),
+                operation["body"]["deadline"].clone()
+            ),
+            (
+                serde_json::json!("entry.deadline"),
+                serde_json::json!(1),
+                serde_json::json!("3d")
+            )
+        );
+    }
+
     records!(
         when_checklist_items_are_added_then_it_records_it,
         "entry.checklist.add",
