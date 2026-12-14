@@ -1257,9 +1257,11 @@ impl Ways {
                 format!("orcnotes entry touch {subject} --note <text> --session {session}"),
                 vec![finish, park.clone()],
             ),
-            ItemKind::Drifting | ItemKind::NextStepMissing => {
-                (next_step::next_command(subject, session), vec![finish])
-            }
+            ItemKind::Drifting => (
+                next_step::next_command(subject, session),
+                vec![finish, next_step::still_current_command(subject, session)],
+            ),
+            ItemKind::NextStepMissing => (next_step::next_command(subject, session), vec![finish]),
             ItemKind::EntryNotUpdated => (
                 format!("orcnotes entry edit {subject} --append <text> --session {session}"),
                 vec![outcome("no-update-needed --note <text>")],
@@ -1355,7 +1357,12 @@ pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session:
             alternative(0),
             alternative(1)
         ),
-        ItemKind::Drifting | ItemKind::NextStepMissing => format!(
+        ItemKind::Drifting => format!(
+            "give it a next step with `{settle}`, finish it, `{}`, or, if its next step and owner are still right, confirm them with `{}`, which restarts its count; any of them settles it",
+            alternative(0),
+            alternative(1)
+        ),
+        ItemKind::NextStepMissing => format!(
             "give it a next step with `{settle}`, or finish it, `{}`, which also settles it",
             alternative(0)
         ),

@@ -781,6 +781,61 @@ mod given_a_connected_machine {
             (serde_json::json!(2), serde_json::json!("3d"))
         );
     }
+
+    #[test]
+    fn when_a_next_step_is_confirmed_then_its_operation_is_body_version_3_with_the_note() {
+        let connected = connected();
+        connected.run(&[S1, "s1", "log", "add", "On build.", "--entry", "{build}"]);
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "next",
+            "{build}",
+            "--still-current",
+            "--note",
+            "Still waiting.",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["kind"].clone(),
+                operation["body"]["v"].clone(),
+                operation["body"]["still_current"]["note"].clone(),
+                operation["body"].get("next_step").cloned()
+            ),
+            (
+                serde_json::json!("entry.next"),
+                serde_json::json!(3),
+                serde_json::json!("Still waiting."),
+                None
+            )
+        );
+    }
+
+    #[test]
+    fn when_a_next_step_is_changed_then_its_operation_stays_body_version_2_without_still_current() {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "next",
+            "{build}",
+            "--next-step",
+            "Ship it.",
+            "--next-by",
+            "agent",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["body"]["v"].clone(),
+                operation["body"].get("still_current").cloned()
+            ),
+            (serde_json::json!(2), None)
+        );
+    }
     records!(
         when_checklist_items_are_added_then_it_records_it,
         "entry.checklist.add",

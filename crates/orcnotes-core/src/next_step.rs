@@ -268,6 +268,49 @@ pub(crate) fn next_command(entry: &str, session: &str) -> String {
     format!("orcnotes entry next {entry} {FLAGS} --session {session}")
 }
 
+/// The command that gives the entry `entry`, a name or a placeholder such
+/// as `<entry>`, its next step, as new refusal advice shows it, built with
+/// the [`crate::renamed`] helpers.
+pub(crate) fn give_command(entry: &str, session: &str) -> String {
+    advised("entry next", entry, &format!(" {FLAGS}"), session)
+}
+
+/// The command that confirms the next step and owner of the entry `entry`,
+/// a name or a placeholder such as `<entry>`, are still right, with the
+/// note left as `<why>` (`entry next --still-current`, agent-friction
+/// FR-020).
+pub(crate) fn still_current_command(entry: &str, session: &str) -> String {
+    advised(
+        "entry next",
+        entry,
+        " --still-current --note <why>",
+        session,
+    )
+}
+
+/// `orcnotes <verb> <entry><flags> --session <session>`, built with the
+/// [`crate::renamed`] helpers: `entry` and `session` are quoted as names
+/// unless they are placeholders such as `<entry>`.
+fn advised(verb: &str, entry: &str, flags: &str, session: &str) -> String {
+    use crate::renamed::{Arg, command, flag};
+    let placeholder = |text: &str| text.starts_with('<') && text.ends_with('>');
+    let session = if placeholder(session) {
+        format!("--session {session}")
+    } else {
+        flag("session", session)
+    };
+    let entry = if placeholder(entry) {
+        Arg::Placeholder(entry)
+    } else {
+        Arg::Name(entry)
+    };
+    command(
+        &format!("orcnotes {verb}"),
+        &[entry],
+        &format!("{flags} {session}"),
+    )
+}
+
 /// Refuses a write whose subjects include a live unfinished entry with no
 /// next step, with `NEXT_STEP_REQUIRED`, then one whose subjects include a
 /// drifting entry, with `ENTRY_DRIFTING` (spec FR-012, FR-015). Every write

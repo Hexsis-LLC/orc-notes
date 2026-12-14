@@ -280,6 +280,10 @@ pub struct EntryState<'a> {
     /// checklist change reads `checklist changed`.
     pub checklist: &'a [orcnotes_core::checklist::ChecklistItem],
     pub written_at: Option<&'a str>,
+    /// The note of a version that confirmed the next step is still right,
+    /// which its change names; without it the change reads `next step
+    /// confirmed`.
+    pub confirmed: Option<&'a str>,
 }
 
 impl<'a> From<&'a Snapshot> for EntryState<'a> {
@@ -292,6 +296,7 @@ impl<'a> From<&'a Snapshot> for EntryState<'a> {
             has_next_step: snapshot.next_step.is_some(),
             checklist: &snapshot.checklist,
             written_at: None,
+            confirmed: None,
         }
     }
 }
@@ -302,6 +307,19 @@ impl<'a> EntryState<'a> {
         self.written_at = Some(written_at);
         self
     }
+
+    /// The same state, with `note` as the note of its next step's
+    /// confirmation.
+    pub fn confirming(mut self, note: Option<&'a str>) -> Self {
+        self.confirmed = note;
+        self
+    }
+}
+
+/// Whether `changed` is only a confirmation that the next step is still
+/// right, whose reason its change already names, so it isn't repeated.
+pub fn only_confirms(changed: &[String]) -> bool {
+    matches!(changed, [field] if field == orcnotes_core::entry::NEXT_STEP_CONFIRMED_FIELD)
 }
 
 /// A checklist change in words, such as `checklist: added 3, 4; ticked 5`
@@ -375,6 +393,10 @@ pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<Strin
             "next_step" => Some("next step cleared".to_owned()),
             "next_by" if next_step_changed => None,
             "next_by" => Some("next step's owner changed".to_owned()),
+            orcnotes_core::entry::NEXT_STEP_CONFIRMED_FIELD => Some(match state.confirmed {
+                Some(note) => format!("next step confirmed: {note}"),
+                None => "next step confirmed".to_owned(),
+            }),
             "reopened" => Some("reopened".to_owned()),
             "checklist" => Some(checklist_change(state)),
             other => Some(format!("{other} changed")),

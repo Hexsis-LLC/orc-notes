@@ -763,6 +763,71 @@ pub fn set_next_step_with(
     load(conn, entry.row)
 }
 
+/// The changed-field name of a version that confirmed the next step is
+/// still right (`entry next --still-current`, agent-friction FR-020).
+pub const NEXT_STEP_CONFIRMED_FIELD: &str = "next_step_confirmed";
+
+/// Confirms that the next step and owner of the unfinished entry `id` are
+/// still right (`entry next --still-current --note`, agent-friction FR-020,
+/// FR-021): writes a version whose changed field is
+/// [`NEXT_STEP_CONFIRMED_FIELD`], with `note` as its reason, and restarts
+/// the entry's drift count from the latest log line and its staleness
+/// clock, as a new next step does, leaving the step's text, owner, machine,
+/// and revisit time as they are. It meets the rules `entry next` meets: an
+/// entry in another session, a finished one, and one with no next step are
+/// refused. With no log line counting toward the entry's drift, as straight
+/// after a confirmation, it is a repeat and changes nothing (`NO_CHANGE`,
+/// as a repeat).
+pub fn confirm_next_step(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    note: &Reason,
+) -> Result<Entry> {
+    let entry = get_live(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &entry, acting)?;
+    refuse_next_step_when_finished(&entry)?;
+    if entry.next_step.is_none() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{} has no next step to confirm; give it one with {}",
+                entry.id,
+                code_span(&next_step::give_command(&entry.id, &acting.name))
+            ),
+        )
+        .with_details(json!({"entry": entry.id})));
+    }
+    if crate::drift::count(conn, entry.row)? == 0 {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "no log line has named {} since its next step last changed or was confirmed, so there is nothing to confirm; nothing changed",
+                entry.id
+            ),
+        )
+        .with_details(json!({"entry": entry.id}))
+        .as_repeat());
+    }
+    conn.execute(
+        "UPDATE entries SET next_step_changed_at = ?2,
+                next_step_log_mark = (SELECT MAX(id) FROM log_lines)
+          WHERE id = ?1",
+        params![entry.row, clock::now()],
+    )?;
+    version::write_entry_version(
+        conn,
+        entry.row,
+        acting.id,
+        version::VersionNote {
+            reason: Some(note.as_str()),
+            also_changed: &[NEXT_STEP_CONFIRMED_FIELD],
+        },
+    )?;
+    load(conn, entry.row)
+}
+
 /// Whether a change that leaves `entry` in its status, giving it `notes`
 /// and the revisit time `revisit`, as resolved, would leave it exactly as it
 /// is: every next step and human note it gives is the one the entry has, and
@@ -3048,6 +3113,11 @@ pub struct Change {
     pub changed: Vec<String>,
     /// The reason for each version written since the point, oldest first.
     pub reasons: Vec<VersionReason>,
+    /// The latest version since the point that only confirmed the next step
+    /// is still right, with its note, for text output only: the note is in
+    /// `reasons` too, so `--json` leaves it out (agent-friction FR-020).
+    #[serde(skip_serializing)]
+    pub confirmed: Option<VersionReason>,
 }
 
 /// Lists the entries changed since a point, in the workspace or one session,
@@ -3102,17 +3172,24 @@ pub fn changes_since(
             ))
         },
     )?;
-    // Per entry: the newest version id seen, every field changed since, and
-    // each version's reason.
-    type Seen = (i64, Vec<String>, Vec<VersionReason>);
+    // Per entry: the newest version id seen, every field changed since,
+    // each version's reason, and the latest version that only confirmed the
+    // next step.
+    type Seen = (i64, Vec<String>, Vec<VersionReason>, Option<VersionReason>);
     let mut seen: std::collections::HashMap<i64, Seen> = std::collections::HashMap::new();
     for item in rows {
         let (row, version_id, fields, version, reason) = item?;
         let fields: Vec<String> = serde_json::from_str(&fields)?;
         let slot = seen
             .entry(row)
-            .or_insert_with(|| (version_id, Vec::new(), Vec::new()));
+            .or_insert_with(|| (version_id, Vec::new(), Vec::new(), None));
         slot.0 = version_id;
+        if matches!(fields.as_slice(), [field] if field == NEXT_STEP_CONFIRMED_FIELD) {
+            slot.3 = Some(VersionReason {
+                version,
+                reason: reason.clone(),
+            });
+        }
         for field in fields {
             if !slot.1.contains(&field) {
                 slot.1.push(field);
@@ -3120,13 +3197,10 @@ pub fn changes_since(
         }
         slot.2.push(VersionReason { version, reason });
     }
-    let mut ordered: Vec<(i64, i64, Vec<String>, Vec<VersionReason>)> = seen
-        .into_iter()
-        .map(|(row, (last, fields, reasons))| (row, last, fields, reasons))
-        .collect();
-    ordered.sort_by_key(|item| std::cmp::Reverse(item.1));
+    let mut ordered: Vec<(i64, Seen)> = seen.into_iter().collect();
+    ordered.sort_by_key(|(_, seen)| std::cmp::Reverse(seen.0));
     let mut changes = Vec::new();
-    for (row, _, fields, reasons) in ordered {
+    for (row, (_, fields, reasons, confirmed)) in ordered {
         let entry = load(conn, row)?;
         let (written_at, is_final): (String, bool) = conn.query_row(
             &format!(
@@ -3153,6 +3227,7 @@ pub fn changes_since(
             is_final,
             changed: fields,
             reasons,
+            confirmed,
         });
     }
     Ok(changes)

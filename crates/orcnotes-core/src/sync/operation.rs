@@ -516,16 +516,16 @@ impl Envelope {
 
 impl Operation {
     /// The newest body version of this kind that this build writes and
-    /// reads; it reads every earlier one too. `entry.next`, `entry.touch`,
-    /// and `entry.status` are at 2, which added `revisit` (ADR 0019, ADR
-    /// 0021), `checkpoint.settle` is at 2, which added `friction`
-    /// (agent-friction NFR-003), and `log.add` is at 3: 2 added `next`, and
-    /// 3 `no_promise` (agent-friction FR-025).
+    /// reads; it reads every earlier one too. `entry.touch` and
+    /// `entry.status` are at 2, which added `revisit` (ADR 0019, ADR 0021),
+    /// `entry.next` is at 3: 2 added `revisit`, and 3 `still_current`
+    /// (agent-friction FR-020), `checkpoint.settle` is at 2, which added
+    /// `friction` (agent-friction NFR-003), and `log.add` is at 3: 2 added
+    /// `next`, and 3 `no_promise` (agent-friction FR-025).
     pub fn body_version(&self) -> u32 {
         match self {
-            Operation::LogAdd(_) => 3,
-            Operation::EntryNext(_)
-            | Operation::EntryTouch(_)
+            Operation::LogAdd(_) | Operation::EntryNext(_) => 3,
+            Operation::EntryTouch(_)
             | Operation::EntryStatus(_)
             | Operation::WorkspaceSet(_)
             | Operation::CheckpointSettle(_) => 2,
@@ -595,9 +595,10 @@ impl Operation {
     /// except for a kind whose newest version only adds fields a write may
     /// leave out, which records it only when they're given, so machines on an
     /// older release go on replaying every write that doesn't use them
-    /// (agent-friction NFR-003): `checkpoint.settle` with friction, and
+    /// (agent-friction NFR-003): `checkpoint.settle` with friction,
     /// `log.add` at 3 with `no_promise` and at 2 with a next step alone
-    /// (FR-025).
+    /// (FR-025), and `entry.next` at 3 with `still_current` and at 2
+    /// otherwise (FR-020).
     pub fn set_body_version(&mut self) {
         let version = self.body_version();
         match self {
@@ -606,7 +607,8 @@ impl Operation {
             }
             Operation::LogAdd(body) if body.args.no_promise => body.v = version,
             Operation::LogAdd(body) if body.args.next.is_some() => body.v = 2,
-            Operation::EntryNext(body) => body.v = version,
+            Operation::EntryNext(body) if body.args.still_current.is_some() => body.v = version,
+            Operation::EntryNext(body) => body.v = 2,
             Operation::EntryTouch(body) => body.v = version,
             Operation::EntryStatus(body) => body.v = version,
             Operation::WorkspaceSet(body) => body.v = version,
@@ -2050,11 +2052,25 @@ pub struct EntryMove {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EntryNext {
     pub entry: Ref,
-    pub next_step: NextStep,
+    /// The new next step; absent only in a confirmation (`still_current`),
+    /// from body version 3.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_step: Option<NextStep>,
     /// The revisit time as given, read against the operation's time, from
     /// body version 2 (retro-findings FR-007, FR-032).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revisit: Option<String>,
+    /// `--still-current`: the next step is confirmed, with its note, rather
+    /// than changed, from body version 3 (agent-friction FR-020).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub still_current: Option<StillCurrent>,
+}
+
+/// `entry next --still-current --note`: the note saying why the next step
+/// is still right.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StillCurrent {
+    pub note: String,
 }
 
 /// `entry checklist add`: the items, in order, read from the file when one

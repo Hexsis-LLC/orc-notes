@@ -981,11 +981,21 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
         EntryCommand::Next {
             entry,
             next_step,
+            next_by,
+            runs_on,
             revisit,
+            still_current,
+            note,
         } => Operation::EntryNext(n.body(op::EntryNext {
             entry: n.entry(entry)?,
-            next_step: n.required(next_step)?,
+            next_step: match (next_step, next_by) {
+                (Some(text), Some(by)) => Some(n.next_step(text, by, runs_on.as_deref())?),
+                _ => None,
+            },
             revisit: revisit.clone(),
+            still_current: still_current.then(|| op::StillCurrent {
+                note: note.clone().unwrap_or_default(),
+            }),
         })?),
         EntryCommand::Touch {
             entry,
@@ -1700,11 +1710,18 @@ pub fn command_of(
             to_session: n.session(&b.args.to_session)?,
             reason: b.args.reason.clone(),
         }),
-        Operation::EntryNext(b) => entry(EntryCommand::Next {
-            entry: n.entry(&b.args.entry)?,
-            next_step: n.required(&b.args.next_step)?,
-            revisit: b.args.revisit.clone(),
-        }),
+        Operation::EntryNext(b) => {
+            let next = b.args.next_step.as_ref().map(|next| n.required(next)).transpose()?;
+            entry(EntryCommand::Next {
+                entry: n.entry(&b.args.entry)?,
+                next_step: next.as_ref().map(|next| next.next_step.clone()),
+                next_by: next.as_ref().map(|next| next.next_by.clone()),
+                runs_on: next.and_then(|next| next.runs_on),
+                revisit: b.args.revisit.clone(),
+                still_current: b.args.still_current.is_some(),
+                note: b.args.still_current.as_ref().map(|still| still.note.clone()),
+            })
+        }
         Operation::EntryTouch(b) => entry(EntryCommand::Touch {
             entry: n.entry(&b.args.entry)?,
             note: b.args.note.clone(),

@@ -1,0 +1,590 @@
+//! `orcnotes entry next <entry> --still-current --note <why>`: confirms
+//! that the entry's next step and owner are still right, in a version whose
+//! changed field is `next_step_confirmed` with the note as its reason,
+//! restarting its drift count and staleness clock and leaving the next step
+//! as it is; it meets the rules `entry next` meets, skips the holds a new
+//! next step skips for its entry, and settles its pending `drifting` or
+//! `next_step_stale` item; and `ENTRY_DRIFTING` and the `drifting` item
+//! offer it (agent-friction FR-020, FR-021, AC-014).
+
+mod support;
+
+use orcnotes_core::clock;
+use serde_json::Value;
+use support::{Env, Run};
+
+const NOTE: &str = "Still waiting on the review.";
+
+/// `entry next e1 --still-current --note <NOTE>` in s1, with `extra` after
+/// it, as JSON.
+fn confirm(env: &Env, extra: &[&str]) -> Run {
+    let mut args = vec![
+        "--json",
+        "--session",
+        "s1",
+        "entry",
+        "next",
+        "e1",
+        "--still-current",
+        "--note",
+        NOTE,
+    ];
+    args.extend_from_slice(extra);
+    env.run(&args)
+}
+
+/// Session s1 holding e1 "ship" in `work`/`doing` with the next step
+/// "Carry on." taken by the agent.
+fn with_e1() -> Env {
+    let env = Env::with_session();
+    env.write(&[
+        "entry",
+        "add",
+        "ship",
+        "--workflow",
+        "work",
+        "--status",
+        "doing",
+        "--next-step",
+        "Carry on.",
+        "--next-by",
+        "agent",
+    ]);
+    env
+}
+
+/// Writes `count` lines in s1 naming e1.
+fn name_in_log(env: &Env, count: usize) {
+    for n in 1..=count {
+        env.write(&["log", "add", &format!("About e1, {n}."), "--entry", "e1"]);
+    }
+}
+
+fn shown(env: &Env) -> Value {
+    env.json(&["entry", "show", "e1"])["data"]["entry"].clone()
+}
+
+fn versions(env: &Env) -> Vec<Value> {
+    env.json(&["entry", "history", "e1"])["data"]["versions"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+/// The checkpoint's items of `kind`, as `checkpoint show` gives them.
+fn items_of(env: &Env, kind: &str) -> Vec<Value> {
+    env.json(&["--session", "s1", "checkpoint", "show"])["data"]["checkpoint"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| item["kind"] == kind)
+        .cloned()
+        .collect()
+}
+
+/// Settles every pending item of the open checkpoint but those of `keep`.
+fn settle_all_but(env: &Env, keep: &str) {
+    let shown = env.json(&["--session", "s1", "checkpoint", "show"]);
+    for item in shown["data"]["checkpoint"]["items"].as_array().unwrap() {
+        if item["state"] == "pending" && item["kind"] != keep {
+            let outcome = if item["kind"] == "log_line" {
+                "no-promise"
+            } else {
+                "none"
+            };
+            env.ok(&[
+                "--session",
+                "s1",
+                "checkpoint",
+                "settle",
+                item["id"].as_str().unwrap(),
+                "--outcome",
+                outcome,
+            ]);
+        }
+    }
+}
+
+/// The first backticked command of `message` that contains `part`.
+fn command_with(message: &str, part: &str) -> String {
+    message
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .find(|command| command.contains(part))
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// Runs `command`, an `orcnotes …` command as advice gives it, with the
+/// note filled in.
+fn run_advised(env: &Env, command: &str) -> Run {
+    let command = command.replace("<why>", &format!("'{NOTE}'"));
+    let words = support::shell_words(&command);
+    let mut args = vec!["--json"];
+    args.extend(words.iter().skip(1).map(String::as_str));
+    env.run(&args)
+}
+
+mod given_a_drifting_entry_with_a_pending_drifting_item {
+    use super::*;
+
+    /// e1 named three times since its next step changed, which drift-after
+    /// 3 makes drifting, then c2 opened with a `drifting` item about it.
+    fn setup() -> Env {
+        let env = with_e1();
+        name_in_log(&env, 3);
+        env.ok(&["--session", "s1", "checkpoint", "run"]);
+        env
+    }
+
+    mod when_its_next_step_is_confirmed {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            let run = confirm(&env, &[]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_succeeds() {
+            let (_, run) = act();
+            assert_eq!(run.code, 0, "{}", run.stdout);
+        }
+
+        #[test]
+        fn then_the_drifting_item_is_settled_as_resolved() {
+            let (env, _) = act();
+            let items = items_of(&env, "drifting");
+            assert_eq!(items[0]["outcome"], "resolved", "{items:?}");
+        }
+
+        #[test]
+        fn then_the_next_step_text_is_unchanged() {
+            let (env, _) = act();
+            assert_eq!(shown(&env)["next_step"], "Carry on.");
+        }
+
+        #[test]
+        fn then_the_next_steps_owner_is_unchanged() {
+            let (env, _) = act();
+            assert_eq!(shown(&env)["next_by"], "agent");
+        }
+
+        #[test]
+        fn then_it_no_longer_drifts() {
+            let (env, _) = act();
+            assert_eq!(shown(&env)["drifting"], false);
+        }
+
+        #[test]
+        fn then_its_version_changes_only_next_step_confirmed() {
+            let (env, _) = act();
+            let last = versions(&env).last().cloned().unwrap();
+            assert_eq!(last["changed"], serde_json::json!(["next_step_confirmed"]));
+        }
+
+        #[test]
+        fn then_its_version_has_the_note_as_its_reason() {
+            let (env, _) = act();
+            let last = versions(&env).last().cloned().unwrap();
+            assert_eq!(last["reason"], NOTE);
+        }
+
+        #[test]
+        fn then_the_history_shows_next_step_confirmed_with_the_note() {
+            let (env, _) = act();
+            let history = env.ok(&["entry", "history", "e1"]).stdout;
+            assert!(
+                history.contains(&format!("next step confirmed: {NOTE}")),
+                "{history}"
+            );
+        }
+
+        #[test]
+        fn then_changes_shows_next_step_confirmed_with_the_note() {
+            let (env, _) = act();
+            let changes = env.ok(&["changes", "--since", "1h"]).stdout;
+            assert!(
+                changes.contains(&format!("next step confirmed: {NOTE}")),
+                "{changes}"
+            );
+        }
+
+        #[test]
+        fn then_three_more_lines_naming_it_make_it_drift_again() {
+            let (env, _) = act();
+            settle_all_but(&env, "drifting");
+            name_in_log(&env, 3);
+            assert_eq!(shown(&env)["drifting"], true);
+        }
+    }
+
+    mod when_its_next_step_is_confirmed_twice_straight_after {
+        use super::*;
+
+        fn act() -> (Env, usize, Run) {
+            let env = setup();
+            confirm(&env, &[]);
+            let before = versions(&env).len();
+            let run = confirm(&env, &[]);
+            (env, before, run)
+        }
+
+        #[test]
+        fn then_the_second_exits_0() {
+            let (_, _, run) = act();
+            assert_eq!(run.code, 0, "{}", run.stdout);
+        }
+
+        #[test]
+        fn then_the_second_gives_changed_false() {
+            let (_, _, run) = act();
+            assert_eq!(run.json()["data"]["changed"], false);
+        }
+
+        #[test]
+        fn then_the_second_writes_no_version() {
+            let (env, before, _) = act();
+            assert_eq!(versions(&env).len(), before);
+        }
+    }
+}
+
+mod given_a_drifting_entry {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = with_e1();
+        name_in_log(&env, 3);
+        env
+    }
+
+    mod when_it_is_touched {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            let run = env.run(&[
+                "--json",
+                "--session",
+                "s1",
+                "entry",
+                "touch",
+                "e1",
+                "--note",
+                "On it.",
+            ]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_its_refusal_offers_still_current_after_the_commands_that_change_the_next_step() {
+            let (_, run) = act();
+            let refused = run.json();
+            let message = refused["error"]["message"].as_str().unwrap_or_default();
+            let change = message.find("--next-step").unwrap_or(usize::MAX);
+            let confirm = message.find("--still-current").unwrap_or(0);
+            assert!(change < confirm, "{message}");
+        }
+
+        #[test]
+        fn then_its_still_current_command_run_as_given_succeeds() {
+            let (env, run) = act();
+            let refused = run.json();
+            let message = refused["error"]["message"].as_str().unwrap_or_default();
+            let command = command_with(message, "--still-current");
+            let rerun = run_advised(&env, &command);
+            assert_eq!(rerun.code, 0, "{command}: {}", rerun.stdout);
+        }
+
+        #[test]
+        fn then_after_its_still_current_command_the_touch_succeeds() {
+            let (env, run) = act();
+            let refused = run.json();
+            let message = refused["error"]["message"].as_str().unwrap_or_default();
+            run_advised(&env, &command_with(message, "--still-current"));
+            let again = env.run(&[
+                "--json",
+                "--session",
+                "s1",
+                "entry",
+                "touch",
+                "e1",
+                "--note",
+                "On it.",
+            ]);
+            assert_eq!(again.code, 0, "{}", again.stdout);
+        }
+    }
+
+    mod when_a_checkpoint_raises_its_drifting_item {
+        use super::*;
+
+        fn act() -> (Env, Value) {
+            let env = setup();
+            env.ok(&["--session", "s1", "checkpoint", "run"]);
+            let item = items_of(&env, "drifting")[0].clone();
+            (env, item)
+        }
+
+        #[test]
+        fn then_the_item_lists_still_current_among_its_alternatives() {
+            let (_, item) = act();
+            let alternatives = item["alternatives"].as_array().unwrap();
+            assert!(
+                alternatives
+                    .iter()
+                    .any(|way| way.as_str().unwrap_or_default().contains("--still-current")),
+                "{item}"
+            );
+        }
+
+        #[test]
+        fn then_its_still_current_alternative_run_as_given_settles_it() {
+            let (env, item) = act();
+            let command = item["alternatives"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(Value::as_str)
+                .find(|way| way.contains("--still-current"))
+                .unwrap_or_default()
+                .to_owned();
+            run_advised(&env, &command);
+            assert_eq!(items_of(&env, "drifting")[0]["outcome"], "resolved");
+        }
+    }
+}
+
+mod given_an_entry_with_a_pending_next_step_stale_item {
+    use super::*;
+
+    /// e1 with a line naming it, then a version, since its next step
+    /// changed, so its next step is stale and the entry is up to date with
+    /// the log, then c2 opened with a `next_step_stale` item about it.
+    fn setup() -> Env {
+        let env = with_e1();
+        name_in_log(&env, 1);
+        env.write(&["entry", "edit", "e1", "--append", "More."]);
+        env.ok(&["--session", "s1", "checkpoint", "run"]);
+        env
+    }
+
+    mod when_its_next_step_is_confirmed {
+        use super::*;
+
+        #[test]
+        fn then_the_stale_item_is_settled_as_resolved() {
+            let env = setup();
+            confirm(&env, &[]);
+            let items = items_of(&env, "next_step_stale");
+            assert_eq!(items[0]["outcome"], "resolved", "{items:?}");
+        }
+    }
+}
+
+mod given_an_overdue_entry_named_in_the_log {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.write(&[
+            "workflow",
+            "status",
+            "set",
+            "work",
+            "doing",
+            "--check-within",
+            "1d",
+        ]);
+        env.write(&[
+            "entry",
+            "add",
+            "ship",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+            "--next-step",
+            "Carry on.",
+            "--next-by",
+            "agent",
+        ]);
+        name_in_log(&env, 1);
+        let ago = clock::seconds_ago(2 * 86_400);
+        env.sql(&format!(
+            "UPDATE entries SET updated_at = '{ago}', checked_at = '{ago}'"
+        ));
+        env
+    }
+
+    mod when_its_next_step_is_confirmed {
+        use super::*;
+
+        #[test]
+        fn then_it_succeeds() {
+            let env = setup();
+            let run = confirm(&env, &[]);
+            assert_eq!(run.code, 0, "{}", run.stdout);
+        }
+    }
+}
+
+mod given_an_entry_named_in_the_log {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = with_e1();
+        name_in_log(&env, 1);
+        env
+    }
+
+    #[test]
+    fn when_still_current_is_given_without_a_note_then_it_exits_2() {
+        let env = setup();
+        let run = env.run(&["--session", "s1", "entry", "next", "e1", "--still-current"]);
+        assert_eq!(run.code, 2, "{}", run.stderr);
+    }
+
+    #[test]
+    fn when_still_current_is_given_with_a_next_step_then_it_exits_2() {
+        let env = setup();
+        let run = confirm(&env, &["--next-step", "Ship it.", "--next-by", "agent"]);
+        assert_eq!(run.code, 2, "{}", run.stderr);
+    }
+
+    #[test]
+    fn when_still_current_is_given_with_an_owner_then_it_exits_2() {
+        let env = setup();
+        let run = confirm(&env, &["--next-by", "agent"]);
+        assert_eq!(run.code, 2, "{}", run.stderr);
+    }
+
+    #[test]
+    fn when_still_current_is_given_with_a_revisit_time_then_it_exits_2() {
+        let env = setup();
+        let run = confirm(&env, &["--revisit", "3d"]);
+        assert_eq!(run.code, 2, "{}", run.stderr);
+    }
+
+    #[test]
+    fn when_a_note_is_given_without_still_current_then_it_exits_2() {
+        let env = setup();
+        let run = env.run(&[
+            "--session",
+            "s1",
+            "entry",
+            "next",
+            "e1",
+            "--next-step",
+            "Ship it.",
+            "--next-by",
+            "agent",
+            "--note",
+            NOTE,
+        ]);
+        assert_eq!(run.code, 2, "{}", run.stderr);
+    }
+
+    mod when_its_next_step_is_confirmed {
+        use super::*;
+
+        #[test]
+        fn then_its_revisit_time_is_unchanged() {
+            let env = setup();
+            env.write(&[
+                "entry",
+                "touch",
+                "e1",
+                "--note",
+                "Parked.",
+                "--revisit",
+                "3d",
+            ]);
+            name_in_log(&env, 1);
+            let before = shown(&env)["revisit_at"].clone();
+            confirm(&env, &[]);
+            assert_eq!(shown(&env)["revisit_at"], before);
+        }
+    }
+}
+
+mod given_a_finished_entry {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = with_e1();
+        env.write(&["entry", "status", "e1", "done"]);
+        env
+    }
+
+    #[test]
+    fn when_its_next_step_is_confirmed_then_it_is_refused_as_entry_next_refuses_it() {
+        let env = setup();
+        let next = env.run(&[
+            "--json",
+            "--session",
+            "s1",
+            "entry",
+            "next",
+            "e1",
+            "--next-step",
+            "Ship it.",
+            "--next-by",
+            "agent",
+        ]);
+        let confirmed = confirm(&env, &[]);
+        assert_eq!(
+            confirmed.json()["error"]["code"],
+            next.json()["error"]["code"]
+        );
+    }
+}
+
+mod given_an_entry_of_another_session {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = with_e1();
+        env.ok(&["session", "start", "s2", "--harness", "claude-code"]);
+        env.ack_pending("s2");
+        name_in_log(&env, 1);
+        env
+    }
+
+    #[test]
+    fn when_its_next_step_is_confirmed_then_it_is_refused_with_not_in_acting_session() {
+        let env = setup();
+        let run = env.run(&[
+            "--json",
+            "--session",
+            "s2",
+            "entry",
+            "next",
+            "e1",
+            "--still-current",
+            "--note",
+            NOTE,
+        ]);
+        assert_eq!(run.json()["error"]["code"], "NOT_IN_ACTING_SESSION");
+    }
+}
+
+mod given_an_entry_with_no_next_step {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = with_e1();
+        env.sql("UPDATE entries SET next_step = NULL, next_by = NULL");
+        env
+    }
+
+    #[test]
+    fn when_its_next_step_is_confirmed_then_it_is_refused_with_invalid_input() {
+        let env = setup();
+        let run = confirm(&env, &[]);
+        assert_eq!(run.json()["error"]["code"], "INVALID_INPUT");
+    }
+}

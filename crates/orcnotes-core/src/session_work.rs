@@ -112,6 +112,16 @@ impl<'a> WriteOptions<'a> {
         }
     }
 
+    /// The options of `entry next --still-current` on `entry`: the holds a
+    /// new next step skips for its entry, the overdue entry and the open
+    /// checkpoint, don't hold it (agent-friction FR-021).
+    pub fn confirming_next_step(entry: &'a str) -> WriteOptions<'a> {
+        WriteOptions {
+            skips_checkpoint: true,
+            ..WriteOptions::resolving(entry)
+        }
+    }
+
     /// The options of an entry-level write on `entry`.
     pub fn on_entry(entry: &'a str) -> WriteOptions<'a> {
         WriteOptions {

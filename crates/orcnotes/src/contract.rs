@@ -117,7 +117,7 @@ mod tests {
         "orcnotes entry transitions <entry>",
         "orcnotes entry workflow <entry> <workflow> --status --reason --human-note --human-note-file --next-step --next-by --runs-on",
         "orcnotes entry move <entry> --to-session --reason",
-        "orcnotes entry next <entry> --next-step --next-by --runs-on --revisit",
+        "orcnotes entry next <entry> --next-step --next-by --runs-on --revisit --still-current --note",
         "orcnotes entry touch <entry> --note --revisit",
         "orcnotes entry history <entry>",
         "orcnotes entry diff <entry> <from> <to>",

@@ -1371,16 +1371,37 @@ pub enum EntryCommand {
         reason: String,
     },
     /// Change an unfinished entry's next step and who takes it, which also
-    /// restarts its status's check-within clock.
+    /// restarts its status's check-within clock; or, with --still-current
+    /// and --note, confirm they are still right, which restarts its drift
+    /// count too.
     Next {
         entry: String,
-        #[command(flatten)]
-        next_step: RequiredNextStep,
+        /// The entry's next step: one line of up to 200 characters saying
+        /// what moves it on.
+        #[arg(long, required_unless_present = "still_current")]
+        next_step: Option<String>,
+        /// Who takes the next step: agent, subagent, or human.
+        #[arg(long, value_name = "OWNER", required_unless_present = "still_current")]
+        next_by: Option<String>,
+        /// The machine the next step runs on: a connected machine, or one
+        /// `orcnotes machine add` named.
+        #[arg(long, value_name = "MACHINE", requires = "next_step")]
+        runs_on: Option<String>,
         /// Park the entry until then: a duration from now (`3d`), a time
         /// (`2026-12-05T09:00:00Z`), or a date (`2026-12-05`, 00:00 UTC). Until
         /// then it isn't overdue and its next step isn't questioned.
         #[arg(long, value_name = "WHEN")]
         revisit: Option<String>,
+        /// Confirm the next step and its owner are still right, leaving them
+        /// as they are: restarts the entry's drift count and staleness clock.
+        /// Needs --note; not with --next-step, --next-by, or --revisit.
+        #[arg(long, requires = "note", conflicts_with_all = ["next_step", "next_by", "revisit"])]
+        still_current: bool,
+        /// Why the next step is still right, kept as the version's reason;
+        /// only with --still-current. (Without it --next-step and --next-by
+        /// are required, so the conflicts refuse --note alone too.)
+        #[arg(long, conflicts_with_all = ["next_step", "next_by", "runs_on", "revisit"])]
+        note: Option<String>,
     },
     /// Keep an unfinished entry fresh: write a version with a note on where
     /// it stands, which restarts its status's check-within clock.

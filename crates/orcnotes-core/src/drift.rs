@@ -96,6 +96,15 @@ struct Drifting {
     drift: Drift,
 }
 
+/// How many log lines count toward the drift of the entry `row`, whatever
+/// its status or next step.
+pub(crate) fn count(conn: &Connection, row: i64) -> Result<i64> {
+    let sql = format!(
+        "SELECT COUNT(*) FROM entries e JOIN log_line_entries le ON {COUNTED} WHERE e.id = ?1"
+    );
+    Ok(conn.query_row(&sql, [row], |r| r.get(0))?)
+}
+
 /// The lines that count toward the drift of the entry `row`, oldest first.
 fn counted_lines(conn: &Connection, row: i64) -> Result<Vec<CountedLine>> {
     let sql = format!(
@@ -190,14 +199,16 @@ pub(crate) fn ensure_none_drifting(conn: &Connection, rows: &[i64]) -> Result<()
     let message = match drifting.as_slice() {
         [] => return Ok(()),
         [one] => format!(
-            "{id} is drifting: the session log has named it {count} times since its next step last changed, and an entry drifts once {threshold} lines name it; {rule}. {DECIDE}run `{command}`, then run this command again. A change that gives a new `--next-step` and `--next-by`, or finishes the entry, also goes through",
+            "{id} is drifting: the session log has named it {count} times since its next step last changed, and an entry drifts once {threshold} lines name it; {rule}. {DECIDE}run `{command}`, then run this command again. A change that gives a new `--next-step` and `--next-by`, or finishes the entry, also goes through. If its next step and owner are still right, confirm them with {still}, which restarts its count, then run this command again",
             id = one.id,
             count = one.drift.count,
             threshold = one.drift.threshold,
             command = next_step::next_command(&one.id, &one.session),
+            still =
+                crate::renamed::code_span(&next_step::still_current_command(&one.id, &one.session)),
         ),
         [first, ..] => format!(
-            "{ids} are drifting: the session log has named each at least {threshold} times since its next step last changed ({counts}); {rule}. Give each a new next step with `orcnotes entry next <entry> {flags} --session <session>` ({sessions}), then run this command again",
+            "{ids} are drifting: the session log has named each at least {threshold} times since its next step last changed ({counts}); {rule}. Give each a new next step with `orcnotes entry next <entry> {flags} --session <session>` ({sessions}), or, where its next step and owner are still right, confirm them with {still}, then run this command again",
             ids = drifting
                 .iter()
                 .map(|entry| entry.id.as_str())
@@ -210,6 +221,10 @@ pub(crate) fn ensure_none_drifting(conn: &Connection, rows: &[i64]) -> Result<()
                 .collect::<Vec<_>>()
                 .join(", "),
             flags = next_step::FLAGS,
+            still = crate::renamed::code_span(&next_step::still_current_command(
+                "<entry>",
+                "<session>"
+            )),
             sessions = drifting
                 .iter()
                 .map(|entry| format!("{} in '{}'", entry.id, entry.session))
