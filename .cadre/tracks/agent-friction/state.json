@@ -4,7 +4,7 @@
   "title": "Reduce agent friction at checkpoints and in everyday writes",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "ready",
+  "checkpoint": "executing",
   "revision": 3,
   "dependencies": [],
   "commits": {
@@ -13,7 +13,33 @@
     "dependencyContext": "op:revise-cca647ef760914df329bdb891d6bfa19"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-14T14-07-34-193Z",
+      "authorizedAt": "2026-12-14T14:07:34.193Z",
+      "authorization": "Explicit implementation invocation",
+      "baseline": "c2d7024a91602b877d931a71d25c4001007e03623b29ae8a8a5afcd0a2ed645a"
+    },
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "adddac6ea4ececb222c6eb7931b114aa02390756",
+    "expectedCommit": "cadre(implement): start agent-friction",
+    "approvedArtifacts": [
+      "executions/execution-2026-12-14T14-07-34-193Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-12-14T14:07:34.193Z",
+    "executionId": "2026-12-14T14-07-34-193Z",
+    "journal": "executions/execution-2026-12-14T14-07-34-193Z.json",
+    "mode": "sequential",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "73d4e43200db69c3b27d4e146c3d48dd23b9182981232d8c016aaf25d7f58420",
+    "planRevision": 3
+  },
   "lastExecution": {
     "executionId": "2026-12-13T18-51-35-823Z",
     "journal": "executions/execution-2026-12-13T18-51-35-823Z.json",
