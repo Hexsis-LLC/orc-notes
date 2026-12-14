@@ -55,6 +55,8 @@ fn park(env: &Env, when: &str) -> Run {
             "agent",
             "--revisit",
             when,
+            "--reason",
+            "Waits on the account.",
         ],
     )
 }
@@ -176,7 +178,10 @@ mod given_a_parked_entry {
     #[test]
     fn when_shown_then_its_line_names_the_revisit_time() {
         let env = parked();
-        assert!(env.ok(&["entry", "show", "e1"]).stdout.contains("revisit "));
+        assert!(env.ok(&["entry", "show", "e1"]).stdout.contains(&format!(
+            "parked until {}",
+            revisit_at(&env).as_str().unwrap()
+        )));
     }
 
     #[test]

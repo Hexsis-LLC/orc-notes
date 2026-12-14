@@ -1938,7 +1938,7 @@ pub fn set_status_with(
                 )
             } else {
                 format!(
-                    "That time has passed: run `orcnotes entry next {} --next-step <text> --next-by <owner>`, which clears it, or add a later `--revisit <when>` to that command to park it again",
+                    "That time has passed: run `orcnotes entry next {} --next-step <text> --next-by <owner>`, which clears it, or add a later `--revisit <when> --reason <text>` to that command to park it again",
                     entry.id
                 )
             };

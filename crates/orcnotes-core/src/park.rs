@@ -180,15 +180,15 @@ impl<'a> ParkGiven<'a> {
     }
 
     /// The flags that give it again in refusal advice, such as
-    /// ` --wake-on e9 --revisit <when>`, or nothing. Each command gives the
+    /// ` --wake-on e9 --revisit 3d`, or nothing. Each command gives the
     /// park's reason with its own flag.
     pub fn advice_flags(&self) -> String {
         let mut flags = String::new();
         if let Some(trigger) = self.wake_on {
             flags.push_str(&format!(" --wake-on {trigger}"));
         }
-        if self.revisit.is_some() {
-            flags.push_str(" --revisit <when>");
+        if let Some(revisit) = self.revisit {
+            flags.push_str(&format!(" --revisit {revisit}"));
         }
         flags
     }
@@ -213,12 +213,13 @@ impl Park {
     }
 }
 
-/// Resolves `given` for `entry` of `workspace`: reads the revisit time, and
-/// finds the trigger, which must be an entry of the workspace other than
-/// `entry` (`ENTRY_NOT_FOUND`, `LINK_SELF`), live and unfinished
-/// (`WAKE_ON_FINISHED`, the writer's check alone). `retry` gives the command
-/// to run again with the given park flags in place of the ones given, for
-/// the advice.
+/// Resolves `given` for `entry` of `workspace`: a park needs a reason
+/// (`REASON_REQUIRED`, FR-005), reads the revisit time, and finds the
+/// trigger, which must be an entry of the workspace other than `entry`
+/// (`ENTRY_NOT_FOUND`, `LINK_SELF`), live and unfinished (`WAKE_ON_FINISHED`).
+/// The reason and the trigger's state are the writer's checks alone
+/// (FR-034). `retry` gives the command to run again with the park flags it
+/// is given, and the command's own reason flag, for the advice.
 pub(crate) fn resolve(
     conn: &Connection,
     workspace: &Workspace,
@@ -226,6 +227,17 @@ pub(crate) fn resolve(
     given: ParkGiven<'_>,
     retry: impl Fn(&str) -> String,
 ) -> Result<Park> {
+    if given.parks() && given.reason.is_none() && !given.replaying {
+        return Err(Error::new(
+            ErrorCode::ReasonRequired,
+            format!(
+                "parking {} needs a reason, kept as its park reason until the park is cleared; run `{}`",
+                entry.id,
+                retry(given.advice_flags().trim_start())
+            ),
+        )
+        .with_details(json!({"entry": entry.id})));
+    }
     let revisit_at = given.revisit.map(crate::revisit::resolve).transpose()?;
     let wake_on = match given.wake_on {
         Some(text) => Some(trigger(conn, workspace, entry, text, given, &retry)?),

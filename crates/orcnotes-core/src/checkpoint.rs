@@ -1245,7 +1245,7 @@ impl Ways {
                 vec![
                     finish,
                     format!(
-                        "orcnotes entry next {subject} --next-step <text> --next-by <owner> --revisit <when> --session {session}"
+                        "orcnotes entry next {subject} --next-step <text> --next-by <owner> --revisit <when> --reason <text> --session {session}"
                     ),
                 ],
             ),

@@ -26,6 +26,7 @@ use orcnotes_core::workspace::Workspace;
 use orcnotes_core::{Error, ErrorCode};
 use rusqlite::Connection;
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::io::Read;
 
 pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
@@ -138,9 +139,13 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 },
             };
             let options = WriteOptions::resolving(id);
-            entry_write(ctx, options, id, "Moved", |tx, workspace, session| {
-                entry::set_status_with(tx, workspace, session, id, status, notes)
-            })
+            let linked = Cell::new(None);
+            let moved = entry_write(ctx, options, id, "Moved", |tx, workspace, session| {
+                noting_link(&linked, tx, workspace, id, || {
+                    entry::set_status_with(tx, workspace, session, id, status, notes)
+                })
+            });
+            with_link_note(moved, linked)
         }
         EntryCommand::Transitions { entry: id } => {
             let (found, moves) = ctx.read(|tx, workspace| {
@@ -243,9 +248,13 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 reason: reason.as_ref().map(Reason::as_str),
                 replaying: ctx.is_replaying(),
             };
-            entry_write(ctx, options, id, verb, |tx, workspace, session| {
-                entry::set_next_step_with(tx, workspace, session, id, &next_step, park)
-            })
+            let linked = Cell::new(None);
+            let changed = entry_write(ctx, options, id, verb, |tx, workspace, session| {
+                noting_link(&linked, tx, workspace, id, || {
+                    entry::set_next_step_with(tx, workspace, session, id, &next_step, park)
+                })
+            });
+            with_link_note(changed, linked)
         }
         EntryCommand::Touch {
             entry: id,
@@ -260,10 +269,16 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 replaying: ctx.is_replaying(),
                 ..ParkGiven::default()
             };
+            let linked = Cell::new(None);
             let (touched, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
-                entry::touch_with(tx, workspace, session, id, &note, park)
+                noting_link(&linked, tx, workspace, id, || {
+                    entry::touch_with(tx, workspace, session, id, &note, park)
+                })
             })?;
-            Ok(changed("Touched", &touched).with_instructions(due))
+            with_link_note(
+                Ok(changed("Touched", &touched).with_instructions(due)),
+                linked,
+            )
         }
         EntryCommand::History { entry: id } => {
             let (history, linked) = ctx.read(|tx, workspace| {
@@ -513,7 +528,13 @@ fn unlink(args: &UnlinkArgs, ctx: &mut Context) -> CommandResult {
     let (kind, target) = link_target(&args.target)?;
     let reason = Reason::new(&args.reason, "reason")?;
     let options = WriteOptions::on_entry(&args.entry);
+    let trigger = Cell::new(None);
     let (linked, due) = ctx.session_write_with(options, |tx, workspace, session| {
+        trigger.set(
+            entry::get(tx, workspace, &args.entry)?
+                .wake_on
+                .map(|wake| wake.entry),
+        );
         link::unlink(
             tx,
             workspace,
@@ -526,6 +547,19 @@ fn unlink(args: &UnlinkArgs, ctx: &mut Context) -> CommandResult {
     })?;
     let mut output = changed("Unlinked", &linked);
     output.text = format!("Unlinked {} from {} {target}.", linked.id, kind.label());
+    // Removing the link to the wake trigger clears the trigger
+    // (wake-triggers-deadlines FR-007).
+    if let Some(cleared) = trigger.into_inner()
+        && linked.wake_on.is_none()
+    {
+        let still = match (&linked.revisit_at, linked.parked) {
+            (Some(at), true) => format!("its revisit time still parks it until {at}"),
+            _ => "nothing parks it now".to_owned(),
+        };
+        output.text.push_str(&format!(
+            " {cleared} was the entry it waited on, so that wake trigger is cleared; {still}."
+        ));
+    }
     Ok(output.with_instructions(due))
 }
 
@@ -790,6 +824,38 @@ fn entry_write(
     }
 }
 
+/// Runs `write`, a write of the entry `id` that may park it, keeping in
+/// `linked` the trigger it added the "blocked by" link to, if it added one
+/// (wake-triggers-deadlines FR-004).
+fn noting_link(
+    linked: &Cell<Option<String>>,
+    tx: &Connection,
+    workspace: &Workspace,
+    id: &str,
+    write: impl FnOnce() -> Result<Entry, Error>,
+) -> Result<Entry, Error> {
+    let before = entry::get(tx, workspace, id)?.blocked_by;
+    let entry = write()?;
+    if let Some(wake) = &entry.wake_on
+        && !before.contains(&wake.entry)
+    {
+        linked.set(Some(wake.entry.clone()));
+    }
+    Ok(entry)
+}
+
+/// `result` with a line saying which "blocked by" link the park added, if
+/// it added one.
+fn with_link_note(result: CommandResult, linked: Cell<Option<String>>) -> CommandResult {
+    let mut output = result?;
+    if let Some(trigger) = linked.into_inner() {
+        output.text.push_str(&format!(
+            " It is now blocked by {trigger}, the entry it waits on, as the park added that link."
+        ));
+    }
+    Ok(output)
+}
+
 fn changed(verb: &str, entry: &Entry) -> Output {
     let text = format!(
         "{verb} {}  [{}/{}]  {} (version {}).",
@@ -883,10 +949,17 @@ pub fn entry_output(entry: &Entry, deleted_links: &[String], fog_items: &[FogIte
         if let Some(marker) = drift_marker(entry.drifting, entry.drift_count) {
             line.push_str(&format!("  {marker}"));
         }
-        if let Some(marker) = crate::render::revisit_marker(entry.revisit_at.as_deref()) {
+        if let Some(marker) = crate::render::park_marker(
+            entry.parked,
+            entry.revisit_at.as_deref(),
+            entry.wake_on.as_ref(),
+        ) {
             line.push_str(&format!("  {marker}"));
         }
         lines.push(line);
+        if let Some(reason) = &entry.park_reason {
+            lines.push(format!("  park reason: {reason}"));
+        }
     }
     lines.extend(checklist_lines(&entry.checklist));
     if !fog_items.is_empty() {

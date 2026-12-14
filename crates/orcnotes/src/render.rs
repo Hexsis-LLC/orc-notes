@@ -73,22 +73,46 @@ pub fn entry_with_next_step(entry: &EntrySummary, indent: usize) -> String {
         if let Some(marker) = drift_marker(entry.drifting, entry.drift_count) {
             line.push_str(&format!("  {marker}"));
         }
-        if let Some(marker) = revisit_marker(entry.revisit_at.as_deref()) {
+        if let Some(marker) = park_marker(
+            entry.parked,
+            entry.revisit_at.as_deref(),
+            entry.wake_on.as_ref(),
+        ) {
             line.push_str(&format!("  {marker}"));
         }
     }
     line
 }
 
-/// An entry's revisit time as text: `revisit <time> (in 2d)` while it is
-/// parked, `revisit <time> (passed)` once the time has come, or `None` for
-/// an entry with none (retro-findings FR-035).
-pub fn revisit_marker(revisit_at: Option<&str>) -> Option<String> {
-    let at = revisit_at?;
-    Some(match clock::seconds_since(at) {
-        Some(since) if since < 0 => format!("revisit {at} (in {})", clock::span(-since)),
-        _ => format!("revisit {at} (passed)"),
-    })
+/// An entry's park as text (retro-findings FR-035, wake-triggers-deadlines
+/// FR-011): while it is parked, `parked until <time> (in 2d)`, `parked
+/// until e9 finishes`, or `parked until e9 finishes or <time> (in 2d)`;
+/// once the park has ended, `park ended: e9 finished` or `revisit <time>
+/// (passed)`; or `None` for an entry with no park.
+pub fn park_marker(
+    parked: bool,
+    revisit_at: Option<&str>,
+    wake_on: Option<&orcnotes_core::park::WakeOn>,
+) -> Option<String> {
+    let time = |at: &str| match clock::seconds_since(at) {
+        Some(since) if since < 0 => format!("{at} (in {})", clock::span(-since)),
+        _ => format!("{at} (passed)"),
+    };
+    if parked {
+        return Some(match (wake_on, revisit_at) {
+            (Some(wake), Some(at)) => {
+                format!("parked until {} finishes or {}", wake.entry, time(at))
+            }
+            (Some(wake), None) => format!("parked until {} finishes", wake.entry),
+            (None, Some(at)) => format!("parked until {}", time(at)),
+            (None, None) => return None,
+        });
+    }
+    match (wake_on, revisit_at) {
+        (Some(wake), _) if wake.finished => Some(format!("park ended: {} finished", wake.entry)),
+        (_, Some(at)) => Some(format!("revisit {}", time(at))),
+        _ => None,
+    }
 }
 
 /// One fog item as a list line; a dismissed one says so, with its reason.
@@ -369,6 +393,10 @@ pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<Strin
             "next_by" => Some("next step's owner changed".to_owned()),
             "reopened" => Some("reopened".to_owned()),
             "checklist" => Some(checklist_change(state)),
+            "revisit_at" => Some("revisit time changed".to_owned()),
+            "wake_on" => Some("wake trigger changed".to_owned()),
+            "park_reason" => Some("park reason changed".to_owned()),
+            "deadline_at" => Some("deadline changed".to_owned()),
             other => Some(format!("{other} changed")),
         })
         .collect()
