@@ -620,7 +620,7 @@ mod given_unfinished_and_waiting_entries {
         let shown = env.ok(&["entry", "show", "e1"]).stdout;
 
         assert!(
-            shown.contains("  next (agent): Draft it.  (changed "),
+            shown.contains("  next (agent): Draft it.  (changed or confirmed "),
             "{shown}"
         );
     }

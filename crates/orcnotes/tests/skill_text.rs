@@ -283,6 +283,16 @@ mod given_the_repository_skill {
     }
 
     #[test]
+    fn then_its_entries_section_gives_the_drift_marker_counting_since_the_next_step_changed_or_was_confirmed()
+     {
+        assert!(
+            skill_section("## Entries").contains(
+                "`drifting (<n> log lines since the next step changed or was confirmed)`"
+            )
+        );
+    }
+
+    #[test]
     fn then_its_drift_section_names_the_confirmation() {
         assert!(skill_section("## Drift").contains("`orcnotes entry next <entry> --still-current"));
     }

@@ -1015,7 +1015,7 @@ pub fn entry_output(entry: &Entry, deleted_links: &[String], fog_items: &[FogIte
     ) {
         let mut line = match &entry.next_step_changed_at {
             Some(changed) if entry.next_step.is_some() => {
-                format!("  {next}  (changed {})", clock::age(changed))
+                format!("  {next}  (changed or confirmed {})", clock::age(changed))
             }
             _ => format!("  {next}"),
         };

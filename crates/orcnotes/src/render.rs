@@ -53,9 +53,12 @@ pub fn next_step_line(
 }
 
 /// The marker of a drifting entry, such as `drifting (3 log lines since the
-/// next step changed)`, or `None` for one that isn't drifting (spec FR-014).
+/// next step changed or was confirmed)`, or `None` for one that isn't
+/// drifting (spec FR-014).
 pub fn drift_marker(drifting: bool, drift_count: i64) -> Option<String> {
-    drifting.then(|| format!("drifting ({drift_count} log lines since the next step changed)"))
+    drifting.then(|| {
+        format!("drifting ({drift_count} log lines since the next step changed or was confirmed)")
+    })
 }
 
 /// One entry as a list line with its next step on the line under it,
