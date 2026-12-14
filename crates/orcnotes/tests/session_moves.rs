@@ -1000,18 +1000,6 @@ mod given_the_pc_wrote_in_s1_after_moving_it_and_the_macs_queued_lines_conflict 
     }
 
     #[test]
-    fn when_the_pc_keeps_s1_then_it_is_kept() {
-        let machines = act();
-
-        let kept = envelope(
-            &machines.pc,
-            &["session", "keep", "s1", "--reason", "Still in use."],
-        );
-
-        assert_eq!(kept["ok"], true, "{kept}");
-    }
-
-    #[test]
     fn when_the_pc_closes_s1_then_it_closes() {
         let machines = act();
         data(

@@ -76,6 +76,24 @@ impl Conflict {
         self.kind == "session.start" && self.code == "SESSION_EXISTS"
     }
 
+    /// Whether it's a write the old machine queued in a session that moved
+    /// to another machine before the write was numbered (sync-service
+    /// FR-021). It never applies while the session runs elsewhere, so it can
+    /// only be dropped.
+    pub fn is_moved_session(&self) -> bool {
+        self.code == "SESSION_ON_OTHER_MACHINE"
+    }
+
+    /// Whether it holds the session's later operations from `machine`, by
+    /// global ID. A conflict holds every later operation of its session,
+    /// which its agent wrote knowing what the refused one did, but a moved
+    /// session's conflict holds only the old machine's: the machine the
+    /// session moved to never saw the refused write, and its own writes
+    /// apply (review round 1 of #234, H1).
+    pub fn holds_writes_of(&self, machine: &str) -> bool {
+        !self.is_moved_session() || self.machine == machine
+    }
+
     /// Its refusal as shown and in the refusals of writes it holds. A taken
     /// name's says only what happened: the start's own advice is for a name
     /// taken on one machine, and here leads back to the conflict.
@@ -114,11 +132,23 @@ fn session_name_of(envelope: &Envelope) -> Option<String> {
 }
 
 /// The unsettled conflict in the workspace `workspace` holding the session
-/// `session`, both by global ID, if any.
-pub fn holding(conn: &Connection, workspace: &str, session: &str) -> Result<Option<Conflict>> {
-    Ok(unsettled(conn)?.into_iter().find(|conflict| {
-        conflict.workspace == workspace && conflict.session.as_deref() == Some(session)
-    }))
+/// `session`'s writes from a machine `holds` accepts, all by global ID, if
+/// any.
+fn holding(
+    conn: &Connection,
+    workspace: &str,
+    session: &str,
+    holds: impl Fn(&Conflict) -> Result<bool>,
+) -> Result<Option<Conflict>> {
+    for conflict in unsettled(conn)? {
+        if conflict.workspace == workspace
+            && conflict.session.as_deref() == Some(session)
+            && holds(&conflict)?
+        {
+            return Ok(Some(conflict));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether `envelope` is held: an operation, other than a settle, of a
@@ -135,7 +165,10 @@ pub fn hold_if_held(
     let (Some(workspace), Some(session)) = (&envelope.workspace, session_of(envelope)) else {
         return Ok(None);
     };
-    let Some(conflict) = holding(conn, workspace, &session)? else {
+    let Some(conflict) = holding(conn, workspace, &session, |conflict| {
+        Ok(conflict.holds_writes_of(&envelope.machine))
+    })?
+    else {
         return Ok(None);
     };
     let mut held = conflict.held.clone();
@@ -421,7 +454,9 @@ pub fn not_found(id: &str) -> Error {
     )
 }
 
-/// The unsettled conflict holding the session with row `session`, if any.
+/// The unsettled conflict holding this machine's writes in the session with
+/// row `session`, if any: a moved session's conflict holds only the old
+/// machine's ([`Conflict::holds_writes_of`]).
 pub fn pending_in(conn: &Connection, session: i64) -> Result<Option<Conflict>> {
     let found: Option<(String, String)> = conn
         .query_row(
@@ -432,7 +467,10 @@ pub fn pending_in(conn: &Connection, session: i64) -> Result<Option<Conflict>> {
         )
         .optional()?;
     match found {
-        Some((session, workspace)) => holding(conn, &workspace, &session),
+        Some((session, workspace)) => holding(conn, &workspace, &session, |conflict| {
+            Ok(!conflict.is_moved_session()
+                || crate::session::is_here(conn, Some(&conflict.machine))?)
+        }),
         None => Ok(None),
     }
 }
