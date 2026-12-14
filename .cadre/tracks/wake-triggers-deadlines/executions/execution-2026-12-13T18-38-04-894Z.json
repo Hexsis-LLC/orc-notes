@@ -13,7 +13,7 @@
   "executionId": "2026-12-13T18-38-04-894Z",
   "trackId": "wake-triggers-deadlines",
   "status": "in_progress",
-  "checkpoint": "T2.4:completed",
+  "checkpoint": "P2:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -203,15 +203,15 @@
       "dependencies": [
         "P1"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "0480ea50e56944b2a1da2abc8c191c706b07f95a",
+      "mergeCommit": "0480ea50e56944b2a1da2abc8c191c706b07f95a",
+      "verification": "T2.1 to T2.5 complete; PR #228 review rounds 1 to 3 closed (round 3: 0 High, 0 Medium, 2 Low, both fixed in 214a61bf and 3606c8c3); task check success at 0480ea50; affected suites pass locally: core park, schema_13, undo_log, retro; CLI wake_on, replay, linked_replay, sync_conflicts, copies, operations.",
+      "approval": "Phase completion approved by the orchestrator under the owner's standing rules by naming this proposal's SHA-256.",
       "blocker": null
     },
     "T2.1": {
@@ -455,15 +455,15 @@
         "T2.3",
         "T2.4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "0480ea50e56944b2a1da2abc8c191c706b07f95a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Headless at 0480ea50, temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, sync service in-process only. Schema step (FR-030, FR-031, FR-033 arrival): main's binary (36cc9912, schema 12) wrote a workspace with two entries, four versions and a checkpoint; a copy in a temporary folder opened with this build migrated to 13 with orcnotes.db.backup-v12-* (schema 12), entries unchanged apart from the new fields, every park, trigger, version and deadline column null, and checkpoint_items and workspace_setting_events keeping all 8 triggers and indexes; old versions read wake_on, park_reason and deadline_at as none. Wake triggers (FR-001 to FR-011): REASON_REQUIRED and WAKE_ON_FINISHED advice ran as printed; --wake-on on entry next, touch and status parks and adds the blocked-by link once; LINK_SELF and ENTRY_NOT_FOUND; edit keeps the park; finishing with --wake-on refused; unlink clears the trigger and reports the revisit fallback; entry next without a park clears it; entry show and list print the park, its reason and the JSON fields; a parked entry is out of entry list --overdue, checkpoints and ENTRIES_OVERDUE (control refused); finishing the trigger ends the park with no write to the entry and the next checkpoint raises blocker_finished; a passed revisit fallback raises revisit_due. Replay (FR-032, FR-034, NFR-005, AC-016): 33 named three-machine and copy tests pass (loop conflict with one ID everywhere and redo, trigger finished first, rewind by global ID, wake_since by op, same-status park replays, body v3, unread body). Not verified here: the deadline clauses of FR-030, FR-032 and AC-016 (phase 3), and FR-033's stop-at-unknown-body, which phase 6 owns.",
+      "approval": "Phase-mode manual verification approved by the orchestrator under the owner's standing rules (decision of 2026-12-11: agents run the checks headless) by naming this proposal's SHA-256; the owner ran no check.",
       "blocker": null
     },
     "P3": {

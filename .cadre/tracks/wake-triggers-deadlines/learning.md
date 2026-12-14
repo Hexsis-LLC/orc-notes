@@ -62,3 +62,12 @@ Round 1 at `c097abcd` found 0 High, 2 Medium, 5 Low; all seven are fixed in `f15
 - **T2.4** (`1ab25402`): `REASON_REQUIRED` lives in `park::resolve`, so every writer path refuses a park without a reason, and existing CLI tests that park now pass `--reason`. `entry next`'s advice keeps `--next-step <text> --next-by <owner>` placeholders like the rest of next-step advice. The phase 1 linked-workspace test of `waiting` had already landed in `da055b30`.
 - The two groups share `commands/entry.rs`: wake-sync carries only the flag passthrough, wake-cli the output notes, each commit tested alone.
 - **T2.5:** headless with temporary folders, in IST: main's binary (schema 12) wrote a database that this branch migrated to 13 with `orcnotes.db.backup-v12-…`, entries unchanged and no park, trigger or deadline invented; park, finish the trigger, `blocker_finished` at the next checkpoint and its advice settled it; `REASON_REQUIRED` and `WAKE_ON_FINISHED` advice run as written. Replay ran on in-process machines only (linked workspace, the box's and the PC's copies), through the tests.
+
+### Review rounds of #228
+
+Three rounds on #228 (round 3 at `e33723ba`: 0 High, 0 Medium, 2 Low) were fixed as product commits after the groups, test first, with no Cadre operation: nothing in the spec or plan changed.
+
+- A park counts from the trigger's version it was written against (`entries.wake_on_version`, and per version `entry_versions.wake_on_version`, both schema 13), so a trigger reopened after it finished doesn't park the entry again, and the retro counts each past park from its own version. The operation names that version by the operation that wrote it (`wake_since`), since rewinds renumber versions; ADR 0029 records both.
+- A change into the status the entry is in moves nothing, so a live write refuses to park it there and names `entry next`; replayed after another machine moved the entry there, the write applies its park, next step and reason whenever they change anything (M2, L7).
+- `entry next --reason` without a park is refused, except on replay.
+- #232's atomic replay unit covers these paths: a replayed park that diverges from its operation leaves no park, row, or undo log (probe at `0480ea50`).
