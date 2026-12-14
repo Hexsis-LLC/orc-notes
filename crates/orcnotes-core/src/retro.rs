@@ -601,8 +601,9 @@ fn summarize(spans: BTreeMap<i64, (i64, String, i64, bool)>) -> TimeSummary {
 /// The time the session's entries spent overdue in the window, computed
 /// from their versions against each status's current staleness rule: after
 /// each version, an unfinished entry is overdue from its rule's time after
-/// that version, or after its revisit time when later, until its next
-/// version or now.
+/// that version, or after its revisit time or its wake trigger's finish when
+/// later, until its next version or now. An entry parked until a trigger
+/// that hasn't finished, with no revisit time, is never overdue.
 fn overdue_time(
     conn: &Connection,
     session: &Session,
@@ -622,6 +623,7 @@ fn overdue_time(
     };
     let versions = versions(conn, session)?;
     let mut spans: BTreeMap<i64, (i64, String, i64, bool)> = BTreeMap::new();
+    let mut triggers: BTreeMap<i64, Option<String>> = BTreeMap::new();
     for (index, version) in versions.iter().enumerate() {
         let next = versions
             .get(index + 1)
@@ -633,10 +635,39 @@ fn overdue_time(
         let Some(rule) = rules.get(&(snapshot.workflow.clone(), snapshot.status.clone())) else {
             continue;
         };
-        let checked = std::cmp::max(
-            version.written_at.clone(),
-            snapshot.revisit_at.clone().unwrap_or_default(),
-        );
+        // Parked until a trigger that hasn't finished, with no revisit time
+        // to end it, the entry is never overdue; otherwise its rule counts
+        // from the latest of the version, its revisit time, and when its
+        // trigger finished (wake-triggers-deadlines FR-008, FR-010).
+        let ended = match &snapshot.wake_on {
+            Some(trigger) => {
+                let number = crate::entry::parse_id(trigger)?;
+                let ended = match triggers.get(&number) {
+                    Some(ended) => ended.clone(),
+                    None => {
+                        let ended =
+                            crate::park::trigger_ended_at(conn, session.workspace_id, number)?
+                                .flatten();
+                        triggers.insert(number, ended.clone());
+                        ended
+                    }
+                };
+                if ended.is_none() && snapshot.revisit_at.is_none() {
+                    continue;
+                }
+                ended
+            }
+            None => None,
+        };
+        let checked = [
+            Some(version.written_at.clone()),
+            snapshot.revisit_at.clone(),
+            ended,
+        ]
+        .into_iter()
+        .flatten()
+        .max()
+        .unwrap_or_default();
         let Some(overdue_from) = plus(&checked, *rule) else {
             continue;
         };

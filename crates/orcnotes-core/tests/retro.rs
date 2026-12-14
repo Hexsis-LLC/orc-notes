@@ -296,7 +296,16 @@ mod given_an_entry_in_doing {
         let why = reason("s2 takes it over.");
         test.write(|tx| entry::move_to_session(tx, &workspace, &s1, "e1", "s2", &why));
         let next = NextStep::new("Ship it.", "agent").unwrap();
-        test.write(|tx| entry::set_next_step_with(tx, &workspace, &s2, "e1", &next, None));
+        test.write(|tx| {
+            entry::set_next_step_with(
+                tx,
+                &workspace,
+                &s2,
+                "e1",
+                &next,
+                orcnotes_core::park::ParkGiven::default(),
+            )
+        });
         let read = report(&mut test, &s2);
         assert_eq!(
             (
@@ -312,7 +321,16 @@ mod given_an_entry_in_doing {
         let (mut test, s1) = setup_doing();
         let workspace = test.workspace.clone();
         let next = NextStep::new("Ship it.", "agent").unwrap();
-        test.write(|tx| entry::set_next_step_with(tx, &workspace, &s1, "e1", &next, None));
+        test.write(|tx| {
+            entry::set_next_step_with(
+                tx,
+                &workspace,
+                &s1,
+                "e1",
+                &next,
+                orcnotes_core::park::ParkGiven::default(),
+            )
+        });
         assert!(report(&mut test, &s1).corrected.is_empty());
     }
 }
@@ -408,6 +426,48 @@ mod given_an_entry_in_doing_under_a_one_hour_rule_since_three_hours_ago {
     fn when_its_retro_is_read_then_it_is_listed_as_still_overdue() {
         let (mut test, s1) = setup_overdue();
         assert!(report(&mut test, &s1).overdue.longest[0].ongoing);
+    }
+}
+
+mod given_an_entry_under_a_one_hour_rule_parked_until_another_since_three_hours_ago {
+    use super::*;
+
+    fn setup_parked() -> (TestWorkspace, Session) {
+        let (mut test, s1) = setup();
+        add_entry(&mut test, &s1, "build", "work", "doing");
+        add_entry(&mut test, &s1, "review", "work", "doing");
+        let workspace = test.workspace.clone();
+        let park = orcnotes_core::park::ParkGiven {
+            wake_on: Some("e2"),
+            reason: Some("Waits on the review."),
+            ..Default::default()
+        };
+        let next = NextStep::new("Ship it after the review.", "agent").unwrap();
+        test.write(|tx| entry::set_next_step_with(tx, &workspace, &s1, "e1", &next, park));
+        sql(
+            &mut test,
+            "UPDATE statuses SET check_within_secs = 3600
+              WHERE name = 'doing' AND workflow_id = (SELECT id FROM workflows WHERE name = 'work');",
+        );
+        start_a_day_ago(&mut test);
+        age_versions(&mut test, 1, "-3 hours");
+        (test, s1)
+    }
+
+    #[test]
+    fn when_its_retro_is_read_while_the_other_is_unfinished_then_its_overdue_time_is_none() {
+        let (mut test, s1) = setup_parked();
+        assert_eq!(report(&mut test, &s1).overdue.total_secs, 0);
+    }
+
+    #[test]
+    fn when_the_other_finished_two_hours_ago_then_its_overdue_time_is_one_hour() {
+        let (mut test, s1) = setup_parked();
+        let workspace = test.workspace.clone();
+        test.write(|tx| set_status(tx, &workspace, &s1, "e2", "done"));
+        age_versions(&mut test, 2, "-2 hours");
+        let total = report(&mut test, &s1).overdue.total_secs;
+        assert!(within_a_minute(total, 3_600), "{total}");
     }
 }
 

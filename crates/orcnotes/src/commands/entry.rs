@@ -17,6 +17,7 @@ use orcnotes_core::entry::{
 use orcnotes_core::fog::{self, FogItem};
 use orcnotes_core::link::{self, LinkKind};
 use orcnotes_core::next_step::NextStep;
+use orcnotes_core::park::ParkGiven;
 use orcnotes_core::session::Session;
 use orcnotes_core::session_work::WriteOptions;
 use orcnotes_core::staleness;
@@ -128,7 +129,11 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 reason: reason.as_ref(),
                 human_note: human_note.as_ref(),
                 next_step: next_step.as_ref(),
-                revisit: revisit.as_deref(),
+                park: ParkGiven {
+                    revisit: revisit.as_deref(),
+                    replaying: ctx.is_replaying(),
+                    ..ParkGiven::default()
+                },
             };
             let options = WriteOptions::resolving(id);
             entry_write(ctx, options, id, "Moved", |tx, workspace, session| {
@@ -194,7 +199,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 reason: reason.as_ref(),
                 human_note: human_note.as_ref(),
                 next_step: next_step.as_ref(),
-                revisit: None,
+                park: ParkGiven::default(),
             };
             let options = WriteOptions::resolving(id);
             entry_write(ctx, options, id, "Moved", |tx, workspace, session| {
@@ -227,15 +232,13 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             let next_step = required_next_step(next_step)?;
             let options = WriteOptions::resolving(id).giving_next_step(Some(&next_step));
             let verb = "Changed the next step of";
+            let park = ParkGiven {
+                revisit: revisit.as_deref(),
+                replaying: ctx.is_replaying(),
+                ..ParkGiven::default()
+            };
             entry_write(ctx, options, id, verb, |tx, workspace, session| {
-                entry::set_next_step_with(
-                    tx,
-                    workspace,
-                    session,
-                    id,
-                    &next_step,
-                    revisit.as_deref(),
-                )
+                entry::set_next_step_with(tx, workspace, session, id, &next_step, park)
             })
         }
         EntryCommand::Touch {
@@ -244,8 +247,13 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             revisit,
         } => {
             let note = Reason::new(note, "note")?;
+            let park = ParkGiven {
+                revisit: revisit.as_deref(),
+                replaying: ctx.is_replaying(),
+                ..ParkGiven::default()
+            };
             let (touched, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
-                entry::touch_with(tx, workspace, session, id, &note, revisit.as_deref())
+                entry::touch_with(tx, workspace, session, id, &note, park)
             })?;
             Ok(changed("Touched", &touched).with_instructions(due))
         }
@@ -322,7 +330,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 reason: Some(&reason),
                 human_note: human_note.as_ref(),
                 next_step: next_step.as_ref(),
-                revisit: None,
+                park: ParkGiven::default(),
             };
             let options = WriteOptions::on_entry(id);
             let (restored, due) = ctx.session_write_with(options, |tx, workspace, session| {
@@ -343,7 +351,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 reason: Some(&reason),
                 human_note: human_note.as_ref(),
                 next_step: Some(&next_step),
-                revisit: None,
+                park: ParkGiven::default(),
             };
             let options = WriteOptions::on_entry(id);
             let (reopened, due) = ctx.session_write_with(options, |tx, workspace, session| {

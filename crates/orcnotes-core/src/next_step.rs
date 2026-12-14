@@ -190,10 +190,13 @@ pub(crate) fn write(conn: &Connection, row: i64, next: Option<&NextStep>) -> Res
 /// snapshot, so the version that records the finish records the clearing
 /// too (spec FR-008, FR-010).
 pub(crate) fn clear_if_finished(conn: &Connection, row: i64) -> Result<()> {
-    // A finished entry has nothing to revisit either (retro-findings FR-033).
+    // A finished entry has nothing to revisit or wait on either, so its
+    // whole park clears (retro-findings FR-033, wake-triggers-deadlines
+    // FR-006).
     conn.execute(
-        "UPDATE entries SET revisit_at = NULL
-          WHERE id = ?1 AND revisit_at IS NOT NULL
+        "UPDATE entries SET revisit_at = NULL, wake_on_id = NULL, park_reason = NULL
+          WHERE id = ?1
+            AND (revisit_at IS NOT NULL OR wake_on_id IS NOT NULL OR park_reason IS NOT NULL)
             AND (SELECT status_group FROM statuses WHERE id = entries.status_id) = 'done'",
         [row],
     )?;

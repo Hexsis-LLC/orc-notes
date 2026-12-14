@@ -8,6 +8,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::link::{self, LinkKind};
 use crate::next_step::{self, NextBy, NextStep};
 use crate::note_shape;
+use crate::park::ParkGiven;
 use crate::session::Session;
 use crate::types::{HumanNote, Reason, StatusGroup};
 use crate::version::{self, Snapshot, entry_id};
@@ -72,6 +73,14 @@ pub struct Entry {
     pub checklist: Vec<crate::checklist::ChecklistItem>,
     /// When it is parked until, or `None` (retro-findings FR-035).
     pub revisit_at: Option<String>,
+    /// The entry it is parked until finishes, or `None`
+    /// (wake-triggers-deadlines FR-011).
+    pub wake_on: Option<crate::park::WakeOn>,
+    /// Why it is parked, or `None`.
+    pub park_reason: Option<String>,
+    /// Whether it is parked now, derived from its revisit time and its
+    /// trigger (wake-triggers-deadlines FR-001).
+    pub parked: bool,
     /// How many log lines count toward its drift: those naming it since its
     /// next step last changed, or 0 when it can't drift. For text output
     /// only: `--json` gives `drifting`, the read contract of ADR 0010.
@@ -120,6 +129,13 @@ pub struct EntrySummary {
     pub checklist: Option<crate::checklist::ChecklistCounts>,
     /// When it is parked until, or `None` (retro-findings FR-035).
     pub revisit_at: Option<String>,
+    /// The entry it is parked until finishes, or `None`
+    /// (wake-triggers-deadlines FR-011).
+    pub wake_on: Option<crate::park::WakeOn>,
+    /// Why it is parked, or `None`.
+    pub park_reason: Option<String>,
+    /// Whether it is parked now (wake-triggers-deadlines FR-001).
+    pub parked: bool,
     /// Who owns it (sync-service FR-029).
     pub owner: Owner,
     /// How many log lines count toward its drift, as [`Entry::drift_count`]
@@ -152,6 +168,9 @@ pub fn find_row(conn: &Connection, workspace: &Workspace, id: &str) -> Result<i6
 /// Loads an entry by its row ID.
 pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
     let snapshot = version::snapshot(conn, row)?;
+    let (park, wake_on) = crate::park::read(conn, row)?;
+    let parked =
+        !snapshot.deleted && snapshot.status_group != StatusGroup::Done && park.is_parked();
     type Stored = (
         i64,
         i64,
@@ -223,6 +242,9 @@ pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
         drifting: drift.is_drifting(),
         checklist: snapshot.checklist,
         revisit_at: snapshot.revisit_at,
+        wake_on,
+        park_reason: snapshot.park_reason,
+        parked,
         drift_count: drift.count,
         version,
         created_at,
@@ -700,28 +722,37 @@ pub fn set_next_step(
     id: &str,
     next: &NextStep,
 ) -> Result<Entry> {
-    set_next_step_with(conn, workspace, acting, id, next, None)
+    set_next_step_with(conn, workspace, acting, id, next, ParkGiven::default())
 }
 
-/// [`set_next_step`], parking the entry until `revisit`, a revisit time as
-/// given, or clearing its revisit time for `None` (retro-findings FR-032,
-/// FR-033). Repeating the next step it already has is a change only when
-/// the revisit time changes.
+/// [`set_next_step`], parking the entry as `park` gives, or clearing its
+/// whole park when it gives none (retro-findings FR-032, FR-033,
+/// wake-triggers-deadlines FR-002 to FR-006). Repeating the next step it
+/// already has is a change only when the park changes.
 pub fn set_next_step_with(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
     id: &str,
     next: &NextStep,
-    revisit: Option<&str>,
+    park: ParkGiven<'_>,
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     ensure_in_acting_session(conn, &entry, acting)?;
     refuse_next_step_when_finished(&entry)?;
-    let revisit = revisit.map(crate::revisit::resolve).transpose()?;
-    let revisit_changed = revisit != entry.revisit_at;
-    crate::revisit::write(conn, entry.row, revisit.as_deref())?;
-    if !write_next_step_if_new(conn, entry.row, next)? && !revisit_changed {
+    let resolved = crate::park::resolve(conn, workspace, &entry, park, |flags| {
+        format!(
+            "orcnotes entry next {} {} {flags} --reason <text> --session {}",
+            entry.id,
+            next_step::FLAGS,
+            acting.name
+        )
+    })?;
+    let park_changed = !resolved.is_current(&entry);
+    if park_changed {
+        crate::park::write(conn, &entry, &resolved)?;
+    }
+    if !write_next_step_if_new(conn, entry.row, next)? && !park_changed {
         // The same next step settles no drift: only a new one does (spec
         // FR-015), so a drifting entry still refuses (issue #141).
         next_step::ensure_current(conn, &[entry.row])?;
@@ -744,19 +775,55 @@ pub fn set_next_step_with(
     load(conn, entry.row)
 }
 
+/// The `NO_CHANGE` of a change that leaves `entry` in its status and would
+/// only clear its park until `wake` finishes: the advice gives the park
+/// again, so the change repeats exactly, while the park holds.
+fn only_clears_trigger(entry: &Entry, wake: &crate::park::WakeOn) -> Error {
+    let revisit = entry
+        .revisit_at
+        .as_deref()
+        .map(|at| format!(" --revisit {at}"))
+        .unwrap_or_default();
+    let advice = if entry.parked {
+        format!(
+            "To keep the park, so the change repeats exactly, give `--wake-on {}{revisit}`",
+            wake.entry
+        )
+    } else {
+        format!(
+            "Its park has ended: run `orcnotes entry next {} {}`, which clears it, or add `--revisit <when> --reason <text>` to that command to park it again",
+            entry.id,
+            next_step::FLAGS
+        )
+    };
+    Error::new(
+        ErrorCode::NoChange,
+        format!(
+            "{} is already in '{}', and this change would only clear its park until {} finishes; nothing changed. {advice}",
+            entry.id, entry.status, wake.entry
+        ),
+    )
+    .with_details(json!({
+        "entry": entry.id,
+        "status": entry.status,
+        "wake_on": wake.entry,
+        "revisit_at": entry.revisit_at,
+    }))
+}
+
 /// Whether a change that leaves `entry` in its status, giving it `notes`
-/// and the revisit time `revisit`, as resolved, would leave it exactly as it
-/// is: every next step and human note it gives is the one the entry has, and
-/// the revisit time is the entry's own (a change clears a revisit time it
+/// and a park that is the entry's own when `park_current`, would leave it
+/// exactly as it is: every next step and human note it gives is the one the
+/// entry has, and the park is the entry's own (a change clears a park it
 /// isn't given). The reason isn't the entry's state, so it doesn't count
 /// (issue #141).
 fn notes_leave_as_is(
     conn: &Connection,
     entry: &Entry,
     notes: ChangeNotes<'_>,
-    revisit: Option<&str>,
+    park_current: bool,
 ) -> Result<bool> {
-    if revisit != entry.revisit_at.as_deref() {
+    if !park_current {
         return Ok(false);
     }
     if let Some(next) = notes.next_step
@@ -983,9 +1050,11 @@ pub struct ChangeNotes<'a> {
     pub human_note: Option<&'a HumanNote>,
     /// The next step a change into an unfinished status gives the entry.
     pub next_step: Option<&'a NextStep>,
-    /// The revisit time `entry status` parks the entry until, as given:
-    /// read inside the write against its time (retro-findings FR-032).
-    pub revisit: Option<&'a str>,
+    /// The park `entry status` gives the entry: its revisit time, read
+    /// inside the write against its time, and its wake trigger
+    /// (retro-findings FR-032, wake-triggers-deadlines FR-002). Its reason
+    /// is the change's own.
+    pub park: ParkGiven<'a>,
 }
 
 impl<'a> ChangeNotes<'a> {
@@ -995,7 +1064,7 @@ impl<'a> ChangeNotes<'a> {
             reason: Some(reason),
             human_note: None,
             next_step: None,
-            revisit: None,
+            park: ParkGiven::default(),
         }
     }
 
@@ -1005,7 +1074,7 @@ impl<'a> ChangeNotes<'a> {
             reason: None,
             human_note: Some(human_note),
             next_step: None,
-            revisit: None,
+            park: ParkGiven::default(),
         }
     }
 
@@ -1015,7 +1084,15 @@ impl<'a> ChangeNotes<'a> {
             reason: None,
             human_note: None,
             next_step: Some(next_step),
-            revisit: None,
+            park: ParkGiven::default(),
+        }
+    }
+
+    /// The park these notes give, with the change's reason as its reason.
+    fn park_given(&self) -> ParkGiven<'a> {
+        ParkGiven {
+            reason: self.reason.map(Reason::as_str),
+            ..self.park
         }
     }
 
@@ -1030,8 +1107,18 @@ impl<'a> ChangeNotes<'a> {
     /// The flags that repeat these notes in refusal advice, such as
     /// ` --reason <text>`, with the next step's flags last.
     fn advice_flags(&self) -> String {
+        self.advice_flags_with(self.reason.is_some())
+    }
+
+    /// [`Self::advice_flags`] of a change that parks the entry, which always
+    /// gives a reason (wake-triggers-deadlines FR-005).
+    fn advice_flags_parking(&self) -> String {
+        self.advice_flags_with(true)
+    }
+
+    fn advice_flags_with(&self, reason: bool) -> String {
         let mut flags = String::new();
-        if self.reason.is_some() {
+        if reason {
             flags.push_str(" --reason <text>");
         }
         if self.human_note.is_some() {
@@ -1806,9 +1893,18 @@ pub fn set_status_with(
     ensure_in_acting_session(conn, &entry, acting)?;
     let workflow = workflow::get(conn, workspace, &entry.workflow)?;
     let target = workflow.status(status)?.clone();
+    let retry = |flags: &str| {
+        format!(
+            "orcnotes entry status {} {} {flags}{} --session {}",
+            entry.id,
+            target.name,
+            notes.advice_flags_parking(),
+            acting.name
+        )
+    };
     if target.name == entry.status {
-        let revisit = notes.revisit.map(crate::revisit::resolve).transpose()?;
-        if notes_leave_as_is(conn, &entry, notes, revisit.as_deref())? {
+        let park = crate::park::resolve(conn, workspace, &entry, notes.park_given(), retry)?;
+        if notes_leave_as_is(conn, &entry, notes, park.is_current(&entry))? {
             next_step::ensure_current(conn, &[entry.row])?;
             let reason = notes.reason.map(Reason::as_str);
             if let Some(checked) = check_if_overdue(conn, workspace, acting, &entry, reason)? {
@@ -1824,9 +1920,15 @@ pub fn set_status_with(
             .with_details(json!({"entry": entry.id, "status": entry.status}))
             .as_repeat());
         }
+        if let Some(wake) = &entry.wake_on
+            && !notes.park.parks()
+            && notes_leave_as_is(conn, &entry, notes, true)?
+        {
+            return Err(only_clears_trigger(&entry, wake));
+        }
         if let Some(parked) = entry.revisit_at.as_deref()
-            && revisit.is_none()
-            && notes_leave_as_is(conn, &entry, notes, Some(parked))?
+            && !notes.park.parks()
+            && notes_leave_as_is(conn, &entry, notes, true)?
         {
             // The advice to keep the revisit time holds only while it is
             // ahead: a passed one is refused as `--revisit`.
@@ -1939,14 +2041,19 @@ pub fn set_status_with(
     )?;
     notes.write_next_step(conn, entry.row)?;
     crate::human_step::ensure_placed(conn, entry.row, notes.next_step, Some(&entry.status))?;
-    match notes.revisit {
-        Some(_) if target.group == StatusGroup::Done => {
-            return Err(crate::revisit::refuse_on_done(&entry.id, &target.name));
-        }
-        Some(text) => {
-            crate::revisit::write(conn, entry.row, Some(&crate::revisit::resolve(text)?))?;
-        }
-        None => crate::revisit::write(conn, entry.row, None)?,
+    let park = notes.park_given();
+    if park.parks() && target.group == StatusGroup::Done {
+        return Err(crate::revisit::refuse_on_done(
+            &entry.id,
+            &target.name,
+            park,
+        ));
+    }
+    if park.parks() {
+        let resolved = crate::park::resolve(conn, workspace, &entry, park, retry)?;
+        crate::park::write(conn, &entry, &resolved)?;
+    } else {
+        crate::park::clear(conn, entry.row)?;
     }
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
@@ -2096,7 +2203,9 @@ pub fn set_workflow_with(
     if target.name == entry.workflow && target_status.name == entry.status {
         // A move between workflows clears the revisit time, so only an
         // entry with none is left exactly as it is.
-        let repeat = entry.revisit_at.is_none() && notes_leave_as_is(conn, &entry, notes, None)?;
+        let repeat = entry.revisit_at.is_none()
+            && entry.wake_on.is_none()
+            && notes_leave_as_is(conn, &entry, notes, true)?;
         if repeat {
             next_step::ensure_current(conn, &[entry.row])?;
             let reason = notes.reason.map(Reason::as_str);
@@ -2203,7 +2312,7 @@ pub fn set_workflow_with(
     )?;
     notes.write_next_step(conn, entry.row)?;
     crate::human_step::ensure_placed(conn, entry.row, notes.next_step, None)?;
-    crate::revisit::write(conn, entry.row, None)?;
+    crate::park::clear(conn, entry.row)?;
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
@@ -2509,13 +2618,17 @@ pub(crate) static SUMMARY_SELECT: std::sync::LazyLock<String> = std::sync::LazyL
         (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id AND c.state = 'waived'),
         e.revisit_at, s.name, s.harness,
         (SELECT m.gid FROM machines m WHERE m.id = s.machine_id),
-        (SELECT m.name FROM machines m WHERE m.id = s.machine_id)
+        (SELECT m.name FROM machines m WHERE m.id = s.machine_id),
+        (SELECT k.number FROM entries k WHERE k.id = e.wake_on_id),
+        (SELECT k.title FROM entries k WHERE k.id = e.wake_on_id),
+        {}, e.park_reason
    FROM entries e
    JOIN workflows w ON w.id = e.workflow_id
    JOIN statuses st ON st.id = e.status_id
    JOIN sessions s ON s.id = e.session_id
    LEFT JOIN entries p ON p.id = e.parent_id",
-        *drift::COLUMNS
+        *drift::COLUMNS,
+        crate::park::WAKE_ENDED_AT_SQL
     )
 });
 
@@ -2535,17 +2648,34 @@ pub(crate) fn owner_from(row: &Row<'_>, at: usize) -> rusqlite::Result<Owner> {
 
 pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> {
     let group: String = row.get(4)?;
+    let status_group = group.parse().unwrap_or(StatusGroup::Todo);
     let drift = Drift::new(row.get(15)?, row.get(16)?);
+    let deleted: bool = row.get(8)?;
+    let wake_ended_at: Option<String> = row.get(28)?;
+    let wake_on = match row.get::<_, Option<i64>>(26)? {
+        Some(number) => Some(crate::park::WakeOn {
+            entry: entry_id(number),
+            title: row.get(27)?,
+            finished: wake_ended_at.is_some(),
+        }),
+        None => None,
+    };
+    let revisit_at: Option<String> = row.get(21)?;
+    let park = crate::park::ParkTimes {
+        revisit_at: revisit_at.clone(),
+        wake_on: wake_on.is_some(),
+        wake_ended_at,
+    };
     Ok(EntrySummary {
         id: entry_id(row.get(0)?),
         title: row.get(1)?,
         workflow: row.get(2)?,
         status: row.get(3)?,
-        status_group: group.parse().unwrap_or(StatusGroup::Todo),
+        status_group,
         needs_human: row.get(5)?,
         session: row.get(6)?,
         parent: row.get::<_, Option<i64>>(7)?.map(entry_id),
-        deleted: row.get(8)?,
+        deleted,
         has_human_note: row.get(11)?,
         next_step: row.get(12)?,
         next_by: row
@@ -2558,7 +2688,10 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> 
             ticked: row.get(19)?,
             waived: row.get(20)?,
         }),
-        revisit_at: row.get(21)?,
+        parked: !deleted && status_group != StatusGroup::Done && park.is_parked(),
+        revisit_at,
+        wake_on,
+        park_reason: row.get(29)?,
         owner: owner_from(row, 22)?,
         drift_count: drift.count,
         version: row.get(9)?,
@@ -3195,18 +3328,19 @@ pub fn touch(
     id: &str,
     note: &Reason,
 ) -> Result<Entry> {
-    touch_with(conn, workspace, acting, id, note, None)
+    touch_with(conn, workspace, acting, id, note, ParkGiven::default())
 }
 
-/// [`touch`], parking the entry until `revisit`, a revisit time as given,
-/// or clearing its revisit time for `None` (retro-findings FR-032, FR-033).
+/// [`touch`], parking the entry as `park` gives, with `note` as the park's
+/// reason, or clearing its whole park when it gives none (retro-findings
+/// FR-032, FR-033, wake-triggers-deadlines FR-002, FR-005, FR-006).
 pub fn touch_with(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
     id: &str,
     note: &Reason,
-    revisit: Option<&str>,
+    park: ParkGiven<'_>,
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     ensure_in_acting_session(conn, &entry, acting)?;
@@ -3221,8 +3355,21 @@ pub fn touch_with(
         .with_details(json!({"entry": entry.id, "status": entry.status})));
     }
     next_step::ensure_current(conn, &[entry.row])?;
-    let revisit = revisit.map(crate::revisit::resolve).transpose()?;
-    crate::revisit::write(conn, entry.row, revisit.as_deref())?;
+    let park = ParkGiven {
+        reason: Some(note.as_str()),
+        ..park
+    };
+    if park.parks() {
+        let resolved = crate::park::resolve(conn, workspace, &entry, park, |flags| {
+            format!(
+                "orcnotes entry touch {} --note <text> {flags} --session {}",
+                entry.id, acting.name
+            )
+        })?;
+        crate::park::write(conn, &entry, &resolved)?;
+    } else {
+        crate::park::clear(conn, entry.row)?;
+    }
     version::write_entry_version(
         conn,
         entry.row,
