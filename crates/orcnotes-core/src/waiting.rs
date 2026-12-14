@@ -1,13 +1,17 @@
 //! What waits on the human: each live entry in a status that needs the
-//! human, how long it has waited, and what its human note asks of the person
-//! (wake-triggers-deadlines FR-020 to FR-022, FR-025). The CLI's
-//! `orcnotes waiting` reads it, and the app reads the waited-since time
+//! human, how long it has waited, and what its human note asks of the person;
+//! then every other parked entry, and every other unfinished entry whose
+//! deadline is near or passed (wake-triggers-deadlines FR-020 to FR-025). The
+//! CLI's `orcnotes waiting` reads it, and the app reads the waited-since time
 //! through it too.
 
 use crate::clock;
-use crate::entry::{Owner, owner_from};
+use crate::deadline::DeadlineState;
+use crate::entry::{self, EntrySummary, ListFilter, Owner, owner_from};
 use crate::error::Result;
+use crate::next_step::NextBy;
 use crate::note_shape;
+use crate::park::WakeOn;
 use crate::session;
 use crate::version::entry_id;
 use crate::workspace::Workspace;
@@ -18,12 +22,19 @@ use serde::Serialize;
 /// from the person.
 pub const NEED_HEADING: &str = "What I need from you";
 
-/// What waits on the human in a workspace or a session.
+/// What waits on the human in a workspace or a session, and what is
+/// deferred: each entry is in one section, the first that takes it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Waiting {
     /// Every live entry in a status that needs the human, longest waiting
     /// first.
     pub waiting_on_human: Vec<WaitingItem>,
+    /// Every other parked entry, soonest park end first: by revisit time,
+    /// then those whose park ends only with their trigger (FR-023).
+    pub parked: Vec<ParkedItem>,
+    /// Every other unfinished entry whose deadline is near or passed,
+    /// soonest first (FR-024).
+    pub deadlines: Vec<DeadlineItem>,
 }
 
 /// One entry waiting on the human.
@@ -47,12 +58,55 @@ pub struct WaitingItem {
     /// Whether it has a human note at all, so a reader tells a note
     /// without the section (`need` null, read the note) from no note.
     pub has_human_note: bool,
+    /// When the real world needs it by, or `None` (FR-021).
+    pub deadline_at: Option<String>,
+    /// Where it stands against its deadline, or `None` without one.
+    pub deadline_state: Option<DeadlineState>,
+}
+
+/// One parked entry (FR-023).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ParkedItem {
+    pub entry: String,
+    pub title: String,
+    pub session: String,
+    /// When its current park began: the time written of the earliest
+    /// version from which every version up to its latest has the same
+    /// park ([`parked_since`]).
+    pub parked_since: String,
+    /// Why it is parked, or `None` for a park from before parks had
+    /// reasons.
+    pub park_reason: Option<String>,
+    /// When it is parked until, or `None` when only its trigger ends it.
+    pub revisit_at: Option<String>,
+    /// The entry it is parked until finishes, with whether it has.
+    pub wake_on: Option<WakeOn>,
+    pub deadline_at: Option<String>,
+    pub deadline_state: Option<DeadlineState>,
+    pub next_step: Option<String>,
+    pub next_by: Option<NextBy>,
+    /// Who owns it (sync-service FR-029).
+    pub owner: Owner,
+}
+
+/// One entry whose deadline is near or passed (FR-024).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DeadlineItem {
+    pub entry: String,
+    pub title: String,
+    pub session: String,
+    pub deadline_at: String,
+    pub deadline_state: DeadlineState,
+    pub next_step: Option<String>,
+    pub next_by: Option<NextBy>,
+    /// Who owns it (sync-service FR-029).
+    pub owner: Owner,
 }
 
 /// What waits on the human in `workspace`, or only in the session named
 /// `session`, which must exist (`SESSION_NOT_FOUND`).
 pub fn read(conn: &Connection, workspace: &Workspace, session: Option<&str>) -> Result<Waiting> {
-    let session = session::filter_row(conn, workspace, session)?;
+    let row = session::filter_row(conn, workspace, session)?;
     let mut stmt = conn.prepare(
         "SELECT e.id, e.number, e.title, s.name, st.name, e.human_note, e.updated_at,
                 s.name, s.harness,
@@ -65,7 +119,7 @@ pub fn read(conn: &Connection, workspace: &Workspace, session: Option<&str>) -> 
             AND st.needs_human = 1 AND (?2 IS NULL OR s.id = ?2)",
     )?;
     let rows = stmt
-        .query_map(params![workspace.id, session], |row| {
+        .query_map(params![workspace.id, row], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, String>(6)?,
@@ -80,12 +134,23 @@ pub fn read(conn: &Connection, workspace: &Workspace, session: Option<&str>) -> 
                     need: None,
                     owner: owner_from(row, 7)?,
                     has_human_note: false,
+                    deadline_at: None,
+                    deadline_state: None,
                 },
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let filter = ListFilter {
+        session: session.map(str::to_owned),
+        ..ListFilter::default()
+    };
+    let unfinished = entry::list(conn, workspace, &filter)?;
     let mut items = Vec::with_capacity(rows.len());
     for (row, updated_at, note, mut item) in rows {
+        if let Some(summary) = unfinished.iter().find(|s| s.id == item.entry) {
+            item.deadline_at.clone_from(&summary.deadline_at);
+            item.deadline_state = summary.deadline_state;
+        }
         item.waiting_since = waiting_since(conn, row)?.unwrap_or(updated_at);
         item.waiting_secs = clock::seconds_since(&item.waiting_since)
             .unwrap_or(0)
@@ -101,9 +166,117 @@ pub fn read(conn: &Connection, workspace: &Workspace, session: Option<&str>) -> 
             .cmp(&b.waiting_since)
             .then_with(|| entry_number(&a.entry).cmp(&entry_number(&b.entry)))
     });
+    let parked = parked(conn, workspace, &unfinished, &items)?;
+    let deadlines = deadlines(&unfinished, &items, &parked);
     Ok(Waiting {
         waiting_on_human: items,
+        parked,
+        deadlines,
     })
+}
+
+/// The parked entries of `unfinished` not in `waiting`, soonest park end
+/// first.
+fn parked(
+    conn: &Connection,
+    workspace: &Workspace,
+    unfinished: &[EntrySummary],
+    waiting: &[WaitingItem],
+) -> Result<Vec<ParkedItem>> {
+    let mut parked = Vec::new();
+    for summary in unfinished {
+        if !summary.parked || waiting.iter().any(|item| item.entry == summary.id) {
+            continue;
+        }
+        let row = entry::find_row(conn, workspace, &summary.id)?;
+        parked.push(ParkedItem {
+            entry: summary.id.clone(),
+            title: summary.title.clone(),
+            session: summary.session.clone(),
+            parked_since: parked_since(conn, row, summary)?.unwrap_or(summary.updated_at.clone()),
+            park_reason: summary.park_reason.clone(),
+            revisit_at: summary.revisit_at.clone(),
+            wake_on: summary.wake_on.clone(),
+            deadline_at: summary.deadline_at.clone(),
+            deadline_state: summary.deadline_state,
+            next_step: summary.next_step.clone(),
+            next_by: summary.next_by,
+            owner: summary.owner.clone(),
+        });
+    }
+    // A park with a revisit time ends by then; one with only a trigger has
+    // no known end, so it comes after them.
+    parked.sort_by(|a, b| {
+        (a.revisit_at.is_none(), &a.revisit_at)
+            .cmp(&(b.revisit_at.is_none(), &b.revisit_at))
+            .then_with(|| entry_number(&a.entry).cmp(&entry_number(&b.entry)))
+    });
+    Ok(parked)
+}
+
+/// When the current park of the entry row `row`, as `summary` gives it,
+/// began: the time written of the earliest version from which every version
+/// up to its latest has the same revisit time, trigger, and reason, in
+/// version order, by each version's time written. `None` when its latest
+/// version doesn't hold the park, as for a park written before versions
+/// recorded one.
+pub fn parked_since(conn: &Connection, row: i64, summary: &EntrySummary) -> Result<Option<String>> {
+    let wake_on = summary.wake_on.as_ref().map(|wake| wake.entry.as_str());
+    let mut stmt = conn.prepare(
+        "SELECT written_at, json_extract(snapshot, '$.revisit_at'),
+                json_extract(snapshot, '$.wake_on'), json_extract(snapshot, '$.park_reason')
+           FROM entry_versions WHERE entry_id = ?1 ORDER BY version DESC",
+    )?;
+    let mut since = None;
+    let mut rows = stmt.query([row])?;
+    while let Some(version) = rows.next()? {
+        let same = version.get::<_, Option<String>>(1)?.as_deref() == summary.revisit_at.as_deref()
+            && version.get::<_, Option<String>>(2)?.as_deref() == wake_on
+            && version.get::<_, Option<String>>(3)?.as_deref() == summary.park_reason.as_deref();
+        if !same {
+            break;
+        }
+        since = Some(version.get::<_, String>(0)?);
+    }
+    Ok(since)
+}
+
+/// The entries of `unfinished` in neither earlier section whose deadline is
+/// near or passed, soonest first.
+fn deadlines(
+    unfinished: &[EntrySummary],
+    waiting: &[WaitingItem],
+    parked: &[ParkedItem],
+) -> Vec<DeadlineItem> {
+    let mut deadlines: Vec<DeadlineItem> = unfinished
+        .iter()
+        .filter(|summary| {
+            !waiting.iter().any(|item| item.entry == summary.id)
+                && !parked.iter().any(|item| item.entry == summary.id)
+        })
+        .filter_map(|summary| {
+            let state = summary.deadline_state?;
+            if !matches!(state, DeadlineState::Near | DeadlineState::Passed) {
+                return None;
+            }
+            Some(DeadlineItem {
+                entry: summary.id.clone(),
+                title: summary.title.clone(),
+                session: summary.session.clone(),
+                deadline_at: summary.deadline_at.clone()?,
+                deadline_state: state,
+                next_step: summary.next_step.clone(),
+                next_by: summary.next_by,
+                owner: summary.owner.clone(),
+            })
+        })
+        .collect();
+    deadlines.sort_by(|a, b| {
+        a.deadline_at
+            .cmp(&b.deadline_at)
+            .then_with(|| entry_number(&a.entry).cmp(&entry_number(&b.entry)))
+    });
+    deadlines
 }
 
 /// When the entry `row` began waiting on the human: the time written of the

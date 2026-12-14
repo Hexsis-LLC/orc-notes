@@ -1865,7 +1865,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "waiting",
-        "{waiting_on_human:[{entry:_,has_human_note:_,need:_,owner:{harness:_,machine:_,session:_},session:_,status:_,title:_,waiting_secs:_,waiting_since:_}]}",
+        "{deadlines:[],parked:[],waiting_on_human:[{deadline_at:_,deadline_state:_,entry:_,has_human_note:_,need:_,owner:{harness:_,machine:_,session:_},session:_,status:_,title:_,waiting_secs:_,waiting_since:_}]}",
     ),
     (
         "log add",
