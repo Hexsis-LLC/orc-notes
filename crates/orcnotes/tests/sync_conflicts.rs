@@ -2017,6 +2017,104 @@ mod given_the_pc_parked_its_entry_behind_the_macs_write_to_e1 {
     }
 }
 
+/// The pc adds "Test the parser", the mac writes e1 again, and every
+/// machine catches up, so the pc's latest version of e1 is one an operation
+/// wrote; the mac drops e1, reopens it, and syncs; the pc, before receiving
+/// that, parks its entry until e1 finishes; then every machine catches up.
+/// The park is replayed after the drop, against the version its writer saw
+/// (review round 2 of #228, L4).
+fn a_park_behind_the_macs_finish_and_reopen_of_its_trigger() -> Machines {
+    let machines = setup();
+    let Machines { mac, pc, .. } = &machines;
+    json_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "add",
+            "Test the parser",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ],
+    );
+    json_in(
+        mac,
+        "s1",
+        &[
+            "entry",
+            "edit",
+            "e1",
+            "--append",
+            "Parse the second format too.",
+        ],
+    );
+    machines.sync_all();
+    drop_e1(&machines);
+    json_in(
+        mac,
+        "s1",
+        &[
+            "entry",
+            "reopen",
+            "e1",
+            "--reason",
+            "Not shipped after all.",
+            "--next-step",
+            "Ship it.",
+            "--next-by",
+            "agent",
+        ],
+    );
+    mac.ok(&["sync", "now"]);
+    let theirs = json(pc, &["entry", "list"])["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|listed| listed["title"] == "Test the parser")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    json_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "next",
+            &theirs,
+            "--next-step",
+            "Test it once the parser ships.",
+            "--next-by",
+            "agent",
+            "--wake-on",
+            "e1",
+            "--reason",
+            "Waits on the parser.",
+        ],
+    );
+    machines.sync_all();
+    machines
+}
+
+mod given_the_pc_parked_its_entry_behind_the_macs_finish_and_reopen_of_e1 {
+    use super::*;
+
+    #[test]
+    fn when_every_machine_catches_up_then_each_holds_the_same_ended_park() {
+        let machines = a_park_behind_the_macs_finish_and_reopen_of_its_trigger();
+
+        let parks = parks_everywhere(&machines);
+
+        assert_eq!(
+            (parks[0].clone(), parks[1].clone(), parks[2].1.clone()),
+            (parks[2].clone(), parks[2].clone(), json!(false)),
+            "{parks:?}"
+        );
+    }
+}
+
 /// The mac adds an entry, returned as e2, and every machine catches up; the pc merges `todo` into
 /// `doing`, which moves e1 into `doing`, and syncs; the mac, before
 /// receiving that, moves e1 into `doing` with a next step and `park`, where
