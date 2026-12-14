@@ -62,6 +62,13 @@ pub enum ItemKind {
     /// A live unfinished entry with open checklist items, raised beside any
     /// other item about the entry (retro-findings FR-017).
     ChecklistOpen,
+    /// A live unfinished entry whose deadline is within the workspace's
+    /// deadline warning, once per deadline, raised beside any other item
+    /// about the entry (wake-triggers-deadlines FR-016).
+    DeadlineNear,
+    /// A live unfinished entry whose deadline has passed, once per
+    /// deadline, raised beside any other item about the entry.
+    DeadlinePassed,
     /// An open fog item of the session.
     OpenFog,
     /// A covered log line of the session that created no follow-up.
@@ -71,7 +78,7 @@ pub enum ItemKind {
 }
 
 impl ItemKind {
-    pub const ALL: [ItemKind; 12] = [
+    pub const ALL: [ItemKind; 14] = [
         ItemKind::Overdue,
         ItemKind::Drifting,
         ItemKind::NextStepMissing,
@@ -81,6 +88,8 @@ impl ItemKind {
         ItemKind::EntryNotUpdated,
         ItemKind::NextStepStale,
         ItemKind::ChecklistOpen,
+        ItemKind::DeadlineNear,
+        ItemKind::DeadlinePassed,
         ItemKind::OpenFog,
         ItemKind::LogLine,
         ItemKind::Friction,
@@ -98,6 +107,8 @@ impl ItemKind {
             ItemKind::EntryNotUpdated => "entry_not_updated",
             ItemKind::NextStepStale => "next_step_stale",
             ItemKind::ChecklistOpen => "checklist_open",
+            ItemKind::DeadlineNear => "deadline_near",
+            ItemKind::DeadlinePassed => "deadline_passed",
             ItemKind::OpenFog => "open_fog",
             ItemKind::LogLine => "log_line",
             ItemKind::Friction => "friction",
@@ -118,6 +129,8 @@ impl ItemKind {
             ItemKind::EntryNotUpdated => &[Outcome::NoUpdateNeeded],
             ItemKind::NextStepStale => &[Outcome::StillCurrent],
             ItemKind::ChecklistOpen => &[Outcome::StillOpen],
+            ItemKind::DeadlineNear => &[Outcome::OnTrack],
+            ItemKind::DeadlinePassed => &[Outcome::StillNeeded],
             ItemKind::OpenFog => &[Outcome::StillOpen],
             ItemKind::LogLine => &[Outcome::NoPromise, Outcome::FollowUp],
             ItemKind::Friction => &[Outcome::NoFriction, Outcome::Recorded],
@@ -157,10 +170,16 @@ pub enum Outcome {
     NoFriction,
     #[serde(rename = "recorded")]
     Recorded,
+    /// A near deadline the entry will meet (wake-triggers-deadlines FR-017).
+    #[serde(rename = "on-track")]
+    OnTrack,
+    /// A passed deadline whose entry is still needed.
+    #[serde(rename = "still-needed")]
+    StillNeeded,
 }
 
 impl Outcome {
-    pub const ALL: [Outcome; 8] = [
+    pub const ALL: [Outcome; 10] = [
         Outcome::Resolved,
         Outcome::NoUpdateNeeded,
         Outcome::StillCurrent,
@@ -169,6 +188,8 @@ impl Outcome {
         Outcome::FollowUp,
         Outcome::NoFriction,
         Outcome::Recorded,
+        Outcome::OnTrack,
+        Outcome::StillNeeded,
     ];
 
     /// The stored and typed form, such as `no-update-needed`.
@@ -182,12 +203,17 @@ impl Outcome {
             Outcome::FollowUp => "follow-up",
             Outcome::NoFriction => "none",
             Outcome::Recorded => "recorded",
+            Outcome::OnTrack => "on-track",
+            Outcome::StillNeeded => "still-needed",
         }
     }
 
     /// Whether settling with it needs a note saying why (spec FR-035).
     pub fn needs_note(self) -> bool {
-        matches!(self, Outcome::NoUpdateNeeded | Outcome::StillOpen)
+        matches!(
+            self,
+            Outcome::NoUpdateNeeded | Outcome::StillOpen | Outcome::OnTrack | Outcome::StillNeeded
+        )
     }
 }
 
@@ -208,7 +234,7 @@ impl FromStr for Outcome {
                 Error::new(
                     ErrorCode::InvalidInput,
                     format!(
-                        "'{text}' isn't a checkpoint outcome; use no-update-needed, still-current, still-open, no-promise, follow-up, none, or recorded"
+                        "'{text}' isn't a checkpoint outcome; use no-update-needed, still-current, still-open, no-promise, follow-up, none, recorded, on-track, or still-needed"
                     ),
                 )
             })
@@ -577,6 +603,9 @@ fn open(
     for (index, item) in items.iter().enumerate() {
         let blockers = match (item.kind, item.entry) {
             (ItemKind::BlockerFinished, Some(entry)) => Some(finished_blockers(conn, entry)?),
+            (ItemKind::DeadlineNear | ItemKind::DeadlinePassed, Some(entry)) => {
+                Some(deadline_details(conn, entry)?)
+            }
             _ => None,
         };
         let details = match item.kind {
@@ -620,7 +649,7 @@ fn compute(
                 {},
                 (SELECT COUNT(*) FROM entry_checklist_items c
                   WHERE c.entry_id = e.id AND c.state = 'open'),
-                e.wake_on_id IS NOT NULL, {}
+                e.wake_on_id IS NOT NULL, {}, {}, {}
            FROM entries e
            JOIN statuses st ON st.id = e.status_id
           WHERE e.session_id = ?1 AND e.deleted_at IS NULL AND st.status_group != 'done'
@@ -629,12 +658,30 @@ fn compute(
         *STALE_SQL,
         BLOCKER_FINISHED_UNRAISED_SQL,
         REVISIT_DUE_SQL,
-        crate::park::WAKE_ENDED_AT_SQL
+        crate::park::WAKE_ENDED_AT_SQL,
+        DEADLINE_NEAR_UNRAISED_SQL,
+        DEADLINE_PASSED_UNRAISED_SQL
+    );
+    // The checkpoint's own time, which a replayed write takes from its
+    // writer, and the latest deadline that is near then
+    // (wake-triggers-deadlines FR-016).
+    let now = clock::now();
+    let near_until = crate::deadline::near_from(
+        &now,
+        crate::deadline::warning_secs(conn, session.workspace_id)?,
     );
     let mut stmt = conn.prepare_cached(&sql)?;
-    let rows = stmt.query_map(params![session.id, covered_after], |row| {
+    let rows = stmt.query_map(params![session.id, covered_after, now, near_until], |row| {
+        let deadline = if row.get(15)? {
+            Some(ItemKind::DeadlineNear)
+        } else if row.get(16)? {
+            Some(ItemKind::DeadlinePassed)
+        } else {
+            None
+        };
         Ok((
             row.get::<_, i64>(0)?,
+            deadline,
             EntryFacts {
                 no_next_step: row.get(1)?,
                 rule: stored_rule(row.get(2)?),
@@ -655,8 +702,16 @@ fn compute(
         ))
     })?;
     for row in rows {
-        let (entry, facts) = row?;
+        let (entry, deadline, facts) = row?;
         if let Some(kind) = facts.kind() {
+            items.push(NewItem {
+                kind,
+                entry: Some(entry),
+                fog: None,
+                log_line: None,
+            });
+        }
+        if let Some(kind) = deadline {
             items.push(NewItem {
                 kind,
                 entry: Some(entry),
@@ -719,7 +774,7 @@ static STALE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         "e.next_step IS NOT NULL AND (
              (SELECT COUNT(*) FROM entry_versions v
                WHERE v.entry_id = e.id AND v.written_at >= e.next_step_changed_at
-                 AND v.changed != '[\"checklist\"]') >= 2
+                 AND v.changed NOT IN ('[\"checklist\"]', '[\"deadline_at\"]')) >= 2
              OR EXISTS (SELECT 1 FROM log_line_entries le WHERE {}))",
         drift::COUNTED
     )
@@ -814,6 +869,50 @@ fn blocker_finished_text(title: &str, details: Option<&str>) -> String {
         title.to_owned()
     } else {
         format!("{title} (its blocker {})", named.join("; "))
+    }
+}
+
+/// Whether the entry `e`'s deadline is near at `?3`, the checkpoint's time:
+/// after it and no later than `?4`, the deadline warning after it, with no
+/// `deadline_near` item about the entry raised yet for this deadline
+/// (wake-triggers-deadlines FR-016).
+const DEADLINE_NEAR_UNRAISED_SQL: &str =
+    "(e.deadline_at IS NOT NULL AND e.deadline_at > ?3 AND e.deadline_at <= ?4
+      AND NOT EXISTS (SELECT 1 FROM checkpoint_items di
+           WHERE di.entry_id = e.id AND di.kind = 'deadline_near'
+             AND json_extract(di.details, '$.deadline_at') = e.deadline_at))";
+
+/// Whether the entry `e`'s deadline has passed at `?3`, with no
+/// `deadline_passed` item about the entry raised yet for this deadline.
+const DEADLINE_PASSED_UNRAISED_SQL: &str = "(e.deadline_at IS NOT NULL AND e.deadline_at <= ?3
+      AND NOT EXISTS (SELECT 1 FROM checkpoint_items di
+           WHERE di.entry_id = e.id AND di.kind = 'deadline_passed'
+             AND json_extract(di.details, '$.deadline_at') = e.deadline_at))";
+
+/// The deadline of the entry row `entry`, as a deadline item's details:
+/// `{"deadline_at": …}`, what makes the item once per deadline and keeps it
+/// pending until the deadline changes.
+fn deadline_details(conn: &Connection, entry: i64) -> Result<String> {
+    let at: Option<String> = conn.query_row(
+        "SELECT deadline_at FROM entries WHERE id = ?1",
+        [entry],
+        |row| row.get(0),
+    )?;
+    Ok(json!({ "deadline_at": at }).to_string())
+}
+
+/// The text of a deadline item: the entry's title and its deadline, with
+/// how far it is from now (FR-016, FR-018).
+fn deadline_text(title: &str, details: Option<&str>) -> String {
+    let at = details
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+        .and_then(|value| value.get("deadline_at")?.as_str().map(str::to_owned));
+    match at {
+        Some(at) => format!(
+            "{title} (deadline {at}, {})",
+            crate::deadline::relative(&at, &clock::now())
+        ),
+        None => title.to_owned(),
     }
 }
 
@@ -1145,6 +1244,9 @@ fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
             ItemKind::BlockerFinished => r
                 .get::<_, Option<String>>(3)?
                 .map(|title| blocker_finished_text(&title, details.as_deref())),
+            ItemKind::DeadlineNear | ItemKind::DeadlinePassed => r
+                .get::<_, Option<String>>(3)?
+                .map(|title| deadline_text(&title, details.as_deref())),
             _ => r.get::<_, Option<String>>(3)?,
         }
         .unwrap_or_default();
@@ -1239,6 +1341,11 @@ impl Ways {
         let park = format!(
             "orcnotes entry touch {subject} --note <text> --revisit <when> --session {session}"
         );
+        let move_deadline = format!(
+            "orcnotes entry deadline set {subject} <when> --reason <text> --session {session}"
+        );
+        let clear_deadline =
+            format!("orcnotes entry deadline clear {subject} --reason <text> --session {session}");
         let (settle, alternatives) = match kind {
             ItemKind::Overdue if needs_next_step => (
                 next_step::next_command(subject, session),
@@ -1297,6 +1404,18 @@ impl Ways {
                         "orcnotes entry checklist waive {subject} <n>... --reason <text> --session {session}"
                     ),
                     outcome("still-open --note <text>"),
+                ],
+            ),
+            ItemKind::DeadlineNear => (
+                outcome("on-track --note <text>"),
+                vec![move_deadline, clear_deadline, finish],
+            ),
+            ItemKind::DeadlinePassed => (
+                move_deadline,
+                vec![
+                    outcome("still-needed --note <text>"),
+                    clear_deadline,
+                    finish,
                 ],
             ),
             ItemKind::OpenFog => (
@@ -1382,6 +1501,18 @@ pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session:
             "its checklist has open items: tick each with what you ran or saw, `{settle}`, or waive it, `{}`; once none is open it settles, or, if they stay open for now, `{}`",
             alternative(0),
             alternative(1)
+        ),
+        ItemKind::DeadlineNear => format!(
+            "its deadline is near: if it will be met, `{settle}`, or move the deadline with `{}`, clear it with `{}`, or finish the entry, `{}`, any of which settles it",
+            alternative(0),
+            alternative(1),
+            alternative(2)
+        ),
+        ItemKind::DeadlinePassed => format!(
+            "its deadline has passed: move it with `{settle}`, which settles it, or, if the entry is still needed, say what happens now with `{}`, or clear the deadline, `{}`, or finish the entry, `{}`",
+            alternative(0),
+            alternative(1),
+            alternative(2)
         ),
         ItemKind::OpenFog => format!(
             "promote it with `{settle}` or dismiss it with `{}`, either of which settles it, or, if it stays open, `{}`",
@@ -1636,7 +1767,8 @@ static RESOLVED_ENTRY_ITEMS: std::sync::LazyLock<String> = std::sync::LazyLock::
                 (IFNULL(e.next_by, '') = 'human' AND st.needs_human = 0), {}, e.revisit_at,
                 (SELECT COUNT(*) FROM entry_checklist_items cl
                   WHERE cl.entry_id = e.id AND cl.state = 'open'),
-                e.wake_on_id IS NOT NULL, {}
+                e.wake_on_id IS NOT NULL, {},
+                json_extract(i.details, '$.deadline_at') IS e.deadline_at
            {OPEN_ITEMS}
            JOIN entries e ON e.id = i.entry_id
            JOIN statuses st ON st.id = e.status_id
@@ -1716,6 +1848,9 @@ pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<
                             && !park.ended_by_trigger_first()
                     }
                     Some(ItemKind::ChecklistOpen) => row.get::<_, i64>(16)? > 0,
+                    // Moving or clearing the deadline settles its item
+                    // (wake-triggers-deadlines FR-017).
+                    Some(ItemKind::DeadlineNear | ItemKind::DeadlinePassed) => row.get(19)?,
                     _ => true,
                 };
             Ok((row.get(0)?, row.get(2)?, still, row.get::<_, i64>(3)?))

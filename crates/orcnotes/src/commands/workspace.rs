@@ -367,6 +367,7 @@ fn label(threshold: Threshold) -> &'static str {
         Threshold::CheckpointMinInterval => "checkpoint min interval",
         Threshold::ContextCheckEvery => "context check every",
         Threshold::ContextCheckAfter => "context check after",
+        Threshold::DeadlineWarning => "deadline warning",
     }
 }
 
@@ -380,10 +381,10 @@ fn value_text(threshold: Threshold, value: Option<i64>) -> String {
         Threshold::CheckpointEvery | Threshold::ContextCheckEvery => {
             plural(shown, "write", "writes")
         }
-        Threshold::CheckpointMinInterval | Threshold::ContextCheckAfter => {
-            StalenessRule::from_secs(shown)
-                .map_or_else(|_| format!("{shown}s"), |rule| rule.to_string())
-        }
+        Threshold::CheckpointMinInterval
+        | Threshold::ContextCheckAfter
+        | Threshold::DeadlineWarning => StalenessRule::from_secs(shown)
+            .map_or_else(|_| format!("{shown}s"), |rule| rule.to_string()),
     };
     match value {
         Some(_) => text,

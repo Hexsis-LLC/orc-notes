@@ -54,6 +54,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 related_to: related_to.clone(),
                 human_note: read_human_note(human_note)?,
                 next_step: Some(next_step),
+                deadline: None,
             };
             let (added, due) = ctx
                 .session_write(|tx, workspace, session| entry::add(tx, workspace, session, &new))?;

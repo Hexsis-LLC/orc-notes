@@ -19,21 +19,56 @@ use time::format_description::well_known::Rfc3339;
 /// `12h`), an RFC 3339 time, or a date (`2026-12-05`, meaning 00:00 UTC).
 /// A time that isn't after now is refused with `INVALID_INPUT`.
 pub fn resolve(text: &str) -> Result<String> {
+    resolve_as(text, Named::Revisit, true)
+}
+
+/// What a time given as [`resolve`] reads it names, for its refusals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Named {
+    Revisit,
+    /// An entry's deadline (wake-triggers-deadlines FR-012).
+    Deadline,
+}
+
+impl Named {
+    fn what(self) -> &'static str {
+        match self {
+            Named::Revisit => "revisit time",
+            Named::Deadline => "deadline",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            Named::Revisit => "revisit",
+            Named::Deadline => "deadline",
+        }
+    }
+}
+
+/// [`resolve`] for the time `named`, refusing one that isn't after now only
+/// when `future_only`: a replayed write keeps its writer's judgement
+/// (wake-triggers-deadlines FR-034).
+pub fn resolve_as(text: &str, named: Named, future_only: bool) -> Result<String> {
     let now = clock::now();
+    let invalid = || invalid(text, named);
     let at = if let Some(duration) = clock::parse_duration(text) {
-        let now = OffsetDateTime::parse(&now, &Rfc3339).map_err(|_| invalid(text))?;
+        let now = OffsetDateTime::parse(&now, &Rfc3339).map_err(|_| invalid())?;
         clock::format(now + duration)
     } else if is_date(text) {
-        clock::parse_rfc3339(&format!("{text}T00:00:00Z")).map_err(|_| invalid(text))?
+        clock::parse_rfc3339(&format!("{text}T00:00:00Z")).map_err(|_| invalid())?
     } else {
-        clock::parse_rfc3339(text).map_err(|_| invalid(text))?
+        clock::parse_rfc3339(text).map_err(|_| invalid())?
     };
-    if at <= now {
+    if future_only && at <= now {
         return Err(Error::new(
             ErrorCode::InvalidInput,
-            format!("the revisit time {text} isn't after now ({now}); give a later one"),
+            format!(
+                "the {} {text} isn't after now ({now}); give a later one",
+                named.what()
+            ),
         )
-        .with_details(json!({"revisit": text, "now": now})));
+        .with_details(json!({named.key(): text, "now": now})));
     }
     Ok(at)
 }
@@ -49,14 +84,15 @@ fn is_date(text: &str) -> bool {
             .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
 }
 
-fn invalid(text: &str) -> Error {
+fn invalid(text: &str, named: Named) -> Error {
     Error::new(
         ErrorCode::InvalidInput,
         format!(
-            "'{text}' isn't a revisit time: give a duration from now such as `3d` or `12h`, a time such as `2026-12-05T09:00:00Z`, or a date such as `2026-12-05`"
+            "'{text}' isn't a {}: give a duration from now such as `3d` or `12h`, a time such as `2026-12-05T09:00:00Z`, or a date such as `2026-12-05`",
+            named.what()
         ),
     )
-    .with_details(json!({"revisit": text}))
+    .with_details(json!({named.key(): text}))
 }
 
 /// Refuses a park for a change into a done-group status, which has nothing
