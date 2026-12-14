@@ -2149,14 +2149,16 @@ mod given_the_pcs_park_at_body_version_3_and_the_macs_confirmation_at_4 {
     }
 }
 
-/// A confirmation at body version 4 reaches a machine that reads only up to
-/// version 3 of `entry.next`, simulated by raising the body to one past this
-/// build's version: the machine refuses it, as it refuses any body it
-/// doesn't read, and as #228's v3 park is refused by a machine that reads
-/// only 2 (ADR 0028). It is logged as a conflict and listed as ignored while
-/// the workspace goes on syncing: sync-service T6.10 makes the machine stop
-/// at the first operation it can't read, with SYNC_UPDATE_REQUIRED, and
-/// updates these tests.
+/// A confirmation raised to body version 5, one past this build's
+/// `entry.next` version: this build's own version check refuses it, as it
+/// refuses any body it doesn't read, logs it as a conflict, and lists it as
+/// ignored while the workspace goes on syncing. That is all this tests. A
+/// real build that reads only up to version 3, such as `main` at cffc5a37,
+/// never reaches that check for a version 4 confirmation: its `EntryNext`
+/// requires `next_step`, which a confirmation lacks, so it can't parse the
+/// body and stops the workspace's sync with SYNC_WORKSPACE_STOPPED.
+/// sync-service T6.10 makes a machine stop at the first operation it can't
+/// read, with SYNC_UPDATE_REQUIRED, and updates these tests.
 mod given_the_macs_confirmation_at_a_body_version_the_pc_doesnt_read {
     use super::*;
 
