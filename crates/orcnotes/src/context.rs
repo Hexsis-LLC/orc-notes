@@ -845,6 +845,10 @@ fn held_by(session: &str, conflict: &orcnotes_core::sync::conflicts::Conflict) -
             "the session '{}' is held by the sync conflict {id}: its {} was refused where the sync service ordered it ({}: {}){together}; the session moved to another machine first, so let the held operations go with `orcnotes sync settle {id} --drop --reason <why>` (reads and the sync commands still work)",
             session, conflict.kind, conflict.code, conflict.message
         ),
+        Some(id) if conflict.session_moved_away() => format!(
+            "the session '{}' is held by the sync conflict {id}: its {} was refused where the sync service ordered it ({}: {}){together}; the session has since moved to another machine, where the held operations never apply, so let them go with `orcnotes sync settle {id} --drop --reason <why>` (reads and the sync commands still work)",
+            session, conflict.kind, conflict.code, conflict.message
+        ),
         Some(id) => format!(
             "the session '{}' is held by the sync conflict {id}: its {} was refused where the sync service ordered it ({}: {}){together}; read it with `orcnotes sync show {id}`, then put right what refused it and run `orcnotes sync settle {id} --redo --reason <why>`, or let the held operations go with `orcnotes sync settle {id} --drop --reason <why>` (reads and the sync commands still work)",
             session, conflict.kind, conflict.code, conflict.message

@@ -244,6 +244,18 @@ pub fn settle(id: &str, redo: bool, reason: &str, ctx: &mut Context) -> CommandR
         .with_details(json!({ "conflict": id, "session": conflict.session_name }))
         .into());
     }
+    if redo && conflict.session_moved_away() && conflict.settled_at.is_none() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{id} holds this machine's writes in the session '{}', which has since moved to {}, so only that machine writes in it and they never apply while it runs there; they can't be redone, so run `orcnotes sync settle {id} --drop --reason <why>`",
+                conflict.session_name.as_deref().unwrap_or("?"),
+                name_of(&holdings, conflict.session_machine.as_deref().unwrap_or("?"))
+            ),
+        )
+        .with_details(json!({ "conflict": id, "session": conflict.session_name }))
+        .into());
+    }
     if redo && conflict.is_taken_name() && conflict.settled_at.is_none() {
         return Err(Error::new(
             ErrorCode::InvalidInput,

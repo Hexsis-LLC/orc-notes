@@ -49,6 +49,9 @@ pub struct Conflict {
     pub session_name: Option<String>,
     /// Whether the session is here.
     pub session_here: bool,
+    /// The machine the session runs on, by global ID, when it's here and
+    /// a resume moved it to one (`sessions.machine_id`).
+    pub session_machine: Option<String>,
     /// The machine that wrote the conflicting operation, by global ID.
     pub machine: String,
     pub kind: String,
@@ -84,11 +87,21 @@ impl Conflict {
         self.code == "SESSION_ON_OTHER_MACHINE"
     }
 
-    /// Whether it can only be dropped: a taken name's start, or a write
-    /// queued in a session that moved, which never applies while the
-    /// session runs elsewhere (review round 1 of #234, L2).
+    /// Whether its session runs on a machine other than the one that wrote
+    /// the conflicting operation: it moved there after the write, and only
+    /// that machine writes in it now (review round 3 of #234, L1).
+    pub fn session_moved_away(&self) -> bool {
+        self.session_machine
+            .as_deref()
+            .is_some_and(|machine| machine != self.machine)
+    }
+
+    /// Whether it can only be dropped: a taken name's start, or a write in
+    /// a session that moved to another machine, before the write was
+    /// numbered or after, which never applies while the session runs
+    /// elsewhere (review round 1 of #234, L2, and round 3, L1).
     pub fn drop_only(&self) -> bool {
-        self.is_taken_name() || self.is_moved_session()
+        self.is_taken_name() || self.is_moved_session() || self.session_moved_away()
     }
 
     /// Whether it holds the session's later operations from `machine`, by
@@ -330,7 +343,8 @@ pub fn release(conn: &Connection, op: &str) -> Result<()> {
 
 const SELECT: &str = "SELECT c.id, c.number, c.op, w.gid, w.name, s.gid, s.name, c.code,
                              c.message, c.held_with, c.raised_at, c.settled_at,
-                             c.settled_by_op, c.settlement
+                             c.settled_by_op, c.settlement,
+                             (SELECT m.gid FROM machines m WHERE m.id = s.machine_id)
                         FROM sync_conflicts c
                         JOIN workspaces w ON w.id = c.workspace_id
                         LEFT JOIN sessions s ON s.id = c.session_id";
@@ -356,6 +370,7 @@ fn read(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<
                 row.get::<_, Option<String>>(11)?,
                 row.get::<_, Option<String>>(12)?,
                 row.get::<_, Option<String>>(13)?,
+                row.get::<_, Option<String>>(14)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -397,6 +412,7 @@ fn read(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<
                 workspace: row.3,
                 workspace_name: row.4,
                 session_here,
+                session_machine: row.14,
                 session,
                 session_name: session_name.or_else(|| first.as_ref().and_then(session_name_of)),
                 machine: first
