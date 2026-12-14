@@ -111,12 +111,12 @@ A log line can declare that it promises nothing, and a declared `log add` goes t
 - [x] T3.8 Update `skills/orcnotes/SKILL.md` (Session log, Checkpoints, Next steps, Drift, Human notes, the order of refusals) and its tests; `docs/development/cli.md`; `docs/product/overview.md`; ADR 0019 with a dated note for the three body versions; and ADR 0002 with a dated note for the schema step. Run the agreement search over `docs/`, the skill, and `.cadre/product.md` for the commands changed, and record its result in the learning. Run `task fmt` (FR-017). <!-- commit: 2c5e09de32e83980f01b1395e8e504653c03895b -->
   - Task dependencies: T3.3, T3.4, T3.5, T3.6, T3.7
   - Commit group: p3-skill-docs
-- [ ] T3.9 Run `task bench` and the affected checks, push, and open the phase's pull request to `main`, saying what was and wasn't checked. Read CI's `task check` conclusion at the head with `gh` and fix until it is green (NFR-001, NFR-002, AC-012).
+- [x] T3.9 Run `task bench` and the affected checks, push, and open the phase's pull request to `main`, saying what was and wasn't checked. Read CI's `task check` conclusion at the head with `gh` and fix until it is green (NFR-001, NFR-002, AC-012). <!-- commit: dc8fba97fe2fd18a71bd41487c46ee40ab1f865c -->
   - Task dependencies: T3.8
   - Commit group: p3-pull-request
-- [ ] T3.10 User Manual Verification
+- [x] T3.10 User Manual Verification <!-- commit: dc8fba97fe2fd18a71bd41487c46ee40ab1f865c -->
 
-- Phase completion commit: pending
+- Phase completion commit: `dc8fba97fe2fd18a71bd41487c46ee40ab1f865c`
 
 ## Phase 4: Track-level User Manual Verification
 
@@ -124,9 +124,9 @@ A log line can declare that it promises nothing, and a declared `log add` goes t
 
 The agents verify the complete track against the approved specification and acceptance criteria, headless and with test data.
 
-- [ ] T4.1 User Manual Verification
+- [x] T4.1 User Manual Verification <!-- commit: 47526da6cdae12b7e86663de86769a5bbeb34624 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `47526da6cdae12b7e86663de86769a5bbeb34624`
 
 ## Approval
 

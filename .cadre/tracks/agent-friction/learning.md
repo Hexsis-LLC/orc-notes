@@ -200,3 +200,37 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
 
 - Commit: dc8fba97fe2fd18a71bd41487c46ee40ab1f865c (PR #233, with origin/main cffc5a37 merged in at 5f5f5895; CI `task check` green at this head).
 - Human verification: none needed. T3.10 ran headless by the agent, on temporary data, at dc8fba97, under the decision to let agents run every check headless; the orchestrator approves on the owner's behalf under the owner's standing rules.
+
+## Phase 4: Track-level User Manual Verification
+
+### Task observations
+
+- T4.1, headless, at `main` 47526da6 (#233's merge, CI `task check` green there), with `target/debug/orcnotes` built from it, on temporary `HOME`, `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR`. Each AC ran in its own new workspace:
+  - AC-001: with three items pending, settling the first printed its line and `c2 has 2 pending items; next: c2.2 …`, with no line for the other items. Settling the last printed `The checkpoint c2 is fully settled.`. The JSON of a settle that left one item pending still listed all three.
+  - AC-002: one `checkpoint settle` with two kind and key pairs and two notes recorded both occurrences and settled the item as `recorded`, and `friction show` listed each with its note. Three cases were each refused, recording and settling nothing: an unknown kind (`FRICTION_KIND_UNKNOWN`), a `log_line` item among those named (`INVALID_INPUT`, naming it), and a key already pending (`FRICTION_PENDING`).
+  - AC-003: with friction-after 2, the settle that recorded a key's second occurrence printed `Friction due:`, and the next write was refused with `FRICTION_PENDING`.
+  - AC-004: with e1 named twice, a third line with `--next-step` and `--next-by` wrote the line and version 2 (`next_step`), and left e1 not drifting. Two more lines didn't make it drift, and a third did. On the drifting entry, a line without the flags was refused with `ENTRY_DRIFTING`, and its first command, run with a real step, succeeded.
+    - The AC's "Without the flags, the line is refused" reads as the third line. The product, and phase 1's tests (`given_e1_drifting`), refuse the line after it, since an entry drifts once drift-after lines name it, and the third line is what makes it drift.
+  - AC-005: `--next-step` with two `--entry` flags was refused with `INVALID_INPUT`, and `--next-by human` on an entry in `doing` with `HUMAN_STEP_NEEDS_HUMAN_STATUS`, neither writing a line. The entry's current next step, on a drifting entry, was refused with `ENTRY_DRIFTING`.
+  - AC-006: with context-check-every 3, the refusal printed the session check: each instruction's ID and first five words, `--have-all`, `--missing` and `--reload`. `session check --have-all` straight after it succeeded, and so did the write after that. In a second session, `--reload` after the refusal, then the write, succeeded.
+  - AC-007:
+    - `entry status e1 done` from `needs-human` was refused with `TRANSITION_NOT_ALLOWED`, giving the path through `doing` as two commands and `workflow transition add work --from needs-human --to done`; its details gave `path` and `add_transition`.
+    - The two path commands, with real values, finished e2.
+    - The add command, then the move again, finished e1.
+  - AC-008: the refusal's advice held `--next-step 'Ask the user about it'`.
+  - AC-009: `HUMAN_NOTE_REQUIRED`'s keep-the-note commands (`entry human-note e3 > kept.md`, then the edit with `--human-note-file`) appended the text, and the note's hash was the same before and after.
+  - AC-010: `--text '#212'` listed e1 with `matched in: body` and "1 finished entry also matches; add --all to list it."; `#213` listed e2 with `matched in: log`; `21` listed both; `#21` listed e2 only. The JSON gave `matched_in` and `finished_matches`.
+  - AC-013 to AC-016: T3.10's scripts ran again, with the same output as at dc8fba97. That covers the migration of a database written by `main` at cffc5a37: schema 13 to 14, a v13 backup, and every existing row read as false.
+  - AC-011 and AC-016's replays: covered by `linked_replay` and `replay`, on the in-process sync service, not by hand.
+  - AC-012: `task bench` passed. Reads average 13.5 ms and writes 25.6 ms; `entry list --text` takes 13.4 ms over 5,000 log lines; `retro` takes 72.3 ms and `session check` 16.5 ms; every desktop read is under 9 ms.
+  - Tests: `cargo test --no-fail-fast -p orcnotes-core -p orcnotes` passed, 5567 tests in 243 binaries, and so did `scripts/test-desktop.sh`.
+    - On a first run, with the machine's load average at 33 from another worktree's tests, `replay`'s timing test (`when_another_machine_catches_up_then_it_takes_seconds`, under 10 s) took 10.4 to 13.1 s. It passed in the full run at a load of 14, and at dc8fba97, whose product code is the same.
+  - Not checked by hand: the desktop app's version views (T3.7's tests cover them), and a replay outside the tests.
+- The issues, against `main` 47526da6:
+  - #157 is fully delivered by FR-002 to FR-005: recording friction at a checkpoint takes one command, `checkpoint settle <item> --outcome recorded --friction-kind … --friction-key … [--friction-note …]`. The friction item offers it right after `--outcome none`, in `checkpoint show`'s `alternatives`, in the `Checkpoint c<N> due:` block and in `CHECKPOINT_PENDING`, and the skill's Checkpoints and Friction sections teach it.
+  - #151 (FR-009, AC-006), #154 (FR-010 and FR-011, AC-007 and AC-008) and #155 (FR-013 to FR-016, AC-010) behave as their issues ask.
+
+### Phase completion
+
+- Commit: 47526da6cdae12b7e86663de86769a5bbeb34624 (`main`, #233's merge; CI `task check` green at this head).
+- Human verification: none needed. T4.1 ran headless by the agent, on temporary data, at 47526da6, under the decision to let agents run every check headless; the orchestrator approves on the owner's behalf under the owner's standing rules.
