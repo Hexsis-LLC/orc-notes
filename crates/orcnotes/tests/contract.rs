@@ -2420,3 +2420,121 @@ mod given_the_agent_friction_fields {
         );
     }
 }
+
+/// The mac, whose workspace `repo` holds its session s1, and the pc, a
+/// checkout of the same repository that links it, both connected to an
+/// in-process sync service (sync-service FR-021).
+mod given_a_session_on_another_machine {
+    use super::*;
+    use support::sync_service::SyncService;
+
+    fn set_origin(env: &Env) {
+        std::fs::write(
+            env.repo.join(".git/config"),
+            "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = git@github.com:Acme/App.git\n",
+        )
+        .unwrap();
+    }
+
+    fn connect(env: &Env, service: &SyncService, name: &str) {
+        let (_, token) = service.add_machine(name);
+        env.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        env.ok(&["sync", "now"]);
+    }
+
+    fn setup() -> (SyncService, Env, Env) {
+        let service = SyncService::start();
+        let mac = Env::new();
+        set_origin(&mac);
+        mac.ok(&["init"]);
+        mac.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+        mac.ack_pending("s1");
+        connect(&mac, &service, "mac");
+        let pc = Env::new();
+        set_origin(&pc);
+        connect(&pc, &service, "pc");
+        pc.ok(&["workspace", "link", "repo", "--reason", "From the pc too."]);
+        pc.ok(&["session", "start", "p1", "--harness", "codex"]);
+        pc.ack_pending("p1");
+        pc.ok(&["sync", "now"]);
+        mac.ok(&["sync", "now"]);
+        (service, mac, pc)
+    }
+
+    #[test]
+    fn when_a_write_in_it_is_refused_then_the_refusals_details_have_exactly_the_contract_fields() {
+        let (_service, _mac, pc) = setup();
+
+        let refused = pc.json(&["--session", "s1", "log", "add", "From the pc."]);
+
+        assert_eq!(shape(&refused["error"]["details"]), "{machine:_,session:_}");
+    }
+
+    #[test]
+    fn when_it_is_resumed_without_a_reason_then_the_refusals_details_have_exactly_the_contract_fields()
+     {
+        let (_service, _mac, pc) = setup();
+
+        let refused = pc.json(&["session", "resume", "s1", "--harness", "codex"]);
+
+        assert_eq!(shape(&refused["error"]["details"]), "{machine:_,session:_}");
+    }
+
+    #[test]
+    fn when_it_is_moved_then_its_resumed_events_details_have_exactly_the_contract_fields() {
+        let (_service, _mac, pc) = setup();
+
+        let resumed = pc.json(&[
+            "session",
+            "resume",
+            "s1",
+            "--reason",
+            "Moving.",
+            "--harness",
+            "codex",
+        ]);
+        let event = resumed["data"]["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|event| event["kind"] == "resumed" && event["reason"] == "Moving.")
+            .cloned()
+            .unwrap_or(Value::Null);
+
+        assert_eq!(shape(&event["details"]), "{moved_to:{id:_,name:_}}");
+    }
+
+    #[test]
+    fn when_a_subagents_next_step_names_no_machine_then_the_refusals_details_have_exactly_the_contract_fields()
+     {
+        let (_service, _mac, pc) = setup();
+
+        let refused = pc.json(&[
+            "--session",
+            "p1",
+            "entry",
+            "add",
+            "Review",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+            "--next-step",
+            "Review it in a subagent.",
+            "--next-by",
+            "subagent",
+        ]);
+
+        assert_eq!(
+            shape(&refused["error"]["details"]),
+            "{machines:[_],next_by:_}"
+        );
+    }
+}

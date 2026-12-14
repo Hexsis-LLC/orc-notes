@@ -173,6 +173,29 @@ fn conflicts(env: &Env) -> Vec<Value> {
         .clone()
 }
 
+/// The IDs of the sync conflicts `env` lists.
+fn ids(env: &Env) -> Vec<Value> {
+    conflicts(env)
+        .iter()
+        .map(|conflict| conflict["id"].clone())
+        .collect()
+}
+
+/// The ID of the one sync conflict the mac lists.
+fn the_macs_conflict(machines: &Machines) -> Value {
+    let listed = ids(&machines.mac);
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    listed[0].clone()
+}
+
+/// How many operations `env`'s outbox holds.
+fn outbox_len(env: &Env) -> i64 {
+    rusqlite::Connection::open(env.data.join("orcnotes.db"))
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM sync_outbox", [], |row| row.get(0))
+        .unwrap()
+}
+
 /// Marks `env`'s last send failed just now, so its next writes queue
 /// rather than send, as an offline machine's do.
 fn go_offline(env: &Env) {
@@ -400,6 +423,67 @@ mod given_the_macs_session_s1_on_the_pc {
             assert_eq!(error["code"], "SESSION_ON_OTHER_MACHINE");
         }
     }
+
+    mod when_the_pc_reopens_it {
+        use super::*;
+
+        #[test]
+        fn then_it_is_refused_as_on_another_machine() {
+            let machines = setup();
+
+            let error = refused(
+                &machines.pc,
+                &["session", "reopen", "s1", "--reason", "Back to it."],
+            );
+
+            assert_eq!(error["code"], "SESSION_ON_OTHER_MACHINE");
+        }
+    }
+
+    mod when_the_pc_deletes_it {
+        use super::*;
+
+        #[test]
+        fn then_it_is_refused_as_on_another_machine() {
+            let machines = setup();
+
+            let error = refused(
+                &machines.pc,
+                &["session", "delete", "s1", "--reason", "Not needed."],
+            );
+
+            assert_eq!(error["code"], "SESSION_ON_OTHER_MACHINE");
+        }
+    }
+
+    mod when_the_pcs_write_in_it_is_refused {
+        use super::*;
+
+        #[test]
+        fn then_the_pc_records_no_operation() {
+            let machines = setup();
+            let before = outbox_len(&machines.pc);
+
+            refused(
+                &machines.pc,
+                &["--session", "s1", "log", "add", "From the pc."],
+            );
+
+            assert_eq!(outbox_len(&machines.pc), before);
+        }
+
+        #[test]
+        fn then_the_pc_holds_no_line_of_it() {
+            let machines = setup();
+
+            refused(
+                &machines.pc,
+                &["--session", "s1", "log", "add", "From the pc."],
+            );
+
+            assert!(!log_texts(&machines.pc).contains(&"From the pc.".to_owned()));
+        }
+    }
 }
 
 mod given_the_mac_queued_a_write_in_s1_before_the_pc_moved_it {
@@ -436,14 +520,14 @@ mod given_the_mac_queued_a_write_in_s1_before_the_pc_moved_it {
     fn then_the_pc_lists_the_same_conflict() {
         let machines = act();
 
-        let ids = |env: &Env| -> Vec<Value> {
-            conflicts(env)
-                .iter()
-                .map(|conflict| conflict["id"].clone())
-                .collect()
-        };
+        assert_eq!(ids(&machines.pc), vec![the_macs_conflict(&machines)]);
+    }
 
-        assert_eq!(ids(&machines.pc), ids(&machines.mac));
+    #[test]
+    fn then_the_boxs_copy_lists_the_same_conflict() {
+        let machines = act();
+
+        assert_eq!(ids(&machines.bx), vec![the_macs_conflict(&machines)]);
     }
 
     #[test]
@@ -726,5 +810,41 @@ mod given_the_box_which_doesnt_link_repo {
             .json();
 
         assert_eq!(resumed["error"]["code"], "WORKSPACE_ON_OTHER_MACHINE");
+    }
+}
+
+/// A machine removed and added again writes under a new identity, so its
+/// sessions name its earlier one everywhere else: as on the pc here, where
+/// s1 names an earlier identity of the mac, which no resume moved it to.
+mod given_s1_names_an_earlier_identity_of_the_mac_on_the_pc {
+    use super::*;
+
+    const LINE: &str = "Written under the mac's new identity.";
+
+    fn act() -> Machines {
+        let machines = setup();
+        machines.pc.sql(&format!(
+            "INSERT INTO machines (gid, name, kind, added_at)
+                 VALUES ('0193b000-0000-7000-8000-0000000000aa', 'mac-before', 'connected', '{now}');
+             UPDATE sessions SET machine_id = last_insert_rowid() WHERE name = 's1';",
+            now = clock::now()
+        ));
+        machines.mac.write(&["log", "add", LINE]);
+        machines.sync_all();
+        machines
+    }
+
+    #[test]
+    fn when_the_mac_writes_in_it_then_the_pc_applies_the_write() {
+        let machines = act();
+
+        assert!(log_texts(&machines.pc).contains(&LINE.to_owned()));
+    }
+
+    #[test]
+    fn when_the_mac_writes_in_it_then_the_pc_lists_no_conflict() {
+        let machines = act();
+
+        assert_eq!(conflicts(&machines.pc), Vec::<Value>::new());
     }
 }
