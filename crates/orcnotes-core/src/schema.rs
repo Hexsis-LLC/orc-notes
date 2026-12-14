@@ -16,6 +16,7 @@ const MIGRATIONS: &[&str] = &[
     MIGRATION_10,
     MIGRATION_11,
     MIGRATION_12,
+    MIGRATION_13,
 ];
 
 /// Builds the schema only up to `target`, on a database that has none, so
@@ -86,6 +87,9 @@ fn after(conn: &Connection, version: i64) -> Result<()> {
     }
     if version == 10 {
         conn.execute_batch(&gid_trigger("harnesses", "orcnotes_gid"))?;
+    }
+    if version == 13 {
+        conn.execute_batch(&schema_13_triggers())?;
     }
     Ok(())
 }
@@ -231,6 +235,19 @@ fn schema_7_triggers() -> String {
         gid_trigger("retros", "orcnotes_gid"),
         gid_trigger("checkpoint_items", "orcnotes_fact_gid"),
         history_trigger("session_events"),
+        history_trigger("workspace_setting_events"),
+    ]
+    .concat()
+}
+
+/// Schema 13's triggers: those of the two tables it rebuilt, which dropping
+/// the old table took with it: `checkpoint_items`' global ID, with its index, and its two
+/// time-settled-here stamps (schema 12), and `workspace_setting_events`'
+/// history stamp.
+fn schema_13_triggers() -> String {
+    [
+        gid_trigger("checkpoint_items", "orcnotes_fact_gid"),
+        CHECKPOINT_ITEMS_SETTLED_TRIGGERS.to_owned(),
         history_trigger("workspace_setting_events"),
     ]
     .concat()
@@ -1122,4 +1139,119 @@ BEGIN UPDATE checkpoint_items SET settled_applied_at = orcnotes_applied_at() WHE
 CREATE TRIGGER checkpoint_items_settled AFTER UPDATE OF settled_at ON checkpoint_items
 WHEN NEW.settled_at IS NOT NULL AND OLD.settled_at IS NULL
 BEGIN UPDATE checkpoint_items SET settled_applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
+"#;
+
+/// Schema 12's two triggers that stamp when a checkpoint item was settled
+/// here, which schema 13 makes again on the table it rebuilds. Kept apart
+/// from [`MIGRATION_12`], whose text a database already migrated ran.
+const CHECKPOINT_ITEMS_SETTLED_TRIGGERS: &str = "
+CREATE TRIGGER checkpoint_items_settled_inserted AFTER INSERT ON checkpoint_items
+WHEN NEW.settled_at IS NOT NULL
+BEGIN UPDATE checkpoint_items SET settled_applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
+CREATE TRIGGER checkpoint_items_settled AFTER UPDATE OF settled_at ON checkpoint_items
+WHEN NEW.settled_at IS NOT NULL AND OLD.settled_at IS NULL
+BEGIN UPDATE checkpoint_items SET settled_applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;
+";
+
+/// Wake triggers, park reasons, and deadlines (wake-triggers-deadlines
+/// FR-030, FR-031; [ADR 0029](../../../docs/adr/0029-wake-triggers-and-deadlines.md)).
+///
+/// - `entries.wake_on_id`: the entry a parked entry waits on, a reference
+///   to `entries`, so snapshots, copies, and the undo log carry it by global
+///   ID as they carry every reference. Whether the entry is parked is
+///   derived from it and the trigger's versions, never stored.
+/// - `entries.wake_on_version`: the trigger's version the park was written
+///   against, as this machine numbers it: the park ends at the first
+///   version after it in a done-group status, so reopening the trigger
+///   doesn't park the entry again. The operation names that version by the
+///   operation that wrote it, or by its number when none did.
+/// - `entry_versions.wake_on_version`: the entry's `wake_on_version` as
+///   the version left it, so the retro counts each past park from the
+///   trigger's version it was written against.
+/// - `entries.park_reason`: why the agent parked it, until the park is
+///   cleared.
+/// - `entries.deadline_at`: when the real world needs the entry.
+/// - `workspaces.deadline_warning_secs`: how long before a deadline a
+///   checkpoint warns, the default when null.
+///
+/// `checkpoint_items` and `workspace_setting_events` are rebuilt with their
+/// rows copied as they are, because SQLite can't widen a `CHECK`: an item
+/// can be `deadline_near` or `deadline_passed`, settled `on-track` or
+/// `still-needed`, and a setting the deadline warning. Their indexes are
+/// made here, and their triggers and the global-ID index in
+/// [`schema_13_triggers`]. Every new column
+/// is null for existing rows: the migration invents no park, trigger, or
+/// deadline, and adds no table.
+const MIGRATION_13: &str = r#"
+ALTER TABLE entries ADD COLUMN wake_on_id INTEGER REFERENCES entries(id);
+ALTER TABLE entries ADD COLUMN wake_on_version INTEGER;
+ALTER TABLE entry_versions ADD COLUMN wake_on_version INTEGER;
+ALTER TABLE entries ADD COLUMN park_reason TEXT;
+ALTER TABLE entries ADD COLUMN deadline_at TEXT;
+ALTER TABLE workspaces ADD COLUMN deadline_warning_secs INTEGER
+    CHECK (deadline_warning_secs IS NULL OR deadline_warning_secs > 0);
+
+CREATE TABLE workspace_setting_events_v13 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id),
+    setting TEXT NOT NULL CHECK (setting IN (
+        'drift_after', 'friction_after', 'checkpoint_every', 'checkpoint_min_interval_secs',
+        'session_idle_after_secs', 'context_check_every', 'context_check_after_secs',
+        'deadline_warning_secs')),
+    old_value INTEGER,
+    new_value INTEGER,
+    user_said TEXT,
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    at TEXT NOT NULL,
+    op TEXT,
+    written_on TEXT,
+    applied_at TEXT
+);
+INSERT INTO workspace_setting_events_v13
+    SELECT id, workspace_id, setting, old_value, new_value, user_said, session_id, at,
+           op, written_on, applied_at
+    FROM workspace_setting_events;
+DROP TABLE workspace_setting_events;
+ALTER TABLE workspace_setting_events_v13 RENAME TO workspace_setting_events;
+CREATE INDEX workspace_setting_events_workspace ON workspace_setting_events(workspace_id, id);
+
+CREATE TABLE checkpoint_items_v13 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    checkpoint_id INTEGER NOT NULL REFERENCES checkpoints(id),
+    number INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN (
+        'overdue', 'drifting', 'next_step_missing', 'human_step_misplaced',
+        'blocker_finished', 'revisit_due', 'entry_not_updated', 'next_step_stale',
+        'checklist_open', 'deadline_near', 'deadline_passed', 'open_fog', 'log_line',
+        'friction')),
+    entry_id INTEGER REFERENCES entries(id),
+    fog_id INTEGER REFERENCES fog_items(id),
+    log_line_id INTEGER REFERENCES log_lines(id),
+    outcome TEXT CHECK (outcome IS NULL OR outcome IN (
+        'resolved', 'no-update-needed', 'still-current', 'still-open',
+        'no-promise', 'follow-up', 'none', 'recorded', 'on-track', 'still-needed')),
+    note TEXT,
+    settled_version_id INTEGER REFERENCES entry_versions(id),
+    settled_fog_event_id INTEGER REFERENCES fog_events(id),
+    details TEXT,
+    settled_at TEXT,
+    gid TEXT,
+    settled_applied_at TEXT,
+    CHECK ((entry_id IS NOT NULL) = (kind IN (
+        'overdue', 'drifting', 'next_step_missing', 'human_step_misplaced',
+        'blocker_finished', 'revisit_due', 'entry_not_updated', 'next_step_stale',
+        'checklist_open', 'deadline_near', 'deadline_passed'))),
+    CHECK ((fog_id IS NOT NULL) = (kind = 'open_fog')),
+    CHECK ((log_line_id IS NOT NULL) = (kind = 'log_line')),
+    CHECK ((outcome IS NULL) = (settled_at IS NULL))
+);
+INSERT INTO checkpoint_items_v13
+    SELECT id, checkpoint_id, number, kind, entry_id, fog_id, log_line_id, outcome, note,
+           settled_version_id, settled_fog_event_id, details, settled_at, gid,
+           settled_applied_at
+    FROM checkpoint_items;
+DROP TABLE checkpoint_items;
+ALTER TABLE checkpoint_items_v13 RENAME TO checkpoint_items;
+CREATE UNIQUE INDEX checkpoint_items_number ON checkpoint_items(checkpoint_id, number);
+CREATE INDEX checkpoint_items_entry ON checkpoint_items(entry_id, kind);
 "#;

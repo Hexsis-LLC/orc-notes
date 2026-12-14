@@ -256,6 +256,8 @@ mod given_an_entry_blocked_by_another {
                 "agent",
                 "--revisit",
                 "3d",
+                "--reason",
+                "Waits on the account.",
             ],
         );
         env.write(&["entry", "status", "e2", "done"]);
@@ -281,6 +283,8 @@ mod given_a_parked_entry_whose_revisit_time_has_passed {
                 "agent",
                 "--revisit",
                 "3d",
+                "--reason",
+                "Waits on the account.",
             ],
         );
         env.sql(
@@ -745,7 +749,7 @@ mod given_an_overdue_entry_with_no_next_step {
         let advice = advice();
         assert!(
             advice.contains(
-                "`orcnotes entry next e1 --next-step <text> --next-by <owner> --revisit <when> --session s1`"
+                "`orcnotes entry next e1 --next-step <text> --next-by <owner> --revisit <when> --reason <text> --session s1`"
             ),
             "{advice}"
         );

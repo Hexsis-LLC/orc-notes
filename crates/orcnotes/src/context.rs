@@ -182,6 +182,13 @@ impl Context {
         self.replaying.is_some()
     }
 
+    /// The wake trigger's version the replayed park was written against.
+    pub fn replayed_wake_since(&self) -> Option<orcnotes_core::park::WakeSince> {
+        self.replaying
+            .as_ref()
+            .and_then(|replaying| replaying.wake_since.clone())
+    }
+
     /// Whether a write of the command committed.
     pub fn committed(&self) -> bool {
         self.committed

@@ -66,6 +66,15 @@ impl Naming<'_> {
         )
     }
 
+    /// The version of the wake trigger `id` that a park written now is
+    /// written against, as the operation names it (ADR 0029).
+    fn wake_since(&self, id: &Option<String>) -> Result<Option<orcnotes_core::park::WakeSince>> {
+        match id {
+            Some(id) => orcnotes_core::park::since_now(self.conn, self.workspace_id()?, id),
+            None => Ok(None),
+        }
+    }
+
     fn fog(&self, id: &str) -> Result<Ref> {
         let number = orcnotes_core::fog::parse_id(id)?;
         self.one(
@@ -936,6 +945,7 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             human_note,
             next_step,
             revisit,
+            wake_on,
         } => {
             let workflow: String = n.conn.query_row(
                 "SELECT w.name FROM entries e JOIN workflows w ON w.id = e.workflow_id
@@ -950,6 +960,8 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
                 human_note: human_note.human_note.clone(),
                 next_step: n.optional(next_step)?,
                 revisit: revisit.clone(),
+                wake_on: wake_on.as_ref().map(|id| n.entry(id)).transpose()?,
+                wake_since: n.wake_since(wake_on)?,
             })?)
         }
         EntryCommand::Workflow {
@@ -980,19 +992,27 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             entry,
             next_step,
             revisit,
+            wake_on,
+            reason,
         } => Operation::EntryNext(n.body(op::EntryNext {
             entry: n.entry(entry)?,
             next_step: n.required(next_step)?,
             revisit: revisit.clone(),
+            wake_on: wake_on.as_ref().map(|id| n.entry(id)).transpose()?,
+            wake_since: n.wake_since(wake_on)?,
+            reason: reason.clone(),
         })?),
         EntryCommand::Touch {
             entry,
             note,
             revisit,
+            wake_on,
         } => Operation::EntryTouch(n.body(op::EntryTouch {
             entry: n.entry(entry)?,
             note: note.clone(),
             revisit: revisit.clone(),
+            wake_on: wake_on.as_ref().map(|id| n.entry(id)).transpose()?,
+            wake_since: n.wake_since(wake_on)?,
         })?),
         EntryCommand::Delete { entry, reason } => {
             Operation::EntryDelete(n.body(op::EntryReason {
@@ -1680,6 +1700,7 @@ pub fn command_of(
                 human_note: note_flags(&a.human_note),
                 next_step: n.optional(&a.next_step)?,
                 revisit: a.revisit.clone(),
+                wake_on: a.wake_on.as_ref().map(|id| n.entry(id)).transpose()?,
             })
         }
         Operation::EntryWorkflow(b) => {
@@ -1702,11 +1723,14 @@ pub fn command_of(
             entry: n.entry(&b.args.entry)?,
             next_step: n.required(&b.args.next_step)?,
             revisit: b.args.revisit.clone(),
+            wake_on: b.args.wake_on.as_ref().map(|id| n.entry(id)).transpose()?,
+            reason: b.args.reason.clone(),
         }),
         Operation::EntryTouch(b) => entry(EntryCommand::Touch {
             entry: n.entry(&b.args.entry)?,
             note: b.args.note.clone(),
             revisit: b.args.revisit.clone(),
+            wake_on: b.args.wake_on.as_ref().map(|id| n.entry(id)).transpose()?,
         }),
         Operation::EntryDelete(b) => entry(EntryCommand::Delete {
             entry: n.entry(&b.args.entry)?,

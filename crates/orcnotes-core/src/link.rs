@@ -376,6 +376,8 @@ pub fn replace_parent(
 }
 
 /// Removes a link, keeping `reason` on each version it writes (spec FR-027).
+/// Removing the "blocked by" link to the entry's wake trigger clears the
+/// trigger (wake-triggers-deadlines FR-007).
 /// For "part of" the target is optional and defaults to the entry's parent.
 /// It also works on a deleted entry of the acting session, so a link that
 /// blocks restoring the entry, such as an unfinished blocker, can be removed
@@ -427,6 +429,11 @@ pub fn unlink(
             )?;
             if removed == 0 {
                 return Err(missing());
+            }
+            // The trigger is one of the entry's blockers, so removing the
+            // link clears it (wake-triggers-deadlines FR-007).
+            if kind == LinkKind::BlockedBy {
+                crate::park::clear_trigger(conn, entry.row, other)?;
             }
             if kind == LinkKind::RelatedTo {
                 changed.push(other);

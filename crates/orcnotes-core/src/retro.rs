@@ -310,12 +310,16 @@ struct VersionRow {
     changed: Vec<String>,
     reason: Option<String>,
     snapshot: Snapshot,
+    /// The trigger's version the entry's park was written against, as this
+    /// version left it, or `None` with no trigger.
+    wake_on_version: Option<i64>,
 }
 
 /// Every version of the session's entries, oldest first per entry.
 fn versions(conn: &Connection, session: &Session) -> Result<Vec<VersionRow>> {
     let mut stmt = conn.prepare(
-        "SELECT e.id, e.number, e.title, v.session_id, v.written_at, v.changed, v.reason, v.snapshot
+        "SELECT e.id, e.number, e.title, v.session_id, v.written_at, v.changed, v.reason, v.snapshot,
+                v.wake_on_version
            FROM entry_versions v JOIN entries e ON e.id = v.entry_id
           WHERE e.session_id = ?1
           ORDER BY e.id, v.version",
@@ -333,6 +337,7 @@ fn versions(conn: &Connection, session: &Session) -> Result<Vec<VersionRow>> {
                 changed,
                 row.get(6)?,
                 snapshot,
+                row.get(8)?,
             ))
         })?
         .collect::<rusqlite::Result<
@@ -345,10 +350,22 @@ fn versions(conn: &Connection, session: &Session) -> Result<Vec<VersionRow>> {
                 String,
                 Option<String>,
                 String,
+                Option<i64>,
             )>,
         >>()?;
     let mut versions = Vec::new();
-    for (entry_row, number, title, session_id, written_at, changed, reason, snapshot) in rows {
+    for (
+        entry_row,
+        number,
+        title,
+        session_id,
+        written_at,
+        changed,
+        reason,
+        snapshot,
+        wake_on_version,
+    ) in rows
+    {
         let (Ok(changed), Ok(snapshot)) = (
             serde_json::from_str::<Vec<String>>(&changed),
             serde_json::from_str::<Snapshot>(&snapshot),
@@ -364,6 +381,7 @@ fn versions(conn: &Connection, session: &Session) -> Result<Vec<VersionRow>> {
             changed,
             reason,
             snapshot,
+            wake_on_version,
         });
     }
     Ok(versions)
@@ -601,8 +619,9 @@ fn summarize(spans: BTreeMap<i64, (i64, String, i64, bool)>) -> TimeSummary {
 /// The time the session's entries spent overdue in the window, computed
 /// from their versions against each status's current staleness rule: after
 /// each version, an unfinished entry is overdue from its rule's time after
-/// that version, or after its revisit time when later, until its next
-/// version or now.
+/// that version, or after its revisit time or its wake trigger's finish when
+/// later, until its next version or now. An entry parked until a trigger
+/// that hasn't finished, with no revisit time, is never overdue.
 fn overdue_time(
     conn: &Connection,
     session: &Session,
@@ -622,6 +641,7 @@ fn overdue_time(
     };
     let versions = versions(conn, session)?;
     let mut spans: BTreeMap<i64, (i64, String, i64, bool)> = BTreeMap::new();
+    let mut triggers: BTreeMap<(i64, Option<i64>), Option<String>> = BTreeMap::new();
     for (index, version) in versions.iter().enumerate() {
         let next = versions
             .get(index + 1)
@@ -633,10 +653,48 @@ fn overdue_time(
         let Some(rule) = rules.get(&(snapshot.workflow.clone(), snapshot.status.clone())) else {
             continue;
         };
-        let checked = std::cmp::max(
-            version.written_at.clone(),
-            snapshot.revisit_at.clone().unwrap_or_default(),
-        );
+        // Parked until a trigger that hasn't finished, with no revisit time
+        // to end it, the entry is never overdue; otherwise its rule counts
+        // from the latest of the version, its revisit time, and when its
+        // trigger finished (wake-triggers-deadlines FR-008, FR-010).
+        let ended = match &snapshot.wake_on {
+            Some(trigger) => {
+                let number = crate::entry::parse_id(trigger)?;
+                // Each version counts its own park from the trigger's
+                // version that park was written against, so an earlier park
+                // on the same trigger ends when the trigger finished before
+                // it was reopened (review round 2 of #228, L5).
+                let since = version.wake_on_version;
+                let ended = match triggers.get(&(number, since)) {
+                    Some(ended) => ended.clone(),
+                    None => {
+                        let ended = crate::park::trigger_ended_at(
+                            conn,
+                            session.workspace_id,
+                            number,
+                            since,
+                        )?
+                        .flatten();
+                        triggers.insert((number, since), ended.clone());
+                        ended
+                    }
+                };
+                if ended.is_none() && snapshot.revisit_at.is_none() {
+                    continue;
+                }
+                ended
+            }
+            None => None,
+        };
+        let checked = [
+            Some(version.written_at.clone()),
+            snapshot.revisit_at.clone(),
+            ended,
+        ]
+        .into_iter()
+        .flatten()
+        .max()
+        .unwrap_or_default();
         let Some(overdue_from) = plus(&checked, *rule) else {
             continue;
         };
