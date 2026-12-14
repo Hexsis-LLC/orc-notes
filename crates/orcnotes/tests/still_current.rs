@@ -649,6 +649,30 @@ mod given_an_overdue_entry_whose_next_step_isnt_stale {
     }
 }
 
+mod given_an_overdue_entry_whose_next_step_isnt_stale_confirmed {
+    use super::*;
+
+    mod when_a_checkpoint_runs {
+        use super::*;
+
+        /// The confirmation counted as a check, then `checkpoint run`
+        /// (review round 1 of #239, the Medium).
+        fn act() -> Env {
+            let env = with_e1_overdue_and_not_stale();
+            confirm(&env, &[]);
+            env.ok(&["--session", "s1", "checkpoint", "run"]);
+            env
+        }
+
+        #[test]
+        fn then_no_next_step_stale_item_names_it() {
+            let env = act();
+            let items = items_of(&env, "next_step_stale");
+            assert!(items.is_empty(), "{items:?}");
+        }
+    }
+}
+
 mod given_an_entry_neither_overdue_nor_stale {
     use super::*;
 

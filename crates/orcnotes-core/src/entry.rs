@@ -910,8 +910,9 @@ pub const NEXT_STEP_CONFIRMED_FIELD: &str = "next_step_confirmed";
 /// log line counting toward the entry's drift and no second version since
 /// its next step changed, so the step isn't stale), it is a repeat and
 /// changes nothing (`NO_CHANGE`, as a repeat), unless the entry is overdue:
-/// then it counts as a check, writing a `touched` version with `note` as its
-/// reason, as a repeat of `entry next` does.
+/// then it counts as a check, as a repeat of `entry next` does, restarting
+/// the drift count and staleness clock as a confirmation does and writing a
+/// `touched` version with `note` as its reason.
 pub fn confirm_next_step(
     conn: &Connection,
     workspace: &Workspace,
@@ -936,11 +937,17 @@ pub fn confirm_next_step(
     if !crate::checkpoint::next_step_stale(conn, entry.row)? {
         // A repeat that would resolve an overdue entry counts as a check,
         // as a repeat of `entry next` does, so it never exits 0 and leaves
-        // the entry overdue (review 1 of agent-friction, BUG-001).
-        if let Some(checked) =
-            check_if_overdue(conn, workspace, acting, &entry, Some(note.as_str()))?
-        {
-            return Ok(checked);
+        // the entry overdue (review 1 of agent-friction, BUG-001). It is
+        // still a confirmation, so it restarts the staleness clock first,
+        // leaving the check's `touched` version the only one since
+        // (review round 1 of #239).
+        if crate::staleness::resolves_overdue(conn, workspace, acting, Some(&entry.id))? {
+            restart_next_step_clock(conn, entry.row)?;
+            if let Some(checked) =
+                check_if_overdue(conn, workspace, acting, &entry, Some(note.as_str()))?
+            {
+                return Ok(checked);
+            }
         }
         return Err(Error::new(
             ErrorCode::NoChange,
@@ -952,12 +959,7 @@ pub fn confirm_next_step(
         .with_details(json!({"entry": entry.id}))
         .as_repeat());
     }
-    conn.execute(
-        "UPDATE entries SET next_step_changed_at = ?2,
-                next_step_log_mark = (SELECT MAX(id) FROM log_lines)
-          WHERE id = ?1",
-        params![entry.row, clock::now()],
-    )?;
+    restart_next_step_clock(conn, entry.row)?;
     version::write_entry_version(
         conn,
         entry.row,
@@ -968,6 +970,19 @@ pub fn confirm_next_step(
         },
     )?;
     load(conn, entry.row)
+}
+
+/// Restarts the drift count of the entry at `row` from the latest log line
+/// and its staleness clock from now, as a confirmation of its next step
+/// does (agent-friction FR-020).
+fn restart_next_step_clock(conn: &Connection, row: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE entries SET next_step_changed_at = ?2,
+                next_step_log_mark = (SELECT MAX(id) FROM log_lines)
+          WHERE id = ?1",
+        params![row, clock::now()],
+    )?;
+    Ok(())
 }
 
 /// The `NO_CHANGE` of a change that leaves `entry` in its status and would
