@@ -1405,13 +1405,21 @@ pub enum EntryCommand {
         revisit: Option<String>,
         /// Confirm the next step and its owner are still right, leaving them
         /// as they are: restarts the entry's drift count and staleness clock.
-        /// Needs --note; not with --next-step, --next-by, or --revisit.
-        #[arg(long, requires = "note", conflicts_with_all = ["next_step", "next_by", "revisit"])]
+        /// Needs --note; not with --next-step, --next-by, --revisit,
+        /// --wake-on, or --reason.
+        #[arg(
+            long,
+            requires = "note",
+            conflicts_with_all = ["next_step", "next_by", "revisit", "wake_on", "reason"]
+        )]
         still_current: bool,
         /// Why the next step is still right, kept as the version's reason;
         /// only with --still-current. (Without it --next-step and --next-by
         /// are required, so the conflicts refuse --note alone too.)
-        #[arg(long, conflicts_with_all = ["next_step", "next_by", "runs_on", "revisit"])]
+        #[arg(
+            long,
+            conflicts_with_all = ["next_step", "next_by", "runs_on", "revisit", "wake_on", "reason"]
+        )]
         note: Option<String>,
         /// Park the entry until another entry finishes or is deleted; with
         /// --revisit, until whichever comes first. Adds the "blocked by" link

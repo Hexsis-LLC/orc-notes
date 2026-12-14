@@ -694,6 +694,29 @@ mod given_an_entry_named_in_the_log {
     }
 
     #[test]
+    fn when_still_current_is_given_with_a_wake_trigger_then_it_exits_2() {
+        let env = setup();
+        env.write(&[
+            "entry",
+            "add",
+            "docs",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+        ]);
+        let run = confirm(&env, &["--wake-on", "e2"]);
+        assert_eq!(run.code, 2, "{}", run.stderr);
+    }
+
+    #[test]
+    fn when_still_current_is_given_with_a_park_reason_then_it_exits_2() {
+        let env = setup();
+        let run = confirm(&env, &["--reason", "Waits on the review."]);
+        assert_eq!(run.code, 2, "{}", run.stderr);
+    }
+
+    #[test]
     fn when_a_note_is_given_without_still_current_then_it_exits_2() {
         let env = setup();
         let run = env.run(&[
