@@ -2390,7 +2390,7 @@ mod given_the_agent_friction_fields {
 
         assert_eq!(
             shape(&listed["data"]),
-            "{entries:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,matched_in:[_],needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],finished_matches:_,fog:[]}"
+            "{entries:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,matched_in:[_],needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],finished_matches:_,fog:[]}"
         );
     }
 
