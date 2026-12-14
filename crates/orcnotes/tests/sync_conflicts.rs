@@ -2016,3 +2016,149 @@ mod given_the_pc_parked_its_entry_behind_the_macs_write_to_e1 {
         assert_eq!(parked, vec![json!(false); 3]);
     }
 }
+
+/// The mac adds an entry, returned as e2, and every machine catches up; the pc merges `todo` into
+/// `doing`, which moves e1 into `doing`, and syncs; the mac, before
+/// receiving that, moves e1 into `doing` with a next step and `park`, where
+/// `<e2>` stands for e2; then
+/// every machine catches up. Replayed after the merge, the mac's move
+/// moves nothing (review round 2 of #228, M2).
+fn a_park_on_a_move_the_pcs_merge_made(park: &[&str]) -> (Machines, String) {
+    {
+        let machines = setup();
+        let Machines { mac, pc, .. } = &machines;
+        let added = json_in(
+            mac,
+            "s1",
+            &[
+                "entry",
+                "add",
+                "Review the parser",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ],
+        );
+        let e2 = added["data"]["entry"]["id"].as_str().unwrap().to_owned();
+        let park: Vec<&str> = park
+            .iter()
+            .map(|arg| if *arg == "<e2>" { e2.as_str() } else { arg })
+            .collect();
+        machines.sync_all();
+        json_in(
+            pc,
+            "p1",
+            &[
+                "workflow",
+                "status",
+                "merge",
+                "work",
+                "todo",
+                "--into",
+                "doing",
+                "--reason",
+                "One status for open work.",
+            ],
+        );
+        pc.ok(&["sync", "now"]);
+        let mut args = vec![
+            "entry",
+            "status",
+            "e1",
+            "doing",
+            "--next-step",
+            "Ship once reviewed.",
+            "--next-by",
+            "agent",
+        ];
+        args.extend_from_slice(&park);
+        args.extend(["--reason", "Waits on the review."]);
+        json_in(mac, "s1", &args);
+        machines.sync_all();
+        (machines, e2)
+    }
+}
+
+/// e1 as the mac, the pc, and the box's copy of the mac show it.
+fn e1_everywhere(machines: &Machines) -> Vec<Value> {
+    let copy = ["--machine", "mac", "--workspace", "repo"];
+    vec![
+        json(&machines.mac, &["entry", "show", "e1"])["entry"].clone(),
+        json(&machines.pc, &["entry", "show", "e1"])["entry"].clone(),
+        json(
+            &machines.bx,
+            &[&copy[..], &["entry", "show", "e1"]].concat(),
+        )["entry"]
+            .clone(),
+    ]
+}
+
+mod given_the_mac_parked_e1_on_a_move_the_pcs_merge_made {
+    use super::*;
+
+    mod when_it_parked_e1_on_e2 {
+        use super::*;
+
+        fn act() -> (Machines, String) {
+            a_park_on_a_move_the_pcs_merge_made(&["--wake-on", "<e2>"])
+        }
+
+        #[test]
+        fn then_no_machine_lists_a_conflict() {
+            let (machines, _) = act();
+
+            assert_eq!(
+                (ids(&machines.mac), ids(&machines.pc), ids(&machines.bx)),
+                (vec![], vec![], vec![])
+            );
+        }
+
+        #[test]
+        fn then_every_machine_and_the_boxs_copy_hold_the_park_and_the_next_step() {
+            let (machines, e2) = act();
+
+            let shown: Vec<(Value, Value)> = e1_everywhere(&machines)
+                .into_iter()
+                .map(|entry| {
+                    (
+                        entry["wake_on"]["entry"].clone(),
+                        entry["next_step"].clone(),
+                    )
+                })
+                .collect();
+
+            assert_eq!(shown, vec![(json!(e2), json!("Ship once reviewed.")); 3]);
+        }
+    }
+
+    mod when_it_parked_e1_until_a_revisit {
+        use super::*;
+
+        fn act() -> Machines {
+            a_park_on_a_move_the_pcs_merge_made(&["--revisit", "3d"]).0
+        }
+
+        #[test]
+        fn then_no_machine_lists_a_conflict() {
+            let machines = act();
+
+            assert_eq!(
+                (ids(&machines.mac), ids(&machines.pc), ids(&machines.bx)),
+                (vec![], vec![], vec![])
+            );
+        }
+
+        #[test]
+        fn then_every_machine_and_the_boxs_copy_hold_the_revisit_and_the_next_step() {
+            let machines = act();
+
+            let shown: Vec<(bool, Value)> = e1_everywhere(&machines)
+                .into_iter()
+                .map(|entry| (entry["revisit_at"].is_string(), entry["next_step"].clone()))
+                .collect();
+
+            assert_eq!(shown, vec![(true, json!("Ship once reviewed.")); 3]);
+        }
+    }
+}
