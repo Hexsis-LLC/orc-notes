@@ -2,7 +2,7 @@
 
 - Track: `agent-friction`
 - Spec revision: 4
-- Plan revision: 4
+- Plan revision: 5
 - Status: proposed
 
 The track declares no Cadre dependency. Each delivery phase reaches `main` in its own pull request, which the orchestrator merges with a merge commit, never a squash, so every commit Cadre records stays reachable. Phase 1 runs on the branch `feat/reduce-agent-friction` in this checkout. Phase 2 starts from `main` once phase 1's pull request has merged, on `feat/reduce-agent-friction-p2`; if it must start sooner, it stacks on phase 1's branch and is retargeted at `main` when that merges. Phase 3 starts from `main` once phase 2's pull request and sync phase 6's ([#206](https://github.com/Hexsis-LLC/orc-notes/pull/206)) have merged, on `feat/reduce-agent-friction-p3`. A branch takes `main` by merging it, never by rebasing.
@@ -111,12 +111,12 @@ A log line can declare that it promises nothing, and a declared `log add` goes t
 - [x] T3.8 Update `skills/orcnotes/SKILL.md` (Session log, Checkpoints, Next steps, Drift, Human notes, the order of refusals) and its tests; `docs/development/cli.md`; `docs/product/overview.md`; ADR 0019 with a dated note for the three body versions; and ADR 0002 with a dated note for the schema step. Run the agreement search over `docs/`, the skill, and `.cadre/product.md` for the commands changed, and record its result in the learning. Run `task fmt` (FR-017). <!-- commit: 2c5e09de32e83980f01b1395e8e504653c03895b -->
   - Task dependencies: T3.3, T3.4, T3.5, T3.6, T3.7
   - Commit group: p3-skill-docs
-- [ ] T3.9 Run `task bench` and the affected checks, push, and open the phase's pull request to `main`, saying what was and wasn't checked. Read CI's `task check` conclusion at the head with `gh` and fix until it is green (NFR-001, NFR-002, AC-012).
+- [x] T3.9 Run `task bench` and the affected checks, push, and open the phase's pull request to `main`, saying what was and wasn't checked. Read CI's `task check` conclusion at the head with `gh` and fix until it is green (NFR-001, NFR-002, AC-012). <!-- commit: dc8fba97fe2fd18a71bd41487c46ee40ab1f865c -->
   - Task dependencies: T3.8
   - Commit group: p3-pull-request
-- [ ] T3.10 User Manual Verification
+- [x] T3.10 User Manual Verification <!-- commit: dc8fba97fe2fd18a71bd41487c46ee40ab1f865c -->
 
-- Phase completion commit: pending
+- Phase completion commit: `dc8fba97fe2fd18a71bd41487c46ee40ab1f865c`
 
 ## Phase 4: Track-level User Manual Verification
 
@@ -124,7 +124,43 @@ A log line can declare that it promises nothing, and a declared `log add` goes t
 
 The agents verify the complete track against the approved specification and acceptance criteria, headless and with test data.
 
-- [ ] T4.1 User Manual Verification
+- [x] T4.1 User Manual Verification <!-- commit: 47526da6cdae12b7e86663de86769a5bbeb34624 -->
+
+- Phase completion commit: `47526da6cdae12b7e86663de86769a5bbeb34624`
+
+## Phase 5: Review remediation 1, an overdue confirmation and the drift wording
+
+- Phase dependencies: P4
+
+### Outcome
+
+Review cycle 1's two bugs (`bugs/review-1.md`) are fixed. `entry next --still-current` with nothing to confirm counts as a check of an overdue entry, as a repeat of `entry next` does, so it writes a `touched` version and the session's other writes go through. The drift wording says the count runs from when the next step last changed or was confirmed, in the refusals, the glossary, the skill, and the overview. This phase starts from `main` on its own branch and merges through its own pull request with a merge commit.
+
+Manual verification:
+- BUG-001's reproduction, on temporary data: after `--still-current` on the overdue e1, `entry edit e2` succeeds, and the same command on an entry that isn't overdue still gives `changed: false`;
+- BUG-002's reproduction: the refusal after a confirmation and three more lines says "since its next step last changed or was confirmed";
+- the touched crates' tests pass, and CI's `task check` is green at the pull request's head.
+
+- [ ] T5.1 Test first, Given/When/Then with `gwt-tester`, in `crates/orcnotes`: given an overdue entry whose next step isn't stale, when `entry next --still-current --note` runs, then its latest version's changed field is `touched` with the note as its reason, and the session's next write to another entry isn't refused with `ENTRIES_OVERDUE`; given an entry that isn't overdue, the repeat still exits 0 with `changed: false` and writes no version. Then, in `orcnotes-core`'s `entry::confirm_next_step`, call `check_if_overdue` with the note in the repeat case before returning `NO_CHANGE`. Add one sentence to the skill's Next steps section saying that on an overdue entry with nothing to confirm, `--still-current` counts as a check, as a repeat of `entry next` does, with a `skill_text` test (BUG-001, `still-current-overdue-repeat`, FR-021).
+  - Task dependencies: none
+  - Commit group: still-current-overdue
+- [ ] T5.2 Test first, Given/When/Then: a `log add --entry` refused after a confirmation and three more lines says the count runs since the entry's next step last changed or was confirmed. Then change the wording in `crates/orcnotes-core/src/drift.rs`'s one-entry and several-entry `ENTRY_DRIFTING` messages, `GLOSSARY.md`'s **Drift**, the opening of the skill's Drift section, and `docs/product/overview.md`'s drift bullet. Update each test that pins the old message so it still asserts only what its name says, and run `task fmt` (BUG-002, `drift-wording-after-confirmation`, FR-017, FR-020).
+  - Task dependencies: none
+  - Commit group: drift-wording
+- [ ] T5.3 Run the affected checks: the `orcnotes-core` and `orcnotes` tests these tasks touch, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, and `scripts/check-names.sh` after `git add`. Push, open the phase's pull request to `main` saying what was and wasn't checked, read CI's `task check` conclusion at its head with `gh`, and fix until it is green.
+  - Task dependencies: T5.1, T5.2
+  - Commit group: p5-pull-request
+- [ ] T5.4 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 6: Track-level User Manual Verification
+
+### Outcome
+
+The agents verify the complete track again, after review remediation 1, against the approved specification and acceptance criteria, headless and with test data, as Phase 4 did: each AC in its own new workspace on temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`, with `target/debug/orcnotes` built from `main` after Phase 5's merge, the two reproductions in `bugs/review-1.md` now giving the approved results, and CI's `task check` green at that head.
+
+- [ ] T6.1 User Manual Verification
 
 - Phase completion commit: pending
 

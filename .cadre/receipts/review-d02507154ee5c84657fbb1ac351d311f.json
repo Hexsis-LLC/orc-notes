@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "operationId": "review-d02507154ee5c84657fbb1ac351d311f",
+  "kind": "review",
+  "status": "completed",
+  "approvalDigest": "7e1bb1cfbf2cb331eb4fb5018279896631595e8a59f3b57784313e581b1e193d",
+  "baseCommit": "3379c1c1ec35acb2245b394dacbb8e12dcdb4c49",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "75943c8964ca7d46e544f8ffe376cfdbc91c80eee7ff97382d578fc6bfcae9cb"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/bugs/review-1.md",
+      "sha256": "9b164336b57e0ddf59045564ad6cfdde49fcdf8e3d072455afdbd23dbec719df"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/dependency-context.json",
+      "sha256": "e6d783b222aabe3c731258b755cae74f541478dc2b1648d21f4df27ac8ca8502"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/learning.md",
+      "sha256": "b053c9e817702946b98fe3a183d682370be65ddb1acd4e4bff517a1618c553ed"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/plan.md",
+      "sha256": "1cceed1824adabe3567fbbfe952de676d1f8624f7205a54020a4fab609bb15df"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/state.json",
+      "sha256": "285852dfdd3fb8c55b45eef0673c1c5dfbc5fee8375e957a54f09560c2113fcb"
+    }
+  ]
+}
