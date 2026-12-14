@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "operationId": "revise-25847bd1441d28957dd760aba3cedf9d",
+  "kind": "revise",
+  "status": "completed",
+  "approvalDigest": "c1ca7d202d66bc6368d6fe26eefeeb6b616da677f8dd20cb4bb08a65a52eee2b",
+  "baseCommit": "362367133bbeff1f8d9d2d360f278012585203d5",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "19f0b93358562c43e11a1c7355969ee87fd2a98f98e7aee30b37957c64adcf7d"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/dependency-context.json",
+      "sha256": "8244cdbb2ab7abf6cae59a7edddca8ec2747261765a33aea70eb9f26df1ad71a"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/learning.md",
+      "sha256": "38f2c296cfc267e57e45d1289ec2c938e091e453278a2cc31ce49455f8ece0df"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/plan.md",
+      "sha256": "2d17cbf5e1c3c352c0ea641fa7de8f11f0cb14e31435cb3183fbbeb59c2d210b"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/revisions/revision-2.md",
+      "sha256": "8936f22affa6af0587118d5a69df090e5fe2237ca1bb0813a8ba32a6cf387510"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/spec.md",
+      "sha256": "a94c786ef2692a18c00830c346ec92e111b87b8d2ab6b602d13caa05847aa4ff"
+    },
+    {
+      "path": ".cadre/tracks/harness-agent-skills/state.json",
+      "sha256": "52babe2fca1acf6654edc89c20e2abf7d70ad6b2c3d2bafe041a26de62eb763b"
+    }
+  ]
+}
