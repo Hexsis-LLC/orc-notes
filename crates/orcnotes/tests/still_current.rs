@@ -310,6 +310,19 @@ mod given_a_drifting_entry {
         }
 
         #[test]
+        fn then_its_rule_says_a_confirmation_clears_drift() {
+            let (_, run) = act();
+            let refused = run.json();
+            let message = refused["error"]["message"].as_str().unwrap_or_default();
+            assert!(
+                message.contains(
+                    "a drifting entry takes no other write until its next step changes or is confirmed, or it finishes"
+                ),
+                "{message}"
+            );
+        }
+
+        #[test]
         fn then_its_still_current_command_run_as_given_succeeds() {
             let (env, run) = act();
             let refused = run.json();

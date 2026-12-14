@@ -186,7 +186,7 @@ pub(crate) fn ensure_none_drifting(conn: &Connection, rows: &[i64]) -> Result<()
         })?
         .collect::<rusqlite::Result<_>>()?
     };
-    let rule = "a drifting entry takes no other write until its next step changes or it finishes";
+    let rule = "a drifting entry takes no other write until its next step changes or is confirmed, or it finishes";
     let message = match drifting.as_slice() {
         [] => return Ok(()),
         [one] => format!(
