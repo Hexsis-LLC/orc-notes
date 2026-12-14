@@ -399,9 +399,6 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
     }
 }
 
-/// `entry checklist add`, `tick`, and `waive`: writes to the entry they
-/// name, which go through an open checkpoint for a pending item's entry
-/// (retro-findings FR-010 to FR-012, FR-019).
 /// `entry deadline set` and `entry deadline clear`: session writes on the
 /// entry, so they go through while a checkpoint item about it is pending,
 /// and settle its deadline items (wake-triggers-deadlines FR-013, FR-017).
@@ -453,6 +450,9 @@ fn deadline(command: &DeadlineCommand, ctx: &mut Context) -> CommandResult {
     Ok(output.with_instructions(due))
 }
 
+/// `entry checklist add`, `tick`, and `waive`: writes to the entry they
+/// name, which go through an open checkpoint for a pending item's entry
+/// (retro-findings FR-010 to FR-012, FR-019).
 fn checklist(command: &ChecklistCommand, ctx: &mut Context) -> CommandResult {
     match command {
         ChecklistCommand::Add {
