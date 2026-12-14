@@ -173,6 +173,26 @@ fn conflicts(env: &Env) -> Vec<Value> {
         .clone()
 }
 
+/// Runs on `env` the first command in a refusal's `message` that holds
+/// `needle`, as the message prints it in backquotes, with `<why>` and
+/// `<harness>` filled in, and returns its envelope.
+fn follow(env: &Env, message: &Value, needle: &str, harness: &str) -> Value {
+    let message = message.as_str().unwrap();
+    let advised = message
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .find(|span| span.contains(needle))
+        .unwrap_or_else(|| panic!("no `{needle}` in {message}"));
+    let filled = advised
+        .replace("<why>", "'Following the advice.'")
+        .replace("<harness>", harness);
+    let words = support::shell_words(&filled);
+    let mut all = vec!["--json"];
+    all.extend(words.iter().skip(1).map(String::as_str));
+    env.run(&all).json()
+}
+
 /// The IDs of the sync conflicts `env` lists.
 fn ids(env: &Env) -> Vec<Value> {
     conflicts(env)
@@ -976,6 +996,76 @@ mod given_the_pc_wrote_in_s1_after_moving_it_and_the_macs_queued_lines_conflict 
     }
 
     #[test]
+    fn then_the_mac_is_offered_only_the_drop() {
+        let machines = act();
+        let id = the_macs_conflict(&machines);
+
+        assert_eq!(
+            conflicts(&machines.mac)[0]["commands"],
+            serde_json::json!([format!(
+                "orcnotes sync settle {} --drop --reason <why>",
+                id.as_str().unwrap()
+            )])
+        );
+    }
+
+    #[test]
+    fn when_the_mac_redoes_it_then_it_is_refused_as_invalid_input() {
+        let machines = act();
+        let id = the_macs_conflict(&machines);
+
+        let error = refused(
+            &machines.mac,
+            &[
+                "sync",
+                "settle",
+                id.as_str().unwrap(),
+                "--redo",
+                "--reason",
+                "Try again.",
+            ],
+        );
+
+        assert_eq!(error["code"], "INVALID_INPUT");
+    }
+
+    #[test]
+    fn when_the_mac_follows_its_held_refusals_advice_then_the_conflict_is_settled() {
+        let machines = act();
+        let error = refused(
+            &machines.mac,
+            &["--session", "s1", "log", "add", "Still the mac."],
+        );
+
+        follow(
+            &machines.mac,
+            &error["message"],
+            "sync settle",
+            "claude-code",
+        );
+
+        assert!(!conflicts(&machines.mac)[0]["settled"].is_null(), "{error}");
+    }
+
+    #[test]
+    fn when_the_mac_follows_its_refusals_advice_after_the_drop_then_s1_runs_on_the_mac() {
+        let machines = dropped();
+        let error = refused(
+            &machines.mac,
+            &["--session", "s1", "log", "add", "Still the mac."],
+        );
+
+        follow(
+            &machines.mac,
+            &error["message"],
+            "session resume",
+            "claude-code",
+        );
+
+        assert_eq!(machine_of(&machines.mac, "s1"), "mac");
+    }
+
+    #[test]
     fn when_the_mac_writes_in_s1_again_then_it_is_refused_as_held() {
         let machines = act();
 
@@ -1097,5 +1187,49 @@ mod given_the_mac_queued_a_resume_of_s1_with_a_reason_before_the_pc_moved_it {
                 Value::from("SESSION_ON_OTHER_MACHINE")
             )]
         );
+    }
+}
+
+/// Review round 1 of #234, L1: the mac's session `night shift`, whose name
+/// is two shell words.
+mod given_the_macs_session_night_shift_on_the_pc {
+    use super::*;
+
+    const NAME: &str = "night shift";
+
+    fn night_shift() -> Machines {
+        let machines = setup();
+        machines
+            .mac
+            .ok(&["session", "start", NAME, "--harness", "claude-code"]);
+        machines.mac.ack_pending(NAME);
+        machines.sync_all();
+        machines
+    }
+
+    #[test]
+    fn when_the_pc_resumes_it_without_a_reason_then_the_advised_resume_runs_as_printed() {
+        let machines = night_shift();
+        let error = refused(
+            &machines.pc,
+            &["session", "resume", NAME, "--harness", "pi"],
+        );
+
+        let resumed = follow(&machines.pc, &error["message"], "session resume", "pi");
+
+        assert_eq!(resumed["ok"], true, "{resumed}");
+    }
+
+    #[test]
+    fn when_the_pc_writes_in_it_then_the_advised_resume_runs_as_printed() {
+        let machines = night_shift();
+        let error = refused(
+            &machines.pc,
+            &["--session", NAME, "log", "add", "From the pc."],
+        );
+
+        let resumed = follow(&machines.pc, &error["message"], "session resume", "pi");
+
+        assert_eq!(resumed["ok"], true, "{resumed}");
     }
 }
