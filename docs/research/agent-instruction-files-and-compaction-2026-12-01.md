@@ -1,6 +1,6 @@
 # Agent instruction files and compaction, 2026-12-01
 
-> Amended on 2026-12-14: [agent-skills-per-harness-2026-12-14.md](agent-skills-per-harness-2026-12-14.md) confirms both renames from the vendors' own pages, and finds that at `openai/codex` commit `4a0dc51` Codex builds its `AGENTS.md` chain once per run and reruns discovery only when the environment, trust, or `project_doc_max_bytes` changes, so this note's finding that Codex rereads the file from disk after compaction is unconfirmed there.
+> Amended on 2026-12-14: [agent-skills-per-harness-2026-12-14.md](agent-skills-per-harness-2026-12-14.md) confirms both renames from the vendors' own pages, and finds that at `openai/codex` commit `4a0dc51` Codex builds its `AGENTS.md` chain once per run and reruns discovery only when the environment, trust, or `project_doc_max_bytes` changes, so this note's finding that Codex rereads the file from disk after compaction is unconfirmed there. The track that note informs installs the skill for each harness ([decision](../product-decisions.md#install-the-orc-notes-skill-for-each-managed-harness)).
 
 > Amended on 2026-12-12: the harness set is no longer closed; agents register other harnesses with `orcnotes harness add` ([decision](../product-decisions.md#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses)).
 

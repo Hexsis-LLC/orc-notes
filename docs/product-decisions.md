@@ -87,7 +87,7 @@ Changed on 2026-12-04: a workspace for work outside any repository now keeps the
 
 Changed on 2026-12-12: a checkout can join another machine's workspace for the same repository with `orcnotes workspace link`, and leave it with `orcnotes workspace unlink` ([decision](#share-a-workspace-per-checkout-with-workspace-link)); and two workspaces for one repository, one made on each machine, can merge into one, with the owner's words ([decision](#merge-two-workspaces-for-one-repository-with-the-owners-words)). There is still no team sharing: only the owner's own machines link a workspace.
 
-Confirmed on 2026-12-14: Orc Notes' skill copies stay out of repositories too. The CLI writes only the user-level copies, and checks the per-project copies others made ([decision](#install-the-orc-notes-skill-for-each-managed-harness), Q3).
+Changed on 2026-12-14: confirmed for the skill: Orc Notes' skill copies stay out of repositories too. The CLI writes only the user-level copies, and checks the per-project copies others made ([decision](#install-the-orc-notes-skill-for-each-managed-harness), Q3).
 
 ## Let agents define and evolve their own workflows
 
@@ -1013,7 +1013,7 @@ Accepted on 2026-12-14. The planning of the Cadre track `harness-agent-skills`, 
 - **Q10, built-in harnesses:** `antigravity` and `grok-build` become built in ([decision](#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses)).
 - **Q11, the overview:** it already says the CLI writes only Claude Code's copy, and this track makes Codex's real.
 
-This narrows [Install and update the skill from the CLI](#install-and-update-the-skill-from-the-cli) and [Gate writes on a current, acknowledged skill](#gate-writes-on-a-current-acknowledged-skill), and confirms [Scope workspaces to repositories and keep data out of them](#scope-workspaces-to-repositories-and-keep-data-out-of-them) and [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work). The track builds it after `agent-friction`, `sync-service` phases 6 and 7, and `wake-triggers-deadlines`; until then, the CLI and the app behave as before.
+This narrows [Install and update the skill from the CLI](#install-and-update-the-skill-from-the-cli), [Gate writes on a current, acknowledged skill](#gate-writes-on-a-current-acknowledged-skill), and [Show each session's overview in the app, and let agents register harnesses](#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses), and confirms [Scope workspaces to repositories and keep data out of them](#scope-workspaces-to-repositories-and-keep-data-out-of-them) and [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work). The track builds it after `agent-friction`, `sync-service` phases 6 and 7, and `wake-triggers-deadlines`; until then, the CLI and the app behave as before.
 
 ## Open
 
