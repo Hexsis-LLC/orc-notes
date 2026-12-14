@@ -13,6 +13,7 @@ use crate::clock;
 use crate::entry::{self, Entry};
 use crate::error::{Error, ErrorCode, Result};
 use crate::link::{self, LinkKind};
+use crate::renamed::{code_span, flag};
 use crate::version::entry_id;
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -185,10 +186,10 @@ impl<'a> ParkGiven<'a> {
     pub fn advice_flags(&self) -> String {
         let mut flags = String::new();
         if let Some(trigger) = self.wake_on {
-            flags.push_str(&format!(" --wake-on {trigger}"));
+            flags.push_str(&format!(" {}", flag("wake-on", trigger)));
         }
         if let Some(revisit) = self.revisit {
-            flags.push_str(&format!(" --revisit {revisit}"));
+            flags.push_str(&format!(" {}", flag("revisit", revisit)));
         }
         flags
     }
@@ -219,7 +220,9 @@ impl Park {
 /// (`ENTRY_NOT_FOUND`, `LINK_SELF`), live and unfinished (`WAKE_ON_FINISHED`).
 /// The reason and the trigger's state are the writer's checks alone
 /// (FR-034). `retry` gives the command to run again with the park flags it
-/// is given, and the command's own reason flag, for the advice.
+/// is given, each with a space before it, and the command's own reason
+/// flag, for the advice, quoted with the advice helpers so a name starting
+/// with `-` or holding a backtick stays one word.
 pub(crate) fn resolve(
     conn: &Connection,
     workspace: &Workspace,
@@ -231,9 +234,9 @@ pub(crate) fn resolve(
         return Err(Error::new(
             ErrorCode::ReasonRequired,
             format!(
-                "parking {} needs a reason, kept as its park reason until the park is cleared; run `{}`",
+                "parking {} needs a reason, kept as its park reason until the park is cleared; run {}",
                 entry.id,
-                retry(given.advice_flags().trim_start())
+                code_span(&retry(&given.advice_flags()))
             ),
         )
         .with_details(json!({"entry": entry.id})));
@@ -281,18 +284,15 @@ fn trigger(
             } else {
                 format!("finished in '{status}'")
             };
-            let flags = ParkGiven {
-                wake_on: None,
-                revisit: Some("<when>"),
-                ..given
-            }
-            .advice_flags();
+            // The revisit time is a placeholder, given as it is, in place
+            // of the trigger and any revisit time this park gave.
+            let flags = " --revisit <when>";
             return Err(Error::new(
                 ErrorCode::WakeOnFinished,
                 format!(
-                    "{id} is already {state}, so there is nothing left for {} to wait for; to park it until a time instead, run `{}`",
+                    "{id} is already {state}, so there is nothing left for {} to wait for; to park it until a time instead, run {}",
                     entry.id,
-                    retry(flags.trim_start())
+                    code_span(&retry(flags))
                 ),
             )
             .with_details(json!({

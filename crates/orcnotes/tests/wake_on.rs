@@ -460,3 +460,79 @@ mod given_the_macs_entry_parked_on_another_held_in_the_pcs_copy {
         assert_eq!(shown(&pc)["park_reason"], json!("Waits on the review."));
     }
 }
+
+// A status named `-x` reads as a flag, so the park's advice gives the
+// positional arguments after `--`.
+mod given_a_status_named_dash_x_reached_from_doing {
+    use super::*;
+
+    /// [`setup`], with `-x` in `work`, reached from `doing`.
+    fn dash_x() -> Env {
+        let env = setup();
+        env.write(&[
+            "workflow",
+            "status",
+            "add",
+            "--group",
+            "in_progress",
+            "--",
+            "work",
+            "-x",
+        ]);
+        env.write(&[
+            "workflow",
+            "transition",
+            "add",
+            "work",
+            "--from",
+            "doing",
+            "--to=-x",
+        ]);
+        env
+    }
+
+    /// Moves e1 to `-x`, parked on e2 without a reason.
+    fn park_into_dash_x(env: &Env) -> Run {
+        s1(
+            env,
+            &[
+                "entry",
+                "status",
+                "--next-step",
+                "Ship once reviewed.",
+                "--next-by",
+                "agent",
+                "--wake-on",
+                "e2",
+                "--",
+                "e1",
+                "-x",
+            ],
+        )
+    }
+
+    #[test]
+    fn when_e1_is_parked_into_it_without_a_reason_then_the_advice_gives_the_status_after_a_double_dash()
+     {
+        let refused = park_into_dash_x(&dash_x());
+        assert_eq!(
+            advised(&refused),
+            "orcnotes entry status --wake-on e2 --reason <text> --next-step <text> --next-by <owner> --session s1 -- e1 -x"
+        );
+    }
+
+    #[test]
+    fn when_that_advice_is_followed_then_e1_waits_on_e2() {
+        let env = dash_x();
+        let refused = park_into_dash_x(&env);
+
+        let run = follow(&env, &advised(&refused));
+
+        assert_eq!(
+            (run.code, e1(&env)["wake_on"]["entry"].clone()),
+            (0, json!("e2")),
+            "{}",
+            run.stdout
+        );
+    }
+}

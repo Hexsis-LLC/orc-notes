@@ -760,11 +760,14 @@ pub fn set_next_step_with(
     ensure_in_acting_session(conn, &entry, acting)?;
     refuse_next_step_when_finished(&entry)?;
     let resolved = crate::park::resolve(conn, workspace, &entry, park, |flags| {
-        format!(
-            "orcnotes entry next {} {} {flags} --reason <text> --session {}",
-            entry.id,
-            next_step::FLAGS,
-            acting.name
+        command(
+            "orcnotes entry next",
+            &[Arg::Name(&entry.id)],
+            &format!(
+                " {}{flags} --reason <text> {}",
+                next_step::FLAGS,
+                flag("session", &acting.name)
+            ),
         )
     })?;
     let park_changed = !resolved.is_current(&entry);
@@ -801,18 +804,21 @@ fn only_clears_trigger(entry: &Entry, wake: &crate::park::WakeOn) -> Error {
     let revisit = entry
         .revisit_at
         .as_deref()
-        .map(|at| format!(" --revisit {at}"))
+        .map(|at| format!(" {}", flag("revisit", at)))
         .unwrap_or_default();
     let advice = if entry.parked {
         format!(
-            "To keep the park, so the change repeats exactly, give `--wake-on {}{revisit}`",
-            wake.entry
+            "To keep the park, so the change repeats exactly, give {}",
+            code_span(&format!("{}{revisit}", flag("wake-on", &wake.entry)))
         )
     } else {
         format!(
-            "Its park has ended: run `orcnotes entry next {} {}`, which clears it, or add `--revisit <when> --reason <text>` to that command to park it again",
-            entry.id,
-            next_step::FLAGS
+            "Its park has ended: run {}, which clears it, or add `--revisit <when> --reason <text>` to that command to park it again",
+            code_span(&command(
+                "orcnotes entry next",
+                &[Arg::Name(&entry.id)],
+                &format!(" {}", next_step::FLAGS)
+            ))
         )
     };
     Error::new(
@@ -2015,12 +2021,14 @@ pub fn set_status_with(
     let workflow = workflow::get(conn, workspace, &entry.workflow)?;
     let target = workflow.status(status)?.clone();
     let retry = |flags: &str| {
-        format!(
-            "orcnotes entry status {} {} {flags}{} --session {}",
-            entry.id,
-            target.name,
-            notes.advice_flags_parking(),
-            acting.name
+        command(
+            "orcnotes entry status",
+            &[Arg::Name(&entry.id), Arg::Name(&target.name)],
+            &format!(
+                "{flags}{} {}",
+                notes.advice_flags_parking(),
+                flag("session", &acting.name)
+            ),
         )
     };
     if target.name == entry.status {
@@ -3640,9 +3648,10 @@ pub fn touch_with(
     };
     if park.parks() {
         let resolved = crate::park::resolve(conn, workspace, &entry, park, |flags| {
-            format!(
-                "orcnotes entry touch {} --note <text> {flags} --session {}",
-                entry.id, acting.name
+            command(
+                "orcnotes entry touch",
+                &[Arg::Name(&entry.id)],
+                &format!(" --note <text>{flags} {}", flag("session", &acting.name)),
             )
         })?;
         crate::park::write(conn, &entry, &resolved)?;
