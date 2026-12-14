@@ -1,5 +1,7 @@
 # Agent instruction files and compaction, 2026-12-01
 
+> Amended on 2026-12-14: [agent-skills-per-harness-2026-12-14.md](agent-skills-per-harness-2026-12-14.md) confirms both renames from the vendors' own pages, and finds that at `openai/codex` commit `4a0dc51` Codex builds its `AGENTS.md` chain once per run and reruns discovery only when the environment, trust, or `project_doc_max_bytes` changes, so this note's finding that Codex rereads the file from disk after compaction is unconfirmed there.
+
 > Amended on 2026-12-12: the harness set is no longer closed; agents register other harnesses with `orcnotes harness add` ([decision](../product-decisions.md#show-each-sessions-overview-in-the-app-and-let-agents-register-harnesses)).
 
 > Amended on 2026-12-02: the owner removed the instruction block and the harness hooks before any release, so these findings no longer drive a design. Orc Notes recovers an agent's context through the CLI's context check alone, which works the same in every harness ([decision](../product-decisions.md#recover-an-agents-context-after-compaction-in-any-harness), [ADR 0022](../adr/0022-compaction-recovery.md)). The findings stand as observed on 2026-12-01.

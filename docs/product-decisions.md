@@ -989,4 +989,18 @@ Revision 2 of the track carries out 1 to 5, with one schema step and new sync bo
 
 ## Open
 
-Nothing is open.
+### The Orc Notes skill for each managed harness
+
+Raised on 2026-12-14 by the planning of the Cadre track `harness-agent-skills`, after the owner said "Plan it now". The [spec](../.cadre/tracks/harness-agent-skills/spec.md#open-questions-for-the-owner) gives each question's options and the recommendation, and the [research](research/agent-skills-per-harness-2026-12-14.md) the evidence. Each needs the owner's answer before the track's phase 2.
+
+- **Q1.** Which harnesses come in the first release: all four (Claude Code, Codex, Antigravity, Grok Build), or Claude Code and Codex first?
+- **Q2.** Does Orc Notes write one copy for Codex, Antigravity, and Grok Build into the shared `~/.agents/skills/`, which all three read, or a folder of each harness's own where it has one?
+- **Q3.** Does Orc Notes write per-project copies, narrowing [Scope workspaces to repositories and keep data out of them](#scope-workspaces-to-repositories-and-keep-data-out-of-them), or only check the copies others made?
+- **Q4.** Does `orcnotes skills install` require `--harness` or `--all`, a breaking change, or keep installing Claude Code's copy when given neither?
+- **Q5.** Is a session write refused until a folder the session's own harness reads holds a current copy?
+- **Q6.** Does an upgrade refresh every copy Orc Notes installed, or only Claude Code's?
+- **Q7.** How does removal work when one folder serves several harnesses, and does uninstalling Orc Notes remove the copies?
+- **Q8.** May Settings install, update, and remove the copies for every managed harness, under [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work)'s "its skill"?
+- **Q9.** What must a build that isn't the installed CLI have set, now that the shared folder has no variable of its own?
+- **Q10.** Do `antigravity` and `grok-build` become built-in harnesses?
+- **Q11.** The [overview](product/overview.md#the-cli) said the CLI writes Codex's skill folder too, which it doesn't; it now says so, and the track makes Codex's copy real. Should it?
