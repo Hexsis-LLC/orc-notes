@@ -848,3 +848,209 @@ mod given_s1_names_an_earlier_identity_of_the_mac_on_the_pc {
         assert_eq!(conflicts(&machines.pc), Vec::<Value>::new());
     }
 }
+
+/// Review round 1 of #234, H1 and M1: the mac logs two lines in s1
+/// offline; the pc moves s1, then logs a line in it offline too; the mac's
+/// lines reach the service before the pc's, so the mac's first line
+/// conflicts and the pc's line is numbered after both.
+mod given_the_pc_wrote_in_s1_after_moving_it_and_the_macs_queued_lines_conflict {
+    use super::*;
+
+    const QUEUED: [&str; 2] = ["The mac's first line.", "The mac's second line."];
+    const PCS: &str = "The pc's line after the move.";
+
+    fn act() -> Machines {
+        let machines = setup();
+        go_offline(&machines.mac);
+        for line in QUEUED {
+            machines.mac.write(&["log", "add", line]);
+        }
+        let moved = move_s1(&machines.pc);
+        assert_eq!(moved["ok"], true, "{moved}");
+        machines.pc.ack_pending("s1");
+        machines.pc.ok(&["sync", "now"]);
+        go_offline(&machines.pc);
+        data(&machines.pc, &["--session", "s1", "log", "add", PCS]);
+        machines.mac.ok(&["sync", "now"]);
+        machines.pc.ok(&["sync", "now"]);
+        machines.sync_all();
+        machines
+    }
+
+    /// The mac drops its conflict, and every machine catches up.
+    fn dropped() -> Machines {
+        let machines = act();
+        let id = the_macs_conflict(&machines);
+        machines.mac.ok(&[
+            "sync",
+            "settle",
+            id.as_str().unwrap(),
+            "--drop",
+            "--reason",
+            "s1 runs on the pc now.",
+        ]);
+        machines.sync_all();
+        machines
+    }
+
+    /// The texts of the log lines the box's copy of the mac holds.
+    fn box_copy_texts(machines: &Machines) -> Vec<String> {
+        data(
+            &machines.bx,
+            &["--machine", "mac", "--workspace", "repo", "log"],
+        )["log_lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|line| line["text"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn then_the_conflict_holds_only_the_macs_two_lines() {
+        let machines = act();
+
+        let held = conflicts(&machines.pc)[0]["held"].as_array().unwrap().len();
+
+        assert_eq!(held, 2);
+    }
+
+    #[test]
+    fn then_the_pc_holds_its_line() {
+        let machines = act();
+
+        assert!(log_texts(&machines.pc).contains(&PCS.to_owned()));
+    }
+
+    #[test]
+    fn then_the_mac_holds_the_pcs_line() {
+        let machines = act();
+
+        assert!(log_texts(&machines.mac).contains(&PCS.to_owned()));
+    }
+
+    #[test]
+    fn then_the_boxs_copy_holds_the_pcs_line() {
+        let machines = act();
+
+        assert!(box_copy_texts(&machines).contains(&PCS.to_owned()));
+    }
+
+    #[test]
+    fn when_the_mac_drops_it_then_the_pc_still_holds_its_line() {
+        let machines = dropped();
+
+        assert!(log_texts(&machines.pc).contains(&PCS.to_owned()));
+    }
+
+    #[test]
+    fn when_the_mac_drops_it_then_the_mac_still_holds_the_pcs_line() {
+        let machines = dropped();
+
+        assert!(log_texts(&machines.mac).contains(&PCS.to_owned()));
+    }
+
+    #[test]
+    fn when_the_mac_drops_it_then_the_boxs_copy_still_holds_the_pcs_line() {
+        let machines = dropped();
+
+        assert!(box_copy_texts(&machines).contains(&PCS.to_owned()));
+    }
+
+    #[test]
+    fn when_the_mac_drops_it_then_no_machine_holds_the_macs_lines() {
+        let machines = dropped();
+
+        let texts: Vec<String> = [&machines.mac, &machines.pc]
+            .into_iter()
+            .flat_map(log_texts)
+            .chain(box_copy_texts(&machines))
+            .collect();
+
+        assert!(
+            QUEUED
+                .iter()
+                .all(|line| !texts.contains(&(*line).to_owned())),
+            "{texts:?}"
+        );
+    }
+
+    #[test]
+    fn when_the_mac_writes_in_s1_again_then_it_is_refused_as_held() {
+        let machines = act();
+
+        let error = refused(
+            &machines.mac,
+            &["--session", "s1", "log", "add", "Still the mac."],
+        );
+
+        assert_eq!(error["code"], "SYNC_CONFLICT_PENDING");
+    }
+
+    #[test]
+    fn when_the_pc_writes_in_s1_again_then_it_is_applied() {
+        let machines = act();
+
+        let logged = envelope(
+            &machines.pc,
+            &["--session", "s1", "log", "add", "The pc carries on."],
+        );
+
+        assert_eq!(logged["ok"], true, "{logged}");
+    }
+
+    #[test]
+    fn when_the_pc_keeps_s1_then_it_is_kept() {
+        let machines = act();
+
+        let kept = envelope(
+            &machines.pc,
+            &["session", "keep", "s1", "--reason", "Still in use."],
+        );
+
+        assert_eq!(kept["ok"], true, "{kept}");
+    }
+
+    #[test]
+    fn when_the_pc_closes_s1_then_it_closes() {
+        let machines = act();
+        data(
+            &machines.pc,
+            &[
+                "--session",
+                "s1",
+                "entry",
+                "status",
+                "e1",
+                "dropped",
+                "--reason",
+                "Shipped elsewhere.",
+            ],
+        );
+        machines.pc.ack_close("s1");
+
+        let closed = envelope(&machines.pc, &["session", "close", "s1"]);
+
+        assert_eq!(closed["ok"], true, "{closed}");
+    }
+
+    #[test]
+    fn when_s1_goes_stale_on_the_pc_then_keeping_it_lets_the_pc_start_a_session() {
+        let machines = act();
+        data(
+            &machines.pc,
+            &["--session", "p1", "workspace", "set", "--idle-after", "3d"],
+        );
+        age_session(&machines.pc, "s1", 4 * 86_400);
+        machines
+            .pc
+            .ok(&["session", "keep", "s1", "--reason", "Still in use."]);
+
+        let started = envelope(
+            &machines.pc,
+            &["session", "start", "p2", "--harness", "codex"],
+        );
+
+        assert_eq!(started["ok"], true, "{started}");
+    }
+}
