@@ -913,19 +913,6 @@ mod given_the_pc_wrote_in_s1_after_moving_it_and_the_macs_queued_lines_conflict 
         machines
     }
 
-    /// The texts of the log lines the box's copy of the mac holds.
-    fn box_copy_texts(machines: &Machines) -> Vec<String> {
-        data(
-            &machines.bx,
-            &["--machine", "mac", "--workspace", "repo", "log"],
-        )["log_lines"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|line| line["text"].as_str().unwrap().to_owned())
-            .collect()
-    }
-
     #[test]
     fn then_the_conflict_holds_only_the_macs_two_lines() {
         let machines = act();
@@ -953,7 +940,7 @@ mod given_the_pc_wrote_in_s1_after_moving_it_and_the_macs_queued_lines_conflict 
     fn then_the_boxs_copy_holds_the_pcs_line() {
         let machines = act();
 
-        assert!(box_copy_texts(&machines).contains(&PCS.to_owned()));
+        assert!(mac_copy_texts(&machines).contains(&PCS.to_owned()));
     }
 
     #[test]
@@ -974,7 +961,7 @@ mod given_the_pc_wrote_in_s1_after_moving_it_and_the_macs_queued_lines_conflict 
     fn when_the_mac_drops_it_then_the_boxs_copy_still_holds_the_pcs_line() {
         let machines = dropped();
 
-        assert!(box_copy_texts(&machines).contains(&PCS.to_owned()));
+        assert!(mac_copy_texts(&machines).contains(&PCS.to_owned()));
     }
 
     #[test]
@@ -984,7 +971,7 @@ mod given_the_pc_wrote_in_s1_after_moving_it_and_the_macs_queued_lines_conflict 
         let texts: Vec<String> = [&machines.mac, &machines.pc]
             .into_iter()
             .flat_map(log_texts)
-            .chain(box_copy_texts(&machines))
+            .chain(mac_copy_texts(&machines))
             .collect();
 
         assert!(
@@ -1027,6 +1014,52 @@ mod given_the_pc_wrote_in_s1_after_moving_it_and_the_macs_queued_lines_conflict 
         );
 
         assert_eq!(error["code"], "INVALID_INPUT");
+    }
+
+    #[test]
+    fn when_the_pc_settles_the_macs_conflict_then_it_is_refused_as_invalid_input() {
+        let machines = act();
+        let id = the_macs_conflict(&machines);
+
+        let error = refused(
+            &machines.pc,
+            &[
+                "sync",
+                "settle",
+                id.as_str().unwrap(),
+                "--drop",
+                "--reason",
+                "s1 runs here now.",
+            ],
+        );
+
+        assert_eq!(error["code"], "INVALID_INPUT");
+    }
+
+    #[test]
+    fn when_the_pc_settles_the_macs_conflict_then_the_refusal_offers_only_the_drop_on_the_mac() {
+        let machines = act();
+        let id = the_macs_conflict(&machines);
+        let id = id.as_str().unwrap();
+
+        let error = refused(
+            &machines.pc,
+            &[
+                "sync",
+                "settle",
+                id,
+                "--drop",
+                "--reason",
+                "s1 runs here now.",
+            ],
+        );
+
+        assert!(
+            error["message"].as_str().unwrap().ends_with(&format!(
+                ": run `orcnotes sync settle {id} --drop --reason <why>` on mac"
+            )),
+            "{error}"
+        );
     }
 
     #[test]
@@ -1130,6 +1163,315 @@ mod given_the_pc_wrote_in_s1_after_moving_it_and_the_macs_queued_lines_conflict 
         );
 
         assert_eq!(started["ok"], true, "{started}");
+    }
+}
+
+/// Adds an entry in `env`'s session `session`, syncs, and returns its ID.
+fn add_entry(env: &Env, session: &str) -> String {
+    let added = data(
+        env,
+        &[
+            "--session",
+            session,
+            "entry",
+            "add",
+            "Ship the lexer",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ],
+    );
+    env.ok(&["sync", "now"]);
+    added["entry"]["id"].as_str().unwrap().to_owned()
+}
+
+/// Drops and deletes the entry `id` in `env`'s session `session`, and
+/// syncs.
+fn delete_entry(env: &Env, session: &str, id: &str) {
+    data(
+        env,
+        &[
+            "--session",
+            session,
+            "entry",
+            "status",
+            id,
+            "dropped",
+            "--reason",
+            "Shipped elsewhere.",
+        ],
+    );
+    data(
+        env,
+        &[
+            "--session",
+            session,
+            "entry",
+            "delete",
+            id,
+            "--reason",
+            "Shipped.",
+        ],
+    );
+    env.ok(&["sync", "now"]);
+}
+
+/// The conflict with `code` that `env` lists.
+fn conflict_coded(env: &Env, code: &str) -> Value {
+    conflicts(env)
+        .into_iter()
+        .find(|conflict| conflict["code"] == code)
+        .unwrap_or_else(|| panic!("{env:?} lists no {code} conflict", env = conflicts(env)))
+}
+
+/// The texts of the log lines the box's copy of the mac holds.
+fn mac_copy_texts(machines: &Machines) -> Vec<String> {
+    data(
+        &machines.bx,
+        &["--machine", "mac", "--workspace", "repo", "log"],
+    )["log_lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line["text"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// Review round 2 of #234, H1, scenario A: the pc deletes an entry of its
+/// own; the mac, offline, logs about it in s1; the pc, offline, moves s1 and logs a
+/// line in it. The mac's line, numbered before the move, is refused as
+/// `ENTRY_DELETED`.
+mod given_the_mac_logged_about_an_entry_the_pc_deleted_before_the_pc_moved_s1 {
+    use super::*;
+
+    const MACS: &str = "The mac's line about the parser.";
+    const PCS: &str = "The pc's line after the move.";
+
+    fn act() -> Machines {
+        let machines = setup();
+        let id = add_entry(&machines.pc, "p1");
+        machines.sync_all();
+        delete_entry(&machines.pc, "p1", &id);
+        go_offline(&machines.mac);
+        data(
+            &machines.mac,
+            &["--session", "s1", "log", "add", MACS, "--entry", &id],
+        );
+        go_offline(&machines.pc);
+        let moved = move_s1(&machines.pc);
+        assert_eq!(moved["ok"], true, "{moved}");
+        machines.pc.ack_pending("s1");
+        data(&machines.pc, &["--session", "s1", "log", "add", PCS]);
+        machines.mac.ok(&["sync", "now"]);
+        machines.pc.ok(&["sync", "now"]);
+        machines.sync_all();
+        machines
+    }
+
+    /// The mac drops its conflict, and every machine catches up.
+    fn dropped() -> Machines {
+        let machines = act();
+        let id = the_macs_conflict(&machines);
+        machines.mac.ok(&[
+            "sync",
+            "settle",
+            id.as_str().unwrap(),
+            "--drop",
+            "--reason",
+            "The entry is gone.",
+        ]);
+        machines.sync_all();
+        machines
+    }
+
+    #[test]
+    fn then_the_conflict_holds_only_the_macs_line() {
+        let machines = act();
+
+        let held = conflict_coded(&machines.pc, "ENTRY_DELETED")["held"]
+            .as_array()
+            .unwrap()
+            .len();
+
+        assert_eq!(held, 1);
+    }
+
+    #[test]
+    fn then_the_pc_holds_its_line() {
+        let machines = act();
+
+        assert!(log_texts(&machines.pc).contains(&PCS.to_owned()));
+    }
+
+    #[test]
+    fn then_the_mac_holds_the_pcs_line() {
+        let machines = act();
+
+        assert!(log_texts(&machines.mac).contains(&PCS.to_owned()));
+    }
+
+    #[test]
+    fn then_the_boxs_copy_holds_the_pcs_line() {
+        let machines = act();
+
+        assert!(mac_copy_texts(&machines).contains(&PCS.to_owned()));
+    }
+
+    #[test]
+    fn when_the_pc_writes_in_s1_again_then_it_is_applied() {
+        let machines = act();
+
+        let logged = envelope(
+            &machines.pc,
+            &["--session", "s1", "log", "add", "The pc carries on."],
+        );
+
+        assert_eq!(logged["ok"], true, "{logged}");
+    }
+
+    #[test]
+    fn when_the_mac_drops_it_then_the_pc_still_holds_its_line() {
+        let machines = dropped();
+
+        assert!(log_texts(&machines.pc).contains(&PCS.to_owned()));
+    }
+
+    #[test]
+    fn when_the_mac_drops_it_then_the_mac_still_holds_the_pcs_line() {
+        let machines = dropped();
+
+        assert!(log_texts(&machines.mac).contains(&PCS.to_owned()));
+    }
+
+    #[test]
+    fn when_the_mac_drops_it_then_the_boxs_copy_still_holds_the_pcs_line() {
+        let machines = dropped();
+
+        assert!(mac_copy_texts(&machines).contains(&PCS.to_owned()));
+    }
+}
+
+/// Review round 2 of #234, H1, scenario B: the pc, offline, moves s1; the
+/// mac deletes an entry of its session s2, then, offline, logs a line in
+/// s1; the pc logs about the entry in s1 and sends first. The pc's line is
+/// refused as `ENTRY_DELETED`, and the mac's, numbered after it, as
+/// `SESSION_ON_OTHER_MACHINE`.
+mod given_the_pc_logged_about_an_entry_the_mac_deleted_after_moving_s1 {
+    use super::*;
+
+    const PCS: &str = "The pc's line about the parser.";
+    const MACS: &str = "The mac's line after the move.";
+
+    /// The machines, and the ID of the mac's deleted entry.
+    fn act() -> (Machines, String) {
+        let machines = setup();
+        machines
+            .mac
+            .ok(&["session", "start", "s2", "--harness", "claude-code"]);
+        machines.mac.ack_pending("s2");
+        let id = add_entry(&machines.mac, "s2");
+        machines.sync_all();
+        go_offline(&machines.pc);
+        let moved = move_s1(&machines.pc);
+        assert_eq!(moved["ok"], true, "{moved}");
+        machines.pc.ack_pending("s1");
+        delete_entry(&machines.mac, "s2", &id);
+        go_offline(&machines.mac);
+        data(&machines.mac, &["--session", "s1", "log", "add", MACS]);
+        data(
+            &machines.pc,
+            &["--session", "s1", "log", "add", PCS, "--entry", &id],
+        );
+        machines.pc.ok(&["sync", "now"]);
+        machines.mac.ok(&["sync", "now"]);
+        machines.sync_all();
+        (machines, id)
+    }
+
+    /// The mac restores the entry, then the pc redoes its conflict, and every
+    /// machine catches up; returns the redo's envelope.
+    fn redone() -> (Machines, Value) {
+        let (machines, entry) = act();
+        data(
+            &machines.mac,
+            &[
+                "--session",
+                "s2",
+                "entry",
+                "restore",
+                &entry,
+                "--reason",
+                "The pc still logs it.",
+            ],
+        );
+        machines.sync_all();
+        let id = conflict_coded(&machines.pc, "ENTRY_DELETED")["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let settled = envelope(
+            &machines.pc,
+            &[
+                "sync",
+                "settle",
+                &id,
+                "--redo",
+                "--reason",
+                "The entry is back.",
+            ],
+        );
+        machines.sync_all();
+        (machines, settled)
+    }
+
+    #[test]
+    fn then_the_pcs_conflict_holds_only_its_line() {
+        let (machines, _) = act();
+
+        let held = conflict_coded(&machines.pc, "ENTRY_DELETED")["held"]
+            .as_array()
+            .unwrap()
+            .len();
+
+        assert_eq!(held, 1);
+    }
+
+    #[test]
+    fn then_the_mac_lists_a_conflict_over_its_line_in_the_moved_session() {
+        let (machines, _) = act();
+
+        let conflict = conflict_coded(&machines.mac, "SESSION_ON_OTHER_MACHINE");
+
+        assert_eq!(conflict["machine"], "mac", "{conflict}");
+    }
+
+    #[test]
+    fn when_the_mac_restores_the_entry_and_the_pc_redoes_its_conflict_then_it_is_settled() {
+        let (_machines, settled) = redone();
+
+        assert_eq!(settled["ok"], true, "{settled}");
+    }
+
+    #[test]
+    fn when_the_pc_redoes_its_conflict_then_the_pc_holds_its_line() {
+        let (machines, _) = redone();
+
+        assert!(log_texts(&machines.pc).contains(&PCS.to_owned()));
+    }
+
+    #[test]
+    fn when_the_pc_redoes_its_conflict_then_the_mac_holds_the_pcs_line() {
+        let (machines, _) = redone();
+
+        assert!(log_texts(&machines.mac).contains(&PCS.to_owned()));
+    }
+
+    #[test]
+    fn when_the_pc_redoes_its_conflict_then_the_boxs_copy_holds_the_pcs_line() {
+        let (machines, _) = redone();
+
+        assert!(mac_copy_texts(&machines).contains(&PCS.to_owned()));
     }
 }
 
