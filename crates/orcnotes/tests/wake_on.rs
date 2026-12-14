@@ -5,6 +5,7 @@
 mod support;
 
 use serde_json::{Value, json};
+use support::sync_service::SyncService;
 use support::{Env, Run};
 
 /// Session s1 holding e1 "Ship the release" and e2 "Review the release",
@@ -396,5 +397,66 @@ mod given_an_entry_parked_on_another_or_a_time {
             out.contains("parked until e2 finishes or 2999-01-31T00:00:00.000Z"),
             "{out}"
         );
+    }
+}
+
+mod given_the_macs_entry_parked_on_another_held_in_the_pcs_copy {
+    use super::*;
+
+    fn connect(env: &Env, service: &SyncService, name: &str) {
+        let (_, token) = service.add_machine(name);
+        env.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        env.ok(&["sync", "now"]);
+    }
+
+    /// The Mac's workspace `repo` with e1 parked until e2 finishes, sent,
+    /// and fetched into the PC's copy of the Mac.
+    fn copied() -> (SyncService, Env) {
+        let service = SyncService::start();
+        let mac = setup();
+        park_on_e2(&mac);
+        connect(&mac, &service, "mac");
+        let pc = Env::new();
+        pc.run_with(&pc.outside(), &["init", "--workspace", "notes"], &[]);
+        connect(&pc, &service, "pc");
+        (service, pc)
+    }
+
+    fn shown(pc: &Env) -> Value {
+        pc.run_with(
+            &pc.outside(),
+            &[
+                "--json",
+                "entry",
+                "show",
+                "e1",
+                "--workspace",
+                "repo",
+                "--machine",
+                "mac",
+            ],
+            &[],
+        )
+        .json()["data"]["entry"]
+            .clone()
+    }
+
+    #[test]
+    fn when_the_pc_shows_it_from_the_copy_then_it_waits_on_the_macs_other_entry() {
+        let (_service, pc) = copied();
+        assert_eq!(shown(&pc)["wake_on"]["entry"], json!("e2"));
+    }
+
+    #[test]
+    fn when_the_pc_shows_it_from_the_copy_then_it_has_its_park_reason() {
+        let (_service, pc) = copied();
+        assert_eq!(shown(&pc)["park_reason"], json!("Waits on the review."));
     }
 }
