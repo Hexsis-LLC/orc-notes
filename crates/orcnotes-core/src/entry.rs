@@ -9,6 +9,7 @@ use crate::link::{self, LinkKind};
 use crate::next_step::{self, NextBy, NextStep};
 use crate::note_shape;
 use crate::park::ParkGiven;
+use crate::renamed::{Arg, code_span, command, flag};
 use crate::session::Session;
 use crate::types::{HumanNote, Reason, StatusGroup};
 use crate::version::{self, Snapshot, entry_id};
@@ -144,6 +145,11 @@ pub struct EntrySummary {
     pub drift_count: i64,
     pub version: i64,
     pub updated_at: String,
+    /// Where a `--text` search matched it, from [`TEXT_PLACES`] in that
+    /// order; `None`, and left out of the JSON, when the list had no text
+    /// (agent-friction FR-015).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matched_in: Option<Vec<String>>,
 }
 
 /// Finds an entry row by ID in a workspace, including deleted entries but not
@@ -607,7 +613,7 @@ pub fn edit(
         return Err(Error::new(
             ErrorCode::HumanNoteRequired,
             format!(
-                "{id} is in '{}', which needs the human, so a change to its body must also rewrite its human note; add --human-note-file <path> or --human-note <text> to this edit, with a note in {}",
+                "{id} is in '{}', which needs the human, so a change to its body must also rewrite its human note; add --human-note-file <path> or --human-note <text> to this edit, with a note in {}. To keep the note as it is, run `orcnotes entry human-note {id} > <path>`, check that <path> holds only the note, then run this same `entry edit` with `--human-note-file <path>` added",
                 entry.status,
                 note_shape::rule()
             ),
@@ -637,7 +643,20 @@ pub fn edit(
         "UPDATE entries SET body = ?2 WHERE id = ?1",
         params![entry.row, body],
     )?;
-    write_human_note(conn, entry.row, edit.human_note.as_ref())?;
+    // `entry human-note` prints a note with one line break at its end, so a
+    // note printed to a file to keep it comes back differing only there:
+    // keep the stored note's bytes then (review round 1 of #223, M4).
+    let stored: Option<String> = conn.query_row(
+        "SELECT human_note FROM entries WHERE id = ?1",
+        [entry.row],
+        |row| row.get(0),
+    )?;
+    let note = edit.human_note.as_ref().filter(|note| {
+        stored
+            .as_deref()
+            .is_none_or(|stored| stored.trim_end() != note.as_str().trim_end())
+    });
+    write_human_note(conn, entry.row, note)?;
     let changed_next = match &edit.next_step {
         Some(next) => write_next_step_if_new(conn, entry.row, next)?,
         None => false,
@@ -1504,6 +1523,108 @@ fn next_step_flags_into(status: &workflow::Status) -> String {
     }
 }
 
+/// `TRANSITION_NOT_ALLOWED` for moving `entry` to `to`, which `allowed`
+/// doesn't hold: the statuses it can move to, then the shortest path of
+/// the workflow's transitions to `to` as the `entry status` commands to run
+/// in order, each with the flags its move needs, and the `workflow
+/// transition add` command that makes it one move (agent-friction FR-010).
+fn transition_not_allowed(
+    workflow: &workflow::Workflow,
+    entry: &Entry,
+    to: &str,
+    allowed: &[String],
+    session: &str,
+) -> Error {
+    let id = &entry.id;
+    // A transition out of a finished status reopens, so the one advised
+    // requires a reason, as the baseline's reopening transitions do (review
+    // round 1 of #223, M2).
+    let reopens = workflow
+        .statuses
+        .iter()
+        .any(|status| status.name == entry.status && status.group == StatusGroup::Done);
+    let add = command(
+        "orcnotes workflow transition add",
+        &[Arg::Name(&workflow.name)],
+        &format!(
+            " {} {}{} {}",
+            flag("from", &entry.status),
+            flag("to", to),
+            if reopens { " --requires-reason" } else { "" },
+            flag("session", session)
+        ),
+    );
+    let path = workflow.shortest_path(&entry.status, to);
+    let way = match &path {
+        Some(path) => {
+            let commands: Vec<String> = path
+                .windows(2)
+                .map(|step| {
+                    code_span(&command(
+                        "orcnotes entry status",
+                        &[Arg::Name(id), Arg::Name(&step[1])],
+                        &format!(
+                            "{} {}",
+                            move_flags(workflow, &step[0], &step[1]),
+                            flag("session", session)
+                        ),
+                    ))
+                })
+                .collect();
+            let through: Vec<String> = path[1..path.len() - 1]
+                .iter()
+                .map(|status| format!("'{status}'"))
+                .collect();
+            format!(
+                ". The workflow's transitions reach '{to}' through {}: run {}. The workflow is yours to shape: to make it one move from now on, run {}, then this command again",
+                through.join(", then "),
+                commands.join(", then "),
+                code_span(&add)
+            )
+        }
+        None => format!(
+            ". No path of the workflow's transitions reaches '{to}' from '{}'. The workflow is yours to shape: to allow this move, run {}, then this command again",
+            entry.status,
+            code_span(&add)
+        ),
+    };
+    let message = format!(
+        "{id} can't move from '{}' to '{to}'; it can move to {}{way}",
+        entry.status,
+        if allowed.is_empty() {
+            "no other status".to_owned()
+        } else {
+            allowed.join(", ")
+        }
+    );
+    Error::new(ErrorCode::TransitionNotAllowed, message).with_details(json!({
+        "entry": id,
+        "from": entry.status,
+        "to": to,
+        "allowed": allowed,
+        "path": path,
+        "add_transition": add,
+    }))
+}
+
+/// The flags `entry status` needs to move an entry from `from` to `to`: a
+/// reason where the status or transition requires one, a human note into a
+/// status that needs the human, and a next step into an unfinished status.
+fn move_flags(workflow: &workflow::Workflow, from: &str, to: &str) -> String {
+    let Some(status) = workflow.statuses.iter().find(|status| status.name == to) else {
+        return String::new();
+    };
+    let mut flags = String::new();
+    if workflow.move_requires_reason(from, to) {
+        flags.push_str(" --reason <text>");
+    }
+    if status.needs_human {
+        flags.push_str(" --human-note-file <path>");
+    }
+    flags.push_str(&next_step_flags_into(status));
+    flags
+}
+
 /// What to run to reopen a finished entry, into one of its unfinished
 /// statuses, which needs a next step.
 fn reopen_advice(id: &str) -> String {
@@ -1974,24 +2095,13 @@ pub fn set_status_with(
     }
     let allowed = workflow.allowed_from(&entry.status);
     if !allowed.contains(&target.name) {
-        let message = format!(
-            "{id} can't move from '{}' to '{}'; it can move to {}",
-            entry.status,
-            target.name,
-            if allowed.is_empty() {
-                "no other status".to_owned()
-            } else {
-                allowed.join(", ")
-            }
-        );
-        return Err(
-            Error::new(ErrorCode::TransitionNotAllowed, message).with_details(json!({
-                "entry": id,
-                "from": entry.status,
-                "to": target.name,
-                "allowed": allowed,
-            })),
-        );
+        return Err(transition_not_allowed(
+            &workflow,
+            &entry,
+            &target.name,
+            &allowed,
+            &acting.name,
+        ));
     }
     if notes.reason.is_none() && workflow.move_requires_reason(&entry.status, &target.name) {
         let by_status = target.requires_reason;
@@ -2622,15 +2732,19 @@ pub(crate) static SUMMARY_SELECT: std::sync::LazyLock<String> = std::sync::LazyL
         (SELECT k.number FROM entries k WHERE k.id = e.wake_on_id),
         (SELECT k.title FROM entries k WHERE k.id = e.wake_on_id),
         {}, e.park_reason
-   FROM entries e
-   JOIN workflows w ON w.id = e.workflow_id
-   JOIN statuses st ON st.id = e.status_id
-   JOIN sessions s ON s.id = e.session_id
-   LEFT JOIN entries p ON p.id = e.parent_id",
+   {SUMMARY_FROM}",
         *drift::COLUMNS,
         crate::park::WAKE_ENDED_AT_SQL
     )
 });
+
+/// The tables [`SUMMARY_SELECT`] reads, which a count of the same entries
+/// joins too.
+const SUMMARY_FROM: &str = "FROM entries e
+   JOIN workflows w ON w.id = e.workflow_id
+   JOIN statuses st ON st.id = e.status_id
+   JOIN sessions s ON s.id = e.session_id
+   LEFT JOIN entries p ON p.id = e.parent_id";
 
 /// An owner from four columns starting at `at`: the session's name and
 /// harness, and its machine's global ID and name.
@@ -2696,6 +2810,7 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> 
         drift_count: drift.count,
         version: row.get(9)?,
         updated_at: row.get(10)?,
+        matched_in: None,
     })
 }
 
@@ -2727,25 +2842,90 @@ pub fn validate_filter(
 
 /// Lists entries, most recently changed first: unfinished ones by default.
 /// Every filter value must name something that exists; see
-/// [`validate_filter`].
+/// [`validate_filter`]. With text, each entry says where it matched.
 pub fn list(
     conn: &Connection,
     workspace: &Workspace,
     filter: &ListFilter,
 ) -> Result<Vec<EntrySummary>> {
     validate_filter(conn, workspace, filter)?;
-    let mut sql = format!(
-        "{} WHERE e.workspace_id = ? AND s.deleted_at IS NULL",
+    let finished =
+        if filter.deleted || filter.all || filter.group.is_some() || filter.status.is_some() {
+            Finished::Kept
+        } else {
+            Finished::Left
+        };
+    let (conditions, args) = list_conditions(conn, workspace, filter, finished)?;
+    let sql = format!(
+        "{} {conditions} ORDER BY (SELECT MAX(v.id) FROM entry_versions v WHERE v.entry_id = e.id) DESC",
         *SUMMARY_SELECT
     );
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params_from_iter(args), summary_from_row)?;
+    let mut entries: Vec<EntrySummary> = rows.collect::<rusqlite::Result<_>>()?;
+    if let Some(text) = &filter.text {
+        let mut places = text_places(conn, workspace, text, &entries)?;
+        for entry in &mut entries {
+            entry.matched_in = Some(places.remove(&entry.id).unwrap_or_default());
+        }
+    }
+    Ok(entries)
+}
+
+/// How many finished entries match a text filter that leaves them out, as
+/// one without `--all` does: `None` without text or with `--all`, and 0 when
+/// the filter lists finished entries anyway, by its status, group, or
+/// deleted entries (agent-friction FR-016).
+pub fn finished_matches(
+    conn: &Connection,
+    workspace: &Workspace,
+    filter: &ListFilter,
+) -> Result<Option<i64>> {
+    if filter.text.is_none() || filter.all {
+        return Ok(None);
+    }
+    if filter.deleted || filter.group.is_some() || filter.status.is_some() {
+        return Ok(Some(0));
+    }
+    validate_filter(conn, workspace, filter)?;
+    let (conditions, args) = list_conditions(conn, workspace, filter, Finished::Only)?;
+    let count = conn.query_row(
+        &format!("SELECT COUNT(*) {SUMMARY_FROM} {conditions}"),
+        params_from_iter(args),
+        |row| row.get(0),
+    )?;
+    Ok(Some(count))
+}
+
+/// Which finished entries a list's conditions take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Finished {
+    /// Those the other conditions take.
+    Kept,
+    /// None.
+    Left,
+    /// Only those.
+    Only,
+}
+
+/// The `WHERE` clause of an entry list and its arguments.
+fn list_conditions(
+    conn: &Connection,
+    workspace: &Workspace,
+    filter: &ListFilter,
+    finished: Finished,
+) -> Result<(String, Vec<SqlValue>)> {
+    let mut sql = "WHERE e.workspace_id = ? AND s.deleted_at IS NULL".to_owned();
     let mut args: Vec<SqlValue> = vec![workspace.id.into()];
     if filter.deleted {
         sql.push_str(" AND e.deleted_at IS NOT NULL");
     } else {
         sql.push_str(" AND e.deleted_at IS NULL");
-        if !filter.all && filter.group.is_none() && filter.status.is_none() {
-            sql.push_str(" AND st.status_group != 'done'");
-        }
+    }
+    match finished {
+        Finished::Kept => {}
+        Finished::Left => sql.push_str(" AND st.status_group != 'done'"),
+        Finished::Only => sql.push_str(" AND st.status_group = 'done'"),
     }
     if let Some(session) = crate::session::filter_row(conn, workspace, filter.session.as_deref())? {
         sql.push_str(" AND s.id = ?");
@@ -2771,20 +2951,119 @@ pub fn list(
         args.push(parse_id(parent)?.into());
     }
     if let Some(text) = &filter.text {
-        sql.push_str(" AND (e.title LIKE ? ESCAPE '\\' OR e.body LIKE ? ESCAPE '\\')");
+        let search = TextSearch::new(text);
+        let places = search.places(&mut args);
+        sql.push_str(&format!(" AND ({})", places.join(" OR ")));
+    }
+    Ok((sql, args))
+}
+
+/// Where a `--text` search looks, in the order `matched_in` names them: an
+/// entry's title, body, next step, checklist items, and the log lines naming
+/// it. A human note is never searched (agent-friction FR-013, FR-015).
+pub const TEXT_PLACES: [&str; 5] = ["title", "body", "next step", "checklist", "log"];
+
+/// A `--text` search: the text as a substring, ignoring case as `LIKE`
+/// does, and, for `#<n>`, also `<n>` standing as a whole number, with no
+/// digit either side (agent-friction FR-014).
+struct TextSearch {
+    pattern: String,
+    number: Option<String>,
+}
+
+impl TextSearch {
+    fn new(text: &str) -> TextSearch {
         let pattern = format!(
             "%{}%",
             text.replace('\\', "\\\\")
                 .replace('%', "\\%")
                 .replace('_', "\\_")
         );
-        args.push(pattern.clone().into());
-        args.push(pattern.into());
+        let number = text
+            .strip_prefix('#')
+            .filter(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+            .map(|digits| format!("*[^0-9]{digits}[^0-9]*"));
+        TextSearch { pattern, number }
     }
-    sql.push_str(" ORDER BY (SELECT MAX(v.id) FROM entry_versions v WHERE v.entry_id = e.id) DESC");
+
+    /// The condition that `column` matches, pushing its arguments.
+    fn matches(&self, column: &str, args: &mut Vec<SqlValue>) -> String {
+        args.push(self.pattern.clone().into());
+        match &self.number {
+            // A space each side lets a number at the start or end stand
+            // alone as one inside does.
+            Some(glob) => {
+                args.push(glob.clone().into());
+                format!("({column} LIKE ? ESCAPE '\\' OR (' ' || {column} || ' ') GLOB ?)")
+            }
+            None => format!("{column} LIKE ? ESCAPE '\\'"),
+        }
+    }
+
+    /// One condition for each of [`TEXT_PLACES`], in its order, pushing
+    /// their arguments in the same order.
+    fn places(&self, args: &mut Vec<SqlValue>) -> [String; 5] {
+        [
+            self.matches("e.title", args),
+            self.matches("e.body", args),
+            self.matches("e.next_step", args),
+            format!(
+                "EXISTS (SELECT 1 FROM entry_checklist_items c WHERE c.entry_id = e.id AND {})",
+                self.matches("c.text", args)
+            ),
+            format!(
+                "EXISTS (SELECT 1 FROM log_line_entries le JOIN log_lines l ON l.id = le.log_line_id
+                          WHERE le.entry_id = e.id AND {})",
+                self.matches("l.text", args)
+            ),
+        ]
+    }
+}
+
+/// Where `text` matched each of `entries`, by entry ID, each in the order of
+/// [`TEXT_PLACES`].
+fn text_places(
+    conn: &Connection,
+    workspace: &Workspace,
+    text: &str,
+    entries: &[EntrySummary],
+) -> Result<std::collections::HashMap<String, Vec<String>>> {
+    let mut found = std::collections::HashMap::new();
+    if entries.is_empty() {
+        return Ok(found);
+    }
+    let numbers: Vec<i64> = entries
+        .iter()
+        .map(|entry| parse_id(&entry.id))
+        .collect::<Result<_>>()?;
+    let mut args: Vec<SqlValue> = Vec::new();
+    let places = TextSearch::new(text).places(&mut args);
+    let columns = places
+        .iter()
+        .map(|place| format!("COALESCE({place}, 0)"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    args.push(workspace.id.into());
+    args.push(serde_json::to_string(&numbers).unwrap_or_default().into());
+    let sql = format!(
+        "SELECT e.number, {columns} FROM entries e
+          WHERE e.workspace_id = ? AND e.number IN (SELECT value FROM json_each(?))"
+    );
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(params_from_iter(args), summary_from_row)?;
-    Ok(rows.collect::<rusqlite::Result<_>>()?)
+    let rows = stmt.query_map(params_from_iter(args), |row| {
+        let mut matched = Vec::new();
+        for (at, place) in TEXT_PLACES.iter().enumerate() {
+            if row.get::<_, bool>(at + 1)? {
+                matched.push((*place).to_owned());
+            }
+        }
+        Ok((entry_id(row.get(0)?), matched))
+    })?;
+    for row in rows {
+        let (id, matched) = row?;
+        found.insert(id, matched);
+    }
+    Ok(found)
 }
 
 /// A point in history to list changes since.

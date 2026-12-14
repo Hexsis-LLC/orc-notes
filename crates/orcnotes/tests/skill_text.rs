@@ -213,6 +213,63 @@ mod given_the_repository_skill {
     fn then_its_after_compaction_section_says_the_refusal_counts_as_the_print() {
         assert!(skill_section("## After compaction").contains("the refusal counts as that print"));
     }
+
+    // agent-friction FR-017, AC-012: the skill describes each change phase 2
+    // made in the section it belongs to.
+    #[test]
+    fn then_its_workflows_section_says_to_add_a_transition_when_the_same_two_moves_recur() {
+        let section = skill_section("## Workflows");
+        assert!(
+            section.contains(
+                "When you keep making the same two moves to get from one status to another"
+            ) && section.contains("`needs-human` to `done` through `doing`")
+                && section.contains("`answered` to `asked` through `open`"),
+            "{section}"
+        );
+    }
+
+    #[test]
+    fn then_its_workflows_section_names_the_refusals_path_and_add_transition() {
+        let section = skill_section("## Workflows");
+        assert!(
+            section.contains("`details.path`") && section.contains("`details.add_transition`"),
+            "{section}"
+        );
+    }
+
+    #[test]
+    fn then_its_next_steps_section_says_the_refusal_quotes_the_step() {
+        assert!(
+            skill_section("## Next steps")
+                .contains("its advice gives the `entry status` command with your step quoted")
+        );
+    }
+
+    #[test]
+    fn then_its_human_notes_section_says_how_to_keep_the_note_unchanged() {
+        assert!(skill_section("## Human notes").contains(
+            "To keep the note as it is, print it to a file with `orcnotes entry human-note <entry> > <path>`, check that the file holds only the note, then run the same `entry edit` with `--human-note-file <path>`"
+        ));
+    }
+
+    #[test]
+    fn then_its_entries_section_says_what_text_searches() {
+        let section = skill_section("## Entries");
+        assert!(
+            section.contains(
+                "`--text <text>` matches an entry whose title, body, next step, checklist items, or a log line naming it contains the text, ignoring case; it never searches a human note"
+            ) && section.contains("`matched_in`")
+                && section.contains("`finished_matches`"),
+            "{section}"
+        );
+    }
+
+    #[test]
+    fn then_its_entries_section_says_a_hash_number_matches_the_number_standing_alone() {
+        assert!(skill_section("## Entries").contains(
+            "A `--text` of `#<n>`, such as `#212`, also matches the number standing alone, as in `PR 212` or `pull/212`, but not `2120` or `1212`"
+        ));
+    }
 }
 
 const SKILL: &str = include_str!("../../../skills/orcnotes/SKILL.md");

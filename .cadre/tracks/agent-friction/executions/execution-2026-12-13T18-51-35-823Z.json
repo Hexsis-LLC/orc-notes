@@ -13,7 +13,7 @@
   "executionId": "2026-12-13T18-51-35-823Z",
   "trackId": "agent-friction",
   "status": "in_progress",
-  "checkpoint": "P1:completed",
+  "checkpoint": "P2:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -367,15 +367,15 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "9a000ec956f6e25d395f0029f52fb6a51fae561b",
+      "mergeCommit": "9a000ec956f6e25d395f0029f52fb6a51fae561b",
+      "verification": "All phase 2 tasks T2.1-T2.7 completed; CI task check green at 9a000ec956f6e25d395f0029f52fb6a51fae561b (PR #223, origin/main 259d3c97 merged in at 0c8d359c); headless verification recorded at T2.7; phase learning and completion lines written in learning.md.",
+      "approval": "Track approval mode (persisted at execution start); the orchestrator, under the owner's standing rules, directed completing phase 2 after reading CI green at 9a000ec9.",
       "blocker": null
     },
     "T2.1": {
@@ -386,16 +386,39 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "afd7ebf21bfa322475230119f802d2341b692c36",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first (9 of 13 red, then green): cargo test -p orcnotes --test transition_advice (13 passed). Covers needs-human to done giving the path through doing, details.path and details.add_transition, running the add command then the move, running the path's commands with real values, the flags each move needs (--reason, --human-note-file, next step), and a status with no path giving only the add command. The existing entry, output and contract tests pass, plus a new contract pin of the details. Clippy -D warnings and cargo fmt are clean; check-names ran after git add.",
+      "approval": "Track approval mode: plan revision 2 approved by the orchestrator for the owner; the orchestrator directed starting phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "workflow::Workflow::shortest_path is a breadth-first search over allowed_from; ties go to the earlier statuses.",
+          "The first sentence of the refusal stays as it was. The path, then the add command, follow it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Skill Workflows section (T2.5).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "d9598e274b6ff04cf8d9819a6a4127a908ee6d2ae1fbcbea408aa92429b88b9e"
+          },
+          {
+            "path": "crates/orcnotes-core/src/workflow.rs",
+            "sha256": "c26cd6916e40fef326cdeb5540fca163059564b49a91a3cf0a65ee77edc6c571"
+          },
+          {
+            "path": "crates/orcnotes/tests/transition_advice.rs",
+            "sha256": "95860af0c480b6c7aceb0438c61d49d022121003ba8908783a60a2ef72d744da"
+          }
+        ]
+      }
     },
     "T2.2": {
       "commitGroup": "human-step-advice",
@@ -405,16 +428,41 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d57a02dcc4276fe714bb6c01f18224d017b14ca0",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first (7 red, then green): cargo test -p orcnotes --test human_step_advice (7 passed) covers entry next, entry edit, entry status, entry workflow, entry restore and entry reopen, each advising --next-step 'Ask the user about it', and a step holding a quote advised as 'Ask for the user'\\''s OK'. The existing human_step and retro_refusals advice-following tests now split the advice as a shell does (support::shell_words); contract, log_next_step, follow_ups and human_note_shape pass. Clippy -D warnings and fmt are clean; check-names ran after git add.",
+      "approval": "Track approval mode: plan revision 2 approved by the orchestrator for the owner; the orchestrator directed starting phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "human_step::ensure_placed shell-quotes the given step in both of its entry status advices; with no step given it keeps <text>.",
+          "Reopen's advice gives an entry status command only when a transition from the finished status reaches a status that needs the human, so that test adds done -> needs-human."
+        ],
+        "failedApproaches": [
+          "Deleting an unfinished entry through the CLI is refused (ENTRY_UNFINISHED), so the restore test marks it deleted through SQL, as human_step.rs does."
+        ],
+        "openQuestions": [],
+        "nextAction": "Skill Next steps section (T2.5).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/human_step.rs",
+            "sha256": "e58da188f08543d2dc563b9754dc5d3982a00f435f2847e300dbb8b899185689"
+          },
+          {
+            "path": "crates/orcnotes/tests/human_step_advice.rs",
+            "sha256": "3f778385ad2844ee905d19a7333169f134fdfc717f93574a965ad4cadba22c6a"
+          },
+          {
+            "path": "crates/orcnotes/tests/support/mod.rs",
+            "sha256": "159994eb705d83b44d335be486f99eaf5b8f98c5dc809c8c1c49d1a78428c48f"
+          }
+        ]
+      }
     },
     "T2.3": {
       "commitGroup": "human-note-advice",
@@ -424,16 +472,35 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "81131ee5563967712d954fc2bc3bd0aadc926e23",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first (6 red, then green): cargo test -p orcnotes --test human_note_keep (7 passed) checks the advice gives `orcnotes entry human-note e1 > <path>`, says to check the file, and gives the same entry edit with --human-note-file <path>; following it (printing the note to a file as a shell redirect does, then the same edit with the file) succeeds, appends the text to the body and leaves the human note as it was (AC-009). Affected: CLI human_note_guards, strict_loop, contract, human_note_shape; core human_note_guards, body_validation all pass. Clippy -D warnings and fmt clean; check-names after git add.",
+      "approval": "Track approval mode: plan revision 2 approved by the orchestrator for the owner; the orchestrator directed starting phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The keep-the-note advice is a sentence after the existing one in the body-change refusal in entry::edit only; the refusal of a move into a needs-human status (ensure_human_note_written) is unchanged, since that is not a body change.",
+          "No new details field: FR-012 asks only for the advice text, and the contract's details stay as they were."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Human notes section of the skill (T2.5).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "ef95725d12ff38af275e6a7c25a7bf231e671ac76b72e5db899ad99ec0e67f64"
+          },
+          {
+            "path": "crates/orcnotes/tests/human_note_keep.rs",
+            "sha256": "9a52e4d6e736e5f4930bd5565509bb15eaa7d35ca08b8be8e868a43f9cfe3758"
+          }
+        ]
+      }
     },
     "T2.4": {
       "commitGroup": "text-search",
@@ -443,16 +510,52 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b579b8595162131a563887bea824f426c4319ffd",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "CLI test first (19 of 25 red, then green): cargo test -p orcnotes --test text_search (25 passed) covers AC-010 (#212 lists the pull/212 entry with matched in: body and 1 finished match; #213 lists the log-named entry with matched in: log; 21 matches both; #21 matches only #213), whole-number matching (PR 212, #212, start and end, not 2120 or 1212; 212 and #abc stay substrings), next step, checklist and log places in order, human notes never searched, finished_matches present only with --text and without --all. Core: cargo test -p orcnotes-core --test text_search (7 passed, written after the core code). Contract pin for entry list --text data (contract 40 passed). Full orcnotes-core and orcnotes suites pass. Clippy -D warnings and fmt clean; check-names after git add. scripts/bench-cli.sh passed: entry list --text 12.1 ms over 1,000 entries and 5,000 log lines (target under 50 ms); reads average 10.6 ms, writes 23.9 ms.",
+      "approval": "Track approval mode: plan revision 2 approved by the orchestrator for the owner; the orchestrator directed starting phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry::list's WHERE is built by list_conditions, shared with finished_matches through a done-only scope; TextSearch gives one condition per TEXT_PLACES entry (LIKE for the substring, and for #<n> a GLOB '*[^0-9]<n>[^0-9]*' over the column padded with spaces).",
+          "matched_in is computed for the listed entries only (json_each), evaluating the same five conditions as columns.",
+          "finished_matches is 0, not absent, when --deleted, --group or --status already list finished entries; the text line is singular for one match ('1 finished entry also matches; add --all to list it.') and absent for none."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Entries section of the skill and the --text help text (T2.5).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "26e602a499d8bc89b5e11fa7469100c7333b95b10ec50b2172a1feaec22bfd7a"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/text_search.rs",
+            "sha256": "cc57129c15e689c74bf338b4dbf35d95b5ee7419ad30394a3045c2eed23f8e60"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/entry.rs",
+            "sha256": "73d44d798deb968a187c2fec7d573f3714fb0ee6294e7e576348af8915f1ba0d"
+          },
+          {
+            "path": "crates/orcnotes/tests/contract.rs",
+            "sha256": "8b16dc9bc4b9950d589210ce01ee391d7d7224a58273ed3af9db24067789f392"
+          },
+          {
+            "path": "crates/orcnotes/tests/text_search.rs",
+            "sha256": "6b17a92486f820d8c3faab1f95946993d5c0fcb911a6f24cbff721a4bbd8088a"
+          },
+          {
+            "path": "scripts/bench-cli.sh",
+            "sha256": "e39d6b2eaabcd8beeaeb4aad1c2a7c5e09de01248d177a5da42ae0477a26ad58"
+          }
+        ]
+      }
     },
     "T2.5": {
       "commitGroup": "p2-skill-docs",
@@ -466,16 +569,47 @@
         "T2.3",
         "T2.4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "c0091c3001c9ee6a7143badacc694643c630e5e3",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Six new skill_text tests (Workflows: same two moves recur with the needs-human/done and answered/asked examples, details.path and details.add_transition; Next steps: the quoted step; Human notes: keeping the note; Entries: what --text searches and #<n>) were seen failing against the previous SKILL.md (6 failed), then pass (skill_text 29 passed). skills, skill_ack, skill_gate, old_installs, output_failure, session_log, session_show, contract and core skill tests pass. task fmt ran (Rust, front end, docs Markdown unchanged by it). Clippy -D warnings clean; check-names after git add. Agreement search over docs/, GLOSSARY.md, the skill and the CLI help for --text, 'title or body', TRANSITION_NOT_ALLOWED, 'allowed statuses', HUMAN_NOTE_REQUIRED and HUMAN_STEP_NEEDS_HUMAN_STATUS: fixed the --text help in cli.rs, the skill's HUMAN_NOTE_REQUIRED row and cli.md's bench line; recorded in learning.md Phase 2.",
+      "approval": "Track approval mode: plan revision 2 approved by the orchestrator for the owner; the orchestrator directed starting phase 2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The Workflows section gains a 'Shape the workflows to the work' bullet; the Entries section's TRANSITION_NOT_ALLOWED sentence links to it.",
+          "ADR 0004's example envelope with empty details is left as it is: it illustrates the envelope, not these details."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Push the branch and open the phase 2 PR (T2.6).",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/cli.rs",
+            "sha256": "c0e06d96f9181f6c4be1d3059d23b43bf4915175d7871971be332e0c998497ea"
+          },
+          {
+            "path": "crates/orcnotes/tests/skill_text.rs",
+            "sha256": "19b3780ff332aa8169d7c989de7d31c420ea23943390066b08834bd249dc4618"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "67e4b8e8d094c0496bc05d492b54bb28d253918ed2828124901f21079ce8ef79"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "16befd3e6662e2f7f0f139e82aaee0dd7f7645afb6c73f946b0253e59c11d25d"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "21b0ff5a55b00fc1510b7a2f513b714c93043d0dc7dde0073703779301b1e9af"
+          }
+        ]
+      }
     },
     "T2.6": {
       "commitGroup": "p2-pull-request",
@@ -486,16 +620,70 @@
         "P1",
         "T2.5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "9a000ec956f6e25d395f0029f52fb6a51fae561b",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "scripts/bench-cli.sh at b579b859: entry list --text 12.1 ms over 1,000 entries and 5,000 log lines; reads average 10.6 ms, writes 23.9 ms. scripts/bench-desktop.sh at c0091c30: every read under 7 ms. PR #223 opened at 3f900eb2; review rounds 1-3 and the merge review fixed (141d4948, 6d9bb33b, c53faa47, 9a000ec9); origin/main 259d3c97 merged in as 0c8d359c. Affected checks before each push: crate tests, clippy -D warnings, fmt --check, scripts/check-names.sh, on temporary HOME/ORCNOTES_DATA_DIR/CLAUDE_CONFIG_DIR. CI task check green at 9a000ec956f6e25d395f0029f52fb6a51fae561b, read with gh run list.",
+      "approval": "Track approval mode (persisted at execution start); the orchestrator, acting under the owner's standing rules, directed this bookkeeping after reading CI green at 9a000ec9.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "App text filter searches the same places as the CLI (orchestrator approved); the app never surfaces human-note text.",
+          "A path never steps into a done-group or needs_human status midway; with no other path only the transition add command is advised (orchestrator's M3 decision).",
+          "Older dash-led advice on main stays out of this PR (issue #225)."
+        ],
+        "failedApproaches": [
+          "Splitting advised commands on whitespace in tests; replaced by support::shell_words."
+        ],
+        "openQuestions": [],
+        "nextAction": "Record T2.7 headless verification and complete P2; phase 3 starts on a later instruction.",
+        "sources": [
+          {
+            "path": ".cadre/tracks/agent-friction/learning.md",
+            "sha256": "90b82b141be14c3707e4ae762a5680e05c65fb03495f1039541dcb4f2362626a"
+          },
+          {
+            "path": ".cadre/tracks/agent-friction/plan.md",
+            "sha256": "cb19cc44e5e5a01ace9833313e0fa92e99c3489a6e31b4b17ce0cc3f6675bc50"
+          },
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "dac1f46f5a12a7e6a9d8d1cdbdf23029f0da8cb62d9ddf25a24bb4835d2df633"
+          },
+          {
+            "path": "crates/orcnotes-core/src/renamed.rs",
+            "sha256": "e0ae37ba6288c7bbe12af7e759aa14e94a6dfb01e6816e5c25c75be4f0e107d9"
+          },
+          {
+            "path": "crates/orcnotes-core/src/human_step.rs",
+            "sha256": "6944e702d3b46f762af5f67d36f0ff79a64f9b5ed8babdc3c83b627eb1cbdede"
+          },
+          {
+            "path": "crates/orcnotes-core/src/workflow.rs",
+            "sha256": "40df9c871916da6f1e8fe961a3b9b0ad605b953ad435bf38ea7f98c6e466f77c"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/entry.rs",
+            "sha256": "aa509143603c3d3e5062517cab0bcf1e6345b2d18472ff93a73d52a9248ed368"
+          },
+          {
+            "path": "crates/orcnotes/tests/linked_replay.rs",
+            "sha256": "766e38155b13a9779732e83f97f517c6b0c295e2d85b4cb1d8e7166eeb4eb782"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "91b4e8961d5c5be2b47330426e80783d26ba3d66af5a022e2e244ab910e4bca5"
+          },
+          {
+            "path": "scripts/bench-cli.sh",
+            "sha256": "e39d6b2eaabcd8beeaeb4aad1c2a7c5e09de01248d177a5da42ae0477a26ad58"
+          }
+        ]
+      }
     },
     "T2.7": {
       "id": "T2.7",
@@ -510,15 +698,15 @@
         "T2.5",
         "T2.6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "9a000ec956f6e25d395f0029f52fb6a51fae561b",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Headless by the agent on temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, at 3f900eb2's product code: AC-007 entry status from needs-human to done refused with the path needs-human, doing, done, its two entry status commands and the workflow transition add command; AC-008 entry next --next-by human on an entry in doing refused, advising a correctly shell-quoted --next-step; AC-009 entry edit --append on needs-human refused with keep-the-note advice, then entry human-note > kept.md and the same edit with --human-note-file succeeded with the note byte-for-byte unchanged; AC-010 --text '#212' / '#213' / '21' / '#21' listed the expected entries with matched in lines and the finished-matches line, and JSON gave matched_in and finished_matches. The review rounds' fixes after 3f900eb2 are covered by their tests, green in CI task check at 9a000ec9. Details in learning.md Phase 2.",
+      "approval": "Track approval mode: phase-level verification is autonomous; under the owner's decision that agents run every check headless, no owner hands-on check is needed. The orchestrator directed recording it.",
       "blocker": null
     },
     "P3": {

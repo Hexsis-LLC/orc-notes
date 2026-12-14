@@ -1250,7 +1250,9 @@ pub struct ListArgs {
     /// Only entries part of this entry.
     #[arg(long)]
     pub parent: Option<String>,
-    /// Only entries whose title or body contains this text.
+    /// Only entries whose title, body, next step, checklist items, or a log
+    /// line naming them contains this text, ignoring case; `#<n>` also
+    /// matches the number standing alone.
     #[arg(long)]
     pub text: Option<String>,
     /// Include done entries.

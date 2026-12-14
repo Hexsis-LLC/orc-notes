@@ -1949,3 +1949,104 @@ mod given_the_pcs_park_at_a_body_version_the_mac_doesnt_read {
         assert_eq!(trigger_gid(&mac, "Test the parser"), None);
     }
 }
+
+mod given_a_needs_human_entry_whose_note_has_no_trailing_line_break {
+    use super::*;
+
+    /// Both machines caught up, and the pc's "Ask about the parser" in p1,
+    /// in `needs-human` with a note that has no line break at its end.
+    /// Returns the entry's ID and its note.
+    fn setup() -> (SyncService, Env, Env, String, String) {
+        let (service, mac, pc) = super::setup();
+        let note = support::noted("Pick a parser.").trim_end().to_owned();
+        let first = pc.root.path().join("first.md");
+        std::fs::write(&first, &note).unwrap();
+        let added = write_in(
+            &pc,
+            "p1",
+            &[
+                "entry",
+                "add",
+                "Ask about the parser",
+                "--workflow",
+                "work",
+                "--status",
+                "needs-human",
+                "--body",
+                "Waiting on the user.",
+                "--human-note-file",
+                first.to_str().unwrap(),
+                "--next-step",
+                "Pick one.",
+                "--next-by",
+                "human",
+            ],
+        );
+        let entry = added["data"]["entry"]["id"].as_str().unwrap().to_owned();
+        (service, mac, pc, entry, note)
+    }
+
+    mod when_the_pc_appends_to_the_body_keeping_the_printed_note_and_both_sync {
+        use super::*;
+
+        /// The pc prints the note to a file with `entry human-note`, which
+        /// ends it with a line break, and appends to the body giving that
+        /// file (agent-friction FR-012; review round 1 of #223, M4); both
+        /// machines sync.
+        fn act() -> (SyncService, Env, Env, String, String) {
+            let (service, mac, pc, entry, note) = setup();
+            let kept = pc.root.path().join("kept.md");
+            std::fs::write(&kept, pc.ok(&["entry", "human-note", &entry]).stdout).unwrap();
+            write_in(
+                &pc,
+                "p1",
+                &[
+                    "entry",
+                    "edit",
+                    &entry,
+                    "--append",
+                    "Asked again.",
+                    "--human-note-file",
+                    kept.to_str().unwrap(),
+                ],
+            );
+            let op = last_op(&pc);
+            pc.ok(&["sync", "now"]);
+            mac.ok(&["sync", "now"]);
+            (service, mac, pc, op, note)
+        }
+
+        #[test]
+        fn then_the_mac_applies_it() {
+            let (_service, mac, _pc, op, _note) = act();
+
+            assert_eq!(applied(&mac, &op).0, "applied");
+        }
+
+        #[test]
+        fn then_the_mac_holds_the_note_byte_for_byte() {
+            let (_service, mac, _pc, _op, note) = act();
+
+            assert_eq!(
+                one::<String>(
+                    &mac,
+                    "SELECT human_note FROM entries WHERE title = 'Ask about the parser'"
+                ),
+                note
+            );
+        }
+
+        #[test]
+        fn then_the_mac_holds_the_appended_body() {
+            let (_service, mac, _pc, _op, _note) = act();
+
+            assert_eq!(
+                one::<String>(
+                    &mac,
+                    "SELECT body FROM entries WHERE title = 'Ask about the parser'"
+                ),
+                "Waiting on the user.\n\nAsked again."
+            );
+        }
+    }
+}
