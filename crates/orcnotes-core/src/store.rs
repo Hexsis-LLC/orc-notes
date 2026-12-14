@@ -319,6 +319,45 @@ impl Store {
         Ok(())
     }
 
+    /// Opens a unit every write runs in until [`Store::end_atomic`], so
+    /// they commit or roll back as one: a savepoint of the catch-up's
+    /// transaction, or, outside a catch-up, a transaction of its own. A
+    /// replay runs its command's writes in one, since it knows whether they
+    /// did what the operation recorded only once they're done (#227).
+    pub fn begin_atomic(&mut self) -> Result<Atomic> {
+        let captured = self.captured.as_ref().map(Vec::len);
+        if self.catching_up {
+            self.conn.execute_batch("SAVEPOINT orcnotes_atomic")?;
+            return Ok(Atomic {
+                own_transaction: false,
+                captured,
+            });
+        }
+        self.begin_catch_up()?;
+        Ok(Atomic {
+            own_transaction: true,
+            captured,
+        })
+    }
+
+    /// Commits `atomic` when `commit`, and otherwise rolls it back, with
+    /// what [`Store::capture_undo`] kept of its writes, so an undo log
+    /// holds nothing they changed.
+    pub fn end_atomic(&mut self, atomic: Atomic, commit: bool) -> Result<()> {
+        if !commit && let (Some(kept), Some(captured)) = (atomic.captured, self.captured.as_mut()) {
+            captured.truncate(kept);
+        }
+        if atomic.own_transaction {
+            return self.end_catch_up(commit);
+        }
+        self.conn.execute_batch(if commit {
+            "RELEASE orcnotes_atomic"
+        } else {
+            "ROLLBACK TO orcnotes_atomic; RELEASE orcnotes_atomic"
+        })?;
+        Ok(())
+    }
+
     /// Whether a catch-up's transaction is open.
     pub fn catching_up(&self) -> bool {
         self.catching_up
@@ -335,6 +374,19 @@ impl Store {
         let captured = self.captured.take().unwrap_or_default();
         crate::sync::undo::undo_of(&captured)
     }
+}
+
+/// A unit of writes [`Store::begin_atomic`] opened, which
+/// [`Store::end_atomic`] commits or rolls back.
+#[derive(Debug)]
+#[must_use = "an atomic unit is ended with Store::end_atomic"]
+pub struct Atomic {
+    /// Whether it's a transaction of its own, rather than a savepoint of a
+    /// catch-up's.
+    own_transaction: bool,
+    /// How many writes' changes were captured for an undo log when it
+    /// began, if any were being.
+    captured: Option<usize>,
 }
 
 /// What `session` recorded of a write that succeeded, when `capturing`.

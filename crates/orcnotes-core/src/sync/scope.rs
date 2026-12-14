@@ -61,6 +61,9 @@ enum Source {
     Replay {
         gids: VecDeque<String>,
         numbers: VecDeque<i64>,
+        /// Why the replay asked for more than was recorded, once it has:
+        /// it diverged then, even if the write went on and succeeded.
+        overrun: Option<&'static str>,
     },
 }
 
@@ -131,8 +134,9 @@ pub fn record<T>(
 
 /// Replays operation `op`, written at `time` by `writer`, applied at
 /// `applied_at`, handing back the global IDs and numbers it recorded. It
-/// fails when the write asks for more than were recorded or leaves some
-/// unused, since the replay then didn't do what the write did.
+/// fails when the write asks for more than were recorded, even if it goes
+/// on and succeeds, or leaves some unused, since the replay then didn't do
+/// what the write did; its caller rolls back what it wrote (#227).
 pub fn replay<T>(
     op: String,
     time: String,
@@ -149,11 +153,20 @@ pub fn replay<T>(
         source: Source::Replay {
             gids: recorded.gids.into(),
             numbers: recorded.numbers.into(),
+            overrun: None,
         },
     };
     let (result, scope) = within(scope, f);
+    // A write that asked for more than was recorded diverged, whatever it
+    // did with the refusal (#227).
+    if let Source::Replay {
+        overrun: Some(why), ..
+    } = &scope.source
+    {
+        return Err(diverged(why));
+    }
     let value = result?;
-    if let Source::Replay { gids, numbers } = scope.source
+    if let Source::Replay { gids, numbers, .. } = scope.source
         && (!gids.is_empty() || !numbers.is_empty())
     {
         return Err(diverged("it made fewer rows than the operation recorded"));
@@ -168,6 +181,19 @@ fn within<T>(scope: Scope, f: impl FnOnce() -> Result<T>) -> (Result<T>, Scope) 
         .with(|current| std::mem::replace(&mut *current.borrow_mut(), previous))
         .expect("the scope set above");
     (result, scope)
+}
+
+/// The next of a replay's `recorded` global IDs or numbers, or, when none
+/// is left, its divergence, kept in `overrun` as why.
+fn pop_recorded<T>(
+    recorded: &mut VecDeque<T>,
+    overrun: &mut Option<&'static str>,
+    why: &'static str,
+) -> Result<T> {
+    recorded.pop_front().ok_or_else(|| {
+        overrun.get_or_insert(why);
+        diverged(why)
+    })
 }
 
 fn diverged(why: &str) -> Error {
@@ -246,9 +272,11 @@ pub fn next_gid() -> Result<String> {
                 recorded.gids.push(gid.clone());
                 Ok(gid)
             }
-            Some(Source::Replay { gids, .. }) => gids
-                .pop_front()
-                .ok_or_else(|| diverged("it made more rows than the operation recorded")),
+            Some(Source::Replay { gids, overrun, .. }) => pop_recorded(
+                gids,
+                overrun,
+                "it made more rows than the operation recorded",
+            ),
         }
     })
 }
@@ -274,9 +302,11 @@ pub fn next_gid_as(derived: String) -> Result<String> {
                 recorded.gids.push(derived.clone());
                 Ok(derived)
             }
-            Some(Source::Replay { gids, .. }) => gids
-                .pop_front()
-                .ok_or_else(|| diverged("it made more rows than the operation recorded")),
+            Some(Source::Replay { gids, overrun, .. }) => pop_recorded(
+                gids,
+                overrun,
+                "it made more rows than the operation recorded",
+            ),
         }
     })
 }
@@ -304,11 +334,13 @@ pub fn next_number(compute: impl FnOnce(Option<u8>) -> Result<i64>) -> Result<i6
     let replayed = CURRENT.with(|current| {
         let mut current = current.borrow_mut();
         match current.as_mut().map(|scope| &mut scope.source) {
-            Some(Source::Replay { numbers, .. }) => Some(
-                numbers
-                    .pop_front()
-                    .ok_or_else(|| diverged("it numbered more rows than the operation recorded")),
-            ),
+            Some(Source::Replay {
+                numbers, overrun, ..
+            }) => Some(pop_recorded(
+                numbers,
+                overrun,
+                "it numbered more rows than the operation recorded",
+            )),
             _ => None,
         }
     });
@@ -554,6 +586,41 @@ mod tests {
                 None,
                 Recorded::default(),
                 next_gid,
+            );
+            assert!(result.is_err());
+        }
+
+        /// A command that commits one write and then reports a refusal
+        /// replays as succeeding; a refusal for asking more than was
+        /// recorded still fails the replay (#227).
+        #[test]
+        fn when_a_replay_makes_more_rows_and_sets_the_refusal_aside_then_it_fails() {
+            let result = replay(
+                "op".to_owned(),
+                "t".to_owned(),
+                "t".to_owned(),
+                None,
+                Recorded::default(),
+                || {
+                    let _ = next_gid();
+                    Ok(())
+                },
+            );
+            assert!(result.is_err());
+        }
+
+        #[test]
+        fn when_a_replay_numbers_more_rows_and_sets_the_refusal_aside_then_it_fails() {
+            let result = replay(
+                "op".to_owned(),
+                "t".to_owned(),
+                "t".to_owned(),
+                None,
+                Recorded::default(),
+                || {
+                    let _ = next_number(|_| Ok(1));
+                    Ok(())
+                },
             );
             assert!(result.is_err());
         }
