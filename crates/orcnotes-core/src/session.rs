@@ -386,8 +386,9 @@ pub fn resume_with(
         return Err(Error::new(
             ErrorCode::ReasonRequired,
             format!(
-                "the session '{}' runs on {machine}; moving it to this machine needs a reason: run `orcnotes session resume {} --reason <why> --harness <harness>`, with the harness you run in here",
-                session.name, session.name,
+                "the session '{}' runs on {machine}; moving it to this machine needs a reason: run {}, with the harness you run in here",
+                session.name,
+                move_command(&session.name),
             ),
         )
         .with_details(json!({"session": session.name, "machine": machine})));
@@ -545,11 +546,25 @@ pub fn ensure_on_this_machine(conn: &Connection, session: &Session) -> Result<()
     Err(Error::new(
         ErrorCode::SessionOnOtherMachine,
         format!(
-            "the session '{}' runs on {}, so only {} writes in it; run this there, or ask the agent working on {}; to carry the session on here instead, run `orcnotes session resume {} --reason <why> --harness <harness>`",
-            session.name, machine.name, machine.name, machine.name, session.name,
+            "the session '{}' runs on {}, so only {} writes in it; run this there, or ask the agent working on {}; to carry the session on here instead, run {}",
+            session.name,
+            machine.name,
+            machine.name,
+            machine.name,
+            move_command(&session.name),
         ),
     )
     .with_details(json!({"session": session.name, "machine": machine.name})))
+}
+
+/// The resume that moves the session `name` here, as a code span that
+/// runs as printed whatever the name holds (review round 1 of #234, L1).
+fn move_command(name: &str) -> String {
+    crate::renamed::code_span(&crate::renamed::command(
+        "orcnotes session resume",
+        &[crate::renamed::Arg::Name(name)],
+        " --reason <why> --harness <harness>",
+    ))
 }
 
 /// Whether a resume moved the session `session_id` to the machine `gid`.

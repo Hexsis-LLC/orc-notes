@@ -84,6 +84,13 @@ impl Conflict {
         self.code == "SESSION_ON_OTHER_MACHINE"
     }
 
+    /// Whether it can only be dropped: a taken name's start, or a write
+    /// queued in a session that moved, which never applies while the
+    /// session runs elsewhere (review round 1 of #234, L2).
+    pub fn drop_only(&self) -> bool {
+        self.is_taken_name() || self.is_moved_session()
+    }
+
     /// Whether it holds the session's later operations from `machine`, by
     /// global ID. A conflict holds every later operation of its session,
     /// which its agent wrote knowing what the refused one did, but a moved

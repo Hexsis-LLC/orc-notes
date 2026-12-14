@@ -1030,7 +1030,7 @@ mod given_the_pc_wrote_in_s1_after_moving_it_and_the_macs_queued_lines_conflict 
     }
 
     #[test]
-    fn when_the_mac_follows_its_held_refusals_advice_then_the_conflict_is_settled() {
+    fn when_the_mac_follows_its_held_refusals_advice_then_it_lists_no_conflict() {
         let machines = act();
         let error = refused(
             &machines.mac,
@@ -1044,7 +1044,7 @@ mod given_the_pc_wrote_in_s1_after_moving_it_and_the_macs_queued_lines_conflict 
             "claude-code",
         );
 
-        assert!(!conflicts(&machines.mac)[0]["settled"].is_null(), "{error}");
+        assert_eq!(conflicts(&machines.mac), Vec::<Value>::new(), "{error}");
     }
 
     #[test]
