@@ -135,6 +135,27 @@ mod given_the_repository_skill {
         );
     }
 
+    // Asked what is deferred, the agent reports the parked entries and near
+    // deadlines from the same `orcnotes waiting` output (FR-026).
+    #[test]
+    fn then_its_waiting_on_you_section_reports_what_is_deferred_from_the_same_output() {
+        assert!(
+            skill_section("## Waiting on you").contains(
+                "When the user asks what is deferred, report its `Parked` and `Deadlines` sections from the same output"
+            )
+        );
+    }
+
+    #[test]
+    fn then_its_waiting_on_you_section_gives_the_json_of_the_parked_and_deadlines_sections() {
+        let section = skill_section("## Waiting on you");
+        assert!(
+            section.contains("parked: [{entry, title, session, parked_since, park_reason, revisit_at, wake_on, deadline_at, deadline_state, next_step, next_by, owner}]")
+                && section.contains("deadlines: [{entry, title, session, deadline_at, deadline_state, next_step, next_by, owner}]"),
+            "{section}"
+        );
+    }
+
     #[test]
     fn then_it_mentions_orcnotes_session_only_to_say_it_was_removed() {
         let other: Vec<&str> = SKILL
