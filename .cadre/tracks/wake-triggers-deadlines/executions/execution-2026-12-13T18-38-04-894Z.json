@@ -13,7 +13,7 @@
   "executionId": "2026-12-13T18-38-04-894Z",
   "trackId": "wake-triggers-deadlines",
   "status": "in_progress",
-  "checkpoint": "T2.1:completed",
+  "checkpoint": "T2.2:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -276,16 +276,61 @@
         "P1",
         "T2.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d9c97465",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR; CARGO_TARGET_DIR in the worktree. New crates/orcnotes-core/tests/park.rs (52 tests: trigger state, link added once, park reason, clearing by next/touch/status/workflow/finish/unlink, edit keeps it, revisit fallback both ways, WAKE_ON_FINISHED with runnable-form advice and no change, replayed park over a finished trigger applies ended and raises blocker_finished, LINK_SELF, ENTRY_NOT_FOUND, LINK_LOOP with no change, INVALID_INPUT finishing with a trigger, status and touch reasons, staleness and checkpoint kinds). retro.rs +2 overdue-time tests. Full cargo test -p orcnotes-core: 2325+ passed, 0 failed; cargo test -p orcnotes --no-fail-fast: 2795 passed, 1 failed (skill_text, fixed by the WAKE_ON_FINISHED row, then 23/23); scripts/test-desktop.sh: 452 passed. Contract pins updated for parked/park_reason/wake_on and the snapshot fields. clippy -D warnings clean (core, CLI, desktop), cargo fmt, check-names clean.",
+      "approval": "Phase approval mode: regular phase work runs autonomously under the persisted execution; orchestrator instructed phase 2 to start after #206 merged.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "park.rs derives parked from revisit_at, wake_on_id and the trigger's finish time (blocker_finished_at moved here); nothing stored for parked.",
+          "ChangeNotes.revisit became ChangeNotes.park (ParkGiven: revisit, wake_on, reason, replaying); set_next_step_with and touch_with take ParkGiven.",
+          "blocker_finished treats the wake trigger as raised even when the park was written after the finish, so a replayed park over a finished trigger raises it (FR-034).",
+          "revisit_due is suppressed when the trigger finished before the revisit time (FR-009).",
+          "Unlinking the trigger clears wake_on, and park_reason when no revisit is left.",
+          "REASON_REQUIRED enforcement is left to T2.4 with the CLI flags, so existing --revisit callers stay green in this commit."
+        ],
+        "failedApproaches": [
+          "Deleting an unfinished trigger through entry::delete is refused (only finished entries delete), so tests mark an unfinished deletion in SQL."
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.4 wake-cli: --wake-on on touch/next/status, --reason on next, REASON_REQUIRED, show/list output, describe_changes words for the new fields, skill sections; then T2.3 sync bodies.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/park.rs",
+            "sha256": "6217ca379838b1a0651743138e9cd63f89b110b045924400e65b7e5e323525f4"
+          },
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "326cd9b3e962fe528881fc11c855c0a5fc3851e3868d495cd31fd82253ce5353"
+          },
+          {
+            "path": "crates/orcnotes-core/src/checkpoint.rs",
+            "sha256": "b9c9deee638142536f6d21f3fa7dff123171ad95c8e949f0e01feb3cc2a33ea4"
+          },
+          {
+            "path": "crates/orcnotes-core/src/staleness.rs",
+            "sha256": "c50d4a6964538aa52cede7e398283099920af4a8520d208984dd43f467761842"
+          },
+          {
+            "path": "crates/orcnotes-core/src/retro.rs",
+            "sha256": "dcbea7ba74706ae1ef27e76ba7688e603a6ff32366933553067d6ffd8c90d68a"
+          },
+          {
+            "path": "crates/orcnotes-core/src/link.rs",
+            "sha256": "77a8f5bfe4782fa8eb1f638bf02f6038b1c44bd273a22455f385a1bbaeaa36a2"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/park.rs",
+            "sha256": "9005f9756388e3e563775d7a787accee9dacabaa957c761e13441081004dafc8"
+          }
+        ]
+      }
     },
     "T2.3": {
       "commitGroup": "wake-sync",
