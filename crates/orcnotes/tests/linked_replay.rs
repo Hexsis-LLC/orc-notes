@@ -1773,3 +1773,292 @@ mod given_a_needs_human_entry_whose_note_has_no_trailing_line_break {
         }
     }
 }
+
+/// Phase 3 of agent-friction (FR-025, NFR-003, AC-016): each new flag rides
+/// on its kind's next body version, and the machine that replays it holds
+/// the same declaration, confirmation, and kept note the writer did; the
+/// bodies of the versions before still replay.
+mod given_the_pcs_agent_friction_writes {
+    use super::*;
+
+    const NOTE: &str = "Still waiting on the review.";
+
+    /// Both machines caught up, and the pc's "Watch the build" in p1 with
+    /// the next step "Carry on." taken by the agent, then the pc's
+    /// "Ask the user" in `needs-human` with a note.
+    fn setup() -> (SyncService, Env, Env, String, String) {
+        let (service, mac, pc) = super::setup();
+        let watch = write_in(
+            &pc,
+            "p1",
+            &[
+                "entry",
+                "add",
+                "Watch the build",
+                "--workflow",
+                "work",
+                "--status",
+                "doing",
+                "--next-step",
+                "Carry on.",
+                "--next-by",
+                "agent",
+            ],
+        )["data"]["entry"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let ask = write_in(
+            &pc,
+            "p1",
+            &[
+                "entry",
+                "add",
+                "Ask the user",
+                "--workflow",
+                "work",
+                "--status",
+                "needs-human",
+                "--body",
+                "Waiting on the user.",
+                "--human-note",
+                &support::noted("Please decide."),
+                "--next-step",
+                "Pick one.",
+                "--next-by",
+                "human",
+            ],
+        )["data"]["entry"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        pc.ok(&["sync", "now"]);
+        mac.ok(&["sync", "now"]);
+        (service, mac, pc, watch, ask)
+    }
+
+    /// The drift count of the entry titled `title` on `env`: its lines above
+    /// its log mark.
+    fn drift_of(env: &Env, title: &str) -> i64 {
+        one(
+            env,
+            &format!(
+                "SELECT COUNT(*) FROM entries e JOIN log_line_entries le ON le.entry_id = e.id
+                  WHERE e.title = '{title}' AND le.log_line_id > COALESCE(e.next_step_log_mark, 0)"
+            ),
+        )
+    }
+
+    /// The latest version of the entry titled `title` on `env`: its
+    /// changed fields, reason, and whether it kept the human note.
+    fn latest_version(env: &Env, title: &str) -> (String, Option<String>, bool) {
+        connection(env)
+            .query_row(
+                "SELECT v.changed, v.reason, v.human_note_unchanged FROM entry_versions v
+                   JOIN entries e ON e.id = v.entry_id
+                  WHERE e.title = ?1 ORDER BY v.version DESC LIMIT 1",
+                [title],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .unwrap()
+    }
+
+    mod when_the_pc_writes_each_new_form_and_both_sync {
+        use super::*;
+
+        /// The pc declares a line promises nothing, names "Watch the build"
+        /// in three lines, which makes it drift, confirms its next step,
+        /// and appends to "Ask the user" keeping the note; both sync.
+        fn act() -> (SyncService, Env, Env, Vec<String>) {
+            let (service, mac, pc, watch, ask) = setup();
+            let mut ops = Vec::new();
+            write_in(&pc, "p1", &["log", "add", "Read the logs.", "--no-promise"]);
+            ops.push(last_op(&pc));
+            for number in 1..=3 {
+                write_in(
+                    &pc,
+                    "p1",
+                    &[
+                        "log",
+                        "add",
+                        &format!("On the build, {number}."),
+                        "--entry",
+                        &watch,
+                    ],
+                );
+            }
+            write_in(
+                &pc,
+                "p1",
+                &["entry", "next", &watch, "--still-current", "--note", NOTE],
+            );
+            ops.push(last_op(&pc));
+            write_in(
+                &pc,
+                "p1",
+                &[
+                    "entry",
+                    "edit",
+                    &ask,
+                    "--append",
+                    "Asked again.",
+                    "--human-note-unchanged",
+                ],
+            );
+            ops.push(last_op(&pc));
+            pc.ok(&["sync", "now"]);
+            mac.ok(&["sync", "now"]);
+            (service, mac, pc, ops)
+        }
+
+        #[test]
+        fn then_the_mac_applies_each_of_them() {
+            let (_service, mac, _pc, ops) = act();
+            let states: Vec<String> = ops.iter().map(|op| applied(&mac, op).0).collect();
+            assert_eq!(states, ["applied", "applied", "applied"]);
+        }
+
+        #[test]
+        fn then_the_mac_holds_the_line_as_declaring_no_promise() {
+            let (_service, mac, _pc, _ops) = act();
+            assert!(one::<bool>(
+                &mac,
+                "SELECT no_promise FROM log_lines WHERE text = 'Read the logs.'"
+            ));
+        }
+
+        #[test]
+        fn then_the_mac_holds_the_confirmation_with_its_note() {
+            let (_service, mac, _pc, _ops) = act();
+            let (changed, reason, _) = latest_version(&mac, "Watch the build");
+            assert_eq!(
+                (changed, reason),
+                (
+                    "[\"next_step_confirmed\"]".to_owned(),
+                    Some(NOTE.to_owned())
+                )
+            );
+        }
+
+        #[test]
+        fn then_the_mac_keeps_the_next_step_as_it_was() {
+            let (_service, mac, _pc, _ops) = act();
+            assert_eq!(
+                one::<String>(
+                    &mac,
+                    "SELECT next_step FROM entries WHERE title = 'Watch the build'"
+                ),
+                "Carry on."
+            );
+        }
+
+        #[test]
+        fn then_the_drift_count_restarts_on_the_mac() {
+            let (_service, mac, _pc, _ops) = act();
+            assert_eq!(drift_of(&mac, "Watch the build"), 0);
+        }
+
+        #[test]
+        fn then_the_mac_holds_the_version_as_keeping_the_note() {
+            let (_service, mac, _pc, _ops) = act();
+            assert!(latest_version(&mac, "Ask the user").2);
+        }
+
+        #[test]
+        fn then_the_mac_holds_the_appended_body() {
+            let (_service, mac, _pc, _ops) = act();
+            assert_eq!(
+                one::<String>(
+                    &mac,
+                    "SELECT body FROM entries WHERE title = 'Ask the user'"
+                ),
+                "Waiting on the user.\n\nAsked again."
+            );
+        }
+
+        #[test]
+        fn then_the_mac_holds_the_note_as_it_was() {
+            let (_service, mac, pc, _ops) = act();
+            let note = "SELECT human_note FROM entries WHERE title = 'Ask the user'";
+            assert_eq!(one::<String>(&mac, note), one::<String>(&pc, note));
+        }
+    }
+
+    mod when_the_pc_writes_each_kind_without_its_new_flag_and_both_sync {
+        use super::*;
+
+        /// The pc writes a plain line naming "Watch the build", gives it a
+        /// new next step, and edits "Watch the build" without a note: each
+        /// at its kind's body version before, which the mac replays.
+        fn act() -> (SyncService, Env, Env, Vec<String>) {
+            let (service, mac, pc, watch, _ask) = setup();
+            let mut ops = Vec::new();
+            write_in(&pc, "p1", &["log", "add", "Plain.", "--entry", &watch]);
+            ops.push(last_op(&pc));
+            write_in(
+                &pc,
+                "p1",
+                &[
+                    "entry",
+                    "next",
+                    &watch,
+                    "--next-step",
+                    "Ship it.",
+                    "--next-by",
+                    "agent",
+                ],
+            );
+            ops.push(last_op(&pc));
+            write_in(&pc, "p1", &["entry", "edit", &watch, "--append", "More."]);
+            ops.push(last_op(&pc));
+            pc.ok(&["sync", "now"]);
+            mac.ok(&["sync", "now"]);
+            (service, mac, pc, ops)
+        }
+
+        #[test]
+        fn then_each_is_written_at_the_body_version_before() {
+            let (_service, _mac, pc, ops) = act();
+            let versions: Vec<i64> = ops
+                .iter()
+                .map(|op| {
+                    one(
+                        &pc,
+                        &format!(
+                            "SELECT json_extract(envelope, '$.body.v') FROM sync_outbox WHERE op = '{op}'"
+                        ),
+                    )
+                })
+                .collect();
+            assert_eq!(versions, [1, 2, 1]);
+        }
+
+        #[test]
+        fn then_the_mac_applies_each_of_them() {
+            let (_service, mac, _pc, ops) = act();
+            let states: Vec<String> = ops.iter().map(|op| applied(&mac, op).0).collect();
+            assert_eq!(states, ["applied", "applied", "applied"]);
+        }
+
+        #[test]
+        fn then_the_mac_holds_the_plain_line_as_declaring_nothing() {
+            let (_service, mac, _pc, _ops) = act();
+            assert!(!one::<bool>(
+                &mac,
+                "SELECT no_promise FROM log_lines WHERE text = 'Plain.'"
+            ));
+        }
+
+        #[test]
+        fn then_the_mac_holds_the_new_next_step() {
+            let (_service, mac, _pc, _ops) = act();
+            assert_eq!(
+                one::<String>(
+                    &mac,
+                    "SELECT next_step FROM entries WHERE title = 'Watch the build'"
+                ),
+                "Ship it."
+            );
+        }
+    }
+}

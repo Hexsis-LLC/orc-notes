@@ -328,6 +328,79 @@ mod given_e1_in_needs_human_with_a_note {
     }
 }
 
+mod given_e1_in_doing_then_e2_in_needs_human_with_a_note {
+    use super::*;
+
+    /// e1 in `doing` with two versions, then e2 "Ask" in `needs-human` with
+    /// a note, so e2's versions aren't the first rows.
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.write(&[
+            "entry",
+            "add",
+            "Ship",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+        ]);
+        env.write(&["entry", "edit", "e1", "--append", "More."]);
+        env.write(&[
+            "entry",
+            "add",
+            "Ask",
+            "--workflow",
+            "work",
+            "--status",
+            "needs-human",
+            "--human-note",
+            &noted(NOTE),
+        ]);
+        env
+    }
+
+    fn versions_of(env: &Env, entry: &str) -> Vec<Value> {
+        env.json(&["entry", "history", entry])["data"]["versions"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    mod when_text_is_appended_to_e2_keeping_the_note {
+        use super::*;
+
+        fn act() -> Env {
+            let env = setup();
+            env.write(&[
+                "entry",
+                "edit",
+                "e2",
+                "--append",
+                APPEND,
+                "--human-note-unchanged",
+            ]);
+            env
+        }
+
+        #[test]
+        fn then_e2s_version_gives_human_note_unchanged_true() {
+            let env = act();
+            let last = versions_of(&env, "e2").last().cloned().unwrap();
+            assert_eq!(last["human_note_unchanged"], true, "{last}");
+        }
+
+        #[test]
+        fn then_no_version_of_e1_gives_human_note_unchanged_true() {
+            let env = act();
+            let kept: Vec<Value> = versions_of(&env, "e1")
+                .into_iter()
+                .filter(|version| version["human_note_unchanged"] == true)
+                .collect();
+            assert!(kept.is_empty(), "{kept:?}");
+        }
+    }
+}
+
 mod given_e1_in_doing {
     use super::*;
 

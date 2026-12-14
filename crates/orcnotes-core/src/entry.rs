@@ -670,10 +670,12 @@ pub fn edit(
     }
     let written =
         version::write_entry_version(conn, entry.row, acting.id, next_step_note(changed_next))?;
+    // `written` is the version's number, not its row.
     if let (Some(version), true) = (written, edit.human_note_unchanged) {
         conn.execute(
-            "UPDATE entry_versions SET human_note_unchanged = 1 WHERE id = ?1",
-            [version],
+            "UPDATE entry_versions SET human_note_unchanged = 1
+              WHERE entry_id = ?1 AND version = ?2",
+            params![entry.row, version],
         )?;
     }
     if written.is_none() {
