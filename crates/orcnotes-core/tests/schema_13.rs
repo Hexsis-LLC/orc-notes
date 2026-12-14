@@ -137,6 +137,20 @@ mod given_a_schema_12_database {
         }
 
         #[test]
+        fn then_no_version_has_a_wake_trigger_version() {
+            let (_dir, store) = act();
+            let versions: Vec<Option<i64>> = store
+                .connection()
+                .prepare("SELECT wake_on_version FROM entry_versions")
+                .unwrap()
+                .query_map([], |row| row.get(0))
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            assert_eq!(versions, vec![None]);
+        }
+
+        #[test]
         fn then_an_entry_keeps_its_revisit_time() {
             let (_dir, store) = act();
             let revisit: Option<String> = store

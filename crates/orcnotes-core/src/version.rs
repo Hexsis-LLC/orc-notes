@@ -215,10 +215,10 @@ pub fn write_version_with(
 ) -> Result<Option<i64>> {
     next_step::clear_if_finished(conn, entry_row)?;
     let current = snapshot(conn, entry_row)?;
-    let human_note: Option<String> = conn.query_row(
-        "SELECT human_note FROM entries WHERE id = ?1",
+    let (human_note, wake_on_version): (Option<String>, Option<i64>) = conn.query_row(
+        "SELECT human_note, wake_on_version FROM entries WHERE id = ?1",
         [entry_row],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     let mut changed = match latest(conn, entry_row)? {
         None => vec!["created".to_owned()],
@@ -252,8 +252,9 @@ pub fn write_version_with(
     let now = clock::now();
     conn.execute(
         "INSERT INTO entry_versions
-             (entry_id, version, session_id, written_at, changed, snapshot, reason, human_note)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+             (entry_id, version, session_id, written_at, changed, snapshot, reason, human_note,
+              wake_on_version)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             entry_row,
             version,
@@ -262,7 +263,8 @@ pub fn write_version_with(
             serde_json::to_string(&changed)?,
             serde_json::to_string(&current)?,
             note.reason,
-            human_note
+            human_note,
+            wake_on_version
         ],
     )?;
     conn.execute(

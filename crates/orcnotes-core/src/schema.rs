@@ -1165,6 +1165,9 @@ BEGIN UPDATE checkpoint_items SET settled_applied_at = orcnotes_applied_at() WHE
 ///   version after it in a done-group status, so reopening the trigger
 ///   doesn't park the entry again. The operation names that version by the
 ///   operation that wrote it, or by its number when none did.
+/// - `entry_versions.wake_on_version`: the entry's `wake_on_version` as
+///   the version left it, so the retro counts each past park from the
+///   trigger's version it was written against.
 /// - `entries.park_reason`: why the agent parked it, until the park is
 ///   cleared.
 /// - `entries.deadline_at`: when the real world needs the entry.
@@ -1182,6 +1185,7 @@ BEGIN UPDATE checkpoint_items SET settled_applied_at = orcnotes_applied_at() WHE
 const MIGRATION_13: &str = r#"
 ALTER TABLE entries ADD COLUMN wake_on_id INTEGER REFERENCES entries(id);
 ALTER TABLE entries ADD COLUMN wake_on_version INTEGER;
+ALTER TABLE entry_versions ADD COLUMN wake_on_version INTEGER;
 ALTER TABLE entries ADD COLUMN park_reason TEXT;
 ALTER TABLE entries ADD COLUMN deadline_at TEXT;
 ALTER TABLE workspaces ADD COLUMN deadline_warning_secs INTEGER

@@ -310,12 +310,16 @@ struct VersionRow {
     changed: Vec<String>,
     reason: Option<String>,
     snapshot: Snapshot,
+    /// The trigger's version the entry's park was written against, as this
+    /// version left it, or `None` with no trigger.
+    wake_on_version: Option<i64>,
 }
 
 /// Every version of the session's entries, oldest first per entry.
 fn versions(conn: &Connection, session: &Session) -> Result<Vec<VersionRow>> {
     let mut stmt = conn.prepare(
-        "SELECT e.id, e.number, e.title, v.session_id, v.written_at, v.changed, v.reason, v.snapshot
+        "SELECT e.id, e.number, e.title, v.session_id, v.written_at, v.changed, v.reason, v.snapshot,
+                v.wake_on_version
            FROM entry_versions v JOIN entries e ON e.id = v.entry_id
           WHERE e.session_id = ?1
           ORDER BY e.id, v.version",
@@ -333,6 +337,7 @@ fn versions(conn: &Connection, session: &Session) -> Result<Vec<VersionRow>> {
                 changed,
                 row.get(6)?,
                 snapshot,
+                row.get(8)?,
             ))
         })?
         .collect::<rusqlite::Result<
@@ -345,10 +350,22 @@ fn versions(conn: &Connection, session: &Session) -> Result<Vec<VersionRow>> {
                 String,
                 Option<String>,
                 String,
+                Option<i64>,
             )>,
         >>()?;
     let mut versions = Vec::new();
-    for (entry_row, number, title, session_id, written_at, changed, reason, snapshot) in rows {
+    for (
+        entry_row,
+        number,
+        title,
+        session_id,
+        written_at,
+        changed,
+        reason,
+        snapshot,
+        wake_on_version,
+    ) in rows
+    {
         let (Ok(changed), Ok(snapshot)) = (
             serde_json::from_str::<Vec<String>>(&changed),
             serde_json::from_str::<Snapshot>(&snapshot),
@@ -364,6 +381,7 @@ fn versions(conn: &Connection, session: &Session) -> Result<Vec<VersionRow>> {
             changed,
             reason,
             snapshot,
+            wake_on_version,
         });
     }
     Ok(versions)
@@ -598,20 +616,6 @@ fn summarize(spans: BTreeMap<i64, (i64, String, i64, bool)>) -> TimeSummary {
     }
 }
 
-/// The entry row `row`'s current wake trigger, by number, and the
-/// trigger's version its park was written against.
-fn current_park(conn: &Connection, row: i64) -> Result<Option<(i64, i64)>> {
-    Ok(conn
-        .query_row(
-            "SELECT k.number, e.wake_on_version FROM entries e
-               JOIN entries k ON k.id = e.wake_on_id
-              WHERE e.id = ?1 AND e.wake_on_version IS NOT NULL",
-            [row],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?)
-}
-
 /// The time the session's entries spent overdue in the window, computed
 /// from their versions against each status's current staleness rule: after
 /// each version, an unfinished entry is overdue from its rule's time after
@@ -638,7 +642,6 @@ fn overdue_time(
     let versions = versions(conn, session)?;
     let mut spans: BTreeMap<i64, (i64, String, i64, bool)> = BTreeMap::new();
     let mut triggers: BTreeMap<(i64, Option<i64>), Option<String>> = BTreeMap::new();
-    let mut current_parks: BTreeMap<i64, Option<(i64, i64)>> = BTreeMap::new();
     for (index, version) in versions.iter().enumerate() {
         let next = versions
             .get(index + 1)
@@ -657,20 +660,11 @@ fn overdue_time(
         let ended = match &snapshot.wake_on {
             Some(trigger) => {
                 let number = crate::entry::parse_id(trigger)?;
-                // The version the park was written against is known for the
-                // entry's current park; a past one counts its trigger's
-                // current finish.
-                let current = match current_parks.get(&version.entry_row) {
-                    Some(current) => *current,
-                    None => {
-                        let current = current_park(conn, version.entry_row)?;
-                        current_parks.insert(version.entry_row, current);
-                        current
-                    }
-                };
-                let since = current
-                    .filter(|(trigger, _)| *trigger == number)
-                    .map(|(_, since)| since);
+                // Each version counts its own park from the trigger's
+                // version that park was written against, so an earlier park
+                // on the same trigger ends when the trigger finished before
+                // it was reopened (review round 2 of #228, L5).
+                let since = version.wake_on_version;
                 let ended = match triggers.get(&(number, since)) {
                     Some(ended) => ended.clone(),
                     None => {

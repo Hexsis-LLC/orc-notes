@@ -14,6 +14,7 @@ Sync phase 6 took schema versions 11 and 12, so this step is version 13. Like ev
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `entries.wake_on_id`               | The entry's **Wake trigger**: a foreign key to `entries`, or null.                                                                                         |
 | `entries.wake_on_version`          | The trigger's version the park was written against, as this machine numbers it, or null with no trigger.                                                   |
+| `entry_versions.wake_on_version`   | The entry's `wake_on_version` as the version left it, so the retro counts each past park from the trigger's version that park was written against.         |
 | `entries.park_reason`              | Why the entry was parked, kept until the park is cleared, or null. Parks from before this version have none.                                               |
 | `entries.deadline_at`              | The entry's **Deadline**, an RFC 3339 time, or null. Independent of the park.                                                                              |
 | `workspaces.deadline_warning_secs` | The workspace's **Deadline warning** threshold, null for the default of 2 days. Its changes are rows in `workspace_setting_events`, like other thresholds. |
@@ -33,7 +34,7 @@ A workspace snapshot at version 12 is brought to version 13 on arrival, one step
 
 ## The park is derived
 
-An entry is **parked** while it has a revisit time in the future, or a trigger that hasn't finished since the park was written, or both, and the park ends at whichever ends first. Nothing is stored for "parked": the CLI, checkpoints, the retro, and the app compute it from the entry's revisit time, its trigger, and the trigger's versions after `wake_on_version`.
+An entry is **parked** while it has a revisit time in the future, or a trigger that hasn't finished since the park was written, or both, and the park ends at whichever ends first. Nothing is stored for "parked": the CLI, checkpoints, the retro, and the app compute it from the entry's revisit time, its trigger, and the trigger's versions after `wake_on_version`. The retro, which reads past versions, takes each version's own `wake_on_version`, so a park that ended when its trigger finished stays ended in the versions written under it, even after the entry is parked on the reopened trigger again.
 
 So when a trigger finishes or is deleted, no write follows on the parked entry, on this machine or any other. Its next checkpoint raises `blocker_finished`, since the trigger is one of its blockers. An entry's staleness counts from the latest of its last check, its revisit time once that has passed, and the time its trigger finished. The trigger finished at its first version after `wake_on_version` in a finished status, by that version's time written, or when it was deleted; the time written is the writer's, so every machine computes the same time. A park ends for good: a trigger reopened after it finished doesn't park the entry again, and `--wake-on` on it again parks the entry anew, against its version then.
 
