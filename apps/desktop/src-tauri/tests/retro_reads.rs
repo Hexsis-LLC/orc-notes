@@ -27,7 +27,7 @@ fn with_checklist_and_revisit() -> Seeded {
                 &s1,
                 "e2",
                 &NextStep::new("Wait for review.", "agent")?,
-                Some("3d"),
+                orcnotes_core::park::ParkGiven::revisit(Some("3d"), Some("Waits on review.")),
             )
         })
         .unwrap();

@@ -275,7 +275,7 @@ mod given_a_deleted_entry {
                     reason: Some(&reason("still needed")),
                     human_note: Some(&written),
                     next_step: None,
-                    revisit: None,
+                    park: orcnotes_core::park::ParkGiven::default(),
                 },
             )
         });

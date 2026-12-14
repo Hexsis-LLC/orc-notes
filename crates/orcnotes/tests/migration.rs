@@ -275,6 +275,9 @@ fn snapshot(title: &str, status: &str, group: StatusGroup) -> String {
         next_by: None,
         checklist: Vec::new(),
         revisit_at: None,
+        wake_on: None,
+        park_reason: None,
+        deadline_at: None,
     })
     .unwrap()
 }

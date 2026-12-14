@@ -315,6 +315,8 @@ fn work(env: &Env) {
         "buildbox",
         "--revisit",
         "3d",
+        "--reason",
+        "Waits on the account.",
     ]);
     s1(&["entry", "touch", &child, "--note", "Still waiting."]);
     s1(&[

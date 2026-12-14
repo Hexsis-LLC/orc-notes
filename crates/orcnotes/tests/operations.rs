@@ -685,7 +685,7 @@ mod given_a_connected_machine {
     }
 
     #[test]
-    fn when_an_entry_is_parked_then_its_operation_is_body_version_2_with_the_revisit_time() {
+    fn when_an_entry_is_parked_with_a_reason_then_its_operation_is_body_version_3_with_both() {
         let connected = connected();
         connected.run(&[
             S1,
@@ -699,16 +699,118 @@ mod given_a_connected_machine {
             "agent",
             "--revisit",
             "3d",
+            "--reason",
+            "Waits on the account.",
         ]);
         let operation = last(&connected.env);
         assert_eq!(
             (
                 operation["body"]["v"].clone(),
-                operation["body"]["revisit"].clone()
+                operation["body"]["revisit"].clone(),
+                operation["body"]["reason"].clone()
             ),
-            (serde_json::json!(2), serde_json::json!("3d"))
+            (
+                serde_json::json!(3),
+                serde_json::json!("3d"),
+                serde_json::json!("Waits on the account.")
+            )
         );
     }
+
+    #[test]
+    fn when_an_entry_is_parked_until_another_finishes_then_its_operation_names_the_trigger_by_global_id()
+     {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "next",
+            "{build}",
+            "--next-step",
+            "Wait.",
+            "--next-by",
+            "agent",
+            "--wake-on",
+            "{ask}",
+            "--reason",
+            "Waits on the answer.",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["body"]["v"].clone(),
+                operation["body"]["wake_on"]["was"].clone(),
+                operation["body"]["wake_on"]["gid"].is_string()
+            ),
+            (
+                serde_json::json!(3),
+                serde_json::json!(connected.ids["ask"]),
+                true
+            )
+        );
+    }
+
+    #[test]
+    fn when_an_entry_is_parked_until_another_finishes_then_its_operation_names_the_triggers_version_by_the_operation_that_wrote_it()
+     {
+        let connected = connected();
+        let number: i64 = connected.ids["ask"][1..].parse().unwrap();
+        let wrote: String = rusqlite::Connection::open(connected.env.data.join("orcnotes.db"))
+            .unwrap()
+            .query_row(
+                "SELECT v.op FROM entry_versions v JOIN entries e ON e.id = v.entry_id
+                  WHERE e.number = ?1 ORDER BY v.version DESC LIMIT 1",
+                [number],
+                |row| row.get(0),
+            )
+            .unwrap();
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "next",
+            "{build}",
+            "--next-step",
+            "Wait.",
+            "--next-by",
+            "agent",
+            "--wake-on",
+            "{ask}",
+            "--reason",
+            "Waits on the answer.",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            operation["body"]["wake_since"],
+            serde_json::json!({"op": wrote})
+        );
+    }
+
+    #[test]
+    fn when_an_entry_is_touched_with_a_revisit_time_only_then_its_operation_stays_body_version_2() {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "touch",
+            "{build}",
+            "--note",
+            "Waits on the account.",
+            "--revisit",
+            "3d",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["body"]["v"].clone(),
+                operation["body"].get("wake_on").cloned()
+            ),
+            (serde_json::json!(2), None)
+        );
+    }
+
     records!(
         when_checklist_items_are_added_then_it_records_it,
         "entry.checklist.add",

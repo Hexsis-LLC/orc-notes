@@ -13,7 +13,7 @@
 
 mod support;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use support::Env;
 use support::sync_service::SyncService;
 
@@ -1665,6 +1665,652 @@ mod given_the_pc_started_a_session_the_mac_had_started_by_that_name {
                 .to_owned();
 
             assert!(!message.contains("orcnotes session"), "{message}");
+        }
+    }
+}
+
+/// The pc adds "Test the parser" and every machine catches up; the mac
+/// makes e1 blocked by it and syncs; the pc, before receiving that, parks
+/// its entry until e1 finishes, which adds the link the other way; then
+/// every machine catches up. Replayed after the mac's link, the park would
+/// close a loop (wake-triggers-deadlines FR-034).
+fn a_park_closing_a_loop() -> Machines {
+    let machines = setup();
+    let Machines { mac, pc, .. } = &machines;
+    let added = json_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "add",
+            "Test the parser",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ],
+    );
+    let entry = added["data"]["entry"]["id"].as_str().unwrap().to_owned();
+    machines.sync_all();
+    let theirs = json(mac, &["entry", "list"])["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|listed| listed["title"] == "Test the parser")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    json_in(mac, "s1", &["entry", "link", "e1", "--blocked-by", &theirs]);
+    mac.ok(&["sync", "now"]);
+    json_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "next",
+            &entry,
+            "--next-step",
+            "Test it once the parser ships.",
+            "--next-by",
+            "agent",
+            "--wake-on",
+            "e1",
+            "--reason",
+            "Waits on the parser.",
+        ],
+    );
+    machines.sync_all();
+    machines
+}
+
+mod given_the_pc_parked_its_entry_on_one_the_mac_made_wait_on_it {
+    use super::*;
+
+    mod when_every_machine_catches_up {
+        use super::*;
+
+        #[test]
+        fn then_the_conflict_names_the_loop() {
+            let machines = a_park_closing_a_loop();
+
+            assert_eq!(the_conflict(&machines)["code"], "LINK_LOOP");
+        }
+
+        #[test]
+        fn then_every_machine_and_the_boxs_copy_list_it_with_the_same_id() {
+            let machines = a_park_closing_a_loop();
+
+            assert_eq!(
+                (ids(&machines.mac), ids(&machines.bx)),
+                (ids(&machines.pc), ids(&machines.pc))
+            );
+        }
+
+        #[test]
+        fn then_no_machine_holds_the_park() {
+            let machines = a_park_closing_a_loop();
+
+            assert_eq!(parks(&machines), vec![0, 0]);
+        }
+    }
+
+    mod when_the_mac_drops_its_link_and_the_pc_redoes_the_park {
+        use super::*;
+
+        fn act() -> Machines {
+            let machines = a_park_closing_a_loop();
+            let theirs = json(&machines.mac, &["entry", "show", "e1"])["entry"]["blocked_by"][0]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            json_in(
+                &machines.mac,
+                "s1",
+                &[
+                    "entry",
+                    "unlink",
+                    "e1",
+                    "--blocked-by",
+                    &theirs,
+                    "--reason",
+                    "The pc's entry waits on e1 instead.",
+                ],
+            );
+            machines.sync_all();
+            let id = the_conflict(&machines)["id"].as_str().unwrap().to_owned();
+            json(
+                &machines.pc,
+                &["sync", "settle", &id, "--redo", "--reason", WHY],
+            );
+            machines.sync_all();
+            machines
+        }
+
+        #[test]
+        fn then_both_machines_hold_the_park_on_e1() {
+            let machines = act();
+
+            assert_eq!(parks(&machines), vec![1, 1]);
+        }
+    }
+
+    /// How many entries the mac and the pc each hold parked on a trigger.
+    fn parks(machines: &Machines) -> Vec<i64> {
+        [&machines.mac, &machines.pc]
+            .into_iter()
+            .map(|env| {
+                rusqlite::Connection::open(env.data.join("orcnotes.db"))
+                    .unwrap()
+                    .query_row(
+                        "SELECT COUNT(*) FROM entries WHERE wake_on_id IS NOT NULL",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .unwrap()
+            })
+            .collect()
+    }
+}
+
+/// The `wake_on_version` and whether the entry titled "Test the parser" is
+/// parked, on the mac, the pc, and the box's copy of the mac.
+fn parks_everywhere(machines: &Machines) -> Vec<(Option<i64>, Value)> {
+    let column = |db: &std::path::Path| -> Option<i64> {
+        rusqlite::Connection::open(db)
+            .unwrap()
+            .query_row(
+                "SELECT wake_on_version FROM entries WHERE title = 'Test the parser'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let parked = |env: &Env, copy: bool| -> Value {
+        let mut args = vec!["entry", "list"];
+        if copy {
+            args.extend(["--machine", "mac", "--workspace", "repo"]);
+        }
+        json(env, &args)["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|listed| listed["title"] == "Test the parser")
+            .unwrap()["parked"]
+            .clone()
+    };
+    let copy = std::fs::read_dir(machines.bx.data.join("sync").join("machines"))
+        .unwrap()
+        .map(|dir| dir.unwrap().path().join("orcnotes.db"))
+        .find(|db| db.exists())
+        .unwrap();
+    vec![
+        (
+            column(&machines.mac.data.join("orcnotes.db")),
+            parked(&machines.mac, false),
+        ),
+        (
+            column(&machines.pc.data.join("orcnotes.db")),
+            parked(&machines.pc, false),
+        ),
+        (column(&copy), parked(&machines.bx, true)),
+    ]
+}
+
+/// The pc adds "Test the parser" and every machine catches up; the mac
+/// writes e1 again; the pc, before receiving that, parks its entry until e1
+/// finishes.
+fn a_park_behind_the_macs_write_to_its_trigger() -> Machines {
+    let machines = setup();
+    let Machines { mac, pc, .. } = &machines;
+    json_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "add",
+            "Test the parser",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ],
+    );
+    machines.sync_all();
+    json_in(
+        mac,
+        "s1",
+        &[
+            "entry",
+            "edit",
+            "e1",
+            "--append",
+            "Parse the second format too.",
+        ],
+    );
+    mac.ok(&["sync", "now"]);
+    let theirs = json(pc, &["entry", "list"])["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|listed| listed["title"] == "Test the parser")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    json_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "next",
+            &theirs,
+            "--next-step",
+            "Test it once the parser ships.",
+            "--next-by",
+            "agent",
+            "--wake-on",
+            "e1",
+            "--reason",
+            "Waits on the parser.",
+        ],
+    );
+    machines
+}
+
+fn drop_e1(machines: &Machines) {
+    json_in(
+        &machines.mac,
+        "s1",
+        &[
+            "entry",
+            "status",
+            "e1",
+            "dropped",
+            "--reason",
+            "Shipped elsewhere.",
+        ],
+    );
+}
+
+// Every machine holds the same `wake_on_version` and the same park, the
+// trigger's finish ordered before the park or after it (review round 1 of
+// #228, L2).
+mod given_the_pc_parked_its_entry_behind_the_macs_write_to_e1 {
+    use super::*;
+
+    #[test]
+    fn when_every_machine_catches_up_then_each_holds_the_same_park() {
+        let machines = a_park_behind_the_macs_write_to_its_trigger();
+        machines.sync_all();
+
+        let parks = parks_everywhere(&machines);
+
+        assert_eq!(
+            (parks[0].clone(), parks[1].clone(), parks[2].1.clone()),
+            (parks[2].clone(), parks[2].clone(), json!(true)),
+            "{parks:?}"
+        );
+    }
+
+    #[test]
+    fn when_the_mac_drops_e1_after_the_park_arrives_then_each_holds_the_same_ended_park() {
+        let machines = a_park_behind_the_macs_write_to_its_trigger();
+        machines.sync_all();
+        drop_e1(&machines);
+        machines.sync_all();
+
+        let parks = parks_everywhere(&machines);
+
+        assert_eq!(
+            (parks[0].clone(), parks[1].clone(), parks[2].1.clone()),
+            (parks[2].clone(), parks[2].clone(), json!(false)),
+            "{parks:?}"
+        );
+    }
+
+    #[test]
+    fn when_the_mac_dropped_e1_before_the_park_arrived_then_each_holds_the_same_ended_park() {
+        let machines = a_park_behind_the_macs_write_to_its_trigger();
+        drop_e1(&machines);
+        machines.mac.ok(&["sync", "now"]);
+        machines.sync_all();
+
+        let parks = parks_everywhere(&machines);
+
+        assert_eq!(
+            (parks[0].clone(), parks[1].clone(), parks[2].1.clone()),
+            (parks[2].clone(), parks[2].clone(), json!(false)),
+            "{parks:?}"
+        );
+    }
+
+    #[test]
+    fn when_the_mac_reopens_e1_after_dropping_it_then_no_machine_parks_the_entry_again() {
+        let machines = a_park_behind_the_macs_write_to_its_trigger();
+        machines.sync_all();
+        drop_e1(&machines);
+        machines.sync_all();
+        json_in(
+            &machines.mac,
+            "s1",
+            &[
+                "entry",
+                "reopen",
+                "e1",
+                "--reason",
+                "Not shipped after all.",
+                "--next-step",
+                "Ship it.",
+                "--next-by",
+                "agent",
+            ],
+        );
+        machines.sync_all();
+
+        let parked: Vec<Value> = parks_everywhere(&machines)
+            .into_iter()
+            .map(|(_, parked)| parked)
+            .collect();
+
+        assert_eq!(parked, vec![json!(false); 3]);
+    }
+}
+
+/// The pc adds "Test the parser", the mac writes e1 again, and every
+/// machine catches up, so the pc's latest version of e1 is one an operation
+/// wrote; the mac drops e1, reopens it, and syncs; the pc, before receiving
+/// that, parks its entry until e1 finishes; then every machine catches up.
+/// The park is replayed after the drop, against the version its writer saw
+/// (review round 2 of #228, L4).
+fn a_park_behind_the_macs_finish_and_reopen_of_its_trigger() -> Machines {
+    let machines = setup();
+    let Machines { mac, pc, .. } = &machines;
+    json_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "add",
+            "Test the parser",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ],
+    );
+    json_in(
+        mac,
+        "s1",
+        &[
+            "entry",
+            "edit",
+            "e1",
+            "--append",
+            "Parse the second format too.",
+        ],
+    );
+    machines.sync_all();
+    drop_e1(&machines);
+    json_in(
+        mac,
+        "s1",
+        &[
+            "entry",
+            "reopen",
+            "e1",
+            "--reason",
+            "Not shipped after all.",
+            "--next-step",
+            "Ship it.",
+            "--next-by",
+            "agent",
+        ],
+    );
+    mac.ok(&["sync", "now"]);
+    let theirs = json(pc, &["entry", "list"])["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|listed| listed["title"] == "Test the parser")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    json_in(
+        pc,
+        "p1",
+        &[
+            "entry",
+            "next",
+            &theirs,
+            "--next-step",
+            "Test it once the parser ships.",
+            "--next-by",
+            "agent",
+            "--wake-on",
+            "e1",
+            "--reason",
+            "Waits on the parser.",
+        ],
+    );
+    machines.sync_all();
+    machines
+}
+
+mod given_the_pc_parked_its_entry_behind_the_macs_finish_and_reopen_of_e1 {
+    use super::*;
+
+    #[test]
+    fn when_every_machine_catches_up_then_each_holds_the_same_ended_park() {
+        let machines = a_park_behind_the_macs_finish_and_reopen_of_its_trigger();
+
+        let parks = parks_everywhere(&machines);
+
+        assert_eq!(
+            (parks[0].clone(), parks[1].clone(), parks[2].1.clone()),
+            (parks[2].clone(), parks[2].clone(), json!(false)),
+            "{parks:?}"
+        );
+    }
+}
+
+/// The mac adds an entry, returned as e2, parks e1 on it first when
+/// `parked_first`, with another step and reason, and every machine catches
+/// up; the pc merges `todo` into
+/// `doing`, which moves e1 into `doing`, and syncs; the mac, before
+/// receiving that, moves e1 into `doing` with a next step and `park`, where
+/// `<e2>` stands for e2; then
+/// every machine catches up. Replayed after the merge, the mac's move
+/// moves nothing (review round 2 of #228, M2; round 3, L7).
+fn a_park_on_a_move_the_pcs_merge_made(parked_first: bool, park: &[&str]) -> (Machines, String) {
+    {
+        let machines = setup();
+        let Machines { mac, pc, .. } = &machines;
+        let added = json_in(
+            mac,
+            "s1",
+            &[
+                "entry",
+                "add",
+                "Review the parser",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ],
+        );
+        let e2 = added["data"]["entry"]["id"].as_str().unwrap().to_owned();
+        let park: Vec<&str> = park
+            .iter()
+            .map(|arg| if *arg == "<e2>" { e2.as_str() } else { arg })
+            .collect();
+        if parked_first {
+            json_in(
+                mac,
+                "s1",
+                &[
+                    "entry",
+                    "next",
+                    "e1",
+                    "--next-step",
+                    "Build it.",
+                    "--next-by",
+                    "agent",
+                    "--wake-on",
+                    &e2,
+                    "--reason",
+                    "Waits on the first review.",
+                ],
+            );
+        }
+        machines.sync_all();
+        json_in(
+            pc,
+            "p1",
+            &[
+                "workflow",
+                "status",
+                "merge",
+                "work",
+                "todo",
+                "--into",
+                "doing",
+                "--reason",
+                "One status for open work.",
+            ],
+        );
+        pc.ok(&["sync", "now"]);
+        let mut args = vec![
+            "entry",
+            "status",
+            "e1",
+            "doing",
+            "--next-step",
+            "Ship once reviewed.",
+            "--next-by",
+            "agent",
+        ];
+        args.extend_from_slice(&park);
+        args.extend(["--reason", "Waits on the review."]);
+        json_in(mac, "s1", &args);
+        machines.sync_all();
+        (machines, e2)
+    }
+}
+
+/// e1 as the mac, the pc, and the box's copy of the mac show it.
+fn e1_everywhere(machines: &Machines) -> Vec<Value> {
+    let copy = ["--machine", "mac", "--workspace", "repo"];
+    vec![
+        json(&machines.mac, &["entry", "show", "e1"])["entry"].clone(),
+        json(&machines.pc, &["entry", "show", "e1"])["entry"].clone(),
+        json(
+            &machines.bx,
+            &[&copy[..], &["entry", "show", "e1"]].concat(),
+        )["entry"]
+            .clone(),
+    ]
+}
+
+mod given_the_mac_parked_e1_on_a_move_the_pcs_merge_made {
+    use super::*;
+
+    mod when_it_parked_e1_on_e2 {
+        use super::*;
+
+        fn act() -> (Machines, String) {
+            a_park_on_a_move_the_pcs_merge_made(false, &["--wake-on", "<e2>"])
+        }
+
+        #[test]
+        fn then_no_machine_lists_a_conflict() {
+            let (machines, _) = act();
+
+            assert_eq!(
+                (ids(&machines.mac), ids(&machines.pc), ids(&machines.bx)),
+                (vec![], vec![], vec![])
+            );
+        }
+
+        #[test]
+        fn then_every_machine_and_the_boxs_copy_hold_the_park_and_the_next_step() {
+            let (machines, e2) = act();
+
+            let shown: Vec<(Value, Value)> = e1_everywhere(&machines)
+                .into_iter()
+                .map(|entry| {
+                    (
+                        entry["wake_on"]["entry"].clone(),
+                        entry["next_step"].clone(),
+                    )
+                })
+                .collect();
+
+            assert_eq!(shown, vec![(json!(e2), json!("Ship once reviewed.")); 3]);
+        }
+    }
+
+    mod when_it_parked_e1_until_a_revisit {
+        use super::*;
+
+        fn act() -> Machines {
+            a_park_on_a_move_the_pcs_merge_made(false, &["--revisit", "3d"]).0
+        }
+
+        #[test]
+        fn then_no_machine_lists_a_conflict() {
+            let machines = act();
+
+            assert_eq!(
+                (ids(&machines.mac), ids(&machines.pc), ids(&machines.bx)),
+                (vec![], vec![], vec![])
+            );
+        }
+
+        #[test]
+        fn then_every_machine_and_the_boxs_copy_hold_the_revisit_and_the_next_step() {
+            let machines = act();
+
+            let shown: Vec<(bool, Value)> = e1_everywhere(&machines)
+                .into_iter()
+                .map(|entry| (entry["revisit_at"].is_string(), entry["next_step"].clone()))
+                .collect();
+
+            assert_eq!(shown, vec![(true, json!("Ship once reviewed.")); 3]);
+        }
+    }
+
+    mod when_e1_was_parked_on_e2_and_it_parked_e1_on_e2_again_with_a_new_step_and_reason {
+        use super::*;
+
+        fn act() -> Machines {
+            a_park_on_a_move_the_pcs_merge_made(true, &["--wake-on", "<e2>"]).0
+        }
+
+        #[test]
+        fn then_no_machine_lists_a_conflict() {
+            let machines = act();
+
+            assert_eq!(
+                (ids(&machines.mac), ids(&machines.pc), ids(&machines.bx)),
+                (vec![], vec![], vec![])
+            );
+        }
+
+        #[test]
+        fn then_every_machine_and_the_boxs_copy_hold_the_new_step_and_reason() {
+            let machines = act();
+
+            let shown: Vec<(Value, Value)> = e1_everywhere(&machines)
+                .into_iter()
+                .map(|entry| (entry["next_step"].clone(), entry["park_reason"].clone()))
+                .collect();
+
+            assert_eq!(
+                shown,
+                vec![(json!("Ship once reviewed."), json!("Waits on the review.")); 3]
+            );
         }
     }
 }
