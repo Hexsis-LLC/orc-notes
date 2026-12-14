@@ -112,7 +112,7 @@ mod tests {
         "orcnotes entry add <title> --workflow --status --body --body-file --human-note --human-note-file --next-step --next-by --runs-on --part-of --blocked-by --related-to",
         "orcnotes entry show <entry> --version",
         "orcnotes entry list --workflow --status --group --needs-human --parent --text --all --deleted --overdue",
-        "orcnotes entry edit <entry> --title --body --body-file --append --clear-body --human-note --human-note-file --next-step --next-by --runs-on",
+        "orcnotes entry edit <entry> --title --body --body-file --append --clear-body --human-note --human-note-file --next-step --next-by --runs-on --human-note-unchanged",
         "orcnotes entry status <entry> <status> --reason --human-note --human-note-file --next-step --next-by --runs-on --revisit",
         "orcnotes entry transitions <entry>",
         "orcnotes entry workflow <entry> <workflow> --status --reason --human-note --human-note-file --next-step --next-by --runs-on",

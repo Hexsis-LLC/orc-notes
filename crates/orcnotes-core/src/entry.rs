@@ -530,6 +530,11 @@ pub struct EntryEdit {
     pub clear_body: bool,
     /// Changes the next step, which a finished entry can't have.
     pub next_step: Option<NextStep>,
+    /// Keeps the human note of an entry in a status that needs the human
+    /// while `append` adds to its body, recorded on the version
+    /// (`--human-note-unchanged`, agent-friction FR-022). Only with
+    /// `append`, and with no other body or note change.
+    pub human_note_unchanged: bool,
 }
 
 impl EntryEdit {
@@ -552,6 +557,9 @@ pub fn edit(
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     ensure_in_acting_session(conn, &entry, acting)?;
+    if edit.human_note_unchanged {
+        refuse_misplaced_note_kept(&entry, edit)?;
+    }
     if edit.title.is_none()
         && !edit.changes_body()
         && edit.human_note.is_none()
@@ -587,11 +595,24 @@ pub fn edit(
     if !changes_next {
         next_step::ensure_current(conn, &[entry.row])?;
     }
-    if entry.needs_human && edit.changes_body() && edit.human_note.is_none() {
+    if entry.needs_human
+        && edit.changes_body()
+        && edit.human_note.is_none()
+        && !edit.human_note_unchanged
+    {
+        // An append alone may keep the note and say so (agent-friction
+        // FR-023): that way comes first.
+        let keep = match (&edit.append, &edit.body, edit.clear_body) {
+            (Some(append), None, false) => format!(
+                "If the note still holds, keep it and say so with {}. Otherwise, ",
+                code_span(&note_kept_command(&entry.id, edit, append, &acting.name))
+            ),
+            _ => String::new(),
+        };
         return Err(Error::new(
             ErrorCode::HumanNoteRequired,
             format!(
-                "{id} is in '{}', which needs the human, so a change to its body must also rewrite its human note; add --human-note-file <path> or --human-note <text> to this edit, with a note in {}. To keep the note as it is, run `orcnotes entry human-note {id} > <path>`, check that <path> holds only the note, then run this same `entry edit` with `--human-note-file <path>` added",
+                "{id} is in '{}', which needs the human, so a change to its body must also rewrite its human note. {keep}add --human-note-file <path> or --human-note <text> to this edit, with a note in {}. To keep the note as it is, run `orcnotes entry human-note {id} > <path>`, check that <path> holds only the note, then run this same `entry edit` with `--human-note-file <path>` added",
                 entry.status,
                 note_shape::rule()
             ),
@@ -647,9 +668,15 @@ pub fn edit(
             Some(&entry.status),
         )?;
     }
-    if version::write_entry_version(conn, entry.row, acting.id, next_step_note(changed_next))?
-        .is_none()
-    {
+    let written =
+        version::write_entry_version(conn, entry.row, acting.id, next_step_note(changed_next))?;
+    if let (Some(version), true) = (written, edit.human_note_unchanged) {
+        conn.execute(
+            "UPDATE entry_versions SET human_note_unchanged = 1 WHERE id = ?1",
+            [version],
+        )?;
+    }
+    if written.is_none() {
         if let Some(checked) = check_if_overdue(conn, workspace, acting, &entry, None)? {
             return Ok(checked);
         }
@@ -664,6 +691,57 @@ pub fn edit(
         .as_repeat());
     }
     load(conn, entry.row)
+}
+
+/// Refuses `--human-note-unchanged` with `INVALID_INPUT` anywhere but with
+/// `--append` alone among the body and note changes, on an entry in a
+/// status that needs the human (agent-friction FR-022).
+fn refuse_misplaced_note_kept(entry: &Entry, edit: &EntryEdit) -> Result<()> {
+    if edit.append.is_none() || edit.body.is_some() || edit.clear_body || edit.human_note.is_some()
+    {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "--human-note-unchanged keeps the human note while --append adds to the body, so it goes only with --append, never with --body, --body-file, --clear-body, --human-note, or --human-note-file",
+        )
+        .with_details(json!({"entry": entry.id})));
+    }
+    if !entry.needs_human {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{} is in '{}', which doesn't need the human, so there is no human note to keep; drop --human-note-unchanged",
+                entry.id, entry.status
+            ),
+        )
+        .with_details(json!({"entry": entry.id, "status": entry.status})));
+    }
+    Ok(())
+}
+
+/// The `entry edit` that `edit`, appending `append` to `entry` in
+/// `session`, would be with `--human-note-unchanged`, as `HUMAN_NOTE_REQUIRED`
+/// advises it (agent-friction FR-023).
+fn note_kept_command(entry: &str, edit: &EntryEdit, append: &str, session: &str) -> String {
+    let mut flags = String::new();
+    if let Some(title) = &edit.title {
+        flags.push_str(&format!(" {}", flag("title", title)));
+    }
+    flags.push_str(&format!(" {}", flag("append", append)));
+    if let Some(next) = &edit.next_step {
+        flags.push_str(&format!(
+            " {} {}",
+            flag("next-step", next.text()),
+            flag("next-by", next.by().as_str())
+        ));
+        if let Some(machine) = next.machine() {
+            flags.push_str(&format!(" {}", flag("runs-on", machine)));
+        }
+    }
+    flags.push_str(&format!(
+        " --human-note-unchanged {}",
+        flag("session", session)
+    ));
+    command("orcnotes entry edit", &[Arg::Name(entry)], &flags)
 }
 
 /// Refuses a next step for a finished entry with `INVALID_INPUT`: finishing
@@ -2413,6 +2491,10 @@ pub struct VersionInfo {
     pub reason: Option<String>,
     /// Whether the entry had a human note at this version.
     pub has_human_note: bool,
+    /// Whether the agent kept the human note unchanged in this version
+    /// (`entry edit --append --human-note-unchanged`, agent-friction
+    /// FR-022); false for every version from before schema 13.
+    pub human_note_unchanged: bool,
     /// The entry as this version left it, for text output only: `--json`
     /// leaves it out so the output contract stays as it was.
     #[serde(skip_serializing)]
@@ -2439,6 +2521,9 @@ pub struct VersionDetail {
     pub reason: Option<String>,
     /// Whether the entry had a human note at this version.
     pub has_human_note: bool,
+    /// Whether the agent kept the human note unchanged in this version
+    /// (agent-friction FR-022).
+    pub human_note_unchanged: bool,
     pub snapshot: Snapshot,
 }
 
@@ -2466,7 +2551,8 @@ fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<Ve
         "SELECT v.version, v.written_at, s.name, v.changed, v.snapshot, v.reason,
                 v.human_note IS NOT NULL,
                 {WRITTEN_ON},
-                {UNSETTLED} IS NULL
+                {UNSETTLED} IS NULL,
+                v.human_note_unchanged
            FROM entry_versions v
            JOIN sessions s ON s.id = v.session_id
           WHERE v.entry_id = ?1 AND (?2 IS NULL OR v.version = ?2) ORDER BY v.version"
@@ -2482,6 +2568,7 @@ fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<Ve
             r.get::<_, bool>(6)?,
             r.get::<_, Option<String>>(7)?,
             r.get::<_, bool>(8)?,
+            r.get::<_, bool>(9)?,
         ))
     })?;
     let mut versions = Vec::new();
@@ -2496,6 +2583,7 @@ fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<Ve
             has_human_note,
             written_on,
             is_final,
+            human_note_unchanged,
         ) = item?;
         versions.push(VersionInfo {
             version,
@@ -2506,6 +2594,7 @@ fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<Ve
             changed: serde_json::from_str(&changed)?,
             reason,
             has_human_note,
+            human_note_unchanged,
             snapshot: serde_json::from_str(&snapshot)?,
         });
     }
@@ -2545,6 +2634,7 @@ pub fn show_version(
         changed: info.changed,
         reason: info.reason,
         has_human_note: info.has_human_note,
+        human_note_unchanged: info.human_note_unchanged,
         snapshot: info.snapshot,
     })
 }

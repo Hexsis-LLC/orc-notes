@@ -92,6 +92,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             clear_body,
             human_note,
             next_step,
+            human_note_unchanged,
         } => {
             refuse_two_stdin_reads(body, human_note)?;
             let edit = EntryEdit {
@@ -101,6 +102,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 human_note: read_human_note(human_note)?,
                 clear_body: *clear_body,
                 next_step: optional_next_step(next_step)?,
+                human_note_unchanged: *human_note_unchanged,
             };
             // An edit that gives the next step resolves its entry being
             // overdue, as `entry next` does; only `entry next` itself goes
@@ -311,7 +313,8 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                             &version.changed,
                             &EntryState::from(&version.snapshot)
                                 .at(&version.written_at)
-                                .confirming(version.reason.as_deref()),
+                                .confirming(version.reason.as_deref())
+                                .keeping_note(version.human_note_unchanged),
                         )
                         .join("; "),
                     )

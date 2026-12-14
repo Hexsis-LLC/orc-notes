@@ -519,13 +519,15 @@ impl Operation {
     /// reads; it reads every earlier one too. `entry.touch` and
     /// `entry.status` are at 2, which added `revisit` (ADR 0019, ADR 0021),
     /// `entry.next` is at 3: 2 added `revisit`, and 3 `still_current`
-    /// (agent-friction FR-020), `checkpoint.settle` is at 2, which added
+    /// (agent-friction FR-020), `entry.edit` is at 2, which added
+    /// `human_note_unchanged` (FR-022), `checkpoint.settle` is at 2, which added
     /// `friction` (agent-friction NFR-003), and `log.add` is at 3: 2 added
     /// `next`, and 3 `no_promise` (agent-friction FR-025).
     pub fn body_version(&self) -> u32 {
         match self {
             Operation::LogAdd(_) | Operation::EntryNext(_) => 3,
             Operation::EntryTouch(_)
+            | Operation::EntryEdit(_)
             | Operation::EntryStatus(_)
             | Operation::WorkspaceSet(_)
             | Operation::CheckpointSettle(_) => 2,
@@ -597,8 +599,9 @@ impl Operation {
     /// older release go on replaying every write that doesn't use them
     /// (agent-friction NFR-003): `checkpoint.settle` with friction,
     /// `log.add` at 3 with `no_promise` and at 2 with a next step alone
-    /// (FR-025), and `entry.next` at 3 with `still_current` and at 2
-    /// otherwise (FR-020).
+    /// (FR-025), `entry.next` at 3 with `still_current` and at 2
+    /// otherwise (FR-020), and `entry.edit` with `human_note_unchanged`
+    /// (FR-022).
     pub fn set_body_version(&mut self) {
         let version = self.body_version();
         match self {
@@ -608,6 +611,7 @@ impl Operation {
             Operation::LogAdd(body) if body.args.no_promise => body.v = version,
             Operation::LogAdd(body) if body.args.next.is_some() => body.v = 2,
             Operation::EntryNext(body) if body.args.still_current.is_some() => body.v = version,
+            Operation::EntryEdit(body) if body.args.human_note_unchanged => body.v = version,
             Operation::EntryNext(body) => body.v = 2,
             Operation::EntryTouch(body) => body.v = version,
             Operation::EntryStatus(body) => body.v = version,
@@ -2017,6 +2021,10 @@ pub struct EntryEdit {
     pub clear_body: bool,
     pub human_note: Option<String>,
     pub next_step: Option<NextStep>,
+    /// `--human-note-unchanged`: the human note kept while `append` adds to
+    /// the body, from body version 2 (agent-friction FR-022).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub human_note_unchanged: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

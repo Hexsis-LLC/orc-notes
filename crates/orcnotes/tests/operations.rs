@@ -782,6 +782,72 @@ mod given_a_connected_machine {
         );
     }
 
+    /// Adds an entry in `work`/`needs-human` with a note and its step the
+    /// human's, returning its ID.
+    fn needs_human(connected: &Connected) -> String {
+        let added = connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "add",
+            "Wait",
+            "--workflow",
+            "work",
+            "--status",
+            "needs-human",
+            "--human-note",
+            &noted("Please decide."),
+            "--next-step",
+            "Decide.",
+            "--next-by",
+            "human",
+        ]);
+        added["data"]["entry"]["id"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn when_text_is_appended_keeping_the_human_note_then_its_operation_is_body_version_2_with_it() {
+        let connected = connected();
+        let id = needs_human(&connected);
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "edit",
+            &id,
+            "--append",
+            "Asked again.",
+            "--human-note-unchanged",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["kind"].clone(),
+                operation["body"]["v"].clone(),
+                operation["body"]["human_note_unchanged"].clone()
+            ),
+            (
+                serde_json::json!("entry.edit"),
+                serde_json::json!(2),
+                serde_json::json!(true)
+            )
+        );
+    }
+
+    #[test]
+    fn when_an_entry_is_edited_without_keeping_the_note_then_its_operation_stays_body_version_1() {
+        let connected = connected();
+        connected.run(&[S1, "s1", "entry", "edit", "{build}", "--append", "More."]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["body"]["v"].clone(),
+                operation["body"].get("human_note_unchanged").cloned()
+            ),
+            (serde_json::json!(1), None)
+        );
+    }
+
     #[test]
     fn when_a_next_step_is_confirmed_then_its_operation_is_body_version_3_with_the_note() {
         let connected = connected();

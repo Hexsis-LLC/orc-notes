@@ -1322,6 +1322,11 @@ pub enum EntryCommand {
         human_note: HumanNoteFlags,
         #[command(flatten)]
         next_step: NextStepFlags,
+        /// Keep the human note as it is while --append adds to the body of an
+        /// entry in a status that needs the human, recorded on the version;
+        /// only with --append, not with another body or note flag.
+        #[arg(long)]
+        human_note_unchanged: bool,
     },
     /// Move an entry to another status.
     Status {

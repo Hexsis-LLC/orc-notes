@@ -922,6 +922,7 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             clear_body,
             human_note,
             next_step,
+            human_note_unchanged,
         } => Operation::EntryEdit(n.body(op::EntryEdit {
             entry: n.entry(entry)?,
             title: title.clone(),
@@ -930,6 +931,7 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             clear_body: *clear_body,
             human_note: human_note.human_note.clone(),
             next_step: n.optional(next_step)?,
+            human_note_unchanged: *human_note_unchanged,
         })?),
         EntryCommand::Status {
             entry,
@@ -1681,6 +1683,7 @@ pub fn command_of(
                 clear_body: a.clear_body,
                 human_note: note_flags(&a.human_note),
                 next_step: n.optional(&a.next_step)?,
+                human_note_unchanged: a.human_note_unchanged,
             })
         }
         Operation::EntryStatus(b) => {

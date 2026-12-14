@@ -284,6 +284,9 @@ pub struct EntryState<'a> {
     /// which its change names; without it the change reads `next step
     /// confirmed`.
     pub confirmed: Option<&'a str>,
+    /// Whether the version kept the human note unchanged, which its changes
+    /// end with as `human note kept` (agent-friction FR-022).
+    pub human_note_kept: bool,
 }
 
 impl<'a> From<&'a Snapshot> for EntryState<'a> {
@@ -297,6 +300,7 @@ impl<'a> From<&'a Snapshot> for EntryState<'a> {
             checklist: &snapshot.checklist,
             written_at: None,
             confirmed: None,
+            human_note_kept: false,
         }
     }
 }
@@ -312,6 +316,13 @@ impl<'a> EntryState<'a> {
     /// confirmation.
     pub fn confirming(mut self, note: Option<&'a str>) -> Self {
         self.confirmed = note;
+        self
+    }
+
+    /// The same state, of a version that kept the human note unchanged
+    /// when `kept`.
+    pub fn keeping_note(mut self, kept: bool) -> Self {
+        self.human_note_kept = kept;
         self
     }
 }
@@ -370,6 +381,7 @@ fn checklist_change(state: &EntryState<'_>) -> String {
 pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<String> {
     let status_changed = changed.iter().any(|field| field == "status");
     let next_step_changed = changed.iter().any(|field| field == "next_step");
+    let kept = state.human_note_kept.then(|| "human note kept".to_owned());
     changed
         .iter()
         .filter_map(|field| match field.as_str() {
@@ -401,6 +413,7 @@ pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<Strin
             "checklist" => Some(checklist_change(state)),
             other => Some(format!("{other} changed")),
         })
+        .chain(kept)
         .collect()
 }
 

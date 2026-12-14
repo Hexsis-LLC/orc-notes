@@ -162,6 +162,7 @@ fn line(change: &Change) -> String {
             checklist: &[],
             written_at: None,
             confirmed: confirmed.and_then(|confirmed| confirmed.reason.as_deref()),
+            human_note_kept: false,
         },
     );
     let marker = if change.deleted && !change.changed.iter().any(|field| field == "deleted") {

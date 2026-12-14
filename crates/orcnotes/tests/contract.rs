@@ -1759,7 +1759,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry show --version",
-        "{version:{changed:[_],entry:_,final:_,has_human_note:_,reason:_,session:_,snapshot:{blocked_by:[],body:_,checklist:[],deleted:_,needs_human:_,next_by:_,next_step:_,parent:_,related_to:[],revisit_at:_,session:_,status:_,status_group:_,title:_,workflow:_},version:_,written_at:_,written_on:_}}",
+        "{version:{changed:[_],entry:_,final:_,has_human_note:_,human_note_unchanged:_,reason:_,session:_,snapshot:{blocked_by:[],body:_,checklist:[],deleted:_,needs_human:_,next_by:_,next_step:_,parent:_,related_to:[],revisit_at:_,session:_,status:_,status_group:_,title:_,workflow:_},version:_,written_at:_,written_on:_}}",
     ),
     (
         "entry list",
@@ -1767,7 +1767,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry history",
-        "{entry:_,versions:[{changed:[_],final:_,has_human_note:_,reason:_,session:_,version:_,written_at:_,written_on:_}]}",
+        "{entry:_,versions:[{changed:[_],final:_,has_human_note:_,human_note_unchanged:_,reason:_,session:_,version:_,written_at:_,written_on:_}]}",
     ),
     (
         "entry diff",
