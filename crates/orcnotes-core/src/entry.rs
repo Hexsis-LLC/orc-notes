@@ -2066,6 +2066,29 @@ pub fn set_status_with(
         let given = notes.park_given();
         let park = crate::park::resolve(conn, workspace, &entry, given, next_retry)?;
         let park_current = park.is_current(&entry);
+        if given.parks() && !park_current && given.replaying {
+            // Replayed after another machine's write moved the entry into
+            // this status, the writer's move still gives its park and next
+            // step, so they apply as the move would have (review round 2
+            // of #228, M2).
+            notes.write_next_step(conn, entry.row)?;
+            crate::human_step::ensure_placed(
+                conn,
+                entry.row,
+                notes.next_step,
+                Some(&entry.status),
+            )?;
+            crate::park::write(conn, &entry, &park)?;
+            write_human_note(conn, entry.row, notes.human_note)?;
+            ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
+            version::write_entry_version(
+                conn,
+                entry.row,
+                acting.id,
+                notes.version_note_reopening(false),
+            )?;
+            return load(conn, entry.row);
+        }
         if given.parks() && !park_current {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
