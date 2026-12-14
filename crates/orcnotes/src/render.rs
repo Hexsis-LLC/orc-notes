@@ -208,9 +208,14 @@ pub fn fog_event_line(event: &FogEvent) -> String {
     line
 }
 
-/// One log line: its age, session, text, and the entries it names, then
-/// the follow-ups it created on a line of their own. Further lines of a
-/// multi-line text are indented under it.
+/// How a line that declares it promises nothing is marked (agent-friction
+/// FR-018).
+pub const NO_PROMISE: &str = "(no promise)";
+
+/// One log line: its age, session, text, the entries it names, and
+/// [`NO_PROMISE`] when it declares it promises nothing, then the follow-ups
+/// it created on a line of their own. Further lines of a multi-line text
+/// are indented under it.
 pub fn log_line(line: &LogLine) -> String {
     let mut rendered = format!(
         "{}  {}  {}",
@@ -220,6 +225,9 @@ pub fn log_line(line: &LogLine) -> String {
     );
     if !line.entries.is_empty() {
         rendered.push_str(&format!("  ({})", line.entries.join(", ")));
+    }
+    if line.no_promise {
+        rendered.push_str(&format!("  {NO_PROMISE}"));
     }
     if !line.follow_ups.is_empty() {
         rendered.push_str(&format!(
@@ -320,6 +328,13 @@ pub struct EntryState<'a> {
     /// checklist change reads `checklist changed`.
     pub checklist: &'a [orcnotes_core::checklist::ChecklistItem],
     pub written_at: Option<&'a str>,
+    /// The note of a version that confirmed the next step is still right,
+    /// which its change names; without it the change reads `next step
+    /// confirmed`.
+    pub confirmed: Option<&'a str>,
+    /// Whether the version kept the human note unchanged, which its changes
+    /// end with as `human note kept` (agent-friction FR-022).
+    pub human_note_kept: bool,
 }
 
 impl<'a> From<&'a Snapshot> for EntryState<'a> {
@@ -332,6 +347,8 @@ impl<'a> From<&'a Snapshot> for EntryState<'a> {
             has_next_step: snapshot.next_step.is_some(),
             checklist: &snapshot.checklist,
             written_at: None,
+            confirmed: None,
+            human_note_kept: false,
         }
     }
 }
@@ -342,6 +359,26 @@ impl<'a> EntryState<'a> {
         self.written_at = Some(written_at);
         self
     }
+
+    /// The same state, with `note` as the note of its next step's
+    /// confirmation.
+    pub fn confirming(mut self, note: Option<&'a str>) -> Self {
+        self.confirmed = note;
+        self
+    }
+
+    /// The same state, of a version that kept the human note unchanged
+    /// when `kept`.
+    pub fn keeping_note(mut self, kept: bool) -> Self {
+        self.human_note_kept = kept;
+        self
+    }
+}
+
+/// Whether `changed` is only a confirmation that the next step is still
+/// right, whose reason its change already names, so it isn't repeated.
+pub fn only_confirms(changed: &[String]) -> bool {
+    matches!(changed, [field] if field == orcnotes_core::entry::NEXT_STEP_CONFIRMED_FIELD)
 }
 
 /// A checklist change in words, such as `checklist: added 3, 4; ticked 5`
@@ -392,6 +429,7 @@ fn checklist_change(state: &EntryState<'_>) -> String {
 pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<String> {
     let status_changed = changed.iter().any(|field| field == "status");
     let next_step_changed = changed.iter().any(|field| field == "next_step");
+    let kept = state.human_note_kept.then(|| "human note kept".to_owned());
     changed
         .iter()
         .filter_map(|field| match field.as_str() {
@@ -415,6 +453,10 @@ pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<Strin
             "next_step" => Some("next step cleared".to_owned()),
             "next_by" if next_step_changed => None,
             "next_by" => Some("next step's owner changed".to_owned()),
+            orcnotes_core::entry::NEXT_STEP_CONFIRMED_FIELD => Some(match state.confirmed {
+                Some(note) => format!("next step confirmed: {note}"),
+                None => "next step confirmed".to_owned(),
+            }),
             "reopened" => Some("reopened".to_owned()),
             "checklist" => Some(checklist_change(state)),
             "revisit_at" => Some("revisit time changed".to_owned()),
@@ -423,6 +465,7 @@ pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<Strin
             "deadline_at" => Some("deadline changed".to_owned()),
             other => Some(format!("{other} changed")),
         })
+        .chain(kept)
         .collect()
 }
 

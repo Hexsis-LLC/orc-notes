@@ -5,42 +5,57 @@
   "type": "feature",
   "status": "in_progress",
   "checkpoint": "executing",
-  "revision": 2,
+  "revision": 4,
   "dependencies": [],
   "commits": {
-    "spec": "op:revise-32b7d5f2ecd4c6ec9c4e1d0e4523933e",
-    "plan": "op:revise-32b7d5f2ecd4c6ec9c4e1d0e4523933e",
-    "dependencyContext": "op:revise-32b7d5f2ecd4c6ec9c4e1d0e4523933e"
+    "spec": "op:revise-549902fbd56667d945f7bc6adc1b59a4",
+    "plan": "op:revise-549902fbd56667d945f7bc6adc1b59a4",
+    "dependencyContext": "op:revise-549902fbd56667d945f7bc6adc1b59a4"
   },
   "artifactProgress": [],
   "operation": {
     "decisionAuthority": {
       "policyVersion": 1,
       "policy": "ask",
-      "originExecutionId": "2026-12-13T18-51-35-823Z",
-      "authorizedAt": "2026-12-13T18:51:35.823Z",
-      "authorization": "Default ask policy",
-      "baseline": "77caafca138fd687c6714394e24b956fa8ea7262a4afb8e5a7298335f267e003"
+      "originExecutionId": "2026-12-14T15-21-47-964Z",
+      "authorizedAt": "2026-12-14T15:21:47.964Z",
+      "authorization": "Explicit implementation invocation",
+      "baseline": "46d0ce5b15e94332520d573aa16224d5102f1084beb3e5aa36653567ac383dc7"
     },
     "action": "implement",
     "checkpoint": "approved",
-    "baseCommit": "5d14e933f1f51960268df09fc7e5fe596958e210",
+    "baseCommit": "303821cc80098fa6252ca479fab9c5e28ccac8db",
     "expectedCommit": "cadre(implement): start agent-friction",
     "approvedArtifacts": [
-      "executions/execution-2026-12-13T18-51-35-823Z.json",
+      "executions/execution-2026-12-14T15-21-47-964Z.json",
       "state.json"
     ],
     "artifactProgress": [],
-    "approvedAt": "2026-12-13T18:51:35.823Z",
-    "executionId": "2026-12-13T18-51-35-823Z",
-    "journal": "executions/execution-2026-12-13T18-51-35-823Z.json",
+    "approvedAt": "2026-12-14T15:21:47.964Z",
+    "executionId": "2026-12-14T15-21-47-964Z",
+    "journal": "executions/execution-2026-12-14T15-21-47-964Z.json",
     "mode": "sequential",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
-    "graphDigest": "ed4af4a2ad1afe2bca57acdccb3b2d265a9e8cfd42bfd82af042b4c21cdac8a2",
-    "planRevision": 2
+    "graphDigest": "5e26dfe157ac0168928f111ef014f8f49007ab8567d99281108b178210092567",
+    "planRevision": 4
   },
-  "lastExecution": null,
+  "lastExecution": {
+    "executionId": "2026-12-14T14-07-34-193Z",
+    "journal": "executions/execution-2026-12-14T14-07-34-193Z.json",
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-14T14-07-34-193Z",
+      "authorizedAt": "2026-12-14T14:07:34.193Z",
+      "authorization": "Explicit implementation invocation",
+      "baseline": "c2d7024a91602b877d931a71d25c4001007e03623b29ae8a8a5afcd0a2ed645a"
+    },
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "planRevision": 3,
+    "graphDigest": "73d4e43200db69c3b27d4e146c3d48dd23b9182981232d8c016aaf25d7f58420"
+  },
   "reviewCycles": [],
   "history": [
     {
@@ -50,6 +65,84 @@
     {
       "action": "revise",
       "commit": "op:revise-32b7d5f2ecd4c6ec9c4e1d0e4523933e"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-cca647ef760914df329bdb891d6bfa19",
+      "previousExecution": {
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-13T18-51-35-823Z",
+          "authorizedAt": "2026-12-13T18:51:35.823Z",
+          "authorization": "Default ask policy",
+          "baseline": "77caafca138fd687c6714394e24b956fa8ea7262a4afb8e5a7298335f267e003"
+        },
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "5d14e933f1f51960268df09fc7e5fe596958e210",
+        "expectedCommit": "cadre(implement): start agent-friction",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-13T18-51-35-823Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-13T18:51:35.823Z",
+        "executionId": "2026-12-13T18-51-35-823Z",
+        "journal": "executions/execution-2026-12-13T18-51-35-823Z.json",
+        "mode": "sequential",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "ed4af4a2ad1afe2bca57acdccb3b2d265a9e8cfd42bfd82af042b4c21cdac8a2",
+        "planRevision": 2
+      }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-549902fbd56667d945f7bc6adc1b59a4",
+      "previousExecution": {
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-14T14-07-34-193Z",
+          "authorizedAt": "2026-12-14T14:07:34.193Z",
+          "authorization": "Explicit implementation invocation",
+          "baseline": "c2d7024a91602b877d931a71d25c4001007e03623b29ae8a8a5afcd0a2ed645a"
+        },
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "adddac6ea4ececb222c6eb7931b114aa02390756",
+        "expectedCommit": "cadre(implement): start agent-friction",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-14T14-07-34-193Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-14T14:07:34.193Z",
+        "executionId": "2026-12-14T14-07-34-193Z",
+        "journal": "executions/execution-2026-12-14T14-07-34-193Z.json",
+        "mode": "sequential",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "73d4e43200db69c3b27d4e146c3d48dd23b9182981232d8c016aaf25d7f58420",
+        "planRevision": 3
+      },
+      "previousLastExecution": {
+        "executionId": "2026-12-13T18-51-35-823Z",
+        "journal": "executions/execution-2026-12-13T18-51-35-823Z.json",
+        "decisionAuthority": {
+          "policyVersion": 1,
+          "policy": "ask",
+          "originExecutionId": "2026-12-13T18-51-35-823Z",
+          "authorizedAt": "2026-12-13T18:51:35.823Z",
+          "authorization": "Default ask policy",
+          "baseline": "77caafca138fd687c6714394e24b956fa8ea7262a4afb8e5a7298335f267e003"
+        },
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "planRevision": 2,
+        "graphDigest": "ed4af4a2ad1afe2bca57acdccb3b2d265a9e8cfd42bfd82af042b4c21cdac8a2"
+      }
     }
   ]
 }

@@ -153,14 +153,17 @@ mod given_a_database_one_schema_behind {
 // Schema 13 only adds an entry's wake trigger, park reason, and deadline, and
 // a workspace's deadline warning, which an older database reads as NULL: no
 // park on a trigger and no deadline; the two tables it rebuilds keep every
-// row (ADR 0029). A later schema must revisit which versions the app reads
-// before this pin changes.
+// row (ADR 0029). Schema 14 only adds a log line's `no_promise` and an entry
+// version's `human_note_unchanged`, which an older database's copy in memory
+// reads as false: no line declared and no note kept (agent-friction FR-024).
+// A later schema must revisit which versions the app reads before this pin
+// changes.
 mod given_the_schemas_the_app_reads {
     use super::*;
 
     #[test]
-    fn then_they_are_3_to_13() {
-        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 13));
+    fn then_they_are_3_to_14() {
+        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 14));
     }
 }
 
