@@ -4,6 +4,8 @@ status: accepted
 
 # Replay a linked workspace in the service's order, rewinding own writes through an undo log
 
+> Amended on 2026-12-16: a conflict raised under an earlier identity of this machine that the service still listed when it connected afresh holds none of this machine's writes and can't be settled on any machine, and the admin's later removal of that identity doesn't change that: only a fresh connect records a successor, and a removal makes none. It stays listed; `sync show` marks it `earlier_identity`, and `sync settle` says so instead of naming the old identity as the machine to settle on ([round 3 of #245's review](https://github.com/Hexsis-LLC/orc-notes/pull/245#pullrequestreview-6357726642), L1).
+
 > Amended on 2026-12-15: this machine's identities on another service than the one it's on now resolve to this machine, since no database on its service sees a write under them, and a conflict holds this machine's own writes in its session only when its identity resolves to this machine, the rule `sync settle` judges by, so a conflict that holds a session here can be settled here ([round 2 of #245's review](https://github.com/Hexsis-LLC/orc-notes/pull/245#pullrequestreview-6356253505), M1).
 
 > Amended on 2026-12-15: a fresh connect names in `former` only the earlier identities the service no longer lists, and every database, this machine's own included, resolves an identity only through the `successor:` keys those links recorded, so an identity still listed stays itself everywhere; the Risks section records what this rests on ([round 1 of #245's review](https://github.com/Hexsis-LLC/orc-notes/pull/245#pullrequestreview-6354171638), M1, L2).

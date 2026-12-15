@@ -1230,6 +1230,35 @@ mod given_the_pcs_conflict_under_p1_when_it_is_added_again_without_removing_the_
         assert_eq!(logged["ok"], true, "{logged}");
     }
 
+    /// Round 3 of #245's review, L1.
+    #[test]
+    fn then_the_settle_refusal_says_the_conflict_is_under_its_earlier_identity() {
+        let machines = setup();
+        let id = conflict_ids(&machines.pc)[0].clone();
+
+        let refused = envelope(
+            &machines.pc,
+            &["sync", "settle", &id, "--drop", "--reason", WHY],
+        );
+
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("this machine's earlier identity")),
+            "{refused}"
+        );
+    }
+
+    /// Round 3 of #245's review, L1.
+    #[test]
+    fn then_sync_show_says_the_conflict_is_under_its_earlier_identity() {
+        let machines = setup();
+
+        let shown = data(&machines.pc, &["sync", "show"]);
+
+        assert_eq!(shown["conflicts"][0]["earlier_identity"], true, "{shown}");
+    }
+
     #[test]
     fn when_it_logs_a_line_in_p1_and_everything_syncs_then_the_mac_holds_it() {
         let machines = setup();

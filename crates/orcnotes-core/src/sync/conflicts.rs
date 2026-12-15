@@ -59,6 +59,12 @@ pub struct Conflict {
     /// machine likewise: every verdict on whose a write is compares these.
     pub machine_now: String,
     pub session_machine_now: Option<String>,
+    /// Whether the machine that wrote it is an earlier identity of this
+    /// machine that doesn't resolve to it, as one the service still listed
+    /// when this machine connected afresh: the conflict holds none of this
+    /// machine's writes, and nothing here can settle it (round 3 of #245's
+    /// review, L1).
+    pub earlier_identity: bool,
     pub kind: String,
     pub code: String,
     pub message: String,
@@ -421,6 +427,8 @@ fn read(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<
                 .map(|envelope| envelope.machine.clone())
                 .unwrap_or_default();
             let machine_now = crate::sync::identity::current_of(conn, &machine)?;
+            let earlier_identity = crate::sync::identity::service_of(conn, &machine)?.is_some()
+                && !crate::sync::identity::is_this_machine(conn, &machine)?;
             let session_machine_now = row
                 .14
                 .as_deref()
@@ -439,6 +447,7 @@ fn read(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<
                 machine,
                 machine_now,
                 session_machine_now,
+                earlier_identity,
                 kind: held
                     .first()
                     .map(|held| held.kind.clone())

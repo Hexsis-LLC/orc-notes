@@ -136,6 +136,7 @@ fn to_json(listed: &Listed, holdings: &Holdings) -> Value {
         })),
         "copy": listed.copy.as_ref().map(|copy| copy.name.clone()),
         "commands": commands(listed, holdings),
+        "earlier_identity": conflict.earlier_identity,
     })
 }
 
@@ -180,7 +181,9 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
         .flatten()
         .filter_map(|command| command.as_str().map(|command| format!("`{command}`")))
         .collect();
-    if commands.is_empty() && conflict.settled_at.is_none() {
+    if conflict.earlier_identity && conflict.settled_at.is_none() {
+        lines.push(format!("  {}", earlier_identity_note(machine)));
+    } else if commands.is_empty() && conflict.settled_at.is_none() {
         lines.push(format!("  settled on {machine}, by the session's agent"));
     } else if !commands.is_empty() {
         lines.push(format!("  settle: {}", commands.join(" or ")));
@@ -370,6 +373,21 @@ fn settle_here(ctx: &mut Context, number: i64, settlement: &str, redo: bool) -> 
 fn on_other_machine(id: &str, conflict: &Conflict, holdings: &Holdings) -> Error {
     let machine = name_of(holdings, &conflict.machine);
     let session = conflict.session_name.as_deref().unwrap_or("?");
+    if conflict.earlier_identity {
+        return Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{id} holds the session '{session}': {}",
+                earlier_identity_note(&machine)
+            ),
+        )
+        .with_details(json!({
+            "conflict": id,
+            "machine": machine,
+            "session": session,
+            "earlier_identity": true,
+        }));
+    }
     let settles = if conflict.drop_only() {
         format!("run `orcnotes sync settle {id} --drop --reason <why>` on {machine}")
     } else {
@@ -384,4 +402,15 @@ fn on_other_machine(id: &str, conflict: &Conflict, holdings: &Holdings) -> Error
         ),
     )
     .with_details(json!({ "conflict": id, "machine": machine, "session": session }))
+}
+
+/// What a conflict raised under this machine's earlier identity `machine`
+/// says, for one the service still listed when this machine connected
+/// afresh: nothing records that identity as this machine, even once the
+/// admin removes it, so the conflict holds none of this machine's writes
+/// and no machine settles it (round 3 of #245's review, L1).
+fn earlier_identity_note(machine: &str) -> String {
+    format!(
+        "it was raised under this machine's earlier identity {machine}, which the sync service still listed when this machine connected again as a new machine, so it holds none of this machine's writes now and nothing here can settle it; it stays listed, even once that identity is removed, and needs nothing from you"
+    )
 }
