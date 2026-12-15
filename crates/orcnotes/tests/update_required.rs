@@ -756,3 +756,120 @@ mod given_the_box_stopped_at_the_pcs_line_before_the_macs {
         );
     }
 }
+
+/// Records on `env` a stop at its own cursor, stale: as when an older
+/// app's stream records one at an operation a newer CLI's `sync now` has
+/// applied but not yet moved the cursor past.
+fn record_stale_stop(env: &Env, machine: &str) {
+    let stale = serde_json::json!({
+        "seq": cursor(env),
+        "op": "0193a1b2-0000-7000-8000-000000000001",
+        "machine": machine,
+        "kind": "entry.teleport",
+        "why": "an older build stopped here",
+        "version": "0.5.0",
+    });
+    env.sql(&format!(
+        "INSERT INTO sync_state (key, value) VALUES ('{}', '{stale}')
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        orcnotes::copies::UPDATE_REQUIRED
+    ));
+}
+
+/// Review round 2 of PR #240, M: a stop at or below the cursor is stale
+/// wherever it's read, not only where operations apply.
+mod given_a_stale_stop_on_the_pc {
+    use super::*;
+
+    fn stale() -> Machines {
+        let machines = setup();
+        record_stale_stop(&machines.pc, &machine_id(&machines.mac));
+        machines
+    }
+
+    // An app is live on the pc, as `Env` holds `sync-live.lock`, so nothing
+    // catches up to clear it first.
+    #[test]
+    fn when_the_pc_reads_its_log_then_no_notice_names_sync_update_required() {
+        let machines = stale();
+
+        let read = envelope(&machines.pc, &["--workspace", "repo", "log"]);
+
+        assert_eq!(read["notices"], serde_json::json!([]), "{read}");
+    }
+
+    #[test]
+    fn when_the_pc_shows_sync_status_then_its_json_names_no_stop() {
+        let machines = stale();
+
+        let status = envelope(&machines.pc, &["sync", "status"]);
+
+        assert_eq!(status["data"]["update_required"], Value::Null, "{status}");
+    }
+
+    #[test]
+    fn when_the_pc_shows_sync_status_then_its_text_names_no_stop() {
+        let machines = stale();
+
+        let status = machines.pc.run(&["sync", "status"]);
+
+        assert!(
+            !status
+                .stdout
+                .contains("stopped at the sync service's operation"),
+            "{}",
+            status.stdout
+        );
+    }
+}
+
+/// Review round 2 of PR #240, M: the box applied the pc's line and the
+/// mac's line after it, then a stale stop was recorded at the pc's line.
+mod given_a_stale_stop_on_the_box_at_the_pcs_line_before_the_macs {
+    use super::*;
+
+    fn stale() -> Machines {
+        let machines = setup();
+        write_in(&machines.pc, "p1", &["log", "add", UNREADABLE]);
+        machines.pc.ok(&["sync", "now"]);
+        write_in(&machines.mac, "s1", &["log", "add", AFTER]);
+        machines.mac.ok(&["sync", "now"]);
+        machines.bx.ok(&["sync", "now"]);
+        record_stale_stop(&machines.bx, &machine_id(&machines.pc));
+        let seq = held_at_service(&machines.service, &last_op(&machines.pc)).1;
+        machines.bx.sql(&format!(
+            "UPDATE sync_state SET value = json_set(value, '$.seq', {seq})
+              WHERE key = '{}'",
+            orcnotes::copies::UPDATE_REQUIRED
+        ));
+        machines
+    }
+
+    #[test]
+    fn when_the_boxs_copy_of_the_mac_is_rebuilt_then_it_holds_the_macs_line_after_it() {
+        let machines = stale();
+        let older = serde_json::json!({
+            "machine": machine_id(&machines.mac),
+            "seq": 1,
+            "why": "an older build stopped it",
+            "version": "0.5.0",
+        });
+        let dir = orcnotes::copies::copy_dir(&machines.bx.data, &machine_id(&machines.mac));
+        rusqlite::Connection::open(dir.join("orcnotes.db"))
+            .unwrap()
+            .execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [orcnotes::copies::STOPPED, &older.to_string()],
+            )
+            .unwrap();
+
+        machines.bx.run(&["sync", "now"]);
+
+        assert!(
+            copy_texts(&machines).contains(&AFTER.to_owned()),
+            "{:?}",
+            copy_texts(&machines)
+        );
+    }
+}

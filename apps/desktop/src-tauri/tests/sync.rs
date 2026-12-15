@@ -930,6 +930,36 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
         );
     }
 
+    /// Review round 2 of PR #240, M: a stop at or below this machine's
+    /// cursor is stale, as one an older app recorded at an operation a newer
+    /// CLI had applied, and Settings › Sync shows none.
+    #[test]
+    fn when_a_stale_stop_is_recorded_then_sync_status_names_none() {
+        let (connected, omarchy) = setup();
+        eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
+        let dir = connected.state.dir();
+        let stale = serde_json::json!({
+            "seq": orcnotes::copies::cursor(dir).unwrap(),
+            "op": "0193a1b2-0000-7000-8000-000000000001",
+            "machine": omarchy,
+            "kind": "entry.teleport",
+            "why": "an older build stopped here",
+            "version": "0.5.0",
+        });
+        orcnotes_core::Store::open(dir)
+            .unwrap()
+            .connection()
+            .execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                [orcnotes::copies::UPDATE_REQUIRED, &stale.to_string()],
+            )
+            .unwrap();
+
+        let status = commands::sync_status(&connected.state).unwrap();
+
+        assert_eq!(status["update_required"], Value::Null, "{status}");
+    }
+
     /// Issue #173: an earlier version wrote this machine's own instruction
     /// into its copy of another machine with no owner, as that machine's
     /// own; the worker gives it its owner when its stream opens.
