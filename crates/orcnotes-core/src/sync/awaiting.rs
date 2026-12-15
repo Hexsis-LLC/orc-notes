@@ -175,7 +175,19 @@ pub fn log_replaced(conn: &Connection, gid: &str, replaced: &Replaced) -> Result
     Ok(())
 }
 
-/// Every replacement logged here, oldest first.
+/// Forgets every replacement logged here, as a switch to another service
+/// does: `sync status` lists those since the last switch (#251's review,
+/// L5).
+pub fn forget_replaced(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "DELETE FROM sync_state WHERE substr(key, 1, ?1) = ?2",
+        params![REPLACED_PREFIX.len() as i64, REPLACED_PREFIX],
+    )?;
+    Ok(())
+}
+
+/// Every replacement logged here since the last switch of service, oldest
+/// first.
 pub fn replaced(conn: &Connection) -> Result<Vec<Replaced>> {
     let mut stmt =
         conn.prepare("SELECT value FROM sync_state WHERE substr(key, 1, ?1) = ?2 ORDER BY rowid")?;

@@ -1489,7 +1489,9 @@ const ORDER_SERVICE_KEY: &str = "order_service";
 /// When the old service was another one, this machine's writes it never
 /// numbered here are final as they are, with their undo logs dropped: the
 /// new service never numbers them, so none is taken back and applied again
-/// on each arrival (M2). An earlier connect that didn't record the service
+/// on each arrival (M2), and the replacements logged on the old service go,
+/// so `sync status` lists those since the last switch (L5). An earlier
+/// connect that didn't record the service
 /// leaves it unknown, so the cursors start again; its unnumbered writes
 /// stay, unless this machine never had an identity on this service (L6).
 fn follow_order_of(conn: &Connection, service: &str, current: &str) -> Result<()> {
@@ -1529,6 +1531,7 @@ fn follow_order_of(conn: &Connection, service: &str, current: &str) -> Result<()
             [floor],
         )?;
         if another {
+            crate::sync::awaiting::forget_replaced(conn)?;
             conn.execute(
                 "DELETE FROM sync_undo WHERE op IN (SELECT op FROM sync_applied WHERE seq IS NULL)",
                 [],

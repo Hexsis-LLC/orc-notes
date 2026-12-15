@@ -392,6 +392,20 @@ mod given_the_pc_moves_to_s2_before_the_mac {
             assert_eq!(replace_backups(&machines.pc).len(), 1);
         }
 
+        /// #251's review round 1, L5: `sync status` lists the replacements
+        /// since the last switch of service.
+        #[test]
+        fn when_the_pc_moves_on_to_s3_then_sync_status_lists_no_replacement() {
+            let (machines, _s2, _) = act();
+            let s3 = SyncService::start();
+            move_to(&machines.pc, &s3, "pc");
+            machines.pc.ok(&["sync", "now"]);
+
+            let status = data(&machines.pc, &["sync", "status"]);
+
+            assert_eq!(status["replaced"], serde_json::json!([]), "{status}");
+        }
+
         #[test]
         fn then_sync_status_logs_the_replacement_with_its_backup() {
             let (machines, _s2, _) = act();
