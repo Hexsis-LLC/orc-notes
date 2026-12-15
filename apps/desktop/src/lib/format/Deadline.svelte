@@ -4,7 +4,8 @@
 	deadline takes the accent and a passed or missed one the warning style
 	(wake-triggers-deadlines FR-027, FR-028). `dated` leads with the deadline's
 	local date and time; without it the exact time is on hover and for
-	assistive technology.
+	assistive technology. `nearAt`, when the read gives it, is when a later
+	deadline comes within the workspace's warning, so it turns near on screen.
 -->
 <script lang="ts">
 	import type { DeadlineState } from '$lib/api';
@@ -14,10 +15,11 @@
 	let {
 		at,
 		state,
+		nearAt = null,
 		dated = false
-	}: { at: string; state: DeadlineState; dated?: boolean } = $props();
+	}: { at: string; state: DeadlineState; nearAt?: string | null; dated?: boolean } = $props();
 
-	let current = $derived(deadlineNow(state, at, now()));
+	let current = $derived(deadlineNow(state, at, now(), nearAt));
 	let label = $derived(
 		current === 'met' ? 'Met' : current === 'missed' ? 'Missed' : dueText(at, now())
 	);

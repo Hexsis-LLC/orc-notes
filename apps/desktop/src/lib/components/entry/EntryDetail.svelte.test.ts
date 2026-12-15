@@ -423,3 +423,83 @@ describe('Given e1 parked until e2 finishes, with no reason', () => {
 		expect(row('Park reason')).toBeNull();
 	});
 });
+
+/** Shows e1 with fake timers running, settling its reads. */
+async function showWithFakeTimers() {
+	render(EntryDetail, {
+		props: { workspace: 'ws', entry: 'e1', focusNote: false },
+		context: workspaceContext({
+			value: {
+				workspace: { name: 'ws', repo_root: null, created_at: '', last_activity_at: null },
+				sessions: testSessions,
+				workflows: testWorkflows,
+				reference: 'orcnotes://ws'
+			}
+		})
+	});
+	const settled = settle();
+	await vi.advanceTimersByTimeAsync(10);
+	await settled;
+	flushSync();
+}
+
+// With the view open and no data change, the park ends at its revisit time
+// and a later deadline turns near at the time the read gives (review cycle
+// 1, BUG-002).
+describe('Given e1 parked until a revisit time an hour away, with no trigger, on screen', () => {
+	const hour = 60 * 60_000;
+
+	beforeEach(async () => {
+		vi.useFakeTimers();
+		withEntry({
+			parked: true,
+			revisit_at: new Date(Date.now() + hour).toISOString(),
+			park_reason: 'Until the freeze lifts'
+		});
+		await showWithFakeTimers();
+	});
+	afterEach(() => {
+		clearMocks();
+		vi.useRealTimers();
+	});
+
+	describe("When the app's clock runs two hours on with no data change", () => {
+		beforeEach(async () => {
+			await vi.advanceTimersByTimeAsync(2 * hour);
+			flushSync();
+		});
+
+		it('Then it shows no park', () => {
+			expect([row('Parked'), row('Park reason')]).toEqual([null, null]);
+		});
+	});
+});
+
+describe('Given e1 with a deadline three days away that turns near in a day, on screen', () => {
+	const day = 24 * 60 * 60_000;
+
+	beforeEach(async () => {
+		vi.useFakeTimers();
+		withEntry({
+			deadline_at: new Date(Date.now() + 3 * day).toISOString(),
+			deadline_state: 'later',
+			deadline_near_at: new Date(Date.now() + day).toISOString()
+		});
+		await showWithFakeTimers();
+	});
+	afterEach(() => {
+		clearMocks();
+		vi.useRealTimers();
+	});
+
+	describe("When the app's clock runs a day and a half on with no data change", () => {
+		beforeEach(async () => {
+			await vi.advanceTimersByTimeAsync(1.5 * day);
+			flushSync();
+		});
+
+		it('Then its deadline is marked near', () => {
+			expect(row('Deadline')!.querySelector<HTMLElement>('.deadline')!.dataset.state).toBe('near');
+		});
+	});
+});

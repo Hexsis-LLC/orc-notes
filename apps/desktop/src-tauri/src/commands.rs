@@ -25,7 +25,8 @@ use orcnotes_core::updates::{self, ReleaseSource};
 use orcnotes_core::workflow_reference::workflow_reference;
 use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{
-    harness, instruction, instruction_read, note_history, session, session_overview, skill,
+    deadline, harness, instruction, instruction_read, note_history, session, session_overview,
+    skill,
 };
 use rusqlite::{Connection, OptionalExtension};
 use serde::Deserialize;
@@ -594,6 +595,12 @@ pub fn entry(state: &AppState, machine: Option<&str>, name: &str, id: &str) -> C
                 deleted_links.push(linked.clone());
             }
         }
+        // The entry carries when its deadline turns near, which only the
+        // core can work out, so an open view can mark it near (review cycle
+        // 1 of wake-triggers-deadlines, BUG-002).
+        let near = deadline::near_at(tx, entry::find_row(tx, &found, &shown.id)?)?;
+        let mut shown = serde_json::to_value(&shown)?;
+        shown["deadline_near_at"] = json!(near);
         Ok(json!({
             "entry": shown,
             "children": children,

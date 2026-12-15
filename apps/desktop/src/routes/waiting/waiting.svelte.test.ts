@@ -358,3 +358,53 @@ describe('Given e1 waiting 2 days with a near deadline, and e2 waiting 3 hours p
 		});
 	});
 });
+
+// With the view open and no data change, a later deadline takes the near
+// style once it comes within the workspace's warning (review cycle 1,
+// BUG-002).
+describe('Given e1 waiting with a deadline three days away under a two-day warning', () => {
+	const day = 24 * 60 * 60_000;
+	const item = () => screen.getByRole('article', { name: 'Later ask' });
+
+	afterEach(() => {
+		clearMocks();
+		vi.useRealTimers();
+	});
+
+	describe('When Waiting on you stays open a day and a half with no data change', () => {
+		beforeEach(async () => {
+			vi.useFakeTimers();
+			const now = Date.now();
+			const later = {
+				total: 1,
+				workspaces: [
+					{
+						workspace: 'orc-notes',
+						entries: [
+							{
+								...summary('e1', { ...asked, title: 'Later ask' }),
+								waiting_since: new Date(now - 60_000).toISOString(),
+								deadline_at: new Date(now + 3 * day).toISOString(),
+								deadline_state: 'later' as const,
+								deadline_near_at: new Date(now + day).toISOString()
+							}
+						],
+						machine: null,
+						read_only: false
+					}
+				]
+			};
+			mockBackend({ waiting_on_you: () => later, workspace, entry, human_note: humanNote });
+			render(Page);
+			const settled = settle();
+			await vi.advanceTimersByTimeAsync(10);
+			await settled;
+			await vi.advanceTimersByTimeAsync(1.5 * day);
+			flushSync();
+		});
+
+		it('Then its deadline is marked near', () => {
+			expect(item().querySelector<HTMLElement>('.deadline')!.dataset.state).toBe('near');
+		});
+	});
+});

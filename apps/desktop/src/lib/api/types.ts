@@ -126,6 +126,12 @@ export type EntrySummary = {
 	deadline_at?: string | null;
 	/** Where it stands against its deadline, or null without one (wake-triggers-deadlines FR-019). */
 	deadline_state?: DeadlineState | null;
+	/**
+	 * When an unfinished entry's deadline comes within its workspace's
+	 * warning, so a view kept open can mark it near; only the app's Waiting
+	 * on you and entry reads give it (review cycle 1 of wake-triggers-deadlines).
+	 */
+	deadline_near_at?: string | null;
 };
 
 /** The entry a park waits on: its ID, its title, and whether it finished or was deleted. */

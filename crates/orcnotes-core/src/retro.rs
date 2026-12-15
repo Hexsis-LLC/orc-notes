@@ -11,6 +11,7 @@
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
+use crate::park::ParkTimes;
 use crate::session::Session;
 use crate::version::{Snapshot, entry_id};
 use crate::workspace::Workspace;
@@ -617,11 +618,13 @@ fn summarize(spans: BTreeMap<i64, (i64, String, i64, bool)>) -> TimeSummary {
 }
 
 /// The time the session's entries spent overdue in the window, computed
-/// from their versions against each status's current staleness rule: after
-/// each version, an unfinished entry is overdue from its rule's time after
-/// that version, or after its revisit time or its wake trigger's finish when
-/// later, until its next version or now. An entry parked until a trigger
-/// that hasn't finished, with no revisit time, is never overdue.
+/// from their versions against each status's current staleness rule, by the
+/// rule checkpoints and `entry list --overdue` follow ([`ParkTimes`]): from
+/// each version until its next version or now, an unfinished entry isn't
+/// overdue while parked, and once its park ends, at the earlier of its
+/// revisit time and its trigger's finish, it is overdue from its rule's time
+/// after the latest of the version and whichever of the two had passed by
+/// each moment (wake-triggers-deadlines FR-008, FR-010).
 fn overdue_time(
     conn: &Connection,
     session: &Session,
@@ -653,10 +656,6 @@ fn overdue_time(
         let Some(rule) = rules.get(&(snapshot.workflow.clone(), snapshot.status.clone())) else {
             continue;
         };
-        // Parked until a trigger that hasn't finished, with no revisit time
-        // to end it, the entry is never overdue; otherwise its rule counts
-        // from the latest of the version, its revisit time, and when its
-        // trigger finished (wake-triggers-deadlines FR-008, FR-010).
         let ended = match &snapshot.wake_on {
             Some(trigger) => {
                 let number = crate::entry::parse_id(trigger)?;
@@ -665,7 +664,7 @@ fn overdue_time(
                 // on the same trigger ends when the trigger finished before
                 // it was reopened (review round 2 of #228, L5).
                 let since = version.wake_on_version;
-                let ended = match triggers.get(&(number, since)) {
+                match triggers.get(&(number, since)) {
                     Some(ended) => ended.clone(),
                     None => {
                         let ended = crate::park::trigger_ended_at(
@@ -678,28 +677,43 @@ fn overdue_time(
                         triggers.insert((number, since), ended.clone());
                         ended
                     }
-                };
-                if ended.is_none() && snapshot.revisit_at.is_none() {
-                    continue;
                 }
-                ended
             }
             None => None,
         };
-        let checked = [
-            Some(version.written_at.clone()),
-            snapshot.revisit_at.clone(),
-            ended,
-        ]
-        .into_iter()
-        .flatten()
-        .max()
-        .unwrap_or_default();
-        let Some(overdue_from) = plus(&checked, *rule) else {
-            continue;
+        let park = ParkTimes {
+            revisit_at: snapshot.revisit_at.clone(),
+            wake_on: snapshot.wake_on.is_some(),
+            wake_ended_at: ended,
         };
+        let from = version.written_at.as_str();
         let to = next.map_or(until, |next| next.written_at.as_str());
-        let secs = overlap(&overdue_from, to, since, until);
+        // The park and the time the rule counts from change only at the
+        // revisit time and the trigger's finish, so the span is cut there
+        // and each piece is judged at its start.
+        let mut cuts: Vec<&str> = [park.revisit_at.as_deref(), park.wake_ended_at.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter(|cut| from < *cut && *cut < to)
+            .collect();
+        cuts.sort_unstable();
+        cuts.dedup();
+        let starts = std::iter::once(from).chain(cuts.iter().copied());
+        let ends = cuts.iter().copied().chain(std::iter::once(to));
+        let mut secs = 0;
+        let mut overdue_at_end = false;
+        for (start, end) in starts.zip(ends) {
+            overdue_at_end = false;
+            if park.is_parked_at(start) {
+                continue;
+            }
+            let Some(overdue_from) = plus(&park.counts_from_at(from, start), *rule) else {
+                continue;
+            };
+            let overdue_from = std::cmp::max(overdue_from.as_str(), start);
+            secs += overlap(overdue_from, end, since, until);
+            overdue_at_end = overdue_from < end;
+        }
         let span = spans.entry(version.entry_row).or_insert((
             version.number,
             version.title.clone(),
@@ -707,7 +721,7 @@ fn overdue_time(
             false,
         ));
         span.2 += secs;
-        if next.is_none() && overdue_from.as_str() < until {
+        if next.is_none() && overdue_at_end {
             span.3 = true;
         }
     }

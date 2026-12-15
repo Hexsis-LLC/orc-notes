@@ -89,6 +89,10 @@ pub struct WaitingEntry {
     /// When it began waiting on the human, as
     /// [`crate::waiting::waiting_since`] gives it.
     pub waiting_since: Option<String>,
+    /// When its deadline comes within its workspace's warning, as
+    /// [`crate::deadline::near_at`] gives it, so the app can mark it near
+    /// while the view stays open.
+    pub deadline_near_at: Option<String>,
 }
 
 /// Every entry needing the human, across workspaces (FR-015).
@@ -119,6 +123,7 @@ pub fn waiting_on_you(conn: &Connection) -> Result<Waiting> {
                 let row = entry::find_row(conn, &workspace, &summary.id)?;
                 Ok(WaitingEntry {
                     waiting_since: crate::waiting::waiting_since(conn, row)?,
+                    deadline_near_at: crate::deadline::near_at(conn, row)?,
                     summary,
                 })
             })

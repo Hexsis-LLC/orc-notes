@@ -154,6 +154,27 @@ pub(crate) fn state_of(conn: &Connection, row: i64) -> Result<Option<DeadlineSta
     )))
 }
 
+/// When the deadline of the unfinished entry of row `row` comes within its
+/// workspace's warning, so it reads as near from then: its deadline less the
+/// warning. `None` when it has no deadline or has finished. Only the app's
+/// reads give it, so a view kept open can mark a deadline near without the
+/// warning, which only the core knows (review cycle 1, BUG-002).
+pub fn near_at(conn: &Connection, row: i64) -> Result<Option<String>> {
+    let (deadline_at, workspace_id, done): (Option<String>, i64, bool) = conn.query_row(
+        "SELECT e.deadline_at, e.workspace_id, st.status_group = 'done'
+           FROM entries e JOIN statuses st ON st.id = e.status_id WHERE e.id = ?1",
+        [row],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let Some(deadline_at) = deadline_at.filter(|_| !done) else {
+        return Ok(None);
+    };
+    let warning = warning_secs(conn, workspace_id)?;
+    // `near_from` moves a time on by the warning; moved back, the deadline
+    // gives the first moment it is near.
+    Ok(Some(near_from(&deadline_at, -warning)))
+}
+
 /// The time `text` names as a deadline: a duration from now (`3d`, `12h`),
 /// an RFC 3339 time, or a date, read against the write's own time. A time
 /// that isn't after now is refused with `INVALID_INPUT` (FR-012).
