@@ -1311,6 +1311,23 @@ pub fn share_all_abandoning(
             .map(|(_, _, name)| name)
             .collect();
         let machine_had = machine_shared(tx, Some(service))?;
+        // The workspaces this machine shared with `service`, before a fresh
+        // connect forgets it did: one of them is held there already, so it
+        // is linked again rather than sent as a snapshot (round 1 of #245's
+        // review, M2).
+        let held_there: BTreeSet<String> = unshared_rows(tx, None)?
+            .into_iter()
+            .map(|(_, gid, _)| gid)
+            .filter(|gid| {
+                tx.query_row(
+                    "SELECT 1 FROM sync_state WHERE key = ?1",
+                    [format!("shared:{service}:{gid}")],
+                    |_| Ok(()),
+                )
+                .optional()
+                .is_ok_and(|found| found.is_some())
+            })
+            .collect();
         // What this machine recorded while it wasn't connected goes first,
         // as the owner's "Disconnecting is a pause" has it; a fresh connect
         // drops what's unsent, which a delete nobody abandoned refuses.
@@ -1328,17 +1345,16 @@ pub fn share_all_abandoning(
         // one the service still lists as a machine of its own: every other
         // machine skips that one too, so this machine records and sends only
         // the rest (round 1 of #245's review, M1).
-        let former: Vec<String> = if fresh {
+        let earlier = if fresh {
             crate::sync::identity::former_on(tx, service, &writer.this.gid)?
-                .into_iter()
-                .filter(|machine| !writer.known.iter().any(|known| known.gid == *machine))
-                .collect()
         } else {
             Vec::new()
         };
-        for machine in &former {
-            crate::sync::identity::record_successor(tx, machine, &writer.this.gid)?;
-        }
+        let former: Vec<String> = earlier
+            .iter()
+            .filter(|machine| !writer.known.iter().any(|known| known.gid == **machine))
+            .cloned()
+            .collect();
         let to_share = unshared_rows(tx, Some(service))?;
         let sharing: Vec<i64> = to_share.iter().map(|(id, ..)| *id).collect();
         let renumbered = crate::instruction::renumber_for_sync(tx, &sharing)?;
@@ -1429,9 +1445,19 @@ pub fn share_all_abandoning(
             )?;
         }
         let mut shared = Vec::new();
+        let mut relinked = false;
         for (id, gid, name) in to_share {
-            if !former.is_empty() && !crate::sync::links::of(tx, id)?.is_empty() {
-                let (reason, linked_here) = relink_reason(tx, id, &former)?;
+            // Only a workspace `service` held already is linked again: one
+            // this machine shared there, or linked there under an earlier
+            // identity. Any other is shared as on another service, though
+            // this machine was once on this one (round 1 of #245's review,
+            // M2).
+            let links = crate::sync::links::of(tx, id)?;
+            let held = held_there.contains(&gid)
+                || links.iter().any(|link| earlier.contains(&link.machine));
+            if !earlier.is_empty() && !links.is_empty() && held {
+                relinked |= !former.is_empty();
+                let (reason, linked_here) = relink_reason(tx, id, &earlier)?;
                 let op = crate::sync::scope::new_gid();
                 // A workspace this machine links keeps a row for it, as its
                 // link did; the one it first shared counts as linked here
@@ -1504,6 +1530,14 @@ pub fn share_all_abandoning(
                 [crate::sync::locate::located_key(&gid)],
             )?;
             shared.push(name);
+        }
+        // Every other machine takes the identities `former` names as this
+        // one only from a link naming them, so this machine does the same:
+        // with none sent, it records no successor.
+        if relinked {
+            for machine in &former {
+                crate::sync::identity::record_successor(tx, machine, &writer.this.gid)?;
+            }
         }
         crate::sync::locate::record_unlocated(tx)?;
         Ok(Shared {
