@@ -42,7 +42,7 @@ pub struct MapNode {
     pub next_step: Option<String>,
     /// Who takes the next step.
     pub next_by: Option<NextBy>,
-    /// When the next step last changed, clearing included.
+    /// When the next step last changed or was confirmed, clearing included.
     pub next_step_changed_at: Option<String>,
     /// Whether the entry is drifting (spec FR-014).
     pub drifting: bool,
