@@ -497,6 +497,78 @@ mod given_an_entry_under_a_one_hour_rule_parked_until_another_since_three_hours_
     }
 }
 
+// A park with a trigger and a revisit time ends at whichever comes first,
+// and the rule then counts only the times that had passed, as checkpoints
+// and `entry list --overdue` do (review cycle 1, BUG-001).
+mod given_an_entry_under_a_one_hour_rule_parked_on_another_with_a_revisit_time_checked_three_hours_ago {
+    use super::*;
+
+    /// e1 parked on e2 with a revisit time a day ahead, under a one-hour
+    /// rule, and every version of e1 moved three hours back.
+    fn setup_parked() -> (TestWorkspace, Session) {
+        let (mut test, s1) = setup();
+        add_entry(&mut test, &s1, "build", "work", "doing");
+        add_entry(&mut test, &s1, "review", "work", "doing");
+        let workspace = test.workspace.clone();
+        let park = orcnotes_core::park::ParkGiven {
+            wake_on: Some("e2"),
+            revisit: Some("1d"),
+            reason: Some("Waits on the review, or tomorrow."),
+            ..Default::default()
+        };
+        let next = NextStep::new("Ship it after the review.", "agent").unwrap();
+        test.write(|tx| entry::set_next_step_with(tx, &workspace, &s1, "e1", &next, park));
+        sql(
+            &mut test,
+            "UPDATE statuses SET check_within_secs = 3600
+              WHERE name = 'doing' AND workflow_id = (SELECT id FROM workflows WHERE name = 'work');",
+        );
+        start_a_day_ago(&mut test);
+        age_versions(&mut test, 1, "-3 hours");
+        (test, s1)
+    }
+
+    /// Finishes e2 and moves its versions to `offset` from now.
+    fn finish_e2(test: &mut TestWorkspace, s1: &Session, offset: &str) {
+        let workspace = test.workspace.clone();
+        test.write(|tx| set_status(tx, &workspace, s1, "e2", "done"));
+        age_versions(test, 2, offset);
+    }
+
+    #[test]
+    fn when_the_other_finished_two_hours_ago_then_its_overdue_time_is_one_hour() {
+        let (mut test, s1) = setup_parked();
+        finish_e2(&mut test, &s1, "-2 hours");
+
+        let total = report(&mut test, &s1).overdue.total_secs;
+
+        assert!(within_a_minute(total, 3_600), "{total}");
+    }
+
+    #[test]
+    fn when_its_revisit_time_passed_three_hours_ago_and_the_other_finished_an_hour_ago_then_its_overdue_time_is_one_hour()
+     {
+        let (mut test, s1) = setup_parked();
+        sql(
+            &mut test,
+            "UPDATE entries SET revisit_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-3 hours')
+              WHERE number = 1;
+             UPDATE entry_versions
+                SET snapshot = json_set(snapshot, '$.revisit_at',
+                                        strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-3 hours'))
+              WHERE entry_id = (SELECT id FROM entries WHERE number = 1)
+                AND json_extract(snapshot, '$.revisit_at') IS NOT NULL;",
+        );
+        finish_e2(&mut test, &s1, "-1 hours");
+
+        let total = report(&mut test, &s1).overdue.total_secs;
+
+        // Overdue from the revisit time plus the rule, two hours ago, until
+        // e2 finished an hour ago; then from the finish plus the rule, now.
+        assert!(within_a_minute(total, 3_600), "{total}");
+    }
+}
+
 // An earlier park on the trigger ended when the trigger finished; parking
 // on it again after it was reopened leaves that span overdue (review round 2
 // of #228, L5).
