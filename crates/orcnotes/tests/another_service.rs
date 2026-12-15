@@ -1,0 +1,761 @@
+//! A fresh connect to another sync service with a linked workspace
+//! (sync-service FR-041, AC-036, T6.12), through in-process services s1
+//! and s2: the mac, whose workspace `repo` is, with the session s1 and the
+//! entry e1; the pc, a checkout of the same repository that links it, with
+//! the session p1; and the box, which holds the mac's work in its copy, or,
+//! where a test says so, links `repo` too, with the session b1.
+//!
+//! On s2 only the owning machine shares a linked workspace as a snapshot.
+//! A machine that links it waits for that snapshot, refusing writes to it
+//! with `WORKSPACE_NOT_LINKED`, then takes it, keeping its checkout, and
+//! records its link there. When s1 no longer listed the owning machine,
+//! the first linking machine in s1's order shares it instead. The first
+//! snapshot s2 numbers decides the owning machine there; a later one
+//! applies as nothing, logged, on every machine, and the machine whose
+//! share lost takes the first one, after backing its database up.
+
+mod support;
+
+use orcnotes_core::clock;
+use serde_json::Value;
+use support::Env;
+use support::sync_service::SyncService;
+
+const ORIGIN: &str = "git@github.com:Acme/App.git";
+const LINE: &str = "Written on s2.";
+const BETWEEN: &str = "Written between the two snapshots.";
+
+fn set_origin(env: &Env) {
+    std::fs::write(
+        env.repo.join(".git/config"),
+        format!("[core]\n\tbare = false\n[remote \"origin\"]\n\turl = {ORIGIN}\n"),
+    )
+    .unwrap();
+}
+
+/// Connects `env` to `service` with `token`, sharing.
+fn connect(env: &Env, service: &SyncService, token: &str) {
+    env.ok(&[
+        "sync",
+        "connect",
+        &service.url(),
+        "--token",
+        token,
+        "--share-workspaces",
+    ]);
+}
+
+/// Runs a command with `--json`, whatever its outcome, and returns its
+/// envelope.
+fn envelope(env: &Env, args: &[&str]) -> Value {
+    let mut all = vec!["--json"];
+    all.extend_from_slice(args);
+    env.run(&all).json()
+}
+
+/// Runs a command with `--json`, requiring success, and returns its data.
+fn data(env: &Env, args: &[&str]) -> Value {
+    let mut all = vec!["--json"];
+    all.extend_from_slice(args);
+    let run = env.run(&all);
+    assert_eq!(run.code, 0, "{all:?} failed: {}{}", run.stdout, run.stderr);
+    run.json()["data"].clone()
+}
+
+/// The texts of the log lines `env` holds of `repo`.
+fn log_texts(env: &Env) -> Vec<String> {
+    data(env, &["log"])["log_lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line["text"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The global ID of the workspace `repo` that `env` holds.
+fn repo_gid(env: &Env) -> String {
+    rusqlite::Connection::open(env.data.join("orcnotes.db"))
+        .unwrap()
+        .query_row(
+            "SELECT gid FROM workspaces WHERE name = 'repo'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// The envelopes of the operations of the kind `kind` of the workspace
+/// `gid` that the machine `uid` sent `service`.
+fn sent(service: &SyncService, uid: &str, kind: &str, gid: &str) -> Vec<Value> {
+    let conn = rusqlite::Connection::open(service.database()).unwrap();
+    let mut stmt = conn
+        .prepare(
+            "SELECT o.envelope FROM operations o JOIN machines m ON m.id = o.machine_id
+              WHERE m.uid = ?1 AND o.kind = ?2 AND o.workspace = ?3 ORDER BY o.seq",
+        )
+        .unwrap();
+    stmt.query_map(rusqlite::params![uid, kind, gid], |row| {
+        row.get::<_, String>(0)
+    })
+    .unwrap()
+    .map(|envelope| serde_json::from_str(&envelope.unwrap()).unwrap())
+    .collect()
+}
+
+/// The ID `env` connects to its sync service as.
+fn uid_of(env: &Env) -> String {
+    orcnotes_core::sync::settings::Files::in_dir(&env.data)
+        .connection()
+        .unwrap()
+        .unwrap()
+        .machine
+        .id
+}
+
+/// Marks `env` unable to reach its service, so commands skip catching up
+/// and its writes wait unsent, for 30 seconds.
+fn go_offline(env: &Env) {
+    env.sql(&format!(
+        "INSERT INTO sync_state (key, value) VALUES ('{}', '{}')
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        orcnotes_core::sync::outbox::SEND_FAILED_KEY,
+        clock::now()
+    ));
+}
+
+/// Lets `env` reach its service again.
+fn go_online(env: &Env) {
+    env.sql(&format!(
+        "DELETE FROM sync_state WHERE key = '{}'",
+        orcnotes_core::sync::outbox::SEND_FAILED_KEY
+    ));
+}
+
+/// The backups of `env`'s database a replacing snapshot took.
+fn replace_backups(env: &Env) -> Vec<std::path::PathBuf> {
+    let mut backups: Vec<std::path::PathBuf> = std::fs::read_dir(&env.data)
+        .unwrap()
+        .map(|found| found.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("orcnotes.db.backup-replace-"))
+        })
+        .collect();
+    backups.sort();
+    backups
+}
+
+/// The state `env` logged the operation `op` with.
+fn applied_state(env: &Env, op: &str) -> Option<String> {
+    use rusqlite::OptionalExtension;
+    rusqlite::Connection::open(env.data.join("orcnotes.db"))
+        .unwrap()
+        .query_row(
+            "SELECT state FROM sync_applied WHERE op = ?1",
+            [op],
+            |row| row.get(0),
+        )
+        .optional()
+        .unwrap()
+}
+
+/// The workspaces named `repo` that `env` lists across every machine.
+fn repos_listed(env: &Env) -> usize {
+    let all = ["--json", "workspace", "list", "--all-machines"];
+    let listed = env.run_with(&env.outside(), &all, &[]).json();
+    listed["data"]["workspaces"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{listed}"))
+        .iter()
+        .filter(|row| row["name"] == "repo")
+        .count()
+}
+
+/// The machines on s1, caught up: the mac with `repo`, s1 and e1; the pc,
+/// linked to it, with p1; and the box, linked to it with b1 when `box_links`.
+struct OnS1 {
+    s1: SyncService,
+    mac: Env,
+    pc: Env,
+    bx: Env,
+    mac_uid: String,
+}
+
+impl OnS1 {
+    fn sync_all(&self) {
+        for env in [&self.mac, &self.pc, &self.bx, &self.mac, &self.pc, &self.bx] {
+            env.ok(&["sync", "now"]);
+        }
+    }
+}
+
+fn on_s1(box_links: bool) -> OnS1 {
+    let s1 = SyncService::start();
+    let (mac_uid, token) = s1.add_machine("mac");
+    let mac = Env::new();
+    set_origin(&mac);
+    mac.ok(&["init"]);
+    mac.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+    mac.ack_pending("s1");
+    mac.write(&[
+        "entry",
+        "add",
+        "Ship the parser",
+        "--workflow",
+        "work",
+        "--status",
+        "todo",
+    ]);
+    connect(&mac, &s1, &token);
+    mac.ok(&["sync", "now"]);
+    let link = |env: &Env, name: &str, session: &str| {
+        let (_, token) = s1.add_machine(name);
+        set_origin(env);
+        connect(env, &s1, &token);
+        env.ok(&["sync", "now"]);
+        env.ok(&[
+            "workspace",
+            "link",
+            "repo",
+            "--reason",
+            "Work on the parser from here too.",
+        ]);
+        env.ok(&["session", "start", session, "--harness", "codex"]);
+        env.ack_pending(session);
+        env.ok(&["sync", "now"]);
+    };
+    // A linking machine's sessions start as an agent's do, with no first
+    // checkpoint opened outside an operation, which no other machine would
+    // receive and a replacement would count as lacked.
+    let mut pc = Env::new();
+    pc.settle_first_checkpoints = false;
+    link(&pc, "pc", "p1");
+    let mut bx = Env::new();
+    bx.settle_first_checkpoints = false;
+    if box_links {
+        link(&bx, "box", "b1");
+    } else {
+        let (_, token) = s1.add_machine("box");
+        connect(&bx, &s1, &token);
+    }
+    let machines = OnS1 {
+        s1,
+        mac,
+        pc,
+        bx,
+        mac_uid,
+    };
+    machines.sync_all();
+    machines
+}
+
+/// Moves `env` from s1 to `s2` as `name`: it leaves s1 and connects to s2
+/// afresh. Its ID there.
+fn move_to(env: &Env, s2: &SyncService, name: &str) -> String {
+    env.ok(&["sync", "disconnect", "--reason", "Moving to s2."]);
+    let (uid, token) = s2.add_machine(name);
+    connect(env, s2, &token);
+    uid
+}
+
+/// The mac's turn to move, while the owning machine is listed on s1: the
+/// pc moves to s2 first and waits for the mac's snapshot of `repo`.
+mod given_the_pc_moves_to_s2_before_the_mac {
+    use super::*;
+
+    fn setup() -> (OnS1, SyncService, String) {
+        let machines = on_s1(false);
+        let s2 = SyncService::start();
+        let pc = move_to(&machines.pc, &s2, "pc");
+        machines.pc.ok(&["sync", "now"]);
+        (machines, s2, pc)
+    }
+
+    #[test]
+    fn then_it_sends_no_snapshot_of_repo() {
+        let (machines, s2, pc) = setup();
+
+        assert_eq!(
+            sent(&s2, &pc, "workspace.snapshot", &repo_gid(&machines.mac)),
+            Vec::<Value>::new()
+        );
+    }
+
+    #[test]
+    fn when_it_logs_a_line_in_p1_then_it_is_refused_as_workspace_not_linked() {
+        let (machines, _s2, _) = setup();
+
+        let refused = envelope(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+
+        assert_eq!(
+            refused["error"]["code"], "WORKSPACE_NOT_LINKED",
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn when_it_logs_a_line_in_p1_then_the_refusal_names_the_mac() {
+        let (machines, _s2, _) = setup();
+
+        let refused = envelope(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+
+        assert_eq!(refused["error"]["details"]["machine"], "mac", "{refused}");
+    }
+
+    #[test]
+    fn when_it_logs_a_line_in_p1_then_the_refusal_advises_sync_now_once_the_mac_connects() {
+        let (machines, _s2, _) = setup();
+
+        let refused = envelope(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("`orcnotes sync now` once mac has connected"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn when_it_reads_repo_then_it_still_holds_it() {
+        let (machines, _s2, _) = setup();
+
+        assert_eq!(log_texts(&machines.pc), Vec::<String>::new());
+    }
+
+    /// The mac moves to s2 too and shares `repo`, and the pc syncs.
+    mod when_the_mac_moves_to_s2_and_the_pc_syncs {
+        use super::*;
+
+        fn act() -> (OnS1, SyncService, String) {
+            let (machines, s2, pc) = setup();
+            move_to(&machines.mac, &s2, "mac");
+            machines.mac.ok(&["sync", "now"]);
+            machines.pc.ok(&["sync", "now"]);
+            (machines, s2, pc)
+        }
+
+        #[test]
+        fn then_the_pc_writes_to_repo_from_its_checkout() {
+            let (machines, _s2, _) = act();
+
+            let logged = envelope(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+
+            assert_eq!(logged["ok"], true, "{logged}");
+        }
+
+        #[test]
+        fn then_the_pc_records_its_link_of_repo_on_s2() {
+            let (machines, s2, pc) = act();
+
+            assert_eq!(
+                sent(&s2, &pc, "workspace.link", &repo_gid(&machines.mac)).len(),
+                1
+            );
+        }
+
+        #[test]
+        fn then_the_pc_backed_its_database_up_first() {
+            let (machines, _s2, _) = act();
+
+            assert_eq!(replace_backups(&machines.pc).len(), 1);
+        }
+
+        #[test]
+        fn then_sync_status_logs_the_replacement_with_its_backup() {
+            let (machines, _s2, _) = act();
+
+            let status = data(&machines.pc, &["sync", "status"]);
+
+            assert_eq!(
+                status["replaced"][0]["backup"],
+                replace_backups(&machines.pc)[0].display().to_string(),
+                "{status}"
+            );
+        }
+
+        #[test]
+        fn then_sync_status_logs_that_nothing_held_here_was_missing() {
+            let (machines, _s2, _) = act();
+
+            let status = data(&machines.pc, &["sync", "status"]);
+
+            assert_eq!(
+                [
+                    &status["replaced"][0]["rows"],
+                    &status["replaced"][0]["operations"],
+                    &status["replaced"][0]["settled_items"],
+                ],
+                [&Value::from(0), &Value::from(0), &Value::from(0)],
+                "{status}"
+            );
+        }
+
+        #[test]
+        fn when_the_pc_logs_a_line_and_every_machine_syncs_then_the_mac_holds_it() {
+            let (machines, _s2, _) = act();
+            data(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+            machines.pc.ok(&["sync", "now"]);
+
+            machines.mac.ok(&["sync", "now"]);
+
+            assert!(log_texts(&machines.mac).contains(&LINE.to_owned()));
+        }
+
+        #[test]
+        fn when_the_box_moves_to_s2_and_syncs_then_it_holds_repo_once() {
+            let (machines, s2, _) = act();
+            move_to(&machines.bx, &s2, "box");
+
+            machines.bx.ok(&["sync", "now"]);
+
+            assert_eq!(repos_listed(&machines.bx), 1);
+        }
+    }
+}
+
+/// #245's final review (e651): the pc moves to s2 while the mac stays on
+/// s1, and tries to log a line in `repo` there; then it comes back to s1 as
+/// a new identity.
+mod given_the_pc_moves_to_s2_and_back_to_s1_as_a_new_identity {
+    use super::*;
+
+    fn act() -> (OnS1, Value) {
+        let machines = on_s1(false);
+        let pc_uid = uid_of(&machines.pc);
+        let s2 = SyncService::start();
+        move_to(&machines.pc, &s2, "pc");
+        machines.pc.ok(&["sync", "now"]);
+        let refused = envelope(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+        machines
+            .pc
+            .ok(&["sync", "disconnect", "--reason", "Back to s1."]);
+        machines.s1.remove(&pc_uid);
+        let (_, token) = machines.s1.add_machine("pc");
+        connect(&machines.pc, &machines.s1, &token);
+        machines.sync_all();
+        (machines, refused)
+    }
+
+    #[test]
+    fn then_its_line_on_s2_was_refused_as_workspace_not_linked() {
+        let (_, refused) = act();
+
+        assert_eq!(
+            refused["error"]["code"], "WORKSPACE_NOT_LINKED",
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn then_the_mac_and_the_pc_hold_the_same_lines() {
+        let (machines, _) = act();
+
+        assert_eq!(log_texts(&machines.mac), log_texts(&machines.pc));
+    }
+}
+
+/// s1's admin removes the mac, which the pc and the box read, and both,
+/// linking `repo`, move to s2: the pc's link came first on s1.
+mod given_s1_no_longer_lists_the_mac_when_the_pc_and_the_box_move_to_s2 {
+    use super::*;
+
+    /// The machines, s2, and the pc's and the box's IDs there; the box
+    /// moves first.
+    fn setup() -> (OnS1, SyncService, String, String) {
+        let machines = on_s1(true);
+        machines.s1.remove(&machines.mac_uid);
+        machines.pc.ok(&["sync", "status"]);
+        machines.bx.ok(&["sync", "status"]);
+        let s2 = SyncService::start();
+        let bx = move_to(&machines.bx, &s2, "box");
+        machines.bx.ok(&["sync", "now"]);
+        let pc = move_to(&machines.pc, &s2, "pc");
+        (machines, s2, pc, bx)
+    }
+
+    #[test]
+    fn when_the_box_logs_a_line_in_b1_then_the_refusal_names_the_pc() {
+        let (machines, _s2, _, _) = setup();
+
+        let refused = envelope(&machines.bx, &["--session", "b1", "log", "add", LINE]);
+
+        assert_eq!(refused["error"]["details"]["machine"], "pc", "{refused}");
+    }
+
+    #[test]
+    fn when_the_pc_logs_a_line_before_it_catches_up_then_it_is_refused_as_workspace_not_linked() {
+        let (machines, _s2, _, _) = setup();
+        go_offline(&machines.pc);
+
+        let refused = envelope(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+
+        assert_eq!(
+            refused["error"]["code"], "WORKSPACE_NOT_LINKED",
+            "{refused}"
+        );
+    }
+
+    /// The pc and the box sync, so the pc's snapshot reaches both.
+    mod when_both_sync {
+        use super::*;
+
+        fn act() -> (OnS1, SyncService, String, String) {
+            let (machines, s2, pc, bx) = setup();
+            machines.pc.ok(&["sync", "now"]);
+            machines.bx.ok(&["sync", "now"]);
+            (machines, s2, pc, bx)
+        }
+
+        #[test]
+        fn then_the_pc_shares_repo_by_its_global_id() {
+            let (machines, s2, pc, _) = act();
+
+            assert_eq!(
+                sent(&s2, &pc, "workspace.snapshot", &repo_gid(&machines.mac)).len(),
+                1
+            );
+        }
+
+        #[test]
+        fn then_the_pc_writes_to_repo_again() {
+            let (machines, _, _, _) = act();
+
+            let logged = envelope(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+
+            assert_eq!(logged["ok"], true, "{logged}");
+        }
+
+        #[test]
+        fn then_the_box_writes_to_repo_again() {
+            let (machines, _, _, _) = act();
+
+            let logged = envelope(&machines.bx, &["--session", "b1", "log", "add", LINE]);
+
+            assert_eq!(logged["ok"], true, "{logged}");
+        }
+
+        #[test]
+        fn then_the_box_records_its_link_of_repo_on_s2() {
+            let (machines, s2, _, bx) = act();
+
+            assert_eq!(
+                sent(&s2, &bx, "workspace.link", &repo_gid(&machines.mac)).len(),
+                1
+            );
+        }
+
+        #[test]
+        fn then_a_reference_qualified_with_the_mac_resolves_on_the_pc() {
+            let (machines, _, _, _) = act();
+
+            let shown = envelope(
+                &machines.pc,
+                &[
+                    "--machine",
+                    "mac",
+                    "--workspace",
+                    "repo",
+                    "entry",
+                    "show",
+                    "e1",
+                ],
+            );
+
+            assert_eq!(
+                shown["data"]["entry"]["title"], "Ship the parser",
+                "{shown}"
+            );
+        }
+
+        #[test]
+        fn then_a_reference_qualified_with_the_mac_resolves_on_the_box() {
+            let (machines, _, _, _) = act();
+
+            let shown = envelope(
+                &machines.bx,
+                &[
+                    "--machine",
+                    "mac",
+                    "--workspace",
+                    "repo",
+                    "entry",
+                    "show",
+                    "e1",
+                ],
+            );
+
+            assert_eq!(
+                shown["data"]["entry"]["title"], "Ship the parser",
+                "{shown}"
+            );
+        }
+    }
+}
+
+/// s1's admin removes the mac while it's offline, which the pc reads but
+/// the mac doesn't. Meanwhile the mac ran a checkpoint, moved e1, and
+/// settled a checkpoint item the pc holds unsettled, all of which reached s1
+/// but not the pc. The pc moves to s2 first, shares `repo`, and logs a
+/// line; then the mac, still reading itself as listed, moves and shares it
+/// too.
+mod given_the_mac_and_the_pc_both_share_repo_on_s2 {
+    use super::*;
+
+    /// The machines and s2, every machine caught up there.
+    fn act() -> (OnS1, SyncService) {
+        let machines = on_s1(false);
+        let s1 = ["--session", "s1"];
+        let on_mac = |args: &[&str]| envelope(&machines.mac, &[&s1[..], args].concat());
+        // The mac's checkpoint, opened, which the pc and the box receive
+        // with its item unsettled.
+        let opened = on_mac(&["checkpoint", "run"]);
+        let item = opened["checkpoint"]["items"][0]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{opened}"))
+            .to_owned();
+        machines.sync_all();
+        // What only the mac then holds: the item settled, e1 moved, and
+        // another checkpoint opened.
+        go_offline(&machines.pc);
+        go_offline(&machines.bx);
+        let settled = on_mac(&["checkpoint", "settle", &item, "--outcome", "none"]);
+        assert_eq!(settled["ok"], true, "{settled}");
+        let moved = on_mac(&["entry", "status", "e1", "doing"]);
+        assert_eq!(moved["ok"], true, "{moved}");
+        let again = on_mac(&["checkpoint", "run"]);
+        assert_eq!(again["ok"], true, "{again}");
+        machines.mac.ok(&["sync", "now"]);
+        // The admin removes the mac, which doesn't hear of it.
+        go_offline(&machines.mac);
+        machines.s1.remove(&machines.mac_uid);
+        go_online(&machines.pc);
+        machines.pc.ok(&["sync", "status"]);
+        go_offline(&machines.pc);
+        let s2 = SyncService::start();
+        move_to(&machines.pc, &s2, "pc");
+        go_online(&machines.pc);
+        machines.pc.ok(&["sync", "now"]);
+        data(&machines.pc, &["--session", "p1", "log", "add", BETWEEN]);
+        machines.pc.ok(&["sync", "now"]);
+        go_online(&machines.mac);
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        machines.pc.ok(&["sync", "now"]);
+        go_online(&machines.bx);
+        move_to(&machines.bx, &s2, "box");
+        machines.bx.ok(&["sync", "now"]);
+        (machines, s2)
+    }
+
+    /// The operation ID of the mac's snapshot of `repo` on s2.
+    fn macs_snapshot(machines: &OnS1, s2: &SyncService) -> String {
+        let mac = uid_of(&machines.mac);
+        sent(s2, &mac, "workspace.snapshot", &repo_gid(&machines.mac))[0]["op"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    #[test]
+    fn then_the_mac_holds_the_line_written_between_the_two_snapshots() {
+        let (machines, _) = act();
+
+        assert!(log_texts(&machines.mac).contains(&BETWEEN.to_owned()));
+    }
+
+    #[test]
+    fn then_the_mac_backed_its_database_up_first() {
+        let (machines, _) = act();
+
+        assert_eq!(replace_backups(&machines.mac).len(), 1);
+    }
+
+    #[test]
+    fn then_the_mac_logs_the_rows_the_snapshot_lacks() {
+        let (machines, _) = act();
+
+        let status = data(&machines.mac, &["sync", "status"]);
+
+        assert!(
+            status["replaced"][0]["rows"].as_i64().unwrap() > 0,
+            "{status}"
+        );
+    }
+
+    #[test]
+    fn then_the_mac_logs_the_operations_the_snapshot_lacks() {
+        let (machines, _) = act();
+
+        let status = data(&machines.mac, &["sync", "status"]);
+
+        assert!(
+            status["replaced"][0]["operations"].as_i64().unwrap() > 0,
+            "{status}"
+        );
+    }
+
+    #[test]
+    fn then_the_mac_logs_the_items_it_settled_that_the_snapshot_holds_unsettled() {
+        let (machines, _) = act();
+
+        let status = data(&machines.mac, &["sync", "status"]);
+
+        assert_eq!(status["replaced"][0]["settled_items"], 1, "{status}");
+    }
+
+    #[test]
+    fn then_the_macs_session_settles_that_item_again_before_it_writes() {
+        let (machines, _) = act();
+
+        let refused = envelope(&machines.mac, &["--session", "s1", "log", "add", LINE]);
+
+        assert_eq!(refused["error"]["code"], "CHECKPOINT_PENDING", "{refused}");
+    }
+
+    #[test]
+    fn then_the_pc_logs_the_macs_snapshot_as_applying_as_nothing() {
+        let (machines, s2) = act();
+
+        assert_eq!(
+            applied_state(&machines.pc, &macs_snapshot(&machines, &s2)).as_deref(),
+            Some("noop")
+        );
+    }
+
+    #[test]
+    fn then_the_mac_logs_its_own_snapshot_as_applying_as_nothing() {
+        let (machines, s2) = act();
+
+        assert_eq!(
+            applied_state(&machines.mac, &macs_snapshot(&machines, &s2)).as_deref(),
+            Some("noop")
+        );
+    }
+
+    #[test]
+    fn then_the_box_holds_repo_once() {
+        let (machines, _) = act();
+
+        assert_eq!(repos_listed(&machines.bx), 1);
+    }
+
+    #[test]
+    fn then_the_box_holds_the_line_written_between_the_two_snapshots() {
+        let (machines, _) = act();
+
+        let texts: Vec<String> = data(
+            &machines.bx,
+            &["--machine", "pc", "--workspace", "repo", "log"],
+        )["log_lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|line| line["text"].as_str().unwrap().to_owned())
+            .collect();
+
+        assert!(texts.contains(&BETWEEN.to_owned()), "{texts:?}");
+    }
+}

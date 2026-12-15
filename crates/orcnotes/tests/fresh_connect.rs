@@ -1312,9 +1312,14 @@ mod given_the_pcs_conflict_under_p1_when_it_is_added_again_without_removing_the_
 mod given_the_pcs_conflict_under_p1_when_it_switches_to_another_service {
     use super::*;
 
+    /// The service no longer lists the mac, so the pc shares `repo` on the
+    /// other service, and owns it there once its catch-up reaches its own
+    /// snapshot (sync-service FR-041, T6.12).
     #[test]
     fn then_it_settles_its_conflict_after_the_switch() {
         let (machines, id) = conflict_in_p1();
+        machines.service.remove(&machines.mac_uid);
+        machines.pc.ok(&["sync", "status"]);
         machines.pc.ok(&[
             "sync",
             "disconnect",
@@ -1324,6 +1329,7 @@ mod given_the_pcs_conflict_under_p1_when_it_switches_to_another_service {
         let other = SyncService::start();
         let (_, token) = other.add_machine("pc");
         connect(&machines.pc, &other, &token);
+        machines.pc.ok(&["sync", "now"]);
 
         let settled = envelope(
             &machines.pc,
