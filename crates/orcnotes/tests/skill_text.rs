@@ -146,6 +146,16 @@ mod given_the_repository_skill {
         );
     }
 
+    // A park that changes but keeps the entry parked doesn't restart how
+    // long it has been parked (FR-023; #241 round 1).
+    #[test]
+    fn then_its_waiting_on_you_section_counts_a_park_from_when_its_unbroken_park_began() {
+        assert!(
+            skill_section("## Waiting on you")
+                .contains("An entry has been parked since its unbroken park began")
+        );
+    }
+
     #[test]
     fn then_its_waiting_on_you_section_gives_the_json_of_the_parked_and_deadlines_sections() {
         let section = skill_section("## Waiting on you");

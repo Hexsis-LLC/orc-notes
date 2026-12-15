@@ -17,6 +17,8 @@ use crate::version::entry_id;
 use crate::workspace::Workspace;
 use rusqlite::{Connection, params};
 use serde::Serialize;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 /// The heading of a human note's section that says what the agent needs
 /// from the person.
@@ -193,7 +195,7 @@ fn parked(
             entry: summary.id.clone(),
             title: summary.title.clone(),
             session: summary.session.clone(),
-            parked_since: parked_since(conn, row, summary)?.unwrap_or(summary.updated_at.clone()),
+            parked_since: parked_since(conn, row)?.unwrap_or(summary.updated_at.clone()),
             park_reason: summary.park_reason.clone(),
             revisit_at: summary.revisit_at.clone(),
             wake_on: summary.wake_on.clone(),
@@ -214,29 +216,41 @@ fn parked(
     Ok(parked)
 }
 
-/// When the current park of the entry row `row`, as `summary` gives it,
-/// began: the time written of the earliest version from which every version
-/// up to its latest has the same revisit time, trigger, and reason, in
-/// version order, by each version's time written. `None` when its latest
-/// version doesn't hold the park, as for a park written before versions
-/// recorded one.
-pub fn parked_since(conn: &Connection, row: i64, summary: &EntrySummary) -> Result<Option<String>> {
-    let wake_on = summary.wake_on.as_ref().map(|wake| wake.entry.as_str());
+/// When the unbroken park of the entry row `row` began: the time written of
+/// the earliest version from which every version up to its latest parked
+/// the entry when it was written, with a revisit time later than its time
+/// written or a wake trigger, each one's park still holding when the next
+/// was written (wake-triggers-deadlines FR-023). A new next step, reason,
+/// revisit time, or trigger that keeps the entry parked doesn't restart it;
+/// an unpark, or a revisit time that passed before the next write, does. A
+/// trigger counts as holding, since a version doesn't record when it
+/// finished. `None` when its latest version doesn't park it, as for a park
+/// written before versions recorded one.
+pub fn parked_since(conn: &Connection, row: i64) -> Result<Option<String>> {
     let mut stmt = conn.prepare(
         "SELECT written_at, json_extract(snapshot, '$.revisit_at'),
-                json_extract(snapshot, '$.wake_on'), json_extract(snapshot, '$.park_reason')
+                json_extract(snapshot, '$.wake_on') IS NOT NULL
            FROM entry_versions WHERE entry_id = ?1 ORDER BY version DESC",
     )?;
     let mut since = None;
+    // When the version after the one being read was written.
+    let mut next_written: Option<OffsetDateTime> = None;
     let mut rows = stmt.query([row])?;
     while let Some(version) = rows.next()? {
-        let same = version.get::<_, Option<String>>(1)?.as_deref() == summary.revisit_at.as_deref()
-            && version.get::<_, Option<String>>(2)?.as_deref() == wake_on
-            && version.get::<_, Option<String>>(3)?.as_deref() == summary.park_reason.as_deref();
-        if !same {
+        let written_at: String = version.get(0)?;
+        let Ok(written) = OffsetDateTime::parse(&written_at, &Rfc3339) else {
+            break;
+        };
+        let revisit = version
+            .get::<_, Option<String>>(1)?
+            .and_then(|at| OffsetDateTime::parse(&at, &Rfc3339).ok());
+        let triggered: bool = version.get(2)?;
+        let parks_at = |at: OffsetDateTime| triggered || revisit.is_some_and(|until| until > at);
+        if !parks_at(written) || next_written.is_some_and(|next| !parks_at(next)) {
             break;
         }
-        since = Some(version.get::<_, String>(0)?);
+        since = Some(written_at);
+        next_written = Some(written);
     }
     Ok(since)
 }

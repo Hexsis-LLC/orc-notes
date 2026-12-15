@@ -1,14 +1,15 @@
 mod support;
 
 use orcnotes_core::deadline::{self, DeadlineState};
+use orcnotes_core::link::{self, LinkKind};
 use orcnotes_core::next_step::NextStep;
 use orcnotes_core::park::{ParkGiven, WakeOn};
 use orcnotes_core::session::{self, Session};
 use orcnotes_core::waiting::{self, ParkedItem, Waiting, WaitingItem};
 use orcnotes_core::{ErrorCode, entry, note_shape};
 use support::{
-    TestWorkspace, ack_all, add_entry, add_entry_noted, next_step, set_status, set_status_noted,
-    start_session,
+    TestWorkspace, ack_all, add_entry, add_entry_noted, next_step, reason, set_status,
+    set_status_noted, start_session,
 };
 
 /// Sets when version `version` of entry `number` was written.
@@ -496,6 +497,234 @@ mod given_an_entry_parked_since_a_known_time {
         let read = test.read(|tx| waiting::read(tx, &workspace, None));
         assert_eq!(
             parked_item(read, "e1").parked_since,
+            "2026-12-05T09:00:00.000Z"
+        );
+    }
+}
+
+/// Sets when version `version` of entry `number` was written to the SQLite
+/// offset `offset` from now, such as `-2 days`, and returns that time.
+fn written_ago(test: &mut TestWorkspace, number: i64, version: i64, offset: &str) -> String {
+    test.write(|tx| {
+        tx.execute(
+            &format!(
+                "UPDATE entry_versions SET written_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '{offset}')
+                  WHERE version = ?1 AND entry_id = (SELECT id FROM entries WHERE number = ?2)"
+            ),
+            [version, number],
+        )?;
+        Ok(tx.query_row(
+            "SELECT written_at FROM entry_versions
+              WHERE version = ?1 AND entry_id = (SELECT id FROM entries WHERE number = ?2)",
+            [version, number],
+            |row| row.get(0),
+        )?)
+    })
+}
+
+/// When version `version` of entry `number` was written.
+fn version_written(test: &mut TestWorkspace, number: i64, version: i64) -> String {
+    test.read(|tx| {
+        Ok(tx.query_row(
+            "SELECT written_at FROM entry_versions
+              WHERE version = ?1 AND entry_id = (SELECT id FROM entries WHERE number = ?2)",
+            [version, number],
+            |row| row.get(0),
+        )?)
+    })
+}
+
+/// When entry `id` has been parked since, as [`waiting::read`] gives it.
+fn read_parked_since(test: &mut TestWorkspace, id: &str) -> String {
+    let workspace = test.workspace.clone();
+    let read = test.read(|tx| waiting::read(tx, &workspace, None));
+    parked_item(read, id).parked_since
+}
+
+/// A workspace with session s1 and the work entries e1 and e2.
+fn two_entries() -> (TestWorkspace, Session) {
+    let mut test = TestWorkspace::new();
+    let s1 = start_session(&mut test, "s1");
+    add_entry(&mut test, &s1, "Ship the parser", "work", "doing");
+    add_entry(&mut test, &s1, "Review the parser", "work", "doing");
+    (test, s1)
+}
+
+/// A park of three days with the reason `Waits on the account.`.
+fn three_days() -> ParkGiven<'static> {
+    ParkGiven {
+        revisit: Some("3d"),
+        reason: Some("Waits on the account."),
+        ..ParkGiven::default()
+    }
+}
+
+/// `entry next` on `id` with the next step `text` and `park`.
+fn park_with_step(
+    test: &mut TestWorkspace,
+    s1: &Session,
+    id: &str,
+    text: &str,
+    park: ParkGiven<'_>,
+) {
+    let workspace = test.workspace.clone();
+    let next = NextStep::new(text, "agent").unwrap();
+    test.write(|tx| entry::set_next_step_with(tx, &workspace, s1, id, &next, park));
+}
+
+mod given_a_park_whose_trigger_was_unlinked_while_its_revisit_time_still_parks {
+    use super::*;
+
+    // e1 was parked two days ago until e2 finishes or three days pass, and
+    // its trigger was unlinked since, which leaves the revisit time.
+    fn setup() -> (TestWorkspace, String) {
+        let (mut test, s1) = two_entries();
+        park(
+            &mut test,
+            &s1,
+            "e1",
+            ParkGiven {
+                wake_on: Some("e2"),
+                ..three_days()
+            },
+        );
+        let workspace = test.workspace.clone();
+        let because = reason("The review moved.");
+        test.write(|tx| {
+            link::unlink(
+                tx,
+                &workspace,
+                &s1,
+                "e1",
+                LinkKind::BlockedBy,
+                Some("e2"),
+                &because,
+            )
+        });
+        written_ago(&mut test, 1, 1, "-3 days");
+        let parked = written_ago(&mut test, 1, 2, "-2 days");
+        (test, parked)
+    }
+
+    #[test]
+    fn when_what_waits_is_read_then_it_is_parked_since_the_version_that_parked_it() {
+        let (mut test, parked) = setup();
+        assert_eq!(read_parked_since(&mut test, "e1"), parked);
+    }
+}
+
+mod given_an_entry_parked_again_with_a_new_next_step {
+    use super::*;
+
+    // e1 was parked for three days two days ago, and parked again for three
+    // days from now with a new next step, which recomputes its revisit time.
+    fn setup() -> (TestWorkspace, String) {
+        let (mut test, s1) = two_entries();
+        park(&mut test, &s1, "e1", three_days());
+        park_with_step(&mut test, &s1, "e1", "Check the account.", three_days());
+        written_ago(&mut test, 1, 1, "-3 days");
+        let parked = written_ago(&mut test, 1, 2, "-2 days");
+        (test, parked)
+    }
+
+    #[test]
+    fn when_what_waits_is_read_then_it_is_parked_since_the_first_park() {
+        let (mut test, parked) = setup();
+        assert_eq!(read_parked_since(&mut test, "e1"), parked);
+    }
+}
+
+mod given_an_entry_unparked_and_parked_again {
+    use super::*;
+
+    // e1 was parked three days ago, unparked by a new next step two days
+    // ago, and parked again now.
+    fn setup() -> TestWorkspace {
+        let (mut test, s1) = two_entries();
+        park(&mut test, &s1, "e1", three_days());
+        park_with_step(
+            &mut test,
+            &s1,
+            "e1",
+            "Check the account.",
+            ParkGiven::default(),
+        );
+        park(&mut test, &s1, "e1", three_days());
+        written_ago(&mut test, 1, 1, "-4 days");
+        written_ago(&mut test, 1, 2, "-3 days");
+        written_ago(&mut test, 1, 3, "-2 days");
+        test
+    }
+
+    #[test]
+    fn when_what_waits_is_read_then_it_is_parked_since_it_was_parked_again() {
+        let mut test = setup();
+        let parked_again = version_written(&mut test, 1, 4);
+        assert_eq!(read_parked_since(&mut test, "e1"), parked_again);
+    }
+}
+
+mod given_a_park_whose_revisit_time_passed_before_the_next_write {
+    use super::*;
+
+    // e1 was parked five days ago until four days ago, and parked again
+    // now with a new next step: the first park had ended by then.
+    fn setup() -> TestWorkspace {
+        let (mut test, s1) = two_entries();
+        park(&mut test, &s1, "e1", three_days());
+        park_with_step(&mut test, &s1, "e1", "Check the account.", three_days());
+        written_ago(&mut test, 1, 1, "-6 days");
+        written_ago(&mut test, 1, 2, "-5 days");
+        test.write(|tx| {
+            tx.execute(
+                "UPDATE entry_versions
+                    SET snapshot = json_set(snapshot, '$.revisit_at',
+                                            strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-4 days'))
+                  WHERE version = 2 AND entry_id = (SELECT id FROM entries WHERE number = 1)",
+                [],
+            )?;
+            Ok(())
+        });
+        test
+    }
+
+    #[test]
+    fn when_what_waits_is_read_then_it_is_parked_since_it_was_parked_again() {
+        let mut test = setup();
+        let parked_again = version_written(&mut test, 1, 3);
+        assert_eq!(read_parked_since(&mut test, "e1"), parked_again);
+    }
+}
+
+mod given_a_park_its_latest_version_doesnt_hold {
+    use super::*;
+
+    // e1 is parked, but the version that parked it, its latest, holds no
+    // park, as for a park written before versions recorded one.
+    fn setup() -> TestWorkspace {
+        let (mut test, s1) = two_entries();
+        park(&mut test, &s1, "e1", three_days());
+        test.write(|tx| {
+            tx.execute(
+                "UPDATE entry_versions
+                    SET snapshot = json_remove(snapshot, '$.revisit_at', '$.wake_on', '$.park_reason')
+                  WHERE version = 2 AND entry_id = (SELECT id FROM entries WHERE number = 1)",
+                [],
+            )?;
+            tx.execute(
+                "UPDATE entries SET updated_at = '2026-12-05T09:00:00.000Z' WHERE number = 1",
+                [],
+            )?;
+            Ok(())
+        });
+        test
+    }
+
+    #[test]
+    fn when_what_waits_is_read_then_it_is_parked_since_it_was_last_updated() {
+        let mut test = setup();
+        assert_eq!(
+            read_parked_since(&mut test, "e1"),
             "2026-12-05T09:00:00.000Z"
         );
     }
