@@ -952,6 +952,7 @@ mod given_the_pcs_first_link_of_repo {
 
         let link = held_link(&service);
 
-        assert!(link["body"]["args"].get("former").is_none(), "{link}");
+        assert!(link["body"].is_object(), "{link}");
+        assert!(link["body"].get("former").is_none(), "{link}");
     }
 }
