@@ -25,7 +25,12 @@
 	import StoppedCopy from '$lib/components/sync/StoppedCopy.svelte';
 	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
 	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
-	import { unsentDetails, unsentParts, type UnsentPart } from '$lib/components/settings/unsent';
+	import {
+		linkedUnsentParts,
+		unsentDetails,
+		unsentParts,
+		type UnsentPart
+	} from '$lib/components/settings/unsent';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { toasts } from '$lib/nav/toasts.svelte';
 
@@ -45,9 +50,14 @@
 	 * A Connect or Disconnect refused because it would drop a workspace's
 	 * unsent delete (`SYNC_DELETE_UNSENT`, workspace-delete FR-014, FR-015):
 	 * the refusal, the workspaces and service it names, and the step to retry
-	 * once the person abandons them.
+	 * once the person abandons them. A connect refused because writes to a
+	 * linked workspace wait unsent (`SYNC_LINKED_UNSENT`, sync-service
+	 * FR-041) shows here too, with no abandon: only a person drops them, at
+	 * a terminal.
 	 */
 	let unsent = $state<{
+		/** Unsent deletes the app can abandon, or linked writes it can't. */
+		kind: 'deletes' | 'linked';
 		message: UnsentPart[];
 		workspaces: string[];
 		/** The service that keeps them, or null when the refusal doesn't name it. */
@@ -70,14 +80,16 @@
 	 */
 	function refused(reason: unknown, action: 'connect' | 'disconnect') {
 		const refusal = ApiError.from(reason);
-		if (refusal.code === 'SYNC_DELETE_UNSENT') {
+		if (refusal.code === 'SYNC_DELETE_UNSENT' || refusal.code === 'SYNC_LINKED_UNSENT') {
 			// The app's own words for the person, from the refusal's details;
 			// the CLI's message is written for agents (workspace-delete FR-014).
 			const details = unsentDetails(refusal.details);
 			// The service took the form's token, so it can't connect again.
 			if (details.token_used) token = '';
+			const linked = refusal.code === 'SYNC_LINKED_UNSENT';
 			unsent = {
-				message: unsentParts(details),
+				kind: linked ? 'linked' : 'deletes',
+				message: linked ? linkedUnsentParts(details) : unsentParts(details),
 				workspaces: details.workspaces,
 				service: details.service,
 				action,
@@ -582,15 +594,17 @@
 				</code>{/if}{/each}
 		<div class="buttons">
 			<ActionButton onclick={dismissUnsent}>Cancel</ActionButton>
-			<ActionButton
-				disabled={busy}
-				onclick={(event) => {
-					abandonOpener = event.currentTarget;
-					abandoning = true;
-				}}
-			>
-				Abandon the {unsent.workspaces.length > 1 ? 'deletes' : 'delete'}…
-			</ActionButton>
+			{#if unsent.kind === 'deletes'}
+				<ActionButton
+					disabled={busy}
+					onclick={(event) => {
+						abandonOpener = event.currentTarget;
+						abandoning = true;
+					}}
+				>
+					Abandon the {unsent.workspaces.length > 1 ? 'deletes' : 'delete'}…
+				</ActionButton>
+			{/if}
 		</div>
 	</div>
 	{#if abandoning}

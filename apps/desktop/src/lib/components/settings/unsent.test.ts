@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { unsentDetails, unsentText } from './unsent';
+import { linkedUnsentParts, unsentDetails, unsentText } from './unsent';
 
 const base = {
 	workspaces: ['tmp-scratch'],
@@ -100,5 +100,23 @@ describe('Given the share’s own refusal, which names no service', () => {
 
 	it('Then it speaks of the service this machine was on', () => {
 		expect(text).toContain("hasn't reached the service this machine was on yet.");
+	});
+});
+
+describe('Given a connect refused because writes to a linked workspace wait unsent', () => {
+	const text = linkedUnsentParts(
+		unsentDetails({ workspaces: ['repo'], step: 'connect', token_used: false })
+	)
+		.map((part) => (typeof part === 'string' ? part : part.code))
+		.join('');
+
+	it('Then it says that back on that service this machine takes back what they did, after a backup', () => {
+		expect(text).toContain(
+			'Back on that service, this machine takes back what they did, after backing up its database;'
+		);
+	});
+
+	it('Then it says that on another service this machine keeps them and shares them there', () => {
+		expect(text).toContain('on another service, it keeps them and shares them there.');
 	});
 });

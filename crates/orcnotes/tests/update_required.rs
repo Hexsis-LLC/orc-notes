@@ -880,3 +880,79 @@ mod given_a_stale_stop_on_the_box_at_the_pcs_line_before_the_macs {
         );
     }
 }
+
+/// The mac, with `repo`, and the pc, which links it and sends the link;
+/// the mac hasn't received it yet.
+fn linked_unreceived() -> (SyncService, Env, Env) {
+    let service = SyncService::start();
+    let (_, token) = service.add_machine("mac");
+    let mac = Env::new();
+    set_origin(&mac);
+    mac.ok(&["init"]);
+    connect(&mac, &service, &token);
+    mac.ok(&["sync", "now"]);
+    let (_, token) = service.add_machine("pc");
+    let pc = Env::new();
+    set_origin(&pc);
+    connect(&pc, &service, &token);
+    pc.ok(&["sync", "now"]);
+    pc.ok(&[
+        "workspace",
+        "link",
+        "repo",
+        "--reason",
+        "Work on the parser from the pc too.",
+    ]);
+    pc.ok(&["sync", "now"]);
+    (service, mac, pc)
+}
+
+/// The envelope of the pc's link of `repo` as the service holds it.
+fn held_link(service: &SyncService) -> Value {
+    let envelope: String = rusqlite::Connection::open(service.database())
+        .unwrap()
+        .query_row(
+            "SELECT envelope FROM operations WHERE kind = 'workspace.link'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    serde_json::from_str(&envelope).unwrap()
+}
+
+/// The pc's link of `repo` is at a body version past what this build reads
+/// for `workspace.link`, as a link naming the pc's former identities, at 2,
+/// is to a build that reads only 1 (sync-service FR-041).
+mod given_the_pcs_link_of_repo_is_at_a_body_version_no_build_here_reads {
+    use super::*;
+
+    #[test]
+    fn when_the_mac_syncs_now_then_it_is_refused_as_sync_update_required() {
+        let (service, mac, _pc) = linked_unreceived();
+        let link = held_link(&service);
+        let version = unread_version(&link.to_string());
+        service.execute(&format!(
+            "UPDATE operations SET envelope = json_set(envelope, '$.body.v', {version})
+              WHERE kind = 'workspace.link';"
+        ));
+
+        let synced = envelope(&mac, &["sync", "now"]);
+
+        assert_eq!(synced["error"]["code"], "SYNC_UPDATE_REQUIRED", "{synced}");
+    }
+}
+
+/// The pc links `repo` for the first time, with no former identity.
+mod given_the_pcs_first_link_of_repo {
+    use super::*;
+
+    #[test]
+    fn then_its_body_has_no_former_key() {
+        let (service, ..) = linked_unreceived();
+
+        let link = held_link(&service);
+
+        assert!(link["body"].is_object(), "{link}");
+        assert!(link["body"].get("former").is_none(), "{link}");
+    }
+}

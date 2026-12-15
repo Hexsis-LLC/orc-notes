@@ -422,9 +422,10 @@ fn move_here(
         )
         .with_details(json!({"machine": copy.machine.name, "workspace": theirs.name})));
     }
-    let (snapshot, links, cursor, gid) = copy_store.read(|tx| {
+    let (snapshot, links, successors, cursor, gid) = copy_store.read(|tx| {
         let snapshot = orcnotes_core::sync::snapshot::take(tx, theirs.id)?;
         let links = orcnotes_core::sync::links::of(tx, theirs.id)?;
+        let successors = orcnotes_core::sync::identity::successors(tx)?;
         let cursor = copies::read_key(tx, copies::COPY_CURSOR)?.unwrap_or(0);
         let gid = workspace::gid(tx, theirs)?.ok_or_else(|| {
             Error::new(
@@ -435,7 +436,7 @@ fn move_here(
                 ),
             )
         })?;
-        Ok((snapshot, links, cursor, gid))
+        Ok((snapshot, links, successors, cursor, gid))
     })?;
     let owner = copy.machine.clone();
     let root_text = root.to_string_lossy().into_owned();
@@ -505,6 +506,12 @@ fn move_here(
                 &link.linked_at,
                 None,
             )?;
+        }
+        // The copy's successors come with the workspace, so a write a
+        // linking machine sends under an identity it connected afresh as
+        // applies here as it did there (round 1 of #245's review, H1).
+        for (former, successor) in &successors {
+            orcnotes_core::sync::identity::record_successor(tx, former, successor)?;
         }
         let op = orcnotes_core::sync::scope::op();
         orcnotes_core::sync::links::add(

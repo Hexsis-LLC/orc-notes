@@ -826,7 +826,7 @@ pub(crate) fn ensure_no_conflicting_start(
         .find(|conflict| {
             Some(&conflict.workspace) == gid.as_ref()
                 && conflict.kind == "session.start"
-                && conflict.machine == this_machine
+                && conflict.machine_now == this_machine
                 && conflict.session_name.as_deref() == Some(name)
         });
     match held {

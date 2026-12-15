@@ -101,7 +101,7 @@ fn commands(listed: &Listed, holdings: &Holdings) -> Vec<String> {
     let mine = holdings
         .this
         .as_ref()
-        .is_some_and(|this| this.id == conflict.machine);
+        .is_some_and(|this| this.id == conflict.machine_now);
     match conflict.id() {
         Some(id) if listed.copy.is_none() && mine && conflict.settled_at.is_none() => {
             let drop = format!("orcnotes sync settle {id} --drop --reason <why>");
@@ -136,6 +136,7 @@ fn to_json(listed: &Listed, holdings: &Holdings) -> Value {
         })),
         "copy": listed.copy.as_ref().map(|copy| copy.name.clone()),
         "commands": commands(listed, holdings),
+        "earlier_identity": conflict.earlier_identity,
     })
 }
 
@@ -180,7 +181,9 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
         .flatten()
         .filter_map(|command| command.as_str().map(|command| format!("`{command}`")))
         .collect();
-    if commands.is_empty() && conflict.settled_at.is_none() {
+    if conflict.earlier_identity && conflict.settled_at.is_none() {
+        lines.push(format!("  {}", earlier_identity_note(machine)));
+    } else if commands.is_empty() && conflict.settled_at.is_none() {
         lines.push(format!("  settled on {machine}, by the session's agent"));
     } else if !commands.is_empty() {
         lines.push(format!("  settle: {}", commands.join(" or ")));
@@ -230,7 +233,9 @@ pub fn settle(id: &str, redo: bool, reason: &str, ctx: &mut Context) -> CommandR
         }
         .into());
     };
-    if conflict.machine != this.id {
+    // This machine's conflict under any identity it connected as, which
+    // its own database resolves to the one it connects as now (#235).
+    if conflict.machine_now != this.id {
         return Err(on_other_machine(id, &conflict, &holdings).into());
     }
     if redo && conflict.is_moved_session() && conflict.settled_at.is_none() {
@@ -368,6 +373,21 @@ fn settle_here(ctx: &mut Context, number: i64, settlement: &str, redo: bool) -> 
 fn on_other_machine(id: &str, conflict: &Conflict, holdings: &Holdings) -> Error {
     let machine = name_of(holdings, &conflict.machine);
     let session = conflict.session_name.as_deref().unwrap_or("?");
+    if conflict.earlier_identity {
+        return Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{id} holds the session '{session}': {}",
+                earlier_identity_note(&machine)
+            ),
+        )
+        .with_details(json!({
+            "conflict": id,
+            "machine": machine,
+            "session": session,
+            "earlier_identity": true,
+        }));
+    }
     let settles = if conflict.drop_only() {
         format!("run `orcnotes sync settle {id} --drop --reason <why>` on {machine}")
     } else {
@@ -382,4 +402,15 @@ fn on_other_machine(id: &str, conflict: &Conflict, holdings: &Holdings) -> Error
         ),
     )
     .with_details(json!({ "conflict": id, "machine": machine, "session": session }))
+}
+
+/// What a conflict raised under this machine's earlier identity `machine`
+/// says, for one the service still listed when this machine connected
+/// afresh: nothing records that identity as this machine, even once the
+/// admin removes it, so the conflict holds none of this machine's writes
+/// and no machine settles it (round 3 of #245's review, L1).
+fn earlier_identity_note(machine: &str) -> String {
+    format!(
+        "it was raised under this machine's earlier identity {machine}, which the sync service still listed when this machine connected again as a new machine, so it holds none of this machine's writes now and nothing here can settle it; it stays listed, even once that identity is removed, and needs nothing from you"
+    )
 }

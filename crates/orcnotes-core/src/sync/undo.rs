@@ -347,6 +347,92 @@ pub fn rewind(
     }
 }
 
+/// Takes back, through their undo logs, this machine's operations of the
+/// workspace `gid` that wait unsent, which a fresh connect abandons
+/// (sync-service FR-041, round 1 of #245's review, M3): no other machine
+/// ever gets them, so this one drops what they did too, and holds the
+/// workspace as the service does. They are the newest of its unconfirmed
+/// operations, since this machine sends its own in order. A row that names
+/// one they made goes with it. An `operation.part` stands for the whole it's
+/// part of. A kind no rewind takes back has no undo log and changed nothing
+/// a rewind could: a `workspace.link`'s link row stays, and the connect
+/// records the link again from it; a `workspace.locate` changed only keys
+/// the fresh connect clears (round 2 of #245's review, M2). Why they can't
+/// be taken back, if a rewindable one has no undo log or one doesn't fit,
+/// and then nothing is.
+pub fn abandon(conn: &Connection, gid: &str) -> Result<std::result::Result<Vec<String>, String>> {
+    let rows: Vec<(String, String, Option<String>)> = {
+        let mut stmt = conn.prepare(
+            "SELECT op, kind, json_extract(envelope, '$.body.of') FROM sync_outbox
+              WHERE sent_at IS NULL AND workspace = ?1 ORDER BY id",
+        )?;
+        stmt.query_map([gid], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    // Each unsent operation, a part as its whole, and whether it must have
+    // an undo log.
+    let mut unsent: Vec<(String, bool)> = Vec::new();
+    for (op, kind, of) in rows {
+        let (op, logged) = match (kind.as_str(), of) {
+            ("operation.part", Some(of)) => (of, false),
+            _ => (op, rewindable(&kind)),
+        };
+        match unsent.iter_mut().find(|(seen, _)| *seen == op) {
+            Some(seen) => seen.1 |= logged,
+            None => unsent.push((op, logged)),
+        }
+    }
+    let ops = unconfirmed(conn, gid)?;
+    let first = ops
+        .iter()
+        .position(|op| unsent.iter().any(|(unsent, _)| *unsent == op.op))
+        .unwrap_or(ops.len());
+    let taken = &ops[first..];
+    if let Some(op) = taken
+        .iter()
+        .find(|op| !unsent.iter().any(|(unsent, _)| *unsent == op.op))
+    {
+        return Ok(Err(format!(
+            "this machine's operation {} reached the service after one that waits unsent",
+            op.op
+        )));
+    }
+    if let Some((op, _)) = unsent
+        .iter()
+        .find(|(op, logged)| *logged && !taken.iter().any(|taken| taken.op == *op))
+    {
+        return Ok(Err(format!(
+            "this machine's operation {op} has no undo log, so it can't be taken back"
+        )));
+    }
+    install(conn)?;
+    conn.execute_batch("SAVEPOINT orcnotes_abandon")?;
+    let outcome = take_back(conn, taken).and_then(|why| {
+        if why.is_none() {
+            forget_set_aside(conn)?;
+            for op in taken {
+                conn.execute("DELETE FROM sync_applied WHERE op = ?1", [&op.op])?;
+                conn.execute("DELETE FROM sync_undo WHERE op = ?1", [&op.op])?;
+            }
+        }
+        Ok(why)
+    });
+    match outcome {
+        Ok(None) => {
+            conn.execute_batch("RELEASE orcnotes_abandon")?;
+            Ok(Ok(unsent.into_iter().map(|(op, _)| op).collect()))
+        }
+        Ok(Some(why)) => {
+            conn.execute_batch("ROLLBACK TO orcnotes_abandon; RELEASE orcnotes_abandon")?;
+            Ok(Err(why))
+        }
+        Err(error) => {
+            conn.execute_batch("ROLLBACK TO orcnotes_abandon; RELEASE orcnotes_abandon")?;
+            Err(error)
+        }
+    }
+}
+
 /// Applies the undo logs of `ops`, newest first: why one doesn't fit, if
 /// one doesn't.
 fn take_back(conn: &Connection, ops: &[Unconfirmed]) -> Result<Option<String>> {

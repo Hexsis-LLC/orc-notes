@@ -839,8 +839,16 @@ fn replay_with(
     if let Operation::WorkspaceLink(body) = operation {
         // Another machine links the workspace from now on (sync-service
         // FR-040), applied through no command: a database that doesn't hold
-        // the workspace applies it as nothing.
+        // the workspace applies it as nothing. Its `former` identities are
+        // that machine from now on, here as on every machine (FR-041, issue
+        // #235).
         let result = store.write_unscoped(|tx| {
+            orcnotes_core::sync::links::apply_former(
+                tx,
+                &envelope.machine,
+                &body.args.former,
+                &body.writer.known,
+            )?;
             scope::replay(
                 envelope.op.clone(),
                 envelope.written_at.clone(),

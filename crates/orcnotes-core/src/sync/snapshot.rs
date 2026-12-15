@@ -1036,14 +1036,16 @@ pub struct Preview {
 }
 
 /// What connecting shared: the workspaces whose snapshots it recorded, by
-/// name, the instructions it renumbered first, and the backup it took before
-/// renumbering.
+/// name, the instructions it renumbered first, the backup it took before
+/// renumbering, and the one it took before taking back the unsent writes a
+/// person abandoned.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Shared {
     pub workspaces: Vec<String>,
     pub machine: MachineShare,
     pub renumbered: Vec<crate::instruction::Renumbered>,
     pub backup: Option<std::path::PathBuf>,
+    pub abandon_backup: Option<std::path::PathBuf>,
 }
 
 /// This machine's workspaces not yet shared with `service` (every workspace
@@ -1153,6 +1155,183 @@ fn refuse_unsent_deletes(
     })))
 }
 
+/// The linked workspaces with a write waiting unsent in this machine's
+/// outbox, by global ID and name, in name order: a workspace another machine
+/// links, or this machine links, besides the one that first shared it,
+/// this machine's own included (sync-service FR-041). A `workspace.locate`
+/// doesn't count: this machine records one by itself whenever a checkout's
+/// location changes, and records it again after the connect (the final
+/// review of #245, L1).
+pub fn linked_unsent(conn: &Connection) -> Result<Vec<(String, String)>> {
+    let mut stmt = conn.prepare(
+        "SELECT w.gid, w.name FROM workspaces w
+          WHERE EXISTS (SELECT 1 FROM workspace_links l WHERE l.workspace_id = w.id)
+            AND EXISTS (SELECT 1 FROM sync_outbox o
+                         WHERE o.workspace = w.gid AND o.sent_at IS NULL
+                           AND o.kind <> 'workspace.locate')
+          ORDER BY w.name",
+    )?;
+    let rows = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
+/// `SYNC_LINKED_UNSENT` when a write to a linked workspace whose global ID
+/// isn't in `abandoned` waits unsent, naming each: a fresh connect drops
+/// it, and the other machines that hold the workspace never get it
+/// (sync-service FR-041).
+pub fn refuse_linked_unsent(conn: &Connection, abandoned: &[String]) -> Result<()> {
+    let names: Vec<String> = linked_unsent(conn)?
+        .into_iter()
+        .filter(|(gid, _)| !abandoned.contains(gid))
+        .map(|(_, name)| name)
+        .collect();
+    if names.is_empty() {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::SyncLinkedUnsent,
+        format!(
+            "writes to the linked workspaces {} haven't reached the service this machine was on, and this connect, which makes it a new machine there or moves it to another service, would drop them, so the other machines holding those workspaces would never get them; nothing was shared or changed. Only the user can drop them: don't do it yourself, ask the user whether to run the connect again with `--abandon-unsent` in their own terminal",
+            names.iter().map(|name| format!("'{name}'")).collect::<Vec<_>>().join(", ")
+        ),
+    )
+    .with_details(serde_json::json!({
+        "workspaces": names,
+        "step": "connect",
+        "token_used": false,
+    })))
+}
+
+/// The workspaces, by global ID, this machine shared with `service`, as
+/// the `shared:` keys a fresh connect forgets record them: one of them is
+/// held there already.
+fn held_on(conn: &Connection, service: &str) -> Result<BTreeSet<String>> {
+    Ok(unshared_rows(conn, None)?
+        .into_iter()
+        .map(|(_, gid, _)| gid)
+        .filter(|gid| {
+            conn.query_row(
+                "SELECT 1 FROM sync_state WHERE key = ?1",
+                [format!("shared:{service}:{gid}")],
+                |_| Ok(()),
+            )
+            .optional()
+            .is_ok_and(|found| found.is_some())
+        })
+        .collect())
+}
+
+/// Whether a fresh connect links the workspace `id` (global ID `gid`) again
+/// rather than sending a snapshot of it: it's linked, this machine was on
+/// the service before under the identities `earlier`, and the service holds
+/// it already, as one this machine shared there (`held`) or linked there
+/// under an earlier identity (round 1 of #245's review, M2).
+fn relinks(
+    conn: &Connection,
+    id: i64,
+    gid: &str,
+    earlier: &[String],
+    held: &BTreeSet<String>,
+) -> Result<bool> {
+    let links = crate::sync::links::of(conn, id)?;
+    Ok(!earlier.is_empty()
+        && !links.is_empty()
+        && (held.contains(gid) || links.iter().any(|link| earlier.contains(&link.machine))))
+}
+
+/// The linked workspaces, by global ID and name, whose unsent writes a
+/// fresh connect to `service` as the identity `current` takes back: those
+/// in `abandoned` that it links again. The service holds each already, and
+/// no other machine gets the writes, so this machine takes them back to
+/// hold the workspace as the others do (round 1 of #245's review, M3). One
+/// it sends a snapshot of, as on another service, keeps them: the snapshot
+/// carries them (the final review of #245, L2).
+fn taken_back(
+    conn: &Connection,
+    service: &str,
+    current: &str,
+    abandoned: &[String],
+) -> Result<Vec<(String, String)>> {
+    let earlier = crate::sync::identity::former_on(conn, service, current)?;
+    if earlier.is_empty() || abandoned.is_empty() {
+        return Ok(Vec::new());
+    }
+    let held = held_on(conn, service)?;
+    let mut taken = Vec::new();
+    for (gid, name) in linked_unsent(conn)? {
+        if !abandoned.contains(&gid) {
+            continue;
+        }
+        let id: i64 =
+            conn.query_row("SELECT id FROM workspaces WHERE gid = ?1", [&gid], |row| {
+                row.get(0)
+            })?;
+        if relinks(conn, id, &gid, &earlier, &held)? {
+            taken.push((gid, name));
+        }
+    }
+    Ok(taken)
+}
+
+/// Takes back what the unsent writes to each linked workspace in `taken`
+/// (global IDs and names, from [`taken_back`]) did here, as a person's
+/// `--abandon-unsent` drops them. One that can't be taken back refuses the
+/// connect, changing nothing, in words that don't send the person back to
+/// `--abandon-unsent`, which just failed (round 2 of #245's review, M2). The
+/// unsent `workspace.link`s among them, by operation ID.
+fn abandon_linked_unsent(
+    conn: &Connection,
+    taken: &[(String, String)],
+) -> Result<BTreeSet<String>> {
+    let mut links = BTreeSet::new();
+    for (gid, name) in taken {
+        let mut stmt = conn.prepare(
+            "SELECT op FROM sync_outbox
+              WHERE sent_at IS NULL AND workspace = ?1 AND kind = 'workspace.link'",
+        )?;
+        links.extend(
+            stmt.query_map([gid], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?,
+        );
+        if let Err(why) = crate::sync::undo::abandon(conn, gid)? {
+            return Err(Error::new(
+                ErrorCode::SyncLinkedUnsent,
+                format!(
+                    "the unsent writes to the linked workspace '{name}' can't be dropped here, since {why}, so this machine can't connect afresh; nothing was shared or changed. Please report it at https://github.com/Hexsis-LLC/orc-notes/issues, saying what this message says"
+                ),
+            )
+            .with_details(serde_json::json!({
+                "workspaces": [name],
+                "step": "connect",
+                "token_used": false,
+                "cant_drop": why,
+            })));
+        }
+    }
+    Ok(links)
+}
+
+/// The reason this machine records its link of the workspace `id` again
+/// with, after a fresh connect to the same service, and whether this machine
+/// links it: its own last link's, under one of the identities `former`, or,
+/// for the workspace it first shared, why it records one at all.
+fn relink_reason(conn: &Connection, id: i64, former: &[String]) -> Result<(String, bool)> {
+    let own = crate::sync::links::of(conn, id)?
+        .into_iter()
+        .rev()
+        .find(|link| former.contains(&link.machine));
+    let again = || {
+        "Connected to the sync service again as a new machine; it holds this workspace as before."
+            .to_owned()
+    };
+    Ok(match own {
+        Some(link) => (link.reason.unwrap_or_else(again), true),
+        None => (again(), false),
+    })
+}
+
 /// Records a snapshot of every workspace this machine has that it hasn't
 /// shared with the service `service`, in the outbox, in one write by the
 /// connected machine `writer`. Before it takes them, it moves this machine's
@@ -1194,6 +1373,29 @@ pub fn share_all_with(
     backlog: &crate::sync::outbox::Backlog,
     abandoned: &[String],
 ) -> Result<Shared> {
+    share_all_abandoning(store, service, writer, shown, backlog, abandoned, &[])
+}
+
+/// [`share_all_with`], letting a fresh connect also drop the unsent writes
+/// to the linked workspaces with the global IDs `abandoned_unsent`, which a
+/// person at a terminal confirmed (`--abandon-unsent`); any other write to
+/// a linked workspace waiting unsent refuses it with `SYNC_LINKED_UNSENT`.
+///
+/// A fresh connect to a service this machine was on before, under a new
+/// identity, sends no snapshot of a linked workspace, the one it first
+/// shared included: it records its `workspace.link` of each again, naming
+/// its earlier identities there in `former`, so every machine keeps holding
+/// the workspace where it did and takes the new identity's writes as this
+/// machine's (sync-service FR-041, issue #235).
+pub fn share_all_abandoning(
+    store: &mut crate::Store,
+    service: &str,
+    writer: crate::sync::scope::Writer,
+    shown: Option<&Preview>,
+    backlog: &crate::sync::outbox::Backlog,
+    abandoned: &[String],
+    abandoned_unsent: &[String],
+) -> Result<Shared> {
     use crate::sync::operation::{self, Body, MachineInfo, New, Operation, Writer};
     let dir = store.data_dir();
     let planned = preview(store.connection(), Some(service))?;
@@ -1201,6 +1403,23 @@ pub fn share_all_with(
         None
     } else {
         Some(store.back_up("renumber")?)
+    };
+    // Taking back the unsent writes a person abandoned can't be undone, so
+    // the database is backed up first, as a renumbering is (the final review
+    // of #245, L2).
+    let fresh = *backlog == crate::sync::outbox::Backlog::Fresh;
+    let abandon_backup = if fresh
+        && !taken_back(
+            store.connection(),
+            service,
+            &writer.this.gid,
+            abandoned_unsent,
+        )?
+        .is_empty()
+    {
+        Some(store.back_up("abandon")?)
+    } else {
+        None
     };
     store.set_writer(Some(writer.clone()));
     store.write(|tx| {
@@ -1224,16 +1443,49 @@ pub fn share_all_with(
             .map(|(_, _, name)| name)
             .collect();
         let machine_had = machine_shared(tx, Some(service))?;
+        // The workspaces this machine shared with `service`, before a fresh
+        // connect forgets it did: one of them is held there already, so it
+        // is linked again rather than sent as a snapshot (round 1 of #245's
+        // review, M2).
+        let held_there = held_on(tx, service)?;
         // What this machine recorded while it wasn't connected goes first,
         // as the owner's "Disconnecting is a pause" has it; a fresh connect
         // drops what's unsent, which a delete nobody abandoned refuses.
-        if *backlog == crate::sync::outbox::Backlog::Fresh {
+        // The links this machine recorded that never reached the service,
+        // which the relink below records again under the new identity, in
+        // place of their rows (round 2 of #245's review, M2).
+        let mut unsent_links = BTreeSet::new();
+        if fresh {
             refuse_unsent_deletes(tx, &dir, abandoned)?;
+            refuse_linked_unsent(tx, abandoned_unsent)?;
+            let taken = taken_back(tx, service, &writer.this.gid, abandoned_unsent)?;
+            if !taken.is_empty() && abandon_backup.is_none() {
+                return Err(Error::new(
+                    ErrorCode::DatabaseBusy,
+                    "a write was recorded while connecting, so there's now something to take back that wasn't backed up first; nothing was changed, so connect again",
+                ));
+            }
+            unsent_links = abandon_linked_unsent(tx, &taken)?;
         }
         crate::sync::outbox::settle_backlog(tx, backlog)?;
         // The identity this machine connects as belongs to `service`, kept
         // through a later switch of service (workspace-delete FR-015).
         crate::sync::identity::record(tx, &writer.this.gid, service)?;
+        // Back on a service under a new identity, this machine's earlier
+        // identities there are this one from now on (issue #235), all but
+        // one the service still lists as a machine of its own: every other
+        // machine skips that one too, so this machine records and sends only
+        // the rest (round 1 of #245's review, M1).
+        let earlier = if fresh {
+            crate::sync::identity::former_on(tx, service, &writer.this.gid)?
+        } else {
+            Vec::new()
+        };
+        let former: Vec<String> = earlier
+            .iter()
+            .filter(|machine| !writer.known.iter().any(|known| known.gid == **machine))
+            .cloned()
+            .collect();
         let to_share = unshared_rows(tx, Some(service))?;
         let sharing: Vec<i64> = to_share.iter().map(|(id, ..)| *id).collect();
         let renumbered = crate::instruction::renumber_for_sync(tx, &sharing)?;
@@ -1324,7 +1576,78 @@ pub fn share_all_with(
             )?;
         }
         let mut shared = Vec::new();
+        let mut relinked = false;
         for (id, gid, name) in to_share {
+            // Only a workspace `service` held already is linked again: one
+            // this machine shared there, or linked there under an earlier
+            // identity. Any other is shared as on another service, though
+            // this machine was once on this one (round 1 of #245's review,
+            // M2).
+            if relinks(tx, id, &gid, &earlier, &held_there)? {
+                relinked |= !former.is_empty();
+                let (reason, linked_here) = relink_reason(tx, id, &earlier)?;
+                let op = crate::sync::scope::new_gid();
+                // This machine records a row for its new identity exactly
+                // when every other database's `links::apply` adds one, so
+                // every database lists the same machines (round 2 of #245's
+                // review, L3; round 3, L2). A workspace another machine
+                // first shared keeps a row for this machine, as its link
+                // did. For one this machine first shared, the others hold
+                // its owning identity, the one that shared it, and add no
+                // row once the link names that identity, or the one it now
+                // resolves to, in `former`.
+                let first = crate::sync::links::first(tx, id)?;
+                let owning = match first {
+                    Some(machine) if earlier.contains(&machine) => Some(machine),
+                    Some(_) => None,
+                    None => crate::sync::identity::earlier_identity(
+                        tx,
+                        &gid,
+                        &writer.this.gid,
+                        service,
+                    )?
+                    .or_else(|| earlier.first().cloned()),
+                };
+                let adds_row = match owning {
+                    Some(owning) => {
+                        let now = crate::sync::identity::current_of(tx, &owning)?;
+                        !former.contains(&owning) && !former.contains(&now)
+                    }
+                    None => linked_here,
+                };
+                if adds_row {
+                    for op in &unsent_links {
+                        tx.execute(
+                            "DELETE FROM workspace_links WHERE workspace_id = ?1 AND op = ?2",
+                            rusqlite::params![id, op],
+                        )?;
+                    }
+                    crate::sync::links::add(
+                        tx,
+                        id,
+                        &writer.this.gid,
+                        false,
+                        Some(&reason),
+                        &crate::sync::scope::time().unwrap_or_else(crate::clock::now),
+                        Some(&op),
+                    )?;
+                }
+                crate::sync::links::record_with(
+                    tx,
+                    operation::Ref {
+                        gid: gid.clone(),
+                        was: name.clone(),
+                    },
+                    &reason,
+                    former.clone(),
+                    op,
+                )?;
+                tx.execute(
+                    "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                    rusqlite::params![format!("shared:{service}:{gid}"), crate::clock::now()],
+                )?;
+                continue;
+            }
             let body = Body {
                 scrubbed: None,
                 v: operation::BODY_VERSION,
@@ -1367,12 +1690,21 @@ pub fn share_all_with(
             )?;
             shared.push(name);
         }
+        // Every other machine takes the identities `former` names as this
+        // one only from a link naming them, so this machine does the same:
+        // with none sent, it records no successor.
+        if relinked {
+            for machine in &former {
+                crate::sync::identity::record_successor(tx, machine, &writer.this.gid)?;
+            }
+        }
         crate::sync::locate::record_unlocated(tx)?;
         Ok(Shared {
             workspaces: shared,
             machine: machine.clone(),
             renumbered: renumbered.clone(),
             backup: backup.clone(),
+            abandon_backup: abandon_backup.clone(),
         })
     })
 }

@@ -226,10 +226,16 @@ impl Holdings {
                 }
                 // A machine the service doesn't list, such as one removed and
                 // added again, whose old copy is left, is named by its global
-                // ID (FR-026).
-                let listed = connection
-                    .and_then(|c| c.machines.iter().find(|machine| machine.id == id))
-                    .map(|machine| machine.name.clone());
+                // ID (FR-026), unless the copy holds a workspace the machine
+                // linked again under its new identity: then it's named as that
+                // identity is, the machine that owns the workspace (FR-041,
+                // issue #235).
+                let listed_as = |id: &str| {
+                    connection
+                        .and_then(|c| c.machines.iter().find(|machine| machine.id == id))
+                        .map(|machine| machine.name.clone())
+                };
+                let listed = listed_as(id).or_else(|| listed_as(&successor_in(&dir, id)?));
                 let (as_of, stopped) = copy_details(&dir);
                 found.push(Copy {
                     machine: Machine {
@@ -305,7 +311,16 @@ impl Holdings {
             return Ok(None);
         }
         let owner = match links.iter().find(|link| link.first) {
-            Some(first) => self.machine_by_id(&first.machine),
+            // Named, once the service no longer lists it, as the identity
+            // that took over from it is (issue #235).
+            Some(first) => {
+                let mut owner = self.machine_by_id(&first.machine);
+                let now = orcnotes_core::sync::identity::current_of(conn, &first.machine)?;
+                if owner.name == owner.id && now != first.machine {
+                    owner.name = self.machine_by_id(&now).name;
+                }
+                owner
+            }
             None => match self.machine_of(holder) {
                 Some(owner) => owner,
                 None => return Ok(None),
@@ -376,6 +391,15 @@ impl Holdings {
     /// copy, matched by name ignoring case or by global ID. A name this
     /// machine doesn't know is refused with `MACHINE_UNKNOWN`.
     pub fn machine(&self, machine: &str) -> Result<Holder> {
+        self.machine_holding(machine, None)
+    }
+
+    /// [`Holdings::machine`], for the workspace `workspace` when given: a
+    /// machine removed and added again can have two copies here by one name,
+    /// its old one, holding the workspaces it linked again, and its new one
+    /// (issue #235), so the copy that holds the workspace is the one meant,
+    /// and otherwise the one of the identity the service lists.
+    pub fn machine_holding(&self, machine: &str, workspace: Option<&str>) -> Result<Holder> {
         let wanted = machine.to_lowercase();
         let matches = |known: &Machine| known.name.to_lowercase() == wanted || known.id == machine;
         if self.this.as_ref().is_some_and(matches) {
@@ -389,6 +413,28 @@ impl Holdings {
         // same name.
         if named.iter().any(|copy| copy.listed) {
             named.retain(|copy| copy.listed);
+        }
+        if named.len() > 1
+            && let Some(workspace) = workspace
+        {
+            let holding: Vec<&Copy> = named
+                .iter()
+                .copied()
+                .filter(|copy| find_in(copy, workspace).is_ok_and(|found| found.is_some()))
+                .collect();
+            if !holding.is_empty() {
+                named = holding;
+            }
+        }
+        if named.len() > 1 {
+            let direct: Vec<&Copy> = named
+                .iter()
+                .copied()
+                .filter(|copy| self.known.iter().any(|known| known.id == copy.machine.id))
+                .collect();
+            if direct.len() == 1 {
+                named = direct;
+            }
         }
         match named.as_slice() {
             [copy] => Ok(Holder::Copy((*copy).clone())),
@@ -474,9 +520,20 @@ impl Holdings {
     /// that holds it.
     pub fn locate(&self, name: &str, machine: Option<&str>) -> Result<Located> {
         if let Some(machine) = machine {
-            let holder = self.machine(machine)?;
             // A linked workspace, qualified with its owning machine,
-            // resolves here on every machine that links it (FR-040).
+            // resolves here on every machine that links it (FR-040), by the
+            // name that machine has now, after a fresh connect under a new
+            // identity too (FR-041).
+            if let Some((_, linked)) = self.linked_here(name)?
+                && (linked.owning_machine.id == machine
+                    || linked.owning_machine.name.to_lowercase() == machine.to_lowercase())
+            {
+                return Ok(Located {
+                    holder: Holder::Here,
+                    elsewhere: Vec::new(),
+                });
+            }
+            let holder = self.machine_holding(machine, Some(name))?;
             if let Holder::Copy(copy) = &holder
                 && let Some((_, linked)) = self.linked_here(name)?
                 && linked.owning_machine.id == copy.machine.id
@@ -860,6 +917,17 @@ fn copy_details(dir: &Path) -> (Option<String>, Option<Stopped>) {
         .ok()
         .flatten();
     (as_of, stopped)
+}
+
+/// The identity that took over from `id` as the copy in `dir` resolves it,
+/// when one did (issue #235).
+fn successor_in(dir: &Path, id: &str) -> Option<String> {
+    let Ok(Opened::Ready(store)) = read_only::open(dir) else {
+        return None;
+    };
+    orcnotes_core::sync::identity::current_of(store.connection(), id)
+        .ok()
+        .filter(|current| current != id)
 }
 
 /// The machine whose work this command reads: the copy's machine with

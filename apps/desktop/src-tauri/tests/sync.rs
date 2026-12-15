@@ -333,6 +333,7 @@ mod given_the_app_following_a_machine_that_isnt_connected {
             &token,
             orcnotes_sync_client::connection::Share::Everything,
             orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+            orcnotes_sync_client::connection::UnsentWrites::Refuse,
         )
         .unwrap();
 
@@ -404,6 +405,7 @@ mod given_the_app_following_a_connected_machine {
             &token,
             orcnotes_sync_client::connection::Share::Everything,
             orcnotes_sync_client::connection::UnsentDeletes::Refuse,
+            orcnotes_sync_client::connection::UnsentWrites::Refuse,
         )
         .unwrap();
 

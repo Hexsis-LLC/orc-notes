@@ -529,9 +529,10 @@ impl Operation {
     /// which added `friction` (agent-friction NFR-003), `session.resume` is at
     /// 2, which added `reason` and `moves` (sync-service FR-021), and
     /// `log.add` is at 3: 2 added `next`, and 3 `no_promise` (agent-friction
-    /// FR-025). `entry.add` is at 2, which added `deadline`, and
+    /// FR-025). `entry.add` is at 2, which added `deadline`,
     /// `workspace.set` at 3, which added the deadline warning
-    /// (wake-triggers-deadlines FR-032).
+    /// (wake-triggers-deadlines FR-032), and `workspace.link` at 2, which
+    /// added `former` (sync-service FR-041).
     pub fn body_version(&self) -> u32 {
         match self {
             Operation::EntryNext(_) => 4,
@@ -542,7 +543,8 @@ impl Operation {
             Operation::EntryEdit(_)
             | Operation::EntryAdd(_)
             | Operation::CheckpointSettle(_)
-            | Operation::SessionResume(_) => 2,
+            | Operation::SessionResume(_)
+            | Operation::WorkspaceLink(_) => 2,
             Operation::InstructionAdd(_) | Operation::InstructionEdit(_) => {
                 INSTRUCTIONS_BODY_VERSION
             }
@@ -617,7 +619,8 @@ impl Operation {
     /// at 2 with a deadline, and `workspace.set` at 3 with the deadline
     /// warning and at 2 otherwise (wake-triggers-deadlines FR-032),
     /// `entry.edit` with `human_note_unchanged` (FR-022), and `session.resume`
-    /// with a reason or a move (sync-service FR-021).
+    /// with a reason or a move (sync-service FR-021), and `workspace.link` at
+    /// 2 with `former` and at 1 otherwise (FR-041).
     pub fn set_body_version(&mut self) {
         let version = self.body_version();
         match self {
@@ -630,6 +633,13 @@ impl Operation {
             Operation::EntryEdit(body) if body.args.human_note_unchanged => body.v = version,
             Operation::SessionResume(body) if body.args.reason.is_some() || body.args.moves => {
                 body.v = version;
+            }
+            Operation::WorkspaceLink(body) => {
+                body.v = if body.args.former.is_empty() {
+                    version - 1
+                } else {
+                    version
+                };
             }
             // Version 3 adds only the wake trigger and `entry.next`'s reason
             // (wake-triggers-deadlines FR-032), and 4 only `still_current`,
@@ -1748,11 +1758,17 @@ pub struct WorkspaceLocate {
 }
 
 /// A machine's link of a checkout to another machine's workspace, and why
-/// (sync-service FR-039).
+/// (sync-service FR-039). A fresh connect to the same service records it
+/// again under the machine's new identity, naming in `former` the machine's
+/// earlier identities there, so every machine takes the new identity's
+/// writes as the same machine's (FR-041, issue #235); a body with `former`
+/// is at version 2, and one without it at 1.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceLink {
     pub workspace: Ref,
     pub reason: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub former: Vec<String>,
 }
 
 /// One part of an operation split for sending: the whole operation's ID,
