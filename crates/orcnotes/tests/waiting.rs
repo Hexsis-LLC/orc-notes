@@ -282,7 +282,7 @@ mod given_the_macs_asked_entry_held_on_the_pc {
     }
 }
 
-mod given_a_workspace_linked_by_the_mac_and_the_pc_with_an_entry_asked_on_each {
+mod given_a_workspace_linked_by_the_mac_and_the_pc_with_an_entry_asked_on_each_and_one_parked_and_one_due_on_the_mac {
     use super::*;
 
     const ORIGIN: &str = "git@github.com:Acme/App.git";
@@ -325,8 +325,10 @@ mod given_a_workspace_linked_by_the_mac_and_the_pc_with_an_entry_asked_on_each {
     }
 
     /// The mac's workspace `repo`, with "Pick a name" asked in its session
-    /// s1; and the pc, a checkout of the same repository that links it, with
-    /// "Pick a colour" asked in its session p1; both caught up.
+    /// s1, "Ship the parser" parked until "Review the parser" finishes or
+    /// three days pass, and "Tell the users", whose deadline passed three
+    /// hours ago; and the pc, a checkout of the same repository that links
+    /// it, with "Pick a colour" asked in its session p1; both caught up.
     fn setup() -> (SyncService, Env) {
         let service = SyncService::start();
         let (_, token) = service.add_machine("mac");
@@ -336,6 +338,33 @@ mod given_a_workspace_linked_by_the_mac_and_the_pc_with_an_entry_asked_on_each {
         mac.ok(&["session", "start", "s1", "--harness", "claude-code"]);
         mac.ack_pending("s1");
         ask(&mac, "s1", "Pick a name");
+        for title in ["Ship the parser", "Review the parser", "Tell the users"] {
+            mac.write(&[
+                "entry",
+                "add",
+                title,
+                "--workflow",
+                "work",
+                "--status",
+                "doing",
+            ]);
+        }
+        mac.write(&[
+            "entry",
+            "next",
+            "e2",
+            "--next-step",
+            "Ship once reviewed.",
+            "--next-by",
+            "agent",
+            "--wake-on",
+            "e3",
+            "--revisit",
+            "3d",
+            "--reason",
+            "Waits on the review.",
+        ]);
+        mac.write(&["entry", "deadline", "set", "e4", "3d"]);
         connect(&mac, &service, &token);
         mac.ok(&["sync", "now"]);
         let (_, token) = service.add_machine("pc");
@@ -356,14 +385,18 @@ mod given_a_workspace_linked_by_the_mac_and_the_pc_with_an_entry_asked_on_each {
         pc.ok(&["sync", "now"]);
         mac.ok(&["sync", "now"]);
         pc.ok(&["sync", "now"]);
+        // A passed deadline can't be set, so the pc's copy moves it back.
+        pc.sql(
+            "UPDATE entries SET deadline_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-3 hours')
+              WHERE title = 'Tell the users';",
+        );
         (service, pc)
     }
 
-    #[test]
-    fn when_the_pc_reads_waiting_then_it_lists_both_machines_entries_each_with_its_machine() {
-        let (_service, pc) = setup();
-        let envelope = pc.run(&["--json", "waiting"]).json();
-        let mut owners: Vec<(String, String)> = envelope["data"]["waiting_on_human"]
+    /// Each item of `section` of `envelope`'s data, as its title and its
+    /// owner's machine.
+    fn owners(envelope: &Value, section: &str) -> Vec<(String, String)> {
+        let mut owners: Vec<(String, String)> = envelope["data"][section]
             .as_array()
             .unwrap()
             .iter()
@@ -378,8 +411,35 @@ mod given_a_workspace_linked_by_the_mac_and_the_pc_with_an_entry_asked_on_each {
             })
             .collect();
         owners.sort();
+        owners
+    }
+
+    #[test]
+    fn when_the_pc_reads_waiting_then_it_lists_the_macs_parked_entry_with_its_machine() {
+        let (_service, pc) = setup();
+        let envelope = pc.run(&["--json", "waiting"]).json();
         assert_eq!(
-            owners,
+            owners(&envelope, "parked"),
+            [("Ship the parser".to_owned(), "mac".to_owned())]
+        );
+    }
+
+    #[test]
+    fn when_the_pc_reads_waiting_then_it_lists_the_macs_passed_deadline_with_its_machine() {
+        let (_service, pc) = setup();
+        let envelope = pc.run(&["--json", "waiting"]).json();
+        assert_eq!(
+            owners(&envelope, "deadlines"),
+            [("Tell the users".to_owned(), "mac".to_owned())]
+        );
+    }
+
+    #[test]
+    fn when_the_pc_reads_waiting_then_it_lists_both_machines_entries_each_with_its_machine() {
+        let (_service, pc) = setup();
+        let envelope = pc.run(&["--json", "waiting"]).json();
+        assert_eq!(
+            owners(&envelope, "waiting_on_human"),
             [
                 ("Pick a colour".to_owned(), "pc".to_owned()),
                 ("Pick a name".to_owned(), "mac".to_owned()),
