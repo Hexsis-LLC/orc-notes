@@ -802,6 +802,48 @@ mod given_e1s_blocker_finished {
         }
     }
 
+    mod when_e1_is_reparked_with_the_same_next_step {
+        use super::*;
+
+        /// e1 blocked by e2, e2 dropped, then e1's own next step given again
+        /// with a revisit time, which changes only its park.
+        fn act() -> Env {
+            let env = with_e1_blocked_and_named();
+            drop_e2(&env);
+            env.write(&[
+                "entry",
+                "next",
+                "e1",
+                "--next-step",
+                "Carry on.",
+                "--next-by",
+                "agent",
+                "--revisit",
+                "2999-01-31",
+                "--reason",
+                "Later.",
+            ]);
+            env
+        }
+
+        #[test]
+        fn then_a_checkpoint_raises_blocker_finished_for_e1() {
+            let items = blocker_items_for_e1(&act());
+            assert_eq!(items.len(), 1, "{items:?}");
+        }
+
+        #[test]
+        fn then_its_version_does_not_name_next_step_as_changed() {
+            let env = act();
+            let versions = versions(&env);
+            let changed = versions.last().unwrap()["changed"].as_array().unwrap();
+            assert!(
+                !changed.iter().any(|field| field == "next_step"),
+                "{changed:?}"
+            );
+        }
+    }
+
     mod when_only_e1s_deadline_is_set {
         use super::*;
 

@@ -851,7 +851,8 @@ pub fn set_next_step(
 /// [`set_next_step`], parking the entry as `park` gives, or clearing its
 /// whole park when it gives none (retro-findings FR-032, FR-033,
 /// wake-triggers-deadlines FR-002 to FR-006). Repeating the next step it
-/// already has is a change only when the park changes.
+/// already has is a change only when the park changes, and its version then
+/// names only the park's fields.
 pub fn set_next_step_with(
     conn: &Connection,
     workspace: &Workspace,
@@ -895,7 +896,8 @@ pub fn set_next_step_with(
     if park_changed {
         crate::park::write(conn, &entry, &resolved)?;
     }
-    if !write_next_step_if_new(conn, entry.row, next)? && !park_changed {
+    let wrote = write_next_step_if_new(conn, entry.row, next)?;
+    if !wrote && !park_changed {
         // The same next step settles no drift: only a new one does (spec
         // FR-015), so a drifting entry still refuses (issue #141).
         next_step::ensure_current(conn, &[entry.row])?;
@@ -914,7 +916,10 @@ pub fn set_next_step_with(
         .as_repeat());
     }
     crate::human_step::ensure_placed(conn, entry.row, Some(next), Some(&entry.status))?;
-    version::write_entry_version(conn, entry.row, acting.id, next_step_note(true))?;
+    // A change only to the park names no `next_step`, as `entry edit` names
+    // it only when it wrote one: the blocker queries take a version naming
+    // it for a new step (review round 3 of #239).
+    version::write_entry_version(conn, entry.row, acting.id, next_step_note(wrote))?;
     load(conn, entry.row)
 }
 
