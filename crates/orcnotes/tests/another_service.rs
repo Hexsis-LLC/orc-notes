@@ -464,11 +464,43 @@ mod given_the_pc_moves_to_s2_and_back_to_s1_as_a_new_identity {
         );
     }
 
+    /// Back on s1, the pc and the mac each log a line, and every machine
+    /// syncs.
+    fn after_the_return() -> OnS1 {
+        let (machines, _) = act();
+        data(&machines.pc, &["--session", "p1", "log", "add", FROM_PC]);
+        data(&machines.mac, &["--session", "s1", "log", "add", FROM_MAC]);
+        machines.sync_all();
+        machines
+    }
+
+    const FROM_PC: &str = "The pc, back on s1.";
+    const FROM_MAC: &str = "The mac, on s1 throughout.";
+
     #[test]
     fn then_the_mac_and_the_pc_hold_the_same_lines() {
-        let (machines, _) = act();
+        let machines = after_the_return();
 
-        assert_eq!(log_texts(&machines.mac), log_texts(&machines.pc));
+        assert_eq!(
+            log_texts(&machines.mac),
+            vec![FROM_PC.to_owned(), FROM_MAC.to_owned()]
+        );
+        assert_eq!(log_texts(&machines.pc), log_texts(&machines.mac));
+    }
+
+    #[test]
+    fn then_the_pc_sent_s1_no_snapshot_of_repo_on_its_return() {
+        let machines = after_the_return();
+
+        assert_eq!(
+            sent(
+                &machines.s1,
+                &uid_of(&machines.pc),
+                "workspace.snapshot",
+                &repo_gid(&machines.mac)
+            ),
+            Vec::<Value>::new()
+        );
     }
 }
 
