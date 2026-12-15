@@ -260,6 +260,39 @@ fn unsent_in_repo(env: &Env) -> i64 {
 mod given_the_mac_connects_again_as_a_new_machine {
     use super::*;
 
+    /// The machines the database at `db` lists as linking `repo`, besides
+    /// the one that first shared it, sorted.
+    fn links_in(db: &std::path::Path) -> Vec<String> {
+        let conn = rusqlite::Connection::open(db.join("orcnotes.db")).unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT l.machine FROM workspace_links l JOIN workspaces w ON w.id = l.workspace_id
+                  WHERE w.name = 'repo' AND l.first = 0 ORDER BY l.machine",
+            )
+            .unwrap();
+        stmt.query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    /// Round 1 of #245's review, L1.
+    #[test]
+    fn then_the_pc_lists_the_links_of_repo_the_mac_lists() {
+        let (machines, _) = setup();
+
+        assert_eq!(links_in(&machines.pc.data), links_in(&machines.mac.data));
+    }
+
+    /// Round 1 of #245's review, L1.
+    #[test]
+    fn then_the_boxs_copy_lists_the_links_of_repo_the_mac_lists() {
+        let (machines, _) = setup();
+        let copy = orcnotes::copies::copy_dir(&machines.bx.data, &machines.mac_uid);
+
+        assert_eq!(links_in(&copy), links_in(&machines.mac.data));
+    }
+
     /// The machines, and the mac's new identity.
     fn setup() -> (Machines, String) {
         let machines = super::setup();

@@ -1037,6 +1037,19 @@ fn apply_locked(dir: &Path, op: &Relayed) -> Result<Outcome> {
 /// again, which it otherwise waits for.
 fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome> {
     let mut store = Store::open(dir)?;
+    // Whose copy this is, for a replay that asks which machine owns a
+    // workspace the copy holds (round 1 of #245's review, L1).
+    if let Some(machine) = dir.file_name().and_then(|name| name.to_str())
+        && read_text(store.connection(), orcnotes_core::sync::links::COPY_MACHINE)?.is_none()
+    {
+        store.write_unscoped(|tx| {
+            tx.execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                rusqlite::params![orcnotes_core::sync::links::COPY_MACHINE, machine],
+            )?;
+            Ok(())
+        })?;
+    }
     if read_key(store.connection(), COPY_CURSOR)?.is_some_and(|seq| op.seq <= seq) {
         return Ok(Outcome::Skipped);
     }

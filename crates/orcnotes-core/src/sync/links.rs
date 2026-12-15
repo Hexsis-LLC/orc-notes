@@ -95,6 +95,15 @@ pub fn apply(
     else {
         return Ok(false);
     };
+    // The workspace's owning machine, under a new identity, links it again
+    // after a fresh connect, which its own database records no row for:
+    // neither does any other, so every database lists the same machines
+    // (round 1 of #245's review, L1).
+    if let Some(owner) = owner(conn, workspace_id)?
+        && crate::sync::identity::same_machine(conn, machine, &owner)?
+    {
+        return Ok(false);
+    }
     add(
         conn,
         workspace_id,
@@ -104,6 +113,29 @@ pub fn apply(
         at,
         Some(op),
     )
+}
+
+/// The key in a copy's `sync_state` that holds the ID of the machine the
+/// copy is of, which owns the workspaces it holds without a first link.
+pub const COPY_MACHINE: &str = "copy_machine";
+
+/// The owning machine of the workspace `workspace_id`, as this database
+/// holds it: the machine that first shared it, or, for one it holds
+/// without that, the machine whose copy this database is, or this machine.
+fn owner(conn: &Connection, workspace_id: i64) -> Result<Option<String>> {
+    if let Some(first) = first(conn, workspace_id)? {
+        return Ok(Some(first));
+    }
+    let mut stmt = conn.prepare("SELECT value FROM sync_state WHERE key = ?1")?;
+    for key in [COPY_MACHINE, crate::instruction::THIS_MACHINE] {
+        if let Some(machine) = stmt
+            .query_row([key], |row| row.get::<_, String>(0))
+            .optional()?
+        {
+            return Ok(Some(machine));
+        }
+    }
+    Ok(None)
 }
 
 /// Records this machine's `workspace.link` of `workspace`, and why, in the
