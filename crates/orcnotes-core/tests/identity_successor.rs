@@ -118,9 +118,20 @@ mod given_this_machine_connected_as_a_then_as_b {
         conn
     }
 
+    /// A connect records no successor for a former identity the service
+    /// still lists, so `a` stays `a` here as on every other machine (round
+    /// 1 of #245's review, M1).
     #[test]
-    fn when_a_is_resolved_then_it_is_b() {
+    fn when_a_is_resolved_then_it_is_a() {
         let conn = setup();
+
+        assert_eq!(identity::current_of(&conn, A).unwrap(), A);
+    }
+
+    #[test]
+    fn when_b_is_recorded_as_its_successor_and_a_is_resolved_then_it_is_b() {
+        let conn = setup();
+        identity::record_successor(&conn, A, B).unwrap();
 
         assert_eq!(identity::current_of(&conn, A).unwrap(), B);
     }

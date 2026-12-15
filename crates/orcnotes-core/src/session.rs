@@ -541,7 +541,7 @@ pub fn ensure_on_this_machine(conn: &Connection, session: &Session) -> Result<()
         !crate::sync::identity::same_machine(conn, &writer.this.gid, &machine.id)?
             && moved_to(conn, session.id, &machine.id)?
     } else {
-        !runs_here(conn, session)?
+        !runs_here(conn, session)? || moved_to_former(conn, session.id, &machine.id)?
     };
     if !elsewhere {
         return Ok(());
@@ -568,6 +568,30 @@ fn move_command(name: &str) -> String {
         &[crate::renamed::Arg::Name(name)],
         " --reason <why> --harness <harness>",
     ))
+}
+
+/// Whether a resume moved the session `session_id` to `gid`, an earlier
+/// identity of this machine on the service it's on now that doesn't
+/// resolve to this one: the service still listed it when this machine
+/// connected afresh. Every other machine takes a write in the session from
+/// this identity as another machine's, so this machine refuses it too
+/// (round 1 of #245's review, M1).
+fn moved_to_former(conn: &Connection, session_id: i64, gid: &str) -> Result<bool> {
+    let this: Option<String> = conn
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = ?1",
+            [crate::instruction::THIS_MACHINE],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(this) = this.filter(|this| this != gid) else {
+        return Ok(false);
+    };
+    let service = crate::sync::identity::service_of(conn, &this)?;
+    if service.is_none() || crate::sync::identity::service_of(conn, gid)? != service {
+        return Ok(false);
+    }
+    Ok(!crate::sync::identity::same_machine(conn, &this, gid)? && moved_to(conn, session_id, gid)?)
 }
 
 /// Whether a resume moved the session `session_id` to the machine `gid`.

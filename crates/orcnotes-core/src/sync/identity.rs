@@ -165,24 +165,16 @@ pub fn former_on(conn: &Connection, service: &str, current: &str) -> Result<Vec<
 
 /// The machine the identity `machine` is now, as this database resolves it,
 /// so every machine, and every copy, reaches the same verdict on whose a
-/// write is (issue #235): one of this machine's own identities is this
-/// machine, by the identity it connected as last; another's follows the
-/// `successor:` keys its fresh connects recorded through to the newest, a
-/// chain of any length (A to B to C), never looping.
+/// write is (issue #235): it follows the `successor:` keys fresh connects
+/// recorded through to the newest, a chain of any length (A to B to C),
+/// never looping. This machine's own earlier identities resolve the same
+/// way, through the successors its own connect recorded, the very list it
+/// sent as `former`, so an identity the service still lists stays itself
+/// here as everywhere else (round 1 of #245's review, M1).
 pub fn current_of(conn: &Connection, machine: &str) -> Result<String> {
     let mut at = machine.to_owned();
     let mut seen = std::collections::HashSet::new();
     loop {
-        if service_of(conn, &at)?.is_some() {
-            let this: Option<String> = conn
-                .query_row(
-                    "SELECT value FROM sync_state WHERE key = ?1",
-                    [crate::instruction::THIS_MACHINE],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            return Ok(this.unwrap_or(at));
-        }
         seen.insert(at.clone());
         let next: Option<String> = conn
             .query_row(

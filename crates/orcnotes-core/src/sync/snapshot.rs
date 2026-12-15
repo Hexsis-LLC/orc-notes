@@ -1324,9 +1324,15 @@ pub fn share_all_abandoning(
         // through a later switch of service (workspace-delete FR-015).
         crate::sync::identity::record(tx, &writer.this.gid, service)?;
         // Back on a service under a new identity, this machine's earlier
-        // identities there are this one from now on (issue #235).
-        let former = if fresh {
+        // identities there are this one from now on (issue #235), all but
+        // one the service still lists as a machine of its own: every other
+        // machine skips that one too, so this machine records and sends only
+        // the rest (round 1 of #245's review, M1).
+        let former: Vec<String> = if fresh {
             crate::sync::identity::former_on(tx, service, &writer.this.gid)?
+                .into_iter()
+                .filter(|machine| !writer.known.iter().any(|known| known.gid == *machine))
+                .collect()
         } else {
             Vec::new()
         };
