@@ -99,7 +99,28 @@ export function unsentParts(details: UnsentDetails): UnsentPart[] {
 	];
 }
 
-/** The same, as plain text. */
+/**
+ * What the person reads in Settings › Sync for `SYNC_LINKED_UNSENT`
+ * (sync-service FR-041), in parts: the app can't drop the writes, which only
+ * the person does at a terminal, so it points there.
+ */
+export function linkedUnsentParts(details: UnsentDetails): UnsentPart[] {
+	const many = details.workspaces.length > 1;
+	const them = many ? 'them' : 'it';
+	return [
+		'Changes to ',
+		...listed(details.workspaces),
+		" here haven't reached the service this machine was on, and connecting as a new machine drops them: the other machines holding ",
+		them,
+		' never get them, and this machine takes back what they did.',
+		...(details.token_used ? [' This used up the connect token.'] : []),
+		' If that service still takes them, connect to it again first, so they reach it. To drop them, run the connect in a terminal with ',
+		{ code: '--abandon-unsent' },
+		'.'
+	];
+}
+
+/** The same as `unsentParts`, as plain text. */
 export function unsentText(details: UnsentDetails): string {
 	return unsentParts(details)
 		.map((part) => (typeof part === 'string' ? part : part.code))
