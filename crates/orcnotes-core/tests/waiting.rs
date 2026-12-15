@@ -1,6 +1,7 @@
 mod support;
 
 use orcnotes_core::deadline::{self, DeadlineState};
+use orcnotes_core::entry::ChangeNotes;
 use orcnotes_core::link::{self, LinkKind};
 use orcnotes_core::next_step::NextStep;
 use orcnotes_core::park::{ParkGiven, WakeOn};
@@ -8,8 +9,8 @@ use orcnotes_core::session::{self, Session};
 use orcnotes_core::waiting::{self, ParkedItem, Waiting, WaitingItem};
 use orcnotes_core::{ErrorCode, entry, note_shape};
 use support::{
-    TestWorkspace, ack_all, add_entry, add_entry_noted, next_step, reason, set_status,
-    set_status_noted, start_session,
+    TestWorkspace, ack_all, add_entry, add_entry_noted, human_note, next_step, reason, set_status,
+    set_status_noted, set_status_with, start_session,
 };
 
 /// Sets when version `version` of entry `number` was written.
@@ -259,7 +260,8 @@ fn parked_item(waiting: Waiting, id: &str) -> ParkedItem {
 mod given_entries_waiting_parked_and_with_deadlines {
     use super::*;
 
-    // e1 waits on the human, with a deadline a day away. e2 is parked until
+    // e1 waits on the human, parked for two days, with a deadline a day
+    // away. e2 is parked until
     // e3 finishes or three days pass, with a reason, and has a deadline 12
     // hours away. e3, its trigger, has a deadline a day away. e4 is parked
     // for a day, by a park from before parks had reasons. e5's deadline
@@ -270,7 +272,27 @@ mod given_entries_waiting_parked_and_with_deadlines {
         let workspace = test.workspace.clone();
         let s1 = test.write(|tx| session::start(tx, &workspace, "s1", "claude-code"));
         ack_all(&mut test, "s1");
-        add_entry_noted(&mut test, &s1, "Pick a name", "question", "asked", "Names.");
+        add_entry(&mut test, &s1, "Pick a name", "question", "open");
+        let because = reason("Waits on the user's answer.");
+        let note = human_note("Names.");
+        test.write(|tx| {
+            set_status_with(
+                tx,
+                &workspace,
+                &s1,
+                "e1",
+                "asked",
+                ChangeNotes {
+                    reason: Some(&because),
+                    human_note: Some(&note),
+                    next_step: None,
+                    park: ParkGiven {
+                        revisit: Some("2d"),
+                        ..ParkGiven::default()
+                    },
+                },
+            )
+        });
         for title in [
             "Ship the parser",
             "Review the parser",
