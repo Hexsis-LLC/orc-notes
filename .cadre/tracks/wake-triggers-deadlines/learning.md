@@ -181,3 +181,14 @@ No product change was needed.
 - Cadre gives each task in a phase its own commit unless they share a commit group. A pull-request task recorded at the last product task's commit is refused, so it records the pull request's head.
 - Under a whole-second rule, an entry whose trigger finished exactly one rule ago turns overdue again at the read's own moment. The retro, comparing to the millisecond, calls it ongoing, while `entry list --overdue` lists only an entry more than 0s overdue. A check of both reads stays away from that instant.
 - A verification script's own data can add overdue time. An entry added three hours before it finished, under a one-hour rule, is overdue itself. Age the trigger's versions together.
+
+## Phase 8: Track-level verification after review remediation 1
+
+### What ran
+
+At `27a74a2e` (main after #250), all headless with temporary data: Phase 6's CLI walk, upgrade and snapshot scripts, Phase 7's BUG-001 script, BUG-002's fake-timer tests, every step of `task check`, `task bench`, and headless screenshots. The scripts were Phase 6's and Phase 7's, with only their evidence folder changed, and every check passed. No product change was needed.
+
+### Observations
+
+- Phase 6's scripts carried over unchanged. Nothing merged since then changed the schema or the CLI's park, trigger and deadline commands, so a later verification can run them again before writing anything new.
+- A summary step that counts `FAIL` lines with `grep -c` exits 1 when there are none. Read a script's own result line, not the exit status of the summary pipeline.

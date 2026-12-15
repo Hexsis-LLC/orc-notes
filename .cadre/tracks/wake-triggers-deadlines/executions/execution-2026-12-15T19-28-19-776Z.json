@@ -14,7 +14,7 @@
   "executionId": "2026-12-15T19-28-19-776Z",
   "trackId": "wake-triggers-deadlines",
   "status": "in_progress",
-  "checkpoint": "P7:completed",
+  "checkpoint": "P8:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -1223,15 +1223,15 @@
         "P6",
         "P7"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "27a74a2e45801b8b4e542da27f8bdbb902ddee6b",
+      "mergeCommit": "27a74a2e45801b8b4e542da27f8bdbb902ddee6b",
+      "verification": "T8.1 recorded. Every acceptance criterion, AC-001 to AC-016, was verified again headless at 27a74a2e, main after Phase 7's merge. Review cycle 1's two reproductions now give the approved results, and the full task check plus task bench passed. CI's task check is green on main at 27a74a2e (run 49666851455). origin/main is 27a74a2e.",
+      "approval": "Phase completion approved by the orchestrator under the owner's standing rules, by naming this proposal's SHA-256.",
       "blocker": null
     },
     "T8.1": {
@@ -1247,15 +1247,15 @@
         "P6",
         "P7"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "27a74a2e45801b8b4e542da27f8bdbb902ddee6b",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Headless, by agent, with test data, at 27a74a2e (main after #250).\n- Every command had a temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, and CARGO_TARGET_DIR stayed inside the worktree.\n- The sync service ran on loopback with a temporary data folder.\n- Clocks were shifted by moving stored times, never by sleeping.\n- Nothing was opened or captured on the owner's desktop, and orc.ex3.dev was never touched.\n- Evidence: scratchpad p8/, with SHA256SUMS over its 45 files (sha256 f9337c88ad3e3b938a1b99672f79d7b831be853ad230456de095469b0baed3fb). The scripts are Phase 6's and Phase 7's, run again, with only their evidence folder changed.\n\nReview cycle 1's reproductions (bugs/review-1.md) now give the approved results:\n- BUG-001 (retro-overdue-trigger-before-revisit), through the CLI (repro-001.sh): 9 of 9.\n  - e1 is parked on e2 with --revisit 1d under a 1h rule and was checked three hours ago. With e2 finished two hours ago, entry list --overdue holds e1 overdue by 1h, and the retro's overdue time is that same 1h, still ongoing.\n  - In the reverse order (revisit time three hours ago, e2 finished an hour ago), the retro gives e1 the 1h the rule gives.\n  - With e2 finished 90 minutes ago, both reads agree: 30 minutes overdue now, and 1h in the retro.\n- BUG-002 (app-clock-park-and-near), in Vitest with fake timers (repro-002.log): 48 of 48 in the three files.\n  - A later deadline turns near once within the warning, with no data change, in Deadline, in Waiting on you (three days away under a two-day warning, after a day and a half) and in the entry view.\n  - The entry view's Parked and Park reason rows go once the revisit time passes.\n  - The desktop commands carry when a deadline turns near on this machine and on another's copy (given_e1_due_in_2099_…, 2 passed in scripts/test-desktop.sh).\n  - No command or permission was added.\n\nCLI walk (umv.sh): 65 of 65, the same walk as Phase 6.\n- AC-001: touch --wake-on adds the blocked-by link and parks. The parked entry is not overdue and raises no next_step_stale.\n- AC-002: finishing the trigger ends the park without a version and raises blocker_finished. Staleness counts from the finish.\n- AC-003: --wake-on with --revisit ends the park at the revisit time and raises revisit_due.\n- AC-004: WAKE_ON_FINISHED, LINK_LOOP and REASON_REQUIRED, with their given commands run.\n- AC-005: unlink clears the trigger and says whether the entry is still parked.\n- AC-006: deadline set, move with a reason, clear with a reason, and NO_CHANGE.\n- AC-007: deadline_near and deadline_passed are raised once per value, beside revisit_due, and each way of settling them holds.\n- AC-008: workspace set --deadline-warning 1d with --user-said, and it exits 2 without it.\n- AC-009: orcnotes waiting in text and JSON. It has FR-025's sections and fields, --session and --machine.\n- AC-011: on two machines over the loopback service, every park, trigger, link and deadline write arrives with the same state, both in a linked workspace and in a read-only copy.\n- AC-016: the three replay cases. A loop becomes the same LINK_LOOP conflict on both machines. A park on a trigger finished first applies with its park ended. A deadline on an entry finished first becomes the same conflict on both machines.\n\nAC-012, through the CLI (upgrade.sh): 15 of 15.\n- Data was written by the build from before schema 13 (259d3c97). This build takes it from schema 12 through 13 to 14 and writes orcnotes.db.backup-v12-<time>.\n- Every entry keeps all 24 fields and gains no trigger, park reason or deadline. No park is invented.\n- The open checkpoint keeps its 3 items, and the workspace has no warning of its own.\n- Every trigger and index keeps its SQL. integrity_check is ok, and foreign_key_check is empty.\n\nAC-011's old-schema snapshot (snapshot.sh): 3 of 3. A schema 12 machine's workspace is read here as a read-only copy, parked until its revisit time and blocked by its link, with no trigger, reason or deadline. The other entry arrives unparked.\n\nAC-010: the app.\n- pnpm lint, lint:docs, check, test (Vitest 1,315 passed), test:layout (234 passed, headless Chromium) and build passed.\n- Headless screenshots over the dev fixtures, in the machine's own time zone (Asia/Kolkata, UTC+05:30; shots/TIMEZONE.txt), show:\n  - Waiting on you with ages and near or passed deadlines;\n  - e13's entry view with Parked until a local time or until e12 finishes, the Park reason, and the Deadline \"Due in 1 day\" in the accent.\n- scripts/test-desktop.sh passed 459 tests, the read-only boundary tests among them. No command or permission was added.\n\nAC-013 to AC-015:\n- AC-013: skill_text (41) and contract (44) passed.\n- AC-014: docs/product-decisions.md holds the decision accepted on 2026-12-05 (issue #140). GLOSSARY.md defines Parked, Wake trigger and Deadline. docs/adr/0029-wake-triggers-and-deadlines.md is in place.\n- AC-015: task bench passed.\n  - orcnotes waiting takes 16.9 ms, and retro 64.7 ms against 200 ms.\n  - CLI reads average 13.5 ms against 50 ms, and writes 21.4 ms against 100 ms.\n  - The app's waiting_on_you takes 1.6 ms, and every read command averages under 50 ms.\n\nEvery task check step (checks/summary.txt), all exit 0:\n- the app's lint, lint:docs, check, test, test:layout and build;\n- scripts/check-names.sh, cargo fmt --check, and clippy with -D warnings;\n- cargo test --workspace without the desktop crate: 6,510 passed, 0 failed, 3 ignored, in 301 suites;\n- scripts/test-desktop.sh: 459 passed;\n- task bench.\nThe track's suites among them, all passed: wake_on 38, deadline 35 and 55, deadline_sync 15, waiting 36 and 39, linked_replay 113, replay 22, sync_conflicts 122, migration 12, park 52, schema_13 17, snapshot_migrate 35, read_only 16, overview 18, retro 14 and 38.\n\nCI's task check on main at 27a74a2e (run 49666851455): success.\n\nNot run: nothing from the plan's list was skipped, and no check needed the owner or the real app.",
+      "approval": "Track-level manual verification in phase mode, run headless by agent as the owner's standing rules require (never by the owner); the orchestrator approved this record under those rules by naming this proposal's SHA-256.",
       "blocker": null
     }
   }
