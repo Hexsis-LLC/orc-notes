@@ -373,8 +373,8 @@
 					</span>
 				{/snippet}
 				{#snippet note()}
-					Nothing after it applies here until then, and this machine's own work still sends. Update
-					Orc Notes, then press Sync now: it goes on from there.
+					Nothing after it applies here until Orc Notes is updated, and this machine's own work
+					still sends. Update Orc Notes, then press Sync now: it goes on from there.
 				{/snippet}
 			</SettingsRow>
 		{/if}

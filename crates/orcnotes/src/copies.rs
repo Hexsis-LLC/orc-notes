@@ -92,7 +92,10 @@ pub struct UpdateRequired {
 }
 
 /// The operation this machine stopped at because this build can't read it,
-/// if it did.
+/// if it did. Every reader of the stop reads it here, so a stop at or below
+/// this machine's cursor, which another process applied past, reads as
+/// none: it ends no rebuild or pull of a copy, and no notice or status
+/// gives it (review round 2 of PR #240, M).
 pub fn update_required(data: &Path) -> Result<Option<UpdateRequired>> {
     if !data.join(orcnotes_core::store::DATABASE_FILE).exists() {
         return Ok(None);
@@ -103,6 +106,13 @@ pub fn update_required(data: &Path) -> Result<Option<UpdateRequired>> {
 
 /// [`update_required`], read through `conn`, as the app reads it read-only.
 pub fn update_required_in(conn: &rusqlite::Connection) -> Result<Option<UpdateRequired>> {
+    let at = read_key(conn, CURSOR)?.unwrap_or(0);
+    Ok(recorded_stop(conn)?.filter(|stop| stop.seq > at))
+}
+
+/// The stop as recorded, stale or not: only applying operations reads it
+/// so, to clear a stale one.
+fn recorded_stop(conn: &rusqlite::Connection) -> Result<Option<UpdateRequired>> {
     Ok(read_text(conn, UPDATE_REQUIRED)?.and_then(|text| serde_json::from_str(&text).ok()))
 }
 
@@ -2210,7 +2220,7 @@ pub fn apply_relayed(
     };
     // A stop at or below the cursor is stale: another process applied the
     // operation, so this machine goes on (review round 1 of PR #240, M3).
-    let mut stopped_at = update_required(data)?;
+    let mut stopped_at = recorded_stop(Store::open(data)?.connection())?;
     if stopped_at
         .as_ref()
         .is_some_and(|stop| cursor(data).is_ok_and(|at| stop.seq <= at))
