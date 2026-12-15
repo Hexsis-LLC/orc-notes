@@ -956,3 +956,60 @@ mod given_the_mac_is_added_again_while_s1_still_lists_it {
         );
     }
 }
+
+/// #251's review round 1, L3: on s1 the pc changes a threshold, which the
+/// mac's s1 counts against, and the mac moves to s2 before its next write
+/// there; on s2, the box, replaced by the mac's snapshot, changes another.
+mod given_the_mac_holds_a_notice_from_s1_when_it_moves {
+    use super::*;
+
+    fn set_threshold(env: &Env, session: &str, every: &str) {
+        data(
+            env,
+            &[
+                "--session",
+                session,
+                "workspace",
+                "set",
+                "--checkpoint-every",
+                every,
+                "--user-said",
+                "Checkpoint less often.",
+            ],
+        );
+    }
+
+    fn act() -> Value {
+        let machines = on_s1(true);
+        set_threshold(&machines.pc, "p1", "40");
+        machines.sync_all();
+        let s2 = SyncService::start();
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.bx, &s2, "box");
+        machines.bx.ok(&["sync", "now"]);
+        set_threshold(&machines.bx, "b1", "50");
+        machines.bx.ok(&["sync", "now"]);
+        machines.mac.ok(&["sync", "now"]);
+        envelope(&machines.mac, &["--session", "s1", "log", "add", LINE])
+    }
+
+    #[test]
+    fn when_the_mac_next_writes_in_s1_then_the_notice_from_s1_comes_first() {
+        let written = act();
+
+        let notices: Vec<&str> = written["notices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        let at = |who: &str| notices.iter().position(|notice| notice.contains(who));
+
+        assert!(
+            at("pc's `workspace.set`").is_some()
+                && at("pc's `workspace.set`") < at("box's `workspace.set`"),
+            "{notices:?}"
+        );
+    }
+}

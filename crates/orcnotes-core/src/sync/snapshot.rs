@@ -887,6 +887,16 @@ pub fn replace(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<Lacked
         return Ok(Lacked::default());
     };
     let lacked = lacked(conn, workspace, snapshot)?;
+    // Its sessions' notices, kept by their row IDs, told of changes to
+    // what the snapshot replaces, and the snapshot's sessions take new IDs,
+    // which may be theirs (#251's review, L3).
+    conn.execute(
+        "DELETE FROM sync_state
+          WHERE substr(key, 1, 12) = 'sync_notice:'
+            AND CAST(substr(key, 13, instr(substr(key, 13), ':') - 1) AS INTEGER)
+                IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+        [workspace],
+    )?;
     remove_rows(conn, workspace)?;
     apply(conn, snapshot)?;
     // It stays linked here: its checkout is kept, and one this machine made
@@ -1473,7 +1483,11 @@ const ORDER_SERVICE_KEY: &str = "order_service";
 /// skipped or left unlogged (sync-service FR-041). This machine's writes
 /// the old service never numbered here are final as they are, with their
 /// undo logs dropped: the new service never numbers them, so none is taken
-/// back and applied again on each arrival (#251's review, M2). An earlier
+/// back and applied again on each arrival (#251's review, M2). The sync
+/// notices still waiting for a session's next write, kept under the old
+/// service's numbers, sort before every one the new service's give, so
+/// none collides with a later one and they're given oldest first (L3). An
+/// earlier
 /// connect, which didn't record the service, followed this one's when this
 /// machine was on it before.
 fn follow_order_of(conn: &Connection, service: &str, current: &str) -> Result<()> {
@@ -1500,6 +1514,16 @@ fn follow_order_of(conn: &Connection, service: &str, current: &str) -> Result<()
         )?;
         conn.execute(
             "DELETE FROM sync_undo WHERE op IN (SELECT op FROM sync_applied WHERE seq IS NULL)",
+            [],
+        )?;
+        // A notice's key is `sync_notice:<session>:<seq>:<n>`, as
+        // `orcnotes::sync_notices` keeps it: a `-` before the number sorts
+        // it before every digit, and before each earlier switch's too.
+        conn.execute(
+            "UPDATE sync_state
+                SET key = substr(key, 1, 12 + instr(substr(key, 13), ':')) || '-'
+                       || substr(key, 13 + instr(substr(key, 13), ':'))
+              WHERE substr(key, 1, 12) = 'sync_notice:'",
             [],
         )?;
         conn.execute(

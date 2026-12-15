@@ -22,7 +22,9 @@ use rusqlite::{Connection, OptionalExtension};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The `sync_state` key prefix of a notice, followed by the session's ID,
-/// the arrival's `seq`, and the notice's place among the arrival's.
+/// the arrival's `seq`, and the notice's place among the arrival's. A
+/// switch of service puts a `-` before the `seq` of each notice still kept,
+/// so it sorts before the new service's (#251's review, L3).
 const KEY: &str = "sync_notice:";
 
 /// The kinds that move or regroup entries.
