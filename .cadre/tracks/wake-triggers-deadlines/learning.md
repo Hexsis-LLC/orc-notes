@@ -118,3 +118,25 @@ Three rounds on #228 (round 3 at `e33723ba`: 0 High, 0 Medium, 2 Low) were fixed
 
 - `--machine` was checked against `orcnotes-sync serve` on loopback with a temporary data folder. Connect tokens came from its web form, through a cookie jar and the form's CSRF field.
 - `task check` can fail on `orcnotes-sync-client`'s 1.5s budget test by milliseconds, as it did at 7657f7d2 (1.508s); the next run passed.
+
+## Phase 5: The desktop app
+
+### Task observations
+
+- **T5.1** (`ba37652f`): the entry and waiting reads already carried the six park and deadline fields through `EntrySummary`. Only `waiting_since` was new, added in the core's `overview::waiting_on_you` as a `WaitingEntry` that flattens the summary, so copies carry it too. `waiting_on_you` benches at 1.6 ms.
+- **T5.2** (`58943b7a`): `WaitedFor.svelte` and `Deadline.svelte` read the app's 30-second clock. The deadline's state comes from the core, which alone knows the workspace's warning; the front end only turns near or later into passed once it passes. The layout suite caught Waiting on you's longer meta line sticking out at narrow widths before the first push.
+
+### Review round 1 of #244
+
+0 High, 0 Medium, 4 Low, fixed at `279e208a` as a product commit after the groups:
+
+- a trigger-only park (e15) in the fixtures, with a component test;
+- fake-timer tests for the live deadline and age, shown to fail with `now()` swapped for `Date.now()`;
+- Copy link kept on the title's line below 720 px of item width, through a container query, with a layout test;
+- the design doc's 30-second tick and fixture names.
+
+### Headless verification
+
+- Under a temporary HOME, Playwright finds no browsers; `PLAYWRIGHT_BROWSERS_PATH` points at the installed ones, only to run them.
+- A screenshot script that starts `vite dev` through `pnpm` must stop the whole process group (`detached: true`, then kill `-pid`). Killing only `pnpm` leaves Vite running, and Vite's per-project lock then refuses the next dev server, the layout suite's included.
+- The owner reviewed the look on Glass Page from the shots, version 2, and approved it with no comments.

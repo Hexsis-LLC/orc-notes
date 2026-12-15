@@ -360,6 +360,72 @@ function find(workspace: string, id: string): FixtureEntry {
 	return found;
 }
 
+/** The workspace's entries, here or in a copy, that hold `e`. */
+function home(e: FixtureEntry): FixtureEntry[] {
+	const lists = [...Object.values(entries), ...Object.values(copies).flatMap(Object.values)];
+	return lists.find((l) => l.includes(e)) ?? [];
+}
+
+/** The deadline warning every fixture workspace keeps: two days, the default. */
+const DEADLINE_WARNING = 2 * 24 * 60 * 60_000;
+
+/**
+ * An entry's park and deadline as the core reads them (wake-triggers-deadlines
+ * FR-001, FR-011, FR-019): parked while its revisit time is ahead and its
+ * trigger unfinished, each where it has one.
+ */
+function parkAndDeadline(e: FixtureEntry, group: Group) {
+	const now = Date.now();
+	const trigger = e.wake_on ? home(e).find((t) => t.id === e.wake_on) : undefined;
+	const wake_on = trigger
+		? {
+				entry: trigger.id,
+				title: trigger.title,
+				finished: trigger.deleted || statusOf(trigger.workflow, trigger.status).group === 'done'
+			}
+		: null;
+	const parked =
+		group !== 'done' &&
+		(e.revisit_at !== undefined || wake_on !== null) &&
+		(e.revisit_at === undefined || Date.parse(e.revisit_at) > now) &&
+		(wake_on === null || !wake_on.finished);
+	const due = e.deadline_at ? Date.parse(e.deadline_at) : null;
+	const finished = Date.parse(e.versions[e.versions.length - 1].written_at);
+	const deadline_state =
+		due === null
+			? null
+			: group === 'done'
+				? finished <= due
+					? ('met' as const)
+					: ('missed' as const)
+				: due <= now
+					? ('passed' as const)
+					: due - now <= DEADLINE_WARNING
+						? ('near' as const)
+						: ('later' as const);
+	return {
+		parked,
+		revisit_at: e.revisit_at ?? null,
+		wake_on,
+		park_reason: e.park_reason ?? null,
+		deadline_at: e.deadline_at ?? null,
+		deadline_state
+	};
+}
+
+/**
+ * When `e` began waiting on the person: the first of its latest versions
+ * whose status all needs the person, as the core reads it.
+ */
+function waitingSince(e: FixtureEntry): string | null {
+	let since: string | null = null;
+	for (const version of [...e.versions].reverse()) {
+		if (!statusOf(e.workflow, version.status).needs_human) break;
+		since = version.written_at;
+	}
+	return since;
+}
+
 function summary(e: FixtureEntry): EntrySummary {
 	const last = e.versions[e.versions.length - 1];
 	const { group, needs_human } = statusOf(e.workflow, e.status);
@@ -375,7 +441,8 @@ function summary(e: FixtureEntry): EntrySummary {
 		version: e.versions.length,
 		updated_at: last.written_at,
 		deleted: e.deleted,
-		has_human_note: last.human_note !== null
+		has_human_note: last.human_note !== null,
+		...parkAndDeadline(e, group)
 	};
 }
 
@@ -879,7 +946,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		const waiting = (workspace: string) =>
 			list(workspace)
 				.filter((e) => !e.deleted && summary(e).needs_human)
-				.map(summary)
+				.map((e) => ({ ...summary(e), waiting_since: waitingSince(e) }))
 				.sort((x, y) => Date.parse(y.updated_at) - Date.parse(x.updated_at));
 		const groups = Object.keys(entries)
 			.map((workspace) => ({
