@@ -54,6 +54,17 @@ pub struct Conflict {
     pub session_machine: Option<String>,
     /// The machine that wrote the conflicting operation, by global ID.
     pub machine: String,
+    /// That machine as this database resolves it now, through the
+    /// identities its fresh connects took (issue #235), and the session's
+    /// machine likewise: every verdict on whose a write is compares these.
+    pub machine_now: String,
+    pub session_machine_now: Option<String>,
+    /// Whether the machine that wrote it is an earlier identity of this
+    /// machine that doesn't resolve to it, as one the service still listed
+    /// when this machine connected afresh: the conflict holds none of this
+    /// machine's writes, and nothing here can settle it (round 3 of #245's
+    /// review, L1).
+    pub earlier_identity: bool,
     pub kind: String,
     pub code: String,
     pub message: String,
@@ -91,9 +102,9 @@ impl Conflict {
     /// the conflicting operation: it moved there after the write, and only
     /// that machine writes in it now (review round 3 of #234, L1).
     pub fn session_moved_away(&self) -> bool {
-        self.session_machine
+        self.session_machine_now
             .as_deref()
-            .is_some_and(|machine| machine != self.machine)
+            .is_some_and(|machine| machine != self.machine_now)
     }
 
     /// Whether it can only be dropped: a taken name's start, or a write in
@@ -109,9 +120,14 @@ impl Conflict {
     /// what the refused one did. A session runs on one machine at a time,
     /// so in a session that never moved that's every later operation; in
     /// one that moved, the other machine never saw the refused write, and
-    /// its writes apply (ADR 0028, review round 2 of #234, H1).
+    /// its writes apply (ADR 0028, review round 2 of #234, H1). A machine
+    /// removed and added again is the same machine under its new identity
+    /// (issue #235): `machine` is the writer as [`identity::current_of`]
+    /// resolves it.
+    ///
+    /// [`identity::current_of`]: crate::sync::identity::current_of
     pub fn holds_writes_of(&self, machine: &str) -> bool {
-        self.machine == machine
+        self.machine_now == machine
     }
 
     /// Its refusal as shown and in the refusals of writes it holds. A taken
@@ -185,8 +201,9 @@ pub fn hold_if_held(
     let (Some(workspace), Some(session)) = (&envelope.workspace, session_of(envelope)) else {
         return Ok(None);
     };
+    let writer = crate::sync::identity::current_of(conn, &envelope.machine)?;
     let Some(conflict) = holding(conn, workspace, &session, |conflict| {
-        Ok(conflict.holds_writes_of(&envelope.machine))
+        Ok(conflict.holds_writes_of(&writer))
     })?
     else {
         return Ok(None);
@@ -405,6 +422,18 @@ fn read(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<
                 }
             };
             let session_here = session_name.is_some();
+            let machine = first
+                .as_ref()
+                .map(|envelope| envelope.machine.clone())
+                .unwrap_or_default();
+            let machine_now = crate::sync::identity::current_of(conn, &machine)?;
+            let earlier_identity = crate::sync::identity::service_of(conn, &machine)?.is_some()
+                && !crate::sync::identity::is_this_machine(conn, &machine)?;
+            let session_machine_now = row
+                .14
+                .as_deref()
+                .map(|machine| crate::sync::identity::current_of(conn, machine))
+                .transpose()?;
             Ok(Conflict {
                 row: row.0,
                 number: row.1,
@@ -415,10 +444,10 @@ fn read(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<
                 session_machine: row.14,
                 session,
                 session_name: session_name.or_else(|| first.as_ref().and_then(session_name_of)),
-                machine: first
-                    .as_ref()
-                    .map(|envelope| envelope.machine.clone())
-                    .unwrap_or_default(),
+                machine,
+                machine_now,
+                session_machine_now,
+                earlier_identity,
                 kind: held
                     .first()
                     .map(|held| held.kind.clone())
@@ -490,8 +519,11 @@ pub fn pending_in(conn: &Connection, session: i64) -> Result<Option<Conflict>> {
         )
         .optional()?;
     match found {
+        // This machine's own, by the rule `sync settle` judges it by, so a
+        // conflict that holds a session here can be settled here (round 2
+        // of #245's review, M1).
         Some((session, workspace)) => holding(conn, &workspace, &session, |conflict| {
-            crate::session::is_here(conn, Some(&conflict.machine))
+            crate::sync::identity::is_this_machine(conn, &conflict.machine)
         }),
         None => Ok(None),
     }

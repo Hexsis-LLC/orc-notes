@@ -4,7 +4,7 @@
   "title": "Sync the owner's machines through a self-hosted service",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "ready",
+  "checkpoint": "executing",
   "revision": 22,
   "dependencies": [],
   "commits": {
@@ -13,7 +13,33 @@
     "dependencyContext": "op:revise-4308e1d10a0df64265868fabbc403485"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "decisionAuthority": {
+      "policyVersion": 1,
+      "policy": "ask",
+      "originExecutionId": "2026-12-15T13-11-32-700Z",
+      "authorizedAt": "2026-12-15T13:11:32.700Z",
+      "authorization": "Explicit implementation invocation",
+      "baseline": "ae5c4cfd7c819abccc4fb34ccd0c7b56c16a58bd793fcb0fdbe886d24b84005a"
+    },
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "1e1f1c4589c63dc247b3acf067661f6da1b6c05f",
+    "expectedCommit": "cadre(implement): start sync-service",
+    "approvedArtifacts": [
+      "executions/execution-2026-12-15T13-11-32-700Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-12-15T13:11:32.700Z",
+    "executionId": "2026-12-15T13-11-32-700Z",
+    "journal": "executions/execution-2026-12-15T13-11-32-700Z.json",
+    "mode": "sequential",
+    "approvalMode": "phase",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "ecb1a5d32ccc6971c2ed28ae96aafa30809f0cfb8825a720b87ee160542bc613",
+    "planRevision": 22
+  },
   "lastExecution": {
     "executionId": "2026-12-14T13-08-27-929Z",
     "journal": "executions/execution-2026-12-14T13-08-27-929Z.json",

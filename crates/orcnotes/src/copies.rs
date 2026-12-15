@@ -442,6 +442,19 @@ fn read_stop(dir: &Path) -> Option<Stopped> {
 /// #101).
 const CURSOR_OP: &str = "cursor_op";
 
+/// This machine's identities, `this_machine`, the one it connects as, and
+/// every earlier one its database recorded (issue #235); opening no
+/// database that isn't there.
+pub(crate) fn own_identities(
+    data: &Path,
+    this_machine: &str,
+) -> Result<std::collections::HashSet<String>> {
+    if !data.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        return Ok([this_machine.to_owned()].into());
+    }
+    orcnotes_core::sync::identity::own(Store::open(data)?.connection(), this_machine)
+}
+
 /// Stores `seq` under `key` unless what's stored is already past it, so a
 /// cursor never moves back except by [`reset`].
 pub(crate) fn advance(tx: &rusqlite::Connection, key: &str, seq: i64) -> Result<()> {
@@ -471,9 +484,12 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
     let mut applied = Applied::default();
     let mut own = crate::linked::Own::new(data);
     let mut done = ops.len();
+    // This machine's own, under the identity it connects as or an earlier
+    // one the admin removed (issue #235).
+    let mine = own_identities(data, this_machine)?;
     for (index, op) in ops.iter().enumerate() {
         let machine = op.envelope.machine.as_str();
-        if machine == this_machine {
+        if mine.contains(machine) {
             own.echo(op)?;
             continue;
         }
@@ -1021,6 +1037,19 @@ fn apply_locked(dir: &Path, op: &Relayed) -> Result<Outcome> {
 /// again, which it otherwise waits for.
 fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome> {
     let mut store = Store::open(dir)?;
+    // Whose copy this is, for a replay that asks which machine owns a
+    // workspace the copy holds (round 1 of #245's review, L1).
+    if let Some(machine) = dir.file_name().and_then(|name| name.to_str())
+        && read_text(store.connection(), orcnotes_core::sync::links::COPY_MACHINE)?.is_none()
+    {
+        store.write_unscoped(|tx| {
+            tx.execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                rusqlite::params![orcnotes_core::sync::links::COPY_MACHINE, machine],
+            )?;
+            Ok(())
+        })?;
+    }
     if read_key(store.connection(), COPY_CURSOR)?.is_some_and(|seq| op.seq <= seq) {
         return Ok(Outcome::Skipped);
     }
@@ -2237,6 +2266,7 @@ pub fn apply_relayed(
     };
     // A stop at or below the cursor is stale: another process applied the
     // operation, so this machine goes on (review round 1 of PR #240, M3).
+    let mine = own_identities(data, this_machine)?;
     let mut stopped_at = recorded_stop(Store::open(data)?.connection())?;
     if stopped_at
         .as_ref()
@@ -2251,7 +2281,7 @@ pub fn apply_relayed(
             continue;
         }
         let machine = raw["envelope"]["machine"].as_str().unwrap_or_default();
-        if machine != this_machine && seq > seen {
+        if !mine.contains(machine) && seq > seen {
             page.received += 1;
         }
         match readable(&raw["envelope"]) {
