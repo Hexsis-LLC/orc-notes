@@ -882,6 +882,34 @@ mod given_a_park_whose_trigger_is_still_unfinished_across_body_edits {
     }
 }
 
+mod given_a_park_across_a_deletion_and_restore {
+    use super::*;
+
+    // e1 was parked for three days three days ago, then deleted and
+    // restored with the park kept: its versions record it parked
+    // throughout, the second of them deleted. A park can't hold across a
+    // deletion, so the age counts from the restore.
+    fn setup() -> TestWorkspace {
+        let (mut test, s1) = two_entries();
+        park(&mut test, &s1, "e1", three_days());
+        append(&mut test, &s1, "e1", "Deleted.");
+        append(&mut test, &s1, "e1", "Restored.");
+        written_ago(&mut test, 1, 1, "-4 days");
+        written_ago(&mut test, 1, 2, "-3 days");
+        written_ago(&mut test, 1, 3, "-2 days");
+        written_ago(&mut test, 1, 4, "-1 days");
+        snapshot_set(&mut test, 1, 3, "deleted", "json('true')");
+        test
+    }
+
+    #[test]
+    fn when_what_waits_is_read_then_it_is_parked_since_the_restore() {
+        let mut test = setup();
+        let restored = version_written(&mut test, 1, 4);
+        assert_eq!(read_parked_since(&mut test, "e1"), restored);
+    }
+}
+
 mod given_parked_entries_and_deadlines_in_two_sessions {
     use super::*;
 

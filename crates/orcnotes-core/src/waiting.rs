@@ -225,7 +225,8 @@ fn parked(
 /// been deleted, so a park ends at whichever comes first (FR-001). A new
 /// next step, reason, revisit time, or trigger that keeps the entry parked
 /// doesn't restart it; an unpark, a revisit time that passed before the
-/// next write, or a trigger that finished before it, does. A trigger's end is its first finish after the version the park
+/// next write, a trigger that finished before it, or a deleted version
+/// does. A trigger's end is its first finish after the version the park
 /// was written against, or its deletion, as `park`'s `wake_ended_at` reads
 /// it; like that, it misses a trigger deleted and since restored. `None`
 /// when its latest version doesn't park it, as for a park written before
@@ -234,6 +235,7 @@ pub fn parked_since(conn: &Connection, row: i64) -> Result<Option<String>> {
     let mut stmt = conn.prepare_cached(
         "SELECT v.written_at, json_extract(v.snapshot, '$.revisit_at'),
                 json_extract(v.snapshot, '$.wake_on') IS NOT NULL,
+                IFNULL(json_extract(v.snapshot, '$.deleted'), 0),
                 (SELECT COALESCE(
                     (SELECT MIN(fv.written_at) FROM entry_versions fv
                       WHERE fv.entry_id = b.id AND fv.version > IFNULL(v.wake_on_version, 0)
@@ -256,13 +258,14 @@ pub fn parked_since(conn: &Connection, row: i64) -> Result<Option<String>> {
         };
         let revisit = time(version.get(1)?);
         let triggered: bool = version.get(2)?;
-        let trigger_ended = time(version.get(3)?);
+        let deleted: bool = version.get(3)?;
+        let trigger_ended = time(version.get(4)?);
         let holds_at = |at: OffsetDateTime| {
             (revisit.is_some() || triggered)
                 && revisit.is_none_or(|until| until > at)
                 && (!triggered || trigger_ended.is_none_or(|ended| ended > at))
         };
-        if !holds_at(written) || next_written.is_some_and(|next| !holds_at(next)) {
+        if deleted || !holds_at(written) || next_written.is_some_and(|next| !holds_at(next)) {
             break;
         }
         since = Some(written_at);
