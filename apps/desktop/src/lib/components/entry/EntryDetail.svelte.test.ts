@@ -401,3 +401,25 @@ describe('Given finished e1, which missed its deadline and was once parked', () 
 		expect([row('Parked'), row('Park reason')]).toEqual([null, null]);
 	});
 });
+
+describe('Given e1 parked until e2 finishes, with no reason', () => {
+	beforeEach(async () => {
+		withEntry({
+			parked: true,
+			wake_on: { entry: 'e2', title: 'Build it', finished: false }
+		});
+		await show();
+	});
+	afterEach(() => clearMocks());
+
+	it('Then Parked reads "Until this finishes:" over e2', () => {
+		const lines = [...row('Parked')!.querySelector('dd')!.children].map((c) =>
+			c.textContent!.replace(/\s+/g, ' ').trim()
+		);
+		expect(lines).toEqual(['Until this finishes:', 'e2 Build it']);
+	});
+
+	it('Then it has no Park reason row', () => {
+		expect(row('Park reason')).toBeNull();
+	});
+});

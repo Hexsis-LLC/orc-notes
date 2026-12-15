@@ -485,6 +485,8 @@ export const entries: Record<string, FixtureEntry[]> = {
 			status: 'todo',
 			parent: 'e4',
 			blocked_by: ['e13', 'e14'],
+			// Parked until e12 finishes alone, with no reason.
+			wake_on: 'e12',
 			created_at: minutesAgo(2600),
 			versions: [
 				v(

@@ -226,13 +226,13 @@
 		border-bottom: 1px solid var(--line);
 	}
 	article {
+		container: item / inline-size;
 		max-width: 880px;
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-4);
 	}
-	/* The title takes the line; the meta and Copy link go under it when
-	   there's no room beside it, the meta starting on the gutter. */
+	/* The title, the meta, and Copy link share a line when there's room. */
 	.item {
 		display: flex;
 		flex-wrap: wrap;
@@ -266,6 +266,14 @@
 		min-width: 0;
 		font: var(--type-meta);
 		color: var(--text-3);
+	}
+	/* Narrower, the meta takes a line of its own under the title, starting
+	   on the gutter, and Copy link stays on the title's line. */
+	@container item (max-width: 719px) {
+		.meta {
+			order: 1;
+			flex-basis: 100%;
+		}
 	}
 	.none {
 		margin: var(--space-5) var(--gutter);

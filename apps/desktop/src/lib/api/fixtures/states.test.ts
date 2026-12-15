@@ -23,6 +23,13 @@ describe("Given the sample data's orc-notes", () => {
 			expect(parked.map((e) => [e.id, e.wake_on?.entry])).toEqual([['e13', 'e12']]);
 		});
 
+		it('Then one entry is parked on a trigger alone, with no reason', async () => {
+			const parked = (await read()).filter(
+				(e) => e.parked && e.wake_on && !e.revisit_at && !e.park_reason
+			);
+			expect(parked.map((e) => [e.id, e.wake_on?.entry])).toEqual([['e15', 'e12']]);
+		});
+
 		it('Then one entry is parked until a time alone', async () => {
 			const parked = (await read()).filter((e) => e.parked && e.revisit_at && !e.wake_on);
 			expect(parked.map((e) => e.id)).toEqual(['e14']);
