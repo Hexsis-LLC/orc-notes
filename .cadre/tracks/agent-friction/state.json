@@ -3,8 +3,8 @@
   "trackId": "agent-friction",
   "title": "Reduce agent friction at checkpoints and in everyday writes",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 4,
   "dependencies": [],
   "commits": {
@@ -44,6 +44,26 @@
       "bugs": [
         "tracks/agent-friction/bugs/review-1.md"
       ]
+    },
+    {
+      "cycle": 2,
+      "reviewedAt": "2026-12-15T12:46:37.149Z",
+      "outcome": "clean",
+      "executionId": "2026-12-14T19-22-16-284Z",
+      "planRevision": 5,
+      "graphDigest": "a43baab2ab0eb644df556aa51cba475aa6111e369f4cb60cf18de99852a1acc5",
+      "reviewedHead": "87a4ab5b5a4f41ce48a4e913df24d31094636366",
+      "commitRange": "ce42e71ddce5d1257cc4a6cb68aad7b136736cc2..87a4ab5b5a4f41ce48a4e913df24d31094636366",
+      "reviewEvidence": "Review cycle 1 (bugs/review-1.md) found BUG-001 and BUG-002. Both were fixed in Phase 5 (PR #239, merged as 87a4ab5b). #239's four review rounds found 0 High, 3 Medium and 7 Low, all fixed, and round 4 was clean of High and Medium. T6.1 verified the whole track headless at 87a4ab5b, with both reproductions giving the approved results and CI task check green there. No unresolved findings remain. The orchestrator approves clean completion on the owner's behalf, under the owner's standing rules, by this operation's exact digest.",
+      "acceptedRisks": [
+        "AC-004's wording (bugs/review-1.md, 'Recorded without remediation'): AC-004 says that 'Without the flags, the line is refused with ENTRY_DRIFTING', which reads as the third line naming the entry. The product refuses the line after it: with drift-after 3 and two lines naming e1, a third plain line succeeds and makes e1 drift, and the fourth is refused, with the same log add carrying --next-step <new step> --next-by <owner> as its first advice, which runs. This follows the owner's decision 'Refuse writes to an entry whose next step has drifted'. FR-006 and FR-008 don't change that timing. A spec-wording finding, not a bug: no code or test change. Accepted as a named risk at clean completion."
+      ],
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "e09a99afbe047ccc470fe1fa3803ba2ac5c6105d82e4fec423eb99128a2b371b",
+        "confirmedAt": "2026-12-15T12:50:01.306Z",
+        "method": "explicit-apply"
+      }
     }
   ],
   "history": [
@@ -144,6 +164,10 @@
     {
       "action": "implement",
       "commit": "op:implement-110e60c6aac78ae208f0102da864e4f3"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-1b56dac0a5a23e3142b5d543e27269f3"
     }
   ]
 }
