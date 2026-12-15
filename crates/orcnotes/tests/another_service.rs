@@ -341,6 +341,19 @@ mod given_the_pc_moves_to_s2_before_the_mac {
         assert_eq!(log_texts(&machines.pc), Vec::<String>::new());
     }
 
+    /// #251's review round 1, L4: the pc's `sync now` replaces repo with
+    /// the mac's snapshot and sends its own link of it after the catch-up.
+    #[test]
+    fn when_the_mac_shares_repo_and_the_pc_syncs_then_it_counts_its_link_as_sent() {
+        let (machines, s2, _) = setup();
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+
+        let synced = envelope(&machines.pc, &["sync", "now"]);
+
+        assert_eq!(synced["data"]["sent"], 1, "{synced}");
+    }
+
     /// The mac moves to s2 too and shares `repo`, and the pc syncs.
     mod when_the_mac_moves_to_s2_and_the_pc_syncs {
         use super::*;

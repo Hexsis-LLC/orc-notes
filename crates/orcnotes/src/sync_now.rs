@@ -164,16 +164,16 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     }
     // What the catch-up recorded goes now too, as a linked workspace's
     // `workspace.link` once another service's first snapshot of it replaced
-    // it here (sync-service FR-041).
-    if waiting(files)? > queued {
-        let report = send::send(files, timeouts, true);
-        if let Some(failure) = report.failure {
-            return Err(refusal(files, &url, failure, Some(report.waiting)));
-        }
+    // it here (sync-service FR-041), and counts as sent. The catch-up went
+    // through, so a send that fails here only leaves it waiting, for the
+    // next send, as a write's own send does (#251's review, L4).
+    let recorded = waiting(files)?;
+    if recorded > queued {
+        send::send(files, timeouts, true);
     }
     let waiting = waiting(files)?;
     Ok(Synced {
-        sent: waiting_before.saturating_sub(waiting),
+        sent: waiting_before.saturating_sub(queued) + recorded.saturating_sub(waiting),
         received: caught.received,
         applied: caught.applied,
         waiting,
