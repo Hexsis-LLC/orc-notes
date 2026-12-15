@@ -100,3 +100,99 @@ pub fn record_current(tx: &Connection, files: &Files) -> Result<()> {
     };
     record(tx, &machine, &service)
 }
+
+/// The `sync_state` key naming the identity that took over from the
+/// identity `machine`: the one a fresh connect to the same service gave the
+/// machine after the admin removed it and added it again (sync-service
+/// FR-041, issue #235).
+pub fn successor_key(machine: &str) -> String {
+    format!("successor:{machine}")
+}
+
+/// Records that the identity `successor` took over from `former`, one of
+/// that machine's earlier identities on the same service, as its
+/// `workspace.link` with `former` says. The latest successor wins, so a
+/// chain resolves through to the newest identity either way.
+pub fn record_successor(conn: &Connection, former: &str, successor: &str) -> Result<()> {
+    if former == successor {
+        return Ok(());
+    }
+    conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        rusqlite::params![successor_key(former), successor],
+    )?;
+    Ok(())
+}
+
+/// This machine's earlier identities on the service `service`, every one
+/// but `current`, oldest recorded first: what a fresh connect to the same
+/// service names as `former` in the links it records again.
+pub fn former_on(conn: &Connection, service: &str, current: &str) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT substr(key, length('identity:') + 1) FROM sync_state
+          WHERE key LIKE 'identity:%' AND value = ?1 ORDER BY rowid",
+    )?;
+    let formers = stmt
+        .query_map([service], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(formers
+        .into_iter()
+        .filter(|machine| machine != current)
+        .collect())
+}
+
+/// The machine the identity `machine` is now, as this database resolves it,
+/// so every machine, and every copy, reaches the same verdict on whose a
+/// write is (issue #235): one of this machine's own identities is this
+/// machine, by the identity it connected as last; another's follows the
+/// `successor:` keys its fresh connects recorded through to the newest, a
+/// chain of any length (A to B to C), never looping.
+pub fn current_of(conn: &Connection, machine: &str) -> Result<String> {
+    let mut at = machine.to_owned();
+    let mut seen = std::collections::HashSet::new();
+    loop {
+        if service_of(conn, &at)?.is_some() {
+            let this: Option<String> = conn
+                .query_row(
+                    "SELECT value FROM sync_state WHERE key = ?1",
+                    [crate::instruction::THIS_MACHINE],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            return Ok(this.unwrap_or(at));
+        }
+        seen.insert(at.clone());
+        let next: Option<String> = conn
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = ?1",
+                [successor_key(&at)],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match next {
+            Some(next) if !seen.contains(&next) => at = next,
+            _ => return Ok(at),
+        }
+    }
+}
+
+/// Whether the identities `a` and `b` are the same machine, as
+/// [`current_of`] resolves them.
+pub fn same_machine(conn: &Connection, a: &str, b: &str) -> Result<bool> {
+    Ok(a == b || current_of(conn, a)? == current_of(conn, b)?)
+}
+
+/// Every identity this machine has recorded, `current` among them: an
+/// operation one of them wrote, relayed back, is this machine's own, its
+/// earlier identities' included (issue #235).
+pub fn own(conn: &Connection, current: &str) -> Result<std::collections::HashSet<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT substr(key, length('identity:') + 1) FROM sync_state WHERE key LIKE 'identity:%'",
+    )?;
+    let mut own = stmt
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
+    own.insert(current.to_owned());
+    Ok(own)
+}

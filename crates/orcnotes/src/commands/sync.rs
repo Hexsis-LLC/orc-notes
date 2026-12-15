@@ -19,6 +19,7 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
             token,
             share_workspaces,
             abandon_deletes,
+            abandon_unsent,
         } => {
             let share = if *share_workspaces {
                 connection::Share::Everything
@@ -28,7 +29,10 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
             let again =
                 format!("orcnotes sync connect {url} --token <connect-token> --abandon-deletes");
             let unsent = unsent_deletes(&files, *abandon_deletes, json, &again)?;
-            let connected = connection::connect(&files, url, token, share, unsent)?;
+            let again =
+                format!("orcnotes sync connect {url} --token <connect-token> --abandon-unsent");
+            let writes = unsent_writes(&files, *abandon_unsent, json, &again)?;
+            let connected = connection::connect(&files, url, token, share, unsent, writes)?;
             let shared = if connected.shared.is_empty() {
                 String::new()
             } else {
@@ -231,6 +235,81 @@ fn unsent_deletes(
         }
     }
     Ok(connection::UnsentDeletes::Abandon(unsent.gids))
+}
+
+/// What a fresh connect does with the writes to linked workspaces still
+/// unsent (`--abandon-unsent`, sync-service FR-041): refused unless a person
+/// at a terminal types each workspace's name. `again` is the command an
+/// agent's refusal tells it to ask the person to run.
+fn unsent_writes(
+    files: &Files,
+    abandon: bool,
+    json: bool,
+    again: &str,
+) -> orcnotes_core::Result<connection::UnsentWrites> {
+    use std::io::{BufRead, IsTerminal, Write};
+    if !abandon {
+        return Ok(connection::UnsentWrites::Refuse);
+    }
+    if json || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        let workspaces: Vec<String> = connection::unsent_linked(files)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect();
+        return Err(orcnotes_core::Error::new(
+            orcnotes_core::ErrorCode::HumanOnly,
+            format!(
+                "Only the user can drop the writes to a linked workspace that haven't reached the sync service, which the other machines holding it then never get. Don't look for another way to do it: ask the user to run `{again}` in their own terminal."
+            ),
+        )
+        .with_details(json!({"workspaces": workspaces, "needs": "terminal"})));
+    }
+    let unsent = connection::unsent_linked(files)?;
+    if unsent.is_empty() {
+        return Ok(connection::UnsentWrites::Abandon(Vec::new()));
+    }
+    let io = |error: std::io::Error| {
+        orcnotes_core::Error::new(
+            orcnotes_core::ErrorCode::Io,
+            format!("couldn't ask for the workspace's name: {error}"),
+        )
+    };
+    let mut stdout = std::io::stdout().lock();
+    writeln!(
+        stdout,
+        "Writes to these linked workspaces haven't reached the sync service this machine was on. Connecting afresh drops them, and the other machines holding these workspaces never get them: {}.",
+        unsent
+            .iter()
+            .map(|(_, name)| name.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+    .map_err(io)?;
+    drop(stdout);
+    for (_, workspace) in &unsent {
+        let mut stdout = std::io::stdout().lock();
+        write!(stdout, "Type '{workspace}' to drop its unsent writes: ")
+            .and_then(|()| stdout.flush())
+            .map_err(io)?;
+        drop(stdout);
+        let mut typed = String::new();
+        std::io::stdin().lock().read_line(&mut typed).map_err(io)?;
+        let typed = typed
+            .strip_suffix('\n')
+            .map(|line| line.strip_suffix('\r').unwrap_or(line))
+            .unwrap_or(&typed);
+        if typed != workspace {
+            return Err(orcnotes_core::Error::new(
+                orcnotes_core::ErrorCode::DeleteNotConfirmed,
+                format!("Nothing was changed: you typed '{typed}', not '{workspace}'."),
+            )
+            .with_details(json!({"workspace": workspace, "typed": typed})));
+        }
+    }
+    Ok(connection::UnsentWrites::Abandon(
+        unsent.into_iter().map(|(gid, _)| gid).collect(),
+    ))
 }
 
 fn status(files: &Files) -> CommandResult {

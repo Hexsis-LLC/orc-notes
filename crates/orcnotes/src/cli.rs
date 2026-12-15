@@ -2162,6 +2162,12 @@ pub enum SyncCommand {
         /// person can, at a terminal, by typing each workspace's name.
         #[arg(long)]
         abandon_deletes: bool,
+        /// Connect afresh, under a new identity or to another service, even
+        /// though writes to a linked workspace haven't reached the service
+        /// this machine was on, which drops them. Only a person can, at a
+        /// terminal, by typing each workspace's name.
+        #[arg(long)]
+        abandon_unsent: bool,
     },
     /// Show the sync service, this machine, and every other machine's
     /// status.

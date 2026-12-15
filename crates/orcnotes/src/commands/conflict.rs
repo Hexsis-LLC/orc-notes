@@ -101,7 +101,7 @@ fn commands(listed: &Listed, holdings: &Holdings) -> Vec<String> {
     let mine = holdings
         .this
         .as_ref()
-        .is_some_and(|this| this.id == conflict.machine);
+        .is_some_and(|this| this.id == conflict.machine_now);
     match conflict.id() {
         Some(id) if listed.copy.is_none() && mine && conflict.settled_at.is_none() => {
             let drop = format!("orcnotes sync settle {id} --drop --reason <why>");
@@ -230,7 +230,9 @@ pub fn settle(id: &str, redo: bool, reason: &str, ctx: &mut Context) -> CommandR
         }
         .into());
     };
-    if conflict.machine != this.id {
+    // This machine's conflict under any identity it connected as, which
+    // its own database resolves to the one it connects as now (#235).
+    if conflict.machine_now != this.id {
         return Err(on_other_machine(id, &conflict, &holdings).into());
     }
     if redo && conflict.is_moved_session() && conflict.settled_at.is_none() {

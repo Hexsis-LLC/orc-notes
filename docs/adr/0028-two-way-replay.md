@@ -4,6 +4,8 @@ status: accepted
 
 # Replay a linked workspace in the service's order, rewinding own writes through an undo log
 
+> Amended on 2026-12-15: a machine removed and added again is the same machine under its new identity (sync-service T6.11, FR-041, [#235](https://github.com/Hexsis-LLC/orc-notes/issues/235)). Each database resolves an identity to the newest one through the `former` its fresh connects' `workspace.link`s named, a chain of any length, and this machine's own identities to the one it connects as; whose a conflict holds, whether a session moved away from the conflict's machine, the replay of a write in a session a resume moved, `sync settle`'s check that the conflict is this machine's, and which relayed operations are this machine's own all compare the resolved machines, in a copy as in a linked workspace.
+
 > Amended on 2026-12-12: records how the undo log is kept, what it costs an own write, and the gap it leaves (sync-service T6.4), and the times received `--since` selects by (T6.5).
 >
 > Amended on 2026-12-12: a catch-up commits as it goes, an update's undo puts back only the columns it changed, and a rewind that can't be made no longer fails the catch-up: it stops that workspace's sync, as the next note says (review of PR #210).

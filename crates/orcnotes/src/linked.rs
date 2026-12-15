@@ -692,7 +692,7 @@ pub(crate) fn rebuild(
     };
     let client = Client::new(&url, timeouts);
     let failed = |failure| crate::sync_now::refusal(files, url.as_str(), failure, None);
-    let this_machine = connection.machine.id.as_str();
+    let mine = copies::own_identities(data, &connection.machine.id)?;
     let mut own = Own::rebuilding(data, &gid);
     let mut applied = 0;
     let mut after = from;
@@ -734,7 +734,7 @@ pub(crate) fn rebuild(
                 received_at: raw["received_at"].as_str().unwrap_or_default().to_owned(),
                 envelope,
             };
-            if op.envelope.machine == this_machine {
+            if mine.contains(&op.envelope.machine) {
                 own.echo(&op)?;
                 continue;
             }

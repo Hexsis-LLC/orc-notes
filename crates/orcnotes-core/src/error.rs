@@ -155,6 +155,9 @@ pub enum ErrorCode {
     /// A step would drop a workspace's delete that hasn't reached its sync
     /// service yet.
     SyncDeleteUnsent,
+    /// A fresh connect would drop writes to linked workspaces that haven't
+    /// reached the sync service yet (sync-service FR-041).
+    SyncLinkedUnsent,
     /// `session resume` without `--harness` (ADR 0026).
     HarnessRequired,
     /// `harness add` for an ID registered with another name (ADR 0026).
@@ -279,6 +282,7 @@ impl ErrorCode {
         ErrorCode::WorkspaceDeleted,
         ErrorCode::WorkspaceCopySource,
         ErrorCode::SyncDeleteUnsent,
+        ErrorCode::SyncLinkedUnsent,
         ErrorCode::HarnessRequired,
         ErrorCode::HarnessExists,
         ErrorCode::WakeOnFinished,
@@ -399,6 +403,7 @@ impl ErrorCode {
             ErrorCode::WorkspaceDeleted => "WORKSPACE_DELETED",
             ErrorCode::WorkspaceCopySource => "WORKSPACE_COPY_SOURCE",
             ErrorCode::SyncDeleteUnsent => "SYNC_DELETE_UNSENT",
+            ErrorCode::SyncLinkedUnsent => "SYNC_LINKED_UNSENT",
             ErrorCode::HarnessRequired => "HARNESS_REQUIRED",
             ErrorCode::HarnessExists => "HARNESS_EXISTS",
             ErrorCode::WakeOnFinished => "WAKE_ON_FINISHED",

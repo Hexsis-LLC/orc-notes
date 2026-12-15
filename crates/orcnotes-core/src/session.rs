@@ -527,7 +527,9 @@ pub fn is_here(conn: &Connection, gid: Option<&str>) -> Result<bool> {
 /// session to the machine it runs on and another machine wrote: a write
 /// that machine queued before it learned of the move, which becomes a sync
 /// conflict. A machine removed and added again writes in its own sessions
-/// under its new identity, so a session no resume moved isn't judged again.
+/// under its new identity, so a session no resume moved isn't judged again,
+/// and is the machine a resume moved a session to under its old one (issue
+/// #235).
 pub fn ensure_on_this_machine(conn: &Connection, session: &Session) -> Result<()> {
     let Some(machine) = &session.machine else {
         return Ok(());
@@ -536,7 +538,8 @@ pub fn ensure_on_this_machine(conn: &Connection, session: &Session) -> Result<()
         let Some(writer) = crate::sync::scope::writer() else {
             return Ok(());
         };
-        writer.this.gid != machine.id && moved_to(conn, session.id, &machine.id)?
+        !crate::sync::identity::same_machine(conn, &writer.this.gid, &machine.id)?
+            && moved_to(conn, session.id, &machine.id)?
     } else {
         !runs_here(conn, session)?
     };

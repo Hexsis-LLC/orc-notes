@@ -56,6 +56,41 @@ pub enum UnsentDeletes {
     Abandon(Vec<String>),
 }
 
+/// Whether a fresh connect that would drop writes to linked workspaces still
+/// unsent to the service this machine was on goes ahead (sync-service
+/// FR-041).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UnsentWrites {
+    /// Refuse it with `SYNC_LINKED_UNSENT`, naming the workspaces.
+    Refuse,
+    /// Go ahead for the linked workspaces with these global IDs: a person at
+    /// a terminal typed each one's name (`--abandon-unsent`). A write to
+    /// another linked workspace, as one recorded while the person was
+    /// typing, is still refused.
+    Abandon(Vec<String>),
+}
+
+impl UnsentWrites {
+    fn abandoned(&self) -> &[String] {
+        match self {
+            UnsentWrites::Refuse => &[],
+            UnsentWrites::Abandon(gids) => gids,
+        }
+    }
+}
+
+/// The linked workspaces with a write waiting unsent in this machine's
+/// outbox, by global ID and name, which a fresh connect would drop; none
+/// when there's no database.
+pub fn unsent_linked(files: &Files) -> Result<Vec<(String, String)>> {
+    let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
+    if !database.exists() {
+        return Ok(Vec::new());
+    }
+    let store = orcnotes_core::Store::open(files.dir())?;
+    orcnotes_core::sync::snapshot::linked_unsent(store.connection())
+}
+
 /// The deletes this machine recorded and hasn't sent: the service they wait
 /// for, and the workspaces, by name.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -262,15 +297,28 @@ fn late_unsent(error: Error, before: Option<&Connection>, leaving: Leaving<'_>) 
 /// taken, it's refused first; a service at the same address that turns out
 /// after, and the token is used up: a removed connection is refused before
 /// the token is taken, and a paused one only after, by the service's ID, so
-/// the same service at another address is never refused.
+/// the same service at another address is never refused. So, while a write
+/// to a linked workspace waits among them, it's refused with
+/// `SYNC_LINKED_UNSENT`, unless `writes` abandons them (sync-service
+/// FR-041): before the token is taken when the connect is surely fresh, a
+/// removed connection or one that left sync, and otherwise after.
 pub fn connect(
     files: &Files,
     url: &str,
     connect_token: &str,
     share: Share,
     unsent: UnsentDeletes,
+    writes: UnsentWrites,
 ) -> Result<Connected> {
-    connect_with(files, url, connect_token, share, unsent, INTERACTIVE)
+    connect_with(
+        files,
+        url,
+        connect_token,
+        share,
+        unsent,
+        writes,
+        INTERACTIVE,
+    )
 }
 
 /// What connecting would share and renumber, from the database in `files`'
@@ -295,6 +343,7 @@ pub fn connect_with(
     connect_token: &str,
     share: Share,
     unsent: UnsentDeletes,
+    writes: UnsentWrites,
     timeouts: Timeouts,
 ) -> Result<Connected> {
     let url = ServiceUrl::parse(url).map_err(|why| {
@@ -341,6 +390,21 @@ pub fn connect_with(
             }
         };
         return Err(deletes_unsent(waiting, leaving));
+    }
+    // A removed connection, or one that left sync, connects afresh
+    // whatever the service turns out to be.
+    let surely_fresh = current.connection.is_some()
+        || current
+            .last_disconnect
+            .as_ref()
+            .is_some_and(|disconnect| disconnect.paused.is_none());
+    let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
+    if surely_fresh && database.exists() {
+        let store = orcnotes_core::Store::open(files.dir())?;
+        orcnotes_core::sync::snapshot::refuse_linked_unsent(
+            store.connection(),
+            writes.abandoned(),
+        )?;
     }
     let planned = preview(files)?;
     let nothing = planned.workspaces.is_empty()
@@ -402,10 +466,9 @@ pub fn connect_with(
             "this machine is still not connected, with nothing shared or renumbered",
         ));
     }
-    let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
     let shared = if database.exists() {
         orcnotes_core::Store::open(files.dir()).and_then(|mut store| {
-            orcnotes_core::sync::snapshot::share_all_with(
+            orcnotes_core::sync::snapshot::share_all_abandoning(
                 &mut store,
                 &connection.service.id,
                 settings::writer_of(&connection),
@@ -415,6 +478,7 @@ pub fn connect_with(
                     UnsentDeletes::Refuse => &[],
                     UnsentDeletes::Abandon(gids) => gids,
                 },
+                writes.abandoned(),
             )
         })
     } else {
@@ -481,9 +545,14 @@ fn backlog(current: &settings::Settings, now: &Connection) -> Backlog {
 /// token, which is used up: `why`, what this machine is left as, and what to
 /// do.
 fn used_up(url: &ServiceUrl, error: &Error, left: &str) -> Error {
-    // A delete still unsent needs the user's say before any new token, so
-    // the advice to make one and connect again is left out.
-    let again = if error.code == ErrorCode::SyncDeleteUnsent {
+    // A delete or a linked workspace's write still unsent needs the user's
+    // say before any new token, so the advice to make one and connect again
+    // is left out.
+    let unsent = matches!(
+        error.code,
+        ErrorCode::SyncDeleteUnsent | ErrorCode::SyncLinkedUnsent
+    );
+    let again = if unsent {
         String::new()
     } else {
         format!(
@@ -503,9 +572,7 @@ fn used_up(url: &ServiceUrl, error: &Error, left: &str) -> Error {
             let mut details = details.clone();
             // An unsent delete's refusal says the token went, so the app asks
             // for a new one before it goes ahead (review round 1 of #167).
-            if error.code == ErrorCode::SyncDeleteUnsent
-                && let Some(object) = details.as_object_mut()
-            {
+            if unsent && let Some(object) = details.as_object_mut() {
                 object.insert("token_used".to_owned(), serde_json::Value::Bool(true));
             }
             used.with_details(details)

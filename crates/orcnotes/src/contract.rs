@@ -181,7 +181,7 @@ mod tests {
         "orcnotes update",
         "orcnotes update checks <state>",
         "orcnotes sync",
-        "orcnotes sync connect <url> --token --share-workspaces --abandon-deletes",
+        "orcnotes sync connect <url> --token --share-workspaces --abandon-deletes --abandon-unsent",
         "orcnotes sync status",
         "orcnotes sync disconnect --reason --abandon-deletes",
         "orcnotes sync now",

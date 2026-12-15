@@ -110,11 +110,29 @@ pub fn apply(
 /// write in progress, so it's sent as every write is. Outside a connected
 /// machine's write it records nothing.
 pub fn record(tx: &Connection, workspace: Ref, reason: &str) -> Result<()> {
+    let Some(op) = scope::op() else {
+        return Ok(());
+    };
+    record_with(tx, workspace, reason, Vec::new(), op)
+}
+
+/// [`record`] as the operation `op`, naming this machine's earlier
+/// identities on the service in `former`: a fresh connect to the same
+/// service records each linked workspace's link again so, one operation
+/// each (sync-service FR-041, issue #235). The body is at version 2 with
+/// `former`, and at 1 without it.
+pub fn record_with(
+    tx: &Connection,
+    workspace: Ref,
+    reason: &str,
+    former: Vec<String>,
+    op: String,
+) -> Result<()> {
     let Some(writer) = scope::writer() else {
         return Ok(());
     };
     let gid = workspace.gid.clone();
-    let body = Body {
+    let mut operation = Operation::WorkspaceLink(Body {
         v: operation::BODY_VERSION,
         session: None,
         carry_out: Vec::new(),
@@ -122,6 +140,7 @@ pub fn record(tx: &Connection, workspace: Ref, reason: &str) -> Result<()> {
         args: WorkspaceLink {
             workspace,
             reason: reason.to_owned(),
+            former,
         },
         new: New::default(),
         writer: operation::Writer {
@@ -139,7 +158,29 @@ pub fn record(tx: &Connection, workspace: Ref, reason: &str) -> Result<()> {
         },
         expect: Default::default(),
         effects: Default::default(),
-    };
-    crate::sync::outbox::record(tx, Some(gid), Operation::WorkspaceLink(body))?;
+    });
+    operation.set_body_version();
+    crate::sync::outbox::record_with_op(tx, Some(gid), operation, op)?;
+    Ok(())
+}
+
+/// Applies the `former` of another machine's `workspace.link`, written by
+/// `machine`, which knew the machines `known` as the service listed them:
+/// each former identity is `machine` now, in this database, its own or a
+/// copy (issue #235). A former identity that is `machine` itself, or that
+/// the service still listed beside it, is another machine, and passed over,
+/// so every reader reaches the same verdict from the operation alone.
+pub fn apply_former(
+    conn: &Connection,
+    machine: &str,
+    former: &[String],
+    known: &[MachineInfo],
+) -> Result<()> {
+    for former in former {
+        if former == machine || known.iter().any(|known| &known.id == former) {
+            continue;
+        }
+        crate::sync::identity::record_successor(conn, former, machine)?;
+    }
     Ok(())
 }

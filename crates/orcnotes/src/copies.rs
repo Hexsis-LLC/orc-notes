@@ -442,6 +442,19 @@ fn read_stop(dir: &Path) -> Option<Stopped> {
 /// #101).
 const CURSOR_OP: &str = "cursor_op";
 
+/// This machine's identities, `this_machine`, the one it connects as, and
+/// every earlier one its database recorded (issue #235); opening no
+/// database that isn't there.
+pub(crate) fn own_identities(
+    data: &Path,
+    this_machine: &str,
+) -> Result<std::collections::HashSet<String>> {
+    if !data.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        return Ok([this_machine.to_owned()].into());
+    }
+    orcnotes_core::sync::identity::own(Store::open(data)?.connection(), this_machine)
+}
+
 /// Stores `seq` under `key` unless what's stored is already past it, so a
 /// cursor never moves back except by [`reset`].
 pub(crate) fn advance(tx: &rusqlite::Connection, key: &str, seq: i64) -> Result<()> {
@@ -471,9 +484,12 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
     let mut applied = Applied::default();
     let mut own = crate::linked::Own::new(data);
     let mut done = ops.len();
+    // This machine's own, under the identity it connects as or an earlier
+    // one the admin removed (issue #235).
+    let mine = own_identities(data, this_machine)?;
     for (index, op) in ops.iter().enumerate() {
         let machine = op.envelope.machine.as_str();
-        if machine == this_machine {
+        if mine.contains(machine) {
             own.echo(op)?;
             continue;
         }
@@ -2237,6 +2253,7 @@ pub fn apply_relayed(
     };
     // A stop at or below the cursor is stale: another process applied the
     // operation, so this machine goes on (review round 1 of PR #240, M3).
+    let mine = own_identities(data, this_machine)?;
     let mut stopped_at = recorded_stop(Store::open(data)?.connection())?;
     if stopped_at
         .as_ref()
@@ -2251,7 +2268,7 @@ pub fn apply_relayed(
             continue;
         }
         let machine = raw["envelope"]["machine"].as_str().unwrap_or_default();
-        if machine != this_machine && seq > seen {
+        if !mine.contains(machine) && seq > seen {
             page.received += 1;
         }
         match readable(&raw["envelope"]) {
