@@ -140,3 +140,27 @@ Three rounds on #228 (round 3 at `e33723ba`: 0 High, 0 Medium, 2 Low) were fixed
 - Under a temporary HOME, Playwright finds no browsers; `PLAYWRIGHT_BROWSERS_PATH` points at the installed ones, only to run them.
 - A screenshot script that starts `vite dev` through `pnpm` must stop the whole process group (`detached: true`, then kill `-pid`). Killing only `pnpm` leaves Vite running, and Vite's per-project lock then refuses the next dev server, the layout suite's included.
 - The owner reviewed the look on Glass Page from the shots, version 2, and approved it with no comments.
+
+## Phase 6: Track-level verification
+
+### What ran
+
+At `5161febc` (main after #244), all headless with temporary data:
+
+- A CLI walk of AC-001 to AC-009, AC-011 and AC-016: 65 checks. It covers two machines on a loopback sync service, a linked workspace and a read-only copy, with clocks shifted by moving stored times.
+- AC-012 through the CLI: data written by the build from before schema 13 (`259d3c97`), then opened by this build.
+- AC-011's old-schema snapshot through the CLI: the same old build shares a workspace, and this build reads it as a copy.
+- Every step of `task check`, then `task bench`.
+- Headless screenshots over the dev fixtures.
+
+No product change was needed.
+
+### Observations
+
+- In a linked workspace and in a machine's own workspace once it syncs, entry numbers aren't 1, 2, 3: each machine numbers from its own block. A script finds an entry by its title, never by a guessed number.
+- `--workspace` is refused inside a repository, so a machine's commands on a workspace outside any repository run from a folder outside every repository.
+- zsh doesn't split an unquoted `${2:+--workspace $2}` into two words. Write `${2:+--workspace} ${2:-}`.
+- `sync settle` takes no `--session`: it acts in the session the conflict holds.
+- To order one machine's write after another's, mark its last send failed in `sync_state` (`send_failed_at`, now), so its writes queue until `sync now`, as the suites' `log_queued` does.
+- A comparison of two reads must fail when both are empty, or two failed reads pass as equal.
+- An upgrade from schema 12 now goes through agent-friction's schema 14 as well. The backup is named `orcnotes.db.backup-v12-<time>`, and every one of the 93 triggers and indexes keeps its SQL.
