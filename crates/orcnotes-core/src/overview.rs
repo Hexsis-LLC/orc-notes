@@ -77,7 +77,18 @@ pub fn workspace_cards(conn: &Connection) -> Result<Vec<WorkspaceCard>> {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct WaitingGroup {
     pub workspace: String,
-    pub entries: Vec<EntrySummary>,
+    pub entries: Vec<WaitingEntry>,
+}
+
+/// An entry in Waiting on you: its summary and when it began waiting
+/// (wake-triggers-deadlines FR-029).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WaitingEntry {
+    #[serde(flatten)]
+    pub summary: EntrySummary,
+    /// When it began waiting on the human, as
+    /// [`crate::waiting::waiting_since`] gives it.
+    pub waiting_since: Option<String>,
 }
 
 /// Every entry needing the human, across workspaces (FR-015).
@@ -102,7 +113,16 @@ pub fn waiting_on_you(conn: &Connection) -> Result<Waiting> {
         ))?;
         let entries = stmt
             .query_map([workspace.id], summary_from_row)?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .into_iter()
+            .map(|summary| {
+                let row = entry::find_row(conn, &workspace, &summary.id)?;
+                Ok(WaitingEntry {
+                    waiting_since: crate::waiting::waiting_since(conn, row)?,
+                    summary,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
         if entries.is_empty() {
             continue;
         }
