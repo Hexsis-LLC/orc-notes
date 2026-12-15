@@ -723,7 +723,12 @@ fn drop_e2(env: &Env) {
 /// `checkpoint run`.
 fn blocker_items_for_e1(env: &Env) -> Vec<Value> {
     env.ok(&["--session", "s1", "checkpoint", "run"]);
-    items_of(env, "blocker_finished")
+    e1s(items_of(env, "blocker_finished"))
+}
+
+/// The items of `items` about e1.
+fn e1s(items: Vec<Value>) -> Vec<Value> {
+    items
         .into_iter()
         .filter(|item| item["subject"] == "e1")
         .collect()
@@ -823,12 +828,14 @@ mod given_e1s_blocker_finished {
                 "--reason",
                 "Later.",
             ]);
+            env.ok(&["--session", "s1", "checkpoint", "run"]);
             env
         }
 
         #[test]
         fn then_a_checkpoint_raises_blocker_finished_for_e1() {
-            let items = blocker_items_for_e1(&act());
+            let env = act();
+            let items = e1s(items_of(&env, "blocker_finished"));
             assert_eq!(items.len(), 1, "{items:?}");
         }
 
@@ -841,6 +848,55 @@ mod given_e1s_blocker_finished {
                 !changed.iter().any(|field| field == "next_step"),
                 "{changed:?}"
             );
+        }
+    }
+
+    mod when_e1_moves_with_only_its_machine_changed {
+        use super::*;
+
+        /// e1's subagent step on buildbox, blocked by e2; e2 dropped, then
+        /// e1 moved to `waiting` with the same step on otherbox, then
+        /// `checkpoint run` (review round 4 of #239).
+        fn act() -> Env {
+            let env = with_e1_blocked_and_named();
+            for machine in ["buildbox", "otherbox"] {
+                env.ok(&["machine", "add", machine, "--reason", "A build box."]);
+            }
+            env.write(&[
+                "entry",
+                "next",
+                "e1",
+                "--next-step",
+                "Build it.",
+                "--next-by",
+                "subagent",
+                "--runs-on",
+                "buildbox",
+            ]);
+            drop_e2(&env);
+            env.write(&[
+                "entry",
+                "status",
+                "e1",
+                "waiting",
+                "--reason",
+                "Moved to another box.",
+                "--next-step",
+                "Build it.",
+                "--next-by",
+                "subagent",
+                "--runs-on",
+                "otherbox",
+            ]);
+            env.ok(&["--session", "s1", "checkpoint", "run"]);
+            env
+        }
+
+        #[test]
+        fn then_a_checkpoint_raises_no_blocker_finished_for_e1() {
+            let env = act();
+            let items = e1s(items_of(&env, "blocker_finished"));
+            assert!(items.is_empty(), "{items:?}");
         }
     }
 

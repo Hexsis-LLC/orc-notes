@@ -1377,31 +1377,46 @@ impl<'a> ChangeNotes<'a> {
     /// drift: the change is then refused like any other write to a drifting
     /// entry, with `ENTRY_DRIFTING` (spec FR-015). Called after the change of
     /// status, deletion, or workflow, so a restored entry's drift counts, and
-    /// a refusal rolls the change back.
-    fn write_next_step(&self, conn: &Connection, row: i64) -> Result<()> {
+    /// a refusal rolls the change back. Says whether it wrote one.
+    fn write_next_step(&self, conn: &Connection, row: i64) -> Result<bool> {
         match self.next_step {
             Some(next) if next_step::is_current(conn, row, next)? => {
-                next_step::ensure_current(conn, &[row])
+                next_step::ensure_current(conn, &[row])?;
+                Ok(false)
             }
-            Some(next) => next_step::write(conn, row, Some(next)),
-            None => Ok(()),
+            Some(next) => {
+                next_step::write(conn, row, Some(next))?;
+                Ok(true)
+            }
+            None => Ok(false),
         }
     }
 
-    fn version_note(&self) -> version::VersionNote<'a> {
-        version::VersionNote {
-            reason: self.reason.map(Reason::as_str),
-            also_changed: &[],
-        }
+    /// The version note of the change, naming `next_step` when
+    /// `wrote_next_step`, as `entry next` and `entry edit` do: a change only
+    /// to its machine names no snapshot field, yet restarts the step's clock,
+    /// and the blocker queries take a version naming it for a new step
+    /// (review round 4 of #239).
+    fn version_note(&self, wrote_next_step: bool) -> version::VersionNote<'a> {
+        self.version_note_reopening(false, wrote_next_step)
     }
 
     /// [`Self::version_note`] of a change that reopened the entry, from a
     /// done-group status to an unfinished one, which its version names as
     /// `reopened` (retro-findings FR-025, FR-051).
-    fn version_note_reopening(&self, reopened: bool) -> version::VersionNote<'a> {
+    fn version_note_reopening(
+        &self,
+        reopened: bool,
+        wrote_next_step: bool,
+    ) -> version::VersionNote<'a> {
         version::VersionNote {
             reason: self.reason.map(Reason::as_str),
-            also_changed: if reopened { &[REOPENED_FIELD] } else { &[] },
+            also_changed: match (reopened, wrote_next_step) {
+                (false, false) => &[],
+                (true, false) => &[REOPENED_FIELD],
+                (false, true) => &[NEXT_STEP_FIELD],
+                (true, true) => &[REOPENED_FIELD, NEXT_STEP_FIELD],
+            },
         }
     }
 }
@@ -2275,7 +2290,7 @@ pub fn set_status_with(
             // step, so they apply as the move would have, a park on the
             // same trigger with a new step and reason too (review rounds 2
             // and 3 of #228, M2 and L7).
-            notes.write_next_step(conn, entry.row)?;
+            let wrote_next_step = notes.write_next_step(conn, entry.row)?;
             crate::human_step::ensure_placed(
                 conn,
                 entry.row,
@@ -2289,7 +2304,7 @@ pub fn set_status_with(
                 conn,
                 entry.row,
                 acting.id,
-                notes.version_note_reopening(false),
+                notes.version_note_reopening(false, wrote_next_step),
             )?;
             return load(conn, entry.row);
         }
@@ -2429,7 +2444,7 @@ pub fn set_status_with(
         "UPDATE entries SET status_id = ?2 WHERE id = ?1",
         params![entry.row, target.id],
     )?;
-    notes.write_next_step(conn, entry.row)?;
+    let wrote_next_step = notes.write_next_step(conn, entry.row)?;
     crate::human_step::ensure_placed(conn, entry.row, notes.next_step, Some(&entry.status))?;
     let park = notes.park_given();
     if park.parks() && target.group == StatusGroup::Done {
@@ -2456,7 +2471,7 @@ pub fn set_status_with(
         conn,
         entry.row,
         acting.id,
-        notes.version_note_reopening(reopened),
+        notes.version_note_reopening(reopened, wrote_next_step),
     )?;
     load(conn, entry.row)
 }
@@ -2700,7 +2715,7 @@ pub fn set_workflow_with(
         "UPDATE entries SET workflow_id = ?2, status_id = ?3 WHERE id = ?1",
         params![entry.row, target.id, target_status.id],
     )?;
-    notes.write_next_step(conn, entry.row)?;
+    let wrote_next_step = notes.write_next_step(conn, entry.row)?;
     crate::human_step::ensure_placed(conn, entry.row, notes.next_step, None)?;
     crate::park::clear(conn, entry.row)?;
     write_human_note(conn, entry.row, notes.human_note)?;
@@ -2713,7 +2728,7 @@ pub fn set_workflow_with(
         conn,
         entry.row,
         acting.id,
-        notes.version_note_reopening(entry.status_group == StatusGroup::Done),
+        notes.version_note_reopening(entry.status_group == StatusGroup::Done, wrote_next_step),
     )?;
     load(conn, entry.row)
 }
@@ -3834,13 +3849,18 @@ pub fn restore_with(
         "UPDATE entries SET deleted_at = NULL WHERE id = ?1",
         [entry.row],
     )?;
-    notes.write_next_step(conn, entry.row)?;
+    let wrote_next_step = notes.write_next_step(conn, entry.row)?;
     crate::human_step::ensure_placed(conn, entry.row, notes.next_step, None)?;
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
     ensure_reopened_not_under_finished(conn, &[entry.row], acting)?;
-    version::write_entry_version(conn, entry.row, acting.id, notes.version_note())?;
+    version::write_entry_version(
+        conn,
+        entry.row,
+        acting.id,
+        notes.version_note(wrote_next_step),
+    )?;
     load(conn, entry.row)
 }
 
