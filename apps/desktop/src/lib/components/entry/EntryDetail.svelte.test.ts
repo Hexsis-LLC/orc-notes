@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, within } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +6,7 @@ import type { FogItem } from '$lib/api';
 import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
 import { currentView } from '$lib/nav/current.svelte';
 import { dismissedFog } from '$lib/prefs/preferences.svelte';
+import { localDateTime } from '$lib/format/time';
 import { settle, summary, testSessions, testWorkflows } from '$lib/testing/entries';
 import { workspaceContext } from '../workspace/context';
 import EntryDetail from './EntryDetail.svelte';
@@ -314,5 +315,111 @@ describe("Given e1's detail on screen", () => {
 				screen.getByText(/No entry e4 in ws\./) !== null
 			]).toEqual([null, true]);
 		});
+	});
+});
+
+/** The answers for e1 with `extra` on its entry. */
+function withEntry(extra: Record<string, unknown>) {
+	const handlers = backendHandlers(null);
+	const read = handlers.entry();
+	mockBackend({ ...handlers, entry: () => ({ ...read, entry: { ...read.entry, ...extra } }) });
+}
+
+/** The side panel's row named `label`, or null. */
+const row = (label: string) => screen.queryByText(label, { selector: 'dt' })?.parentElement ?? null;
+
+describe('Given e1 parked until a time or until e2 finishes, with a reason and a near deadline', () => {
+	const hour = 60 * 60_000;
+	const revisit = new Date(Date.now() + 26 * hour).toISOString();
+	const deadline = new Date(Date.now() + 5.5 * hour).toISOString();
+
+	beforeEach(async () => {
+		withEntry({
+			parked: true,
+			revisit_at: revisit,
+			wake_on: { entry: 'e2', title: 'Build it', finished: false },
+			park_reason: 'Until the build lands',
+			deadline_at: deadline,
+			deadline_state: 'near'
+		});
+		await show();
+	});
+	afterEach(() => clearMocks());
+
+	it('Then Parked gives the local time it is parked until', () => {
+		expect(row('Parked')!.querySelector('time')!.textContent).toBe(localDateTime(revisit));
+	});
+
+	it('Then Parked links the entry it waits on', () => {
+		const link = within(row('Parked')!).getByRole('link');
+		expect([link.textContent!.replace(/\s+/g, ' ').trim(), link.getAttribute('href')]).toEqual([
+			'e2 Build it',
+			'/w/ws/entry/e2'
+		]);
+	});
+
+	it('Then Park reason gives the reason', () => {
+		expect(row('Park reason')!.querySelector('dd')!.textContent).toBe('Until the build lands');
+	});
+
+	it('Then Deadline gives its local time and that it is due, marked near', () => {
+		const shown = row('Deadline')!.querySelector<HTMLElement>('.deadline')!;
+		expect([
+			row('Deadline')!.querySelector('time')!.textContent,
+			shown.firstChild!.textContent,
+			shown.dataset.state
+		]).toEqual([localDateTime(deadline), 'Due in 5 hours', 'near']);
+	});
+
+	it('Then neither the park nor the deadline offers an action', () => {
+		const rows = [row('Parked')!, row('Park reason')!, row('Deadline')!];
+		expect(rows.flatMap((r) => within(r).queryAllByRole('button'))).toEqual([]);
+	});
+});
+
+describe('Given finished e1, which missed its deadline and was once parked', () => {
+	beforeEach(async () => {
+		withEntry({
+			status_group: 'done',
+			status: 'done',
+			parked: false,
+			revisit_at: '2026-11-27T00:00:00.000Z',
+			park_reason: 'Waited on a review',
+			deadline_at: '2026-11-28T00:00:00.000Z',
+			deadline_state: 'missed'
+		});
+		await show();
+	});
+	afterEach(() => clearMocks());
+
+	it('Then Deadline reads missed', () => {
+		const shown = row('Deadline')!.querySelector<HTMLElement>('.deadline')!;
+		expect([shown.firstChild!.textContent, shown.dataset.state]).toEqual(['Missed', 'missed']);
+	});
+
+	it('Then it shows no park', () => {
+		expect([row('Parked'), row('Park reason')]).toEqual([null, null]);
+	});
+});
+
+describe('Given e1 parked until e2 finishes, with no reason', () => {
+	beforeEach(async () => {
+		withEntry({
+			parked: true,
+			wake_on: { entry: 'e2', title: 'Build it', finished: false }
+		});
+		await show();
+	});
+	afterEach(() => clearMocks());
+
+	it('Then Parked reads "Until this finishes:" over e2', () => {
+		const lines = [...row('Parked')!.querySelector('dd')!.children].map((c) =>
+			c.textContent!.replace(/\s+/g, ' ').trim()
+		);
+		expect(lines).toEqual(['Until this finishes:', 'e2 Build it']);
+	});
+
+	it('Then it has no Park reason row', () => {
+		expect(row('Park reason')).toBeNull();
 	});
 });

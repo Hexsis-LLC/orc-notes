@@ -141,7 +141,7 @@ mod given_entries_needing_the_human_in_two_workspaces {
                 .map(|g| {
                     (
                         g.workspace,
-                        g.entries.into_iter().map(|e| e.title).collect(),
+                        g.entries.into_iter().map(|e| e.summary.title).collect(),
                     )
                 })
                 .collect();
@@ -161,6 +161,44 @@ mod given_entries_needing_the_human_in_two_workspaces {
         fn then_no_item_carries_the_note_text() {
             let json = serde_json::to_string(&act()).unwrap();
             assert!(!json.contains("Pick one."));
+        }
+    }
+}
+
+mod given_an_entry_asked_at_a_known_time {
+    use super::*;
+
+    // e1 asked in "test", its one version written on 10 December at 09:00.
+    fn setup() -> TestWorkspace {
+        let mut test = TestWorkspace::new();
+        let home = test.workspace.clone();
+        let s1 = start_session(&mut test, "s1");
+        add_asked(&mut test, &home, &s1, "Asked");
+        test.write(|tx| {
+            tx.execute(
+                "UPDATE entry_versions SET written_at = '2026-12-10T09:00:00.000Z'",
+                [],
+            )?;
+            Ok(())
+        });
+        test
+    }
+
+    mod when_waiting_on_you_is_read {
+        use super::*;
+
+        fn act() -> overview::Waiting {
+            let mut test = setup();
+            test.read(overview::waiting_on_you)
+        }
+
+        #[test]
+        fn then_the_entry_carries_when_it_began_waiting() {
+            let waiting = act();
+            assert_eq!(
+                waiting.workspaces[0].entries[0].waiting_since.as_deref(),
+                Some("2026-12-10T09:00:00.000Z")
+            );
         }
     }
 }

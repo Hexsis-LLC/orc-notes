@@ -18,11 +18,18 @@ const PC: &str = "0193a1b2-0000-7000-8000-0000000000bb";
 /// The seeded data folder as the PC's, connected beside the Mac, holding
 /// a copy of the Mac that has a workspace `ws` too.
 fn with_a_copy_of_the_mac() -> Seeded {
+    with_a_copy_of_the_mac_after("SELECT 1")
+}
+
+/// As [`with_a_copy_of_the_mac`], running `sql` on the seeded database
+/// before the copy is taken, so both hold its change.
+fn with_a_copy_of_the_mac_after(sql: &str) -> Seeded {
     let seeded = seeded();
     let dir = seeded.dir.path();
     let copy = orcnotes::copies::copy_dir(dir, MAC);
     std::fs::create_dir_all(&copy).unwrap();
     let conn = rusqlite::Connection::open(dir.join("orcnotes.db")).unwrap();
+    conn.execute_batch(sql).unwrap();
     conn.execute(
         "VACUUM INTO ?1",
         [copy.join("orcnotes.db").to_string_lossy().into_owned()],
@@ -391,5 +398,78 @@ mod given_a_copy_of_the_mac_in_settings_workspaces {
         let seeded = with_a_copy_of_the_mac();
         let preview = commands::workspace_delete_preview(&seeded.state, Some(MAC), "ws").unwrap();
         assert_eq!(preview["entries"], 3);
+    }
+}
+
+mod given_e1_parked_on_e2_with_a_deadline_here_and_on_the_mac {
+    use super::*;
+
+    // e1, which waits on the human, is parked until 2099 or until e2
+    // finishes, with a reason, and is due in 2099; the Mac's copy holds the
+    // same.
+    fn setup() -> Seeded {
+        with_a_copy_of_the_mac_after(
+            "UPDATE entries SET revisit_at = '2099-01-01T00:00:00.000Z',
+                    wake_on_id = (SELECT id FROM entries WHERE number = 2),
+                    park_reason = 'Until the build lands',
+                    deadline_at = '2099-01-02T00:00:00.000Z'
+              WHERE number = 1",
+        )
+    }
+
+    /// The park and deadline fields of an entry's JSON, with whether it
+    /// carries `waiting_since`.
+    fn fields(entry: &Value) -> Value {
+        json!({
+            "waiting_since": entry["waiting_since"].is_string(),
+            "deadline_at": entry["deadline_at"],
+            "deadline_state": entry["deadline_state"],
+            "parked": entry["parked"],
+            "revisit_at": entry["revisit_at"],
+            "wake_on": entry["wake_on"],
+            "park_reason": entry["park_reason"],
+        })
+    }
+
+    fn expected(waiting_since: bool) -> Value {
+        json!({
+            "waiting_since": waiting_since,
+            "deadline_at": "2099-01-02T00:00:00.000Z",
+            "deadline_state": "later",
+            "parked": true,
+            "revisit_at": "2099-01-01T00:00:00.000Z",
+            "wake_on": {"entry": "e2", "title": "Build it", "finished": false},
+            "park_reason": "Until the build lands",
+        })
+    }
+
+    #[test]
+    fn when_waiting_on_you_is_read_then_each_machines_e1_carries_its_wait_park_and_deadline() {
+        let seeded = setup();
+
+        let waiting = commands::waiting_on_you(&seeded.state).unwrap();
+
+        let entries: Vec<Value> = waiting["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|group| fields(&group["entries"][0]))
+            .collect();
+        assert_eq!(entries, [expected(true), expected(true)]);
+    }
+
+    #[test]
+    fn when_e1_is_read_on_each_machine_then_it_carries_its_park_and_deadline() {
+        let seeded = setup();
+
+        let entries: Vec<Value> = [None, Some(MAC)]
+            .into_iter()
+            .map(|machine| {
+                let read = commands::entry(&seeded.state, machine, "ws", "e1").unwrap();
+                fields(&read["entry"])
+            })
+            .collect();
+
+        assert_eq!(entries, [expected(false), expected(false)]);
     }
 }

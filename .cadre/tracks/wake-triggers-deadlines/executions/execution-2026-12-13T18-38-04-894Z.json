@@ -13,7 +13,7 @@
   "executionId": "2026-12-13T18-38-04-894Z",
   "trackId": "wake-triggers-deadlines",
   "status": "in_progress",
-  "checkpoint": "P4:completed",
+  "checkpoint": "P5:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -815,15 +815,15 @@
       "dependencies": [
         "P4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "279e208a08d0923a1e2585ba80c803d5f8ab47f5",
+      "mergeCommit": "279e208a08d0923a1e2585ba80c803d5f8ab47f5",
+      "verification": "T5.1 to T5.3 complete. Review of PR #244, round 1 at 58943b7a: 0 High, 0 Medium, 4 Low, fixed at 279e208a, so the review is over. task check passed at 279e208a. origin/main is 63829afb, already in the branch.",
+      "approval": "Phase completion approved by the orchestrator under the owner's standing rules, with the owner's approval of the look on Glass Page version 2, by naming this proposal's SHA-256.",
       "blocker": null
     },
     "T5.1": {
@@ -834,16 +834,39 @@
       "dependencies": [
         "P4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "ba37652f926a81ef5060e3c5863df7b4222c2c13",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At ba37652f:\n- overview::waiting_on_you's entries carry waiting_since, the start of the entry's unbroken run of versions needing the human, as waiting::waiting_since reads it. They are a WaitingEntry that flattens EntrySummary, so the JSON is the summary plus waiting_since.\n- cargo test -p orcnotes-core --test overview: 18 passed. The new test failed to compile before the change.\n- scripts/test-desktop.sh --test other_machines_views: 24 passed. Two new tests check that e1, parked on e2 with a reason and a deadline, carries waiting_since, deadline_at, deadline_state, parked, revisit_at, wake_on and park_reason in waiting_on_you and in entry, on this machine and on the Mac's read-only copy. The waiting test failed with waiting_since forced to None. The entry test passed before the change, since entry already carried the six park and deadline fields, and now pins them.\n- The full scripts/test-desktop.sh passed, the boundary tests included.\n- cargo test -p orcnotes-core --test overview --test waiting --test app_reads passed.\n- cargo clippy -p orcnotes-core -p orcnotes-desktop --all-targets -- -D warnings and cargo fmt --check were clean, and scripts/check-names.sh passed after git add.\n- scripts/bench-desktop.sh: waiting_on_you averages 1.6 ms, and every read command averages under 50 ms.\n- The command list (ipc.rs, build.rs) and permissions are unchanged.",
+      "approval": "Phase approval mode: regular phase work runs under the implement invocation; the orchestrator approved this record by naming this proposal's SHA-256.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "waiting_since is added to the core's waiting_on_you read, not computed in the Tauri command, so this machine's groups and every copy's carry it through the same read.",
+          "The entry read needed no change: EntrySummary already serialized the six park and deadline fields."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T5.2, the front end.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/overview.rs",
+            "sha256": "800c79dafa63959b35f571ae4ecf07a18629cba52e8598910c6ca857de16148f"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/overview.rs",
+            "sha256": "63c1c797fa901e6ddb0a948753f88c6cc0a6e1c2cfdaf2374aee92f73b1e38bf"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/other_machines_views.rs",
+            "sha256": "2ca3b6e6a22d7547a94a530e35b16c4da22baefeb905f0ac0f8e7235ad893f8d"
+          }
+        ]
+      }
     },
     "T5.2": {
       "commitGroup": "app-views",
@@ -854,16 +877,70 @@
         "P4",
         "T5.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "58943b7a81e12f9ef3e6f9b8bb482141043d546d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 58943b7a:\n- Waiting on you's meta line reads how long each entry has waited, for example \"Waiting 2 days\" (WaitedFor.svelte), and its deadline (Deadline.svelte): \"Due in 5 hours\" in the accent when near, \"Overdue by 1 day\" in the warning style when passed. The exact local time is in the tooltip and in visually hidden text. The app's 30-second clock keeps them current.\n- Entry detail adds Parked (until a local date and time, and/or \"Until this finishes:\" over the linked trigger), Park reason, and Deadline (date and time, and where it stands, Met or Missed once finished). It offers no action.\n- The dev fixtures cover every deadline state, parks on a trigger and on a time, and ages of minutes, an hour and two days.\n- docs/design/desktop-app.md records the contract (EntrySummary, waiting_on_you's waiting_since) and a \"Waiting, parks, and deadlines\" section.\n- Vitest: 1299 passed. The new tests in time.test.ts, waiting.svelte.test.ts and EntryDetail.svelte.test.ts failed before the code, and states.test.ts failed under a mutation of the fixtures.\n- svelte-check and pnpm lint were clean, and pnpm test:layout passed 233. It first caught the longer meta line sticking out of Waiting on you below 720 px, fixed before the commit.\n- The svelte MCP docs were read, and svelte-autofixer reported nothing on Deadline, WaitedFor, EntryDetail and the waiting page. scripts/check-names.sh passed after git add.\nRound 1 of review (0 High, 0 Medium, 4 Low) was fixed at 279e208a:\n- e15 is parked on e12 alone, with no reason; states.test.ts failed before it. A component test pins \"Until this finishes:\" with no Park reason row.\n- Fake-timer tests pin the live deadline and age, and fail with now() swapped for Date.now().\n- Below 720 px of item width, the meta takes its own line, so Copy link stays on the title's line. The new layout test failed at 360, 480 and 640 px before the fix.\n- The design doc gives the 30-second tick and each parked fixture.\nAt 279e208a: Vitest 1304 passed, pnpm test:layout 234 passed, svelte-check and lint were clean, svelte-autofixer reported nothing, check-names passed, and CI's task check passed.",
+      "approval": "Phase approval mode: regular phase work runs under the implement invocation; the orchestrator approved this record by naming this proposal's SHA-256.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The deadline's state comes from the core, which alone knows the workspace's warning; the front end only turns near or later into passed once the deadline passes, so an open view stays right.",
+          "Times use the person's locale and time zone: localDateTime for a deadline or revisit, exactTime in tooltips and hidden text.",
+          "A Waiting on you item below 720 px of width puts the meta on its own line under the title, through a container query, keeping Copy link on the title's line."
+        ],
+        "failedApproaches": [
+          "\"Or until <entry> finishes\" on one line truncated the trigger's title to a few letters at every width; the words now sit on their own line above the link."
+        ],
+        "openQuestions": [],
+        "nextAction": "T5.3, the manual verification.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/format/Deadline.svelte",
+            "sha256": "f3ec5f6b20722bd1c0002f46a4359b4c1ac6acfccafa0898adb1ace0618c3a92"
+          },
+          {
+            "path": "apps/desktop/src/lib/format/WaitedFor.svelte",
+            "sha256": "52eaac4bd621d5412c300f3c1b91efcf1fbd4cc6bbac9843a1fd430d0ce6122d"
+          },
+          {
+            "path": "apps/desktop/src/lib/format/time.ts",
+            "sha256": "1d2e9ab4d95294e2fac95a2993a5f891e2ef48620914645167d4b68669e75f7b"
+          },
+          {
+            "path": "apps/desktop/src/routes/waiting/+page.svelte",
+            "sha256": "974069ab3123afff4376c01fc088419687b4f51bb11dc3aff10c64408dabfe27"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entry/EntryDetail.svelte",
+            "sha256": "332dd328301560e1807725bfa5c2ecb7a7031e229e533a69b5679c51236c6969"
+          },
+          {
+            "path": "apps/desktop/src/lib/api/fixtures/index.ts",
+            "sha256": "47d6aa9c06f65b884c4933d1e2f54c0095052c6f252982d2fbcd11b3613cb0b6"
+          },
+          {
+            "path": "apps/desktop/src/lib/api/fixtures/data.ts",
+            "sha256": "b9e24ab03c4731d4693fd1726ce22073ff69aa6ade4387f085a66f16713fb77c"
+          },
+          {
+            "path": "apps/desktop/src/lib/api/types.ts",
+            "sha256": "6be0d28854badaa41736390fbdf8f626a105544cd2c92f559c7572017eb7050f"
+          },
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "4bc7d9dfec929885ec70be403a2f48300e82714cd572f67c553d8ff619d1c23d"
+          },
+          {
+            "path": "apps/desktop/tests/layout/waiting.spec.ts",
+            "sha256": "3cdfd81e9e9d1c8ee689b7ed9104b8f18951741806761e6dd0cc41b65affbb10"
+          }
+        ]
+      }
     },
     "T5.3": {
       "id": "T5.3",
@@ -874,15 +951,15 @@
         "T5.1",
         "T5.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "279e208a08d0923a1e2585ba80c803d5f8ab47f5",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Headless Chromium (Playwright's installed build) over the app's dev fixtures, served by vite dev on a port of its own (20000 + pid mod 20000), with a temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR. Nothing captured or opened on the owner's desktop.\n- Time zone: the machine's own, Asia/Kolkata, UTC+05:30. The browser reported Asia/Calcutta, the same zone. Neither Playwright's timezoneId nor TZ was set (TIMEZONE.txt).\n- At 279e208a: Waiting on you and e13's entry view at 360 and 1200 px, light and dark, plus e15 at 1200 px light, each in an 800 px window and as a whole view.\n- Waiting on you shows ages of 23 minutes (e30), 1 hour (e23) and 2 days (s9). e30's deadline is near (\"Due in 4 hours\", accent) and e23's has passed (\"Overdue by 1 day\", warning style). Omarchy's read-only copy shows e30 with its age and deadline.\n- e13 is parked until a local date and time, or until e12 finishes (linked), with its reason and a near deadline under its local date and time. e15 is parked on e12 alone, with no Park reason row.\n- The owner approved the look on Glass Page, version 2 (these shots at 279e208a), on 2026-12-15, with no comments.\n- The read-only boundary tests passed in scripts/test-desktop.sh, and no command or permission was added.\n- Not run: nothing from the plan's list was skipped.",
+      "approval": "Phase-mode manual verification: the owner approved the look on Glass Page, version 2, on 2026-12-15, as relayed by the orchestrator; the orchestrator approved this record under the owner's standing rules by naming this proposal's SHA-256.",
       "blocker": null
     },
     "P6": {

@@ -15,6 +15,7 @@ import type {
 	LogLine,
 	Harness,
 	SessionOverview,
+	WaitingEntry,
 	OtherMachine,
 	SyncedNow,
 	MapResult,
@@ -184,7 +185,7 @@ export const api = {
 			total: number;
 			workspaces: {
 				workspace: string;
-				entries: EntrySummary[];
+				entries: WaitingEntry[];
 				machine: MachineRef | null;
 				read_only: boolean;
 			}[];

@@ -3,6 +3,8 @@
  * hover (FR-004). Times arrive as RFC 3339 strings in UTC, and every one is
  * shown in the person's own time zone, never in UTC.
  */
+import type { DeadlineState } from '$lib/api';
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
@@ -57,4 +59,48 @@ export function shortTime(iso: string, now: number): string {
 	if (elapsed < DAY) return `${Math.floor(elapsed / HOUR)}h`;
 	if (elapsed < 30 * DAY) return `${Math.floor(elapsed / DAY)}d`;
 	return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(then);
+}
+
+/**
+ * The date and time in the person's time zone, to the minute, such as
+ * "18 Dec 2026, 09:00", for a time people plan around, like a deadline.
+ */
+export function localDateTime(iso: string): string {
+	return new Intl.DateTimeFormat(undefined, {
+		day: 'numeric',
+		month: 'short',
+		year: 'numeric',
+		hour: '2-digit',
+		minute: '2-digit'
+	}).format(Date.parse(iso));
+}
+
+/** A length of time in words, to its largest whole unit: "under a minute", "5 minutes", "1 hour", "2 days". */
+function span(ms: number): string {
+	const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`;
+	if (ms < MINUTE) return 'under a minute';
+	if (ms < HOUR) return count(Math.floor(ms / MINUTE), 'minute');
+	if (ms < DAY) return count(Math.floor(ms / HOUR), 'hour');
+	return count(Math.floor(ms / DAY), 'day');
+}
+
+/** How long an entry has waited on the person since `iso`: "Waiting 2 days" (wake-triggers-deadlines FR-027). */
+export function waitedFor(iso: string, now: number): string {
+	return `Waiting ${span(Math.max(0, now - Date.parse(iso)))}`;
+}
+
+/** A deadline against now: "Due in 5 hours", or "Overdue by 1 day" once it has passed. */
+export function dueText(iso: string, now: number): string {
+	const left = Date.parse(iso) - now;
+	return left > 0 ? `Due in ${span(left)}` : `Overdue by ${span(-left)}`;
+}
+
+/**
+ * An entry's deadline state now: the state the core read, except that an
+ * unfinished entry's deadline that has passed since reads as passed, so the
+ * view stays right while it's open.
+ */
+export function deadlineNow(state: DeadlineState, iso: string, now: number): DeadlineState {
+	if ((state === 'near' || state === 'later') && Date.parse(iso) <= now) return 'passed';
+	return state;
 }
