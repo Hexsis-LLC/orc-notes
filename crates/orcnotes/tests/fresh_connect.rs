@@ -1,0 +1,876 @@
+//! A fresh connect to the same sync service under a new identity
+//! (sync-service FR-041, AC-036, issue #235), through the in-process
+//! service: the mac, whose workspace `repo` is, with the session s1; the
+//! pc, a checkout of the same repository that links it, with the session
+//! p1 and the harness `pi` registered only there; and the box, which
+//! doesn't link `repo` and holds the mac's work in its copy.
+//!
+//! The admin removes a machine and adds it again, so it connects afresh
+//! under a new identity. It sends no snapshot of a linked workspace: it
+//! records its link again, naming its former identity, and every other
+//! machine holds the workspace where it did, applying the new identity's
+//! writes there and taking them as the former identity's wherever a session
+//! or a sync conflict names that one. While a write to a linked workspace
+//! waits unsent, the connect is refused with `SYNC_LINKED_UNSENT`, unless a
+//! person abandons them with `--abandon-unsent` at a terminal.
+
+mod support;
+
+use orcnotes_core::clock;
+use serde_json::Value;
+use support::Env;
+use support::sync_service::SyncService;
+use support::terminal::{Stdout, TerminalRun, run_at_terminal};
+
+const ORIGIN: &str = "git@github.com:Acme/App.git";
+const MOVED: &str = "The mac is off for the night; the pc carries on.";
+const LINE: &str = "Written under the new identity.";
+const WHY: &str = "The mac deleted the entry the line was about.";
+
+fn set_origin(env: &Env) {
+    std::fs::write(
+        env.repo.join(".git/config"),
+        format!("[core]\n\tbare = false\n[remote \"origin\"]\n\turl = {ORIGIN}\n"),
+    )
+    .unwrap();
+}
+
+/// The arguments of a connect to `service` with `token`, sharing.
+fn connect_args(service: &SyncService, token: &str) -> Vec<String> {
+    [
+        "sync",
+        "connect",
+        &service.url(),
+        "--token",
+        token,
+        "--share-workspaces",
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
+fn connect(env: &Env, service: &SyncService, token: &str) {
+    let args = connect_args(service, token);
+    env.ok(&args.iter().map(String::as_str).collect::<Vec<_>>());
+}
+
+/// The three machines, caught up, with their identities on the service.
+struct Machines {
+    service: SyncService,
+    mac: Env,
+    pc: Env,
+    bx: Env,
+    mac_uid: String,
+    pc_uid: String,
+}
+
+impl Machines {
+    /// Each machine syncs, in the order mac, pc, box, and the mac and pc
+    /// once more, so every machine has received every operation.
+    fn sync_all(&self) {
+        for env in [&self.mac, &self.pc, &self.bx, &self.mac, &self.pc] {
+            env.ok(&["sync", "now"]);
+        }
+    }
+}
+
+/// The mac, with the workspace `repo`, its session s1 and the entry e1; the
+/// pc, linked to it, with its session p1 and the harness `pi`; and the box;
+/// all caught up.
+fn setup() -> Machines {
+    let service = SyncService::start();
+    let (mac_uid, token) = service.add_machine("mac");
+    let mac = Env::new();
+    set_origin(&mac);
+    mac.ok(&["init"]);
+    mac.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+    mac.ack_pending("s1");
+    mac.write(&[
+        "entry",
+        "add",
+        "Ship the parser",
+        "--workflow",
+        "work",
+        "--status",
+        "todo",
+    ]);
+    connect(&mac, &service, &token);
+    mac.ok(&["sync", "now"]);
+    let (pc_uid, token) = service.add_machine("pc");
+    let pc = Env::new();
+    set_origin(&pc);
+    connect(&pc, &service, &token);
+    pc.ok(&["sync", "now"]);
+    pc.ok(&[
+        "workspace",
+        "link",
+        "repo",
+        "--reason",
+        "Work on the parser from the pc too.",
+    ]);
+    pc.ok(&["harness", "add", "pi", "--name", "Pi"]);
+    pc.ok(&["session", "start", "p1", "--harness", "codex"]);
+    pc.ack_pending("p1");
+    pc.ok(&["sync", "now"]);
+    let (_, token) = service.add_machine("box");
+    let bx = Env::new();
+    connect(&bx, &service, &token);
+    let machines = Machines {
+        service,
+        mac,
+        pc,
+        bx,
+        mac_uid,
+        pc_uid,
+    };
+    machines.sync_all();
+    machines
+}
+
+/// The admin removes the machine `uid`, which `env` runs, and adds it
+/// again under the same name: `env` learns of the removal, leaves, and
+/// returns the new identity's connect token, and the identity's ID.
+fn remove_and_add_again(machines: &Machines, env: &Env, uid: &str, name: &str) -> (String, String) {
+    machines.service.remove(uid);
+    env.ok(&["sync", "status"]);
+    env.ok(&["sync", "disconnect", "--reason", "Removed from sync."]);
+    let (uid, token) = machines.service.add_machine(name);
+    (token, uid)
+}
+
+/// [`remove_and_add_again`], then `env` connects afresh as the new
+/// identity: its ID.
+fn connect_again(machines: &Machines, env: &Env, uid: &str, name: &str) -> String {
+    let (token, uid) = remove_and_add_again(machines, env, uid, name);
+    connect(env, &machines.service, &token);
+    uid
+}
+
+/// Runs a command with `--json`, whatever its outcome, and returns its
+/// envelope.
+fn envelope(env: &Env, args: &[&str]) -> Value {
+    let mut all = vec!["--json"];
+    all.extend_from_slice(args);
+    env.run(&all).json()
+}
+
+/// Runs a command with `--json`, requiring success, and returns its data.
+fn data(env: &Env, args: &[&str]) -> Value {
+    let mut all = vec!["--json"];
+    all.extend_from_slice(args);
+    let run = env.run(&all);
+    assert_eq!(run.code, 0, "{all:?} failed: {}{}", run.stdout, run.stderr);
+    run.json()["data"].clone()
+}
+
+/// Runs a command in `session` with `--json`, requiring success.
+fn data_in(env: &Env, session: &str, args: &[&str]) -> Value {
+    let mut all = vec!["--session", session];
+    all.extend_from_slice(args);
+    data(env, &all)
+}
+
+/// The texts of the log lines `env` holds of `repo`: its own, or, on the
+/// box, in its copy of the mac.
+fn log_texts(env: &Env, copy: bool) -> Vec<String> {
+    let args: &[&str] = if copy {
+        &["--machine", "mac", "--workspace", "repo", "log"]
+    } else {
+        &["log"]
+    };
+    data(env, args)["log_lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line["text"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The IDs of the sync conflicts `env` lists.
+fn conflict_ids(env: &Env) -> Vec<String> {
+    let shown = data(env, &["sync", "show"]);
+    shown["conflicts"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{shown}"))
+        .iter()
+        .map(|conflict| {
+            conflict["id"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{conflict}"))
+                .to_owned()
+        })
+        .collect()
+}
+
+/// The global ID of the workspace `repo` that `env` holds.
+fn repo_gid(env: &Env) -> String {
+    rusqlite::Connection::open(env.data.join("orcnotes.db"))
+        .unwrap()
+        .query_row(
+            "SELECT gid FROM workspaces WHERE name = 'repo'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// The envelopes of the operations of the kind `kind` the machine `uid`
+/// sent the service for the workspace `repo`.
+fn sent_of(machines: &Machines, uid: &str, kind: &str) -> Vec<Value> {
+    let repo = repo_gid(&machines.mac);
+    let conn = rusqlite::Connection::open(machines.service.database()).unwrap();
+    let mut stmt = conn
+        .prepare(
+            "SELECT o.envelope FROM operations o JOIN machines m ON m.id = o.machine_id
+              WHERE m.uid = ?1 AND o.kind = ?2 AND o.workspace = ?3 ORDER BY o.seq",
+        )
+        .unwrap();
+    stmt.query_map(rusqlite::params![uid, kind, repo], |row| {
+        row.get::<_, String>(0)
+    })
+    .unwrap()
+    .map(|envelope| serde_json::from_str(&envelope.unwrap()).unwrap())
+    .collect()
+}
+
+/// Marks `env` unable to reach the service, so its writes wait unsent.
+fn go_offline(env: &Env) {
+    env.sql(&format!(
+        "INSERT INTO sync_state (key, value) VALUES ('{}', '{}')
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        orcnotes_core::sync::outbox::SEND_FAILED_KEY,
+        clock::now()
+    ));
+}
+
+/// How many log lines of `env` in `repo` wait unsent in its outbox.
+fn unsent_in_repo(env: &Env) -> i64 {
+    let gid = repo_gid(env);
+    rusqlite::Connection::open(env.data.join("orcnotes.db"))
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM sync_outbox
+              WHERE sent_at IS NULL AND workspace = ?1 AND kind = 'log.add'",
+            [gid],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+mod given_the_mac_connects_again_as_a_new_machine {
+    use super::*;
+
+    /// The machines, and the mac's new identity.
+    fn setup() -> (Machines, String) {
+        let machines = super::setup();
+        let uid = machines.mac_uid.clone();
+        let new = connect_again(&machines, &machines.mac, &uid, "mac");
+        machines.sync_all();
+        (machines, new)
+    }
+
+    #[test]
+    fn then_it_sends_no_snapshot_of_repo() {
+        let (machines, new) = setup();
+
+        assert_eq!(
+            sent_of(&machines, &new, "workspace.snapshot"),
+            Vec::<Value>::new()
+        );
+    }
+
+    #[test]
+    fn then_it_records_its_link_of_repo_again() {
+        let (machines, new) = setup();
+
+        assert_eq!(sent_of(&machines, &new, "workspace.link").len(), 1);
+    }
+
+    #[test]
+    fn then_its_link_names_its_former_identity() {
+        let (machines, new) = setup();
+
+        let link = &sent_of(&machines, &new, "workspace.link")[0];
+
+        assert_eq!(
+            link["body"]["former"],
+            serde_json::json!([machines.mac_uid]),
+            "{link}"
+        );
+    }
+
+    #[test]
+    fn then_its_link_is_at_body_version_2() {
+        let (machines, new) = setup();
+
+        let link = &sent_of(&machines, &new, "workspace.link")[0];
+
+        assert_eq!(link["body"]["v"], 2, "{link}");
+    }
+
+    mod when_it_logs_a_line_in_s1 {
+        use super::*;
+
+        fn act() -> Machines {
+            let (machines, _) = setup();
+            data_in(&machines.mac, "s1", &["log", "add", LINE]);
+            machines.sync_all();
+            machines
+        }
+
+        #[test]
+        fn then_the_pc_holds_the_line() {
+            let machines = act();
+
+            assert!(log_texts(&machines.pc, false).contains(&LINE.to_owned()));
+        }
+
+        #[test]
+        fn then_the_boxs_copy_of_the_mac_holds_the_line() {
+            let machines = act();
+
+            assert!(log_texts(&machines.bx, true).contains(&LINE.to_owned()));
+        }
+    }
+}
+
+mod given_the_pc_connects_again_as_a_new_machine {
+    use super::*;
+
+    /// The machines, and the pc's new identity.
+    fn setup() -> (Machines, String) {
+        let machines = super::setup();
+        let uid = machines.pc_uid.clone();
+        let new = connect_again(&machines, &machines.pc, &uid, "pc");
+        machines.sync_all();
+        (machines, new)
+    }
+
+    #[test]
+    fn then_it_sends_no_snapshot_of_repo() {
+        let (machines, new) = setup();
+
+        assert_eq!(
+            sent_of(&machines, &new, "workspace.snapshot"),
+            Vec::<Value>::new()
+        );
+    }
+
+    #[test]
+    fn then_it_records_its_link_of_repo_again() {
+        let (machines, new) = setup();
+
+        assert_eq!(sent_of(&machines, &new, "workspace.link").len(), 1);
+    }
+
+    mod when_it_logs_a_line_in_p1 {
+        use super::*;
+
+        fn act() -> Machines {
+            let (machines, _) = setup();
+            data_in(&machines.pc, "p1", &["log", "add", LINE]);
+            machines.sync_all();
+            machines
+        }
+
+        #[test]
+        fn then_the_mac_holds_the_line() {
+            let machines = act();
+
+            assert!(log_texts(&machines.mac, false).contains(&LINE.to_owned()));
+        }
+
+        #[test]
+        fn then_the_boxs_copy_of_the_mac_holds_the_line() {
+            let machines = act();
+
+            assert!(log_texts(&machines.bx, true).contains(&LINE.to_owned()));
+        }
+    }
+}
+
+/// A link written before this build, at body version 1, names no former
+/// identity: a plain link stays at version 1, so no reader stops at it.
+mod given_the_pcs_first_link_of_repo {
+    use super::*;
+
+    #[test]
+    fn then_it_is_at_body_version_1() {
+        let machines = setup();
+        let uid = machines.pc_uid.clone();
+
+        let link = &sent_of(&machines, &uid, "workspace.link")[0];
+
+        assert_eq!(link["body"]["v"], 1, "{link}");
+    }
+}
+
+/// The pc logs a line in p1 that can't reach the service, then the admin
+/// removes it and adds it again.
+mod given_the_pc_has_an_unsent_line_in_repo_when_it_is_added_again {
+    use super::*;
+
+    /// The machines, and the new identity's connect token.
+    fn setup() -> (Machines, String) {
+        let machines = super::setup();
+        go_offline(&machines.pc);
+        data_in(&machines.pc, "p1", &["log", "add", LINE]);
+        let uid = machines.pc_uid.clone();
+        let (token, _) = remove_and_add_again(&machines, &machines.pc, &uid, "pc");
+        (machines, token)
+    }
+
+    mod when_it_connects_again {
+        use super::*;
+
+        fn act() -> (Machines, Value) {
+            let (machines, token) = setup();
+            let args = connect_args(&machines.service, &token);
+            let refused = envelope(
+                &machines.pc,
+                &args.iter().map(String::as_str).collect::<Vec<_>>(),
+            );
+            (machines, refused)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_sync_linked_unsent() {
+            let (_machines, refused) = act();
+
+            assert_eq!(refused["error"]["code"], "SYNC_LINKED_UNSENT", "{refused}");
+        }
+
+        #[test]
+        fn then_the_refusal_names_repo() {
+            let (_machines, refused) = act();
+
+            assert_eq!(
+                refused["error"]["details"]["workspaces"],
+                serde_json::json!(["repo"]),
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn then_the_refusal_names_the_command_that_abandons_them() {
+            let (_machines, refused) = act();
+
+            assert!(
+                refused["error"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("--abandon-unsent"),
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn then_the_line_still_waits_unsent() {
+            let (machines, _) = act();
+
+            assert_eq!(unsent_in_repo(&machines.pc), 1);
+        }
+
+        #[test]
+        fn then_it_stays_unconnected() {
+            let (machines, _) = act();
+
+            let status = data(&machines.pc, &["sync", "status"]);
+
+            assert_eq!(status["connected"], false, "{status}");
+        }
+    }
+
+    #[test]
+    fn when_it_connects_again_abandoning_them_with_json_then_it_is_refused_as_human_only() {
+        let (machines, token) = setup();
+        let mut args = connect_args(&machines.service, &token);
+        args.push("--abandon-unsent".to_owned());
+
+        let refused = envelope(
+            &machines.pc,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+
+        assert_eq!(refused["error"]["code"], "HUMAN_ONLY", "{refused}");
+    }
+
+    #[test]
+    fn when_it_connects_again_abandoning_them_off_a_terminal_then_it_is_refused_as_human_only() {
+        let (machines, token) = setup();
+        let mut args = connect_args(&machines.service, &token);
+        args.push("--abandon-unsent".to_owned());
+
+        let run = run_at_terminal(
+            &machines.pc,
+            &machines.pc.repo,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+            b"repo\n",
+            Stdout::Pipe,
+        );
+
+        assert!(
+            run.stderr.starts_with("error: Only the user can drop"),
+            "{run:?}"
+        );
+    }
+
+    #[test]
+    fn when_it_connects_again_abandoning_them_typing_another_name_then_it_is_refused_as_not_confirmed()
+     {
+        let (machines, token) = setup();
+
+        let run = abandon_at_terminal(&machines, &token, "radish");
+
+        assert_eq!(
+            run.stderr.lines().next().unwrap(),
+            "error: Nothing was changed: you typed 'radish', not 'repo'."
+        );
+    }
+
+    mod when_it_connects_again_abandoning_them_typing_each_name {
+        use super::*;
+
+        fn act() -> (Machines, TerminalRun) {
+            let (machines, token) = setup();
+            let run = abandon_at_terminal(&machines, &token, "repo");
+            (machines, run)
+        }
+
+        #[test]
+        fn then_it_connects() {
+            let (_machines, run) = act();
+
+            assert!(run.terminal.contains("Connected this machine"), "{run:?}");
+        }
+
+        #[test]
+        fn then_the_line_no_longer_waits_unsent() {
+            let (machines, _) = act();
+
+            assert_eq!(unsent_in_repo(&machines.pc), 0);
+        }
+    }
+
+    /// A connect, abandoning the unsent writes to linked workspaces, run at
+    /// a terminal where the person types `typed`.
+    fn abandon_at_terminal(machines: &Machines, token: &str, typed: &str) -> TerminalRun {
+        let mut args = connect_args(&machines.service, token);
+        args.push("--abandon-unsent".to_owned());
+        run_at_terminal(
+            &machines.pc,
+            &machines.pc.repo,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+            format!("{typed}\n").as_bytes(),
+            Stdout::Terminal,
+        )
+    }
+}
+
+/// The mac, which first shared `repo`, logs a line in s1 that can't reach
+/// the service, then the admin removes it and adds it again: `repo` is
+/// linked, by the pc, so the line counts as a linked workspace's.
+mod given_the_mac_has_an_unsent_line_in_repo_when_it_is_added_again {
+    use super::*;
+
+    #[test]
+    fn when_it_connects_again_then_it_is_refused_as_sync_linked_unsent() {
+        let machines = super::setup();
+        go_offline(&machines.mac);
+        data_in(&machines.mac, "s1", &["log", "add", LINE]);
+        let uid = machines.mac_uid.clone();
+        let (token, _) = remove_and_add_again(&machines, &machines.mac, &uid, "mac");
+        let args = connect_args(&machines.service, &token);
+
+        let refused = envelope(
+            &machines.mac,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+
+        assert_eq!(refused["error"]["code"], "SYNC_LINKED_UNSENT", "{refused}");
+    }
+}
+
+/// Issue #235: s1 moves to the pc, which the admin then removes and adds
+/// again; the pc connects afresh under a new identity and logs a line in
+/// s1, which names the pc's former identity.
+mod given_s1_moved_to_the_pc_when_the_pc_connects_again_as_a_new_machine {
+    use super::*;
+
+    /// The machines, with s1 moved to the pc, which connected again
+    /// `times` times.
+    fn setup(times: usize) -> Machines {
+        let mut machines = super::setup();
+        let moved = envelope(
+            &machines.pc,
+            &[
+                "session",
+                "resume",
+                "s1",
+                "--reason",
+                MOVED,
+                "--harness",
+                "pi",
+            ],
+        );
+        assert_eq!(moved["ok"], true, "{moved}");
+        machines.pc.ack_pending("s1");
+        machines.sync_all();
+        for _ in 0..times {
+            let uid = machines.pc_uid.clone();
+            machines.pc_uid = connect_again(&machines, &machines.pc, &uid, "pc");
+            machines.sync_all();
+        }
+        machines
+    }
+
+    mod when_it_logs_a_line_in_s1 {
+        use super::*;
+
+        fn act() -> Machines {
+            let machines = setup(1);
+            data_in(&machines.pc, "s1", &["log", "add", LINE]);
+            machines.sync_all();
+            machines
+        }
+
+        #[test]
+        fn then_the_mac_holds_the_line() {
+            let machines = act();
+
+            assert!(log_texts(&machines.mac, false).contains(&LINE.to_owned()));
+        }
+
+        #[test]
+        fn then_the_boxs_copy_of_the_mac_holds_the_line() {
+            let machines = act();
+
+            assert!(log_texts(&machines.bx, true).contains(&LINE.to_owned()));
+        }
+
+        #[test]
+        fn then_the_mac_lists_no_conflict() {
+            let machines = act();
+
+            assert_eq!(conflict_ids(&machines.mac), Vec::<String>::new());
+        }
+
+        #[test]
+        fn then_the_box_lists_no_conflict() {
+            let machines = act();
+
+            assert_eq!(conflict_ids(&machines.bx), Vec::<String>::new());
+        }
+    }
+
+    /// The pc connects again twice, so its identity changes from the one s1
+    /// moved to, to a second, to a third.
+    mod when_it_connects_again_twice_and_logs_a_line_in_s1 {
+        use super::*;
+
+        fn act() -> Machines {
+            let machines = setup(2);
+            data_in(&machines.pc, "s1", &["log", "add", LINE]);
+            machines.sync_all();
+            machines
+        }
+
+        #[test]
+        fn then_the_mac_holds_the_line() {
+            let machines = act();
+
+            assert!(log_texts(&machines.mac, false).contains(&LINE.to_owned()));
+        }
+
+        #[test]
+        fn then_the_boxs_copy_of_the_mac_holds_the_line() {
+            let machines = act();
+
+            assert!(log_texts(&machines.bx, true).contains(&LINE.to_owned()));
+        }
+    }
+}
+
+/// Issue #235: the mac drops and deletes e1 and syncs; the pc, before
+/// receiving it, logs a line about e1 in p1, which reaches the service; the
+/// admin removes the pc and adds it again, and the pc connects afresh and
+/// logs a second line in p1 before it receives the delete. The pc's first
+/// line conflicts under its former identity, and the second, its new
+/// identity's, is held with it.
+mod given_the_pcs_line_conflicts_after_it_connects_again_as_a_new_machine {
+    use super::*;
+
+    const SECOND: &str = "The second line, under the new identity.";
+
+    fn setup() -> Machines {
+        let machines = super::setup();
+        let Machines { mac, pc, .. } = &machines;
+        data_in(
+            mac,
+            "s1",
+            &[
+                "entry",
+                "status",
+                "e1",
+                "dropped",
+                "--reason",
+                "Shipped elsewhere.",
+            ],
+        );
+        data_in(
+            mac,
+            "s1",
+            &["entry", "delete", "e1", "--reason", "Shipped."],
+        );
+        mac.ok(&["sync", "now"]);
+        data_in(pc, "p1", &["log", "add", LINE, "--entry", "e1"]);
+        let uid = machines.pc_uid.clone();
+        connect_again(&machines, pc, &uid, "pc");
+        data_in(pc, "p1", &["log", "add", SECOND]);
+        machines.sync_all();
+        machines
+    }
+
+    mod when_every_machine_catches_up {
+        use super::*;
+
+        #[test]
+        fn then_the_mac_holds_the_second_line_with_the_conflict() {
+            let machines = setup();
+
+            assert!(!log_texts(&machines.mac, false).contains(&SECOND.to_owned()));
+        }
+
+        #[test]
+        fn then_the_boxs_copy_holds_the_second_line_with_the_conflict() {
+            let machines = setup();
+
+            assert!(!log_texts(&machines.bx, true).contains(&SECOND.to_owned()));
+        }
+
+        #[test]
+        fn then_the_pc_holds_the_second_line_with_the_conflict() {
+            let machines = setup();
+
+            assert!(!log_texts(&machines.pc, false).contains(&SECOND.to_owned()));
+        }
+    }
+
+    mod when_the_pc_drops_it {
+        use super::*;
+
+        fn act() -> (Machines, Value) {
+            let machines = setup();
+            let id = conflict_ids(&machines.pc)[0].clone();
+            let settled = envelope(
+                &machines.pc,
+                &["sync", "settle", &id, "--drop", "--reason", WHY],
+            );
+            machines.sync_all();
+            (machines, settled)
+        }
+
+        #[test]
+        fn then_it_is_settled() {
+            let (_machines, settled) = act();
+
+            assert_eq!(settled["ok"], true, "{settled}");
+        }
+
+        #[test]
+        fn then_the_mac_lists_no_conflict() {
+            let (machines, _) = act();
+
+            assert_eq!(conflict_ids(&machines.mac), Vec::<String>::new());
+        }
+
+        #[test]
+        fn then_the_box_lists_no_conflict() {
+            let (machines, _) = act();
+
+            assert_eq!(conflict_ids(&machines.bx), Vec::<String>::new());
+        }
+    }
+}
+
+/// The mac is removed and connects again before it receives the pc's link,
+/// so `repo` is unlinked as it sees it and it sends a snapshot of `repo`,
+/// which reaches the pc, where `repo` is linked.
+mod given_the_mac_connects_again_before_it_receives_the_pcs_link {
+    use super::*;
+
+    /// The machines, and the mac's new identity.
+    fn setup() -> (SyncService, Env, Env, String) {
+        let service = SyncService::start();
+        let (uid, token) = service.add_machine("mac");
+        let mac = Env::new();
+        set_origin(&mac);
+        mac.ok(&["init"]);
+        connect(&mac, &service, &token);
+        mac.ok(&["sync", "now"]);
+        let (_, token) = service.add_machine("pc");
+        let pc = Env::new();
+        set_origin(&pc);
+        connect(&pc, &service, &token);
+        pc.ok(&["sync", "now"]);
+        pc.ok(&[
+            "workspace",
+            "link",
+            "repo",
+            "--reason",
+            "Work on the parser from the pc too.",
+        ]);
+        pc.ok(&["sync", "now"]);
+        service.remove(&uid);
+        mac.ok(&["sync", "status"]);
+        mac.ok(&["sync", "disconnect", "--reason", "Removed from sync."]);
+        let (new, token) = service.add_machine("mac");
+        connect(&mac, &service, &token);
+        mac.ok(&["sync", "now"]);
+        (service, mac, pc, new)
+    }
+
+    /// The service's envelopes of the operations of the kind `kind` that
+    /// the machine `uid` sent.
+    fn sent(service: &SyncService, uid: &str, kind: &str) -> Vec<Value> {
+        let conn = rusqlite::Connection::open(service.database()).unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT o.envelope FROM operations o JOIN machines m ON m.id = o.machine_id
+                  WHERE m.uid = ?1 AND o.kind = ?2 ORDER BY o.seq",
+            )
+            .unwrap();
+        stmt.query_map(rusqlite::params![uid, kind], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(|envelope| serde_json::from_str(&envelope.unwrap()).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn then_it_sends_a_snapshot_of_repo() {
+        let (service, _mac, _pc, new) = setup();
+
+        assert_eq!(sent(&service, &new, "workspace.snapshot").len(), 1);
+    }
+
+    #[test]
+    fn when_the_pc_catches_up_then_it_logs_the_snapshot_as_applied_as_nothing() {
+        let (service, _mac, pc, new) = setup();
+        let op = sent(&service, &new, "workspace.snapshot")[0]["op"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        pc.ok(&["sync", "now"]);
+
+        let state: String = rusqlite::Connection::open(pc.data.join("orcnotes.db"))
+            .unwrap()
+            .query_row(
+                "SELECT state FROM sync_applied WHERE op = ?1",
+                [&op],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(state, "noop");
+    }
+}
