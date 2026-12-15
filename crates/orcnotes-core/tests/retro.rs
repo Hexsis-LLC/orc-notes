@@ -546,6 +546,16 @@ mod given_an_entry_under_a_one_hour_rule_parked_on_another_with_a_revisit_time_c
     }
 
     #[test]
+    fn when_the_other_finished_two_hours_ago_then_it_is_listed_as_still_overdue() {
+        let (mut test, s1) = setup_parked();
+        finish_e2(&mut test, &s1, "-2 hours");
+
+        let report = report(&mut test, &s1);
+
+        assert!(report.overdue.longest[0].ongoing);
+    }
+
+    #[test]
     fn when_its_revisit_time_passed_three_hours_ago_and_the_other_finished_an_hour_ago_then_its_overdue_time_is_one_hour()
      {
         let (mut test, s1) = setup_parked();
