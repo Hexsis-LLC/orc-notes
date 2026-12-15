@@ -25,7 +25,8 @@ use time::format_description::well_known::Rfc3339;
 pub const NEED_HEADING: &str = "What I need from you";
 
 /// What waits on the human in a workspace or a session, and what is
-/// deferred: each entry is in one section, the first that takes it.
+/// parked or near its deadline: each entry is in one section, the first
+/// that takes it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Waiting {
     /// Every live entry in a status that needs the human, longest waiting
@@ -72,9 +73,10 @@ pub struct ParkedItem {
     pub entry: String,
     pub title: String,
     pub session: String,
-    /// When its current park began: the time written of the earliest
-    /// version from which every version up to its latest has the same
-    /// park ([`parked_since`]).
+    /// When its unbroken park began: the time written of the earliest
+    /// version from which every version up to its latest parked it, each
+    /// one's park still holding when the next was written
+    /// ([`parked_since`]).
     pub parked_since: String,
     /// Why it is parked, or `None` for a park from before parks had
     /// reasons.
