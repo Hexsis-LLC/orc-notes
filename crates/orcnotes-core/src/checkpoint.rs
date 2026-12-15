@@ -57,7 +57,7 @@ pub enum ItemKind {
     /// entry-level change since the latest such line.
     EntryNotUpdated,
     /// A live unfinished entry with a version written or a log line naming
-    /// it since its next step last changed.
+    /// it since its next step last changed or was confirmed.
     NextStepStale,
     /// A live unfinished entry with open checklist items, raised beside any
     /// other item about the entry (retro-findings FR-017).
@@ -768,9 +768,9 @@ fn compute(
 
 /// SQL for whether the entry `e`'s next step is stale: it has a next step,
 /// and a version was written or a counted log line names it since the next
-/// step last changed. The version that recorded the change is written at or
-/// after the change in the same command, so a second version at or after
-/// the change is one written since.
+/// step last changed or was confirmed. The version that recorded the change
+/// or confirmation is written at or after it in the same command, so a
+/// second version at or after it is one written since.
 static STALE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!(
         "e.next_step IS NOT NULL AND (
@@ -784,14 +784,31 @@ static STALE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
 
 /// Whether the next step of the entry at `row` is stale by [`STALE_SQL`]:
 /// what `entry next --still-current` has to confirm, so with neither a
-/// counted line nor a second version since the step changed it is a repeat
-/// (agent-friction FR-021).
+/// counted line nor a second version since the step last changed or was
+/// confirmed it is a repeat (agent-friction FR-021).
 pub(crate) fn next_step_stale(conn: &Connection, row: i64) -> Result<bool> {
     Ok(conn.query_row(
         &format!("SELECT {} FROM entries e WHERE e.id = ?1", *STALE_SQL),
         [row],
         |r| r.get(0),
     )?)
+}
+
+/// When the next step of the entry `e` last really changed: the time of its
+/// latest version that changed `next_step` or `next_by`, or of the one that
+/// created it. A confirmation (`entry next --still-current`) moves
+/// `next_step_changed_at` without changing the step, so the blocker queries
+/// can't compare with that column: a confirmation settles only `drifting`
+/// and `next_step_stale` items (agent-friction FR-021, review round 2 of
+/// #239). The `(entry_id, version)` index finds the newest first.
+macro_rules! next_step_last_changed_at {
+    () => {
+        "(SELECT nv.written_at FROM entry_versions nv
+           WHERE nv.entry_id = e.id
+             AND (nv.changed LIKE '%\"next_step\"%' OR nv.changed LIKE '%\"next_by\"%'
+                  OR nv.changed LIKE '%\"created\"%')
+           ORDER BY nv.version DESC LIMIT 1)"
+    };
 }
 
 /// Whether a blocker of the entry `e` finished or was deleted since `e`'s
@@ -808,7 +825,9 @@ const BLOCKER_FINISHED_SQL: &str = concat!(
           AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL)
           AND (b.id IS e.wake_on_id OR ",
     blocker_finished_at!(),
-    " > COALESCE(e.next_step_changed_at, '')))"
+    " > COALESCE(",
+    next_step_last_changed_at!(),
+    ", '')))"
 );
 
 /// [`BLOCKER_FINISHED_SQL`], with no `blocker_finished` item about the
@@ -825,7 +844,9 @@ const BLOCKER_FINISHED_UNRAISED_SQL: &str = concat!(
            JOIN statuses bs ON bs.id = b.status_id
           WHERE lk.entry_id = e.id AND lk.kind = 'blocked_by'
             AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL)) fb
-        WHERE (fb.is_trigger OR fb.finished_at > COALESCE(e.next_step_changed_at, ''))
+        WHERE (fb.is_trigger OR fb.finished_at > COALESCE(",
+    next_step_last_changed_at!(),
+    ", ''))
           AND NOT EXISTS (SELECT 1 FROM checkpoint_items bi
                 JOIN checkpoints bk ON bk.id = bi.checkpoint_id
                WHERE bi.entry_id = e.id AND bi.kind = 'blocker_finished'
@@ -839,7 +860,9 @@ fn finished_blockers(conn: &Connection, entry: i64) -> Result<String> {
     let mut stmt = conn.prepare_cached(concat!(
         "SELECT number, title, finished_at FROM (SELECT b.number, b.title, ",
         blocker_finished_at!(),
-        " AS finished_at, e.next_step_changed_at AS changed_at,
+        " AS finished_at, ",
+        next_step_last_changed_at!(),
+        " AS changed_at,
                 b.id IS e.wake_on_id AS is_trigger FROM links lk
            JOIN entries e ON e.id = lk.entry_id
            JOIN entries b ON b.id = lk.target_id

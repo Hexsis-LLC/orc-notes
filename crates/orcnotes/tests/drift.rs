@@ -362,7 +362,7 @@ mod given_a_drifting_entry {
         let listed = env.ok(&["entry", "list"]).stdout;
 
         assert!(
-            listed.contains("drifting (3 log lines since the next step changed)"),
+            listed.contains("drifting (3 log lines since the next step changed or was confirmed)"),
             "{listed}"
         );
     }
@@ -374,7 +374,7 @@ mod given_a_drifting_entry {
         let shown = env.ok(&["entry", "show", "e1"]).stdout;
 
         assert!(
-            shown.contains("drifting (3 log lines since the next step changed)"),
+            shown.contains("drifting (3 log lines since the next step changed or was confirmed)"),
             "{shown}"
         );
     }

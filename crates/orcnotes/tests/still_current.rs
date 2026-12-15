@@ -231,6 +231,29 @@ mod given_a_drifting_entry_with_a_pending_drifting_item {
             let env = act();
             assert_eq!(shown(&env)["drifting"], true);
         }
+
+        #[test]
+        fn then_a_line_naming_it_is_refused_counting_since_its_next_step_last_changed_or_was_confirmed()
+         {
+            let env = act();
+            let run = env.run(&[
+                "--json",
+                "--session",
+                "s1",
+                "log",
+                "add",
+                "About e1, again.",
+                "--entry",
+                "e1",
+            ]);
+            let message = run.json()["error"]["message"].as_str().unwrap().to_owned();
+            assert!(
+                message.contains(
+                    "the session log has named it 3 times since its next step last changed or was confirmed"
+                ),
+                "{message}"
+            );
+        }
     }
 
     mod when_a_line_that_declares_nothing_is_held_by_the_checkpoint {
@@ -535,6 +558,421 @@ mod given_an_overdue_entry_named_in_the_log {
             let env = setup();
             let run = confirm(&env, &[]);
             assert_eq!(run.code, 0, "{}", run.stdout);
+        }
+    }
+}
+
+/// Session s1 holding e1 "ship" in `work`/`doing`, which must be checked
+/// within a day, last checked two days ago with no line or second version
+/// naming it, so it is overdue while its next step isn't stale, and e2
+/// "docs" in `work`/`todo`, which needs no check (review 1, BUG-001).
+fn with_e1_overdue_and_not_stale() -> Env {
+    let env = Env::with_session();
+    env.write(&[
+        "workflow",
+        "status",
+        "set",
+        "work",
+        "doing",
+        "--check-within",
+        "1d",
+    ]);
+    for (title, status) in [("ship", "doing"), ("docs", "todo")] {
+        env.write(&[
+            "entry",
+            "add",
+            title,
+            "--workflow",
+            "work",
+            "--status",
+            status,
+            "--next-step",
+            "Carry on.",
+            "--next-by",
+            "agent",
+        ]);
+    }
+    let ago = clock::seconds_ago(2 * 86_400);
+    env.sql(&format!(
+        "UPDATE entries SET updated_at = '{ago}', checked_at = '{ago}' WHERE number = 1"
+    ));
+    env
+}
+
+mod given_an_overdue_entry_whose_next_step_isnt_stale {
+    use super::*;
+
+    mod when_its_next_step_is_confirmed {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = with_e1_overdue_and_not_stale();
+            let run = confirm(&env, &[]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_gives_changed_true() {
+            let (_, run) = act();
+            assert_eq!(run.json()["data"]["changed"], true, "{}", run.stdout);
+        }
+
+        #[test]
+        fn then_its_latest_version_changes_touched() {
+            let (env, _) = act();
+            let latest = versions(&env).last().unwrap().clone();
+            assert_eq!(latest["changed"], serde_json::json!(["touched"]));
+        }
+
+        #[test]
+        fn then_its_latest_version_has_the_note_as_its_reason() {
+            let (env, _) = act();
+            let latest = versions(&env).last().unwrap().clone();
+            assert_eq!(latest["reason"], NOTE);
+        }
+
+        #[test]
+        fn then_the_sessions_next_write_to_another_entry_goes_through() {
+            let (env, _) = act();
+            let run = env.run(&[
+                "--json",
+                "--session",
+                "s1",
+                "entry",
+                "edit",
+                "e2",
+                "--title",
+                "renamed",
+            ]);
+            assert_eq!(run.code, 0, "{}", run.stdout);
+        }
+    }
+}
+
+mod given_an_overdue_entry_whose_next_step_isnt_stale_confirmed {
+    use super::*;
+
+    mod when_a_checkpoint_runs {
+        use super::*;
+
+        /// The confirmation counted as a check, then `checkpoint run`
+        /// (review round 1 of #239, the Medium).
+        fn act() -> Env {
+            let env = with_e1_overdue_and_not_stale();
+            confirm(&env, &[]);
+            env.ok(&["--session", "s1", "checkpoint", "run"]);
+            env
+        }
+
+        #[test]
+        fn then_no_next_step_stale_item_names_it() {
+            let env = act();
+            let items = items_of(&env, "next_step_stale");
+            assert!(items.is_empty(), "{items:?}");
+        }
+    }
+}
+
+/// Session s1 holding e1 "ship" in `work`/`doing`, which must be checked
+/// within a day, blocked by e2 "approve" in `work`/`doing`, with a line
+/// naming e1, so its next step is stale (review round 2 of #239).
+fn with_e1_blocked_and_named() -> Env {
+    let env = Env::with_session();
+    env.write(&[
+        "workflow",
+        "status",
+        "set",
+        "work",
+        "doing",
+        "--check-within",
+        "1d",
+    ]);
+    for title in ["ship", "approve"] {
+        env.write(&[
+            "entry",
+            "add",
+            title,
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+            "--next-step",
+            "Carry on.",
+            "--next-by",
+            "agent",
+        ]);
+    }
+    env.write(&["entry", "link", "e1", "--blocked-by", "e2"]);
+    name_in_log(&env, 1);
+    env
+}
+
+/// Finishes e2, e1's blocker, by dropping it.
+fn drop_e2(env: &Env) {
+    env.write(&[
+        "entry",
+        "status",
+        "e2",
+        "dropped",
+        "--reason",
+        "Not needed.",
+    ]);
+}
+
+/// The open checkpoint's `blocker_finished` items about e1, after
+/// `checkpoint run`.
+fn blocker_items_for_e1(env: &Env) -> Vec<Value> {
+    env.ok(&["--session", "s1", "checkpoint", "run"]);
+    e1s(items_of(env, "blocker_finished"))
+}
+
+/// The items of `items` about e1.
+fn e1s(items: Vec<Value>) -> Vec<Value> {
+    items
+        .into_iter()
+        .filter(|item| item["subject"] == "e1")
+        .collect()
+}
+
+mod given_e1_confirmed_then_its_blocker_finished {
+    use super::*;
+
+    mod when_e1_is_overdue_and_confirmed_with_nothing_to_confirm {
+        use super::*;
+
+        /// e1 confirmed, e2 dropped, e1 aged past its check, then e1's
+        /// still-right next step confirmed again, which counts as a check.
+        fn act() -> Vec<Value> {
+            let env = with_e1_blocked_and_named();
+            confirm(&env, &[]);
+            drop_e2(&env);
+            let ago = clock::seconds_ago(2 * 86_400);
+            env.sql(&format!(
+                "UPDATE entries SET updated_at = '{ago}', checked_at = '{ago}' WHERE number = 1"
+            ));
+            confirm(&env, &[]);
+            blocker_items_for_e1(&env)
+        }
+
+        #[test]
+        fn then_a_checkpoint_raises_blocker_finished_for_e1() {
+            let items = act();
+            assert_eq!(items.len(), 1, "{items:?}");
+        }
+    }
+}
+
+mod given_e1s_blocker_finished {
+    use super::*;
+
+    mod when_e1s_stale_next_step_is_confirmed {
+        use super::*;
+
+        fn act() -> Vec<Value> {
+            let env = with_e1_blocked_and_named();
+            drop_e2(&env);
+            confirm(&env, &[]);
+            blocker_items_for_e1(&env)
+        }
+
+        #[test]
+        fn then_a_checkpoint_raises_blocker_finished_for_e1() {
+            let items = act();
+            assert_eq!(items.len(), 1, "{items:?}");
+        }
+    }
+
+    mod when_e1_is_given_a_new_next_step {
+        use super::*;
+
+        fn act() -> Vec<Value> {
+            let env = with_e1_blocked_and_named();
+            drop_e2(&env);
+            env.write(&[
+                "entry",
+                "next",
+                "e1",
+                "--next-step",
+                "Ship it without approval.",
+                "--next-by",
+                "agent",
+            ]);
+            blocker_items_for_e1(&env)
+        }
+
+        #[test]
+        fn then_a_checkpoint_raises_no_blocker_finished_for_e1() {
+            let items = act();
+            assert!(items.is_empty(), "{items:?}");
+        }
+    }
+
+    mod when_e1_is_reparked_with_the_same_next_step {
+        use super::*;
+
+        /// e1 blocked by e2, e2 dropped, then e1's own next step given again
+        /// with a revisit time, which changes only its park.
+        fn act() -> Env {
+            let env = with_e1_blocked_and_named();
+            drop_e2(&env);
+            env.write(&[
+                "entry",
+                "next",
+                "e1",
+                "--next-step",
+                "Carry on.",
+                "--next-by",
+                "agent",
+                "--revisit",
+                "2999-01-31",
+                "--reason",
+                "Later.",
+            ]);
+            env.ok(&["--session", "s1", "checkpoint", "run"]);
+            env
+        }
+
+        #[test]
+        fn then_a_checkpoint_raises_blocker_finished_for_e1() {
+            let env = act();
+            let items = e1s(items_of(&env, "blocker_finished"));
+            assert_eq!(items.len(), 1, "{items:?}");
+        }
+
+        #[test]
+        fn then_its_version_does_not_name_next_step_as_changed() {
+            let env = act();
+            let versions = versions(&env);
+            let changed = versions.last().unwrap()["changed"].as_array().unwrap();
+            assert!(
+                !changed.iter().any(|field| field == "next_step"),
+                "{changed:?}"
+            );
+        }
+    }
+
+    mod when_e1_moves_with_only_its_machine_changed {
+        use super::*;
+
+        /// e1's subagent step on buildbox, blocked by e2; e2 dropped, then
+        /// e1 moved to `waiting` with the same step on otherbox, then
+        /// `checkpoint run` (review round 4 of #239).
+        fn act() -> Env {
+            let env = with_e1_blocked_and_named();
+            for machine in ["buildbox", "otherbox"] {
+                env.ok(&["machine", "add", machine, "--reason", "A build box."]);
+            }
+            env.write(&[
+                "entry",
+                "next",
+                "e1",
+                "--next-step",
+                "Build it.",
+                "--next-by",
+                "subagent",
+                "--runs-on",
+                "buildbox",
+            ]);
+            drop_e2(&env);
+            env.write(&[
+                "entry",
+                "status",
+                "e1",
+                "waiting",
+                "--reason",
+                "Moved to another box.",
+                "--next-step",
+                "Build it.",
+                "--next-by",
+                "subagent",
+                "--runs-on",
+                "otherbox",
+            ]);
+            env.ok(&["--session", "s1", "checkpoint", "run"]);
+            env
+        }
+
+        #[test]
+        fn then_a_checkpoint_raises_no_blocker_finished_for_e1() {
+            let env = act();
+            let items = e1s(items_of(&env, "blocker_finished"));
+            assert!(items.is_empty(), "{items:?}");
+        }
+    }
+
+    mod when_only_e1s_deadline_is_set {
+        use super::*;
+
+        fn act() -> Vec<Value> {
+            let env = with_e1_blocked_and_named();
+            drop_e2(&env);
+            env.write(&["entry", "deadline", "set", "e1", "30d"]);
+            blocker_items_for_e1(&env)
+        }
+
+        #[test]
+        fn then_a_checkpoint_raises_blocker_finished_for_e1() {
+            let items = act();
+            assert_eq!(items.len(), 1, "{items:?}");
+        }
+    }
+
+    mod when_e1_is_given_a_new_next_step_then_only_its_deadline_is_set {
+        use super::*;
+
+        fn act() -> Vec<Value> {
+            let env = with_e1_blocked_and_named();
+            drop_e2(&env);
+            env.write(&[
+                "entry",
+                "next",
+                "e1",
+                "--next-step",
+                "Ship it without approval.",
+                "--next-by",
+                "agent",
+            ]);
+            env.write(&["entry", "deadline", "set", "e1", "30d"]);
+            blocker_items_for_e1(&env)
+        }
+
+        #[test]
+        fn then_a_checkpoint_raises_no_blocker_finished_for_e1() {
+            let items = act();
+            assert!(items.is_empty(), "{items:?}");
+        }
+    }
+}
+
+mod given_an_entry_neither_overdue_nor_stale {
+    use super::*;
+
+    mod when_its_next_step_is_confirmed {
+        use super::*;
+
+        fn act() -> (Env, usize, Run) {
+            let env = with_e1();
+            let before = versions(&env).len();
+            let run = confirm(&env, &[]);
+            (env, before, run)
+        }
+
+        #[test]
+        fn then_it_exits_0() {
+            let (_, _, run) = act();
+            assert_eq!(run.code, 0, "{}", run.stdout);
+        }
+
+        #[test]
+        fn then_it_gives_changed_false() {
+            let (_, _, run) = act();
+            assert_eq!(run.json()["data"]["changed"], false, "{}", run.stdout);
+        }
+
+        #[test]
+        fn then_it_writes_no_version() {
+            let (env, before, _) = act();
+            assert_eq!(versions(&env).len(), before);
         }
     }
 }

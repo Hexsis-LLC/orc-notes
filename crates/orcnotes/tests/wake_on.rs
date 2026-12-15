@@ -692,4 +692,38 @@ mod given_e1_parked_on_e2_which_finished_and_was_reopened {
         park_on_e2(&env);
         assert_eq!(e1(&env)["parked"], json!(true));
     }
+
+    mod when_e1_is_parked_on_e2_again_with_the_same_step_and_reason {
+        use super::*;
+
+        /// e1's versions before and after the park, which differs from
+        /// the earlier one only in the trigger's version it waits after
+        /// (review of #239's CI failure at 4df351a1).
+        fn act() -> (Vec<Value>, Vec<Value>) {
+            let env = reopened();
+            let before = versions(&env);
+            park_on_e2(&env);
+            (before, versions(&env))
+        }
+
+        fn versions(env: &Env) -> Vec<Value> {
+            env.json(&["entry", "history", "e1"])["data"]["versions"]
+                .as_array()
+                .unwrap()
+                .clone()
+        }
+
+        #[test]
+        fn then_it_writes_a_version() {
+            let (before, after) = act();
+            assert_eq!(after.len(), before.len() + 1, "{after:?}");
+        }
+
+        #[test]
+        fn then_its_version_names_wake_on_as_changed() {
+            let (_, after) = act();
+            let changed = &after.last().unwrap()["changed"];
+            assert_eq!(changed, &json!(["wake_on"]), "{changed}");
+        }
+    }
 }
