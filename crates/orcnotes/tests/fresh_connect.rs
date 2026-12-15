@@ -1457,4 +1457,18 @@ mod given_the_mac_is_added_again_without_removing_the_old_one {
 
         assert_eq!(links_in(&copy), links_in(&machines.mac.data));
     }
+
+    /// Round 3 of #245's review, L2: then the admin removes both of the
+    /// mac's identities and adds it again, and it connects as a third.
+    #[test]
+    fn when_both_identities_are_removed_and_it_connects_again_then_the_pc_lists_the_links_of_repo_the_mac_lists()
+     {
+        let machines = setup();
+        let second = uid_of(&machines.mac);
+        machines.service.remove(&machines.mac_uid);
+        connect_again(&machines, &machines.mac, &second, "mac");
+        machines.sync_all();
+
+        assert_eq!(links_in(&machines.pc.data), links_in(&machines.mac.data));
+    }
 }

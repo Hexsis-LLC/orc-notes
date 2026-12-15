@@ -1504,15 +1504,35 @@ pub fn share_all_abandoning(
                 relinked |= !former.is_empty();
                 let (reason, linked_here) = relink_reason(tx, id, &earlier)?;
                 let op = crate::sync::scope::new_gid();
-                // A workspace this machine links keeps a row for it, as its
-                // link did; the one it first shared counts as linked here
-                // without one while the link names its earlier identities,
-                // which every other database then takes as this machine.
-                // Naming none, since the service still lists them all, the
-                // link adds a row for the new identity on every other
-                // database, so it adds one here too: every database lists
-                // the same machines (round 2 of #245's review, L3).
-                if linked_here || former.is_empty() {
+                // This machine records a row for its new identity exactly
+                // when every other database's `links::apply` adds one, so
+                // every database lists the same machines (round 2 of #245's
+                // review, L3; round 3, L2). A workspace another machine
+                // first shared keeps a row for this machine, as its link
+                // did. For one this machine first shared, the others hold
+                // its owning identity, the one that shared it, and add no
+                // row once the link names that identity, or the one it now
+                // resolves to, in `former`.
+                let first = crate::sync::links::first(tx, id)?;
+                let owning = match first {
+                    Some(machine) if earlier.contains(&machine) => Some(machine),
+                    Some(_) => None,
+                    None => crate::sync::identity::earlier_identity(
+                        tx,
+                        &gid,
+                        &writer.this.gid,
+                        service,
+                    )?
+                    .or_else(|| earlier.first().cloned()),
+                };
+                let adds_row = match owning {
+                    Some(owning) => {
+                        let now = crate::sync::identity::current_of(tx, &owning)?;
+                        !former.contains(&owning) && !former.contains(&now)
+                    }
+                    None => linked_here,
+                };
+                if adds_row {
                     for op in &unsent_links {
                         tx.execute(
                             "DELETE FROM workspace_links WHERE workspace_id = ?1 AND op = ?2",
