@@ -716,6 +716,13 @@ describe("Given a connected machine that stopped at an operation this build can'
 	it('Then it says to update Orc Notes, then press Sync now', () => {
 		expect(screen.getByText(/Update Orc Notes, then press Sync now/)).toBeTruthy();
 	});
+
+	// Review round 2 of PR #240, L2.
+	it('Then it says nothing after the stop applies here until Orc Notes is updated', () => {
+		expect(
+			screen.getByText(/Nothing after it applies here until Orc Notes is updated/)
+		).toBeTruthy();
+	});
 });
 
 describe('Given a connected machine', () => {
