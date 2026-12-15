@@ -354,6 +354,7 @@ fn status(files: &Files) -> CommandResult {
             let retrying = retrying()?;
             text.push_str(&retrying_lines(&retrying));
             text.push_str(&rebuilding_text);
+            let replaced = replaced(&mut text)?;
             Ok(Output::new(
                 json!({
                     "connected": false,
@@ -369,6 +370,7 @@ fn status(files: &Files) -> CommandResult {
                     "retrying": retrying,
                     "held_instructions": [],
                     "unlisted_instructions": [],
+                    "replaced": replaced,
                     "last_disconnect": last.as_ref().map(disconnect_json),
                 }),
                 text,
@@ -426,6 +428,7 @@ fn status(files: &Files) -> CommandResult {
             }
             let retrying = retrying()?;
             text.push_str(&retrying_lines(&retrying));
+            let replaced = replaced(&mut text)?;
             // Each copy being rebuilt, which reads leave out until it's
             // whole (review round 3 of #132, M1). A removed machine's
             // `sync now` refuses, so it's never advised then (L-b).
@@ -490,12 +493,51 @@ fn status(files: &Files) -> CommandResult {
                     "retrying": retrying,
                     "held_instructions": held,
                     "unlisted_instructions": unlisted,
+                    "replaced": replaced,
                     "last_disconnect": Value::Null,
                 }),
                 text,
             ))
         }
     }
+}
+
+/// Each linked workspace another service's first snapshot of it replaced
+/// here, oldest first: whose snapshot, the backup taken first, and what this
+/// machine held that the snapshot lacks, each with a line in `text`
+/// (sync-service FR-041, AC-036).
+fn replaced(text: &mut String) -> orcnotes_core::Result<Vec<Value>> {
+    let dir = orcnotes_core::store::data_dir()?;
+    if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        return Ok(Vec::new());
+    }
+    let mut store = orcnotes_core::Store::open(&dir)?;
+    let all = store.read(orcnotes_core::sync::awaiting::replaced)?;
+    Ok(all
+        .into_iter()
+        .map(|replaced| {
+            text.push_str(&format!(
+                "\nThe workspace {} was replaced here by {}'s snapshot of it, the first this sync service numbered (operation {}), after backing this machine's database up to {}. What it held that the snapshot lacks: {} rows, {} operations, and {} settled checkpoint items, which are pending again.",
+                replaced.workspace,
+                replaced.machine,
+                replaced.seq,
+                replaced.backup,
+                replaced.rows,
+                replaced.operations,
+                replaced.settled_items,
+            ));
+            json!({
+                "workspace": replaced.workspace,
+                "machine": replaced.machine,
+                "backup": replaced.backup,
+                "rows": replaced.rows,
+                "operations": replaced.operations,
+                "settled_items": replaced.settled_items,
+                "seq": replaced.seq,
+                "at": replaced.at,
+            })
+        })
+        .collect())
 }
 
 /// Each linked workspace whose sync stopped here, with its name, where and

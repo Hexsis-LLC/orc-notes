@@ -256,6 +256,14 @@ impl Context {
             {
                 return Err(refusal);
             }
+            // On another service, a write to a linked workspace waits for
+            // the snapshot that decides its owning machine there
+            // (sync-service FR-041, AC-036).
+            if let Some(gid) = draft.as_ref().and_then(|draft| draft.workspace.as_deref())
+                && let Some(refusal) = orcnotes_core::sync::awaiting::refusal(tx, gid)?
+            {
+                return Err(refusal);
+            }
             let value = f(tx)?;
             if let Some(draft) = draft {
                 crate::operations::record(tx, draft)?;

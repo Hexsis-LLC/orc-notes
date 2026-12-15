@@ -157,9 +157,19 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     // A copy another version stopped starts again from the first
     // operation, so one this version can read or apply goes on.
     copies::restart_stopped(files, timeouts)?;
+    let queued = waiting(files)?;
     let caught = copies::catch_up(files, timeouts)?;
     if let Some(stop) = &caught.update_required {
         return Err(update_required(files, stop));
+    }
+    // What the catch-up recorded goes now too, as a linked workspace's
+    // `workspace.link` once another service's first snapshot of it replaced
+    // it here (sync-service FR-041).
+    if waiting(files)? > queued {
+        let report = send::send(files, timeouts, true);
+        if let Some(failure) = report.failure {
+            return Err(refusal(files, &url, failure, Some(report.waiting)));
+        }
     }
     let waiting = waiting(files)?;
     Ok(Synced {

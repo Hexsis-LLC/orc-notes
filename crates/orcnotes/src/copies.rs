@@ -1263,6 +1263,14 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
         _ => None,
     };
     let applying = whole.as_ref().unwrap_or(envelope);
+    // On another service, the first snapshot of a workspace the service
+    // numbered decides where every machine holds it: a later one, by a
+    // machine the service lists beside the one whose copy holds it, applies
+    // as nothing, logged (sync-service FR-041, AC-036).
+    if let Some(ignored) = later_snapshot(dir, applying)? {
+        applied_in_copy(store, dir, envelope, applying, op)?;
+        return Ok(Outcome::Ignored(ignored));
+    }
     // A session on that machine may act under an instruction another
     // machine owns, kept there: the copy holds it too, with its owner, so
     // the holds, acknowledgements, and carried-out instructions naming it
@@ -1315,6 +1323,44 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
         Ok(()) => applied_in_copy(store, dir, envelope, applying, op),
         Err(error) => stop_copy(store, envelope, op.seq, error.message),
     }
+}
+
+/// Why `applying`, applied into the copy in `dir`, applies as nothing, if
+/// it does: a snapshot of a workspace the copy holds, by another machine
+/// than the copy's, which the service lists beside it. The first snapshot
+/// of a workspace a service numbers decides where every machine holds it;
+/// a later one leaves it (sync-service FR-041, AC-036). A snapshot by a
+/// machine the copy's is now, or by one replacing a machine the service no
+/// longer lists, still replaces it.
+fn later_snapshot(dir: &Path, applying: &Envelope) -> Result<Option<String>> {
+    let Operation::WorkspaceSnapshot(body) = &applying.operation else {
+        return Ok(None);
+    };
+    let Some(copy) = dir.file_name().and_then(|name| name.to_str()) else {
+        return Ok(None);
+    };
+    let Some(gid) = applying.workspace.as_deref() else {
+        return Ok(None);
+    };
+    if copy == applying.machine || holds_workspace(dir, gid, true) != Some(true) {
+        return Ok(None);
+    }
+    let data = dir.ancestors().nth(3).unwrap_or(dir);
+    let listed = orcnotes_core::sync::settings::Files::in_dir(data)
+        .connection()?
+        .is_some_and(|connection| connection.machines.iter().any(|machine| machine.id == copy));
+    if !listed {
+        return Ok(None);
+    }
+    if let Some(conn) = open_read_only(data)
+        && orcnotes_core::sync::identity::same_machine(&conn, copy, &applying.machine)?
+    {
+        return Ok(None);
+    }
+    Ok(Some(format!(
+        "the snapshot {} from {} of the workspace {gid} applied as nothing: this service numbered another machine's snapshot of it first, which decides where every machine holds it",
+        applying.op, body.writer.name
+    )))
 }
 
 /// After `applying`, the operation `op` or the whole its parts make, applied
@@ -1644,10 +1690,67 @@ fn read_text(conn: &rusqlite::Connection, key: &str) -> Result<Option<String>> {
         .optional()?)
 }
 
+/// Records, before the copies go, each one's machine as a former owner of
+/// every workspace it holds: on another service, where the first snapshot
+/// of a workspace the service numbers decides its owning machine, a
+/// reference qualified with that machine still resolves to the workspace
+/// wherever this machine holds it then (sync-service FR-041, AC-036).
+fn former_owners(data: &Path) -> Result<()> {
+    let Ok(entries) = std::fs::read_dir(copies_dir(data)) else {
+        return Ok(());
+    };
+    let listed = orcnotes_core::sync::settings::Files::in_dir(data)
+        .read()
+        .ok()
+        .and_then(|settings| {
+            settings
+                .connection
+                .or_else(|| settings.last_disconnect.and_then(|last| last.paused))
+        })
+        .map(|connection| connection.machines)
+        .unwrap_or_default();
+    let mut owned = Vec::new();
+    for entry in entries.flatten() {
+        let Some(machine) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if !is_machine_id(&machine) {
+            continue;
+        }
+        let Some(conn) = open_read_only(&entry.path()) else {
+            continue;
+        };
+        let name = read_text(&conn, COPY_MACHINE_NAME)?
+            .or_else(|| {
+                listed
+                    .iter()
+                    .find(|listed| listed.id == machine)
+                    .map(|listed| listed.name.clone())
+            })
+            .unwrap_or(machine);
+        let mut stmt = conn.prepare("SELECT gid FROM workspaces WHERE gid IS NOT NULL")?;
+        let gids = stmt
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        owned.extend(gids.into_iter().map(|gid| (gid, name.clone())));
+    }
+    if owned.is_empty() {
+        return Ok(());
+    }
+    let mut store = Store::open(data)?;
+    store.write_unscoped(|tx| {
+        for (gid, name) in &owned {
+            orcnotes_core::sync::awaiting::record_former_owner(tx, gid, name)?;
+        }
+        Ok(())
+    })
+}
+
 /// Forgets every copy and this machine's cursor, so the next catch-up
 /// rebuilds the copies from the service's first operation: what a machine
 /// does when the service no longer holds what its cursor names.
 pub fn reset(data: &Path) -> Result<()> {
+    former_owners(data)?;
     match std::fs::remove_dir_all(copies_dir(data)) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
