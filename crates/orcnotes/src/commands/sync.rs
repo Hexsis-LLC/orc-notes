@@ -160,7 +160,7 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
             // L2); a paused one still gets it when it connects again.
             if disconnect.paused.is_none() {
                 orcnotes_core::Store::open_default()?
-                    .write_unscoped(|tx| orcnotes_core::sync::awaiting::clear_all(tx))?;
+                    .write_unscoped(orcnotes_core::sync::awaiting::clear_all)?;
             }
             let text = if disconnect.paused.is_some() {
                 format!(

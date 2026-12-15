@@ -680,7 +680,11 @@ impl Operation {
                 body.v = if new { version } else { version - 1 };
             }
             Operation::WorkspaceSnapshot(body) => {
-                body.v = if body.args.linked { version } else { version - 1 };
+                body.v = if body.args.linked {
+                    version
+                } else {
+                    version - 1
+                };
             }
             Operation::InstructionAdd(body) => body.v = version,
             Operation::InstructionEdit(body) => body.v = version,

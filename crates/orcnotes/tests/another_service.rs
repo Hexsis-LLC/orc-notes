@@ -477,8 +477,7 @@ mod given_the_pc_moves_to_s2_before_the_mac {
         /// #251's review round 1, H1: the mac's session came with its
         /// snapshot, and runs on the mac.
         #[test]
-        fn when_the_pc_logs_a_line_in_the_macs_s1_then_it_is_refused_as_session_on_other_machine()
-        {
+        fn when_the_pc_logs_a_line_in_the_macs_s1_then_it_is_refused_as_session_on_other_machine() {
             let (machines, _s2, _) = act();
 
             let refused = envelope(&machines.pc, &["--session", "s1", "log", "add", LINE]);
@@ -902,7 +901,10 @@ mod given_the_pc_moves_before_s1_confirms_its_line {
 
     fn act() -> OnS1 {
         let machines = on_s1(false);
-        data(&machines.pc, &["--session", "p1", "log", "add", UNCONFIRMED]);
+        data(
+            &machines.pc,
+            &["--session", "p1", "log", "add", UNCONFIRMED],
+        );
         machines.mac.ok(&["sync", "now"]);
         let s2 = SyncService::start();
         move_to(&machines.pc, &s2, "pc");
