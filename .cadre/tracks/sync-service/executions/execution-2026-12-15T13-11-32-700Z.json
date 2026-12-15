@@ -14,7 +14,7 @@
   "executionId": "2026-12-15T13-11-32-700Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "P6:running",
+  "checkpoint": "T6.11:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -2393,16 +2393,115 @@
         "T6.3",
         "T6.6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "8cca4fa186a116be69811ccc3f7b38e85abb7136",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first in every commit pair (PR #245): 82a4a297/9f792d5b a fresh connect to the same service under a new identity, by the owning machine and by a linking one, re-records links with former and sends no snapshot of a linked workspace; every other machine, copies included, holds the workspace where it did and resolves the new identity through successor keys (fresh_connect.rs, identity_successor.rs); SYNC_LINKED_UNSENT names the workspaces, and --abandon-unsent is a person's at a terminal, HUMAN_ONLY to an agent. Review round 1 (1 High, 3 Medium, 5 Low) 92ba5b53 then b9b20b22, 8a6cf06d, 04c298ff, 767c7b40, a34a7469, 8071118a, fc2180ae, eac91241; round 2 (2 Medium, 3 Low) 2a4d5f5d, aa822186, 9be37de0, ada0508f, 43db969d, 4b12d7ee; round 3 (2 Low) 5b8ad922, 9d00dfc0; final review (2 Low) 01396f50: a workspace.locate no longer refuses a fresh connect, and --abandon-unsent takes writes back only for a workspace it links again on the same service, after backing the database up as orcnotes.db.backup-abandon-<time>, named in the text and as abandon_backup in JSON, keeping them for the snapshot on another service; 8cca4fa1 Settings › Sync says the same. Each test failed before its fix. At 01396f50: cargo test -p orcnotes-core -p orcnotes-sync-client, the orcnotes suites fresh_connect (70), sync_connect, contract, skill_text, update_required, linked_replay, sync_conflicts, locations, desktop through scripts/test-desktop.sh (3,545 tests in 159 binaries), cargo clippy --workspace --all-targets -D warnings, cargo fmt --all --check, pnpm lint:docs; round 3's full run passed 6,669 tests in 313 binaries at 9d00dfc0. At 8cca4fa1: vitest 1,311 tests, pnpm lint, svelte-check with no warnings, src-tauri commands and capabilities unchanged, scripts/check-names.sh after git add. Reviews: https://github.com/Hexsis-LLC/orc-notes/pull/245#pullrequestreview-6354171638, -6356253505, -6357726642, -6359204872; the final review had no High or Medium, and the orchestrator diffed 9d00dfc0..01396f50 clear. Main 37f4fa8f differs only in another track's .cadre files and was not merged. CI task check at 8cca4fa1 must be green before this request is applied.",
+      "approval": "Phase approval mode: regular phase-6 task work runs under the persisted mode; the orchestrator's brief asked for T6.11 with #235 built test first as one PR (#245), and approves this exact complete_group request by its SHA-256, once CI is green at 8cca4fa186a116be69811ccc3f7b38e85abb7136, before it is applied.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A fresh connect back on a service under a new identity relinks each linked workspace the service holds, naming as former only the earlier identities the service no longer lists; every database records successor keys, and identity::current_of follows them, resolving this machine's identities on another service to itself.",
+          "A linking machine records its own link row under the new identity exactly when every other database's links::apply adds one, so every database lists the same machines.",
+          "--abandon-unsent takes writes back through undo::abandon only for a workspace the connect relinks, after an orcnotes.db.backup-abandon-<time> backup; a workspace it sends as a snapshot keeps them; a write with no undo log refuses with SYNC_LINKED_UNSENT and details.cant_drop.",
+          "A workspace.locate waiting unsent doesn't count as a linked workspace's write.",
+          "A conflict raised under a still-listed earlier identity holds nothing here; sync show and settle say so (earlier_identity)."
+        ],
+        "failedApproaches": [
+          "Relinking every linked workspace on a same-service reconnect relinked ones the service never held; it now relinks only one shared or linked there under an earlier identity.",
+          "Taking back abandoned writes on another service too erased writes main kept for the snapshot."
+        ],
+        "openQuestions": [
+          "T6.12: the pc links repo on s1, moves to s2, logs a line, and comes back to s1 as a new identity; it relinks with no snapshot and the mac never gets the line. T6.12's WORKSPACE_NOT_LINKED refusal should prevent it; add this case as a test when T6.12 is built."
+        ],
+        "nextAction": "Commit the journal as cadre(implement): record T6.11 of sync-service, push, and read CI; then T6.12 (another-service).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "33d137edf0b8a33ffaff315cb9a2b1e47042966b794bf235bc39d28b0ceba1a8"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/identity.rs",
+            "sha256": "69d87fc8b9c9379c0e43e0f2f5d6f1aa04caac2dae7ee99e8470dc9524e6fbaf"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/links.rs",
+            "sha256": "c7bb80a7ecd78b4b36dab49f674b4f6cf23c2decfca4e298cdd308e68949c666"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/undo.rs",
+            "sha256": "bba13415dad56f34cbbbbc03b4d77d97860d63d425fb8715642ab0a673a39722"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/conflicts.rs",
+            "sha256": "615229fb3cb1df08032da70a05ba2b9d327f757cee83da8bec1b111505db21ea"
+          },
+          {
+            "path": "crates/orcnotes-core/src/session.rs",
+            "sha256": "072acad2c231c1f27e320f05b37b8d40316b7f450eb784c52f299188bca1fb1c"
+          },
+          {
+            "path": "crates/orcnotes-sync-client/src/connection.rs",
+            "sha256": "b2e1d9d24a3e45f5b097df0411bf22cd3b53b31a36f32d887b3afacf2fa89a2c"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/sync.rs",
+            "sha256": "e3ae1c9eec39782bf3f1f6ffb86708c82547aba0705724934b071aa34cf2b933"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/conflict.rs",
+            "sha256": "738e255c8ffcb685fde9c65042b83f8889693a4b70bab5f109d2f65792571a74"
+          },
+          {
+            "path": "crates/orcnotes/src/link.rs",
+            "sha256": "9d9fc2a7c0817260359938c22aef542d3a36f156d588cb10bb89175564106c9e"
+          },
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "9373be8c023117fec3cd3a131fd4b3a1c71af8fbd1a004676020b7b543b64483"
+          },
+          {
+            "path": "crates/orcnotes/tests/fresh_connect.rs",
+            "sha256": "fc2586a46d33466871d202412a8cb1624e5ba34c2abd1586f13eb690884efae7"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/identity_successor.rs",
+            "sha256": "e8cadff801a78b8260396878325f35904ac17cf4bd834557912b3c4c8ccae2a4"
+          },
+          {
+            "path": "crates/orcnotes/tests/update_required.rs",
+            "sha256": "2985fb17699093f8e8ff4b01144650d52d42960717151fa5ec9a04884615e63b"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/settings/unsent.ts",
+            "sha256": "59303c87156bfd27b2d6a9480ec79558ea34b3b06ac5230e0f615f99ac031491"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/settings/SyncSettings.svelte",
+            "sha256": "3e7d5e7f5b01ad011e9b3790a853fa55cb337a33f34ce45d6e916ec55f41758c"
+          },
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "fea1f11d82aaaa9f55578c0cac1cf4ddca03a9444287397d50fa84fa16788291"
+          },
+          {
+            "path": "docs/adr/0028-two-way-replay.md",
+            "sha256": "2b929e7fd9d43d8e90e8a65c7d7ce2d0066a8d08285321f3ab739bcb59353b4b"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "979bb342f0249d0ef433ed5319860aebbfaefe3b088091db208b4f2006365c70"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "04e7ff5c700ec3b55a81eea51040b23fbea53c2c9fb7f3be28c345a20dca60d2"
+          }
+        ]
+      }
     },
     "T6.12": {
       "commitGroup": "another-service",
