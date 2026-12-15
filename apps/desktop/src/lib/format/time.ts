@@ -97,10 +97,27 @@ export function dueText(iso: string, now: number): string {
 
 /**
  * An entry's deadline state now: the state the core read, except that an
- * unfinished entry's deadline that has passed since reads as passed, so the
- * view stays right while it's open.
+ * unfinished entry's deadline that has passed since reads as passed, and a
+ * later one whose `nearAt`, the time it comes within the workspace's
+ * warning, has come reads as near, so the view stays right while it's open.
  */
-export function deadlineNow(state: DeadlineState, iso: string, now: number): DeadlineState {
+export function deadlineNow(
+	state: DeadlineState,
+	iso: string,
+	now: number,
+	nearAt?: string | null
+): DeadlineState {
 	if ((state === 'near' || state === 'later') && Date.parse(iso) <= now) return 'passed';
+	if (state === 'later' && nearAt && Date.parse(nearAt) <= now) return 'near';
 	return state;
+}
+
+/**
+ * Whether an entry read as parked is still parked now: a park ends at the
+ * earlier of its revisit time and its trigger's finish, so once the revisit
+ * time has passed it has ended. A trigger's finish is a write, which reads
+ * the entry again.
+ */
+export function parkedNow(parked: boolean, revisitAt: string | null | undefined, now: number) {
+	return parked && !(revisitAt && Date.parse(revisitAt) <= now);
 }

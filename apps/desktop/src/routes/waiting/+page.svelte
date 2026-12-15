@@ -116,7 +116,11 @@
 											<RelativeTime iso={summary.updated_at} />
 										{/if}
 										{#if summary.deadline_at && summary.deadline_state}
-											· <Deadline at={summary.deadline_at} state={summary.deadline_state} />
+											· <Deadline
+												at={summary.deadline_at}
+												state={summary.deadline_state}
+												nearAt={summary.deadline_near_at}
+											/>
 										{/if}
 									</span>
 									<CopyLink

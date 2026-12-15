@@ -414,6 +414,15 @@ function parkAndDeadline(e: FixtureEntry, group: Group) {
 }
 
 /**
+ * When `e`'s deadline comes within the warning, as the app's Waiting on you
+ * and entry reads give it: null without a deadline or once it finished.
+ */
+function deadlineNearAt(e: FixtureEntry): string | null {
+	if (!e.deadline_at || statusOf(e.workflow, e.status).group === 'done') return null;
+	return new Date(Date.parse(e.deadline_at) - DEADLINE_WARNING).toISOString();
+}
+
+/**
  * When `e` began waiting on the person: the first of its latest versions
  * whose status all needs the person, as the core reads it.
  */
@@ -946,7 +955,11 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		const waiting = (workspace: string) =>
 			list(workspace)
 				.filter((e) => !e.deleted && summary(e).needs_human)
-				.map((e) => ({ ...summary(e), waiting_since: waitingSince(e) }))
+				.map((e) => ({
+					...summary(e),
+					waiting_since: waitingSince(e),
+					deadline_near_at: deadlineNearAt(e)
+				}))
 				.sort((x, y) => Date.parse(y.updated_at) - Date.parse(x.updated_at));
 		const groups = Object.keys(entries)
 			.map((workspace) => ({
@@ -1003,7 +1016,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		const e = find(String(workspace), String(entry));
 		const all = list(String(workspace));
 		return {
-			entry: detail(e),
+			entry: { ...detail(e), deadline_near_at: deadlineNearAt(e) },
 			children: all.filter((c) => c.parent === e.id).map(summary),
 			blocks: all.filter((c) => c.blocked_by.includes(e.id)).map(summary),
 			fog: fogFor(String(workspace)).filter((f) => f.entry === e.id),

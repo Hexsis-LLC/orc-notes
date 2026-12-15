@@ -473,3 +473,60 @@ mod given_e1_parked_on_e2_with_a_deadline_here_and_on_the_mac {
         assert_eq!(entries, [expected(false), expected(false)]);
     }
 }
+
+// The app's reads give the time each unfinished entry's deadline turns near,
+// its deadline less the workspace's own warning, so an open view can move it
+// into near without a new read (review cycle 1 of wake-triggers-deadlines,
+// BUG-002).
+mod given_e1_due_in_2099_under_a_one_day_warning_here_and_on_the_mac {
+    use super::*;
+
+    fn setup() -> Seeded {
+        with_a_copy_of_the_mac_after(
+            "UPDATE entries SET deadline_at = '2099-01-02T00:00:00.000Z' WHERE number = 1;
+             UPDATE workspaces SET deadline_warning_secs = 86400",
+        )
+    }
+
+    #[test]
+    fn when_waiting_on_you_is_read_then_each_machines_e1_turns_near_a_day_before_it() {
+        let seeded = setup();
+
+        let waiting = commands::waiting_on_you(&seeded.state).unwrap();
+
+        let near: Vec<Value> = waiting["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|group| group["entries"][0]["deadline_near_at"].clone())
+            .collect();
+        assert_eq!(
+            near,
+            [
+                json!("2099-01-01T00:00:00.000Z"),
+                json!("2099-01-01T00:00:00.000Z")
+            ]
+        );
+    }
+
+    #[test]
+    fn when_e1_is_read_on_each_machine_then_it_turns_near_a_day_before_it() {
+        let seeded = setup();
+
+        let near: Vec<Value> = [None, Some(MAC)]
+            .into_iter()
+            .map(|machine| {
+                let read = commands::entry(&seeded.state, machine, "ws", "e1").unwrap();
+                read["entry"]["deadline_near_at"].clone()
+            })
+            .collect();
+
+        assert_eq!(
+            near,
+            [
+                json!("2099-01-01T00:00:00.000Z"),
+                json!("2099-01-01T00:00:00.000Z")
+            ]
+        );
+    }
+}
