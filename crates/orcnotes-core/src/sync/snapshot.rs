@@ -1477,19 +1477,21 @@ const ORDER_SERVICE_KEY: &str = "order_service";
 
 /// Makes this machine's linked cursors and its log of applied operations
 /// follow the order of `service`, which it connects to afresh as `current`:
-/// when they followed another service's, each linked workspace's cursor
-/// starts again, and the numbers the old service gave are moved out of the
-/// new one's way, below every number it gives, so none of its operations is
-/// skipped or left unlogged (sync-service FR-041). This machine's writes
-/// the old service never numbered here are final as they are, with their
-/// undo logs dropped: the new service never numbers them, so none is taken
-/// back and applied again on each arrival (#251's review, M2). The sync
-/// notices still waiting for a session's next write, kept under the old
-/// service's numbers, sort before every one the new service's give, so
-/// none collides with a later one and they're given oldest first (L3). An
-/// earlier
-/// connect, which didn't record the service, followed this one's when this
-/// machine was on it before.
+/// unless they followed this one's, each linked workspace's cursor starts
+/// again, and the numbers the old service gave are moved out of the new
+/// one's way, below every number it gives, so none of its operations is
+/// skipped or left unlogged (sync-service FR-041). An operation logged
+/// already applies as nothing when it arrives again. The sync notices still
+/// waiting for a session's next write, kept under the old service's
+/// numbers, sort before every one the new service's give, so none collides
+/// with a later one and they're given oldest first (#251's review, L3).
+///
+/// When the old service was another one, this machine's writes it never
+/// numbered here are final as they are, with their undo logs dropped: the
+/// new service never numbers them, so none is taken back and applied again
+/// on each arrival (M2). An earlier connect that didn't record the service
+/// leaves it unknown, so the cursors start again; its unnumbered writes
+/// stay, unless this machine never had an identity on this service (L6).
 fn follow_order_of(conn: &Connection, service: &str, current: &str) -> Result<()> {
     let was: Option<String> = conn
         .query_row(
@@ -1498,11 +1500,11 @@ fn follow_order_of(conn: &Connection, service: &str, current: &str) -> Result<()
             |row| row.get(0),
         )
         .optional()?;
-    let same = match &was {
-        Some(was) => was == service,
-        None => !crate::sync::identity::former_on(conn, service, current)?.is_empty(),
+    let another = match &was {
+        Some(was) => was != service,
+        None => crate::sync::identity::former_on(conn, service, current)?.is_empty(),
     };
-    if !same {
+    if was.as_deref() != Some(service) {
         conn.execute(
             "DELETE FROM sync_state WHERE substr(key, 1, 14) = 'linked_cursor:'",
             [],
@@ -1511,10 +1513,6 @@ fn follow_order_of(conn: &Connection, service: &str, current: &str) -> Result<()
             "SELECT MIN(COALESCE(MIN(seq), 0), 0) FROM sync_applied",
             [],
             |row| row.get(0),
-        )?;
-        conn.execute(
-            "DELETE FROM sync_undo WHERE op IN (SELECT op FROM sync_applied WHERE seq IS NULL)",
-            [],
         )?;
         // A notice's key is `sync_notice:<session>:<seq>:<n>`, as
         // `orcnotes::sync_notices` keeps it: a `-` before the number sorts
@@ -1527,12 +1525,22 @@ fn follow_order_of(conn: &Connection, service: &str, current: &str) -> Result<()
             [],
         )?;
         conn.execute(
-            "UPDATE sync_applied
-                SET seq = ?1 - id,
-                    state = CASE state WHEN 'unconfirmed' THEN 'applied' ELSE state END
-              WHERE seq > 0 OR seq IS NULL",
+            "UPDATE sync_applied SET seq = ?1 - id WHERE seq > 0",
             [floor],
         )?;
+        if another {
+            conn.execute(
+                "DELETE FROM sync_undo WHERE op IN (SELECT op FROM sync_applied WHERE seq IS NULL)",
+                [],
+            )?;
+            conn.execute(
+                "UPDATE sync_applied
+                    SET seq = ?1 - id,
+                        state = CASE state WHEN 'unconfirmed' THEN 'applied' ELSE state END
+                  WHERE seq IS NULL",
+                [floor],
+            )?;
+        }
     }
     conn.execute(
         "INSERT INTO sync_state (key, value) VALUES (?1, ?2)

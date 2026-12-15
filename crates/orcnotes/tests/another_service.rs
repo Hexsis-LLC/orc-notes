@@ -1026,3 +1026,45 @@ mod given_the_mac_holds_a_notice_from_s1_when_it_moves {
         );
     }
 }
+
+/// #251's review round 1, L6: the pc moves to s2 and back to s1 under a
+/// build that kept no record of the service it follows, and then, upgraded,
+/// to s2 again as a new identity, after the mac shares repo there.
+mod given_the_pc_returns_to_s2_with_no_record_of_its_service {
+    use super::*;
+
+    fn act() -> OnS1 {
+        let machines = on_s1(false);
+        let pc_on_s1 = uid_of(&machines.pc);
+        let s2 = SyncService::start();
+        let pc_on_s2 = move_to(&machines.pc, &s2, "pc");
+        machines.pc.ok(&["sync", "now"]);
+        machines
+            .pc
+            .ok(&["sync", "disconnect", "--reason", "Back to s1."]);
+        machines.s1.remove(&pc_on_s1);
+        let (_, token) = machines.s1.add_machine("pc");
+        connect(&machines.pc, &machines.s1, &token);
+        machines.sync_all();
+        rusqlite::Connection::open(machines.pc.data.join("orcnotes.db"))
+            .unwrap()
+            .execute("DELETE FROM sync_state WHERE key = 'order_service'", [])
+            .unwrap();
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        s2.remove(&pc_on_s2);
+        move_to(&machines.pc, &s2, "pc");
+        machines.pc.ok(&["sync", "now"]);
+        machines.pc.ok(&["sync", "now"]);
+        machines
+    }
+
+    #[test]
+    fn when_it_logs_a_line_in_p1_then_the_line_is_logged() {
+        let machines = act();
+
+        data(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+
+        assert!(log_texts(&machines.pc).contains(&LINE.to_owned()));
+    }
+}
