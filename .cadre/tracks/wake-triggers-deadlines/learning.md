@@ -164,3 +164,20 @@ No product change was needed.
 - To order one machine's write after another's, mark its last send failed in `sync_state` (`send_failed_at`, now), so its writes queue until `sync now`, as the suites' `log_queued` does.
 - A comparison of two reads must fail when both are empty, or two failed reads pass as equal.
 - An upgrade from schema 12 now goes through agent-friction's schema 14 as well. The backup is named `orcnotes.db.backup-v12-<time>`, and every one of the 93 triggers and indexes keeps its SQL.
+
+## Phase 7: Review remediation 1, the retro's overdue time and the app's clock
+
+### Task observations
+
+- **T7.1** (`987f054b`): the retro shares `park::ParkTimes` with checkpoints. `is_parked_at` and `counts_from_at` judge a past moment, and private helpers hold the one rule. The live `is_parked` and `counts_from` keep counting any recorded trigger finish, even one ahead of the local clock. The retro cuts each version span at the revisit time and the trigger's finish, and judges each piece at its start.
+- **T7.2** (`a4c13eb0`): the core computes when a deadline turns near (`deadline::near_at`), since it alone knows the workspace's warning. Only the app's reads carry it, as `deadline_near_at`, so the CLI's pinned JSON contract is unchanged. The front end compares it, and a park's revisit time, with its 30-second clock.
+
+### Review round 1 of #250
+
+0 High, 0 Medium, 1 Low. The rewritten `ongoing` flag had a test only for an entry that was never parked. 4b63afdc adds one for the parked case. It passes on the fix, so a mutation that forced the flag to false showed it can fail.
+
+### Records and verification
+
+- Cadre gives each task in a phase its own commit unless they share a commit group. A pull-request task recorded at the last product task's commit is refused, so it records the pull request's head.
+- Under a whole-second rule, an entry whose trigger finished exactly one rule ago turns overdue again at the read's own moment. The retro, comparing to the millisecond, calls it ongoing, while `entry list --overdue` lists only an entry more than 0s overdue. A check of both reads stays away from that instant.
+- A verification script's own data can add overdue time. An entry added three hours before it finished, under a one-hour rule, is overdue itself. Age the trigger's versions together.

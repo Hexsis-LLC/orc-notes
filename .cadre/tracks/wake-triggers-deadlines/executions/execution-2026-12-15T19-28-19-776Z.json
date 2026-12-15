@@ -14,7 +14,7 @@
   "executionId": "2026-12-15T19-28-19-776Z",
   "trackId": "wake-triggers-deadlines",
   "status": "in_progress",
-  "checkpoint": "T7.2:completed",
+  "checkpoint": "P7:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -1014,15 +1014,15 @@
       "dependencies": [
         "P6"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "4b63afdc3369d2ce7f4e423dd9a1d6cf462bf4c9",
+      "mergeCommit": "4b63afdc3369d2ce7f4e423dd9a1d6cf462bf4c9",
+      "verification": "T7.1 to T7.4 complete. Review of PR #250, round 1 at a4c13eb0: 0 High, 0 Medium, 1 Low, fixed at 4b63afdc with a test, so the review is over. CI's task check passed at 4b63afdc. origin/main is 37f4fa8f, already in the branch.",
+      "approval": "Phase completion approved by the orchestrator under the owner's standing rules, by naming this proposal's SHA-256.",
       "blocker": null
     },
     "T7.1": {
@@ -1166,16 +1166,28 @@
         "T7.1",
         "T7.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "4b63afdc3369d2ce7f4e423dd9a1d6cf462bf4c9",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At a4c13eb0, the product head before review:\n- Affected checks:\n  - cargo test -p orcnotes-core: 2,519 passed (109 suites);\n  - scripts/test-desktop.sh: 459 passed;\n  - cargo clippy --workspace --all-targets -- -D warnings: clean;\n  - cargo fmt --all --check: clean;\n  - the app's pnpm lint and Vitest (1,308 passed): clean;\n  - scripts/check-names.sh: passed after git add.\n- Pushed to fix/wake-triggers-review-1 and opened PR #250 to main. Its body says what was and wasn't checked (T7.4 to follow) and closes nothing.\n- CI's task check (Check, run 49635861212) at a4c13eb0: success.\nAt 4b63afdc, the pull request's head after round 1's test commit, which adds only one test to crates/orcnotes-core/tests/retro.rs:\n- cargo test -p orcnotes-core --test retro: 38 passed;\n- cargo clippy -p orcnotes-core --all-targets -- -D warnings and cargo fmt --all --check: clean;\n- scripts/check-names.sh: passed after git add;\n- CI's task check (Check, run 49643834777): success.\nThis group records 4b63afdc, the pull request's head, because Cadre gives each task in a phase its own commit, and T7.2 holds a4c13eb0.",
+      "approval": "Phase approval mode: regular phase work runs under the implement invocation; the orchestrator approved this record by naming this proposal's SHA-256.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The PR closes no issue: #140 closes after a clean review.",
+          "T7.3 records the pull request's head, 4b63afdc, since a task can't share T7.2's commit."
+        ],
+        "failedApproaches": [
+          "Recording T7.3 at a4c13eb0, T7.2's commit, was refused: each task in a phase needs its own commit unless they share a commit group."
+        ],
+        "openQuestions": [],
+        "nextAction": "T7.4, the phase's headless verification.",
+        "sources": []
+      }
     },
     "T7.4": {
       "id": "T7.4",
@@ -1187,15 +1199,15 @@
         "T7.2",
         "T7.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "4b63afdc3369d2ce7f4e423dd9a1d6cf462bf4c9",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Headless, by agent, on temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR. Nothing was opened or captured on the owner's desktop, and nothing touched orc.ex3.dev. The CLI was built at a4c13eb0. 4b63afdc adds only one test, so the product it runs is the same.\nBUG-001 (retro-overdue-trigger-before-revisit), through the CLI (scratchpad p7/umv.sh, sha256 f1b92e11a15a1a66a574cc0b144385b1321a98bac74f1754ff3be3a1b4ed675f; umv.log, sha256 25e599391803193a881bdd391797a1e8f63cd5f9bed75b6af7f665ff824d5982): 9 passed, 0 failed.\n- Setup: e1 parked on e2 with entry touch --wake-on e2 --revisit 1d, under a 1h rule for doing, then e2 moved to done. Clocks were shifted by moving stored times after every write: the session started a day ago, and e1 was checked three hours ago.\n- The bug's reproduction, e2 finished two hours ago: entry list --overdue lists e1 overdue by 1h, and the retro's overdue time is 1h, all of it e1's, still overdue. It was 0 before the fix.\n- The reverse order, e1's revisit time three hours ago and e2 finished an hour ago: the retro gives e1 1h, from the revisit time plus the rule until e2's finish, and entry list --overdue no longer lists e1.\n- The same order with e2 finished 90 minutes ago, away from the moment e1 turns overdue again: entry list --overdue lists e1 overdue by 30 minutes, and the retro gives e1 1h (30 minutes plus 30), still overdue.\n- In the hour-ago case, e1 turns overdue again at the read's own moment. The retro, which compares times to the millisecond, calls it ongoing, while entry list --overdue, in whole seconds, lists only an entry more than 0s overdue. That is the boundary instant, not the rule.\nBUG-002 (app-clock-park-and-near), in Vitest component tests with fake timers over the dev fixtures (p7/umv-002.log, sha256 2b937bf5cb4835d7bc3919dd44fc0d8adbe7cc916dd6316f13455d8d9a75372c):\n- Results: the three changed test files, 48 passed; scripts/test-desktop.sh --test other_machines_views, 26 passed.\n- A later deadline takes the near style once within the warning: in Deadline, in Waiting on you after a day and a half under a two-day warning, and in the entry view.\n- The entry view shows no Parked or Park reason row once its revisit time passes, with no data change.\n- No command or permission was added. Since main (37f4fa8f), nothing changed in the capabilities, permissions, tauri.conf.json or build.rs, and no generate_handler or tauri::command line changed.\nTests and CI:\n- At a4c13eb0: cargo test -p orcnotes-core, 2,519 passed; scripts/test-desktop.sh, 459 passed; Vitest, 1,308 passed.\n- At 4b63afdc: the retro tests, 38 passed. Round 1's new test fails alone under a mutation forcing ongoing to false for a parked entry (p7/mutation.diff, sha256 e9cdba481090f48ba8b270ca66ea6748b2147231a0af63235265d15ccc8b5c1d; p7/mutation.log, sha256 dbb34ae7da700a0d0bfece6ebb6251e91bdbe37d63364807251839a887dcb6e2).\n- CI's task check: success at a4c13eb0 (run 49635861212) and at 4b63afdc (run 49643834777), the pull request's head.\nNot run: nothing from the plan's list was skipped.",
+      "approval": "Phase-mode manual verification, run headless by agent as the owner's standing rules require (never by the owner); the orchestrator approved this record under the owner's standing rules by naming this proposal's SHA-256.",
       "blocker": null
     },
     "P8": {
