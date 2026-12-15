@@ -167,14 +167,28 @@ pub fn former_on(conn: &Connection, service: &str, current: &str) -> Result<Vec<
 /// so every machine, and every copy, reaches the same verdict on whose a
 /// write is (issue #235): it follows the `successor:` keys fresh connects
 /// recorded through to the newest, a chain of any length (A to B to C),
-/// never looping. This machine's own earlier identities resolve the same
-/// way, through the successors its own connect recorded, the very list it
-/// sent as `former`, so an identity the service still lists stays itself
-/// here as everywhere else (round 1 of #245's review, M1).
+/// never looping. This machine's own earlier identities on the service it's
+/// on now resolve the same way, through the successors its own connect
+/// recorded, the very list it sent as `former`, so an identity the service
+/// still lists stays itself here as everywhere else (round 1 of #245's
+/// review, M1). One on another service is this machine: no database on the
+/// service it's on now sees a write under it, so that can't make verdicts
+/// differ (round 2 of #245's review, M1).
 pub fn current_of(conn: &Connection, machine: &str) -> Result<String> {
+    let this = this_machine(conn)?;
+    let service = match &this {
+        Some(this) => service_of(conn, this)?,
+        None => None,
+    };
     let mut at = machine.to_owned();
     let mut seen = std::collections::HashSet::new();
     loop {
+        if let (Some(this), Some(service)) = (&this, &service)
+            && at != *this
+            && service_of(conn, &at)?.is_some_and(|theirs| theirs != *service)
+        {
+            return Ok(this.clone());
+        }
         seen.insert(at.clone());
         let next: Option<String> = conn
             .query_row(
@@ -187,6 +201,28 @@ pub fn current_of(conn: &Connection, machine: &str) -> Result<String> {
             Some(next) if !seen.contains(&next) => at = next,
             _ => return Ok(at),
         }
+    }
+}
+
+/// The identity this machine connects as, if it ever connected.
+fn this_machine(conn: &Connection) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = ?1",
+            [crate::instruction::THIS_MACHINE],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// Whether the identity `machine` is this machine now, as [`current_of`]
+/// resolves it: the one rule `sync settle`, a conflict's hold and a
+/// session's start judge this machine's own by (round 2 of #245's review,
+/// M1). On a machine that never connected, every identity is.
+pub fn is_this_machine(conn: &Connection, machine: &str) -> Result<bool> {
+    match this_machine(conn)? {
+        Some(this) => Ok(machine == this || current_of(conn, machine)? == this),
+        None => Ok(true),
     }
 }
 

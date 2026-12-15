@@ -510,8 +510,11 @@ pub fn pending_in(conn: &Connection, session: i64) -> Result<Option<Conflict>> {
         )
         .optional()?;
     match found {
+        // This machine's own, by the rule `sync settle` judges it by, so a
+        // conflict that holds a session here can be settled here (round 2
+        // of #245's review, M1).
         Some((session, workspace)) => holding(conn, &workspace, &session, |conflict| {
-            crate::session::is_here(conn, Some(&conflict.machine))
+            crate::sync::identity::is_this_machine(conn, &conflict.machine)
         }),
         None => Ok(None),
     }

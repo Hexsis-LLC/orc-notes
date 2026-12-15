@@ -1170,3 +1170,100 @@ mod given_the_pc_abandons_its_unsent_writes_to_repo_when_it_connects_again {
         }
     }
 }
+
+/// The mac drops and deletes e1 and syncs; the pc logs a line about e1 in
+/// p1 and syncs, so the line conflicts there under the pc's identity.
+/// Returns the machines and the conflict's ID.
+fn conflict_in_p1() -> (Machines, String) {
+    let machines = setup();
+    data_in(
+        &machines.mac,
+        "s1",
+        &[
+            "entry",
+            "status",
+            "e1",
+            "dropped",
+            "--reason",
+            "Shipped elsewhere.",
+        ],
+    );
+    data_in(
+        &machines.mac,
+        "s1",
+        &["entry", "delete", "e1", "--reason", "Shipped."],
+    );
+    machines.mac.ok(&["sync", "now"]);
+    data_in(&machines.pc, "p1", &["log", "add", LINE, "--entry", "e1"]);
+    machines.pc.ok(&["sync", "now"]);
+    let id = conflict_ids(&machines.pc)
+        .first()
+        .cloned()
+        .expect("the pc's line conflicts");
+    (machines, id)
+}
+
+/// Round 2 of #245's review, M1: the pc's line conflicts in p1; the pc
+/// pauses, and the admin adds it again as pc2 without removing the pc, so
+/// the conflict's identity is still listed, and the pc connects as pc2.
+mod given_the_pcs_conflict_under_p1_when_it_is_added_again_without_removing_the_old_one {
+    use super::*;
+
+    const SECOND: &str = "The second line, as pc2.";
+
+    fn setup() -> Machines {
+        let (machines, _) = conflict_in_p1();
+        machines
+            .pc
+            .ok(&["sync", "disconnect", "--reason", "A pause for the night."]);
+        let (_, token) = machines.service.add_machine("pc2");
+        connect(&machines.pc, &machines.service, &token);
+        machines
+    }
+
+    #[test]
+    fn then_its_writes_in_p1_apply() {
+        let machines = setup();
+
+        let logged = envelope(&machines.pc, &["--session", "p1", "log", "add", SECOND]);
+
+        assert_eq!(logged["ok"], true, "{logged}");
+    }
+
+    #[test]
+    fn when_it_logs_a_line_in_p1_and_everything_syncs_then_the_mac_holds_it() {
+        let machines = setup();
+        data_in(&machines.pc, "p1", &["log", "add", SECOND]);
+
+        machines.sync_all();
+
+        assert!(log_texts(&machines.mac, false).contains(&SECOND.to_owned()));
+    }
+}
+
+/// Round 2 of #245's review, M1: the pc's line conflicts in p1, then the pc
+/// leaves for another service.
+mod given_the_pcs_conflict_under_p1_when_it_switches_to_another_service {
+    use super::*;
+
+    #[test]
+    fn then_it_settles_its_conflict_after_the_switch() {
+        let (machines, id) = conflict_in_p1();
+        machines.pc.ok(&[
+            "sync",
+            "disconnect",
+            "--reason",
+            "Moving to another service.",
+        ]);
+        let other = SyncService::start();
+        let (_, token) = other.add_machine("pc");
+        connect(&machines.pc, &other, &token);
+
+        let settled = envelope(
+            &machines.pc,
+            &["sync", "settle", &id, "--drop", "--reason", WHY],
+        );
+
+        assert_eq!(settled["ok"], true, "{settled}");
+    }
+}

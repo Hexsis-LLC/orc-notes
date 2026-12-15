@@ -153,3 +153,35 @@ mod given_this_machine_connected_as_a_then_as_b {
         );
     }
 }
+
+/// Round 2 of #245's review, M1: this machine was A on s1, then switched
+/// to s2 as B.
+mod given_this_machine_connected_as_a_on_s1_then_as_b_on_s2 {
+    use super::*;
+
+    fn setup() -> Connection {
+        let conn = database();
+        identity::record(&conn, A, "s1").unwrap();
+        identity::record(&conn, B, "s2").unwrap();
+        conn.execute(
+            "INSERT INTO sync_state (key, value) VALUES ('this_machine', ?1)",
+            [B],
+        )
+        .unwrap();
+        conn
+    }
+
+    #[test]
+    fn when_a_is_resolved_then_it_is_b() {
+        let conn = setup();
+
+        assert_eq!(identity::current_of(&conn, A).unwrap(), B);
+    }
+
+    #[test]
+    fn when_another_machines_identity_is_resolved_then_it_is_itself() {
+        let conn = setup();
+
+        assert_eq!(identity::current_of(&conn, C).unwrap(), C);
+    }
+}
