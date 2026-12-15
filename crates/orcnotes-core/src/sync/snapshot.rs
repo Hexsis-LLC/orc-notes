@@ -1198,6 +1198,33 @@ pub fn refuse_linked_unsent(conn: &Connection, abandoned: &[String]) -> Result<(
     })))
 }
 
+/// Takes back what the unsent writes to each linked workspace in
+/// `abandoned` (global IDs) did here, as a person's `--abandon-unsent`
+/// drops them: no other machine gets them, so this machine holds the
+/// workspace as they do (round 1 of #245's review, M3). One that can't be
+/// taken back refuses the connect, changing nothing.
+fn abandon_linked_unsent(conn: &Connection, abandoned: &[String]) -> Result<()> {
+    for (gid, name) in linked_unsent(conn)? {
+        if !abandoned.contains(&gid) {
+            continue;
+        }
+        if let Err(why) = crate::sync::undo::abandon(conn, &gid)? {
+            return Err(Error::new(
+                ErrorCode::SyncLinkedUnsent,
+                format!(
+                    "the unsent writes to the linked workspace '{name}' can't be dropped, since {why}; nothing was shared or changed"
+                ),
+            )
+            .with_details(serde_json::json!({
+                "workspaces": [name],
+                "step": "connect",
+                "token_used": false,
+            })));
+        }
+    }
+    Ok(())
+}
+
 /// The reason this machine records its link of the workspace `id` again
 /// with, after a fresh connect to the same service, and whether this machine
 /// links it: its own last link's, under one of the identities `former`, or,
@@ -1335,6 +1362,7 @@ pub fn share_all_abandoning(
         if fresh {
             refuse_unsent_deletes(tx, &dir, abandoned)?;
             refuse_linked_unsent(tx, abandoned_unsent)?;
+            abandon_linked_unsent(tx, abandoned_unsent)?;
         }
         crate::sync::outbox::settle_backlog(tx, backlog)?;
         // The identity this machine connects as belongs to `service`, kept

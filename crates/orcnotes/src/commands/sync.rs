@@ -278,7 +278,7 @@ fn unsent_writes(
     let mut stdout = std::io::stdout().lock();
     writeln!(
         stdout,
-        "Writes to these linked workspaces haven't reached the sync service this machine was on. Connecting afresh drops them, and the other machines holding these workspaces never get them: {}.",
+        "Writes to these linked workspaces haven't reached the sync service this machine was on. Connecting afresh drops them: the other machines holding these workspaces never get them, and this machine takes back what they did, so it holds each workspace as the other machines do: {}.",
         unsent
             .iter()
             .map(|(_, name)| name.as_str())

@@ -347,6 +347,73 @@ pub fn rewind(
     }
 }
 
+/// Takes back, through their undo logs, this machine's operations of the
+/// workspace `gid` that wait unsent, which a fresh connect abandons
+/// (sync-service FR-041, round 1 of #245's review, M3): no other machine
+/// ever gets them, so this one drops what they did too, and holds the
+/// workspace as the service does. They are the newest of its unconfirmed
+/// operations, since this machine sends its own in order. A row that names
+/// one they made goes with it. Why they can't be taken back, if one has no
+/// undo log or one doesn't fit, and then nothing is.
+pub fn abandon(
+    conn: &Connection,
+    gid: &str,
+) -> Result<std::result::Result<Vec<String>, String>> {
+    let unsent: Vec<String> = {
+        let mut stmt = conn.prepare(
+            "SELECT op FROM sync_outbox WHERE sent_at IS NULL AND workspace = ?1 ORDER BY id",
+        )?;
+        stmt.query_map([gid], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let ops = unconfirmed(conn, gid)?;
+    let first = ops
+        .iter()
+        .position(|op| unsent.contains(&op.op))
+        .unwrap_or(ops.len());
+    let taken = &ops[first..];
+    if let Some(op) = taken.iter().find(|op| !unsent.contains(&op.op)) {
+        return Ok(Err(format!(
+            "this machine's operation {} reached the service after one that waits unsent",
+            op.op
+        )));
+    }
+    if let Some(op) = unsent
+        .iter()
+        .find(|op| !taken.iter().any(|taken| &taken.op == *op))
+    {
+        return Ok(Err(format!(
+            "this machine's operation {op} has no undo log, so it can't be taken back"
+        )));
+    }
+    install(conn)?;
+    conn.execute_batch("SAVEPOINT orcnotes_abandon")?;
+    let outcome = take_back(conn, taken).and_then(|why| {
+        if why.is_none() {
+            forget_set_aside(conn)?;
+            for op in taken {
+                conn.execute("DELETE FROM sync_applied WHERE op = ?1", [&op.op])?;
+                conn.execute("DELETE FROM sync_undo WHERE op = ?1", [&op.op])?;
+            }
+        }
+        Ok(why)
+    });
+    match outcome {
+        Ok(None) => {
+            conn.execute_batch("RELEASE orcnotes_abandon")?;
+            Ok(Ok(unsent))
+        }
+        Ok(Some(why)) => {
+            conn.execute_batch("ROLLBACK TO orcnotes_abandon; RELEASE orcnotes_abandon")?;
+            Ok(Err(why))
+        }
+        Err(error) => {
+            conn.execute_batch("ROLLBACK TO orcnotes_abandon; RELEASE orcnotes_abandon")?;
+            Err(error)
+        }
+    }
+}
+
 /// Applies the undo logs of `ops`, newest first: why one doesn't fit, if
 /// one doesn't.
 fn take_back(conn: &Connection, ops: &[Unconfirmed]) -> Result<Option<String>> {
