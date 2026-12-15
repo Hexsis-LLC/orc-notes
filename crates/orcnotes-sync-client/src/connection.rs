@@ -27,6 +27,9 @@ pub struct Connected {
     pub renumbered: Vec<orcnotes_core::instruction::Renumbered>,
     /// The copy of the database it took before renumbering.
     pub backup: Option<std::path::PathBuf>,
+    /// The copy of the database it took before taking back the unsent writes
+    /// a person abandoned (`--abandon-unsent`).
+    pub abandon_backup: Option<std::path::PathBuf>,
 }
 
 /// What the person or agent agreed connecting may share and renumber.
@@ -517,6 +520,7 @@ pub fn connect_with(
         shared_machine: shared.machine,
         renumbered: shared.renumbered,
         backup: shared.backup,
+        abandon_backup: shared.abandon_backup,
     })
 }
 

@@ -1111,6 +1111,12 @@ mod given_the_pc_abandons_its_unsent_writes_to_repo_when_it_connects_again {
 
     /// The machines, and the abandoned entry's ID on the pc.
     fn setup() -> (Machines, String) {
+        let (machines, entry, _) = abandon();
+        (machines, entry)
+    }
+
+    /// [`setup`], with the connect's run at the terminal.
+    fn abandon() -> (Machines, String, TerminalRun) {
         let machines = super::setup();
         go_offline(&machines.pc);
         data_in(&machines.pc, "p1", &["log", "add", LINE]);
@@ -1133,7 +1139,38 @@ mod given_the_pc_abandons_its_unsent_writes_to_repo_when_it_connects_again {
         let run = abandon_at(&machines.pc, &machines.service, &token, "repo");
         assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
         machines.sync_all();
-        (machines, entry)
+        (machines, entry, run)
+    }
+
+    /// The final review of #245, L2.
+    #[test]
+    fn then_it_names_the_backup_it_took_first() {
+        let (machines, _, run) = abandon();
+
+        let backups = abandon_backups(&machines.pc);
+
+        assert_eq!(backups.len(), 1, "{backups:?}");
+        assert!(
+            run.terminal.contains(&backups[0].display().to_string()),
+            "{run:?}"
+        );
+    }
+
+    /// The final review of #245, L2.
+    #[test]
+    fn then_its_backup_holds_the_line() {
+        let (machines, _, _) = abandon();
+
+        let backup = rusqlite::Connection::open(&abandon_backups(&machines.pc)[0]).unwrap();
+        let held: i64 = backup
+            .query_row(
+                "SELECT COUNT(*) FROM log_lines WHERE text = ?1",
+                [LINE],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        assert_eq!(held, 1);
     }
 
     #[test]
@@ -1470,5 +1507,138 @@ mod given_the_mac_is_added_again_without_removing_the_old_one {
         machines.sync_all();
 
         assert_eq!(links_in(&machines.pc.data), links_in(&machines.mac.data));
+    }
+}
+
+/// The backups of `env`'s database a fresh connect took before taking back
+/// the unsent writes it abandoned.
+fn abandon_backups(env: &Env) -> Vec<std::path::PathBuf> {
+    let mut backups: Vec<std::path::PathBuf> = std::fs::read_dir(&env.data)
+        .unwrap()
+        .map(|found| found.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("orcnotes.db.backup-abandon-"))
+        })
+        .collect();
+    backups.sort();
+    backups
+}
+
+/// The final review of #245, L1: the mac, which first shared `repo`, is
+/// removed, and records its checkout's location before it learns it can no
+/// longer send, so that location is its only write waiting unsent; then the
+/// admin adds it again.
+mod given_the_macs_only_unsent_write_is_its_location_when_it_is_added_again {
+    use super::*;
+
+    /// The machines, and the mac's new connect token.
+    fn setup() -> (Machines, String) {
+        let machines = super::setup();
+        let gid = repo_gid(&machines.mac);
+        machines.service.remove(&machines.mac_uid);
+        machines.mac.sql(&format!(
+            "DELETE FROM sync_state WHERE key = 'located:{gid}'"
+        ));
+        machines.mac.run(&["sync", "now"]);
+        machines.mac.ok(&["sync", "status"]);
+        machines
+            .mac
+            .ok(&["sync", "disconnect", "--reason", "Removed from sync."]);
+        let (_, token) = machines.service.add_machine("mac");
+        (machines, token)
+    }
+
+    #[test]
+    fn then_its_only_unsent_write_to_repo_is_a_location() {
+        let (machines, _) = setup();
+        let conn = rusqlite::Connection::open(machines.mac.data.join("orcnotes.db")).unwrap();
+        let mut stmt = conn
+            .prepare("SELECT kind FROM sync_outbox WHERE sent_at IS NULL AND workspace = ?1")
+            .unwrap();
+
+        let kinds: Vec<String> = stmt
+            .query_map([repo_gid(&machines.mac)], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+
+        assert_eq!(kinds, ["workspace.locate"]);
+    }
+
+    #[test]
+    fn when_it_connects_again_then_it_connects() {
+        let (machines, token) = setup();
+
+        let connected = envelope(
+            &machines.mac,
+            &connect_args(&machines.service, &token)
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+        );
+
+        assert_eq!(connected["ok"], true, "{connected}");
+    }
+}
+
+/// The final review of #245, L2: the mac, which first shared `repo`, logs a
+/// line in s1 that can't reach the service, then leaves it for another
+/// service, and a person connects it there abandoning the unsent writes.
+mod given_the_mac_switches_to_another_service_abandoning_its_unsent_line_in_repo {
+    use super::*;
+
+    /// The machines, the other service, and the connect's run at the
+    /// terminal, after the mac syncs with the other service.
+    fn act() -> (Machines, SyncService, TerminalRun) {
+        let machines = super::setup();
+        go_offline(&machines.mac);
+        data_in(&machines.mac, "s1", &["log", "add", LINE]);
+        machines.mac.ok(&[
+            "sync",
+            "disconnect",
+            "--reason",
+            "Moving to another service.",
+        ]);
+        let other = SyncService::start();
+        let (_, token) = other.add_machine("mac");
+        let run = abandon_at(&machines.mac, &other, &token, "repo");
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+        machines.mac.ok(&["sync", "now"]);
+        (machines, other, run)
+    }
+
+    #[test]
+    fn then_the_mac_still_holds_the_line() {
+        let (machines, _, _) = act();
+
+        assert!(log_texts(&machines.mac, false).contains(&LINE.to_owned()));
+    }
+
+    #[test]
+    fn then_its_snapshot_of_repo_on_the_other_service_holds_the_line() {
+        let (machines, other, _) = act();
+        let conn = rusqlite::Connection::open(other.database()).unwrap();
+
+        let snapshot: String = conn
+            .query_row(
+                "SELECT envelope FROM operations WHERE kind = 'workspace.snapshot' AND workspace = ?1",
+                [repo_gid(&machines.mac)],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        assert!(snapshot.contains(LINE), "{snapshot}");
+    }
+
+    #[test]
+    fn then_it_takes_no_backup() {
+        let (machines, _, _) = act();
+
+        assert_eq!(
+            abandon_backups(&machines.mac),
+            Vec::<std::path::PathBuf>::new()
+        );
     }
 }

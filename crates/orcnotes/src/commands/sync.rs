@@ -78,6 +78,16 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
                         .unwrap_or_default()
                 )
             };
+            let abandon_backup = connected
+                .abandon_backup
+                .as_ref()
+                .map(|backup| {
+                    format!(
+                        " It backed the database up to {} before taking back what the unsent writes it dropped did here.",
+                        backup.display()
+                    )
+                })
+                .unwrap_or_default();
             let connection = &connected.connection;
             Ok(Output::new(
                 json!({
@@ -85,9 +95,10 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
                     "shared": connected.shared,
                     "shared_machine": connected.shared_machine,
                     "renumbered": connected.renumbered,
+                    "abandon_backup": connected.abandon_backup,
                 }),
                 format!(
-                    "Connected this machine to {} as {}, in slot {}.{shared}{shared_machine}{renumbered} It stays connected until `orcnotes sync disconnect --reason <text>`; `orcnotes sync status` shows every machine.",
+                    "Connected this machine to {} as {}, in slot {}.{shared}{shared_machine}{renumbered}{abandon_backup} It stays connected until `orcnotes sync disconnect --reason <text>`; `orcnotes sync status` shows every machine.",
                     connection.service.url, connection.machine.name, connection.machine.slot
                 ),
             ))
@@ -278,7 +289,7 @@ fn unsent_writes(
     let mut stdout = std::io::stdout().lock();
     writeln!(
         stdout,
-        "Writes to these linked workspaces haven't reached the sync service this machine was on. Connecting afresh drops them: the other machines holding these workspaces never get them, and this machine takes back what they did, so it holds each workspace as the other machines do: {}.",
+        "Writes to these linked workspaces haven't reached the sync service this machine was on. Connecting afresh drops them: the other machines holding these workspaces never get them. Back on that service, this machine takes back what they did, after backing the database up, so it holds each workspace as the other machines do; on another service, it keeps them, and shares them there with the workspace: {}.",
         unsent
             .iter()
             .map(|(_, name)| name.as_str())
