@@ -14,7 +14,7 @@
   "executionId": "2026-12-15T13-11-32-700Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "approved",
+  "checkpoint": "P6:running",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -1742,7 +1742,7 @@
         "P3",
         "P5"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
