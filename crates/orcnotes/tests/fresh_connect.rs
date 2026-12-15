@@ -689,6 +689,44 @@ mod given_s1_moved_to_the_pc_when_the_pc_connects_again_as_a_new_machine {
             assert!(log_texts(&machines.bx, true).contains(&LINE.to_owned()));
         }
     }
+
+    /// Round 1 of #245's review: the box links `repo` from its copy of the
+    /// mac once the pc has connected again, then the pc logs a line in s1.
+    mod when_the_box_links_repo_then_the_pc_logs_a_line_in_s1 {
+        use super::*;
+
+        fn act() -> Machines {
+            let machines = setup(1);
+            set_origin(&machines.bx);
+            machines.bx.ok(&[
+                "workspace",
+                "link",
+                "repo",
+                "--machine",
+                "mac",
+                "--reason",
+                "Review the parser from the box.",
+            ]);
+            machines.sync_all();
+            data_in(&machines.pc, "s1", &["log", "add", LINE]);
+            machines.sync_all();
+            machines
+        }
+
+        #[test]
+        fn then_the_box_holds_the_line() {
+            let machines = act();
+
+            assert!(log_texts(&machines.bx, false).contains(&LINE.to_owned()));
+        }
+
+        #[test]
+        fn then_the_box_lists_no_conflict() {
+            let machines = act();
+
+            assert_eq!(conflict_ids(&machines.bx), Vec::<String>::new());
+        }
+    }
 }
 
 /// Issue #235: the mac drops and deletes e1 and syncs; the pc, before
@@ -872,5 +910,230 @@ mod given_the_mac_connects_again_before_it_receives_the_pcs_link {
             )
             .unwrap();
         assert_eq!(state, "noop");
+    }
+}
+
+/// A connect, abandoning the unsent writes to linked workspaces, that `env`
+/// runs at a terminal where the person types `typed`.
+fn abandon_at(env: &Env, service: &SyncService, token: &str, typed: &str) -> TerminalRun {
+    let mut args = connect_args(service, token);
+    args.push("--abandon-unsent".to_owned());
+    run_at_terminal(
+        env,
+        &env.repo,
+        &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        format!("{typed}\n").as_bytes(),
+        Stdout::Terminal,
+    )
+}
+
+/// The titles of the entries `env` holds of `repo`.
+fn entry_titles(env: &Env) -> Vec<String> {
+    let mut titles: Vec<String> = data(env, &["entry", "list", "--all"])["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["title"].as_str().unwrap().to_owned())
+        .collect();
+    titles.sort();
+    titles
+}
+
+/// Round 1 of #245's review: s1 moves to the pc, which pauses; the admin
+/// adds the pc again as pc2 without removing the pc, so the pc's former
+/// identity is still listed, and the pc connects as pc2 and logs a line in
+/// s1.
+mod given_s1_moved_to_the_pc_when_it_is_added_again_without_removing_the_old_one {
+    use super::*;
+
+    fn act() -> (Machines, Value) {
+        let machines = setup();
+        machines.pc.ok(&[
+            "session",
+            "resume",
+            "s1",
+            "--reason",
+            MOVED,
+            "--harness",
+            "pi",
+        ]);
+        machines.pc.ack_pending("s1");
+        machines.sync_all();
+        machines
+            .pc
+            .ok(&["sync", "disconnect", "--reason", "A pause for the night."]);
+        let (_, token) = machines.service.add_machine("pc2");
+        connect(&machines.pc, &machines.service, &token);
+        let logged = envelope(&machines.pc, &["--session", "s1", "log", "add", LINE]);
+        machines.sync_all();
+        (machines, logged)
+    }
+
+    #[test]
+    fn then_the_mac_and_the_pc_agree_on_the_line() {
+        let (machines, logged) = act();
+
+        assert_eq!(
+            log_texts(&machines.mac, false).contains(&LINE.to_owned()),
+            log_texts(&machines.pc, false).contains(&LINE.to_owned()),
+            "{logged}"
+        );
+    }
+
+    #[test]
+    fn then_the_mac_lists_no_conflict() {
+        let (machines, _) = act();
+
+        assert_eq!(conflict_ids(&machines.mac), Vec::<String>::new());
+    }
+}
+
+/// Round 1 of #245's review: the mac is on the service s2 as one identity
+/// before it holds `repo`, moves to s1, where it shares `repo` and the pc
+/// links it, then comes back to s2 as a new identity, the admin having
+/// removed the first. No machine on s2 ever held `repo`.
+mod given_the_mac_comes_back_to_s2_after_the_pc_linked_repo_on_s1 {
+    use super::*;
+
+    fn act() -> (SyncService, String) {
+        let s2 = SyncService::start();
+        let (first, token) = s2.add_machine("mac");
+        let mac = Env::new();
+        set_origin(&mac);
+        connect(&mac, &s2, &token);
+        mac.ok(&["sync", "now"]);
+        mac.ok(&["sync", "disconnect", "--reason", "Moving to s1."]);
+        mac.ok(&["init"]);
+        let s1 = SyncService::start();
+        let (_, token) = s1.add_machine("mac");
+        connect(&mac, &s1, &token);
+        mac.ok(&["sync", "now"]);
+        let (_, token) = s1.add_machine("pc");
+        let pc = Env::new();
+        set_origin(&pc);
+        connect(&pc, &s1, &token);
+        pc.ok(&["sync", "now"]);
+        pc.ok(&[
+            "workspace",
+            "link",
+            "repo",
+            "--reason",
+            "Work on the parser from the pc too.",
+        ]);
+        pc.ok(&["sync", "now"]);
+        mac.ok(&["sync", "now"]);
+        mac.ok(&["sync", "disconnect", "--reason", "Back to s2."]);
+        s2.remove(&first);
+        let (again, token) = s2.add_machine("mac");
+        connect(&mac, &s2, &token);
+        mac.ok(&["sync", "now"]);
+        (s2, again)
+    }
+
+    /// The kinds of the operations the identity `uid` sent `service`.
+    fn kinds(service: &SyncService, uid: &str) -> Vec<String> {
+        let conn = rusqlite::Connection::open(service.database()).unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT o.kind FROM operations o JOIN machines m ON m.id = o.machine_id
+                  WHERE m.uid = ?1 ORDER BY o.seq",
+            )
+            .unwrap();
+        stmt.query_map([uid], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    }
+
+    #[test]
+    fn then_it_sends_a_snapshot_of_repo_to_s2() {
+        let (s2, uid) = act();
+
+        assert!(
+            kinds(&s2, &uid).contains(&"workspace.snapshot".to_owned()),
+            "{:?}",
+            kinds(&s2, &uid)
+        );
+    }
+
+    #[test]
+    fn then_it_sends_no_link_of_repo_to_s2() {
+        let (s2, uid) = act();
+
+        assert!(
+            !kinds(&s2, &uid).contains(&"workspace.link".to_owned()),
+            "{:?}",
+            kinds(&s2, &uid)
+        );
+    }
+}
+
+/// Round 1 of #245's review: the pc logs a line and adds an entry in p1
+/// while it can't reach the service, then the admin removes it and adds it
+/// again, and a person connects it afresh, abandoning those writes.
+mod given_the_pc_abandons_its_unsent_writes_to_repo_when_it_connects_again {
+    use super::*;
+
+    const ABANDONED: &str = "An entry no other machine gets.";
+
+    /// The machines, and the abandoned entry's ID on the pc.
+    fn setup() -> (Machines, String) {
+        let machines = super::setup();
+        go_offline(&machines.pc);
+        data_in(&machines.pc, "p1", &["log", "add", LINE]);
+        let added = data_in(
+            &machines.pc,
+            "p1",
+            &[
+                "entry",
+                "add",
+                ABANDONED,
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ],
+        );
+        let entry = added["entry"]["id"].as_str().unwrap().to_owned();
+        let uid = machines.pc_uid.clone();
+        let (token, _) = remove_and_add_again(&machines, &machines.pc, &uid, "pc");
+        let run = abandon_at(&machines.pc, &machines.service, &token, "repo");
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+        machines.sync_all();
+        (machines, entry)
+    }
+
+    #[test]
+    fn then_the_pc_no_longer_holds_the_line() {
+        let (machines, _) = setup();
+
+        assert!(!log_texts(&machines.pc, false).contains(&LINE.to_owned()));
+    }
+
+    #[test]
+    fn then_the_pc_holds_the_entries_the_mac_holds() {
+        let (machines, _) = setup();
+
+        assert_eq!(entry_titles(&machines.pc), entry_titles(&machines.mac));
+    }
+
+    mod when_it_moves_the_abandoned_entry_and_everything_syncs {
+        use super::*;
+
+        fn act() -> Machines {
+            let (machines, entry) = setup();
+            machines
+                .pc
+                .run(&["--session", "p1", "entry", "status", &entry, "doing"]);
+            machines.sync_all();
+            machines
+        }
+
+        #[test]
+        fn then_the_mac_lists_no_conflict() {
+            let machines = act();
+
+            assert_eq!(conflict_ids(&machines.mac), Vec::<String>::new());
+        }
     }
 }
