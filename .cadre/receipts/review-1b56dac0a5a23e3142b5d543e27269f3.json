@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "operationId": "review-1b56dac0a5a23e3142b5d543e27269f3",
+  "kind": "review",
+  "status": "completed",
+  "approvalDigest": "e09a99afbe047ccc470fe1fa3803ba2ac5c6105d82e4fec423eb99128a2b371b",
+  "baseCommit": "43ca0dacfe2ad833ecf702c4e94546dea4077c88",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "0cddcd2ba6fe69c2009e2cc443fed71786a4d1466fad54ab24583cf383f63618"
+    },
+    {
+      "path": ".cadre/tracks/agent-friction/state.json",
+      "sha256": "b2fa23ad00a743916bbd5f8299d27189f3167f8ad13fd00fdc7ff6bf9125b9e4"
+    }
+  ]
+}
