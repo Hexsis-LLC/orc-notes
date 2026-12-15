@@ -1469,9 +1469,12 @@ const ORDER_SERVICE_KEY: &str = "order_service";
 /// when they followed another service's, each linked workspace's cursor
 /// starts again, and the numbers the old service gave are moved out of the
 /// new one's way, below every number it gives, so none of its operations is
-/// skipped or left unlogged (sync-service FR-041). An earlier connect, which
-/// didn't record the service, followed this one's when this machine was on
-/// it before.
+/// skipped or left unlogged (sync-service FR-041). This machine's writes
+/// the old service never numbered here are final as they are, with their
+/// undo logs dropped: the new service never numbers them, so none is taken
+/// back and applied again on each arrival (#251's review, M2). An earlier
+/// connect, which didn't record the service, followed this one's when this
+/// machine was on it before.
 fn follow_order_of(conn: &Connection, service: &str, current: &str) -> Result<()> {
     let was: Option<String> = conn
         .query_row(
@@ -1495,7 +1498,14 @@ fn follow_order_of(conn: &Connection, service: &str, current: &str) -> Result<()
             |row| row.get(0),
         )?;
         conn.execute(
-            "UPDATE sync_applied SET seq = ?1 - id WHERE seq > 0",
+            "DELETE FROM sync_undo WHERE op IN (SELECT op FROM sync_applied WHERE seq IS NULL)",
+            [],
+        )?;
+        conn.execute(
+            "UPDATE sync_applied
+                SET seq = ?1 - id,
+                    state = CASE state WHEN 'unconfirmed' THEN 'applied' ELSE state END
+              WHERE seq > 0 OR seq IS NULL",
             [floor],
         )?;
     }

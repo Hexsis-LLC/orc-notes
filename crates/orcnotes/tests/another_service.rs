@@ -820,3 +820,38 @@ mod given_the_mac_and_the_pc_both_share_repo_on_s2 {
         assert!(texts.contains(&BETWEEN.to_owned()), "{texts:?}");
     }
 }
+
+/// #251's review round 1, M2: the pc's line reached s1 but its number never
+/// reached the pc before it moved to s2, where the mac's snapshot replaces
+/// `repo` on the pc and the mac logs another line.
+mod given_the_pc_moves_before_s1_confirms_its_line {
+    use super::*;
+
+    const UNCONFIRMED: &str = "Sent, never confirmed here.";
+    const ON_S2: &str = "The mac, on s2.";
+
+    fn act() -> OnS1 {
+        let machines = on_s1(false);
+        data(&machines.pc, &["--session", "p1", "log", "add", UNCONFIRMED]);
+        machines.mac.ok(&["sync", "now"]);
+        let s2 = SyncService::start();
+        move_to(&machines.pc, &s2, "pc");
+        machines.pc.ok(&["sync", "now"]);
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        machines.pc.ok(&["sync", "now"]);
+        data(&machines.mac, &["--session", "s1", "log", "add", ON_S2]);
+        for env in [&machines.mac, &machines.pc, &machines.mac, &machines.pc] {
+            env.ok(&["sync", "now"]);
+        }
+        machines
+    }
+
+    #[test]
+    fn then_the_pc_holds_the_lines_in_the_macs_order() {
+        let machines = act();
+
+        assert_eq!(log_texts(&machines.pc), log_texts(&machines.mac));
+    }
+}
+
