@@ -2673,3 +2673,41 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod update_required_tests {
+    use super::*;
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Review round 3 of PR #240, L1: the cursor and the stop are read in
+    /// one statement, one snapshot, so a stop is never judged against a
+    /// cursor another process moved in between.
+    #[test]
+    fn given_a_stop_above_the_cursor_when_it_is_read_then_one_statement_reads_both() {
+        let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            r#"CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+               INSERT INTO sync_state (key, value) VALUES
+                 ('cursor', '4'),
+                 ('update_required', '{"seq":5,"op":"o","machine":"m","kind":"entry.teleport","why":"w","version":"0.6.0"}');"#,
+        )
+        .unwrap();
+        let statements = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&statements);
+        conn.trace_v2(
+            TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(move |event: TraceEvent<'_>| {
+                if let TraceEvent::Stmt(..) = event {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                }
+            }),
+        )
+        .unwrap();
+
+        update_required_in(&conn).unwrap();
+
+        assert_eq!(statements.load(Ordering::SeqCst), 1);
+    }
+}

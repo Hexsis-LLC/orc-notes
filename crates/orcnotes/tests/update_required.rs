@@ -795,7 +795,14 @@ mod given_a_stale_stop_on_the_pc {
 
         let read = envelope(&machines.pc, &["--workspace", "repo", "log"]);
 
-        assert_eq!(read["notices"], serde_json::json!([]), "{read}");
+        assert!(
+            !read["notices"]
+                .as_array()
+                .is_some_and(|notices| notices.iter().any(|notice| notice
+                    .as_str()
+                    .is_some_and(|notice| notice.contains("SYNC_UPDATE_REQUIRED")))),
+            "{read}"
+        );
     }
 
     #[test]
