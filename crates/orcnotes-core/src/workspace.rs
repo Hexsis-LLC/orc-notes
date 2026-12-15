@@ -134,17 +134,22 @@ pub enum Threshold {
     /// (retro-findings FR-120, FR-121).
     #[serde(rename = "context_check_after_secs")]
     ContextCheckAfter,
+    /// How many seconds before an entry's deadline it is near
+    /// (wake-triggers-deadlines FR-015).
+    #[serde(rename = "deadline_warning_secs")]
+    DeadlineWarning,
 }
 
 impl Threshold {
     /// Every threshold, in the order `workspace show` lists them.
-    pub const ALL: [Threshold; 6] = [
+    pub const ALL: [Threshold; 7] = [
         Threshold::DriftAfter,
         Threshold::FrictionAfter,
         Threshold::CheckpointEvery,
         Threshold::CheckpointMinInterval,
         Threshold::ContextCheckEvery,
         Threshold::ContextCheckAfter,
+        Threshold::DeadlineWarning,
     ];
 
     /// Its name, which is its column in `workspaces` and its `setting` in
@@ -157,12 +162,14 @@ impl Threshold {
             Threshold::CheckpointMinInterval => "checkpoint_min_interval_secs",
             Threshold::ContextCheckEvery => "context_check_every",
             Threshold::ContextCheckAfter => "context_check_after_secs",
+            Threshold::DeadlineWarning => "deadline_warning_secs",
         }
     }
 
     /// The value it has while the workspace hasn't set it: 3 log lines, 3
     /// occurrences, 10 writes, 20 minutes, and, for the context check, 25
-    /// writes and 60 minutes of active writing (retro-findings FR-120).
+    /// writes and 60 minutes of active writing (retro-findings FR-120), and
+    /// a deadline warning of two days (wake-triggers-deadlines FR-015).
     pub fn default_value(self) -> i64 {
         match self {
             Threshold::DriftAfter | Threshold::FrictionAfter => 3,
@@ -170,6 +177,7 @@ impl Threshold {
             Threshold::CheckpointMinInterval => 1_200,
             Threshold::ContextCheckEvery => 25,
             Threshold::ContextCheckAfter => 3_600,
+            Threshold::DeadlineWarning => 172_800,
         }
     }
 
@@ -177,7 +185,9 @@ impl Threshold {
     pub fn is_duration(self) -> bool {
         matches!(
             self,
-            Threshold::CheckpointMinInterval | Threshold::ContextCheckAfter
+            Threshold::CheckpointMinInterval
+                | Threshold::ContextCheckAfter
+                | Threshold::DeadlineWarning
         )
     }
 
@@ -190,6 +200,7 @@ impl Threshold {
             Threshold::CheckpointMinInterval => "--checkpoint-min-interval",
             Threshold::ContextCheckEvery => "--context-check-every",
             Threshold::ContextCheckAfter => "--context-check-after",
+            Threshold::DeadlineWarning => "--deadline-warning",
         }
     }
 
@@ -222,10 +233,18 @@ impl Threshold {
 
     /// Refuses a value below 1 with `INVALID_INPUT`.
     fn validate(self, value: i64) -> Result<()> {
+        let flag = self.flag();
+        if self == Threshold::DeadlineWarning && value > MAX_DEADLINE_WARNING_SECS {
+            // A warning this long would reach past the last time that can
+            // be stored and warn of nothing (review round 1 of #236, L2).
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!("{flag} must be at most 3650d (ten years), not {value}s"),
+            ));
+        }
         if value >= 1 {
             return Ok(());
         }
-        let flag = self.flag();
         let message = if self.is_duration() {
             format!("{flag} must be a duration above zero, such as 20m, not {value}s")
         } else {
@@ -242,6 +261,7 @@ impl Threshold {
             Threshold::CheckpointMinInterval => 3,
             Threshold::ContextCheckEvery => 4,
             Threshold::ContextCheckAfter => 5,
+            Threshold::DeadlineWarning => 6,
         }
     }
 
@@ -254,7 +274,7 @@ impl Threshold {
 /// value or, when it has none, the default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TrackingSettings {
-    stored: [Option<i64>; 6],
+    stored: [Option<i64>; 7],
 }
 
 impl TrackingSettings {
@@ -303,7 +323,7 @@ impl TrackingSettings {
 pub fn settings(conn: &Connection, workspace: &Workspace) -> Result<TrackingSettings> {
     Ok(conn.query_row(
         "SELECT drift_after, friction_after, checkpoint_every, checkpoint_min_interval_secs,
-                context_check_every, context_check_after_secs
+                context_check_every, context_check_after_secs, deadline_warning_secs
            FROM workspaces WHERE id = ?1",
         [workspace.id],
         |row| {
@@ -315,6 +335,7 @@ pub fn settings(conn: &Connection, workspace: &Workspace) -> Result<TrackingSett
                     row.get(3)?,
                     row.get(4)?,
                     row.get(5)?,
+                    row.get(6)?,
                 ],
             })
         },
@@ -395,6 +416,9 @@ pub struct ThresholdChange {
     pub threshold: Threshold,
     pub value: Option<i64>,
 }
+
+/// The longest deadline warning: ten years.
+pub const MAX_DEADLINE_WARNING_SECS: i64 = 3650 * 86_400;
 
 impl ThresholdChange {
     pub fn new(threshold: Threshold, value: Option<i64>) -> ThresholdChange {

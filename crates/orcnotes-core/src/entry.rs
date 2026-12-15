@@ -82,6 +82,12 @@ pub struct Entry {
     /// Whether it is parked now, derived from its revisit time and its
     /// trigger (wake-triggers-deadlines FR-001).
     pub parked: bool,
+    /// When the real world needs it by, or `None` (wake-triggers-deadlines
+    /// FR-012).
+    pub deadline_at: Option<String>,
+    /// Where it stands against its deadline, or `None` without one
+    /// (wake-triggers-deadlines FR-019).
+    pub deadline_state: Option<crate::deadline::DeadlineState>,
     /// How many log lines count toward its drift: those naming it since its
     /// next step last changed, or 0 when it can't drift. For text output
     /// only: `--json` gives `drifting`, the read contract of ADR 0010.
@@ -137,6 +143,12 @@ pub struct EntrySummary {
     pub park_reason: Option<String>,
     /// Whether it is parked now (wake-triggers-deadlines FR-001).
     pub parked: bool,
+    /// When the real world needs it by, or `None` (wake-triggers-deadlines
+    /// FR-012).
+    pub deadline_at: Option<String>,
+    /// Where it stands against its deadline, or `None` without one
+    /// (wake-triggers-deadlines FR-019).
+    pub deadline_state: Option<crate::deadline::DeadlineState>,
     /// Who owns it (sync-service FR-029).
     pub owner: Owner,
     /// How many log lines count toward its drift, as [`Entry::drift_count`]
@@ -251,6 +263,8 @@ pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
         wake_on,
         park_reason: snapshot.park_reason,
         parked,
+        deadline_at: snapshot.deadline_at,
+        deadline_state: crate::deadline::state_of(conn, row)?,
         drift_count: drift.count,
         version,
         created_at,
@@ -364,6 +378,9 @@ pub struct NewEntry {
     /// Its next step and who takes it, which every new entry needs (spec
     /// FR-008); `None` is refused with `NEXT_STEP_REQUIRED`.
     pub next_step: Option<NextStep>,
+    /// Its deadline, as `entry add --deadline` gives it: read against the
+    /// write's own time (wake-triggers-deadlines FR-012).
+    pub deadline: Option<String>,
 }
 
 /// Refuses a done-group `status` of `workflow` as where an entry starts or
@@ -456,14 +473,20 @@ pub(crate) fn insert(
         .map(|next| next_step::machine_row(conn, next))
         .transpose()?
         .flatten();
+    let deadline_at = new
+        .deadline
+        .as_deref()
+        .map(crate::deadline::resolve)
+        .transpose()?;
     let number = crate::numbering::next(conn, workspace.id, crate::numbering::Numbered::Entry)?;
     let now = clock::now();
     conn.execute(
         "INSERT INTO entries (workspace_id, number, session_id, workflow_id, status_id, title, body,
                               human_note, version, created_at, updated_at, checked_at,
-                              next_step, next_by, next_step_changed_at, next_step_log_mark, runs_on)
+                              next_step, next_by, next_step_changed_at, next_step_log_mark, runs_on,
+                              deadline_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?9, ?9, ?10, ?11, ?9,
-                 (SELECT MAX(id) FROM log_lines), ?12)",
+                 (SELECT MAX(id) FROM log_lines), ?12, ?13)",
         params![
             workspace.id,
             number,
@@ -476,7 +499,8 @@ pub(crate) fn insert(
             now,
             new.next_step.as_ref().map(NextStep::text),
             new.next_step.as_ref().map(|next| next.by().as_str()),
-            runs_on
+            runs_on,
+            deadline_at
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -2969,10 +2993,13 @@ pub(crate) static SUMMARY_SELECT: std::sync::LazyLock<String> = std::sync::LazyL
         (SELECT m.name FROM machines m WHERE m.id = s.machine_id),
         (SELECT k.number FROM entries k WHERE k.id = e.wake_on_id),
         (SELECT k.title FROM entries k WHERE k.id = e.wake_on_id),
-        {}, e.park_reason
+        {}, e.park_reason, e.deadline_at,
+        CASE WHEN st.status_group = 'done' AND e.deadline_at IS NOT NULL THEN {} END,
+        (SELECT wk.deadline_warning_secs FROM workspaces wk WHERE wk.id = e.workspace_id)
    {SUMMARY_FROM}",
         *drift::COLUMNS,
-        crate::park::WAKE_ENDED_AT_SQL
+        crate::park::WAKE_ENDED_AT_SQL,
+        crate::deadline::FINISHED_AT_SQL
     )
 });
 
@@ -3013,6 +3040,11 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> 
         None => None,
     };
     let revisit_at: Option<String> = row.get(21)?;
+    let deadline_at: Option<String> = row.get(30)?;
+    let finished_at: Option<String> = row.get(31)?;
+    let warning = row
+        .get::<_, Option<i64>>(32)?
+        .unwrap_or_else(|| crate::workspace::Threshold::DeadlineWarning.default_value());
     let park = crate::park::ParkTimes {
         revisit_at: revisit_at.clone(),
         wake_on: wake_on.is_some(),
@@ -3044,6 +3076,10 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> 
         revisit_at,
         wake_on,
         park_reason: row.get(29)?,
+        deadline_state: deadline_at.as_deref().map(|at| {
+            crate::deadline::DeadlineState::of(at, finished_at.as_deref(), warning, &clock::now())
+        }),
+        deadline_at,
         owner: owner_from(row, 22)?,
         drift_count: drift.count,
         version: row.get(9)?,

@@ -155,6 +155,21 @@ fn shapes() -> Vec<(String, String)> {
         ]),
     );
     record(
+        "entry deadline set",
+        env.write(&["entry", "deadline", "set", "e1", "3d"]),
+    );
+    record(
+        "entry deadline clear",
+        env.write(&[
+            "entry",
+            "deadline",
+            "clear",
+            "e1",
+            "--reason",
+            "No date any more.",
+        ]),
+    );
+    record(
         "entry link",
         env.write(&["entry", "link", "e2", "--related-to", "e1"]),
     );
@@ -1333,7 +1348,7 @@ mod given_the_tracking_health_settlements {
 
         assert_eq!(
             shape(&settled["data"]["follow_ups"][0]),
-            "{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}"
+            "{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}"
         );
     }
 
@@ -1730,23 +1745,23 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workspace show",
-        "{renames:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{renames:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "entry add",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "entry add child",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "entry edit",
-        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "entry status",
-        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "entry transitions",
@@ -1754,11 +1769,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry workflow",
-        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "entry show",
-        "{deleted_links:[],entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_},fog:[]}",
+        "{deleted_links:[],entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_},fog:[]}",
     ),
     (
         "entry show --version",
@@ -1766,7 +1781,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry list",
-        "{entries:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],fog:[]}",
+        "{entries:[{checklist:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],fog:[]}",
     ),
     (
         "entry history",
@@ -1778,28 +1793,36 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry human-note set",
-        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     ("entry human-note", "{entry:_,human_note:_,version:_}"),
     (
         "entry checklist add",
-        "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "entry checklist tick",
-        "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "entry checklist waive",
-        "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+    ),
+    (
+        "entry deadline set",
+        "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+    ),
+    (
+        "entry deadline clear",
+        "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "entry link",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[_],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[_],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "entry unlink",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "fog add",
@@ -1819,7 +1842,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "fog promote",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "fog add top level",
@@ -1827,7 +1850,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry list with fog",
-        "{entries:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}]}",
+        "{entries:[{checklist:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}]}",
     ),
     (
         "map",
@@ -1855,15 +1878,15 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "session resume",
-        "{checkpoint:_,context_check:{active_secs:_,after_secs:_,every:_,writes_since:_},events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:_,log_lines:[{entries:[_],follow_ups:[_],no_promise:_,session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,machine:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}]}",
+        "{checkpoint:_,context_check:{active_secs:_,after_secs:_,every:_,writes_since:_},deadlines:[],events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:_,log_lines:[{entries:[_],follow_ups:[_],no_promise:_,session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,machine:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],waiting_on_human:[{checklist:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}]}",
     ),
     (
         "session resume --harness",
-        "{checkpoint:_,context_check:{active_secs:_,after_secs:_,every:_,writes_since:_},events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:{from:_,to:_},log_lines:[{entries:[_],follow_ups:[_],no_promise:_,session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,machine:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}]}",
+        "{checkpoint:_,context_check:{active_secs:_,after_secs:_,every:_,writes_since:_},deadlines:[],events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:{from:_,to:_},log_lines:[{entries:[_],follow_ups:[_],no_promise:_,session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,machine:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],waiting_on_human:[{checklist:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}]}",
     ),
     (
         "session show",
-        "{checkpoint:_,context_check:{active_secs:_,after_secs:_,every:_,writes_since:_},events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],follow_ups:[_],no_promise:_,session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,machine:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}]}",
+        "{checkpoint:_,context_check:{active_secs:_,after_secs:_,every:_,writes_since:_},deadlines:[],events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],follow_ups:[_],no_promise:_,session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,owner:_,scope:{harness:_,layer:_,machine:_},text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,machine:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],waiting_on_human:[{checklist:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}]}",
     ),
     (
         "session list",
@@ -1929,12 +1952,12 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ("link --human-note", "{reference:_}"),
     (
         "show entry",
-        "{deleted_links:[],entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[_],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_},fog:[]}",
+        "{deleted_links:[],entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[_],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_},fog:[]}",
     ),
     ("show human note", "{entry:_,human_note:_,version:_}"),
     (
         "show session",
-        "{checkpoint:_,fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],follow_ups:[_],no_promise:_,session:_,text:_,written_at:_}],pending_friction:[],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,machine:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}]}",
+        "{checkpoint:_,deadlines:[],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],follow_ups:[_],no_promise:_,session:_,text:_,written_at:_}],pending_friction:[],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,machine:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],waiting_on_human:[{checklist:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}]}",
     ),
     (
         "show workspace",
@@ -1942,11 +1965,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "show view",
-        "{entries:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}]}",
+        "{entries:[{checklist:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}]}",
     ),
     (
         "entry move",
-        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "fog move",
@@ -1962,39 +1985,39 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry delete",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "entry restore",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "entry list --overdue",
-        "{entries:[{check_within:_,checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,overdue_by:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}]}",
+        "{entries:[{check_within:_,checklist:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,overdue_by:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}]}",
     ),
     (
         "entry touch",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "entry next",
-        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "entry next (unchanged)",
-        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{changed:_,entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "workspace set",
-        "{setting_events:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{setting_events:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "workspace set --drift-after",
-        "{setting_events:[{at:_,new:_,old:_,session:_,setting:_,user_said:_}],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:{at:_,new:_,old:_,session:_,setting:_,user_said:_},value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{setting_events:[{at:_,new:_,old:_,session:_,setting:_,user_said:_}],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:{at:_,new:_,old:_,session:_,setting:_,user_said:_},value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "workspace show (thresholds set)",
-        "{renames:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:{at:_,new:_,old:_,session:_,setting:_,user_said:_},value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{renames:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},context_check_after_secs:{default:_,last_change:_,value:_},context_check_every:{default:_,last_change:_,value:_},deadline_warning_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:{at:_,new:_,old:_,session:_,setting:_,user_said:_},value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "friction add",
@@ -2071,7 +2094,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry reopen",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}",
     ),
     (
         "session keep",
@@ -2371,7 +2394,7 @@ mod given_the_agent_friction_fields {
 
         assert_eq!(
             shape(&logged["data"]),
-            "{log_line:{entries:[_],follow_ups:[],no_promise:_,session:_,text:_,written_at:_},next:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}"
+            "{log_line:{entries:[_],follow_ups:[],no_promise:_,session:_,text:_,written_at:_},next:{blocked_by:[],body:_,checklist:[],created_at:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}}"
         );
     }
 
@@ -2392,7 +2415,7 @@ mod given_the_agent_friction_fields {
 
         assert_eq!(
             shape(&listed["data"]),
-            "{entries:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,matched_in:[_],needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],finished_matches:_,fog:[]}"
+            "{entries:[{checklist:_,deadline_at:_,deadline_state:_,deleted:_,drifting:_,has_human_note:_,id:_,matched_in:[_],needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,owner:{harness:_,machine:_,session:_},parent:_,park_reason:_,parked:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,wake_on:_,workflow:_}],finished_matches:_,fog:[]}"
         );
     }
 

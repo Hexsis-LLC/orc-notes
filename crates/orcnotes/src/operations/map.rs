@@ -7,9 +7,9 @@
 //! an operation can only ever be one of the writes it lists.
 
 use crate::cli::{
-    BodyArgs, ChecklistCommand, CheckpointCommand, Command, EntryChangeArgs, EntryCommand,
-    FogCommand, FollowUpFlags, FrictionCommand, FrictionFlags, HarnessCommand, HumanNoteArgs,
-    HumanNoteCommand, HumanNoteFlags, HumanNotesArgs, InitArgs, InstructionsArgs,
+    BodyArgs, ChecklistCommand, CheckpointCommand, Command, DeadlineCommand, EntryChangeArgs,
+    EntryCommand, FogCommand, FollowUpFlags, FrictionCommand, FrictionFlags, HarnessCommand,
+    HumanNoteArgs, HumanNoteCommand, HumanNoteFlags, HumanNotesArgs, InitArgs, InstructionsArgs,
     InstructionsCommand, LinkArgs, LinkTarget, LogArgs, LogCommand, MachineCommand, NextStepFlags,
     PolicyArgs, PolicyCommand, RequiredNextStep, RetroArgs, RetroCommand, SessionCommand,
     StatusCommand, SyncCommand, TransitionCommand, UnlinkArgs, WorkflowCommand, WorkspaceCommand,
@@ -402,6 +402,8 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
             clear_context_check_every,
             context_check_after,
             clear_context_check_after,
+            deadline_warning,
+            clear_deadline_warning,
             user_said,
         }) => Operation::WorkspaceSet(n.body(op::WorkspaceSet {
             idle_after: idle_after.clone(),
@@ -418,6 +420,8 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
             clear_context_check_every: *clear_context_check_every,
             context_check_after: context_check_after.clone(),
             clear_context_check_after: *clear_context_check_after,
+            deadline_warning: deadline_warning.clone(),
+            clear_deadline_warning: *clear_deadline_warning,
             user_said: user_said.clone(),
         })?),
         Command::Machine(MachineCommand::Add { name, reason }) => {
@@ -929,6 +933,7 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             part_of,
             blocked_by,
             related_to,
+            deadline,
         } => Operation::EntryAdd(n.body(op::EntryAdd {
             title: title.clone(),
             workflow: n.workflow(workflow)?,
@@ -939,6 +944,7 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             part_of: part_of.as_deref().map(|id| n.entry(id)).transpose()?,
             blocked_by: n.entries(blocked_by)?,
             related_to: n.entries(related_to)?,
+            deadline: deadline.clone(),
         })?),
         EntryCommand::Edit {
             entry,
@@ -1080,6 +1086,22 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             human_note: human_note.human_note.clone(),
             next_step: n.required(next_step)?,
         })?),
+        EntryCommand::Deadline(DeadlineCommand::Set {
+            entry,
+            when,
+            reason,
+        }) => Operation::EntryDeadline(n.body(op::EntryDeadline {
+            entry: n.entry(entry)?,
+            deadline: Some(when.clone()),
+            reason: reason.clone(),
+        })?),
+        EntryCommand::Deadline(DeadlineCommand::Clear { entry, reason }) => {
+            Operation::EntryDeadline(n.body(op::EntryDeadline {
+                entry: n.entry(entry)?,
+                deadline: None,
+                reason: Some(reason.clone()),
+            })?)
+        }
         EntryCommand::Checklist(ChecklistCommand::Add { entry, texts, .. }) => {
             Operation::EntryChecklistAdd(n.body(op::EntryChecklistAdd {
                 entry: n.entry(entry)?,
@@ -1515,6 +1537,8 @@ pub fn command_of(
                 clear_context_check_every: a.clear_context_check_every,
                 context_check_after: a.context_check_after.clone(),
                 clear_context_check_after: a.clear_context_check_after,
+                deadline_warning: a.deadline_warning.clone(),
+                clear_deadline_warning: a.clear_deadline_warning,
                 user_said: a.user_said.clone(),
             })
         }
@@ -1710,7 +1734,23 @@ pub fn command_of(
                 part_of: a.part_of.as_ref().map(|r| n.entry(r)).transpose()?,
                 blocked_by: n.entries(&a.blocked_by)?,
                 related_to: n.entries(&a.related_to)?,
+                deadline: a.deadline.clone(),
             })
+        }
+        Operation::EntryDeadline(b) => {
+            let a = &b.args;
+            let entry_id = n.entry(&a.entry)?;
+            entry(EntryCommand::Deadline(match &a.deadline {
+                Some(when) => DeadlineCommand::Set {
+                    entry: entry_id,
+                    when: when.clone(),
+                    reason: a.reason.clone(),
+                },
+                None => DeadlineCommand::Clear {
+                    entry: entry_id,
+                    reason: a.reason.clone().unwrap_or_default(),
+                },
+            }))
         }
         Operation::EntryEdit(b) => {
             let a = &b.args;
