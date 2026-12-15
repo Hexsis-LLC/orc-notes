@@ -893,6 +893,12 @@ pub fn set_next_step_with(
         )
     })?;
     let park_changed = !resolved.is_current(&entry);
+    // Parked again on a trigger that has finished since, the entry waits
+    // after the trigger's newer version, which no snapshot field shows, so
+    // its version names `wake_on` (#239's CI at 4df351a1).
+    let renewed_park = park_changed
+        && resolved.wake_on.is_some()
+        && entry.wake_on.as_ref().is_some_and(|wake| wake.finished);
     if park_changed {
         crate::park::write(conn, &entry, &resolved)?;
     }
@@ -919,9 +925,22 @@ pub fn set_next_step_with(
     // A change only to the park names no `next_step`, as `entry edit` names
     // it only when it wrote one: the blocker queries take a version naming
     // it for a new step (review round 3 of #239).
-    version::write_entry_version(conn, entry.row, acting.id, next_step_note(wrote))?;
+    let note = version::VersionNote {
+        reason: None,
+        also_changed: match (wrote, renewed_park) {
+            (false, false) => &[],
+            (true, false) => &[NEXT_STEP_FIELD],
+            (false, true) => &[WAKE_ON_FIELD],
+            (true, true) => &[NEXT_STEP_FIELD, WAKE_ON_FIELD],
+        },
+    };
+    version::write_entry_version(conn, entry.row, acting.id, note)?;
     load(conn, entry.row)
 }
+
+/// The changed-field name of a version that parked its entry on a wake
+/// trigger, as the snapshot names it.
+pub const WAKE_ON_FIELD: &str = "wake_on";
 
 /// The changed-field name of a version that confirmed the next step is
 /// still right (`entry next --still-current`, agent-friction FR-020).
