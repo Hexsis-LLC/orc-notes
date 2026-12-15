@@ -140,8 +140,9 @@ impl Default for Live {
     }
 }
 
-/// The file a live app holds locked in the data folder.
-pub const LIVE_LOCK: &str = "sync-live.lock";
+/// The file a live app holds locked in the data folder, so the CLI takes no
+/// catch-up before a command while the worker applies what arrives.
+pub const LIVE_LOCK: &str = copies::LIVE_LOCK;
 
 #[derive(Default)]
 struct Shared {
@@ -634,9 +635,10 @@ impl SyncWorker {
                         send_queued();
                         report(&mut reported);
                     }
-                    // Read and applied as a catch-up's page is, so an
-                    // operation this build can't read stops its machine's
-                    // copy and is never skipped (review round 3 of PR #101).
+                    // Read and applied as a catch-up's page is, so at an
+                    // operation this build can't read the machine stops,
+                    // applying nothing after it until Orc Notes is updated,
+                    // and never skips it (sync-service FR-021).
                     "op" => match serde_json::from_str::<serde_json::Value>(&event.data) {
                         Ok(raw) => match apply_one(dir, connection, raw, &mut stream_seq) {
                             Ok(applied) => {
@@ -649,15 +651,22 @@ impl SyncWorker {
                                     .iter()
                                     .map(|retrying| retrying.machine.clone())
                                     .collect();
-                                match copies::repull(dir, &client, token, &tried) {
-                                    Ok(pulled) => {
-                                        applied.ignored.extend(pulled.ignored);
-                                        applied.retrying.extend(pulled.retrying);
-                                        applied.stopped.extend(pulled.stopped);
+                                if let Some(stop) = &applied.update_required {
+                                    crate::applog::line(format!(
+                                        "sync: {}",
+                                        orcnotes::sync_now::update_required(&files, stop).message
+                                    ));
+                                } else {
+                                    match copies::repull(dir, &client, token, &tried) {
+                                        Ok(pulled) => {
+                                            applied.ignored.extend(pulled.ignored);
+                                            applied.retrying.extend(pulled.retrying);
+                                            applied.stopped.extend(pulled.stopped);
+                                        }
+                                        Err(failure) => crate::applog::line(format!(
+                                            "sync: couldn't pull a copy's operations again: {failure}"
+                                        )),
                                     }
-                                    Err(failure) => crate::applog::line(format!(
-                                        "sync: couldn't pull a copy's operations again: {failure}"
-                                    )),
                                 }
                                 for ignored in &applied.ignored {
                                     crate::applog::line(format!("sync: ignored {ignored}"));
@@ -756,7 +765,9 @@ impl Ended {
 
 /// Locks `sync-live.lock` in the data folder `dir` for as long as the
 /// returned file is held; `None` when another process holds it or it can't
-/// be opened.
+/// be opened. A CLI command's check of whether an app is live holds the
+/// lock for a moment, so the lock is tried a few times, a little apart,
+/// before another app is taken to hold it (review round 1 of PR #240, L4).
 fn live_lock(dir: &Path) -> Option<std::fs::File> {
     let file = std::fs::OpenOptions::new()
         .create(true)
@@ -764,9 +775,20 @@ fn live_lock(dir: &Path) -> Option<std::fs::File> {
         .write(true)
         .open(dir.join(LIVE_LOCK))
         .ok()?;
+    for _ in 1..LIVE_LOCK_TRIES {
+        match file.try_lock() {
+            Ok(()) => return Some(file),
+            Err(std::fs::TryLockError::WouldBlock) => std::thread::sleep(LIVE_LOCK_APART),
+            Err(std::fs::TryLockError::Error(_)) => return None,
+        }
+    }
     file.try_lock().ok()?;
     Some(file)
 }
+
+/// How many times [`live_lock`] tries the lock, and how far apart.
+const LIVE_LOCK_TRIES: u32 = 10;
+const LIVE_LOCK_APART: std::time::Duration = std::time::Duration::from_millis(20);
 
 /// The machines a stream's `name` event, with `data`, lists, and the seq to
 /// save them with: `machines_at`'s own, read before the list; for a bare
@@ -858,5 +880,33 @@ mod listed_machines_tests {
         );
 
         assert_eq!(listed.map(|(_, seq)| seq), Some(Some(9)));
+    }
+}
+
+#[cfg(test)]
+mod live_lock_tests {
+    use super::*;
+
+    /// Review round 1 of PR #240, L4: a CLI's probe of the lock holds it
+    /// for a moment; the app still takes it.
+    #[test]
+    fn given_a_probe_holds_the_lock_for_a_moment_when_the_app_locks_it_then_it_holds_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let probe = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.path().join(LIVE_LOCK))
+            .unwrap();
+        probe.try_lock().unwrap();
+        let released = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            drop(probe);
+        });
+
+        let lock = live_lock(dir.path());
+
+        released.join().unwrap();
+        assert!(lock.is_some());
     }
 }

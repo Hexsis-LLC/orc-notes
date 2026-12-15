@@ -822,68 +822,6 @@ mod given_a_broken_undo_log_of_the_pcs_write {
     }
 }
 
-/// Review round 2 of PR #209, L: an operation of the mac's in the linked
-/// workspace that this build can't read.
-mod given_an_unreadable_operation_of_the_linked_workspace {
-    use super::*;
-
-    fn act() -> (SyncService, Env, Env) {
-        let (service, mac, pc) = setup();
-        service.execute(
-            "INSERT INTO operations
-               (op, machine_id, machine_seq, workspace, kind, envelope, size, received_at)
-             SELECT '0193a1b2-0000-7000-8000-00000000ffff', machine_id, 100000, workspace,
-                    'entry.teleport',
-                    json_set(envelope, '$.op', '0193a1b2-0000-7000-8000-00000000ffff',
-                             '$.machine_seq', 100000, '$.kind', 'entry.teleport'),
-                    100, received_at
-               FROM operations
-              WHERE workspace IS NOT NULL
-                AND machine_id = (SELECT id FROM machines WHERE name = 'mac')
-              ORDER BY seq DESC LIMIT 1;",
-        );
-        pc.ok(&["sync", "now"]);
-        (service, mac, pc)
-    }
-
-    #[test]
-    fn when_the_pc_syncs_then_sync_status_shows_the_workspace_stopped() {
-        let (_service, _mac, pc) = act();
-
-        let status = pc.json(&["sync", "status"]);
-
-        assert_eq!(
-            status["data"]["stopped_workspaces"][0]["workspace"], "repo",
-            "{status}"
-        );
-    }
-
-    #[test]
-    fn when_the_pc_syncs_then_a_write_to_the_workspace_is_refused_with_sync_workspace_stopped() {
-        let (_service, _mac, pc) = act();
-
-        let refused = pc.run(&[
-            "--json",
-            "--session",
-            "p1",
-            "entry",
-            "add",
-            "After the teleport",
-            "--workflow",
-            "work",
-            "--status",
-            "todo",
-        ]);
-
-        assert_eq!(
-            refused.json()["error"]["code"],
-            "SYNC_WORKSPACE_STOPPED",
-            "{}",
-            refused.stdout
-        );
-    }
-}
-
 /// A row outside the pc's rewound operations that names a row they take
 /// back is set aside and put back by its global ID (sync-service FR-019,
 /// AC-045; review of PR #210, M1).
@@ -1910,14 +1848,11 @@ mod given_the_pc_added_a_trigger_and_parked_on_it_before_catching_up {
 }
 
 /// A park at body version 3 reaches a machine that reads only version 2 of
-/// `entry.next`, simulated by raising the body to one past this build's
-/// version, 5 since agent-friction's confirmation took 4: the machine
-/// refuses it, as it refuses any body it doesn't read
-/// (wake-triggers-deadlines FR-033, ADR 0028). It is logged as a conflict
-/// and listed as ignored while the workspace goes on syncing: that is phase
-/// 6's behaviour, and sync-service T6.8 makes the machine stop at the first
-/// operation it can't read, with SYNC_UPDATE_REQUIRED, and updates these
-/// tests.
+/// `entry.next`, simulated by raising the body to one past the version this
+/// build reads, worked out from the build so a later version doesn't change
+/// it: the machine stops at it with SYNC_UPDATE_REQUIRED, as it stops at
+/// any operation it can't read (wake-triggers-deadlines FR-033, sync-service
+/// FR-021 and T6.10, ADR 0028).
 mod given_the_pcs_park_at_a_body_version_the_mac_doesnt_read {
     use super::*;
 
@@ -1927,24 +1862,16 @@ mod given_the_pcs_park_at_a_body_version_the_mac_doesnt_read {
         park_until(&pc, &entry, "e1");
         let op = last_op(&pc);
         pc.ok(&["sync", "now"]);
-        service.execute(&format!(
-            "UPDATE operations SET envelope = json_set(envelope, '$.body.v', 5)
-              WHERE op = '{op}';"
-        ));
+        raise_past_readable(&service, &op);
         let synced = mac.json(&["sync", "now"]);
         (service, mac, synced)
     }
 
     #[test]
-    fn when_the_mac_syncs_then_it_says_it_doesnt_read_the_body() {
+    fn when_the_mac_syncs_then_it_is_refused_as_sync_update_required() {
         let (_service, _mac, synced) = act();
 
-        assert!(
-            synced["data"]["ignored"][0]
-                .as_str()
-                .is_some_and(|why| why.contains("body is version 5, which this build doesn't read")),
-            "{synced}"
-        );
+        assert_eq!(synced["error"]["code"], "SYNC_UPDATE_REQUIRED", "{synced}");
     }
 
     #[test]
@@ -1953,6 +1880,28 @@ mod given_the_pcs_park_at_a_body_version_the_mac_doesnt_read {
 
         assert_eq!(trigger_gid(&mac, "Test the parser"), None);
     }
+}
+
+/// Raises the body of the operation `op`, as the service holds it, to one
+/// past the version this build reads for its kind.
+fn raise_past_readable(service: &SyncService, op: &str) {
+    let envelope: String = rusqlite::Connection::open(service.database())
+        .unwrap()
+        .query_row(
+            "SELECT envelope FROM operations WHERE op = ?1",
+            [op],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let past = orcnotes_core::sync::operation::Envelope::from_json(&envelope)
+        .unwrap()
+        .operation
+        .readable_body_version()
+        + 1;
+    service.execute(&format!(
+        "UPDATE operations SET envelope = json_set(envelope, '$.body.v', {past})
+          WHERE op = '{op}';"
+    ));
 }
 
 /// The body version the operation `op` was written at, in `env`'s outbox.
@@ -2149,16 +2098,13 @@ mod given_the_pcs_park_at_body_version_3_and_the_macs_confirmation_at_4 {
     }
 }
 
-/// A confirmation raised to body version 5, one past this build's
-/// `entry.next` version: this build's own version check refuses it, as it
-/// refuses any body it doesn't read, logs it as a conflict, and lists it as
-/// ignored while the workspace goes on syncing. That is all this tests. A
-/// real build that reads only up to version 3, such as `main` at cffc5a37,
-/// never reaches that check for a version 4 confirmation: its `EntryNext`
-/// requires `next_step`, which a confirmation lacks, so it can't parse the
-/// body and stops the workspace's sync with SYNC_WORKSPACE_STOPPED.
-/// sync-service T6.10 makes a machine stop at the first operation it can't
-/// read, with SYNC_UPDATE_REQUIRED, and updates these tests.
+/// A confirmation raised to one past the body version this build reads for
+/// `entry.next`, worked out from the build: the machine stops at it with
+/// SYNC_UPDATE_REQUIRED, as it stops at any operation it can't read
+/// (sync-service FR-021 and T6.10). A real build that reads only up to
+/// version 3, such as `main` at cffc5a37, can't parse a version 4
+/// confirmation at all, since its `EntryNext` requires `next_step`, which a
+/// confirmation lacks; a build with T6.10 stops at that the same way.
 mod given_the_macs_confirmation_at_a_body_version_the_pc_doesnt_read {
     use super::*;
 
@@ -2185,28 +2131,16 @@ mod given_the_macs_confirmation_at_a_body_version_the_pc_doesnt_read {
         );
         let op = last_op(&mac);
         mac.ok(&["sync", "now"]);
-        service.execute(&format!(
-            "UPDATE operations SET envelope = json_set(envelope, '$.body.v', 5)
-              WHERE op = '{op}';"
-        ));
+        raise_past_readable(&service, &op);
         let synced = pc.json(&["sync", "now"]);
         (service, pc, synced)
     }
 
     #[test]
-    fn when_the_pc_syncs_then_it_says_it_doesnt_read_the_body() {
+    fn when_the_pc_syncs_then_it_is_refused_as_sync_update_required() {
         let (_service, _pc, synced) = act();
 
-        assert!(
-            synced["data"]["ignored"]
-                .as_array()
-                .is_some_and(
-                    |ignored| ignored.iter().any(|why| why.as_str().is_some_and(
-                        |why| why.contains("body is version 5, which this build doesn't read")
-                    ))
-                ),
-            "{synced}"
-        );
+        assert_eq!(synced["error"]["code"], "SYNC_UPDATE_REQUIRED", "{synced}");
     }
 
     #[test]

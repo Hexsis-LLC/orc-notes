@@ -491,6 +491,22 @@ export type SyncStatus = {
 	skew_seconds: number | null;
 	/** The read-only copies of other machines that stopped at an operation they couldn't apply. */
 	stopped: StoppedCopyInfo[];
+	/** The operation this machine stopped at because this version of Orc Notes can't read it; null while it hasn't (sync-service FR-021). */
+	update_required: UpdateRequired | null;
+};
+
+/** An operation this machine stopped at: nothing after it applies here until Orc Notes is updated (sync-service FR-021, FR-050). */
+export type UpdateRequired = {
+	/** The service's sequence number of the operation. */
+	seq: number;
+	op: string;
+	/** The writing machine's ID. */
+	machine: string;
+	kind: string;
+	/** Why this version can't read it. */
+	why: string;
+	/** The Orc Notes version that stopped at it. */
+	version: string;
 };
 
 /** A machine's own global and harness instructions, by short ID, and global friction policies, as `<kind>: <mode>`. */

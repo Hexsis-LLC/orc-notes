@@ -1316,6 +1316,13 @@ pub fn sync_status(state: &AppState) -> CommandResult {
             renumbered,
         )
     };
+    // The operation this machine stopped at, which this build can't read,
+    // read read-only (review round 1 of PR #240, M1).
+    let update_required = if readable && settings.connection.is_some() {
+        state.read(orcnotes::copies::update_required_in)?
+    } else {
+        None
+    };
     let live = state.sync().live();
     Ok(json!({
         "connected": settings.connection.is_some(),
@@ -1326,6 +1333,7 @@ pub fn sync_status(state: &AppState) -> CommandResult {
         "service_version": live.service_version,
         "skew_seconds": live.skew_seconds,
         "stopped": live.stopped,
+        "update_required": update_required,
         "to_share": preview.workspaces,
         "to_share_machine": preview.machine,
         "to_renumber": preview.renumbered,

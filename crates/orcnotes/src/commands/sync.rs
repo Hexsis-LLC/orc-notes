@@ -274,6 +274,7 @@ fn status(files: &Files) -> CommandResult {
                     "queued": queued()?,
                     "stopped": [],
                     "stopped_workspaces": [],
+                    "update_required": Value::Null,
                     "rebuilding": rebuilding,
                     "retrying": retrying,
                     "held_instructions": [],
@@ -297,6 +298,17 @@ fn status(files: &Files) -> CommandResult {
                 ),
             };
             let mut text = status_text(&connection, &reach);
+            // The operation this machine stopped at, which this build can't
+            // read, and what to do (review round 1 of PR #240, M1).
+            let update_required = crate::copies::update_required(files.dir())?;
+            if let Some(stop) = &update_required {
+                let message = crate::sync_now::update_required(files, stop).message;
+                let mut chars = message.chars();
+                text.push('\n');
+                text.extend(chars.next().map(|first| first.to_ascii_uppercase()));
+                text.push_str(chars.as_str());
+                text.push('.');
+            }
             text.push_str(&queued_line(queued()?));
             // Each copy of another machine that's stopped, plainly; the
             // reason itself is in the JSON (issue #114).
@@ -383,6 +395,7 @@ fn status(files: &Files) -> CommandResult {
                     "queued": queued()?,
                     "stopped": stopped,
                     "stopped_workspaces": stopped_workspaces,
+                    "update_required": update_required,
                     "rebuilding": rebuilding,
                     "retrying": retrying,
                     "held_instructions": held,

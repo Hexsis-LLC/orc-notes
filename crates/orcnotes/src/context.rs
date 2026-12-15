@@ -674,13 +674,37 @@ impl Context {
         let result = self.store_write(|tx| {
             let workspace = workspace::find(tx, &locator)?;
             let acting = acting_session(tx, &workspace, &name, replaying)?;
-            known = Some(acting.name.clone());
+            known = Some((acting.id, acting.name.clone()));
             f(tx, &workspace, &acting)
         });
-        if let Some(name) = known {
+        if let Some((id, name)) = known {
             self.act_in(name);
+            // What other machines changed of the session is said once, on
+            // its next write, even one that's refused (sync-service FR-021).
+            // The command's own write has committed by now, so a failure
+            // here leaves the notices for the next write and says so,
+            // never failing the command (review round 1 of PR #240, L3).
+            if !replaying {
+                match self.take_sync_notices(id) {
+                    Ok(taken) => self.notices.extend(taken),
+                    Err(error) => self.notices.push(format!(
+                        "this machine couldn't take this session's sync notices ({}); they wait for its next write",
+                        error.message
+                    )),
+                }
+            }
         }
         result
+    }
+
+    /// Takes the sync notices kept for the session `id`, writing only when
+    /// there are some.
+    fn take_sync_notices(&mut self, id: i64) -> Result<Vec<String>> {
+        let store = self.store()?;
+        if !crate::sync_notices::any(store.connection(), id)? {
+            return Ok(Vec::new());
+        }
+        store.write_unscoped(|tx| crate::sync_notices::take(tx, id))
     }
 
     /// Runs `session check` in the acting session, in one transaction: held
