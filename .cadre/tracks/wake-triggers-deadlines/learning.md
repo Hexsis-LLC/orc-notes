@@ -92,3 +92,29 @@ Three rounds on #228 (round 3 at `e33723ba`: 0 High, 0 Medium, 2 Low) were fixed
 - Pins cover the new body versions.
 
 #233 (`entry.next` v4, schema 14) and #234 (`session.resume` v2) were merged in; each side's `body_version` arms were kept.
+
+## Phase 4: The whole waiting view
+
+### Task observations
+
+- **T4.1** (`7ca043f4`): `waiting::read` puts each entry in one section: waiting on the human, then parked, then near or passed deadlines. Parked items sort by revisit time, with trigger-only parks last. Parked and deadline items carry `owner`, as waiting items do.
+- **T4.2** (`1f4dc107`): blank lines separate the sections, and an empty one reads `<heading> (0): none`. The contract's existing `waiting` fixture has nothing parked or near a deadline, so a second recorded environment pins the item shapes.
+- **T4.3** (`7594549f`): the overview uses the glossary's Park reason, Revisit time, Wake trigger, Parked and Deadline. `cli.md`'s try-out steps were unchanged.
+- **Bench:** at a load average of 72, the bench missed only "log add opening a checkpoint" (130 ms against 100 ms), a write that doesn't read `waiting.rs`. It passed when rerun.
+
+### `parked_since`, over three review rounds of #241
+
+- How long an entry has been parked counts from the start of its unbroken park, not its identical park. Walking back while the revisit time, trigger and reason stayed equal reset the age on an unlink, or on a re-park with a recomputed `--revisit 3d` (round 1, M).
+- A version's park holds at a time only while all of these are true:
+  - it has a revisit time or a trigger;
+  - its revisit time, if any, is after that time;
+  - its trigger, if any, hadn't finished or been deleted by then.
+- That matches `ParkTimes::is_parked` and FR-001's "whichever comes first" (round 2, M1). A trigger's end is read per version, as `wake_ended_at!` reads it: the first `done` version after that version's `wake_on_version`, or the trigger's deletion (round 2, M2; the bound is pinned since round 3). It still misses a trigger deleted and since restored, as `wake_ended_at` does.
+- The walk also stops at a version whose snapshot is deleted (round 2, L1).
+- Tests for the restart cases pass on older code by design, so each was shown to fail by removing the check it guards from the fix.
+- #239 changed what versions name in `changed`. The walk reads only snapshots, `written_at` and `wake_on_version`, so it was unaffected.
+
+### Headless verification
+
+- `--machine` was checked against `orcnotes-sync serve` on loopback with a temporary data folder. Connect tokens came from its web form, through a cookie jar and the form's CSRF field.
+- `task check` can fail on `orcnotes-sync-client`'s 1.5s budget test by milliseconds, as it did at 7657f7d2 (1.508s); the next run passed.
