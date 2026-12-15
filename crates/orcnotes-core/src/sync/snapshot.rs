@@ -1202,27 +1202,40 @@ pub fn refuse_linked_unsent(conn: &Connection, abandoned: &[String]) -> Result<(
 /// `abandoned` (global IDs) did here, as a person's `--abandon-unsent`
 /// drops them: no other machine gets them, so this machine holds the
 /// workspace as they do (round 1 of #245's review, M3). One that can't be
-/// taken back refuses the connect, changing nothing.
-fn abandon_linked_unsent(conn: &Connection, abandoned: &[String]) -> Result<()> {
+/// taken back refuses the connect, changing nothing, in words that don't
+/// send the person back to `--abandon-unsent`, which just failed (round 2
+/// of #245's review, M2). The unsent `workspace.link`s among them, by
+/// operation ID.
+fn abandon_linked_unsent(conn: &Connection, abandoned: &[String]) -> Result<BTreeSet<String>> {
+    let mut links = BTreeSet::new();
     for (gid, name) in linked_unsent(conn)? {
         if !abandoned.contains(&gid) {
             continue;
         }
+        let mut stmt = conn.prepare(
+            "SELECT op FROM sync_outbox
+              WHERE sent_at IS NULL AND workspace = ?1 AND kind = 'workspace.link'",
+        )?;
+        links.extend(
+            stmt.query_map([&gid], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?,
+        );
         if let Err(why) = crate::sync::undo::abandon(conn, &gid)? {
             return Err(Error::new(
                 ErrorCode::SyncLinkedUnsent,
                 format!(
-                    "the unsent writes to the linked workspace '{name}' can't be dropped, since {why}; nothing was shared or changed"
+                    "the unsent writes to the linked workspace '{name}' can't be dropped here, since {why}, so this machine can't connect afresh; nothing was shared or changed. Please report it at https://github.com/Hexsis-LLC/orc-notes/issues, saying what this message says"
                 ),
             )
             .with_details(serde_json::json!({
                 "workspaces": [name],
                 "step": "connect",
                 "token_used": false,
+                "cant_drop": why,
             })));
         }
     }
-    Ok(())
+    Ok(links)
 }
 
 /// The reason this machine records its link of the workspace `id` again
@@ -1359,10 +1372,14 @@ pub fn share_all_abandoning(
         // as the owner's "Disconnecting is a pause" has it; a fresh connect
         // drops what's unsent, which a delete nobody abandoned refuses.
         let fresh = *backlog == crate::sync::outbox::Backlog::Fresh;
+        // The links this machine recorded that never reached the service,
+        // which the relink below records again under the new identity, in
+        // place of their rows (round 2 of #245's review, M2).
+        let mut unsent_links = BTreeSet::new();
         if fresh {
             refuse_unsent_deletes(tx, &dir, abandoned)?;
             refuse_linked_unsent(tx, abandoned_unsent)?;
-            abandon_linked_unsent(tx, abandoned_unsent)?;
+            unsent_links = abandon_linked_unsent(tx, abandoned_unsent)?;
         }
         crate::sync::outbox::settle_backlog(tx, backlog)?;
         // The identity this machine connects as belongs to `service`, kept
@@ -1491,6 +1508,12 @@ pub fn share_all_abandoning(
                 // link did; the one it first shared counts as linked here
                 // without one.
                 if linked_here {
+                    for op in &unsent_links {
+                        tx.execute(
+                            "DELETE FROM workspace_links WHERE workspace_id = ?1 AND op = ?2",
+                            rusqlite::params![id, op],
+                        )?;
+                    }
                     crate::sync::links::add(
                         tx,
                         id,

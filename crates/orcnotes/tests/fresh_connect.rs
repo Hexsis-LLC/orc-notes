@@ -257,24 +257,24 @@ fn unsent_in_repo(env: &Env) -> i64 {
         .unwrap()
 }
 
+/// The machines the database at `db` lists as linking `repo`, besides
+/// the one that first shared it, sorted.
+fn links_in(db: &std::path::Path) -> Vec<String> {
+    let conn = rusqlite::Connection::open(db.join("orcnotes.db")).unwrap();
+    let mut stmt = conn
+        .prepare(
+            "SELECT l.machine FROM workspace_links l JOIN workspaces w ON w.id = l.workspace_id
+              WHERE w.name = 'repo' AND l.first = 0 ORDER BY l.machine",
+        )
+        .unwrap();
+    stmt.query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
 mod given_the_mac_connects_again_as_a_new_machine {
     use super::*;
-
-    /// The machines the database at `db` lists as linking `repo`, besides
-    /// the one that first shared it, sorted.
-    fn links_in(db: &std::path::Path) -> Vec<String> {
-        let conn = rusqlite::Connection::open(db.join("orcnotes.db")).unwrap();
-        let mut stmt = conn
-            .prepare(
-                "SELECT l.machine FROM workspace_links l JOIN workspaces w ON w.id = l.workspace_id
-                  WHERE w.name = 'repo' AND l.first = 0 ORDER BY l.machine",
-            )
-            .unwrap();
-        stmt.query_map([], |row| row.get::<_, String>(0))
-            .unwrap()
-            .map(Result::unwrap)
-            .collect()
-    }
 
     /// Round 1 of #245's review, L1.
     #[test]
@@ -1265,5 +1265,133 @@ mod given_the_pcs_conflict_under_p1_when_it_switches_to_another_service {
         );
 
         assert_eq!(settled["ok"], true, "{settled}");
+    }
+}
+
+/// The ID `env` connects to its sync service as.
+fn uid_of(env: &Env) -> String {
+    orcnotes_core::sync::settings::Files::in_dir(&env.data)
+        .connection()
+        .unwrap()
+        .unwrap()
+        .machine
+        .id
+}
+
+/// Round 2 of #245's review, M2: the box links `repo` from its copy of the
+/// mac while it can't reach the service, so the link waits unsent with no
+/// undo log; then the admin removes it and adds it again, and a person
+/// connects it afresh, abandoning the unsent writes.
+mod given_the_box_links_repo_while_offline_when_it_is_added_again_and_abandons {
+    use super::*;
+
+    fn act() -> (Machines, TerminalRun) {
+        let machines = setup();
+        set_origin(&machines.bx);
+        go_offline(&machines.bx);
+        machines.bx.ok(&[
+            "workspace",
+            "link",
+            "repo",
+            "--machine",
+            "mac",
+            "--reason",
+            "Review the parser from the box.",
+        ]);
+        let uid = uid_of(&machines.bx);
+        let (token, _) = remove_and_add_again(&machines, &machines.bx, &uid, "box");
+        let run = abandon_at(&machines.bx, &machines.service, &token, "repo");
+        if run.code == 0 {
+            machines.sync_all();
+        }
+        (machines, run)
+    }
+
+    #[test]
+    fn then_it_connects() {
+        let (_machines, run) = act();
+
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+
+    #[test]
+    fn then_the_box_lists_the_links_of_repo_the_pc_lists() {
+        let (machines, _) = act();
+
+        assert_eq!(links_in(&machines.bx.data), links_in(&machines.pc.data));
+    }
+
+    #[test]
+    fn then_the_mac_holds_a_line_the_box_logs_in_repo() {
+        let (machines, _) = act();
+        machines
+            .bx
+            .ok(&["session", "start", "b1", "--harness", "codex"]);
+        machines.bx.ack_pending("b1");
+        data_in(&machines.bx, "b1", &["log", "add", LINE]);
+
+        machines.sync_all();
+
+        assert!(log_texts(&machines.mac, false).contains(&LINE.to_owned()));
+    }
+}
+
+/// Round 2 of #245's review, M2: the pc logs a line in p1 while it can't
+/// reach the service, and its undo log can't be read; the admin removes the
+/// pc and adds it again, and a person abandons the unsent writes.
+mod given_the_pcs_unsent_line_cant_be_taken_back_when_it_abandons {
+    use super::*;
+
+    fn act() -> (Machines, TerminalRun) {
+        let machines = setup();
+        go_offline(&machines.pc);
+        data_in(&machines.pc, "p1", &["log", "add", LINE]);
+        machines
+            .pc
+            .sql("UPDATE sync_undo SET undo = 'not an undo log'");
+        let uid = machines.pc_uid.clone();
+        let (token, _) = remove_and_add_again(&machines, &machines.pc, &uid, "pc");
+        let run = abandon_at(&machines.pc, &machines.service, &token, "repo");
+        (machines, run)
+    }
+
+    #[test]
+    fn then_it_is_refused() {
+        let (_machines, run) = act();
+
+        assert_eq!(run.code, 1, "{}{}", run.stdout, run.stderr);
+    }
+
+    #[test]
+    fn then_the_refusal_doesnt_point_back_to_abandon_unsent() {
+        let (_machines, run) = act();
+
+        assert!(!run.stderr.contains("--abandon-unsent"), "{}", run.stderr);
+    }
+
+    #[test]
+    fn then_the_refusal_says_to_report_it() {
+        let (_machines, run) = act();
+
+        assert!(
+            run.stderr
+                .contains("https://github.com/Hexsis-LLC/orc-notes/issues"),
+            "{}",
+            run.stderr
+        );
+    }
+
+    #[test]
+    fn then_the_line_still_waits_unsent() {
+        let (machines, _) = act();
+
+        assert_eq!(unsent_in_repo(&machines.pc), 1);
+    }
+
+    #[test]
+    fn then_the_pc_still_holds_the_line() {
+        let (machines, _) = act();
+
+        assert!(log_texts(&machines.pc, false).contains(&LINE.to_owned()));
     }
 }
