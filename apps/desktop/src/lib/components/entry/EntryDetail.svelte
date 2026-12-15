@@ -11,7 +11,8 @@
 	import { api, live } from '$lib/api';
 	import Deadline from '$lib/format/Deadline.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
-	import { exactTime, localDateTime } from '$lib/format/time';
+	import { now } from '$lib/format/clock.svelte';
+	import { exactTime, localDateTime, parkedNow } from '$lib/format/time';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { chainTo, entryLineage, workspaceCrumb, type Link } from '$lib/nav/lineage';
 	import { lastView } from '$lib/prefs/preferences.svelte';
@@ -172,7 +173,7 @@
 					{@render refs('Related to', e.related_to)}
 					<!-- An unfinished entry's park and any entry's deadline, read-only
 					     (wake-triggers-deadlines FR-028). -->
-					{#if e.parked && e.status_group !== 'done'}
+					{#if parkedNow(e.parked ?? false, e.revisit_at, now()) && e.status_group !== 'done'}
 						<div class="kv">
 							<dt>Parked</dt>
 							<dd class="list">
@@ -202,7 +203,12 @@
 						<div class="kv">
 							<dt>Deadline</dt>
 							<dd class="list">
-								<Deadline at={e.deadline_at} state={e.deadline_state} dated />
+								<Deadline
+									at={e.deadline_at}
+									state={e.deadline_state}
+									nearAt={e.deadline_near_at}
+									dated
+								/>
 							</dd>
 						</div>
 					{/if}

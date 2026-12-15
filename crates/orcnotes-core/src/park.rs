@@ -74,26 +74,60 @@ impl ParkTimes {
     /// the revisit time, if any, is ahead, and the trigger, if any, hasn't
     /// finished (FR-001). The caller checks the entry is unfinished.
     pub fn is_parked(&self) -> bool {
+        self.parked(&clock::now(), None)
+    }
+
+    /// Whether the entry was parked at the past moment `at`: as
+    /// [`Self::is_parked`], with the revisit time compared to `at` and the
+    /// trigger counted as finished only once its finish came by `at`. The
+    /// retro asks it of each span it counts, so it follows the same rule
+    /// (FR-010).
+    pub fn is_parked_at(&self, at: &str) -> bool {
+        self.parked(at, Some(at))
+    }
+
+    /// The one rule both read: parked while it has a revisit time or a
+    /// trigger, its revisit time, if any, is after `revisit_after`, and its
+    /// trigger, if any, hasn't finished, by `finished_by` when given. Now,
+    /// any recorded finish counts, even one a little ahead of this machine's
+    /// clock, as another machine's can be.
+    fn parked(&self, revisit_after: &str, finished_by: Option<&str>) -> bool {
         if self.revisit_at.is_none() && !self.wake_on {
             return false;
         }
-        let now = clock::now();
         let revisit_ahead = self
             .revisit_at
             .as_deref()
-            .is_none_or(|at| at > now.as_str());
-        let trigger_live = !self.wake_on || self.wake_ended_at.is_none();
+            .is_none_or(|time| time > revisit_after);
+        let trigger_live = !self.wake_on || self.ended_by(finished_by).is_none();
         revisit_ahead && trigger_live
+    }
+
+    /// The trigger's finish, if it has a trigger and the finish came by
+    /// `finished_by`, or at all when that is `None`.
+    fn ended_by(&self, finished_by: Option<&str>) -> Option<&str> {
+        self.wake_ended_at
+            .as_deref()
+            .filter(|time| self.wake_on && finished_by.is_none_or(|by| *time <= by))
     }
 
     /// The time the entry's staleness rule counts from, once it isn't
     /// parked: the latest of `checked_at`, its revisit time once that has
     /// passed, and when its trigger finished (FR-008, retro-findings FR-034).
     pub fn counts_from(&self, checked_at: &str) -> String {
-        let now = clock::now();
-        let passed = self.revisit_at.as_deref().filter(|at| *at <= now.as_str());
-        let ended = self.wake_ended_at.as_deref().filter(|_| self.wake_on);
-        [Some(checked_at), passed, ended]
+        self.counted_from(checked_at, &clock::now(), None)
+    }
+
+    /// What [`Self::counts_from`] gave at the past moment `at`: the latest
+    /// of `checked_at` and whichever of the revisit time and the trigger's
+    /// finish had come by then.
+    pub fn counts_from_at(&self, checked_at: &str, at: &str) -> String {
+        self.counted_from(checked_at, at, Some(at))
+    }
+
+    fn counted_from(&self, checked_at: &str, now: &str, finished_by: Option<&str>) -> String {
+        let passed = self.revisit_at.as_deref().filter(|time| *time <= now);
+        [Some(checked_at), passed, self.ended_by(finished_by)]
             .into_iter()
             .flatten()
             .max()
