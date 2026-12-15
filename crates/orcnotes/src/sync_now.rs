@@ -158,6 +158,9 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     // operation, so one this version can read or apply goes on.
     copies::restart_stopped(files, timeouts)?;
     let caught = copies::catch_up(files, timeouts)?;
+    if let Some(stop) = &caught.update_required {
+        return Err(update_required(files, stop));
+    }
     let waiting = waiting(files)?;
     Ok(Synced {
         sent: waiting_before.saturating_sub(waiting),
@@ -183,6 +186,47 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
             })
             .unwrap_or_default(),
     })
+}
+
+/// The refusal for a machine stopped at `stop`, an operation this build
+/// can't read (sync-service FR-021, FR-050): which operation, whose, and
+/// why, that nothing after it applies here until Orc Notes is updated while
+/// this machine's own writes still send, and how to update and go on.
+pub fn update_required(files: &Files, stop: &copies::UpdateRequired) -> Error {
+    let name = files
+        .connection()
+        .ok()
+        .flatten()
+        .and_then(|connection| {
+            connection
+                .machines
+                .into_iter()
+                .find(|machine| machine.id == stop.machine)
+                .map(|machine| machine.name)
+        })
+        .unwrap_or_else(|| stop.machine.clone());
+    let kind = if stop.kind.is_empty() {
+        "operation".to_owned()
+    } else {
+        format!("`{}`", stop.kind)
+    };
+    Error::new(
+        ErrorCode::SyncUpdateRequired,
+        format!(
+            "this machine stopped at the sync service's operation {}, {name}'s {kind}, which this build of Orc Notes ({}) can't read: {}. Nothing after it applies here until Orc Notes is updated, in this machine's workspaces or its copies of the other machines, and this machine's own writes still send. To go on, {}, then run `orcnotes sync now`, which goes on from there",
+            stop.seq,
+            orcnotes_core::VERSION,
+            stop.why,
+            orcnotes_core::updates::newest_release_advice(orcnotes_core::updates::DELIVERY),
+        ),
+    )
+    .with_details(serde_json::json!({
+        "seq": stop.seq,
+        "op": stop.op,
+        "machine": stop.machine,
+        "kind": stop.kind,
+        "version": stop.version,
+    }))
 }
 
 fn waiting(files: &Files) -> Result<u64> {

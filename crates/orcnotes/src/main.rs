@@ -130,6 +130,15 @@ fn main() -> ExitCode {
     // One network budget for the whole command, started by its first
     // network step and shared by every step after it (sync-service FR-038).
     let network = orcnotes_sync_client::Budget::per_command();
+    // The CLI catches up before a command when no app is live, within the
+    // budget, so what it reads and writes is current (sync-service FR-021).
+    // The `sync`, `skills`, and `update` commands do their own syncing or
+    // none.
+    if kind != cli::Kind::Skills
+        && let Ok(files) = orcnotes_core::sync::settings::Files::default_location()
+    {
+        notices.extend(orcnotes::copies::before_command(&files, &network));
+    }
     // `--machine` reads another machine's read-only copy, and only the
     // reads that name a workspace take it (sync-service FR-028).
     let mut reader = orcnotes::holders::this_machine(&data_dir);

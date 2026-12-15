@@ -13,8 +13,8 @@
   "schemaVersion": 1,
   "executionId": "2026-12-14T13-08-27-929Z",
   "trackId": "sync-service",
-  "status": "in_progress",
-  "checkpoint": "T6.9:completed",
+  "status": "superseded",
+  "checkpoint": "superseded-by-revision",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -2296,16 +2296,91 @@
         "T6.2",
         "T6.6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "41723021f1f4e22894d3fbf907187c5ada33b109",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first in every commit pair (PR #240): f9c2f3b6/5fd97480 SYNC_UPDATE_REQUIRED for an unknown kind or a body version past readable_body_version, in linked workspaces and copies, going on once updated; #228's park test (linked_replay.rs given_the_pcs_park_at_a_body_version_the_mac_doesnt_read) moved to the stop. 951ca6a8/0975bb0e catch-up before a command when no app holds sync-live.lock, within T6.2's budget, keeping what it applied and no 30 s skip once the service answered (catch_up_before.rs). a9c87470/e9f7dc9d FR-021 notices given once on a session's next write (sync_notices.rs). Review round 1 (3 Medium, 6 Low) 3b7660dd/42ccee16, round 2 (1 Medium, 2 Low) 5ceadb88+37eec346/84a4e72f, round 3 (3 Low) 4d29fbef/41723021: each test commit failed before its fix, except round 1's L6 coverage tests, which pin existing behaviour. At 41723021: cargo test -p orcnotes -p orcnotes-core, desktop through scripts/test-desktop.sh, vitest 1274 tests, pnpm lint, lint:docs, svelte-check, svelte-autofixer clean on SyncSettings.svelte, cargo clippy --all-targets -D warnings, cargo fmt --all --check, scripts/check-names.sh after git add; known flake replay.rs timing (#231) passes alone. CI task check green at 41723021 (run 49520450471). Reviews: https://github.com/Hexsis-LLC/orc-notes/pull/240#pullrequestreview-6339015876, -6340530751, -6348991556; round 3 ended the review with no High or Medium and the orchestrator diffed the final fixes clear. Main 17ae00b9 (#236) merged in b65ca260 with #236's body versions read.",
+      "approval": "Phase approval mode: regular phase-6 task work runs under the persisted mode; the orchestrator's brief asked for T6.10 built test first as one PR (#240), and approved this exact complete_group request by its SHA-256 before it was applied.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A machine stops at the first operation it can't read (unknown kind, body version past readable_body_version, or a joined multi-part whole), records copies::UPDATE_REQUIRED in sync_state, and holds every later operation until an update; its own work still sends.",
+          "update_required_in is the single reader: the stop counts only while its seq is above the cursor, stop and cursor read in one statement; apply_relayed clears a stale stop.",
+          "before_command catches up inside T6.2's budget when no app holds sync-live.lock, and gives the recorded stop's notice on every command except skills, update, sync connect/disconnect/rebuild/now/status.",
+          "sync status and Settings › Sync show update_required; the app's sync_status reads it through the same reader.",
+          "FR-021 notices are taken once on a session's next write; a write that can't take them says so and they wait."
+        ],
+        "failedApproaches": [
+          "A 30-second skip after any failure also skipped after the service answered; it now applies only when the cursor is still 0 and nothing answered.",
+          "Copying the newest operation in catch_up_before.rs made a 500-op first page take 1.0-1.4 s against the 1.5 s budget; the smallest operation brought it to about 100 ms."
+        ],
+        "openQuestions": [
+          "FR-021's notice for an edited or removed pending instruction can't arise in a linked workspace (ADR 0006 refuses the edit as the writer's sync conflict); the Cadre revise narrowing FR-021 and AC-018 follows this checkpoint."
+        ],
+        "nextAction": "Commit the journal as cadre(implement): record T6.10 of sync-service, push, read CI, then stage the FR-021/AC-018 revise.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "8a8bb964ca2a8df16df235d34da0d2db6892595a2d984fdfdd9548f40b051a7c"
+          },
+          {
+            "path": "crates/orcnotes/src/linked.rs",
+            "sha256": "08ac68de7a9eec58601057aa3ef2896c4e955daa58a860017723bf16a4380fa7"
+          },
+          {
+            "path": "crates/orcnotes/src/context.rs",
+            "sha256": "1e80899b6735a685cdb5bcf33a50b8a26f6fac89aba36819ce45851d7b67f01b"
+          },
+          {
+            "path": "crates/orcnotes/src/sync_notices.rs",
+            "sha256": "91b611726ed5f6761dcc6c6a47cbf02889319157d9ce985051f7e057e5a83e31"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/sync.rs",
+            "sha256": "2ddcec128dfd47eb3aecd01d6b2547a162de2b81e9e5a4577dfa948fe14cef1f"
+          },
+          {
+            "path": "crates/orcnotes/tests/update_required.rs",
+            "sha256": "74ed86cb63dfcc355e8a238511d10e0fce73b0ebb22c6db3051333f2c7fdde5c"
+          },
+          {
+            "path": "crates/orcnotes/tests/catch_up_before.rs",
+            "sha256": "05d1016b0779df90a1090de81ddbf96b37639127bbc102599eee142fe680a5fc"
+          },
+          {
+            "path": "crates/orcnotes/tests/sync_notices.rs",
+            "sha256": "818954dfd62fa40189c7dd49818112327bf31b4750c25850b75941808684bace"
+          },
+          {
+            "path": "crates/orcnotes/tests/linked_replay.rs",
+            "sha256": "70b89a70de1072aba7a088e89cf28f98aece5e901eed873afd22a8f8ef6269c1"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/sync.rs",
+            "sha256": "f67c30c0ce3d0944053abf242694842d4c25a66f842b77ee7c558040181b1b36"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/commands.rs",
+            "sha256": "17e9356dce3aba11d9e54ca12799ec5df5070673330197971b353b735ca8c7a2"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/settings/SyncSettings.svelte",
+            "sha256": "68499567af8bea393b92c8a85c44b12a405c2f0c70f895aa8fedc0b56682e9fc"
+          },
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "c274a20bc1e27d7f33ca05f8e1523f229f058f70018442118a433fd0bf9c0833"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "93073268b639b7bbc3971974861562c83604cf164f4eb50d69273c15cc96d837"
+          }
+        ]
+      }
     },
     "T6.11": {
       "commitGroup": "fresh-connect",

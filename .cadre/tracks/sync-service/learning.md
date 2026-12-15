@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":18,"planRevision":21,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":19,"planRevision":22,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 18
-- Plan revision: 21
+- Spec revision: 19
+- Plan revision: 22
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -41,6 +41,7 @@ Reassessed in revision 18: phase 6's schemas are 11 and 12 after `session-overvi
 Reassessed in revision 19: `scope-guards-to-the-change` applies to T6.7, which changes only how a friction key's global ID is made and replayed, leaving every other kind and every earlier operation to replay as before. The patterns and their hashes are unchanged.
 Reassessed in revision 20: `core-invariant-guards` applies to T6.8, which keeps the replay's check that it did what its operation recorded and makes its failure change nothing, and `scope-guards-to-the-change` to its leaving every replay that does what it recorded as before. The patterns and their hashes are unchanged.
 Reassessed in revision 21: splitting T6.9 changes no pattern's relevance; `actionable-refusals` applies to each new refusal code in T6.9 to T6.13, `core-invariant-guards` to T6.10's stop at an unreadable operation and T6.12's replacement backups, and `scope-guards-to-the-change` to each task leaving the others' behaviour as before. The patterns and their hashes are unchanged.
+Reassessed in revision 22: `scope-guards-to-the-change` applies to T7.2's replay of a workspace instruction's edit or removal while it is pending, which drops only the `INSTRUCTIONS_PENDING` check on replay, leaving it for a fresh edit here and every other replay check as before. The patterns and their hashes are unchanged.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: The decisions and the sync service

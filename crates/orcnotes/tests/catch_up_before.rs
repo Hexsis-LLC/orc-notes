@@ -1,0 +1,322 @@
+//! The CLI catches up before a command when no app holds `sync-live.lock`,
+//! within the command's network budget (sync-service FR-021, FR-038,
+//! AC-018; T6.10), through the in-process sync service: the mac, with the
+//! workspace `repo` and its session s1, and the box, which holds the mac's
+//! copy. No app is live on the box.
+
+mod support;
+
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+use support::Env;
+use support::sync_service::SyncService;
+
+const LINE: &str = "The mac's line since the box synced.";
+
+fn connect(env: &Env, service: &SyncService, name: &str) {
+    let (_, token) = service.add_machine(name);
+    env.ok(&[
+        "sync",
+        "connect",
+        &service.url(),
+        "--token",
+        &token,
+        "--share-workspaces",
+    ]);
+    env.ok(&["sync", "now"]);
+}
+
+/// The mac, with the workspace `repo` and its session s1, and the box,
+/// caught up, with no app live on it.
+fn setup() -> (SyncService, Env, Env) {
+    let service = SyncService::start();
+    let mac = Env::with_session();
+    connect(&mac, &service, "mac");
+    let bx = Env::new();
+    connect(&bx, &service, "box");
+    bx.close_app();
+    (service, mac, bx)
+}
+
+/// The box's read of the mac's log, with `--json`.
+fn read_copy(bx: &Env) -> serde_json::Value {
+    bx.json(&["--machine", "mac", "--workspace", "repo", "log"])
+}
+
+/// The texts of the mac's log lines, as the box's copy holds them.
+fn copy_texts(bx: &Env) -> Vec<String> {
+    let read = read_copy(bx);
+    read["data"]["log_lines"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{read}"))
+        .iter()
+        .filter_map(|line| line["text"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// This machine's cursor: the last `seq` it has seen.
+fn cursor(env: &Env) -> i64 {
+    orcnotes::copies::cursor(&env.data).unwrap()
+}
+
+/// Points the machine's connection at `url`, as if its service moved there.
+fn point_at(env: &Env, url: &str) {
+    let path = env.data.join("sync.json");
+    let mut settings: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    settings["connection"]["service"]["url"] = serde_json::Value::String(url.to_owned());
+    std::fs::write(&path, settings.to_string()).unwrap();
+}
+
+/// A listener in front of `service` that passes on the first `limit`
+/// connections it takes and holds every later one open, never answering.
+/// Returns its URL, the limit, which a test may raise, and how many
+/// connections it took.
+fn answers_at_most(
+    service: &SyncService,
+    limit: usize,
+) -> (String, Arc<AtomicUsize>, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let upstream = service.url().trim_start_matches("http://").to_owned();
+    let limit = Arc::new(AtomicUsize::new(limit));
+    let taken = Arc::new(AtomicUsize::new(0));
+    let (allowed, count) = (Arc::clone(&limit), Arc::clone(&taken));
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming().flatten() {
+            let n = count.fetch_add(1, Ordering::SeqCst);
+            if n >= allowed.load(Ordering::SeqCst) {
+                held.push(stream);
+                continue;
+            }
+            let server = TcpStream::connect(&upstream).unwrap();
+            pipe(stream.try_clone().unwrap(), server.try_clone().unwrap());
+            pipe(server, stream);
+        }
+    });
+    (url, limit, taken)
+}
+
+/// Copies what `from` reads into `to`, on a thread of its own.
+fn pipe(mut from: TcpStream, mut to: TcpStream) {
+    std::thread::spawn(move || {
+        let mut buffer = [0; 16 * 1024];
+        while let Ok(n) = from.read(&mut buffer) {
+            if n == 0 || to.write_all(&buffer[..n]).is_err() {
+                break;
+            }
+        }
+        let _ = to.shutdown(std::net::Shutdown::Write);
+    });
+}
+
+/// Adds `n` operations of the box's own at the service, after everything
+/// it has seen: one more than a catch-up's page of 500 makes two pages.
+/// Each copies the service's smallest operation, so a page is served well
+/// within the command's 1.5 seconds even in a debug build; copies of
+/// the first, a whole workspace's share, made a page take most of them.
+fn add_own_operations(service: &SyncService, bx: &Env, n: usize) {
+    let uid = orcnotes_core::sync::settings::Files::in_dir(&bx.data)
+        .connection()
+        .unwrap()
+        .unwrap()
+        .machine
+        .id;
+    service.execute(&format!(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < {n})
+         INSERT INTO operations
+           (op, machine_id, machine_seq, workspace, kind, envelope, size, received_at)
+         SELECT printf('0193a1b2-0000-7000-8000-%012d', i), m.id, 100000 + i, NULL, t.kind,
+                json_set(t.envelope, '$.op', printf('0193a1b2-0000-7000-8000-%012d', i),
+                         '$.machine', m.uid, '$.machine_seq', 100000 + i),
+                100, t.received_at
+           FROM n,
+                (SELECT id, uid FROM machines WHERE uid = '{uid}') m,
+                (SELECT kind, envelope, received_at FROM operations
+                  ORDER BY length(envelope), seq LIMIT 1) t;"
+    ));
+}
+
+mod given_the_mac_logged_a_line_since_the_box_synced {
+    use super::*;
+
+    #[test]
+    fn when_the_box_reads_the_macs_copy_then_it_holds_the_line() {
+        let (_service, mac, bx) = setup();
+        mac.write(&["log", "add", LINE]);
+
+        let texts = copy_texts(&bx);
+
+        assert!(texts.contains(&LINE.to_owned()), "{texts:?}");
+    }
+}
+
+/// The mac's line, at the service, of a kind no build here knows.
+mod given_the_macs_line_is_of_a_kind_no_build_here_knows {
+    use super::*;
+
+    fn setup_unreadable() -> (SyncService, Env, Env) {
+        let (service, mac, bx) = setup();
+        mac.write(&["log", "add", LINE]);
+        service.execute(
+            "UPDATE operations
+                SET kind = 'entry.teleport',
+                    envelope = json_set(envelope, '$.kind', 'entry.teleport')
+              WHERE seq = (SELECT MAX(seq) FROM operations);",
+        );
+        (service, mac, bx)
+    }
+
+    #[test]
+    fn when_the_box_reads_then_a_notice_names_sync_update_required() {
+        let (_service, _mac, bx) = setup_unreadable();
+
+        let read = read_copy(&bx);
+
+        assert!(
+            read["notices"]
+                .as_array()
+                .is_some_and(|notices| notices.iter().any(|notice| notice
+                    .as_str()
+                    .is_some_and(|notice| notice.contains("SYNC_UPDATE_REQUIRED")))),
+            "{read}"
+        );
+    }
+}
+
+/// 501 of the box's own operations at the service, two pages, and a service
+/// that answers the first page's requests and nothing after.
+mod given_a_service_that_stops_answering_after_the_first_page {
+    use super::*;
+
+    fn setup_pages() -> (SyncService, Env, i64, Arc<AtomicUsize>) {
+        let (service, _mac, bx) = setup();
+        let before = cursor(&bx);
+        add_own_operations(&service, &bx, 501);
+        // Checking the cursor, then the first page.
+        let (url, limit, _) = answers_at_most(&service, 2);
+        point_at(&bx, &url);
+        (service, bx, before, limit)
+    }
+
+    #[test]
+    fn when_the_box_reads_then_it_keeps_the_first_page() {
+        let (_service, bx, before, _limit) = setup_pages();
+
+        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+
+        assert_eq!(cursor(&bx), before + 500);
+    }
+
+    #[test]
+    fn when_the_box_reads_again_then_it_goes_on_from_there() {
+        let (service, bx, _before, limit) = setup_pages();
+        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+        limit.store(usize::MAX, Ordering::SeqCst);
+
+        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+
+        assert_eq!(cursor(&bx), service.last_seq());
+    }
+}
+
+/// A service that takes the box's connections and never answers.
+mod given_a_service_that_never_answers {
+    use super::*;
+
+    fn setup_silent() -> (SyncService, Env, Arc<AtomicUsize>) {
+        let (service, _mac, bx) = setup();
+        let (url, _, taken) = answers_at_most(&service, 0);
+        point_at(&bx, &url);
+        (service, bx, taken)
+    }
+
+    #[test]
+    fn when_the_box_reads_twice_then_the_second_skips_the_network() {
+        let (_service, bx, taken) = setup_silent();
+        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+
+        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+
+        assert_eq!(taken.load(Ordering::SeqCst), 1);
+    }
+
+    /// Review round 1 of PR #240, L6: what the timing test below relies on,
+    /// in a test of its own.
+    #[test]
+    fn when_the_box_reads_three_times_with_the_skip_cleared_then_each_read_waits_on_the_service() {
+        let (_service, bx, taken) = setup_silent();
+
+        for _ in 0..3 {
+            bx.sql(&format!(
+                "DELETE FROM sync_state WHERE key = '{}'",
+                orcnotes_core::sync::outbox::SEND_FAILED_KEY
+            ));
+            bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+        }
+
+        assert_eq!(taken.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn when_the_box_reads_then_it_takes_at_most_1_5_seconds_longer_than_unconnected() {
+        let (_service, bx, _taken) = setup_silent();
+        let unconnected = Env::new();
+        unconnected.ok(&["init"]);
+        // The fastest of three reads each way, so one read a busy runner
+        // slows isn't taken for the network's wait. Each connected read
+        // waits on the service again: the 30 seconds a failure skips the
+        // network for are cleared before it.
+        let timed = |env: &Env, args: &[&str]| {
+            let start = Instant::now();
+            env.ok(args);
+            start.elapsed()
+        };
+        let baseline = (0..3).map(|_| timed(&unconnected, &["log"])).min().unwrap();
+        let connected = (0..3)
+            .map(|_| {
+                bx.sql(&format!(
+                    "DELETE FROM sync_state WHERE key = '{}'",
+                    orcnotes_core::sync::outbox::SEND_FAILED_KEY
+                ));
+                timed(&bx, &["--machine", "mac", "--workspace", "repo", "log"])
+            })
+            .min()
+            .unwrap();
+
+        let added = connected.saturating_sub(baseline);
+
+        // 1.5 seconds on the network, and a little for the CLI's own work
+        // on a busy machine.
+        assert!(added < Duration::from_millis(2000), "{added:?}");
+    }
+}
+
+/// Review round 1 of PR #240, L1: a box whose cursor is 0, as one reset
+/// after its service was restored, so its catch-up's first request is the
+/// first page, and a service that takes its connections and never answers.
+mod given_a_box_at_cursor_0_and_a_service_that_never_answers {
+    use super::*;
+
+    fn setup_silent() -> (SyncService, Env, Arc<AtomicUsize>) {
+        let (service, _mac, bx) = setup();
+        bx.sql("DELETE FROM sync_state WHERE key IN ('cursor', 'cursor_op')");
+        let (url, _, taken) = answers_at_most(&service, 0);
+        point_at(&bx, &url);
+        (service, bx, taken)
+    }
+
+    #[test]
+    fn when_the_box_reads_twice_then_the_second_skips_the_network() {
+        let (_service, bx, taken) = setup_silent();
+        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+
+        bx.ok(&["--machine", "mac", "--workspace", "repo", "log"]);
+
+        assert_eq!(taken.load(Ordering::SeqCst), 1);
+    }
+}

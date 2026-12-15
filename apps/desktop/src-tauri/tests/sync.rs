@@ -865,10 +865,10 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
     }
 
     /// Review round 3 of PR #101: the worker reads a relayed operation as a
-    /// catch-up does, so one this build can't read stops its machine's copy
-    /// rather than being skipped or applied in part.
+    /// catch-up does, so at one this build can't read the machine stops,
+    /// rather than skipping it or applying it in part (sync-service FR-021).
     #[test]
-    fn when_an_operation_of_a_kind_it_doesnt_know_comes_while_live_then_the_copy_stops() {
+    fn when_an_operation_of_a_kind_it_doesnt_know_comes_while_live_then_the_machine_stops_at_it() {
         let (connected, omarchy) = setup();
         eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
 
@@ -879,16 +879,16 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
             });
 
         let stopped = eventually(|| {
-            orcnotes::copies::stopped(connected.state.dir())
+            orcnotes::copies::update_required(connected.state.dir())
                 .unwrap()
-                .iter()
-                .any(|copy| copy.machine == omarchy)
+                .is_some_and(|stop| stop.machine == omarchy)
         });
         assert!(stopped);
     }
 
     #[test]
-    fn when_an_operation_with_a_field_it_doesnt_know_comes_while_live_then_the_copy_stops() {
+    fn when_an_operation_with_a_field_it_doesnt_know_comes_while_live_then_the_machine_stops_at_it()
+    {
         let (connected, omarchy) = setup();
         eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
 
@@ -899,12 +899,65 @@ mod given_a_connected_app_and_another_machine_that_sent_a_workspace {
             });
 
         let stopped = eventually(|| {
-            orcnotes::copies::stopped(connected.state.dir())
+            orcnotes::copies::update_required(connected.state.dir())
                 .unwrap()
-                .iter()
-                .any(|copy| copy.machine == omarchy)
+                .is_some_and(|stop| stop.machine == omarchy)
         });
         assert!(stopped);
+    }
+
+    /// Review round 1 of PR #240, M1: Settings › Sync shows the stop.
+    #[test]
+    fn when_an_operation_of_a_kind_it_doesnt_know_comes_while_live_then_sync_status_names_it() {
+        let (connected, omarchy) = setup();
+        eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
+        connected
+            .service
+            .inject_as(&omarchy, "later", 2, |envelope| {
+                envelope["kind"] = "entry.teleport".into();
+            });
+        eventually(|| {
+            orcnotes::copies::update_required(connected.state.dir())
+                .unwrap()
+                .is_some()
+        });
+
+        let status = commands::sync_status(&connected.state).unwrap();
+
+        assert_eq!(
+            status["update_required"]["kind"], "entry.teleport",
+            "{status}"
+        );
+    }
+
+    /// Review round 2 of PR #240, M: a stop at or below this machine's
+    /// cursor is stale, as one an older app recorded at an operation a newer
+    /// CLI had applied, and Settings › Sync shows none.
+    #[test]
+    fn when_a_stale_stop_is_recorded_then_sync_status_names_none() {
+        let (connected, omarchy) = setup();
+        eventually(|| copy_names(&connected.state, &omarchy) == ["theirs"]);
+        let dir = connected.state.dir();
+        let stale = serde_json::json!({
+            "seq": orcnotes::copies::cursor(dir).unwrap(),
+            "op": "0193a1b2-0000-7000-8000-000000000001",
+            "machine": omarchy,
+            "kind": "entry.teleport",
+            "why": "an older build stopped here",
+            "version": "0.5.0",
+        });
+        orcnotes_core::Store::open(dir)
+            .unwrap()
+            .connection()
+            .execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                [orcnotes::copies::UPDATE_REQUIRED, &stale.to_string()],
+            )
+            .unwrap();
+
+        let status = commands::sync_status(&connected.state).unwrap();
+
+        assert_eq!(status["update_required"], Value::Null, "{status}");
     }
 
     /// Issue #173: an earlier version wrote this machine's own instruction

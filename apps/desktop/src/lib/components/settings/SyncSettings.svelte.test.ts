@@ -17,6 +17,7 @@ const notConnected: SyncStatus = {
 	service_version: null,
 	skew_seconds: null,
 	stopped: [],
+	update_required: null,
 	to_share: [],
 	to_share_machine: { instructions: [], friction_policies: [] },
 	to_renumber: [],
@@ -51,6 +52,7 @@ const live = (others: SyncStatus['machines'] = []): SyncStatus => ({
 	service_version: '0.4.0',
 	skew_seconds: 0,
 	stopped: [],
+	update_required: null,
 	to_share: [],
 	to_share_machine: { instructions: [], friction_policies: [] },
 	to_renumber: [],
@@ -285,6 +287,7 @@ describe('Given a machine whose instructions connecting renumbers', () => {
 		backend = mockBackend({
 			sync_status: () => ({
 				...notConnected,
+				update_required: null,
 				to_share: ['orc-notes'],
 				to_share_machine: { instructions: ['i10'], friction_policies: [] },
 				to_renumber: [{ from: 'i3', to: 'i10' }]
@@ -676,6 +679,48 @@ describe('Given a connected machine whose copy of another machine stopped', () =
 	it('Then it says the copy starts again on another version, at the next Sync now', () => {
 		expect(
 			screen.getByText(/starts again once this machine runs another version of Orc Notes/)
+		).toBeTruthy();
+	});
+});
+
+// Review round 1 of PR #240, M1: while the app is live, Settings › Sync is
+// where a person learns the machine stopped (sync-service FR-021, FR-050).
+describe("Given a connected machine that stopped at an operation this build can't read", () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => ({
+				...live([omarchy]),
+				update_required: {
+					seq: 9,
+					op: 'op9',
+					machine: 'm2',
+					kind: 'entry.teleport',
+					why: "its body is version 9, which this build doesn't read",
+					version: '0.6.0'
+				}
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says in one plain line where this machine stopped', () => {
+		expect(
+			screen.getByText(
+				"This machine stopped at the sync service's operation 9, from omarchy, which Orc Notes 0.6.0 can't read."
+			)
+		).toBeTruthy();
+	});
+
+	it('Then it says to update Orc Notes, then press Sync now', () => {
+		expect(screen.getByText(/Update Orc Notes, then press Sync now/)).toBeTruthy();
+	});
+
+	// Review round 2 of PR #240, L2.
+	it('Then it says nothing after the stop applies here until Orc Notes is updated', () => {
+		expect(
+			screen.getByText(/Nothing after it applies here until Orc Notes is updated/)
 		).toBeTruthy();
 	});
 });

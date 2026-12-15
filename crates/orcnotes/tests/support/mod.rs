@@ -51,9 +51,44 @@ pub struct Env {
     /// the checkpoint's minimum interval, never bring one due; the tests of
     /// checkpoints turn it off.
     pub settle_first_checkpoints: bool,
+    /// The environment's `sync-live.lock`, held as a live app holds it, so
+    /// the CLI takes no catch-up before a command and the tests of
+    /// several machines say when each catches up, with `sync now`
+    /// (sync-service FR-021). The tests of that catch-up release it with
+    /// [`Env::close_app`].
+    live: std::sync::Mutex<Option<std::fs::File>>,
+    app_live: std::sync::atomic::AtomicBool,
 }
 
 impl Env {
+    /// Releases the environment's `sync-live.lock`, as when no app is live,
+    /// so each command catches up first (sync-service FR-021).
+    pub fn close_app(&self) {
+        self.app_live
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        self.live.lock().unwrap().take();
+    }
+
+    /// Holds `sync-live.lock` while the app counts as live, once the data
+    /// folder exists: the catch-up only runs on a connected machine, whose
+    /// data folder does.
+    fn hold_live_lock(&self) {
+        if !self.app_live.load(std::sync::atomic::Ordering::SeqCst) || !self.data.is_dir() {
+            return;
+        }
+        let mut live = self.live.lock().unwrap();
+        if live.is_none() {
+            let file = std::fs::OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(self.data.join("sync-live.lock"))
+                .unwrap();
+            file.try_lock().unwrap();
+            *live = Some(file);
+        }
+    }
+
     /// Runs `args` in this test process, in the environment's checkout and
     /// data folder, recorded as the binary records a write: for arguments
     /// too large for one process argument on Linux (128 KiB). It sends
@@ -108,6 +143,8 @@ impl Env {
             repo,
             fill_next_steps: true,
             settle_first_checkpoints: true,
+            live: std::sync::Mutex::new(None),
+            app_live: std::sync::atomic::AtomicBool::new(true),
         }
     }
 
@@ -134,6 +171,7 @@ impl Env {
     }
 
     pub fn command(&self, dir: &Path) -> Command {
+        self.hold_live_lock();
         let mut command = self.command_with_home(dir);
         command.env("ORCNOTES_DATA_DIR", &self.data);
         command
