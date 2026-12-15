@@ -218,35 +218,51 @@ fn parked(
 
 /// When the unbroken park of the entry row `row` began: the time written of
 /// the earliest version from which every version up to its latest parked
-/// the entry when it was written, with a revisit time later than its time
-/// written or a wake trigger, each one's park still holding when the next
-/// was written (wake-triggers-deadlines FR-023). A new next step, reason,
-/// revisit time, or trigger that keeps the entry parked doesn't restart it;
-/// an unpark, or a revisit time that passed before the next write, does. A
-/// trigger counts as holding, since a version doesn't record when it
-/// finished. `None` when its latest version doesn't park it, as for a park
-/// written before versions recorded one.
+/// the entry when it was written, each one's park still holding when the
+/// next was written (wake-triggers-deadlines FR-023). A version's park holds
+/// at a time when it has a revisit time or a trigger, its revisit time, if
+/// any, is after that time, and its trigger, if any, hadn't yet finished or
+/// been deleted, so a park ends at whichever comes first (FR-001). A new
+/// next step, reason, revisit time, or trigger that keeps the entry parked
+/// doesn't restart it; an unpark, a revisit time that passed before the
+/// next write, or a trigger that finished before it, does. A trigger's end is its first finish after the version the park
+/// was written against, or its deletion, as `park`'s `wake_ended_at` reads
+/// it; like that, it misses a trigger deleted and since restored. `None`
+/// when its latest version doesn't park it, as for a park written before
+/// versions recorded one.
 pub fn parked_since(conn: &Connection, row: i64) -> Result<Option<String>> {
-    let mut stmt = conn.prepare(
-        "SELECT written_at, json_extract(snapshot, '$.revisit_at'),
-                json_extract(snapshot, '$.wake_on') IS NOT NULL
-           FROM entry_versions WHERE entry_id = ?1 ORDER BY version DESC",
+    let mut stmt = conn.prepare_cached(
+        "SELECT v.written_at, json_extract(v.snapshot, '$.revisit_at'),
+                json_extract(v.snapshot, '$.wake_on') IS NOT NULL,
+                (SELECT COALESCE(
+                    (SELECT MIN(fv.written_at) FROM entry_versions fv
+                      WHERE fv.entry_id = b.id AND fv.version > IFNULL(v.wake_on_version, 0)
+                        AND json_extract(fv.snapshot, '$.status_group') = 'done'),
+                    b.deleted_at)
+                   FROM entries e JOIN entries b ON b.workspace_id = e.workspace_id
+                  WHERE e.id = v.entry_id
+                    AND b.number = CAST(substr(json_extract(v.snapshot, '$.wake_on'), 2) AS INTEGER))
+           FROM entry_versions v WHERE v.entry_id = ?1 ORDER BY v.version DESC",
     )?;
+    let time = |at: Option<String>| at.and_then(|at| OffsetDateTime::parse(&at, &Rfc3339).ok());
     let mut since = None;
     // When the version after the one being read was written.
     let mut next_written: Option<OffsetDateTime> = None;
     let mut rows = stmt.query([row])?;
     while let Some(version) = rows.next()? {
         let written_at: String = version.get(0)?;
-        let Ok(written) = OffsetDateTime::parse(&written_at, &Rfc3339) else {
+        let Some(written) = time(Some(written_at.clone())) else {
             break;
         };
-        let revisit = version
-            .get::<_, Option<String>>(1)?
-            .and_then(|at| OffsetDateTime::parse(&at, &Rfc3339).ok());
+        let revisit = time(version.get(1)?);
         let triggered: bool = version.get(2)?;
-        let parks_at = |at: OffsetDateTime| triggered || revisit.is_some_and(|until| until > at);
-        if !parks_at(written) || next_written.is_some_and(|next| !parks_at(next)) {
+        let trigger_ended = time(version.get(3)?);
+        let holds_at = |at: OffsetDateTime| {
+            (revisit.is_some() || triggered)
+                && revisit.is_none_or(|until| until > at)
+                && (!triggered || trigger_ended.is_none_or(|ended| ended > at))
+        };
+        if !holds_at(written) || next_written.is_some_and(|next| !holds_at(next)) {
             break;
         }
         since = Some(written_at);

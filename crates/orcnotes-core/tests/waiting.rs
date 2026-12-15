@@ -752,6 +752,136 @@ mod given_a_park_its_latest_version_doesnt_hold {
     }
 }
 
+/// Appends `text` to the body of `id`, a write that keeps its park.
+fn append(test: &mut TestWorkspace, s1: &Session, id: &str, text: &str) {
+    let workspace = test.workspace.clone();
+    let edit = entry::EntryEdit {
+        append: Some(text.to_owned()),
+        ..Default::default()
+    };
+    test.write(|tx| entry::edit(tx, &workspace, s1, id, &edit));
+}
+
+/// Sets `field` of the snapshot of version `version` of entry `number` to
+/// the SQL value `value`.
+fn snapshot_set(test: &mut TestWorkspace, number: i64, version: i64, field: &str, value: &str) {
+    test.write(|tx| {
+        tx.execute(
+            &format!(
+                "UPDATE entry_versions SET snapshot = json_set(snapshot, '$.{field}', {value})
+                  WHERE version = ?1 AND entry_id = (SELECT id FROM entries WHERE number = ?2)"
+            ),
+            [version, number],
+        )?;
+        Ok(())
+    });
+}
+
+mod given_a_park_whose_trigger_finished_before_a_revisit_time_parked_it_again {
+    use super::*;
+
+    // e1 was parked until e2 finishes three days ago; e2 finished two days
+    // ago, ending that park; e1 was parked again for three days now.
+    fn setup() -> TestWorkspace {
+        let (mut test, s1) = two_entries();
+        park(
+            &mut test,
+            &s1,
+            "e1",
+            ParkGiven {
+                wake_on: Some("e2"),
+                reason: Some("Waits on the review."),
+                ..ParkGiven::default()
+            },
+        );
+        let workspace = test.workspace.clone();
+        test.write(|tx| set_status(tx, &workspace, &s1, "e2", "done"));
+        park_with_step(&mut test, &s1, "e1", "Check the account.", three_days());
+        written_ago(&mut test, 1, 1, "-4 days");
+        written_ago(&mut test, 1, 2, "-3 days");
+        written_ago(&mut test, 2, 2, "-2 days");
+        test
+    }
+
+    #[test]
+    fn when_what_waits_is_read_then_it_is_parked_since_it_was_parked_again() {
+        let mut test = setup();
+        let parked_again = version_written(&mut test, 1, 3);
+        assert_eq!(read_parked_since(&mut test, "e1"), parked_again);
+    }
+}
+
+mod given_a_park_with_a_trigger_whose_revisit_time_passed_before_it_was_parked_again {
+    use super::*;
+
+    // e1 was parked three days ago until e2 finishes or a day passes; the
+    // day passed with e2 unfinished, ending that park; e1 was parked again
+    // for three days now.
+    fn setup() -> TestWorkspace {
+        let (mut test, s1) = two_entries();
+        park(
+            &mut test,
+            &s1,
+            "e1",
+            ParkGiven {
+                wake_on: Some("e2"),
+                ..three_days()
+            },
+        );
+        park_with_step(&mut test, &s1, "e1", "Check the account.", three_days());
+        written_ago(&mut test, 1, 1, "-4 days");
+        written_ago(&mut test, 1, 2, "-3 days");
+        snapshot_set(
+            &mut test,
+            1,
+            2,
+            "revisit_at",
+            "strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-2 days')",
+        );
+        test
+    }
+
+    #[test]
+    fn when_what_waits_is_read_then_it_is_parked_since_it_was_parked_again() {
+        let mut test = setup();
+        let parked_again = version_written(&mut test, 1, 3);
+        assert_eq!(read_parked_since(&mut test, "e1"), parked_again);
+    }
+}
+
+mod given_a_park_whose_trigger_is_still_unfinished_across_body_edits {
+    use super::*;
+
+    // e1 was parked until e2 finishes three days ago; since then e2's body
+    // and then e1's were edited, and e2 is still unfinished.
+    fn setup() -> (TestWorkspace, String) {
+        let (mut test, s1) = two_entries();
+        park(
+            &mut test,
+            &s1,
+            "e1",
+            ParkGiven {
+                wake_on: Some("e2"),
+                reason: Some("Waits on the review."),
+                ..ParkGiven::default()
+            },
+        );
+        append(&mut test, &s1, "e2", "Half reviewed.");
+        append(&mut test, &s1, "e1", "Still waiting.");
+        written_ago(&mut test, 1, 1, "-4 days");
+        let parked = written_ago(&mut test, 1, 2, "-3 days");
+        written_ago(&mut test, 2, 2, "-2 days");
+        written_ago(&mut test, 1, 3, "-1 days");
+        (test, parked)
+    }
+
+    #[test]
+    fn when_what_waits_is_read_then_it_is_parked_since_the_version_that_parked_it() {
+        let (mut test, parked) = setup();
+        assert_eq!(read_parked_since(&mut test, "e1"), parked);
+    }
+}
+
 mod given_parked_entries_and_deadlines_in_two_sessions {
     use super::*;
 

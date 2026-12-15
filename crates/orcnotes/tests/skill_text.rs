@@ -157,6 +157,15 @@ mod given_the_repository_skill {
     }
 
     #[test]
+    fn then_its_waiting_on_you_section_restarts_the_count_when_a_trigger_finished_before_the_next_write()
+     {
+        assert!(
+            skill_section("## Waiting on you")
+                .contains("or a trigger that finished before it, does")
+        );
+    }
+
+    #[test]
     fn then_its_waiting_on_you_section_gives_the_json_of_the_parked_and_deadlines_sections() {
         let section = skill_section("## Waiting on you");
         assert!(
