@@ -204,6 +204,7 @@ pub fn take(conn: &Connection, workspace: i64) -> Result<WorkspaceSnapshot> {
         name,
         remote_url,
         tables,
+        linked: false,
     })
 }
 
@@ -1951,7 +1952,7 @@ pub fn share_all_abandoning(
                             snapshot: Some(op.clone()),
                         },
                     )?;
-                    snapshots.push((id, gid, name, op));
+                    snapshots.push((id, gid, name, op, true));
                 } else {
                     crate::sync::awaiting::record(
                         tx,
@@ -1968,15 +1969,18 @@ pub fn share_all_abandoning(
                 }
                 continue;
             }
-            snapshots.push((id, gid, name, crate::sync::scope::new_gid()));
+            snapshots.push((id, gid, name, crate::sync::scope::new_gid(), false));
         }
-        for (id, gid, name, op) in snapshots {
+        for (id, gid, name, op, linked) in snapshots {
             let body = Body {
                 scrubbed: None,
                 v: operation::BODY_VERSION,
                 session: None,
                 carry_out: Vec::new(),
-                args: take(tx, id)?,
+                args: WorkspaceSnapshot {
+                    linked,
+                    ..take(tx, id)?
+                },
                 new: New::default(),
                 writer: Writer {
                     name: writer.this.name.clone(),
@@ -1994,13 +1998,10 @@ pub fn share_all_abandoning(
                 expect: Default::default(),
                 effects: Default::default(),
             };
+            let mut operation = Operation::WorkspaceSnapshot(body);
+            operation.set_body_version();
             // One operation per workspace, each with its own ID.
-            crate::sync::outbox::record_with_op(
-                tx,
-                Some(gid.clone()),
-                Operation::WorkspaceSnapshot(body),
-                op,
-            )?;
+            crate::sync::outbox::record_with_op(tx, Some(gid.clone()), operation, op)?;
             tx.execute(
                 "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
                 rusqlite::params![format!("shared:{service}:{gid}"), crate::clock::now()],

@@ -1326,16 +1326,21 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
 }
 
 /// Why `applying`, applied into the copy in `dir`, applies as nothing, if
-/// it does: a snapshot of a workspace the copy holds, by another machine
-/// than the copy's, which the service lists beside it. The first snapshot
-/// of a workspace a service numbers decides where every machine holds it;
-/// a later one leaves it (sync-service FR-041, AC-036). A snapshot by a
-/// machine the copy's is now, or by one replacing a machine the service no
-/// longer lists, still replaces it.
+/// it does: the share of a workspace linked on another service, which the
+/// copy holds, by another machine than the copy's, which the service lists
+/// beside it. The first such snapshot of a workspace a service numbers
+/// decides where every machine holds it; a later one leaves it
+/// (sync-service FR-041, AC-036). A snapshot by a machine the copy's is
+/// now, or by one replacing a machine the service no longer lists, still
+/// replaces it, as does any snapshot of a workspace not linked on another
+/// service (#251's review, H2).
 fn later_snapshot(dir: &Path, applying: &Envelope) -> Result<Option<String>> {
     let Operation::WorkspaceSnapshot(body) = &applying.operation else {
         return Ok(None);
     };
+    if !body.args.linked {
+        return Ok(None);
+    }
     let Some(copy) = dir.file_name().and_then(|name| name.to_str()) else {
         return Ok(None);
     };

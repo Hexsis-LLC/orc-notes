@@ -855,3 +855,61 @@ mod given_the_pc_moves_before_s1_confirms_its_line {
     }
 }
 
+/// #251's review round 1, H2: on s1, the mac shares its unlinked `repo`,
+/// which the box holds in its copy; the mac pauses and logs a line, and
+/// connects again as mac2 while s1 still lists the mac. Its snapshot
+/// replaces the box's copy, as before T6.12: only a linked workspace's
+/// snapshot on another service applies as nothing there.
+mod given_the_mac_is_added_again_while_s1_still_lists_it {
+    use super::*;
+
+    const PAUSED: &str = "Logged while paused.";
+
+    fn act() -> Env {
+        let s1 = SyncService::start();
+        let (_, token) = s1.add_machine("mac");
+        let mac = Env::new();
+        set_origin(&mac);
+        mac.ok(&["init"]);
+        mac.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+        mac.ack_pending("s1");
+        connect(&mac, &s1, &token);
+        mac.ok(&["sync", "now"]);
+        let bx = Env::new();
+        let (_, token) = s1.add_machine("box");
+        connect(&bx, &s1, &token);
+        bx.ok(&["sync", "now"]);
+        mac.ok(&["sync", "disconnect", "--reason", "A pause."]);
+        data(&mac, &["--session", "s1", "log", "add", PAUSED]);
+        let (_, token) = s1.add_machine("mac2");
+        connect(&mac, &s1, &token);
+        for env in [&mac, &bx, &mac, &bx] {
+            env.ok(&["sync", "now"]);
+        }
+        bx
+    }
+
+    #[test]
+    fn then_the_box_holds_the_line_the_mac_logged_while_paused() {
+        let bx = act();
+
+        let texts = |machine: &str| -> Vec<String> {
+            envelope(&bx, &["--machine", machine, "--workspace", "repo", "log"])["data"]["log_lines"]
+                .as_array()
+                .map(|lines| {
+                    lines
+                        .iter()
+                        .map(|line| line["text"].as_str().unwrap().to_owned())
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+
+        assert!(
+            texts("mac").contains(&PAUSED.to_owned()) || texts("mac2").contains(&PAUSED.to_owned()),
+            "mac: {:?}, mac2: {:?}",
+            texts("mac"),
+            texts("mac2")
+        );
+    }
+}
