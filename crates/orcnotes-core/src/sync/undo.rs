@@ -355,10 +355,7 @@ pub fn rewind(
 /// operations, since this machine sends its own in order. A row that names
 /// one they made goes with it. Why they can't be taken back, if one has no
 /// undo log or one doesn't fit, and then nothing is.
-pub fn abandon(
-    conn: &Connection,
-    gid: &str,
-) -> Result<std::result::Result<Vec<String>, String>> {
+pub fn abandon(conn: &Connection, gid: &str) -> Result<std::result::Result<Vec<String>, String>> {
     let unsent: Vec<String> = {
         let mut stmt = conn.prepare(
             "SELECT op FROM sync_outbox WHERE sent_at IS NULL AND workspace = ?1 ORDER BY id",
