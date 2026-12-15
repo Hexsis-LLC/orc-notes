@@ -141,18 +141,18 @@ Manual verification:
 - BUG-002's reproduction: the refusal after a confirmation and three more lines says "since its next step last changed or was confirmed";
 - the touched crates' tests pass, and CI's `task check` is green at the pull request's head.
 
-- [ ] T5.1 Test first, Given/When/Then with `gwt-tester`, in `crates/orcnotes`: given an overdue entry whose next step isn't stale, when `entry next --still-current --note` runs, then its latest version's changed field is `touched` with the note as its reason, and the session's next write to another entry isn't refused with `ENTRIES_OVERDUE`; given an entry that isn't overdue, the repeat still exits 0 with `changed: false` and writes no version. Then, in `orcnotes-core`'s `entry::confirm_next_step`, call `check_if_overdue` with the note in the repeat case before returning `NO_CHANGE`. Add one sentence to the skill's Next steps section saying that on an overdue entry with nothing to confirm, `--still-current` counts as a check, as a repeat of `entry next` does, with a `skill_text` test (BUG-001, `still-current-overdue-repeat`, FR-021).
+- [x] T5.1 Test first, Given/When/Then with `gwt-tester`, in `crates/orcnotes`: given an overdue entry whose next step isn't stale, when `entry next --still-current --note` runs, then its latest version's changed field is `touched` with the note as its reason, and the session's next write to another entry isn't refused with `ENTRIES_OVERDUE`; given an entry that isn't overdue, the repeat still exits 0 with `changed: false` and writes no version. Then, in `orcnotes-core`'s `entry::confirm_next_step`, call `check_if_overdue` with the note in the repeat case before returning `NO_CHANGE`. Add one sentence to the skill's Next steps section saying that on an overdue entry with nothing to confirm, `--still-current` counts as a check, as a repeat of `entry next` does, with a `skill_text` test (BUG-001, `still-current-overdue-repeat`, FR-021). <!-- commit: 27fca361548ea003a03770260614f1a8428069ac -->
   - Task dependencies: none
   - Commit group: still-current-overdue
-- [ ] T5.2 Test first, Given/When/Then: a `log add --entry` refused after a confirmation and three more lines says the count runs since the entry's next step last changed or was confirmed. Then change the wording in `crates/orcnotes-core/src/drift.rs`'s one-entry and several-entry `ENTRY_DRIFTING` messages, `GLOSSARY.md`'s **Drift**, the opening of the skill's Drift section, and `docs/product/overview.md`'s drift bullet. Update each test that pins the old message so it still asserts only what its name says, and run `task fmt` (BUG-002, `drift-wording-after-confirmation`, FR-017, FR-020).
+- [x] T5.2 Test first, Given/When/Then: a `log add --entry` refused after a confirmation and three more lines says the count runs since the entry's next step last changed or was confirmed. Then change the wording in `crates/orcnotes-core/src/drift.rs`'s one-entry and several-entry `ENTRY_DRIFTING` messages, `GLOSSARY.md`'s **Drift**, the opening of the skill's Drift section, and `docs/product/overview.md`'s drift bullet. Update each test that pins the old message so it still asserts only what its name says, and run `task fmt` (BUG-002, `drift-wording-after-confirmation`, FR-017, FR-020). <!-- commit: cd32982e457dbc614088d285fdc2c281984213b2 -->
   - Task dependencies: none
   - Commit group: drift-wording
-- [ ] T5.3 Run the affected checks: the `orcnotes-core` and `orcnotes` tests these tasks touch, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, and `scripts/check-names.sh` after `git add`. Push, open the phase's pull request to `main` saying what was and wasn't checked, read CI's `task check` conclusion at its head with `gh`, and fix until it is green.
+- [x] T5.3 Run the affected checks: the `orcnotes-core` and `orcnotes` tests these tasks touch, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, and `scripts/check-names.sh` after `git add`. Push, open the phase's pull request to `main` saying what was and wasn't checked, read CI's `task check` conclusion at its head with `gh`, and fix until it is green. <!-- commit: 5e68c430f73396aea0bd3e08e04ef386d1af2cfb -->
   - Task dependencies: T5.1, T5.2
   - Commit group: p5-pull-request
-- [ ] T5.4 User Manual Verification
+- [x] T5.4 User Manual Verification <!-- commit: 5e68c430f73396aea0bd3e08e04ef386d1af2cfb -->
 
-- Phase completion commit: pending
+- Phase completion commit: `5e68c430f73396aea0bd3e08e04ef386d1af2cfb`
 
 ## Phase 6: Track-level User Manual Verification
 
@@ -160,9 +160,9 @@ Manual verification:
 
 The agents verify the complete track again, after review remediation 1, against the approved specification and acceptance criteria, headless and with test data, as Phase 4 did: each AC in its own new workspace on temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`, with `target/debug/orcnotes` built from `main` after Phase 5's merge, the two reproductions in `bugs/review-1.md` now giving the approved results, and CI's `task check` green at that head.
 
-- [ ] T6.1 User Manual Verification
+- [x] T6.1 User Manual Verification <!-- commit: 87a4ab5b5a4f41ce48a4e913df24d31094636366 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `87a4ab5b5a4f41ce48a4e913df24d31094636366`
 
 ## Approval
 

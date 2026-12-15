@@ -273,3 +273,23 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
 
 - Commit: 5e68c430f73396aea0bd3e08e04ef386d1af2cfb (PR #239's head, with origin/main 17ae00b9 merged in at ff331bd3; CI `task check` green at this head).
 - Human verification: none needed. T5.4 ran headless by the agent, on temporary data, at 5e68c430, under the decision to let agents run every check headless; the orchestrator approves on the owner's behalf under the owner's standing rules.
+
+## Phase 6: Track-level User Manual Verification
+
+### Task observations
+
+- T6.1, headless, at `main` 87a4ab5b (#239's merge, CI `task check` green there, run 49534440040), with `target/debug/orcnotes` built from it, on temporary `HOME`, `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR`. Each AC ran in its own new workspace, with Phase 4's scripts:
+  - AC-001 to AC-010, AC-013 and AC-015, and the review's M1 case: the same output as Phase 4's at 47526da6, once paths, IDs and times are set aside.
+  - AC-004: as `bugs/review-1.md` records under "Recorded without remediation". With e1 named twice, a third line with `--next-step` and `--next-by` wrote the line and a `next_step` version and left e1 not drifting; two more lines didn't make it drift and a third did, and the line after that, without the flags, was refused with `ENTRY_DRIFTING`, whose first command, run with a real step, succeeded. The AC's wording reads as refusing the third line; the product refuses the next one, by the drift rule.
+  - AC-014: the same as Phase 4's, except that the drift marker and `ENTRY_DRIFTING` now say "since the next step changed or was confirmed" and `entry show` says "(changed or confirmed <age>)", as Phase 5 approved.
+  - AC-016: a database written by `main`'s build at cffc5a37 (schema 13) opened at schema 14 with both columns, left a v13 backup at schema 13, and read every existing line and version as false; a `--no-promise` line then wrote `no_promise: true`. The same output as Phase 4's.
+  - BUG-001: with e1 overdue and no line naming it, `entry edit e2` was refused with `ENTRIES_OVERDUE`; `entry next e1 --still-current --note "still right"` gave `changed: true` and a version of `changed: ["touched"]` with the note as its reason, and the edit of e2 then succeeded. On an entry neither overdue nor stale, the same command exited 0 with `changed: false` and wrote no version.
+  - BUG-002: after three lines, a confirmation and three more lines, `log add --entry e1` was refused with "the session log has named it 3 times since its next step last changed or was confirmed".
+  - AC-011 and AC-016's replays: covered by `linked_replay` (115) and `replay` (22), on the in-process sync service, with `schema_14` (6), `snapshot_migrate` (35) and `read_only` (16), not by hand. `replay`'s timing test passed, at a load average of 4.
+  - AC-012: `task bench` passed. Reads average 11.2 ms and writes 25.6 ms; `entry list --text` takes 12.3 ms, `retro` 60.5 ms and `session check` 14.4 ms; every desktop read is under 9 ms. `contract` (44), `skill_text` (37), `skills` (61), `skill_ack` (26) and `skill_gate` (27) passed.
+  - Not checked by hand: the desktop app's version views (T3.7's tests cover them), and a replay outside the tests.
+
+### Phase completion
+
+- Commit: 87a4ab5b5a4f41ce48a4e913df24d31094636366 (`main`, #239's merge; CI `task check` green at this head).
+- Human verification: none needed. T6.1 ran headless by the agent, on temporary data, at 87a4ab5b, under the decision to let agents run every check headless; the orchestrator approves on the owner's behalf under the owner's standing rules.

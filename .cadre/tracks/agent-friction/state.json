@@ -3,8 +3,8 @@
   "trackId": "agent-friction",
   "title": "Reduce agent friction at checkpoints and in everyday writes",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "executing",
+  "status": "ready_for_review",
+  "checkpoint": "ready_for_review",
   "revision": 4,
   "dependencies": [],
   "commits": {
@@ -13,7 +13,10 @@
     "dependencyContext": "op:review-d02507154ee5c84657fbb1ac351d311f"
   },
   "artifactProgress": [],
-  "operation": {
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-14T19-22-16-284Z",
+    "journal": "executions/execution-2026-12-14T19-22-16-284Z.json",
     "decisionAuthority": {
       "policyVersion": 1,
       "policy": "ask",
@@ -22,41 +25,12 @@
       "authorization": "Explicit implementation invocation",
       "baseline": "46d0ce5b15e94332520d573aa16224d5102f1084beb3e5aa36653567ac383dc7"
     },
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "ce42e71ddce5d1257cc4a6cb68aad7b136736cc2",
-    "expectedCommit": "cadre(implement): start agent-friction",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-14T19-22-16-284Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-14T19:22:16.284Z",
-    "executionId": "2026-12-14T19-22-16-284Z",
-    "journal": "executions/execution-2026-12-14T19-22-16-284Z.json",
-    "mode": "sequential",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
+    "planRevision": 5,
     "graphDigest": "a43baab2ab0eb644df556aa51cba475aa6111e369f4cb60cf18de99852a1acc5",
-    "planRevision": 5
-  },
-  "lastExecution": {
-    "executionId": "2026-12-14T15-21-47-964Z",
-    "journal": "executions/execution-2026-12-14T15-21-47-964Z.json",
-    "decisionAuthority": {
-      "policyVersion": 1,
-      "policy": "ask",
-      "originExecutionId": "2026-12-14T15-21-47-964Z",
-      "authorizedAt": "2026-12-14T15:21:47.964Z",
-      "authorization": "Explicit implementation invocation",
-      "baseline": "46d0ce5b15e94332520d573aa16224d5102f1084beb3e5aa36653567ac383dc7"
-    },
-    "approvalMode": "track",
-    "approvalPolicyVersion": 2,
-    "planRevision": 4,
-    "graphDigest": "5e26dfe157ac0168928f111ef014f8f49007ab8567d99281108b178210092567",
-    "headCommit": "47526da6cdae12b7e86663de86769a5bbeb34624",
-    "completedAt": "2026-12-14T17:49:15.073Z"
+    "headCommit": "87a4ab5b5a4f41ce48a4e913df24d31094636366",
+    "completedAt": "2026-12-15T12:43:24.872Z"
   },
   "reviewCycles": [
     {
@@ -166,6 +140,10 @@
     {
       "action": "review",
       "commit": "op:review-d02507154ee5c84657fbb1ac351d311f"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-110e60c6aac78ae208f0102da864e4f3"
     }
   ]
 }
