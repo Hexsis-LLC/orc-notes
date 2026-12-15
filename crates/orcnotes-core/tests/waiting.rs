@@ -10,7 +10,7 @@ use orcnotes_core::waiting::{self, ParkedItem, Waiting, WaitingItem};
 use orcnotes_core::{ErrorCode, entry, note_shape};
 use support::{
     TestWorkspace, ack_all, add_entry, add_entry_noted, human_note, next_step, reason, set_status,
-    set_status_noted, set_status_with, start_session,
+    set_status_because, set_status_noted, set_status_with, start_session,
 };
 
 /// Sets when version `version` of entry `number` was written.
@@ -871,6 +871,46 @@ mod given_a_park_whose_trigger_is_still_unfinished_across_body_edits {
         written_ago(&mut test, 1, 1, "-4 days");
         let parked = written_ago(&mut test, 1, 2, "-3 days");
         written_ago(&mut test, 2, 2, "-2 days");
+        written_ago(&mut test, 1, 3, "-1 days");
+        (test, parked)
+    }
+
+    #[test]
+    fn when_what_waits_is_read_then_it_is_parked_since_the_version_that_parked_it() {
+        let (mut test, parked) = setup();
+        assert_eq!(read_parked_since(&mut test, "e1"), parked);
+    }
+}
+
+mod given_a_park_on_a_trigger_that_finished_and_reopened_before_it_was_parked {
+    use super::*;
+
+    // e2 finished five days ago and was reopened four days ago; e1 was
+    // parked until e2 finishes three days ago, and e1's body was edited a
+    // day ago. e2's finish came before the park, so it doesn't end it.
+    fn setup() -> (TestWorkspace, String) {
+        let (mut test, s1) = two_entries();
+        let workspace = test.workspace.clone();
+        test.write(|tx| set_status(tx, &workspace, &s1, "e2", "done"));
+        test.write(|tx| {
+            set_status_because(tx, &workspace, &s1, "e2", "doing", "The review needs more.")
+        });
+        park(
+            &mut test,
+            &s1,
+            "e1",
+            ParkGiven {
+                wake_on: Some("e2"),
+                reason: Some("Waits on the review."),
+                ..ParkGiven::default()
+            },
+        );
+        append(&mut test, &s1, "e1", "Still waiting.");
+        written_ago(&mut test, 2, 1, "-6 days");
+        written_ago(&mut test, 2, 2, "-5 days");
+        written_ago(&mut test, 2, 3, "-4 days");
+        written_ago(&mut test, 1, 1, "-6 days");
+        let parked = written_ago(&mut test, 1, 2, "-3 days");
         written_ago(&mut test, 1, 3, "-1 days");
         (test, parked)
     }
