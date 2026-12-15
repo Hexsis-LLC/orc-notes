@@ -318,6 +318,22 @@ mod given_the_pc_moves_to_s2_before_the_mac {
         );
     }
 
+    /// #251's review round 1, L2: s2 removes the pc while it waits, and
+    /// it leaves sync, so no snapshot of repo ever reaches it.
+    #[test]
+    fn when_it_leaves_sync_and_logs_a_line_in_p1_then_the_line_is_logged() {
+        let (machines, s2, pc) = setup();
+        s2.remove(&pc);
+        machines.pc.ok(&["sync", "status"]);
+        machines
+            .pc
+            .ok(&["sync", "disconnect", "--reason", "Removed from s2."]);
+
+        data(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+
+        assert_eq!(log_texts(&machines.pc), vec![LINE.to_owned()]);
+    }
+
     #[test]
     fn when_it_reads_repo_then_it_still_holds_it() {
         let (machines, _s2, _) = setup();
