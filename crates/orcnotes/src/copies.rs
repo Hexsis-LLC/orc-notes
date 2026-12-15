@@ -105,9 +105,26 @@ pub fn update_required(data: &Path) -> Result<Option<UpdateRequired>> {
 }
 
 /// [`update_required`], read through `conn`, as the app reads it read-only.
+/// The stop and the cursor are read in one statement, so one snapshot, never
+/// a cursor another process moved between two reads (review round 3 of PR
+/// #240, L1).
 pub fn update_required_in(conn: &rusqlite::Connection) -> Result<Option<UpdateRequired>> {
-    let at = read_key(conn, CURSOR)?.unwrap_or(0);
-    Ok(recorded_stop(conn)?.filter(|stop| stop.seq > at))
+    use rusqlite::OptionalExtension;
+    let read: Option<(String, i64)> = conn
+        .query_row(
+            "SELECT stop.value,
+                    COALESCE((SELECT CAST(cursor.value AS INTEGER)
+                                FROM sync_state AS cursor WHERE cursor.key = ?2), 0)
+               FROM sync_state AS stop WHERE stop.key = ?1",
+            [UPDATE_REQUIRED, CURSOR],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    Ok(read.and_then(|(text, at)| {
+        serde_json::from_str::<UpdateRequired>(&text)
+            .ok()
+            .filter(|stop| stop.seq > at)
+    }))
 }
 
 /// The stop as recorded, stale or not: only applying operations reads it
