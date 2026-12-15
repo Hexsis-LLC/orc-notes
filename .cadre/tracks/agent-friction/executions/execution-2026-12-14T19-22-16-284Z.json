@@ -14,7 +14,7 @@
   "executionId": "2026-12-14T19-22-16-284Z",
   "trackId": "agent-friction",
   "status": "in_progress",
-  "checkpoint": "approved",
+  "checkpoint": "P5:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -1278,15 +1278,15 @@
       "dependencies": [
         "P4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "5e68c430f73396aea0bd3e08e04ef386d1af2cfb",
+      "mergeCommit": "5e68c430f73396aea0bd3e08e04ef386d1af2cfb",
+      "verification": "T5.1 to T5.4 are complete at 5e68c430, PR #239's head, with CI task check green there. The learning records phase 5's observations and its completion.",
+      "approval": "Track approval mode, persisted in execution 2026-12-14T19-22-16-284Z. The orchestrator approved this proposal by its SHA-256 on the owner's behalf, under the owner's standing rules; agents run every check headless.",
       "blocker": null
     },
     "T5.1": {
@@ -1297,16 +1297,38 @@
       "dependencies": [
         "P4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "27fca361548ea003a03770260614f1a8428069ac",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "test first, seen failing: `still_current`'s `given_an_overdue_entry_whose_next_step_isnt_stale` (changed true, a `touched` version with the note as its reason, the next write to e2 succeeds) and `given_an_entry_neither_overdue_nor_stale` (exit 0, changed false, no version), plus a `skill_text` test of the Next steps sentence. These tests pass at 5e68c430, with the review rounds' later fixes to this behaviour, which T5.3 records.",
+      "approval": "Track approval mode, persisted in execution 2026-12-14T19-22-16-284Z. The orchestrator approved this proposal by its SHA-256 on the owner's behalf, under the owner's standing rules; agents run every check headless.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "In the repeat case, confirm_next_step calls check_if_overdue with the note before NO_CHANGE, as set_next_step_with's repeat does (BUG-001)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T5.2, then T5.3's pull request.",
+        "sources": [
+          {
+            "path": ".cadre/tracks/agent-friction/bugs/review-1.md",
+            "sha256": "9b164336b57e0ddf59045564ad6cfdde49fcdf8e3d072455afdbd23dbec719df"
+          },
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "f0ea0397cc90361bf2ab013e97b73d193a0a4afbf1550ef5ba59142dfc517f26"
+          },
+          {
+            "path": "crates/orcnotes/tests/still_current.rs",
+            "sha256": "73a4e3942ae5377afb76391ea707f329e6a054c3893c03246d0219a3f73927cb"
+          }
+        ]
+      }
     },
     "T5.2": {
       "commitGroup": "drift-wording",
@@ -1316,16 +1338,42 @@
       "dependencies": [
         "P4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "cd32982e457dbc614088d285fdc2c281984213b2",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "test first, seen failing: `still_current`'s refusal after a confirmation and three more lines says \"since its next step last changed or was confirmed\". The pins in `drift` and `skill_text` were updated, each still asserting only what its name says. These tests pass at 5e68c430 (T5.3), and Prettier leaves the touched docs unchanged.",
+      "approval": "Track approval mode, persisted in execution 2026-12-14T19-22-16-284Z. The orchestrator approved this proposal by its SHA-256 on the owner's behalf, under the owner's standing rules; agents run every check headless.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The five places in BUG-002 say 'last changed or was confirmed', adapted to each sentence."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T5.3: the affected checks and PR #239.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/drift.rs",
+            "sha256": "3eacad2562d55b8b4452d57f88f743df75b0dfd2b35bb2c00ff29bc0531ae67b"
+          },
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "e4847903904345f8e2cc076ee24efe13994648c76d4b5b104787c4014b608e51"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "f8ffd08d53497bb88d49052b8fa3d51635c46f8fd888395ea15bdbdb1f9b51f3"
+          },
+          {
+            "path": "crates/orcnotes/tests/drift.rs",
+            "sha256": "68afbc679d440db3641006e18077d11eb079a4fdc8e71f85cbaa06a859dd93cb"
+          }
+        ]
+      }
     },
     "T5.3": {
       "commitGroup": "p5-pull-request",
@@ -1337,16 +1385,52 @@
         "T5.1",
         "T5.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "5e68c430f73396aea0bd3e08e04ef386d1af2cfb",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "PR #239 is open to main, with origin/main 17ae00b9 merged in at ff331bd3. Four review rounds found 0 High, 3 Medium and 7 Low, each fixed test first. Round 3's Medium went to the owner, who chose the fix; round 4 was clean of High and Medium. CI failed at 4df351a1 in orcnotes-core's retro suite, broken since 4e77f393: a re-park on a reopened trigger with the same step wrote no version. 5e68c430 names wake_on on it, test first. At 5e68c430:\n  - `cargo test --no-fail-fast -p orcnotes-core -p orcnotes` passed, 5782 tests in 247 binaries, and `scripts/test-desktop.sh` passed, 452 tests.\n  - Clippy, fmt and check-names: `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all --check` are clean, and check-names passed after each `git add`.\n  - task bench passed at 1a8f7976: reads 17.6 ms, writes 33.1 ms.\n  - CI task check is green at 5e68c430.",
+      "approval": "Track approval mode, persisted in execution 2026-12-14T19-22-16-284Z. The orchestrator approved this proposal by its SHA-256 on the owner's behalf, under the owner's standing rules; agents run every check headless.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "blocker_finished compares with the latest version naming next_step, next_by or created, not next_step_changed_at, which a confirmation moves.",
+          "A version names next_step only when the command wrote one: entry next, entry edit, and status, workflow, restore and reopen through ChangeNotes.",
+          "An entry next that parks anew on a trigger that finished since names wake_on, since only wake_on_version changes.",
+          "#236's merge keeps both sides of the skill's next_step_stale row."
+        ],
+        "failedApproaches": [
+          "Comparing blocker_finished with next_step_changed_at: a confirmation moves it and hid finished blockers (round 2).",
+          "Dropping next_step from a park-only version without naming the park: a re-park on a reopened trigger then wrote no version (CI at 4df351a1)."
+        ],
+        "openQuestions": [],
+        "nextAction": "T5.4, headless.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/checkpoint.rs",
+            "sha256": "406ad920034f3c42c6f54b4764a0457264c26016838ab4299d1a2f3ad89d674a"
+          },
+          {
+            "path": "crates/orcnotes-core/src/entry.rs",
+            "sha256": "f0ea0397cc90361bf2ab013e97b73d193a0a4afbf1550ef5ba59142dfc517f26"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "1e2d478d80cebc60282014984c83281cc2640864c3b464e231f385ab12f9c83d"
+          },
+          {
+            "path": "crates/orcnotes/tests/still_current.rs",
+            "sha256": "73a4e3942ae5377afb76391ea707f329e6a054c3893c03246d0219a3f73927cb"
+          },
+          {
+            "path": "crates/orcnotes/tests/wake_on.rs",
+            "sha256": "5caf9badfc7d5a6eaadbb18cf08532dce06856604885d6156d7ef35cadfd7907"
+          }
+        ]
+      }
     },
     "T5.4": {
       "id": "T5.4",
@@ -1358,15 +1442,15 @@
         "T5.2",
         "T5.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "5e68c430f73396aea0bd3e08e04ef386d1af2cfb",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "headless at 5e68c430, with target/debug/orcnotes built from it, on temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, each case in a new workspace.\n  - BUG-001: with e1 overdue and no line naming it, the edit of e2 got ENTRIES_OVERDUE. `--still-current` then gave changed true and a version of changed [\"touched\"] with reason \"still right\", and the edit of e2 succeeded. On an entry neither overdue nor stale, it exited 0 with changed false and wrote no version.\n  - BUG-002: after three lines, a confirmation and three more lines, `log add --entry e1` was refused with \"named it 3 times since its next step last changed or was confirmed\".\n  - The touched crates' tests pass (T5.3), and CI task check is green at 5e68c430.",
+      "approval": "Track approval mode, persisted in execution 2026-12-14T19-22-16-284Z. The orchestrator approved this proposal by its SHA-256 on the owner's behalf, under the owner's standing rules; agents run every check headless.",
       "blocker": null
     },
     "P6": {
