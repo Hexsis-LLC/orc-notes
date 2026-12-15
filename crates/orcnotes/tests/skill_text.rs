@@ -135,6 +135,46 @@ mod given_the_repository_skill {
         );
     }
 
+    // Asked what is deferred, the agent reports the parked entries and near
+    // deadlines from the same `orcnotes waiting` output (FR-026).
+    #[test]
+    fn then_its_waiting_on_you_section_reports_what_is_deferred_from_the_same_output() {
+        assert!(
+            skill_section("## Waiting on you").contains(
+                "When the user asks what is deferred, report its `Parked` and `Deadlines` sections from the same output"
+            )
+        );
+    }
+
+    // A park that changes but keeps the entry parked doesn't restart how
+    // long it has been parked (FR-023; #241 round 1).
+    #[test]
+    fn then_its_waiting_on_you_section_counts_a_park_from_when_its_unbroken_park_began() {
+        assert!(
+            skill_section("## Waiting on you")
+                .contains("An entry has been parked since its unbroken park began")
+        );
+    }
+
+    #[test]
+    fn then_its_waiting_on_you_section_restarts_the_count_when_a_trigger_finished_before_the_next_write()
+     {
+        assert!(
+            skill_section("## Waiting on you")
+                .contains("or a trigger that finished before it, does")
+        );
+    }
+
+    #[test]
+    fn then_its_waiting_on_you_section_gives_the_json_of_the_parked_and_deadlines_sections() {
+        let section = skill_section("## Waiting on you");
+        assert!(
+            section.contains("parked: [{entry, title, session, parked_since, park_reason, revisit_at, wake_on, deadline_at, deadline_state, next_step, next_by, owner}]")
+                && section.contains("deadlines: [{entry, title, session, deadline_at, deadline_state, next_step, next_by, owner}]"),
+            "{section}"
+        );
+    }
+
     #[test]
     fn then_it_mentions_orcnotes_session_only_to_say_it_was_removed() {
         let other: Vec<&str> = SKILL

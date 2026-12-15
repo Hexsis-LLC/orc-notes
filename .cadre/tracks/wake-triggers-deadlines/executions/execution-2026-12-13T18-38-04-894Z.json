@@ -13,7 +13,7 @@
   "executionId": "2026-12-13T18-38-04-894Z",
   "trackId": "wake-triggers-deadlines",
   "status": "in_progress",
-  "checkpoint": "P3:completed",
+  "checkpoint": "P4:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -650,15 +650,15 @@
       "dependencies": [
         "P3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "0d8067c31dbb2a2b7a28570348b8fec3a8cc4134",
+      "mergeCommit": "0d8067c31dbb2a2b7a28570348b8fec3a8cc4134",
+      "verification": "T4.1 to T4.4 complete. Review of PR #241 by fresh reviewers:\n- round 1 at 7594549f: 0 High, 1 Medium, 4 Low, fixed in 79d2bb70, d79dd0c9, 19a1d8bd, 076986b3 and f9c0c60e;\n- round 2 on 10bc7b8d..f9c0c60e: 0 High, 2 Medium, 2 Low, fixed in 95beb7ba, 5764098d and b9644399;\n- round 3 on f9c0c60e..b9644399: 0 High, 0 Medium, 1 Low, fixed in 7657f7d2, so the review is clean.\norigin/main 87a4ab5b (#239) was merged at 0d8067c3, and task check passed there in run 49535203294. Local runs at 0d8067c3 are in merge-checks.log. At 7594549f, cargo test -p orcnotes-core -p orcnotes passed 5796 tests.",
+      "approval": "Phase completion approved by the orchestrator under the owner's standing rules by naming this proposal's SHA-256.",
       "blocker": null
     },
     "T4.1": {
@@ -669,16 +669,36 @@
       "dependencies": [
         "P3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "7ca043f4",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 7ca043f4: cargo test -p orcnotes-core --test waiting 29 passed: the Parked section (parked entries not waiting on the human, soonest revisit first and trigger-only parks last, each with its park reason or none for a park from before parks had reasons, its trigger and whether it finished, revisit time, deadline, next step, owner, and parked_since, the start of the trailing run of versions with the same park), the Deadlines section (other unfinished entries whose deadline is near or passed, soonest first), each entry in one section only, the waiting items' deadline_at and deadline_state, sessions, and nothing parked or near; cargo test -p orcnotes --test waiting 17 passed and --test contract 44 passed with the waiting pin now carrying parked, deadlines and the items' deadline fields. At 7594549f (final): cargo test -p orcnotes-core -p orcnotes 5796 passed, 0 failed.",
+      "approval": "Phase approval mode: regular phase work runs under the implement invocation; the orchestrator approved this record by naming this proposal's SHA-256.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Each entry appears in one section only: waiting on the human, then parked, then deadlines.",
+          "parked_since is the earliest written_at of the newest-first run of versions whose snapshot has the current revisit_at, wake_on and park_reason; it falls back to updated_at.",
+          "Parked and deadline items carry owner, as waiting items do, so another machine's entries name their machine."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.4 manual verification, headless, after review and CI.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/waiting.rs",
+            "sha256": "ada9b73a03f6ccf24c233b5daaedf8109ecb00449ce335fba00377b23540c730"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/waiting.rs",
+            "sha256": "f558fedf80e4ee2532094c1e20d9e793049d94bf0d4c3ebcaa4ba0ede3556762"
+          }
+        ]
+      }
     },
     "T4.2": {
       "commitGroup": "waiting-sections-cli",
@@ -689,16 +709,49 @@
         "P3",
         "T4.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "1f4dc107",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 1f4dc107: cargo test -p orcnotes --test waiting 34 passed (Parked and Deadlines in text and JSON, none when empty, the waiting entry's deadline line, a park from before parks had reasons, two sessions with --session, and the mac's parked entry read on the pc with --machine mac); --test contract 44 passed with a new recorded shape, waiting with parked and deadlines; --test skill_text 36 passed (the skill reports what is deferred from the same output, and gives the parked and deadlines JSON). At 7594549f: cargo test -p orcnotes-core -p orcnotes 5796 passed; cargo clippy -p orcnotes-core -p orcnotes --all-targets -- -D warnings clean; cargo fmt --all --check clean; scripts/check-names.sh passed after git add; task bench passed (CLI reads average 15.1 ms, waiting 16.1 ms, writes average 30.1 ms, slowest write 76.5 ms; every desktop read under 50 ms) on its second run; the first missed only log add opening a checkpoint, 130 ms at a load average of 72, a write that doesn't read waiting.rs. The desktop crate doesn't use orcnotes_core::waiting, so scripts/test-desktop.sh wasn't run.",
+      "approval": "Phase approval mode: regular phase work runs under the implement invocation; the orchestrator approved this record by naming this proposal's SHA-256.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Sections are separated by a blank line; an empty one reads \"<heading> (0): none\".",
+          "A parked line gives the session and how long and since when it has been parked, then reason, the park marker, the trigger with whether it finished, the deadline and the next step, each on its own indented line."
+        ],
+        "failedApproaches": [
+          "The contract's existing waiting fixture has nothing parked or near a deadline, so its pin couldn't fix the items' shapes; a second recorded environment does."
+        ],
+        "openQuestions": [],
+        "nextAction": "T4.4 manual verification, headless, after review and CI.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/waiting.rs",
+            "sha256": "ff826c614886c914f5a88eaee13ed31843b5115cf49a4fd102d0b87dd15b1868"
+          },
+          {
+            "path": "crates/orcnotes/tests/waiting.rs",
+            "sha256": "eb9b5cdf16998b92df6899aa6218714e8bbeceffc88138420a85d9ee34248127"
+          },
+          {
+            "path": "crates/orcnotes/tests/contract.rs",
+            "sha256": "efce0268360dec1de26f9c4c043e0f6fb8ae6432c91229fd12735e58443b1dd9"
+          },
+          {
+            "path": "crates/orcnotes/tests/skill_text.rs",
+            "sha256": "d423fb5e9f0d4627ee3edbf63edf8e80e1b1c06cd8a42f1ddd31ddea06557389"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "9fcad72fce3951badaea8e9a78bc5d3d64a69693447952fb72a529ab2ac3e1ba"
+          }
+        ]
+      }
     },
     "T4.3": {
       "commitGroup": "waiting-docs",
@@ -709,16 +762,30 @@
         "P3",
         "T4.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "7594549f2ed530f532216632a6901efadc0cd991",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 7594549f: docs/product/overview.md describes parks with their reason, revisit time and wake trigger, deadlines and the deadline warning, the deadline checkpoint items, and orcnotes waiting's three sections; docs/development/cli.md unchanged, as its try-out steps didn't change; task fmt run (cargo fmt --all and the app's pinned Prettier) with no further changes; scripts/check-names.sh passed after git add.",
+      "approval": "Phase approval mode: regular phase work runs under the implement invocation; the orchestrator approved this record by naming this proposal's SHA-256.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The overview names the glossary terms Park reason, Revisit time, Wake trigger, Parked and Deadline."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.4 manual verification, headless, after review and CI.",
+        "sources": [
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "54285cdf6a6f9920d079aefd76c256b4cf3a17656cf1ea491510bd823c23279c"
+          }
+        ]
+      }
     },
     "T4.4": {
       "id": "T4.4",
@@ -730,15 +797,15 @@
         "T4.2",
         "T4.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "0d8067c31dbb2a2b7a28570348b8fec3a8cc4134",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Headless, against the debug orcnotes and orcnotes-sync binaries built at 0d8067c3, with a temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR exported once per shell (the mac's in the script, the pc's in its subshell), test data only, and stored times moved instead of sleeping (umv.sh, umv.log); 20 of 20 checks passed, and the same run at 7657f7d2 passed 20 of 20 too.\nSections and fields (FR-021 to FR-024): orcnotes waiting printed Waiting on you (2), Parked (3) and Deadlines (2).\n- Waiting on you: e1, asked 2h ago, with its deadline \"(in 23h, near)\" and its What I need from you text; e2, whose note predates the shape rule, giving orcnotes entry human-note e2.\n- Parked: e6, e8 and e3, soonest revisit first. e3 shows parked 1d and since when, reason Waits on the review., \"parked until e4 finishes or <time> (in 2d)\", trigger e4 Review the parser (not finished), its near deadline and next (agent). e6's park from before reasons reads \"reason: none recorded\".\n- Deadlines: e5 \"(passed 3h ago)\", then e9 near; not e3 (parked), e1 (waiting) or e7 (ten days out).\n--json (FR-025): data has exactly waiting_on_human, parked and deadlines, each item with FR-025's fields (plus owner, and has_human_note on waiting items). need is the section text, and null for the old note. wake_on is {entry: e4, title, finished: false}. park_reason is null for e6. deadline_state is near or passed.\n--session s2 gave nothing waiting, e8 parked and e9 near, in text and JSON; --session nope was refused (exit 1).\n--machine: the mac and the pc connected to orcnotes-sync serve on 127.0.0.1 at a random port with a temporary data folder and a random admin secret, each with a connect token added through its web form; nothing pointed at orc.ex3.dev.\n- The pc's waiting --workspace repo --machine mac printed \"From mac's read-only copy\" and the same three sections, with each session named on mac. JSON held_on.machine.name was mac, and each parked item's owner.machine was mac.\n- e3's parked_since was the same on the pc as on the mac.\n- --machine with --session s2 gave e8 and e9 only. The pc's own empty workspace printed each section as none.\n- e5's passed deadline was moved back in each machine's store, since a passed deadline can't be set.\ntask bench passed at 0d8067c3 (umv-bench.log): CLI reads average 13.4 ms (waiting 16.3 ms), writes 25.8 ms, slowest write 68.9 ms, retro 59.7 ms; every desktop read averages under 50 ms. It passed at 7657f7d2 too.\nPost-merge suites at 0d8067c3 (merge-checks.log): core waiting 39, park 52, retro 35; CLI waiting 36, wake_on 38, revisit 14, skill_text 41, contract 44, linked_replay 115, all passed; clippy -D warnings and cargo fmt --all --check clean.\nNot run: nothing from the plan's list was skipped.",
+      "approval": "Phase-mode manual verification approved by the orchestrator under the owner's standing rules (agents run the checks headless), by naming this proposal's SHA-256; the owner ran no check.",
       "blocker": null
     },
     "P5": {

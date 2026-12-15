@@ -225,6 +225,44 @@ fn shapes() -> Vec<(String, String)> {
         &noted("Please answer."),
     ]);
     record("waiting", env.json(&["waiting"]));
+    // A second workspace, so `waiting`'s parked and deadline items have a
+    // shape: e1 parked until e2 finishes or three days pass, and e3 past
+    // its deadline (wake-triggers-deadlines FR-025).
+    let deferred = Env::with_session();
+    for title in ["Ship the parser", "Review the parser", "Tell the users"] {
+        deferred.write(&[
+            "entry",
+            "add",
+            title,
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+        ]);
+    }
+    deferred.write(&[
+        "entry",
+        "next",
+        "e1",
+        "--next-step",
+        "Ship once reviewed.",
+        "--next-by",
+        "agent",
+        "--wake-on",
+        "e2",
+        "--revisit",
+        "3d",
+        "--reason",
+        "Waits on the review.",
+    ]);
+    deferred.sql(
+        "UPDATE entries SET deadline_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-3 hours')
+          WHERE number = 3;",
+    );
+    record(
+        "waiting with parked and deadlines",
+        deferred.json(&["waiting"]),
+    );
     // The line creates a follow-up, so its `follow_ups` holds an item.
     record(
         "log add",
@@ -1868,7 +1906,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "waiting",
-        "{waiting_on_human:[{entry:_,has_human_note:_,need:_,owner:{harness:_,machine:_,session:_},session:_,status:_,title:_,waiting_secs:_,waiting_since:_}]}",
+        "{deadlines:[],parked:[],waiting_on_human:[{deadline_at:_,deadline_state:_,entry:_,has_human_note:_,need:_,owner:{harness:_,machine:_,session:_},session:_,status:_,title:_,waiting_secs:_,waiting_since:_}]}",
+    ),
+    (
+        "waiting with parked and deadlines",
+        "{deadlines:[{deadline_at:_,deadline_state:_,entry:_,next_by:_,next_step:_,owner:{harness:_,machine:_,session:_},session:_,title:_}],parked:[{deadline_at:_,deadline_state:_,entry:_,next_by:_,next_step:_,owner:{harness:_,machine:_,session:_},park_reason:_,parked_since:_,revisit_at:_,session:_,title:_,wake_on:{entry:_,finished:_,title:_}}],waiting_on_human:[]}",
     ),
     (
         "log add",

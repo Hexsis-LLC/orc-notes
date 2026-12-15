@@ -118,11 +118,11 @@ mod given_nothing_waits_on_the_human {
     use super::*;
 
     #[test]
-    fn when_waiting_is_read_then_its_section_says_none() {
+    fn when_waiting_is_read_then_each_section_says_none() {
         let env = Env::with_session();
         assert_eq!(
             env.ok(&["waiting"]).stdout.trim(),
-            "Waiting on you (0): none"
+            "Waiting on you (0): none\n\nParked (0): none\n\nDeadlines (0): none"
         );
     }
 }
@@ -282,7 +282,7 @@ mod given_the_macs_asked_entry_held_on_the_pc {
     }
 }
 
-mod given_a_workspace_linked_by_the_mac_and_the_pc_with_an_entry_asked_on_each {
+mod given_a_workspace_linked_by_the_mac_and_the_pc_with_an_entry_asked_on_each_and_one_parked_and_one_due_on_the_mac {
     use super::*;
 
     const ORIGIN: &str = "git@github.com:Acme/App.git";
@@ -325,8 +325,10 @@ mod given_a_workspace_linked_by_the_mac_and_the_pc_with_an_entry_asked_on_each {
     }
 
     /// The mac's workspace `repo`, with "Pick a name" asked in its session
-    /// s1; and the pc, a checkout of the same repository that links it, with
-    /// "Pick a colour" asked in its session p1; both caught up.
+    /// s1, "Ship the parser" parked until "Review the parser" finishes or
+    /// three days pass, and "Tell the users", whose deadline passed three
+    /// hours ago; and the pc, a checkout of the same repository that links
+    /// it, with "Pick a colour" asked in its session p1; both caught up.
     fn setup() -> (SyncService, Env) {
         let service = SyncService::start();
         let (_, token) = service.add_machine("mac");
@@ -336,6 +338,33 @@ mod given_a_workspace_linked_by_the_mac_and_the_pc_with_an_entry_asked_on_each {
         mac.ok(&["session", "start", "s1", "--harness", "claude-code"]);
         mac.ack_pending("s1");
         ask(&mac, "s1", "Pick a name");
+        for title in ["Ship the parser", "Review the parser", "Tell the users"] {
+            mac.write(&[
+                "entry",
+                "add",
+                title,
+                "--workflow",
+                "work",
+                "--status",
+                "doing",
+            ]);
+        }
+        mac.write(&[
+            "entry",
+            "next",
+            "e2",
+            "--next-step",
+            "Ship once reviewed.",
+            "--next-by",
+            "agent",
+            "--wake-on",
+            "e3",
+            "--revisit",
+            "3d",
+            "--reason",
+            "Waits on the review.",
+        ]);
+        mac.write(&["entry", "deadline", "set", "e4", "3d"]);
         connect(&mac, &service, &token);
         mac.ok(&["sync", "now"]);
         let (_, token) = service.add_machine("pc");
@@ -356,14 +385,18 @@ mod given_a_workspace_linked_by_the_mac_and_the_pc_with_an_entry_asked_on_each {
         pc.ok(&["sync", "now"]);
         mac.ok(&["sync", "now"]);
         pc.ok(&["sync", "now"]);
+        // A passed deadline can't be set, so the pc's copy moves it back.
+        pc.sql(
+            "UPDATE entries SET deadline_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-3 hours')
+              WHERE title = 'Tell the users';",
+        );
         (service, pc)
     }
 
-    #[test]
-    fn when_the_pc_reads_waiting_then_it_lists_both_machines_entries_each_with_its_machine() {
-        let (_service, pc) = setup();
-        let envelope = pc.run(&["--json", "waiting"]).json();
-        let mut owners: Vec<(String, String)> = envelope["data"]["waiting_on_human"]
+    /// Each item of `section` of `envelope`'s data, as its title and its
+    /// owner's machine.
+    fn owners(envelope: &Value, section: &str) -> Vec<(String, String)> {
+        let mut owners: Vec<(String, String)> = envelope["data"][section]
             .as_array()
             .unwrap()
             .iter()
@@ -378,12 +411,358 @@ mod given_a_workspace_linked_by_the_mac_and_the_pc_with_an_entry_asked_on_each {
             })
             .collect();
         owners.sort();
+        owners
+    }
+
+    #[test]
+    fn when_the_pc_reads_waiting_then_it_lists_the_macs_parked_entry_with_its_machine() {
+        let (_service, pc) = setup();
+        let envelope = pc.run(&["--json", "waiting"]).json();
         assert_eq!(
-            owners,
+            owners(&envelope, "parked"),
+            [("Ship the parser".to_owned(), "mac".to_owned())]
+        );
+    }
+
+    #[test]
+    fn when_the_pc_reads_waiting_then_it_lists_the_macs_passed_deadline_with_its_machine() {
+        let (_service, pc) = setup();
+        let envelope = pc.run(&["--json", "waiting"]).json();
+        assert_eq!(
+            owners(&envelope, "deadlines"),
+            [("Tell the users".to_owned(), "mac".to_owned())]
+        );
+    }
+
+    #[test]
+    fn when_the_pc_reads_waiting_then_it_lists_both_machines_entries_each_with_its_machine() {
+        let (_service, pc) = setup();
+        let envelope = pc.run(&["--json", "waiting"]).json();
+        assert_eq!(
+            owners(&envelope, "waiting_on_human"),
             [
                 ("Pick a colour".to_owned(), "pc".to_owned()),
                 ("Pick a name".to_owned(), "mac".to_owned()),
             ]
+        );
+    }
+}
+
+/// [`asked`], then e3, parked until e4 finishes or three days pass with a
+/// reason, e4, its trigger, and e5, whose deadline passed three hours ago;
+/// e1 and e3 have deadlines a day away.
+fn deferred() -> Env {
+    let env = asked();
+    for title in ["Ship the parser", "Review the parser", "Tell the users"] {
+        env.write(&[
+            "entry",
+            "add",
+            title,
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+        ]);
+    }
+    env.write(&[
+        "entry",
+        "next",
+        "e3",
+        "--next-step",
+        "Ship once reviewed.",
+        "--next-by",
+        "agent",
+        "--wake-on",
+        "e4",
+        "--revisit",
+        "3d",
+        "--reason",
+        "Waits on the review.",
+    ]);
+    env.sql(
+        "UPDATE entries SET deadline_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 day')
+          WHERE number IN (1, 3);
+         UPDATE entries SET deadline_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-3 hours')
+          WHERE number = 5;",
+    );
+    env
+}
+
+fn ids_in(envelope: &Value, section: &str) -> Vec<String> {
+    envelope["data"][section]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["entry"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The lines of `text`'s section headed `heading`, up to the blank line
+/// that ends it.
+fn section_of(text: &str, heading: &str) -> String {
+    text.split("\n\n")
+        .find(|section| section.starts_with(heading))
+        .unwrap_or_default()
+        .to_owned()
+}
+
+mod given_a_parked_entry_and_one_past_its_deadline {
+    use super::*;
+
+    mod when_waiting_is_read_as_text {
+        use super::*;
+
+        fn act() -> String {
+            deferred().ok(&["waiting"]).stdout
+        }
+
+        #[test]
+        fn then_the_waiting_entry_gives_its_deadline() {
+            let waiting = section_of(&act(), "Waiting on you");
+            assert!(
+                waiting.contains("    deadline ") && waiting.contains(", near)"),
+                "{waiting}"
+            );
+        }
+
+        #[test]
+        fn then_the_parked_section_counts_the_parked_entry() {
+            assert!(act().contains("Parked (1):"), "{}", act());
+        }
+
+        #[test]
+        fn then_the_parked_entry_says_how_long_it_has_been_parked() {
+            let parked = section_of(&act(), "Parked");
+            let line = parked.lines().find(|line| line.contains("e3")).unwrap();
+            assert!(
+                line.contains(": parked ") && line.contains(", since "),
+                "{line}"
+            );
+        }
+
+        #[test]
+        fn then_the_parked_entry_gives_its_reason() {
+            assert!(
+                section_of(&act(), "Parked").contains("    reason: Waits on the review."),
+                "{}",
+                act()
+            );
+        }
+
+        #[test]
+        fn then_the_parked_entry_gives_its_trigger_and_revisit_time() {
+            let parked = section_of(&act(), "Parked");
+            assert!(
+                parked.contains("    parked until e4 finishes or ")
+                    && parked.contains("    trigger: e4 Review the parser (not finished)"),
+                "{parked}"
+            );
+        }
+
+        #[test]
+        fn then_the_parked_entry_gives_its_deadline() {
+            assert!(
+                section_of(&act(), "Parked").contains("    deadline "),
+                "{}",
+                act()
+            );
+        }
+
+        #[test]
+        fn then_the_parked_entry_gives_its_next_step() {
+            assert!(
+                section_of(&act(), "Parked").contains("    next (agent): Ship once reviewed."),
+                "{}",
+                act()
+            );
+        }
+
+        #[test]
+        fn then_the_deadlines_section_gives_the_passed_deadline() {
+            let deadlines = section_of(&act(), "Deadlines");
+            assert!(
+                deadlines.starts_with("Deadlines (1):")
+                    && deadlines.contains("e5")
+                    && deadlines.contains("(passed 3h ago)"),
+                "{deadlines}"
+            );
+        }
+    }
+
+    mod when_waiting_is_read_as_json {
+        use super::*;
+
+        fn act() -> Value {
+            deferred().json(&["waiting"])
+        }
+
+        #[test]
+        fn then_the_waiting_item_gives_its_deadline_state() {
+            assert_eq!(
+                act()["data"]["waiting_on_human"][0]["deadline_state"],
+                "near"
+            );
+        }
+
+        #[test]
+        fn then_it_lists_the_parked_entry() {
+            assert_eq!(ids_in(&act(), "parked"), ["e3"]);
+        }
+
+        #[test]
+        fn then_the_parked_item_gives_its_reason() {
+            assert_eq!(
+                act()["data"]["parked"][0]["park_reason"],
+                "Waits on the review."
+            );
+        }
+
+        #[test]
+        fn then_the_parked_item_gives_its_trigger() {
+            assert_eq!(
+                act()["data"]["parked"][0]["wake_on"],
+                serde_json::json!({"entry": "e4", "title": "Review the parser", "finished": false})
+            );
+        }
+
+        #[test]
+        fn then_it_lists_the_passed_deadline() {
+            assert_eq!(ids_in(&act(), "deadlines"), ["e5"]);
+        }
+
+        #[test]
+        fn then_the_deadline_item_gives_its_state() {
+            assert_eq!(act()["data"]["deadlines"][0]["deadline_state"], "passed");
+        }
+    }
+}
+
+mod given_a_park_from_before_parks_had_reasons {
+    use super::*;
+
+    #[test]
+    fn when_waiting_is_read_as_text_then_its_reason_is_none_recorded() {
+        let env = deferred();
+        env.sql("UPDATE entries SET park_reason = NULL WHERE number = 3;");
+        assert!(
+            section_of(&env.ok(&["waiting"]).stdout, "Parked")
+                .contains("    reason: none recorded"),
+        );
+    }
+}
+
+mod given_parked_entries_and_deadlines_in_two_sessions {
+    use super::*;
+
+    /// [`deferred`] in s1, and s2 with e6, parked for a day, and e7, whose
+    /// deadline is a day away.
+    fn setup() -> Env {
+        let env = deferred();
+        env.ok(&["session", "start", "s2", "--harness", "codex"]);
+        env.ack_pending("s2");
+        for title in ["Write the notes", "Plan the next one"] {
+            let run = env.run(&env.args_with_next_step(&[
+                "--json",
+                "--session",
+                "s2",
+                "entry",
+                "add",
+                title,
+                "--workflow",
+                "work",
+                "--status",
+                "doing",
+            ]));
+            assert_eq!(run.code, 0, "{}", run.stdout);
+        }
+        let run = env.run(&[
+            "--json",
+            "--session",
+            "s2",
+            "entry",
+            "next",
+            "e6",
+            "--next-step",
+            "Write them.",
+            "--next-by",
+            "agent",
+            "--revisit",
+            "1d",
+            "--reason",
+            "Waits on the release.",
+        ]);
+        assert_eq!(run.code, 0, "{}", run.stdout);
+        env.sql(
+            "UPDATE entries SET deadline_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 day')
+              WHERE number = 7;",
+        );
+        env
+    }
+
+    #[test]
+    fn when_waiting_is_read_for_one_session_then_only_its_parked_entries_and_deadlines_are_listed()
+    {
+        let envelope = setup().json(&["waiting", "--session", "s2"]);
+        assert_eq!(
+            (ids_in(&envelope, "parked"), ids_in(&envelope, "deadlines")),
+            (vec!["e6".to_owned()], vec!["e7".to_owned()])
+        );
+    }
+}
+
+mod given_the_macs_parked_entry_held_on_the_pc {
+    use super::*;
+
+    /// The Mac's [`deferred`] workspace `repo`, fetched into the PC's copy
+    /// of the Mac.
+    fn setup() -> (SyncService, Env) {
+        let service = SyncService::start();
+        let (_, mac_token) = service.add_machine("mac");
+        let mac = deferred();
+        mac.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &mac_token,
+            "--share-workspaces",
+        ]);
+        mac.ok(&["sync", "now"]);
+        let (_, pc_token) = service.add_machine("pc");
+        let pc = Env::new();
+        pc.run_with(&pc.outside(), &["init", "--workspace", "notes"], &[]);
+        pc.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &pc_token,
+            "--share-workspaces",
+        ]);
+        pc.ok(&["sync", "now"]);
+        (service, pc)
+    }
+
+    #[test]
+    fn when_waiting_is_read_with_machine_then_it_lists_the_macs_parked_entry_and_deadline() {
+        let (_service, pc) = setup();
+        let envelope = pc
+            .run_with(
+                &pc.outside(),
+                &[
+                    "--json",
+                    "waiting",
+                    "--workspace",
+                    "repo",
+                    "--machine",
+                    "mac",
+                ],
+                &[],
+            )
+            .json();
+        assert_eq!(
+            (ids_in(&envelope, "parked"), ids_in(&envelope, "deadlines")),
+            (vec!["e3".to_owned()], vec!["e5".to_owned()])
         );
     }
 }

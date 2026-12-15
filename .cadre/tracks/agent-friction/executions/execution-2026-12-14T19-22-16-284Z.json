@@ -13,8 +13,8 @@
   "schemaVersion": 1,
   "executionId": "2026-12-14T19-22-16-284Z",
   "trackId": "agent-friction",
-  "status": "in_progress",
-  "checkpoint": "P5:completed",
+  "status": "completed",
+  "checkpoint": "completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -26,8 +26,8 @@
   "graphDigest": "a43baab2ab0eb644df556aa51cba475aa6111e369f4cb60cf18de99852a1acc5",
   "baseCommit": "ce42e71ddce5d1257cc4a6cb68aad7b136736cc2",
   "startedAt": "2026-12-14T19:22:16.284Z",
-  "completedAt": null,
-  "headCommit": null,
+  "completedAt": "2026-12-15T12:43:24.872Z",
+  "headCommit": "87a4ab5b5a4f41ce48a4e913df24d31094636366",
   "nodes": {
     "P1": {
       "id": "P1",
@@ -1464,15 +1464,15 @@
         "P4",
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "87a4ab5b5a4f41ce48a4e913df24d31094636366",
+      "mergeCommit": "87a4ab5b5a4f41ce48a4e913df24d31094636366",
+      "verification": "T6.1 is complete at main 87a4ab5b, the fully integrated track head after review remediation 1, with CI task check green there. The learning records it.",
+      "approval": "Track approval mode, persisted in execution 2026-12-14T19-22-16-284Z. The orchestrator approved this proposal by its SHA-256 on the owner's behalf, under the owner's standing rules; agents run every check headless.",
       "blocker": null
     },
     "T6.1": {
@@ -1486,15 +1486,15 @@
         "P4",
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "87a4ab5b5a4f41ce48a4e913df24d31094636366",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "headless at main 87a4ab5b, with target/debug/orcnotes built from it, on temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, each AC in a new workspace, with Phase 4's scripts.\n  - AC-001 to AC-010, AC-013 and AC-015, and the review's M1 case: the same output as at 47526da6, once paths, IDs and times are set aside.\n  - AC-004: a third line with --next-step and --next-by wrote the line and a next_step version, and the drift count restarted. On the drifting entry, the line after it without the flags got ENTRY_DRIFTING, and its first command, run with a real step, succeeded. This is what bugs/review-1.md records under \"Recorded without remediation\": the product refuses the line after the third, by the drift rule.\n  - AC-014: the same, except the drift wording now says \"since the next step changed or was confirmed\", as Phase 5 approved.\n  - AC-016: a database from main's build at cffc5a37 (schema 13) opened at schema 14, with a v13 backup and old rows reading false; a --no-promise line then wrote no_promise true.\n  - BUG-001: on the overdue e1, `--still-current` gave changed true and a [\"touched\"] version with the note as its reason, and the edit of e2 that ENTRIES_OVERDUE had refused then succeeded. On an entry neither overdue nor stale, it exited 0 with changed false and wrote no version.\n  - BUG-002: after three lines, a confirmation and three more lines, `log add --entry e1` was refused with \"named it 3 times since its next step last changed or was confirmed\".\n  - AC-011 and AC-016's replays: linked_replay (115) and replay (22) passed on the in-process sync service, with schema_14, snapshot_migrate and read_only.\n  - AC-012: task bench passed, with reads averaging 11.2 ms, writes 25.6 ms, and every desktop read under 9 ms. contract (44), skill_text (37), skills (61), skill_ack (26) and skill_gate (27) passed.\n  - CI task check is green at 87a4ab5b.\n  - Not checked by hand: the desktop app's version views (T3.7's tests cover them), and a replay outside the tests.",
+      "approval": "Track approval mode, persisted in execution 2026-12-14T19-22-16-284Z. The orchestrator approved this proposal by its SHA-256 on the owner's behalf, under the owner's standing rules; agents run every check headless.",
       "blocker": null
     }
   }
