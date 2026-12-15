@@ -1395,3 +1395,37 @@ mod given_the_pcs_unsent_line_cant_be_taken_back_when_it_abandons {
         assert!(log_texts(&machines.pc, false).contains(&LINE.to_owned()));
     }
 }
+
+/// Round 2 of #245's review, L3: the mac, which first shared `repo`,
+/// pauses, and the admin adds it again as mac2 without removing the mac, so
+/// its earlier identity is still listed and no other machine takes mac2 as
+/// the mac; the mac connects as mac2.
+mod given_the_mac_is_added_again_without_removing_the_old_one {
+    use super::*;
+
+    fn setup() -> Machines {
+        let machines = super::setup();
+        machines
+            .mac
+            .ok(&["sync", "disconnect", "--reason", "A pause for the night."]);
+        let (_, token) = machines.service.add_machine("mac2");
+        connect(&machines.mac, &machines.service, &token);
+        machines.sync_all();
+        machines
+    }
+
+    #[test]
+    fn then_the_pc_lists_the_links_of_repo_the_mac_lists() {
+        let machines = setup();
+
+        assert_eq!(links_in(&machines.pc.data), links_in(&machines.mac.data));
+    }
+
+    #[test]
+    fn then_the_boxs_copy_lists_the_links_of_repo_the_mac_lists() {
+        let machines = setup();
+        let copy = orcnotes::copies::copy_dir(&machines.bx.data, &machines.mac_uid);
+
+        assert_eq!(links_in(&copy), links_in(&machines.mac.data));
+    }
+}

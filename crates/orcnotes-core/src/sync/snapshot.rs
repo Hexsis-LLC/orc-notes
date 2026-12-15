@@ -1506,8 +1506,13 @@ pub fn share_all_abandoning(
                 let op = crate::sync::scope::new_gid();
                 // A workspace this machine links keeps a row for it, as its
                 // link did; the one it first shared counts as linked here
-                // without one.
-                if linked_here {
+                // without one while the link names its earlier identities,
+                // which every other database then takes as this machine.
+                // Naming none, since the service still lists them all, the
+                // link adds a row for the new identity on every other
+                // database, so it adds one here too: every database lists
+                // the same machines (round 2 of #245's review, L3).
+                if linked_here || former.is_empty() {
                     for op in &unsent_links {
                         tx.execute(
                             "DELETE FROM workspace_links WHERE workspace_id = ?1 AND op = ?2",
