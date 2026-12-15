@@ -12,8 +12,8 @@
   "schemaVersion": 1,
   "executionId": "2026-12-13T18-38-04-894Z",
   "trackId": "wake-triggers-deadlines",
-  "status": "in_progress",
-  "checkpoint": "P5:completed",
+  "status": "completed",
+  "checkpoint": "completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -25,8 +25,8 @@
   "graphDigest": "c2cbab3b1f3749ec6c0265a1438402ece90991dc96baeacb990cb98b37885ea7",
   "baseCommit": "bd0a3c459dafb9d5d24f6437d7cb87e6e7073989",
   "startedAt": "2026-12-13T18:38:04.894Z",
-  "completedAt": null,
-  "headCommit": null,
+  "completedAt": "2026-12-15T18:06:33.016Z",
+  "headCommit": "ed8ac9812b50ef58a3edc2d56563ce05322656c8",
   "nodes": {
     "P1": {
       "id": "P1",
@@ -973,15 +973,15 @@
         "P4",
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "5161febce25db19d1084e6576a64b33766fd37a9",
+      "mergeCommit": "5161febce25db19d1084e6576a64b33766fd37a9",
+      "verification": "T6.1 recorded. Every acceptance criterion, AC-001 to AC-016, was verified headless at 5161febc, and the full task check plus task bench passed there. The branch head 81418ea6 adds only the Phase 6 learning section under .cadre/. origin/main is 5161febc.",
+      "approval": "Phase completion approved by the orchestrator under the owner's standing rules, by naming this proposal's SHA-256.",
       "blocker": null
     },
     "T6.1": {
@@ -995,15 +995,15 @@
         "P4",
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "5161febce25db19d1084e6576a64b33766fd37a9",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Headless, by agent, with test data, at 5161febc.\n- Every command had a temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, and CARGO_TARGET_DIR stayed inside the worktree.\n- The sync service ran on loopback with a temporary data folder.\n- Clocks were shifted by moving stored times, never by sleeping.\n- Nothing was opened or captured on the owner's desktop, and orc.ex3.dev was never touched.\n\nCLI walk (umv.sh): 65 of 65 checks passed.\n- AC-001: touch --wake-on added the blocked-by link and parked the entry. show printed \"parked until e1 finishes\" and the reason. With the clock moved three days, entry list --overdue listed only the control. A checkpoint raised next_step_stale for the control and none for the parked entry.\n- AC-002: finishing the trigger wrote no version on the parked entry and ended its park. The next checkpoint raised blocker_finished naming the trigger. Staleness counted from the finish: the entry was not overdue with the finish just now, and was overdue by about a day once the finish was moved two days back.\n- AC-003: with --wake-on and --revisit 2d, the park ended at the moved revisit time while the trigger was unfinished, and revisit_due was raised.\n- AC-004: refusals with their given commands.\n  - --wake-on a finished entry was refused with WAKE_ON_FINISHED, and its advice ran (exit 0).\n  - A trigger that would close a loop was refused with LINK_LOOP.\n  - entry next --revisit without --reason was refused with REASON_REQUIRED, and the command it gave ran (exit 0).\n- AC-005: unlink cleared the trigger. A trigger-only park ended. A park with a revisit time stayed parked until that time.\n- AC-006: deadline set; a move without --reason was refused with REASON_REQUIRED; a move with a reason worked; the same value again gave NO_CHANGE; clear without --reason exited 2; clear with a reason worked; clearing again gave NO_CHANGE.\n- AC-007: deadline items, once per value.\n  - deadline_near was raised for four entries, a parked one among them, and beside revisit_due for a fifth.\n  - Each was settled a different way: an outcome with a note, moving the deadline, finishing.\n  - None was raised again for the same value.\n  - deadline_passed was raised once the deadline passed, settled still-needed with a note, and not raised again.\n- AC-008: workspace set --deadline-warning 1d --user-said changed the window, and workspace show printed 1d. Without --user-said it exited 2.\n- AC-009: orcnotes waiting, text and JSON.\n  - It listed an entry waiting on the human with its age (about 2 h), its note's \"What I need from you\" text and a near deadline.\n  - It listed a parked entry with its reason, trigger, revisit time and deadline, and an entry with a passed deadline.\n  - The JSON has FR-025's three sections, and every item has FR-025's fields.\n  - --session limited it to one session.\n  - --machine read the pc's copy on the mac.\n- AC-011: two machines (mac and pc) on the loopback service.\n  - Linked workspace: the pc wrote a park with a reason, a trigger with a touch, a deadline set, moved with a reason and cleared, a trigger plus revisit, an unlink, and a deadline-warning change. The mac held the same park, trigger, link and deadline state for each entry, and the same warning.\n  - Read-only copy: the same set of writes in the pc's own workspace \"notes\" reached the mac's read-only copy with the same state.\n- AC-016: the three replay cases.\n  - A --wake-on whose link closed a loop with the mac's link, which the service ordered first, became the same sync conflict (sc39, LINK_LOOP) on both machines.\n  - A park on a trigger the mac finished first applied with its park ended, was no conflict, and the pc's next checkpoint raised blocker_finished.\n  - A deadline set on an entry the mac finished first became the same sync conflict on both machines, and neither holds the deadline.\n\nAC-012, through the CLI (upgrade.sh, all passed):\n- Data was written by the build from before schema 13 (259d3c97): a park, a link, a done entry, a question with a human note, a log line, and an open checkpoint.\n- Opened by this build, the database went from 12 through 13 to 14 (agent-friction's step), and wrote orcnotes.db.backup-v12-<time> at schema 12.\n- Every entry kept all 24 fields it had and gained no trigger, park reason or deadline. The parked entry stays parked only until its old revisit time, and no park was invented.\n- The open checkpoint c2 kept its 3 items. The workspace has no deadline warning of its own (2d default).\n- All 93 triggers and indexes keep their SQL. integrity_check is ok, and foreign_key_check is empty.\n\nAC-011's old-schema snapshot, through the CLI (snapshot.sh, 3 of 3):\n- A machine on the schema 12 build shared its workspace through the loopback service, and this build read it as a read-only copy.\n- The parked entry arrived parked until its revisit time and blocked by its link, with no trigger, reason or deadline. The other entry arrived unparked.\n\nAC-010: the app's checks and fixtures.\n- pnpm lint, lint:docs, check, test (Vitest) and test:layout (headless Chromium, every view at every width) passed, and pnpm build passed.\n- Headless screenshots over the dev fixtures, in the machine's own time zone (Asia/Kolkata), show Waiting on you with ages and due or overdue deadlines, and the entry view with Parked, the trigger, Park reason and Deadline (p6/shots).\n- scripts/test-desktop.sh passed 457 tests, the read-only boundary tests among them. No command or permission was added.\n\nAC-013 to AC-015:\n- AC-013: skill_text (41) and contract (44) passed.\n- AC-014: docs/product-decisions.md holds the decision accepted on 2026-12-05 (issue #140). GLOSSARY.md defines Parked, Wake trigger and Deadline. docs/adr/0029-wake-triggers-and-deadlines.md records the columns, the derived park, what syncs, and what replay checks again.\n- AC-015: task bench passed. orcnotes waiting takes 16.3 ms; reads average 13.4 ms against 50 ms, and writes 23.1 ms against 100 ms. The desktop app's waiting_on_you takes 1.6 ms, and every read is under 50 ms.\n\nFull task check steps (checks/summary.txt), all exit 0:\n- app lint, lint:docs, check, test, test:layout and build;\n- scripts/check-names.sh, cargo fmt --check, and clippy with -D warnings;\n- cargo test --workspace without the desktop crate: 6423 passed, 0 failed, 3 ignored, in 299 suites;\n- scripts/test-desktop.sh: 457 passed.\n\nThe track's suites among them, all passed: wake_on 38, deadline 35, deadline_sync 15, waiting 36, linked_replay 113, replay 22, sync_conflicts 122, migration 12, park 52, schema_13 17, snapshot_migrate 35, read_only 16, overview 18.\n\nNot run: nothing from the plan's list was skipped, and no check needed the owner or the real app.",
+      "approval": "Phase-mode track-level manual verification, run headless by agents under NFR-008; the orchestrator approved this record under the owner's standing rules by naming this proposal's SHA-256.",
       "blocker": null
     }
   }
