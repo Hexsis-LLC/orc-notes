@@ -2,7 +2,7 @@
 
 - Track: `wake-triggers-deadlines`
 - Spec revision: 2
-- Plan revision: 2
+- Plan revision: 3
 - Status: proposed
 
 The track declares no Cadre dependency. It gates on sync phase 6 from phase 2 instead.
@@ -148,6 +148,42 @@ Agents verify the complete track against the approved specification and acceptan
 - [x] T6.1 User Manual Verification <!-- commit: 5161febce25db19d1084e6576a64b33766fd37a9 -->
 
 - Phase completion commit: `5161febce25db19d1084e6576a64b33766fd37a9`
+
+## Phase 7: Review remediation 1, the retro's overdue time and the app's clock
+
+- Phase dependencies: P6
+
+### Outcome
+
+Review cycle 1's two bugs (`bugs/review-1.md`) are fixed. The retro's overdue time follows the rule checkpoints, `ENTRIES_OVERDUE` and `entry list --overdue` follow: a park ends at the earlier of its revisit time and its trigger's finish, and the staleness rule then counts from the latest of the last check and whichever of the two had passed by each moment (FR-001, FR-008, FR-010). With a view open and no data change, the app's Waiting on you and entry view move a deadline into near and end a park whose revisit time passes, as they already move a deadline into passed (FR-027, FR-028). This phase starts from `main` on its own branch and merges through its own pull request with a merge commit.
+
+Manual verification (agents, headless):
+- BUG-001's reproduction, on temporary data: the retro's overdue time for e1 is one hour, the time `entry list --overdue` held it overdue, and the order where the revisit time passes before the trigger finishes gives the time that rule gives too;
+- BUG-002's reproduction, in component tests with fake timers over the dev fixtures: the deadline takes the accent once within the warning, and the entry view stops showing the park once its revisit time passes, with no new command or permission;
+- the touched crates' and the app's tests pass, and CI's `task check` is green at the pull request's head.
+
+- [ ] T7.1 Test first, Given/When/Then with `gwt-tester`, in `crates/orcnotes-core/tests/retro.rs`: given an entry under a one-hour rule parked on another with `--revisit 1d`, checked three hours ago, whose trigger finished two hours ago, when its retro is read, then its overdue time is one hour; given the same park whose revisit time passed three hours ago and whose trigger finished an hour ago, then its overdue time is what the live rule gives (overdue from the revisit time plus the rule until the trigger finished, then from the finish plus the rule). Then make `retro::overdue_time` judge each version's span with the same rule as `park::ParkTimes` (`is_parked` and `counts_from`), counting only the revisit time and trigger finish that had passed at each moment, preferably through one shared function rather than a second copy (BUG-001, `retro-overdue-trigger-before-revisit`, FR-008, FR-010).
+  - Task dependencies: none
+  - Commit group: retro-overdue
+- [ ] T7.2 Test first, Vitest component tests with fake timers: with the view open and no data change, a deadline read as `later` takes the near style once within the workspace's deadline warning, and the entry view's Parked row goes once its revisit time passes. Then give the front end what it needs to judge that, such as the time a deadline turns near on the reads the app already makes, and use it in `Deadline.svelte`, `deadlineNow`, and `EntryDetail.svelte`, keeping the app's command list and permissions unchanged (NFR-003). Use the `svelte` MCP server's docs and run `svelte-autofixer` on each changed component until it reports nothing; update `docs/design/desktop-app.md` if it describes the states (BUG-002, `app-clock-park-and-near`, FR-027, FR-028, FR-029).
+  - Task dependencies: none
+  - Commit group: app-clock
+- [ ] T7.3 Run the affected checks: the tests these tasks touch (desktop crate tests through `scripts/test-desktop.sh`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, the app's lint and Vitest, and `scripts/check-names.sh` after `git add`. Push, open the phase's pull request to `main` saying what was and wasn't checked, read CI's `task check` conclusion at its head with `gh`, and fix until it is green.
+  - Task dependencies: T7.1, T7.2
+  - Commit group: p7-pull-request
+- [ ] T7.4 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 8: Track-level User Manual Verification
+
+### Outcome
+
+Agents verify the complete track again, after review remediation 1, against the approved specification and acceptance criteria, headless and with test data, as Phase 6 did, with the two reproductions in `bugs/review-1.md` now giving the approved results and CI's `task check` green at `main`'s head after Phase 7's merge (NFR-008).
+
+- [ ] T8.1 User Manual Verification
+
+- Phase completion commit: pending
 
 ## Approval
 
