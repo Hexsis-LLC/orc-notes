@@ -125,6 +125,27 @@ pub fn record_successor(conn: &Connection, former: &str, successor: &str) -> Res
     Ok(())
 }
 
+/// Every successor this database recorded, as `(former, successor)`
+/// pairs: what a workspace moved from this database into another carries
+/// with it, so the identities its writers had resolve there as here.
+pub fn successors(conn: &Connection) -> Result<Vec<(String, String)>> {
+    let prefix = successor_key("");
+    let mut stmt =
+        conn.prepare("SELECT key, value FROM sync_state WHERE key LIKE ?1 || '%' ORDER BY key")?;
+    let pairs = stmt
+        .query_map([&prefix], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(pairs
+        .into_iter()
+        .filter_map(|(key, successor)| {
+            key.strip_prefix(&prefix)
+                .map(|former| (former.to_owned(), successor))
+        })
+        .collect())
+}
+
 /// This machine's earlier identities on the service `service`, every one
 /// but `current`, oldest recorded first: what a fresh connect to the same
 /// service names as `former` in the links it records again.
