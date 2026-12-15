@@ -4,6 +4,8 @@ status: accepted
 
 # Replay a linked workspace in the service's order, rewinding own writes through an undo log
 
+> Amended on 2026-12-15: a fresh connect names in `former` only the earlier identities the service no longer lists, and every database, this machine's own included, resolves an identity only through the `successor:` keys those links recorded, so an identity still listed stays itself everywhere; the Risks section records what this rests on ([round 1 of #245's review](https://github.com/Hexsis-LLC/orc-notes/pull/245#pullrequestreview-6354171638), M1, L2).
+
 > Amended on 2026-12-15: a machine removed and added again is the same machine under its new identity (sync-service T6.11, FR-041, [#235](https://github.com/Hexsis-LLC/orc-notes/issues/235)). Each database resolves an identity to the newest one through the `former` its fresh connects' `workspace.link`s named, a chain of any length, and this machine's own identities to the one it connects as; whose a conflict holds, whether a session moved away from the conflict's machine, the replay of a write in a session a resume moved, `sync settle`'s check that the conflict is this machine's, and which relayed operations are this machine's own all compare the resolved machines, in a copy as in a linked workspace.
 
 > Amended on 2026-12-12: records how the undo log is kept, what it costs an own write, and the gap it leaves (sync-service T6.4), and the times received `--since` selects by (T6.5).
@@ -78,6 +80,12 @@ An operation that fails one of those checks becomes a **Sync conflict**, holding
 ## History
 
 Versions are rebuilt by replay, with `written_on` and `applied_at`. Version numbers follow the service's order, so a version whose operation, or one before it, isn't confirmed is marked `final: false`: a reorder may still renumber it. `changes --since` and `log --since` select by the time this machine received a change: the history tables' `applied_at`, and, from schema 12, the time received of log lines, friction occurrences and settlements, checkpoints and their settled items, and retros, stamped by triggers from the write's time applied. An arrival is stamped with this machine's clock when it applies it, and always later than the arrival before it in the catch-up, by a millisecond if need be, so `--since` one never leaves out the next; an own operation applied again after a rewind keeps the time it was first applied here. The JSON gives `written_on` and `final` everywhere, but the text of `entry history` names the machine and marks `not final` only in a workspace another machine links, so elsewhere it reads as it did before machines synced.
+
+## Risks
+
+> Amended on 2026-12-15: records the risk `former` carries, which the orchestrator accepted on #245 ([round 1 of #245's review](https://github.com/Hexsis-LLC/orc-notes/pull/245#pullrequestreview-6354171638), L2).
+
+- **A client can claim a live machine as its former identity.** A `workspace.link` with `former` makes every database that applies it take the named identities as the writer from then on. A client that names a live machine there takes over that machine's sessions and sync conflicts in the workspaces the client links: its writes in those sessions apply as the live machine's, and it can settle the live machine's conflicts. Each database skips a former identity the writer's own `known` lists, and the writer leaves out of `former` one its `known` lists, but no database can tell an identity the service removed from a live machine the client left out of `known`. A rule built on each machine's own list of the service's machines would make verdicts diverge instead: each machine read that list at a different time, so two databases applying the same link could disagree on whose a write is, which the replay in one order exists to rule out. The service doesn't check it either, since it stores and relays and runs no rule ([ADR 0017](0017-sync-service-stores-and-relays.md)). Only a machine holding a connect token the service's admin made can connect and send such a link.
 
 ## Considered Options
 
