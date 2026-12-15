@@ -404,6 +404,21 @@ mod given_the_pc_moves_to_s2_before_the_mac {
             assert!(log_texts(&machines.mac).contains(&LINE.to_owned()));
         }
 
+        /// #251's review round 1, H1: the mac's session came with its
+        /// snapshot, and runs on the mac.
+        #[test]
+        fn when_the_pc_logs_a_line_in_the_macs_s1_then_it_is_refused_as_session_on_other_machine()
+        {
+            let (machines, _s2, _) = act();
+
+            let refused = envelope(&machines.pc, &["--session", "s1", "log", "add", LINE]);
+
+            assert_eq!(
+                refused["error"]["code"], "SESSION_ON_OTHER_MACHINE",
+                "{refused}"
+            );
+        }
+
         #[test]
         fn when_the_box_moves_to_s2_and_syncs_then_it_holds_repo_once() {
             let (machines, s2, _) = act();
@@ -732,6 +747,20 @@ mod given_the_mac_and_the_pc_both_share_repo_on_s2 {
         assert_eq!(
             applied_state(&machines.mac, &macs_snapshot(&machines, &s2)).as_deref(),
             Some("noop")
+        );
+    }
+
+    /// #251's review round 1, H1: the pc's session came with its snapshot,
+    /// and runs on the pc.
+    #[test]
+    fn when_the_mac_logs_a_line_in_the_pcs_p1_then_it_is_refused_as_session_on_other_machine() {
+        let (machines, _s2) = act();
+
+        let refused = envelope(&machines.mac, &["--session", "p1", "log", "add", LINE]);
+
+        assert_eq!(
+            refused["error"]["code"], "SESSION_ON_OTHER_MACHINE",
+            "{refused}"
         );
     }
 

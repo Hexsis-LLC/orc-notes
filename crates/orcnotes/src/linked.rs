@@ -608,6 +608,21 @@ impl<'a> Own<'a> {
                 tx.query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
                     row.get(0)
                 })?;
+            // A session the snapshot's machine ran names no machine there,
+            // since it ran on that machine: here it's that machine's, not
+            // this one's, as a link's copy has it (#251's review, H1).
+            let writer_row = orcnotes_core::machine::remember(
+                tx,
+                &orcnotes_core::sync::scope::Machine {
+                    gid: machine.clone(),
+                    name: body.writer.name.clone(),
+                    slot: body.writer.slot,
+                },
+            )?;
+            tx.execute(
+                "UPDATE sessions SET machine_id = ?2 WHERE workspace_id = ?1 AND machine_id IS NULL",
+                rusqlite::params![id, writer_row],
+            )?;
             orcnotes_core::sync::links::add(tx, id, &machine, true, None, &written_at, None)?;
             Ok(())
         })?;
