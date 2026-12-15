@@ -14,7 +14,7 @@
   "executionId": "2026-12-15T19-28-19-776Z",
   "trackId": "wake-triggers-deadlines",
   "status": "in_progress",
-  "checkpoint": "approved",
+  "checkpoint": "T7.2:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -1014,7 +1014,7 @@
       "dependencies": [
         "P6"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -1033,16 +1033,41 @@
       "dependencies": [
         "P6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "987f054b665c1d4c48fb937a8e41f9b3712a1166",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 987f054b:\n- retro::overdue_time judges each version's span with park::ParkTimes, the rule checkpoints, ENTRIES_OVERDUE and entry list --overdue use. Each span is cut at the revisit time and at the trigger's finish. Each piece is skipped while the park holds at its start (ParkTimes::is_parked_at). Otherwise it counts from ParkTimes::counts_from_at plus the staleness rule, so only a revisit time or trigger finish that had passed by then counts.\n- is_parked_at and counts_from_at share private helpers (parked, ended_by, counted_from) with the live is_parked and counts_from, so one rule serves both. The live functions behave exactly as before: any recorded trigger finish counts.\n- Two new Given/When/Then tests in crates/orcnotes-core/tests/retro.rs were seen failing first (total 0). In each, e1 is parked on e2 with --revisit 1d under a one-hour rule and checked three hours ago:\n  - e2 finished two hours ago: overdue time one hour;\n  - the revisit time passed three hours ago and e2 finished an hour ago: one hour.\n- cargo test -p orcnotes-core --test retro: 37 passed, the parked_until_another tests included.\n- Every caller of ParkTimes (staleness, checkpoint, entry list --overdue, retro) is covered by the full core and CLI run: 5,876 passed, 0 failed.\n- cargo clippy --workspace --all-targets -- -D warnings and cargo fmt --all --check were clean, and scripts/check-names.sh passed after git add.\nRound 1 of review of #250, at a4c13eb0, found 0 High, 0 Medium and 1 Low, fixed at 4b63afdc:\n- The rewritten ongoing flag had a test only for an entry that was never parked. A new test, when_the_other_finished_two_hours_ago_then_it_is_listed_as_still_overdue, asserts overdue.longest[0].ongoing in the case where e2 finished two hours ago.\n- It passes on the fix, so it couldn't fail first. Under a mutation that forced ongoing to false for a parked entry, it failed alone (37 passed, 1 failed). The mutation was then reverted.\n- At 4b63afdc:\n  - cargo test -p orcnotes-core --test retro: 38 passed;\n  - cargo clippy -p orcnotes-core --all-targets -- -D warnings and cargo fmt --all --check: clean;\n  - scripts/check-names.sh: passed after git add.",
+      "approval": "Phase approval mode: regular phase work runs under the implement invocation; the orchestrator approved this record by naming this proposal's SHA-256.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The retro and the live rule share ParkTimes: is_parked_at and counts_from_at judge a past moment, while is_parked and counts_from keep the live meaning, and private helpers hold the one rule.",
+          "A version span is cut at the revisit time and the trigger's finish, so the park's state is constant within each piece and is judged at the piece's start."
+        ],
+        "failedApproaches": [
+          "The first draft compared the trigger's finish with the local clock in the live functions too. That would have changed checkpoints for a finish synced from a machine whose clock runs ahead, so the live functions keep counting any recorded finish."
+        ],
+        "openQuestions": [],
+        "nextAction": "T7.2, the app's clock.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/park.rs",
+            "sha256": "2b5095a8a96f9d90a45c301bebeb97620cfe7668e277320aa890729bca91e64f"
+          },
+          {
+            "path": "crates/orcnotes-core/src/retro.rs",
+            "sha256": "dab4ac3ab1d1f90bb5172a9060390b8e274ab3975d53e21ba76e556d98c778b1"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/retro.rs",
+            "sha256": "5806beea641513309e6f41a47ef546ee6663228887265aaa80a426ef8601e4a0"
+          }
+        ]
+      }
     },
     "T7.2": {
       "commitGroup": "app-clock",
@@ -1052,16 +1077,84 @@
       "dependencies": [
         "P6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "a4c13eb0accf42197e46cd3e19adcc4f18063163",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At a4c13eb0:\n- The app's reads carry deadline_near_at, the deadline less the workspace's deadline warning, or null when there's no deadline or the entry is finished. Its source is deadline::near_at in the core.\n  - Waiting on you gets it through overview::WaitingEntry.\n  - The entry view gets it from the desktop entry command, which adds it to the entry's JSON.\n  - The CLI's JSON contract (EntrySummary) is unchanged.\n- In the front end:\n  - deadlineNow turns a later deadline near once deadline_near_at passes, as it already turned near or later into passed.\n  - parkedNow ends a park once its revisit time passes.\n  - Deadline.svelte takes nearAt. Waiting on you and EntryDetail pass it, and EntryDetail judges Parked with the app's clock.\n  - docs/design/desktop-app.md gives deadline_near_at in both reads and describes both live changes.\n- Four Vitest tests with fake timers were seen failing first (later stayed later; the Parked row stayed):\n  - Deadline: a later deadline three days away turns near after a day and a half;\n  - Waiting on you: a deadline three days away under a two-day warning turns near after a day and a half;\n  - EntryDetail: a park until a revisit time an hour away shows no Parked or Park reason row two hours on;\n  - EntryDetail: a deadline turns near after a day and a half.\n- Two desktop command tests in other_machines_views were seen failing first ([null, null]). A deadline in 2099 under a one-day warning turns near a day before it, in waiting_on_you and in entry, on this machine and on the Mac's read-only copy.\n- Results:\n  - Vitest: 1,308 passed;\n  - pnpm lint: clean;\n  - pnpm check: 0 errors, 0 warnings;\n  - pnpm test:layout: 234 passed;\n  - svelte-autofixer: nothing on Deadline.svelte, EntryDetail.svelte or the waiting page, after reading the svelte MCP docs;\n  - scripts/test-desktop.sh: 459 passed;\n  - cargo test -p orcnotes-core: 2,519 passed;\n  - clippy and fmt: clean;\n  - scripts/check-names.sh: passed after git add.\n- The command list (generate_handler, tauri::command) and the capabilities, permissions, tauri.conf.json and build.rs are unchanged since main.",
+      "approval": "Phase approval mode: regular phase work runs under the implement invocation; the orchestrator approved this record by naming this proposal's SHA-256.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The core computes when a deadline turns near, since it alone knows the workspace's warning. The app reads carry it as deadline_near_at, and the front end only compares it with its clock.",
+          "deadline_near_at is added only on the app's reads (WaitingEntry, and the desktop entry command's JSON), not to EntrySummary, so the CLI's pinned JSON contract is unchanged.",
+          "A park ends in the view once its revisit time passes. A trigger's finish already arrives as a data change, which reads again."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.3, the affected checks and the phase's pull request.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/deadline.rs",
+            "sha256": "a47229cb92cd34c6b070c475f2bf87c3e3a766bc6eee15a56928a35c814b8b65"
+          },
+          {
+            "path": "crates/orcnotes-core/src/overview.rs",
+            "sha256": "03c0b6ba25c079a97c988ad8481246079cdf68e5e28ec6ae16408c53be4b6da8"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/commands.rs",
+            "sha256": "fd35f773275e8dc68f45bf76b2979fe69181a612a74a8f78f0ee73791ae1eb67"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/other_machines_views.rs",
+            "sha256": "895753edbd64707f1411804511fdbd864b33469a0f29b129423c4a020244be97"
+          },
+          {
+            "path": "apps/desktop/src/lib/api/types.ts",
+            "sha256": "7b1d02608d710e27369a2409ce3edceb860845cb2bf1b2befcc1e69711c80553"
+          },
+          {
+            "path": "apps/desktop/src/lib/format/time.ts",
+            "sha256": "5fccfeefc704289072d638c76ddfffd2174617a5ae17c89a804bd16a2b04a6ae"
+          },
+          {
+            "path": "apps/desktop/src/lib/format/Deadline.svelte",
+            "sha256": "1d564ba9de4ad66c4fd85cf5270f78dae6ac1e81123b430bf26946543431b10b"
+          },
+          {
+            "path": "apps/desktop/src/lib/format/Deadline.svelte.test.ts",
+            "sha256": "0e51cb13ee62531944aa7a999a59551007bce80c6821554096cad9678e9cd969"
+          },
+          {
+            "path": "apps/desktop/src/routes/waiting/+page.svelte",
+            "sha256": "d898d29644e115bff35cdfb43bb446da89203c2ee13d782fe741aa8da904c0c9"
+          },
+          {
+            "path": "apps/desktop/src/routes/waiting/waiting.svelte.test.ts",
+            "sha256": "76f1b6ae24be26173749685bac9ac36f8f5b4918aee78b572f703e205cc9523d"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entry/EntryDetail.svelte",
+            "sha256": "dc4713dfa2bd7ddfb0a8f6cbd6d100ef6fa1a22b7f1a176f9664b3b9ee224a7b"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entry/EntryDetail.svelte.test.ts",
+            "sha256": "4e465f71f851f1ceaf62cf4a09c70277fb8f759dff62d929a3ff636845c58877"
+          },
+          {
+            "path": "apps/desktop/src/lib/api/fixtures/index.ts",
+            "sha256": "2bea15ad6b2ebe0e084e22906093aaa661e14829dcb1b0f83095e3ec86035ba6"
+          },
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "083df03f98b42840fcec1adc96a6c1c2b6ab571a16d469c34520c148fd3455ca"
+          }
+        ]
+      }
     },
     "T7.3": {
       "commitGroup": "p7-pull-request",
