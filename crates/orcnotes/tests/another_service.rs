@@ -404,6 +404,33 @@ mod given_the_pc_moves_to_s2_before_the_mac {
             assert!(log_texts(&machines.mac).contains(&LINE.to_owned()));
         }
 
+        /// #251's review round 1, H2: the mac's share marks it as a
+        /// workspace linked on another service, which an older build can't
+        /// apply as the service's order decides.
+        #[test]
+        fn then_the_macs_snapshot_of_repo_is_marked_linked_at_body_version_2() {
+            let (machines, s2, _) = act();
+
+            let snapshots = sent(
+                &s2,
+                &uid_of(&machines.mac),
+                "workspace.snapshot",
+                &repo_gid(&machines.mac),
+            );
+
+            assert_eq!(
+                snapshots
+                    .iter()
+                    .map(|envelope| (
+                        envelope["body"]["v"].clone(),
+                        envelope["body"]["linked"].clone()
+                    ))
+                    .collect::<Vec<_>>(),
+                vec![(Value::from(2), Value::from(true))],
+                "{snapshots:?}"
+            );
+        }
+
         /// #251's review round 1, H1: the mac's session came with its
         /// snapshot, and runs on the mac.
         #[test]
