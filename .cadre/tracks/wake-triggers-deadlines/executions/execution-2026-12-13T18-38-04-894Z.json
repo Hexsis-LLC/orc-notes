@@ -13,7 +13,7 @@
   "executionId": "2026-12-13T18-38-04-894Z",
   "trackId": "wake-triggers-deadlines",
   "status": "in_progress",
-  "checkpoint": "T4.3:completed",
+  "checkpoint": "P4:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -650,15 +650,15 @@
       "dependencies": [
         "P3"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "0d8067c31dbb2a2b7a28570348b8fec3a8cc4134",
+      "mergeCommit": "0d8067c31dbb2a2b7a28570348b8fec3a8cc4134",
+      "verification": "T4.1 to T4.4 complete. Review of PR #241 by fresh reviewers:\n- round 1 at 7594549f: 0 High, 1 Medium, 4 Low, fixed in 79d2bb70, d79dd0c9, 19a1d8bd, 076986b3 and f9c0c60e;\n- round 2 on 10bc7b8d..f9c0c60e: 0 High, 2 Medium, 2 Low, fixed in 95beb7ba, 5764098d and b9644399;\n- round 3 on f9c0c60e..b9644399: 0 High, 0 Medium, 1 Low, fixed in 7657f7d2, so the review is clean.\norigin/main 87a4ab5b (#239) was merged at 0d8067c3, and task check passed there in run 49535203294. Local runs at 0d8067c3 are in merge-checks.log. At 7594549f, cargo test -p orcnotes-core -p orcnotes passed 5796 tests.",
+      "approval": "Phase completion approved by the orchestrator under the owner's standing rules by naming this proposal's SHA-256.",
       "blocker": null
     },
     "T4.1": {
@@ -797,15 +797,15 @@
         "T4.2",
         "T4.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "0d8067c31dbb2a2b7a28570348b8fec3a8cc4134",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Headless, against the debug orcnotes and orcnotes-sync binaries built at 0d8067c3, with a temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR exported once per shell (the mac's in the script, the pc's in its subshell), test data only, and stored times moved instead of sleeping (umv.sh, umv.log); 20 of 20 checks passed, and the same run at 7657f7d2 passed 20 of 20 too.\nSections and fields (FR-021 to FR-024): orcnotes waiting printed Waiting on you (2), Parked (3) and Deadlines (2).\n- Waiting on you: e1, asked 2h ago, with its deadline \"(in 23h, near)\" and its What I need from you text; e2, whose note predates the shape rule, giving orcnotes entry human-note e2.\n- Parked: e6, e8 and e3, soonest revisit first. e3 shows parked 1d and since when, reason Waits on the review., \"parked until e4 finishes or <time> (in 2d)\", trigger e4 Review the parser (not finished), its near deadline and next (agent). e6's park from before reasons reads \"reason: none recorded\".\n- Deadlines: e5 \"(passed 3h ago)\", then e9 near; not e3 (parked), e1 (waiting) or e7 (ten days out).\n--json (FR-025): data has exactly waiting_on_human, parked and deadlines, each item with FR-025's fields (plus owner, and has_human_note on waiting items). need is the section text, and null for the old note. wake_on is {entry: e4, title, finished: false}. park_reason is null for e6. deadline_state is near or passed.\n--session s2 gave nothing waiting, e8 parked and e9 near, in text and JSON; --session nope was refused (exit 1).\n--machine: the mac and the pc connected to orcnotes-sync serve on 127.0.0.1 at a random port with a temporary data folder and a random admin secret, each with a connect token added through its web form; nothing pointed at orc.ex3.dev.\n- The pc's waiting --workspace repo --machine mac printed \"From mac's read-only copy\" and the same three sections, with each session named on mac. JSON held_on.machine.name was mac, and each parked item's owner.machine was mac.\n- e3's parked_since was the same on the pc as on the mac.\n- --machine with --session s2 gave e8 and e9 only. The pc's own empty workspace printed each section as none.\n- e5's passed deadline was moved back in each machine's store, since a passed deadline can't be set.\ntask bench passed at 0d8067c3 (umv-bench.log): CLI reads average 13.4 ms (waiting 16.3 ms), writes 25.8 ms, slowest write 68.9 ms, retro 59.7 ms; every desktop read averages under 50 ms. It passed at 7657f7d2 too.\nPost-merge suites at 0d8067c3 (merge-checks.log): core waiting 39, park 52, retro 35; CLI waiting 36, wake_on 38, revisit 14, skill_text 41, contract 44, linked_replay 115, all passed; clippy -D warnings and cargo fmt --all --check clean.\nNot run: nothing from the plan's list was skipped.",
+      "approval": "Phase-mode manual verification approved by the orchestrator under the owner's standing rules (agents run the checks headless), by naming this proposal's SHA-256; the owner ran no check.",
       "blocker": null
     },
     "P5": {
