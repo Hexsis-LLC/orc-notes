@@ -110,7 +110,7 @@ fn reread(conn: &Connection, workspace: &Workspace) -> Result<Workspace> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 pub enum Threshold {
     /// How many log lines may name an entry after its next step last changed
-    /// before the entry is drifting.
+    /// or was confirmed before the entry is drifting.
     #[serde(rename = "drift_after")]
     DriftAfter,
     /// How many occurrences of a friction key make it pending.

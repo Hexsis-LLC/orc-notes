@@ -234,3 +234,42 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
 
 - Commit: 47526da6cdae12b7e86663de86769a5bbeb34624 (`main`, #233's merge; CI `task check` green at this head).
 - Human verification: none needed. T4.1 ran headless by the agent, on temporary data, at 47526da6, under the decision to let agents run every check headless; the orchestrator approves on the owner's behalf under the owner's standing rules.
+
+## Phase 5: Review remediation 1, an overdue confirmation and the drift wording
+
+### Inputs read
+
+- `bugs/review-1.md` (review cycle 1: BUG-001 and BUG-002, and AC-004's wording, recorded without remediation), the spec (revision 4) and plan (revision 5), and phases 1 to 4's learning above.
+- `main` at ce42e71d (#238's merge), where this phase's branch, `feat/reduce-agent-friction-p5`, starts; `main` at 17ae00b9 (#236, #140 phase 3, deadlines), merged in during review.
+
+### Task observations
+
+- T5.1 (27fca361): in the repeat case, `entry::confirm_next_step` calls `check_if_overdue` with the note as its reason before returning `NO_CHANGE`, so `--still-current` on an overdue entry with nothing to confirm writes a `touched` version, gives `changed: true`, and the session's next write goes through. A not-overdue repeat still exits 0 with `changed: false` and writes nothing. The skill's Next steps section says so, with a `skill_text` test.
+- T5.2 (cd32982e): the one-entry and several-entry `ENTRY_DRIFTING` messages, `GLOSSARY.md`'s **Drift**, the skill's Drift section and `docs/product/overview.md` say the count runs since the next step last changed or was confirmed. A test refuses a line after a confirmation and three more lines and asserts that wording.
+- T5.3: PR #239. Four review rounds found 0 High, 3 Medium and 7 Low in all, each fixed test first on the branch:
+  - Round 1 (6b77c0e1, 9953a343, 5f831ff1): a confirmation recorded as a check made the step stale at once, since `check_if_overdue`'s `touched` version came after the clock; `restart_next_step_clock` now runs first. The skill's `next_step_stale` row, the drift marker and `entry show`'s "(changed or confirmed <age>)" say "or was confirmed".
+  - Round 2 (d9b200bb, 1a8f7976): a confirmation moved `next_step_changed_at`, which hid a finished blocker's `blocker_finished` item. The three blocker queries now compare with the latest version that changed `next_step` or `next_by`, or created the entry (`next_step_last_changed_at!`); the `(entry_id, version)` index serves it. ADR 0010 gained a dated note.
+  - #236 merged in at ff331bd3: the skill's `next_step_stale` row keeps both "or was confirmed" and "the checklist or the deadline". 28deca8b pins that a deadline-only version neither hides nor raises a `blocker_finished` item.
+  - Round 3 (4e77f393, dd59fbc8), whose Medium went to the owner, who chose the fix: an `entry next` that changed only the park named `next_step`, so it hid a finished blocker; it now names it only when it wrote one, as `entry edit` does. `drift_after`'s description and a dated note on ADR 0004 say "or was confirmed".
+  - Round 4 (4df351a1): an `entry status`, `workflow`, `restore` or reopen that changed only `--runs-on` moved the clock without naming `next_step`, so it raised `blocker_finished` where `main` doesn't. `ChangeNotes::write_next_step` says whether it wrote, and the version names `next_step` when it did.
+  - CI's `task check` failed at 4df351a1, in `orcnotes-core`'s `retro` suite, which the affected-tests list had left out. It passed at 28deca8b and failed from 4e77f393 on. Round 3's fix had dropped `next_step` from a park-only `entry next`, so parking again on a trigger that finished and was reopened, with the same step and reason, changed only the park's `wake_on_version`, which no snapshot field shows: it answered `changed: true` but wrote no version, and retro counted the entry overdue from the earlier one. 5e68c430 names `wake_on` on that version, with a `wake_on` test seen failing first; the `retro` test is unchanged.
+  - At 5e68c430: `cargo test --no-fail-fast -p orcnotes-core -p orcnotes` passed, 5782 tests in 247 binaries, and so did `scripts/test-desktop.sh` (452 tests). `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all --check` are clean, and `task bench` passed at 1a8f7976 (reads 17.6 ms, writes 33.1 ms).
+- T5.4, headless, at 5e68c430 with `target/debug/orcnotes` built from it, on temporary `HOME`, `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR`, each case in its own new workspace:
+  - BUG-001: with e1 aged past its 1d check and no line naming it, `entry edit e2 --title renamed` was refused with `ENTRIES_OVERDUE`. `entry next e1 --still-current --note "still right"` gave `changed: true`, e1's latest version had `changed: ["touched"]` with the note as its reason, and the edit of e2 then succeeded. On an entry neither overdue nor stale, the same command exited 0 with `changed: false`, and e1 kept only its `created` version.
+  - BUG-002: three lines named e1, `--still-current` confirmed it, and three more lines named it. The next `log add --entry e1` was refused with "the session log has named it 3 times since its next step last changed or was confirmed", listing lines 4 to 6.
+  - CI's `task check` green at 5e68c430.
+
+### Decisions and corrections
+
+- A confirmation restarts the drift and staleness clock, and is no change of the next step: what compares with the step's last change, as `blocker_finished` does, reads the versions that changed it, not `next_step_changed_at`.
+- A version names `next_step` only when the command wrote one: a park-only or deadline-only write doesn't, and a machine-only change does, since it rewrites the step and restarts its clock. A park written anew on a trigger that finished since names `wake_on`, since only its `wake_on_version`, outside the snapshot, changes.
+
+### Reusable pattern candidates
+
+- When a column starts to mean two things (here, "changed" and "confirmed"), list every reader of it and decide for each which it means; rounds 2 to 4 each found one more.
+- Taking a field out of a version's changed list can leave the list empty, and then no version is written at all: check what else the write changes outside the snapshot, and run the full suites, not only the affected ones, when a change touches what versions record.
+
+### Phase completion
+
+- Commit: 5e68c430f73396aea0bd3e08e04ef386d1af2cfb (PR #239's head, with origin/main 17ae00b9 merged in at ff331bd3; CI `task check` green at this head).
+- Human verification: none needed. T5.4 ran headless by the agent, on temporary data, at 5e68c430, under the decision to let agents run every check headless; the orchestrator approves on the owner's behalf under the owner's standing rules.

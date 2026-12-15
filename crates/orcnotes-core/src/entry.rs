@@ -59,7 +59,7 @@ pub struct Entry {
     pub next_step: Option<String>,
     /// Who takes the next step.
     pub next_by: Option<NextBy>,
-    /// When the next step last changed, clearing included.
+    /// When the next step last changed or was confirmed, clearing included.
     pub next_step_changed_at: Option<String>,
     /// The machine its next step runs on, when `--runs-on` named one
     /// (sync-service FR-014), or null.
@@ -89,7 +89,7 @@ pub struct Entry {
     /// (wake-triggers-deadlines FR-019).
     pub deadline_state: Option<crate::deadline::DeadlineState>,
     /// How many log lines count toward its drift: those naming it since its
-    /// next step last changed, or 0 when it can't drift. For text output
+    /// next step last changed or was confirmed, or 0 when it can't drift. For text output
     /// only: `--json` gives `drifting`, the read contract of ADR 0010.
     #[serde(skip_serializing)]
     pub drift_count: i64,
@@ -127,7 +127,7 @@ pub struct EntrySummary {
     pub next_step: Option<String>,
     /// Who takes the next step.
     pub next_by: Option<NextBy>,
-    /// When the next step last changed, clearing included.
+    /// When the next step last changed or was confirmed, clearing included.
     pub next_step_changed_at: Option<String>,
     /// Whether the entry is drifting (spec FR-014).
     pub drifting: bool,
@@ -851,7 +851,8 @@ pub fn set_next_step(
 /// [`set_next_step`], parking the entry as `park` gives, or clearing its
 /// whole park when it gives none (retro-findings FR-032, FR-033,
 /// wake-triggers-deadlines FR-002 to FR-006). Repeating the next step it
-/// already has is a change only when the park changes.
+/// already has is a change only when the park changes, and its version then
+/// names only the park's fields.
 pub fn set_next_step_with(
     conn: &Connection,
     workspace: &Workspace,
@@ -892,10 +893,17 @@ pub fn set_next_step_with(
         )
     })?;
     let park_changed = !resolved.is_current(&entry);
+    // Parked again on a trigger that has finished since, the entry waits
+    // after the trigger's newer version, which no snapshot field shows, so
+    // its version names `wake_on` (#239's CI at 4df351a1).
+    let renewed_park = park_changed
+        && resolved.wake_on.is_some()
+        && entry.wake_on.as_ref().is_some_and(|wake| wake.finished);
     if park_changed {
         crate::park::write(conn, &entry, &resolved)?;
     }
-    if !write_next_step_if_new(conn, entry.row, next)? && !park_changed {
+    let wrote = write_next_step_if_new(conn, entry.row, next)?;
+    if !wrote && !park_changed {
         // The same next step settles no drift: only a new one does (spec
         // FR-015), so a drifting entry still refuses (issue #141).
         next_step::ensure_current(conn, &[entry.row])?;
@@ -914,9 +922,25 @@ pub fn set_next_step_with(
         .as_repeat());
     }
     crate::human_step::ensure_placed(conn, entry.row, Some(next), Some(&entry.status))?;
-    version::write_entry_version(conn, entry.row, acting.id, next_step_note(true))?;
+    // A change only to the park names no `next_step`, as `entry edit` names
+    // it only when it wrote one: the blocker queries take a version naming
+    // it for a new step (review round 3 of #239).
+    let note = version::VersionNote {
+        reason: None,
+        also_changed: match (wrote, renewed_park) {
+            (false, false) => &[],
+            (true, false) => &[NEXT_STEP_FIELD],
+            (false, true) => &[WAKE_ON_FIELD],
+            (true, true) => &[NEXT_STEP_FIELD, WAKE_ON_FIELD],
+        },
+    };
+    version::write_entry_version(conn, entry.row, acting.id, note)?;
     load(conn, entry.row)
 }
+
+/// The changed-field name of a version that parked its entry on a wake
+/// trigger, as the snapshot names it.
+pub const WAKE_ON_FIELD: &str = "wake_on";
 
 /// The changed-field name of a version that confirmed the next step is
 /// still right (`entry next --still-current`, agent-friction FR-020).
@@ -932,8 +956,11 @@ pub const NEXT_STEP_CONFIRMED_FIELD: &str = "next_step_confirmed";
 /// entry in another session, a finished one, and one with no next step are
 /// refused. With nothing to confirm, as straight after a confirmation (no
 /// log line counting toward the entry's drift and no second version since
-/// its next step changed, so the step isn't stale), it is a repeat and
-/// changes nothing (`NO_CHANGE`, as a repeat).
+/// its next step last changed or was confirmed, so the step isn't stale), it is a repeat and
+/// changes nothing (`NO_CHANGE`, as a repeat), unless the entry is overdue:
+/// then it counts as a check, as a repeat of `entry next` does, restarting
+/// the drift count and staleness clock as a confirmation does and writing a
+/// `touched` version with `note` as its reason.
 pub fn confirm_next_step(
     conn: &Connection,
     workspace: &Workspace,
@@ -956,6 +983,20 @@ pub fn confirm_next_step(
         .with_details(json!({"entry": entry.id})));
     }
     if !crate::checkpoint::next_step_stale(conn, entry.row)? {
+        // A repeat that would resolve an overdue entry counts as a check,
+        // as a repeat of `entry next` does, so it never exits 0 and leaves
+        // the entry overdue (review 1 of agent-friction, BUG-001). It is
+        // still a confirmation, so it restarts the staleness clock first,
+        // leaving the check's `touched` version the only one since
+        // (review round 1 of #239).
+        if crate::staleness::resolves_overdue(conn, workspace, acting, Some(&entry.id))? {
+            restart_next_step_clock(conn, entry.row)?;
+            if let Some(checked) =
+                check_if_overdue(conn, workspace, acting, &entry, Some(note.as_str()))?
+            {
+                return Ok(checked);
+            }
+        }
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
@@ -966,12 +1007,7 @@ pub fn confirm_next_step(
         .with_details(json!({"entry": entry.id}))
         .as_repeat());
     }
-    conn.execute(
-        "UPDATE entries SET next_step_changed_at = ?2,
-                next_step_log_mark = (SELECT MAX(id) FROM log_lines)
-          WHERE id = ?1",
-        params![entry.row, clock::now()],
-    )?;
+    restart_next_step_clock(conn, entry.row)?;
     version::write_entry_version(
         conn,
         entry.row,
@@ -982,6 +1018,19 @@ pub fn confirm_next_step(
         },
     )?;
     load(conn, entry.row)
+}
+
+/// Restarts the drift count of the entry at `row` from the latest log line
+/// and its staleness clock from now, as a confirmation of its next step
+/// does (agent-friction FR-020).
+fn restart_next_step_clock(conn: &Connection, row: i64) -> Result<()> {
+    conn.execute(
+        "UPDATE entries SET next_step_changed_at = ?2,
+                next_step_log_mark = (SELECT MAX(id) FROM log_lines)
+          WHERE id = ?1",
+        params![row, clock::now()],
+    )?;
+    Ok(())
 }
 
 /// The `NO_CHANGE` of a change that leaves `entry` in its status and would
@@ -1347,31 +1396,46 @@ impl<'a> ChangeNotes<'a> {
     /// drift: the change is then refused like any other write to a drifting
     /// entry, with `ENTRY_DRIFTING` (spec FR-015). Called after the change of
     /// status, deletion, or workflow, so a restored entry's drift counts, and
-    /// a refusal rolls the change back.
-    fn write_next_step(&self, conn: &Connection, row: i64) -> Result<()> {
+    /// a refusal rolls the change back. Says whether it wrote one.
+    fn write_next_step(&self, conn: &Connection, row: i64) -> Result<bool> {
         match self.next_step {
             Some(next) if next_step::is_current(conn, row, next)? => {
-                next_step::ensure_current(conn, &[row])
+                next_step::ensure_current(conn, &[row])?;
+                Ok(false)
             }
-            Some(next) => next_step::write(conn, row, Some(next)),
-            None => Ok(()),
+            Some(next) => {
+                next_step::write(conn, row, Some(next))?;
+                Ok(true)
+            }
+            None => Ok(false),
         }
     }
 
-    fn version_note(&self) -> version::VersionNote<'a> {
-        version::VersionNote {
-            reason: self.reason.map(Reason::as_str),
-            also_changed: &[],
-        }
+    /// The version note of the change, naming `next_step` when
+    /// `wrote_next_step`, as `entry next` and `entry edit` do: a change only
+    /// to its machine names no snapshot field, yet restarts the step's clock,
+    /// and the blocker queries take a version naming it for a new step
+    /// (review round 4 of #239).
+    fn version_note(&self, wrote_next_step: bool) -> version::VersionNote<'a> {
+        self.version_note_reopening(false, wrote_next_step)
     }
 
     /// [`Self::version_note`] of a change that reopened the entry, from a
     /// done-group status to an unfinished one, which its version names as
     /// `reopened` (retro-findings FR-025, FR-051).
-    fn version_note_reopening(&self, reopened: bool) -> version::VersionNote<'a> {
+    fn version_note_reopening(
+        &self,
+        reopened: bool,
+        wrote_next_step: bool,
+    ) -> version::VersionNote<'a> {
         version::VersionNote {
             reason: self.reason.map(Reason::as_str),
-            also_changed: if reopened { &[REOPENED_FIELD] } else { &[] },
+            also_changed: match (reopened, wrote_next_step) {
+                (false, false) => &[],
+                (true, false) => &[REOPENED_FIELD],
+                (false, true) => &[NEXT_STEP_FIELD],
+                (true, true) => &[REOPENED_FIELD, NEXT_STEP_FIELD],
+            },
         }
     }
 }
@@ -2245,7 +2309,7 @@ pub fn set_status_with(
             // step, so they apply as the move would have, a park on the
             // same trigger with a new step and reason too (review rounds 2
             // and 3 of #228, M2 and L7).
-            notes.write_next_step(conn, entry.row)?;
+            let wrote_next_step = notes.write_next_step(conn, entry.row)?;
             crate::human_step::ensure_placed(
                 conn,
                 entry.row,
@@ -2259,7 +2323,7 @@ pub fn set_status_with(
                 conn,
                 entry.row,
                 acting.id,
-                notes.version_note_reopening(false),
+                notes.version_note_reopening(false, wrote_next_step),
             )?;
             return load(conn, entry.row);
         }
@@ -2399,7 +2463,7 @@ pub fn set_status_with(
         "UPDATE entries SET status_id = ?2 WHERE id = ?1",
         params![entry.row, target.id],
     )?;
-    notes.write_next_step(conn, entry.row)?;
+    let wrote_next_step = notes.write_next_step(conn, entry.row)?;
     crate::human_step::ensure_placed(conn, entry.row, notes.next_step, Some(&entry.status))?;
     let park = notes.park_given();
     if park.parks() && target.group == StatusGroup::Done {
@@ -2426,7 +2490,7 @@ pub fn set_status_with(
         conn,
         entry.row,
         acting.id,
-        notes.version_note_reopening(reopened),
+        notes.version_note_reopening(reopened, wrote_next_step),
     )?;
     load(conn, entry.row)
 }
@@ -2670,7 +2734,7 @@ pub fn set_workflow_with(
         "UPDATE entries SET workflow_id = ?2, status_id = ?3 WHERE id = ?1",
         params![entry.row, target.id, target_status.id],
     )?;
-    notes.write_next_step(conn, entry.row)?;
+    let wrote_next_step = notes.write_next_step(conn, entry.row)?;
     crate::human_step::ensure_placed(conn, entry.row, notes.next_step, None)?;
     crate::park::clear(conn, entry.row)?;
     write_human_note(conn, entry.row, notes.human_note)?;
@@ -2683,7 +2747,7 @@ pub fn set_workflow_with(
         conn,
         entry.row,
         acting.id,
-        notes.version_note_reopening(entry.status_group == StatusGroup::Done),
+        notes.version_note_reopening(entry.status_group == StatusGroup::Done, wrote_next_step),
     )?;
     load(conn, entry.row)
 }
@@ -3443,7 +3507,7 @@ pub struct Change {
     pub next_step: Option<String>,
     /// Who takes the next step.
     pub next_by: Option<NextBy>,
-    /// When the next step last changed, clearing included.
+    /// When the next step last changed or was confirmed, clearing included.
     pub next_step_changed_at: Option<String>,
     /// Whether the entry is drifting now (spec FR-014).
     pub drifting: bool,
@@ -3804,13 +3868,18 @@ pub fn restore_with(
         "UPDATE entries SET deleted_at = NULL WHERE id = ?1",
         [entry.row],
     )?;
-    notes.write_next_step(conn, entry.row)?;
+    let wrote_next_step = notes.write_next_step(conn, entry.row)?;
     crate::human_step::ensure_placed(conn, entry.row, notes.next_step, None)?;
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
     ensure_reopened_not_under_finished(conn, &[entry.row], acting)?;
-    version::write_entry_version(conn, entry.row, acting.id, notes.version_note())?;
+    version::write_entry_version(
+        conn,
+        entry.row,
+        acting.id,
+        notes.version_note(wrote_next_step),
+    )?;
     load(conn, entry.row)
 }
 
