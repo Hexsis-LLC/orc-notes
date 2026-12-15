@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearMocks, mockBackend } from '$lib/api/testing';
+import { exactTime } from '$lib/format/time';
 import { settle, summary, testSessions } from '$lib/testing/entries';
 import Page from './+page.svelte';
 
@@ -283,6 +284,77 @@ describe('Given an entry waiting on you here and one in a workspace of the same 
 				{ name: 'Ask on Omarchy' }
 			);
 			expect(link.getAttribute('href')).toBe(`/m/${omarchy.id}/w/orc-notes/entry/e1`);
+		});
+	});
+});
+
+describe('Given e1 waiting 2 days with a near deadline, and e2 waiting 3 hours past its deadline', () => {
+	const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+	const hour = 60 * 60_000;
+	const e1Since = ago(49 * hour);
+	const timed = {
+		total: 2,
+		workspaces: [
+			{
+				workspace: 'orc-notes',
+				entries: [
+					{
+						...summary('e1', { ...asked, title: 'Near ask', updated_at: ago(hour) }),
+						waiting_since: e1Since,
+						deadline_at: ago(-5.5 * hour),
+						deadline_state: 'near' as const
+					},
+					{
+						...summary('e2', { ...asked, title: 'Late ask', updated_at: ago(2 * hour) }),
+						waiting_since: ago(3.5 * hour),
+						deadline_at: ago(24.5 * hour),
+						deadline_state: 'passed' as const
+					}
+				],
+				machine: null,
+				read_only: false
+			}
+		]
+	};
+	const item = (title: string) => screen.getByRole('article', { name: title });
+
+	afterEach(() => clearMocks());
+
+	describe('When Waiting on you opens', () => {
+		beforeEach(async () => {
+			mockBackend({ waiting_on_you: () => timed, workspace, entry, human_note: humanNote });
+			render(Page);
+			await settle();
+			flushSync();
+		});
+
+		it('Then each item shows how long it has waited', () => {
+			const ages = ['Near ask', 'Late ask'].map(
+				(title) => item(title).querySelector('.waited')!.firstChild!.textContent
+			);
+			expect(ages).toEqual(['Waiting 2 days', 'Waiting 3 hours']);
+		});
+
+		it('Then the age gives assistive technology the exact local time it began', () => {
+			expect(item('Near ask').querySelector('.waited .visually-hidden')!.textContent).toBe(
+				`, since ${exactTime(e1Since)}`
+			);
+		});
+
+		it('Then the near deadline reads as due, marked near', () => {
+			const deadline = item('Near ask').querySelector<HTMLElement>('.deadline')!;
+			expect([deadline.firstChild!.textContent, deadline.dataset.state]).toEqual([
+				'Due in 5 hours',
+				'near'
+			]);
+		});
+
+		it('Then the passed deadline reads as overdue, marked passed', () => {
+			const deadline = item('Late ask').querySelector<HTMLElement>('.deadline')!;
+			expect([deadline.firstChild!.textContent, deadline.dataset.state]).toEqual([
+				'Overdue by 1 day',
+				'passed'
+			]);
 		});
 	});
 });

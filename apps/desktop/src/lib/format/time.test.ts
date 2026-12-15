@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { exactTime, localDate, relativeTime, shortTime } from './time';
+import {
+	deadlineNow,
+	dueText,
+	exactTime,
+	localDate,
+	localDateTime,
+	relativeTime,
+	shortTime,
+	waitedFor
+} from './time';
 
 const now = Date.parse('2026-11-29T12:00:00.000Z');
 
@@ -50,5 +59,54 @@ describe('Given a time stored in UTC, read in Asia/Kolkata', () => {
 
 	it('When its date is shown, then it is the local date, a day after the UTC one', () => {
 		expect(localDate(late)).toMatch(/\b9\b/);
+	});
+});
+
+describe('Given how long an entry has waited', () => {
+	it('When it began 40 seconds ago, then it reads "Waiting under a minute"', () => {
+		expect(waitedFor('2026-11-29T11:59:20.000Z', now)).toBe('Waiting under a minute');
+	});
+
+	it('When it began a minute ago, then it reads "Waiting 1 minute"', () => {
+		expect(waitedFor('2026-11-29T11:59:00.000Z', now)).toBe('Waiting 1 minute');
+	});
+
+	it('When it began 5 hours ago, then it reads "Waiting 5 hours"', () => {
+		expect(waitedFor('2026-11-29T07:00:00.000Z', now)).toBe('Waiting 5 hours');
+	});
+
+	it('When it began 2 days and 3 hours ago, then it reads "Waiting 2 days"', () => {
+		expect(waitedFor('2026-11-27T09:00:00.000Z', now)).toBe('Waiting 2 days');
+	});
+});
+
+describe('Given a deadline relative to now', () => {
+	it('When it is 5 hours away, then it reads "Due in 5 hours"', () => {
+		expect(dueText('2026-11-29T17:00:00.000Z', now)).toBe('Due in 5 hours');
+	});
+
+	it('When it passed a day ago, then it reads "Overdue by 1 day"', () => {
+		expect(dueText('2026-11-28T12:00:00.000Z', now)).toBe('Overdue by 1 day');
+	});
+});
+
+describe("Given an unfinished entry's deadline state as it was read", () => {
+	it('When its deadline is still ahead, then the state stays as read', () => {
+		expect(deadlineNow('near', '2026-11-29T17:00:00.000Z', now)).toBe('near');
+	});
+
+	it('When its deadline has passed since, then the state is passed', () => {
+		expect(deadlineNow('near', '2026-11-29T11:00:00.000Z', now)).toBe('passed');
+	});
+
+	it('When it was finished and met, then the state stays met', () => {
+		expect(deadlineNow('met', '2026-11-29T11:00:00.000Z', now)).toBe('met');
+	});
+});
+
+describe('Given a time stored in UTC, read in Asia/Kolkata, as a date and time', () => {
+	it('When it is shown, then it reads as the local date and time without seconds', () => {
+		const shown = localDateTime('2026-12-08T20:00:00.000Z');
+		expect([/\b9\b/.test(shown), /01:30(?!:)/.test(shown)]).toEqual([true, true]);
 	});
 });

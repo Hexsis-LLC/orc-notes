@@ -223,6 +223,13 @@ export type FixtureEntry = {
 	related_to: string[];
 	created_at: string;
 	deleted: boolean;
+	/** When it is parked until (wake-triggers-deadlines FR-001). */
+	revisit_at?: string;
+	/** The ID of the entry it is parked until finishes (FR-011). */
+	wake_on?: string;
+	park_reason?: string;
+	/** When the real world needs it by (FR-012). */
+	deadline_at?: string;
 	/** Oldest first; the last is the current version. */
 	versions: {
 		written_at: string;
@@ -375,6 +382,8 @@ export const entries: Record<string, FixtureEntry[]> = {
 			status: 'done',
 			parent: 'e4',
 			created_at: minutesAgo(2800),
+			// Finished after its deadline: missed.
+			deadline_at: minutesAgo(600),
 			versions: [
 				v(2800, ['created'], 'Scaffold `apps/desktop`.', 'todo', 'Scaffold the desktop app'),
 				v(300, ['status'], 'Scaffold `apps/desktop`.', 'done', 'Scaffold the desktop app')
@@ -441,6 +450,11 @@ export const entries: Record<string, FixtureEntry[]> = {
 			parent: 'e4',
 			blocked_by: ['e12'],
 			created_at: minutesAgo(2600),
+			// Parked until a time or until e12 finishes, with a near deadline.
+			revisit_at: minutesAgo(-3 * 1440),
+			wake_on: 'e12',
+			park_reason: 'Starts once the front-end foundation lands.',
+			deadline_at: minutesAgo(-30 * 60),
 			versions: [
 				v(
 					2600,
@@ -459,6 +473,9 @@ export const entries: Record<string, FixtureEntry[]> = {
 			parent: 'e4',
 			blocked_by: ['e12'],
 			created_at: minutesAgo(2600),
+			// Parked until a time only, with a deadline further off.
+			revisit_at: minutesAgo(-2 * 1440 - 120),
+			deadline_at: minutesAgo(-9 * 1440),
 			versions: [v(2600, ['created'], 'Phase 6 of the desktop app.', 'todo', 'Build the map')]
 		}),
 		entry({
@@ -538,6 +555,8 @@ export const entries: Record<string, FixtureEntry[]> = {
 			status: 'asked',
 			related_to: ['e4'],
 			created_at: minutesAgo(300),
+			// Waiting on you past its deadline.
+			deadline_at: minutesAgo(25 * 60),
 			versions: [
 				v(
 					300,
@@ -604,6 +623,8 @@ export const entries: Record<string, FixtureEntry[]> = {
 			status: 'asked',
 			parent: 'e4',
 			created_at: minutesAgo(200),
+			// Waiting on you with a near deadline.
+			deadline_at: minutesAgo(-300),
 			versions: [
 				v(
 					200,
@@ -628,6 +649,8 @@ export const entries: Record<string, FixtureEntry[]> = {
 			workflow: 'work',
 			status: 'done',
 			created_at: minutesAgo(1500),
+			// Finished before its deadline: met.
+			deadline_at: minutesAgo(60),
 			versions: [
 				v(1500, ['created'], 'Merge after review.', 'todo', 'Merge PR #23 (asdf tooling)'),
 				v(140, ['status'], 'Merge after review.', 'done', 'Merge PR #23 (asdf tooling)')
@@ -667,12 +690,24 @@ export const entries: Record<string, FixtureEntry[]> = {
 			workflow: 'work',
 			status: 'needs-human',
 			session: 'skills-refresh',
-			created_at: minutesAgo(600),
+			created_at: minutesAgo(2950),
+			// Waiting on you for two days, its note rewritten since.
 			versions: [
 				{
 					...v(
-						82,
+						2950,
 						['created', 'human_note'],
+						'The rewrite is ready.',
+						'needs-human',
+						'Approve the orchestrate skill rewrite',
+						skillNote
+					),
+					session: 'skills-refresh'
+				},
+				{
+					...v(
+						82,
+						['human_note'],
 						'The rewrite is ready.',
 						'needs-human',
 						'Approve the orchestrate skill rewrite',

@@ -1,7 +1,8 @@
 <!--
 	Waiting on you (FR-015): every entry whose status needs the human, across
 	every workspace, grouped by workspace and most recently changed first.
-	Each leads with its human note (FR-023), and opens the entry over its
+	Each leads with its human note (FR-023), says how long it has waited and
+	its deadline (wake-triggers-deadlines FR-027), and opens the entry over its
 	place on the map, so Back shows where it sits (FR-033).
 -->
 <script lang="ts">
@@ -11,7 +12,9 @@
 	import EntryNotes from '$lib/components/entry/EntryNotes.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
+	import Deadline from '$lib/format/Deadline.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import WaitedFor from '$lib/format/WaitedFor.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { placeHref } from '$lib/nav/map-place';
 	import { placeKey } from '$lib/nav/places';
@@ -103,9 +106,18 @@
 											{summary.title}
 										</a>
 									</h3>
+									<!-- How long it has waited, and its deadline when it has one
+									     (wake-triggers-deadlines FR-027). -->
 									<span class="meta">
 										{summary.status} · {summary.session} ·
-										<RelativeTime iso={summary.updated_at} />
+										{#if summary.waiting_since}
+											<WaitedFor since={summary.waiting_since} />
+										{:else}
+											<RelativeTime iso={summary.updated_at} />
+										{/if}
+										{#if summary.deadline_at && summary.deadline_state}
+											· <Deadline at={summary.deadline_at} state={summary.deadline_state} />
+										{/if}
 									</span>
 									<CopyLink
 										compact
@@ -219,10 +231,14 @@
 		flex-direction: column;
 		gap: var(--space-4);
 	}
+	/* The title takes the line; the meta and Copy link go under it when
+	   there's no room beside it, the meta starting on the gutter. */
 	.item {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: var(--space-3);
+		column-gap: var(--space-3);
+		row-gap: var(--space-1);
 		min-width: 0;
 	}
 	.id {
@@ -230,6 +246,7 @@
 		color: var(--text-3);
 	}
 	h3 {
+		flex: 1 1 12rem;
 		margin: 0;
 		min-width: 0;
 		font: 600 15px/24px var(--font-ui);
@@ -245,8 +262,8 @@
 		text-underline-offset: 3px;
 	}
 	.meta {
-		margin-left: auto;
-		flex: none;
+		flex: 0 1 auto;
+		min-width: 0;
 		font: var(--type-meta);
 		color: var(--text-3);
 	}

@@ -1,14 +1,17 @@
 <!--
 	Entry detail (FR-012): the human note first and the agent's notes behind
 	it (FR-023), and a side panel with the entry's status, workflow, session,
-	links, attached fog, and times. Opening the human-note reference focuses
-	the note (FR-025). Show on map opens the map its card is on, centred on it
-	and highlighted (FR-033).
+	links, park and deadline (wake-triggers-deadlines FR-028), attached fog,
+	and times. Opening the human-note reference focuses the note (FR-025).
+	Show on map opens the map its card is on, centred on it and highlighted
+	(FR-033).
 -->
 <script lang="ts">
 	import SessionLink from '../SessionLink.svelte';
 	import { api, live } from '$lib/api';
+	import Deadline from '$lib/format/Deadline.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import { exactTime, localDateTime } from '$lib/format/time';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { chainTo, entryLineage, workspaceCrumb, type Link } from '$lib/nav/lineage';
 	import { lastView } from '$lib/prefs/preferences.svelte';
@@ -167,6 +170,42 @@
 						data.value.blocks.map((b) => b.id)
 					)}
 					{@render refs('Related to', e.related_to)}
+					<!-- An unfinished entry's park and any entry's deadline, read-only
+					     (wake-triggers-deadlines FR-028). -->
+					{#if e.parked && e.status_group !== 'done'}
+						<div class="kv">
+							<dt>Parked</dt>
+							<dd class="list">
+								{#if e.revisit_at}
+									<span>
+										Until <time datetime={e.revisit_at} title={exactTime(e.revisit_at)}>
+											{localDateTime(e.revisit_at)}
+										</time>
+									</span>
+								{/if}
+								{#if e.wake_on}
+									<!-- The words on their own line, so the entry's title keeps the
+									     width it has in every other link row. -->
+									<span>{e.revisit_at ? 'Or until this finishes:' : 'Until this finishes:'}</span>
+									<EntryRef {workspace} id={e.wake_on.entry} title={e.wake_on.title} />
+								{/if}
+							</dd>
+						</div>
+						{#if e.park_reason}
+							<div class="kv">
+								<dt>Park reason</dt>
+								<dd>{e.park_reason}</dd>
+							</div>
+						{/if}
+					{/if}
+					{#if e.deadline_at && e.deadline_state}
+						<div class="kv">
+							<dt>Deadline</dt>
+							<dd class="list">
+								<Deadline at={e.deadline_at} state={e.deadline_state} dated />
+							</dd>
+						</div>
+					{/if}
 					<div class="kv">
 						<dt>Fog</dt>
 						<dd><FogList fog={data.value.fog} /></dd>
@@ -298,6 +337,7 @@
 	.none {
 		color: var(--text-3);
 	}
+
 	.error {
 		margin: var(--space-5) var(--gutter);
 		color: var(--text-2);

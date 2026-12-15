@@ -114,7 +114,31 @@ export type EntrySummary = {
 	rollup?: Rollup | null;
 	/** Who owns it (sync-service FR-029). */
 	owner?: Owner;
+	/** Whether it is parked now (wake-triggers-deadlines FR-001). */
+	parked?: boolean;
+	/** When it is parked until, or null. */
+	revisit_at?: string | null;
+	/** The entry it is parked until finishes, or null (wake-triggers-deadlines FR-011). */
+	wake_on?: WakeOn | null;
+	/** Why it is parked, or null. */
+	park_reason?: string | null;
+	/** When the real world needs it by, or null (wake-triggers-deadlines FR-012). */
+	deadline_at?: string | null;
+	/** Where it stands against its deadline, or null without one (wake-triggers-deadlines FR-019). */
+	deadline_state?: DeadlineState | null;
 };
+
+/** The entry a park waits on: its ID, its title, and whether it finished or was deleted. */
+export type WakeOn = { entry: string; title: string; finished: boolean };
+
+/**
+ * Where an entry stands against its deadline: unfinished and `near` (within
+ * the workspace's warning), `passed`, or `later`; finished and `met` or `missed`.
+ */
+export type DeadlineState = 'near' | 'passed' | 'later' | 'met' | 'missed';
+
+/** An entry in Waiting on you, with when it began waiting (wake-triggers-deadlines FR-029). */
+export type WaitingEntry = EntrySummary & { waiting_since: string | null };
 
 export type EntryDetail = EntrySummary & {
 	body: string;
