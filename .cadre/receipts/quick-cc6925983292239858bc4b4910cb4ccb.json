@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-cc6925983292239858bc4b4910cb4ccb",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "3045cf903509847157e3883c4543e9b011eaa11c4145b72dae5a5896e66bee97",
+  "baseCommit": "0ba4e84cd170642d6cf5a2e1204eff74a80c3d66",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/workspace-set-usage-deadline-warning.json",
+      "sha256": "09fb321c0b0c623396c84e181ab8cd4a3aa956634c330150a13b187a9ce8ec7a"
+    }
+  ]
+}

@@ -412,6 +412,41 @@ mod given_the_deadline_warning {
     }
 
     #[test]
+    fn when_it_is_set_without_the_users_words_then_the_usage_line_names_it() {
+        let env = setup();
+
+        let run = env.run(&[
+            "--session",
+            "s1",
+            "workspace",
+            "set",
+            "--deadline-warning",
+            "1d",
+        ]);
+
+        assert!(
+            usage_flags(&run.stderr).contains(&"--deadline-warning".to_owned()),
+            "{}",
+            run.stderr
+        );
+    }
+
+    #[test]
+    fn when_workspace_set_help_runs_then_its_usage_line_names_both_deadline_warning_flags() {
+        let env = setup();
+
+        let run = env.run(&["workspace", "set", "--help"]);
+
+        let flags = usage_flags(&run.stdout);
+        assert!(
+            flags.contains(&"--deadline-warning".to_owned())
+                && flags.contains(&"--clear-deadline-warning".to_owned()),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
     fn when_it_was_never_set_then_workspace_show_prints_its_default() {
         let env = setup();
 
@@ -616,4 +651,17 @@ mod given_a_session_with_a_near_deadline {
             "{resumed}"
         );
     }
+}
+
+/// The flags named on the `Usage:` line of `text`, such as `--idle-after`,
+/// without the brackets and bars around them.
+fn usage_flags(text: &str) -> Vec<String> {
+    text.lines()
+        .find_map(|line| line.trim_start().strip_prefix("Usage:"))
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(|word| word.trim_matches(|c| matches!(c, '[' | ']' | '|' | ',')))
+        .filter(|word| word.starts_with("--"))
+        .map(str::to_owned)
+        .collect()
 }
