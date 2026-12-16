@@ -206,9 +206,10 @@ pub fn moved_onto_other_services(
 /// still lists stays itself here as everywhere else (round 1 of #245's
 /// review, M1). One on another service is this machine (round 2 of #245's
 /// review, M1). A session a resume moved onto it carries it in the snapshot
-/// this machine sends on the service it's on now, so the link that follows
-/// names it in `former` and every database there resolves it to this
-/// machine too, through the `successor:` key that link records (issue #248).
+/// of the workspace on the service it's on now, so this machine's link of
+/// the workspace there names it in `former` and every database there
+/// resolves it to this machine too, through the `successor:` key that link
+/// records (issue #248).
 pub fn current_of(conn: &Connection, machine: &str) -> Result<String> {
     let this = this_machine(conn)?;
     let service = match &this {

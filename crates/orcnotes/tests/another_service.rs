@@ -2138,8 +2138,10 @@ mod given_every_machine_moves_to_s2_with_no_session_moved {
 mod given_the_pc_resumed_the_macs_session_before_moving_to_s2 {
     use super::*;
 
-    fn act() -> (OnS1, SyncService) {
+    /// The machines, s2, and the pc's ID on s1.
+    fn act() -> (OnS1, SyncService, String) {
         let machines = on_s1(false);
+        let pc_on_s1 = uid_of(&machines.pc);
         let resumed = envelope(
             &machines.pc,
             &[
@@ -2161,36 +2163,334 @@ mod given_the_pc_resumed_the_macs_session_before_moving_to_s2 {
         for env in [&machines.pc, &machines.mac, &machines.bx] {
             env.ok(&["sync", "now"]);
         }
-        (machines, s2)
+        (machines, s2, pc_on_s1)
+    }
+
+    #[test]
+    fn then_the_pcs_link_on_s2_names_its_identity_on_s1() {
+        let (machines, s2, pc_on_s1) = act();
+
+        let links = sent(
+            &s2,
+            &uid_of(&machines.pc),
+            "workspace.link",
+            &repo_gid(&machines.mac),
+        );
+
+        assert_eq!(
+            links
+                .iter()
+                .map(|link| link["body"]["former"].clone())
+                .collect::<Vec<_>>(),
+            [serde_json::json!([pc_on_s1])],
+            "{links:?}"
+        );
     }
 
     #[test]
     fn then_the_mac_holds_the_line() {
-        let (machines, _s2) = act();
+        let (machines, _s2, _) = act();
         assert!(log_texts(&machines.mac).contains(&LINE.to_owned()));
     }
 
     #[test]
     fn then_the_mac_lists_no_conflict() {
-        let (machines, _s2) = act();
+        let (machines, _s2, _) = act();
         assert_eq!(conflicts_listed(&machines.mac), Vec::<Value>::new());
     }
 
     #[test]
     fn then_the_boxs_copy_of_the_mac_holds_the_line() {
-        let (machines, _s2) = act();
+        let (machines, _s2, _) = act();
         assert!(copy_log_texts(&machines.bx, "mac").contains(&LINE.to_owned()));
     }
 
     #[test]
     fn then_the_box_lists_no_conflict() {
-        let (machines, _s2) = act();
+        let (machines, _s2, _) = act();
         assert_eq!(conflicts_listed(&machines.bx), Vec::<Value>::new());
     }
 
     #[test]
     fn then_the_pc_lists_no_conflict() {
-        let (machines, _s2) = act();
+        let (machines, _s2, _) = act();
         assert_eq!(conflicts_listed(&machines.pc), Vec::<Value>::new());
+    }
+}
+
+/// The reason and the operation of the row by which `env` holds that the
+/// machine `machine` links `repo`.
+fn link_row(env: &Env, machine: &str) -> (Option<String>, Option<String>) {
+    rusqlite::Connection::open(env.data.join("orcnotes.db"))
+        .unwrap()
+        .query_row(
+            "SELECT l.reason, l.op FROM workspace_links l JOIN workspaces w ON w.id = l.workspace_id
+              WHERE w.name = 'repo' AND l.machine = ?1",
+            [machine],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap()
+}
+
+/// Round 1 of #265's review, L1: on s1 the mac resumed the pc's p1, and
+/// then s1's admin removed the mac while it was offline, which the pc read.
+/// The pc moves to s2 first and shares `repo`; then the mac, still reading
+/// itself as listed, moves and shares it too, so its snapshot loses to the
+/// pc's, and it logs a line in p1.
+mod given_the_mac_resumed_the_pcs_session_and_its_share_of_repo_on_s2_lost {
+    use super::*;
+
+    fn act() -> OnS1 {
+        let machines = on_s1(false);
+        let resumed = envelope(
+            &machines.mac,
+            &[
+                "session",
+                "resume",
+                "p1",
+                "--reason",
+                "Carry the parser work on from the mac.",
+                "--harness",
+                "claude-code",
+            ],
+        );
+        assert!(resumed["ok"] == true, "precondition: resume: {resumed}");
+        machines.mac.ack_pending("p1");
+        machines.sync_all();
+        go_offline(&machines.mac);
+        machines.s1.remove(&machines.mac_uid);
+        machines.pc.ok(&["sync", "status"]);
+        let s2 = SyncService::start();
+        move_to(&machines.pc, &s2, "pc");
+        machines.pc.ok(&["sync", "now"]);
+        go_online(&machines.mac);
+        move_to(&machines.mac, &s2, "mac");
+        for env in [&machines.mac, &machines.pc, &machines.mac] {
+            env.ok(&["sync", "now"]);
+        }
+        let logged = envelope(&machines.mac, &["--session", "p1", "log", "add", LINE]);
+        assert!(logged["ok"] == true, "precondition: log: {logged}");
+        for env in [&machines.mac, &machines.pc] {
+            env.ok(&["sync", "now"]);
+        }
+        machines
+    }
+
+    #[test]
+    fn then_the_pc_holds_the_macs_link_with_the_reason_the_mac_holds() {
+        let machines = act();
+        let mac = uid_of(&machines.mac);
+
+        assert_eq!(
+            link_row(&machines.pc, &mac).0,
+            link_row(&machines.mac, &mac).0
+        );
+    }
+
+    #[test]
+    fn then_the_pc_holds_the_macs_link_as_the_operation_the_mac_holds() {
+        let machines = act();
+        let mac = uid_of(&machines.mac);
+
+        assert_eq!(
+            link_row(&machines.pc, &mac).1,
+            link_row(&machines.mac, &mac).1
+        );
+    }
+
+    #[test]
+    fn then_the_pc_holds_the_line() {
+        let machines = act();
+
+        assert!(log_texts(&machines.pc).contains(&LINE.to_owned()));
+    }
+
+    #[test]
+    fn then_the_pc_lists_no_conflict() {
+        let machines = act();
+
+        assert_eq!(conflicts_listed(&machines.pc), Vec::<Value>::new());
+    }
+}
+
+/// Round 1 of #265's review, L3: on s1 the mac resumed the pc's p1 and the
+/// pc resumed the mac's s1; then every machine moved to s2, and each logs a
+/// line in the session it resumed.
+mod given_the_mac_and_the_pc_each_resumed_the_others_session_before_moving_to_s2 {
+    use super::*;
+
+    const MACS: &str = "Written by the mac in p1 on s2.";
+    const PCS: &str = "Written by the pc in s1 on s2.";
+
+    /// The machines and s2.
+    fn act() -> (OnS1, SyncService) {
+        let machines = on_s1(false);
+        for (env, session, harness) in [
+            (&machines.mac, "p1", "claude-code"),
+            (&machines.pc, "s1", "codex"),
+        ] {
+            let resumed = envelope(
+                env,
+                &[
+                    "session",
+                    "resume",
+                    session,
+                    "--reason",
+                    "Carry the parser work on from here.",
+                    "--harness",
+                    harness,
+                ],
+            );
+            assert!(resumed["ok"] == true, "precondition: resume: {resumed}");
+            env.ack_pending(session);
+            machines.sync_all();
+        }
+        let s2 = all_move_to_s2(&machines);
+        for (env, session, text) in [(&machines.mac, "p1", MACS), (&machines.pc, "s1", PCS)] {
+            let logged = envelope(env, &["--session", session, "log", "add", text]);
+            assert!(logged["ok"] == true, "precondition: log: {logged}");
+        }
+        for env in [&machines.mac, &machines.pc, &machines.bx, &machines.mac] {
+            env.ok(&["sync", "now"]);
+        }
+        (machines, s2)
+    }
+
+    #[test]
+    fn then_the_pc_holds_the_macs_line() {
+        let (machines, _s2) = act();
+
+        assert!(log_texts(&machines.pc).contains(&MACS.to_owned()));
+    }
+
+    #[test]
+    fn then_the_mac_holds_the_pcs_line() {
+        let (machines, _s2) = act();
+
+        assert!(log_texts(&machines.mac).contains(&PCS.to_owned()));
+    }
+
+    #[test]
+    fn then_the_boxs_copy_of_the_mac_holds_the_macs_line() {
+        let (machines, _s2) = act();
+
+        assert!(copy_log_texts(&machines.bx, "mac").contains(&MACS.to_owned()));
+    }
+
+    #[test]
+    fn then_the_boxs_copy_of_the_mac_holds_the_pcs_line() {
+        let (machines, _s2) = act();
+
+        assert!(copy_log_texts(&machines.bx, "mac").contains(&PCS.to_owned()));
+    }
+
+    #[test]
+    fn then_the_mac_lists_no_conflict() {
+        let (machines, _s2) = act();
+
+        assert_eq!(conflicts_listed(&machines.mac), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn then_the_pc_lists_no_conflict() {
+        let (machines, _s2) = act();
+
+        assert_eq!(conflicts_listed(&machines.pc), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn then_the_box_lists_no_conflict() {
+        let (machines, _s2) = act();
+
+        assert_eq!(conflicts_listed(&machines.bx), Vec::<Value>::new());
+    }
+}
+
+/// Round 1 of #265's review, L3: the mac resumed the pc's p1 on s1, every
+/// machine moved to s2, where the mac resumed the pc's p2, and then to s3,
+/// where the mac logs a line in each.
+mod given_the_mac_resumed_a_pc_session_on_s1_and_another_on_s2_before_moving_to_s3 {
+    use super::*;
+
+    const IN_P1: &str = "Written by the mac in p1 on s3.";
+    const IN_P2: &str = "Written by the mac in p2 on s3.";
+
+    fn resume(machines: &OnS1, session: &str) {
+        let resumed = envelope(
+            &machines.mac,
+            &[
+                "session",
+                "resume",
+                session,
+                "--reason",
+                "Carry the parser work on from the mac.",
+                "--harness",
+                "claude-code",
+            ],
+        );
+        assert!(resumed["ok"] == true, "precondition: resume: {resumed}");
+        machines.mac.ack_pending(session);
+        machines.sync_all();
+    }
+
+    /// The machines and s3, kept running with s2.
+    fn act() -> (OnS1, SyncService, SyncService) {
+        let machines = on_s1(false);
+        resume(&machines, "p1");
+        let s2 = all_move_to_s2(&machines);
+        machines
+            .pc
+            .ok(&["session", "start", "p2", "--harness", "codex"]);
+        machines.pc.ack_pending("p2");
+        machines.sync_all();
+        resume(&machines, "p2");
+        let s3 = SyncService::start();
+        move_to(&machines.mac, &s3, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &s3, "pc");
+        machines.pc.ok(&["sync", "now"]);
+        move_to(&machines.bx, &s3, "box");
+        machines.sync_all();
+        for (session, text) in [("p1", IN_P1), ("p2", IN_P2)] {
+            let logged = envelope(&machines.mac, &["--session", session, "log", "add", text]);
+            assert!(logged["ok"] == true, "precondition: log: {logged}");
+        }
+        machines.sync_all();
+        (machines, s2, s3)
+    }
+
+    #[test]
+    fn then_the_pc_holds_the_line_in_p1() {
+        let (machines, _s2, _s3) = act();
+
+        assert!(log_texts(&machines.pc).contains(&IN_P1.to_owned()));
+    }
+
+    #[test]
+    fn then_the_pc_holds_the_line_in_p2() {
+        let (machines, _s2, _s3) = act();
+
+        assert!(log_texts(&machines.pc).contains(&IN_P2.to_owned()));
+    }
+
+    #[test]
+    fn then_the_boxs_copy_of_the_mac_holds_the_line_in_p2() {
+        let (machines, _s2, _s3) = act();
+
+        assert!(copy_log_texts(&machines.bx, "mac").contains(&IN_P2.to_owned()));
+    }
+
+    #[test]
+    fn then_the_pc_lists_no_conflict() {
+        let (machines, _s2, _s3) = act();
+
+        assert_eq!(conflicts_listed(&machines.pc), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn then_the_box_lists_no_conflict() {
+        let (machines, _s2, _s3) = act();
+
+        assert_eq!(conflicts_listed(&machines.bx), Vec::<Value>::new());
     }
 }

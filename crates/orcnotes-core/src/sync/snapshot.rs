@@ -2092,22 +2092,23 @@ pub fn share_all_abandoning(
                 [crate::sync::locate::located_key(&gid)],
             )?;
             // A session a resume moved onto this machine's identity on a
-            // service it was on before stays this machine's here: a link
-            // after the snapshot names that identity in `former`, so every
-            // database takes it as this machine, while the connect stays a
-            // fresh first one (issue #248). Every other database adds no
-            // row for it, since this machine owns the workspace.
-            let moved = crate::sync::identity::moved_onto_other_services(tx, id, &writer.this.gid)?;
-            if !moved.is_empty() {
-                crate::sync::links::record_with(
+            // service it was on before stays this machine's here, through a
+            // link after the snapshot, while the connect stays a fresh first
+            // one (issue #248). Every other database adds no row for it,
+            // since this machine owns the workspace. A linked workspace's
+            // snapshot can lose to another machine's, so its link waits
+            // until this machine's catch-up reaches the first snapshot the
+            // service numbered: one link from each machine, so every
+            // database holds the same row (round 1 of #265's review, L1).
+            if !linked {
+                crate::sync::links::record_moved(
                     tx,
                     operation::Ref {
                         gid: gid.clone(),
                         was: name.clone(),
                     },
-                    MOVED_SESSIONS_REASON,
-                    moved,
-                    crate::sync::scope::new_gid(),
+                    id,
+                    &writer.this.gid,
                 )?;
             }
             shared.push(name);
@@ -2133,9 +2134,6 @@ pub fn share_all_abandoning(
 
 /// Why a machine that shares a workspace on another service links it too:
 /// to name the identities its moved sessions ran on before (issue #248).
-const MOVED_SESSIONS_REASON: &str =
-    "Shared on this sync service; sessions resumed on this machine before it still run here.";
-
 /// The names of the workspaces connecting to `service` would share: every
 /// workspace this machine has that it hasn't shared with it.
 pub fn unshared(conn: &Connection, service: Option<&str>) -> Result<Vec<String>> {
