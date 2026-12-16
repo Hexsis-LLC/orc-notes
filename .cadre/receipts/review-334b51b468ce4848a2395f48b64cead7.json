@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "operationId": "review-334b51b468ce4848a2395f48b64cead7",
+  "kind": "review",
+  "status": "completed",
+  "approvalDigest": "f767e40629b7ee3de4d44a2650a07c6399de3294769a8b8e4e8b57bcf8394beb",
+  "baseCommit": "1c40e3c9722b50d2a511210b7e7737e9419a6a64",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "35055f3bfe76532f0dfca3245900a137973e606262c22c5085bd4e5612e239b3"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/bugs/review-2.md",
+      "sha256": "b5906f56624fd81b111e092e566605e7718f68257859a8ea723ebd56dac0a700"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/dependency-context.json",
+      "sha256": "628613c06bafadf64b099196c105d7164ca421af58947e602ded04211458a1a3"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/learning.md",
+      "sha256": "8b9b86f6a2b7be18e680cdbfb6b0688ef7554cd125dcbfba29e4bc4801506dd1"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/plan.md",
+      "sha256": "393a3380d8d72a5e93a965bee861d9d4db58b82eb0b22b586412e9f848ab1823"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/state.json",
+      "sha256": "3af06b811c12dc1658a2a7b28428ea920daa37711b1b324880f13341bf696486"
+    }
+  ]
+}

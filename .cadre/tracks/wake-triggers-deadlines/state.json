@@ -3,14 +3,14 @@
   "trackId": "wake-triggers-deadlines",
   "title": "Wake triggers, deadlines, and the waiting view",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "in_progress",
+  "checkpoint": "ready",
   "revision": 2,
   "dependencies": [],
   "commits": {
     "spec": "op:revise-14dc6f5a9c5d87a4410f3f8bcb50680c",
-    "plan": "op:review-5d963147a7ff542eae061f8a02154863",
-    "dependencyContext": "op:review-5d963147a7ff542eae061f8a02154863"
+    "plan": "op:review-334b51b468ce4848a2395f48b64cead7",
+    "dependencyContext": "op:review-334b51b468ce4848a2395f48b64cead7"
   },
   "artifactProgress": [],
   "operation": null,
@@ -44,6 +44,18 @@
       "bugs": [
         "tracks/wake-triggers-deadlines/bugs/review-1.md"
       ]
+    },
+    {
+      "cycle": 2,
+      "outcome": "changes_requested",
+      "executionId": "2026-12-15T19-28-19-776Z",
+      "planRevision": 3,
+      "graphDigest": "ead97e028e4439d6e84d07544104fbb6d827ad0db1a946b1fe1bced4a63e02b8",
+      "reviewedHead": "a9de926dad4488506e3614d1bd717edbd4491711",
+      "commitRange": "37f4fa8ff949191d16321eab9519ddc4438f8d2a..a9de926dad4488506e3614d1bd717edbd4491711",
+      "bugs": [
+        "tracks/wake-triggers-deadlines/bugs/review-2.md"
+      ]
     }
   ],
   "history": [
@@ -66,6 +78,10 @@
     {
       "action": "implement",
       "commit": "op:implement-62a73a701d91cf33b7a1fd0a23c8cf57"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-334b51b468ce4848a2395f48b64cead7"
     }
   ]
 }
