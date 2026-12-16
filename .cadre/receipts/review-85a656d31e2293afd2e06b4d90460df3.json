@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "operationId": "review-85a656d31e2293afd2e06b4d90460df3",
+  "kind": "review",
+  "status": "completed",
+  "approvalDigest": "995f2c265cd5ea83d27e785cb5b4a52b5d688c2be19f5f06954a66692e391090",
+  "baseCommit": "051b1961b80540f401caea8564ebdc616df1e591",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "b37c88dddddc1345e5a9a216e23dc4d6f249ac57ec2934a8498d0ee16fcc081b"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/state.json",
+      "sha256": "c92df944a21437ec0d6e2509e5100f2c36ed6212472ee2fda1ed9256ab318179"
+    }
+  ]
+}
