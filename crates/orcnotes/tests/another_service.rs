@@ -920,7 +920,7 @@ mod given_the_pc_moves_before_s1_confirms_its_line {
             &machines.pc,
             &machines.pc.repo,
             &args.iter().map(String::as_str).collect::<Vec<_>>(),
-            b"",
+            format!("{}\n", machines.s1.url()).as_bytes(),
             Stdout::Terminal,
         );
         assert_eq!(run.code, 0, "the person's connect failed: {run:?}");
@@ -1495,7 +1495,7 @@ mod given_the_pc_moves_holding_a_provisional_conflict {
             &machines.pc,
             &machines.pc.repo,
             &args.iter().map(String::as_str).collect::<Vec<_>>(),
-            b"repo\n",
+            format!("repo\n{}\n", machines.s1.url()).as_bytes(),
             Stdout::Terminal,
         );
         assert_eq!(run.code, 0, "the person's connect failed: {run:?}");
@@ -1572,5 +1572,222 @@ mod given_the_pc_pauses_right_after_a_write_while_s1_doesnt_answer {
         let run = act(false);
 
         assert!(run.stdout.contains("hasn't sent back"), "{run:?}");
+    }
+}
+
+/// Round 3 of #251's review, L-1: the pc pauses before s1 sends back its
+/// line and its start of p2, and a person connects it to s2 going ahead
+/// without them.
+mod given_a_person_abandons_the_writes_s1_hasnt_sent_back {
+    use super::*;
+
+    fn setup() -> (OnS1, SyncService, String) {
+        let machines = on_s1(false);
+        line_about_e1_while_offline(&machines);
+        machines
+            .pc
+            .ok(&["session", "start", "p2", "--harness", "codex"]);
+        machines
+            .pc
+            .ok(&["sync", "disconnect", "--reason", "Moving to s2."]);
+        let s2 = SyncService::start();
+        let (_, token) = s2.add_machine("pc");
+        (machines, s2, token)
+    }
+
+    fn abandon_args(s2: &SyncService, token: &str) -> Vec<String> {
+        let mut args = connect_args(s2, token);
+        args.push("--abandon-unsent".to_owned());
+        args
+    }
+
+    #[test]
+    fn when_they_type_s1s_address_then_it_connects() {
+        let (machines, s2, token) = setup();
+        let args = abandon_args(&s2, &token);
+
+        let run = run_at_terminal(
+            &machines.pc,
+            &machines.pc.repo,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+            format!("{}\n", machines.s1.url()).as_bytes(),
+            Stdout::Terminal,
+        );
+
+        assert_eq!(run.code, 0, "{run:?}");
+    }
+
+    #[test]
+    fn when_they_type_another_address_then_it_is_refused() {
+        let (machines, s2, token) = setup();
+        let args = abandon_args(&s2, &token);
+
+        let run = run_at_terminal(
+            &machines.pc,
+            &machines.pc.repo,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+            b"http://elsewhere.example\n",
+            Stdout::Terminal,
+        );
+
+        assert_ne!(run.code, 0, "{run:?}");
+    }
+
+    #[test]
+    fn when_an_agent_asks_with_json_then_the_refusal_counts_the_writes() {
+        let (machines, s2, token) = setup();
+        let args = abandon_args(&s2, &token);
+
+        let refused = envelope(
+            &machines.pc,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+
+        assert_eq!(refused["error"]["details"]["unreturned"], 2, "{refused}");
+    }
+
+    #[test]
+    fn when_an_agent_asks_with_json_then_the_refusal_names_what_s1_hasnt_sent_back() {
+        let (machines, s2, token) = setup();
+        let args = abandon_args(&s2, &token);
+
+        let refused = envelope(
+            &machines.pc,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+
+        let message = refused["error"]["message"].as_str().unwrap();
+        assert!(
+            message.starts_with(&format!(
+                "Only the user can go ahead without the 2 writes {} hasn't sent back yet",
+                machines.s1.url()
+            )),
+            "{refused}"
+        );
+    }
+}
+
+/// The ID of `env`'s latest operation in its outbox.
+fn last_op(env: &Env) -> String {
+    rusqlite::Connection::open(env.data.join("orcnotes.db"))
+        .unwrap()
+        .query_row(
+            "SELECT op FROM sync_outbox ORDER BY id DESC LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// Round 3 of #251's review, L-2 and L-4: the mac's line, which s1 numbers
+/// before the pc's, is of a kind no build here reads, so the pc stops at it
+/// as it catches up before pausing, and never gets its own line back.
+mod given_the_pc_pauses_behind_a_line_it_cant_read {
+    use super::*;
+
+    fn act(json: bool) -> (OnS1, support::Run) {
+        let machines = on_s1(false);
+        w(&machines.mac, "s1", &["log", "add", "Unreadable here."]);
+        let op = last_op(&machines.mac);
+        machines.mac.ok(&["sync", "now"]);
+        machines.s1.execute(&format!(
+            "UPDATE operations SET kind = 'entry.teleport',
+                    envelope = json_set(envelope, '$.kind', 'entry.teleport')
+              WHERE op = '{op}';"
+        ));
+        w(&machines.pc, "p1", &["log", "add", LINE]);
+        machines.pc.close_app();
+        let mut args = vec!["sync", "disconnect", "--reason", "Moving to s2."];
+        if json {
+            args.insert(0, "--json");
+        }
+        let run = machines.pc.run(&args);
+        (machines, run)
+    }
+
+    #[test]
+    fn then_the_disconnect_gives_the_update_required_notice() {
+        let (_, run) = act(true);
+
+        let notices = run.json()["notices"].clone();
+
+        assert!(
+            notices
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|notice| notice.as_str().unwrap().starts_with("SYNC_UPDATE_REQUIRED")),
+            "{notices}"
+        );
+    }
+
+    #[test]
+    fn then_the_disconnect_line_says_the_update_comes_first() {
+        let (_, run) = act(false);
+
+        assert!(run.stdout.contains("can't read"), "{run:?}");
+    }
+
+    #[test]
+    fn when_it_connects_to_s2_then_the_refusal_says_the_update_comes_first() {
+        let (machines, _) = act(true);
+        let s2 = SyncService::start();
+        let (_, token) = s2.add_machine("pc");
+        let args = connect_args(&s2, &token);
+
+        let refused = envelope(
+            &machines.pc,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+
+        assert_eq!(
+            refused["error"]["details"]["update_required"], true,
+            "{refused}"
+        );
+    }
+}
+
+/// Round 3 of #251's review, L-2: the pc's own line in p1 can't be taken
+/// back when the mac's earlier line arrives, so `repo`'s sync stops here
+/// and the pc's line never comes back; it pauses to move to s2.
+mod given_the_pc_pauses_with_a_write_in_a_workspace_whose_sync_stopped {
+    use super::*;
+
+    fn act() -> Value {
+        let machines = on_s1(false);
+        w(&machines.mac, "s1", &["log", "add", "From the mac."]);
+        machines.mac.ok(&["sync", "now"]);
+        w(&machines.pc, "p1", &["log", "add", LINE]);
+        machines
+            .pc
+            .sql("UPDATE sync_undo SET undo = 'not an undo log'");
+        machines.pc.ok(&["sync", "now"]);
+        let s2 = SyncService::start();
+        let (_, token) = s2.add_machine("pc");
+        switch_to(&machines.pc, &s2, &token)
+    }
+
+    #[test]
+    fn then_the_refusal_names_the_stopped_workspace() {
+        let refused = act();
+
+        assert_eq!(
+            refused["error"]["details"]["stopped"],
+            serde_json::json!(["repo"]),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn then_the_refusal_advises_rebuilding_it() {
+        let refused = act();
+
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("orcnotes sync rebuild repo"),
+            "{refused}"
+        );
     }
 }

@@ -572,14 +572,12 @@ pub fn settleable(conn: &Connection) -> Result<Vec<Conflict>> {
 #[derive(Debug, Default)]
 pub struct BeforeSwitch {
     pub conflicts: Vec<Conflict>,
-    /// Its own operations the service took and hasn't sent back, and those
-    /// conflicting ahead of their number, which it hasn't either.
-    pub unreturned: i64,
+    pub unreturned: Unreturned,
 }
 
 impl BeforeSwitch {
     pub fn is_empty(&self) -> bool {
-        self.conflicts.is_empty() && self.unreturned == 0
+        self.conflicts.is_empty() && self.unreturned.count == 0
     }
 }
 
@@ -591,22 +589,99 @@ pub fn before_switch(conn: &Connection) -> Result<BeforeSwitch> {
     })
 }
 
-/// How many of this machine's own operations the service it's on took and
-/// hasn't sent back, and those conflicting ahead of their number, which it
-/// hasn't either: until they're back, this machine doesn't know whether
-/// they conflict there.
-pub fn unreturned(conn: &Connection) -> Result<i64> {
-    Ok(conn.query_row(
-        "SELECT COUNT(*) FROM (
-             SELECT a.op FROM sync_applied a JOIN sync_outbox o ON o.op = a.op
+/// This machine's own operations that the service it's on hasn't sent back
+/// or numbered yet: sent and not back, or conflicting ahead of their
+/// number. Until they're back, this machine doesn't know whether they
+/// conflict there. A stop here keeps some from coming back until it's
+/// lifted (round 3 of #251's review, L-2).
+#[derive(Debug, Default)]
+pub struct Unreturned {
+    pub count: i64,
+    /// The workspaces, by name, whose sync stopped here with some of them:
+    /// they come back once `sync rebuild` goes on from the stop.
+    pub stopped: Vec<String>,
+    /// Whether this machine stopped at an operation this build can't read,
+    /// so none after it comes back until Orc Notes is updated.
+    pub update_required: bool,
+}
+
+impl Unreturned {
+    /// What has to happen on the service, connected, before they come
+    /// back, when a stop keeps them: empty otherwise.
+    pub fn first(&self) -> String {
+        let mut steps = Vec::new();
+        if self.update_required {
+            steps.push(format!(
+                "this machine stopped at an operation this build of Orc Notes can't read, so nothing after it comes back until it's updated: {}",
+                crate::updates::newest_release_advice(crate::updates::DELIVERY)
+            ));
+        }
+        if !self.stopped.is_empty() {
+            steps.push(format!(
+                "the sync of {} stopped here, so its writes come back only once it goes on: run {}",
+                self.stopped
+                    .iter()
+                    .map(|name| format!("'{name}'"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                self.stopped
+                    .iter()
+                    .map(|name| format!("`{}`", crate::sync::stopped::command(name)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        steps.join("; and ")
+    }
+}
+
+/// The key `sync_state` keeps a stop at an operation this build can't read
+/// under (the CLI's `copies::UPDATE_REQUIRED`).
+const UPDATE_REQUIRED: &str = "update_required";
+
+/// [`Unreturned`] here.
+pub fn unreturned(conn: &Connection) -> Result<Unreturned> {
+    let mut stmt = conn.prepare(
+        "SELECT workspace, COUNT(*) FROM (
+             SELECT a.op, a.workspace FROM sync_applied a
+               JOIN sync_outbox o ON o.op = a.op
               WHERE a.seq IS NULL AND o.sent_at IS NOT NULL
                 AND a.state IN ('unconfirmed', 'noop', 'moot', 'conflict')
              UNION
-             SELECT op FROM sync_conflicts
-              WHERE number < 0 AND seq = 0 AND settled_at IS NULL)",
-        [],
-        |row| row.get(0),
-    )?)
+             SELECT c.op, w.gid FROM sync_conflicts c
+               JOIN workspaces w ON w.id = c.workspace_id
+              WHERE c.number < 0 AND c.seq = 0 AND c.settled_at IS NULL)
+          GROUP BY workspace",
+    )?;
+    let counts = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut found = Unreturned::default();
+    for (workspace, count) in counts {
+        found.count += count;
+        if crate::sync::stopped::of(conn, &workspace)?.is_some() {
+            let name: Option<String> = conn
+                .query_row(
+                    "SELECT name FROM workspaces WHERE gid = ?1",
+                    [&workspace],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            found.stopped.push(name.unwrap_or(workspace));
+        }
+    }
+    found.update_required = found.count > 0
+        && conn
+            .query_row(
+                "SELECT 1 FROM sync_state WHERE key = ?1",
+                [UPDATE_REQUIRED],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+    Ok(found)
 }
 
 /// What `holding` holds, in words: each conflict with the commands that
@@ -638,22 +713,25 @@ fn held(holding: &BeforeSwitch, from: &str) -> String {
             listed.join(", ")
         ));
     }
-    if holding.unreturned > 0 {
+    if holding.unreturned.count > 0 {
         parts.push(format!(
-            "{} of its own writes that {from} took and hasn't sent back yet, so it doesn't know yet whether they conflict there",
-            holding.unreturned
+            "{} of its own writes that {from} hasn't sent back or numbered yet, so it doesn't know yet whether they conflict there",
+            holding.unreturned.count
         ));
     }
     parts.join(", and ")
 }
 
-/// Its details: the conflicts' IDs, the writes not sent back, the service
-/// this machine was on, and whether the connect used its token.
+/// Its details: the conflicts' IDs, the writes not sent back and what
+/// stops them, the service this machine was on, and whether the connect
+/// used its token.
 fn details(holding: &BeforeSwitch, from: &str, token_used: bool) -> serde_json::Value {
     let ids: Vec<String> = holding.conflicts.iter().filter_map(Conflict::id).collect();
     serde_json::json!({
         "conflicts": ids,
-        "unreturned": holding.unreturned,
+        "unreturned": holding.unreturned.count,
+        "stopped": holding.unreturned.stopped,
+        "update_required": holding.unreturned.update_required,
         "service": from,
         "token_used": token_used,
     })
@@ -673,10 +751,16 @@ pub fn settle_first(holding: &BeforeSwitch, from: &str, to: &str) -> Error {
             "settle each conflict while paused, then ",
         )
     };
+    let first = holding.unreturned.first();
+    let first = if first.is_empty() {
+        String::new()
+    } else {
+        format!(" Before they come back there, {first}.")
+    };
     Error::new(
         ErrorCode::SyncConflictPending,
         format!(
-            "this machine is paused on the sync service at {from}, and it holds {}; {to} is another address, so it may be another sync service, where nothing could settle them. Connect to {from} again, with a new connect token from its Machines page ({from}/machines), and run `orcnotes sync now`, so {from} sends back what it took and any conflict that raises shows here; {settle}run `orcnotes sync now` again to send each settle, and then connect here; `orcnotes sync show` gives each conflict. If {from} is gone, or moved to {to}, {settle_paused}ask the user to connect here at their terminal with `--abandon-unsent`, which goes ahead without what {from} never sent back. Nothing was changed and the connect token is unused",
+            "this machine is paused on the sync service at {from}, and it holds {}; {to} is another address, so it may be another sync service, where nothing could settle them. Connect to {from} again, with a new connect token from its Machines page ({from}/machines), and run `orcnotes sync now`, so {from} sends back what it took and any conflict that raises shows here; {settle}run `orcnotes sync now` again to send each settle, and then connect here; `orcnotes sync show` gives each conflict.{first} If {from} is gone, or moved to {to}, {settle_paused}ask the user to connect here at their terminal with `--abandon-unsent`: on another service it goes ahead without what {from} never sent back, and if {to} is {from} moved, it drops nothing, and this machine sends its settles there and gets its writes back. Nothing was changed and the connect token is unused",
             held(holding, from)
         ),
     )

@@ -59,17 +59,24 @@ pub enum UnsentDeletes {
     Abandon(Vec<String>),
 }
 
-/// Whether a fresh connect that would drop writes to linked workspaces still
-/// unsent to the service this machine was on goes ahead (sync-service
-/// FR-041).
+/// Whether a connect goes ahead without what hasn't reached the service
+/// this machine was on, or come back from it: a fresh connect that would
+/// drop writes to linked workspaces still unsent there (sync-service
+/// FR-041), and a paused machine's switch to another service before that
+/// service has sent back its writes (the owner's "Settle first"; round 2
+/// of #251's review, M-A).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnsentWrites {
-    /// Refuse it with `SYNC_LINKED_UNSENT`, naming the workspaces.
+    /// Refuse the first with `SYNC_LINKED_UNSENT`, naming the workspaces,
+    /// and the second with `SYNC_CONFLICT_PENDING`, counting the writes.
     Refuse,
-    /// Go ahead for the linked workspaces with these global IDs: a person at
-    /// a terminal typed each one's name (`--abandon-unsent`). A write to
+    /// Go ahead for the linked workspaces with these global IDs, and
+    /// without the writes the service hasn't sent back: a person at a
+    /// terminal typed each workspace's name, and that service's address
+    /// when it hadn't sent some back (`--abandon-unsent`). A write to
     /// another linked workspace, as one recorded while the person was
-    /// typing, is still refused.
+    /// typing, is still refused, and so is a sync conflict this machine
+    /// could settle.
     Abandon(Vec<String>),
 }
 
@@ -305,6 +312,13 @@ fn late_unsent(error: Error, before: Option<&Connection>, leaving: Leaving<'_>) 
 /// `SYNC_LINKED_UNSENT`, unless `writes` abandons them (sync-service
 /// FR-041): before the token is taken when the connect is surely fresh, a
 /// removed connection or one that left sync, and otherwise after.
+///
+/// A paused machine's connect to another service is refused with
+/// `SYNC_CONFLICT_PENDING` while it holds a sync conflict it could settle,
+/// or writes the service it's paused on hasn't sent back, unless `writes`
+/// abandons those (the owner's "Settle first"; #251's review, rounds 1 and
+/// 2): at another address before the token is taken, and at the same
+/// address after, once the token shows another service there.
 pub fn connect(
     files: &Files,
     url: &str,
@@ -590,7 +604,7 @@ fn before_switch(
     let mut holding =
         orcnotes_core::Store::open(dir)?.read(orcnotes_core::sync::conflicts::before_switch)?;
     if matches!(writes, UnsentWrites::Abandon(_)) {
-        holding.unreturned = 0;
+        holding.unreturned = Default::default();
     }
     Ok(holding)
 }
