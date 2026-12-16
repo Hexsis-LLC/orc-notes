@@ -1307,19 +1307,17 @@ mod given_the_pcs_conflict_under_p1_when_it_is_added_again_without_removing_the_
     }
 }
 
-/// Round 2 of #245's review, M1: the pc's line conflicts in p1, then the pc
-/// leaves for another service.
+/// Round 2 of #245's review, M1, and round 1 of #251's, M3: the pc's line
+/// conflicts in p1, which only the pc settles, while the service still
+/// lists the mac; the pc pauses to move to another service. The owner's
+/// "Settle first" (2026-12-16): connecting to another service is refused
+/// while this machine holds a conflict it could settle.
 mod given_the_pcs_conflict_under_p1_when_it_switches_to_another_service {
     use super::*;
 
-    /// The service no longer lists the mac, so the pc shares `repo` on the
-    /// other service, and owns it there once its catch-up reaches its own
-    /// snapshot (sync-service FR-041, T6.12).
-    #[test]
-    fn then_it_settles_its_conflict_after_the_switch() {
+    /// The pc pauses, and connects to another service with `token`.
+    fn act() -> (Machines, String, SyncService, String, Value) {
         let (machines, id) = conflict_in_p1();
-        machines.service.remove(&machines.mac_uid);
-        machines.pc.ok(&["sync", "status"]);
         machines.pc.ok(&[
             "sync",
             "disconnect",
@@ -1328,15 +1326,116 @@ mod given_the_pcs_conflict_under_p1_when_it_switches_to_another_service {
         ]);
         let other = SyncService::start();
         let (_, token) = other.add_machine("pc");
-        connect(&machines.pc, &other, &token);
-        machines.pc.ok(&["sync", "now"]);
+        let args = connect_args(&other, &token);
+        let mut all = vec!["--json"];
+        all.extend(args.iter().map(String::as_str));
+        let connected = machines.pc.run(&all).json();
+        (machines, id, other, token, connected)
+    }
 
-        let settled = envelope(
+    #[test]
+    fn then_the_connect_is_refused_as_sync_conflict_pending() {
+        let (_, _, _, _, connected) = act();
+
+        assert_eq!(
+            connected["error"]["code"], "SYNC_CONFLICT_PENDING",
+            "{connected}"
+        );
+    }
+
+    #[test]
+    fn then_the_refusal_names_its_conflict() {
+        let (_, id, _, _, connected) = act();
+
+        assert_eq!(
+            connected["error"]["details"]["conflicts"],
+            serde_json::json!([id]),
+            "{connected}"
+        );
+    }
+
+    #[test]
+    fn then_the_refusal_says_a_conflict_over_the_users_words_needs_them() {
+        let (_, _, _, _, connected) = act();
+
+        assert!(
+            connected["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("--user-said"),
+            "{connected}"
+        );
+    }
+
+    /// The refused connect used nothing: once the pc settles, paused, as
+    /// when the old service is gone, a person connects it with the same
+    /// token, abandoning the settle it can't send.
+    #[test]
+    fn when_it_settles_paused_then_the_same_token_connects_it() {
+        let (machines, id, other, token, _) = act();
+        machines
+            .pc
+            .ok(&["sync", "settle", &id, "--drop", "--reason", WHY]);
+        let mut args = connect_args(&other, &token);
+        args.push("--abandon-unsent".to_owned());
+
+        let run = run_at_terminal(
             &machines.pc,
-            &["sync", "settle", &id, "--drop", "--reason", WHY],
+            &machines.pc.repo,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+            b"repo\n",
+            Stdout::Terminal,
         );
 
-        assert_eq!(settled["ok"], true, "{settled}");
+        assert_eq!(run.code, 0, "{run:?}");
+    }
+}
+
+/// Round 1 of #251's review, M3: as above, but the pc settles its conflict
+/// on the service first, as the refusal advises, and then switches.
+mod given_the_pc_settles_its_conflict_before_it_switches_to_another_service {
+    use super::*;
+
+    fn act() -> (Machines, String, Value) {
+        let (machines, id) = conflict_in_p1();
+        machines
+            .pc
+            .ok(&["sync", "settle", &id, "--drop", "--reason", WHY]);
+        machines.pc.ok(&["sync", "now"]);
+        machines.mac.ok(&["sync", "now"]);
+        machines.pc.ok(&[
+            "sync",
+            "disconnect",
+            "--reason",
+            "Moving to another service.",
+        ]);
+        let other = SyncService::start();
+        let (_, token) = other.add_machine("pc");
+        let args = connect_args(&other, &token);
+        let connected = envelope(
+            &machines.pc,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+        (machines, id, connected)
+    }
+
+    #[test]
+    fn then_it_connects_to_the_other_service() {
+        let (_, _, connected) = act();
+
+        assert_eq!(connected["ok"], true, "{connected}");
+    }
+
+    #[test]
+    fn then_the_mac_holds_the_conflict_settled() {
+        let (machines, id, _) = act();
+
+        let shown = data(&machines.mac, &["sync", "show", &id]);
+
+        assert_eq!(
+            shown["conflict"]["settled"]["settlement"], "drop",
+            "{shown}"
+        );
     }
 }
 

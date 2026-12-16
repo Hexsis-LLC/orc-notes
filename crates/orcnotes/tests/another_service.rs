@@ -1084,3 +1084,261 @@ mod given_the_pc_returns_to_s2_with_no_record_of_its_service {
         assert!(log_texts(&machines.pc).contains(&LINE.to_owned()));
     }
 }
+
+/// Runs `args` in `session` with `--json`, answering a context check, and
+/// requiring success: its data.
+fn w(env: &Env, session: &str, args: &[&str]) -> Value {
+    let mut all = vec!["--json", "--session", session];
+    all.extend_from_slice(args);
+    let mut written = env.run(&all).json();
+    if written["error"]["code"] == "CONTEXT_CHECK" {
+        env.ok(&["session", "check", "--session", session, "--have-all"]);
+        written = env.run(&all).json();
+    }
+    assert_eq!(written["ok"], true, "{all:?}: {written}");
+    written["data"].clone()
+}
+
+/// On s1 the mac deletes e1 while the pc's line about it is on its way, so
+/// the line conflicts in p1 as `sc<N>` on every machine. Its ID.
+fn conflict_over_e1(machines: &OnS1) -> String {
+    w(
+        &machines.mac,
+        "s1",
+        &["entry", "status", "e1", "dropped", "--reason", "Elsewhere."],
+    );
+    w(
+        &machines.mac,
+        "s1",
+        &["entry", "delete", "e1", "--reason", "Shipped."],
+    );
+    machines.mac.ok(&["sync", "now"]);
+    w(
+        &machines.pc,
+        "p1",
+        &["log", "add", "About e1.", "--entry", "e1"],
+    );
+    machines.sync_all();
+    envelope(&machines.mac, &["sync", "show"])["data"]["conflicts"][0]["id"]
+        .as_str()
+        .expect("the pc's line conflicts")
+        .to_owned()
+}
+
+/// #251's review round 1, M1: the mac holds `sc<N>` from s1, which the pc
+/// settled there; on s2, where the mac's snapshot decides `repo`, the pc's
+/// line about the mac's deleted e2 conflicts at s2's `seq` N too.
+mod given_s2_numbers_a_conflict_as_the_mac_numbered_one_on_s1 {
+    use super::*;
+
+    fn act() -> (OnS1, String, Value) {
+        let machines = on_s1(false);
+        for i in 0..20 {
+            w(&machines.mac, "s1", &["log", "add", &format!("Pad {i}.")]);
+        }
+        machines.sync_all();
+        let id = conflict_over_e1(&machines);
+        let n: i64 = id.trim_start_matches("sc").parse().unwrap();
+        machines
+            .pc
+            .ok(&["sync", "settle", &id, "--drop", "--reason", "e1 is gone."]);
+        machines.sync_all();
+        let s2 = SyncService::start();
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &s2, "pc");
+        for env in [&machines.pc, &machines.mac, &machines.pc] {
+            env.ok(&["sync", "now"]);
+        }
+        let added = w(
+            &machines.mac,
+            "s1",
+            &[
+                "entry",
+                "add",
+                "Second",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ],
+        );
+        let e2 = added["entry"]["id"].as_str().unwrap().to_owned();
+        machines.mac.ok(&["sync", "now"]);
+        machines.pc.ok(&["sync", "now"]);
+        w(
+            &machines.mac,
+            "s1",
+            &["entry", "status", &e2, "dropped", "--reason", "Elsewhere."],
+        );
+        w(
+            &machines.mac,
+            "s1",
+            &["entry", "delete", &e2, "--reason", "Shipped."],
+        );
+        machines.mac.ok(&["sync", "now"]);
+        let mut i = 0;
+        while s2.last_seq() < n - 1 {
+            w(
+                &machines.mac,
+                "s1",
+                &["log", "add", &format!("Pad {i} on s2.")],
+            );
+            machines.mac.ok(&["sync", "now"]);
+            i += 1;
+        }
+        envelope(
+            &machines.pc,
+            &["--session", "p1", "log", "add", "About e2.", "--entry", &e2],
+        );
+        let synced = envelope(&machines.mac, &["sync", "now"]);
+        (machines, id, synced)
+    }
+
+    /// A conflict raised is reported among `ignored`, with its refusal.
+    #[test]
+    fn when_the_mac_syncs_then_no_arrival_fails_on_the_database() {
+        let (_, _, synced) = act();
+
+        assert!(
+            !synced["data"]["ignored"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|ignored| ignored.as_str().unwrap().contains("database error")),
+            "{synced}"
+        );
+    }
+
+    #[test]
+    fn when_the_mac_syncs_then_it_lists_s2s_conflict_under_the_number() {
+        let (machines, id, _) = act();
+
+        let shown = data(&machines.mac, &["sync", "show"]);
+
+        assert_eq!(
+            shown["conflicts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|conflict| conflict["id"].clone())
+                .collect::<Vec<_>>(),
+            vec![Value::from(id)],
+            "{shown}"
+        );
+    }
+}
+
+/// #251's review round 1, M3, and the owner's "Settle first": the pc's line
+/// conflicts in p1 on s1, and the mac, which can't settle it, moves to s2
+/// first; the pc settles it on s1, which the mac never gets, and moves too.
+mod given_the_mac_moves_holding_the_pcs_conflict {
+    use super::*;
+
+    fn act() -> (OnS1, String, SyncService) {
+        let machines = on_s1(false);
+        let id = conflict_over_e1(&machines);
+        let s2 = SyncService::start();
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        machines
+            .pc
+            .ok(&["sync", "settle", &id, "--drop", "--reason", "e1 is gone."]);
+        machines.pc.ok(&["sync", "now"]);
+        move_to(&machines.pc, &s2, "pc");
+        for env in [&machines.pc, &machines.mac, &machines.pc] {
+            env.ok(&["sync", "now"]);
+        }
+        (machines, id, s2)
+    }
+
+    fn listed(machines: &OnS1) -> Value {
+        data(&machines.mac, &["sync", "show"])["conflicts"][0].clone()
+    }
+
+    #[test]
+    fn then_the_mac_lists_it_with_no_id() {
+        let (machines, _, _s2) = act();
+
+        assert_eq!(
+            listed(&machines)["id"],
+            Value::Null,
+            "{}",
+            listed(&machines)
+        );
+    }
+
+    #[test]
+    fn then_the_mac_marks_it_from_the_earlier_service() {
+        let (machines, _, _s2) = act();
+
+        assert_eq!(
+            listed(&machines)["earlier_service"],
+            true,
+            "{}",
+            listed(&machines)
+        );
+    }
+
+    #[test]
+    fn when_the_mac_settles_its_old_id_then_it_is_refused_naming_the_earlier_service() {
+        let (machines, id, _s2) = act();
+
+        let refused = envelope(
+            &machines.mac,
+            &["sync", "settle", &id, "--drop", "--reason", "Gone."],
+        );
+
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("earlier sync service"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn when_the_pc_logs_a_line_in_p1_then_the_mac_holds_it() {
+        let (machines, _, _s2) = act();
+        w(&machines.pc, "p1", &["log", "add", LINE]);
+
+        machines.pc.ok(&["sync", "now"]);
+        machines.mac.ok(&["sync", "now"]);
+
+        assert!(log_texts(&machines.mac).contains(&LINE.to_owned()));
+    }
+}
+
+/// #251's review round 1, M3: the pc's line conflicts in p1 and its
+/// conflict is still provisional, as one judged again in a rewind is until
+/// the service relays its operation back, so it has no ID and nothing
+/// settles it; s1 no longer lists the mac, and the pc moves to s2 and
+/// shares `repo` there.
+mod given_the_pc_moves_holding_a_provisional_conflict {
+    use super::*;
+
+    fn act() -> (OnS1, SyncService) {
+        let machines = on_s1(false);
+        conflict_over_e1(&machines);
+        rusqlite::Connection::open(machines.pc.data.join("orcnotes.db"))
+            .unwrap()
+            .execute("UPDATE sync_conflicts SET number = -1, seq = 0", [])
+            .unwrap();
+        machines.s1.remove(&machines.mac_uid);
+        machines.pc.ok(&["sync", "status"]);
+        let s2 = SyncService::start();
+        move_to(&machines.pc, &s2, "pc");
+        machines.pc.ok(&["sync", "now"]);
+        (machines, s2)
+    }
+
+    #[test]
+    fn when_it_logs_a_line_in_p1_then_the_line_is_logged() {
+        let (machines, _s2) = act();
+
+        let logged = envelope(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+
+        assert_eq!(logged["ok"], true, "{logged}");
+    }
+}

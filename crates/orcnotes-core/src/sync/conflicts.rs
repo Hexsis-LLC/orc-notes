@@ -13,6 +13,12 @@
 //! ahead of the service's number is logged at once with a provisional
 //! number, below zero, and given its number when the service relays it
 //! back. The log is this machine's own: never sent, nor rewound.
+//!
+//! A switch to another sync service makes every conflict here one from the
+//! earlier service ([`from_earlier_service`]): its number and `seq` move
+//! below zero, out of the new service's numbers, with `seq` below zero
+//! marking it, so it has no `sc<N>`, holds nothing, and nothing settles it
+//! (the owner's "Settle first", 2026-12-16).
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::sync::operation::{Envelope, Operation};
@@ -65,6 +71,10 @@ pub struct Conflict {
     /// machine's writes, and nothing here can settle it (round 3 of #245's
     /// review, L1).
     pub earlier_identity: bool,
+    /// Whether it was raised on a sync service this machine has since
+    /// switched from: it has no ID, holds nothing, and nothing settles it
+    /// (the owner's "Settle first", 2026-12-16).
+    pub earlier_service: bool,
     pub kind: String,
     pub code: String,
     pub message: String,
@@ -79,7 +89,16 @@ pub struct Conflict {
 impl Conflict {
     /// Its short ID, `sc<N>`, or none until it's numbered.
     pub fn id(&self) -> Option<String> {
-        (self.number > 0).then(|| format!("sc{}", self.number))
+        (self.number > 0 && !self.earlier_service).then(|| format!("sc{}", self.number))
+    }
+
+    /// The `sc<N>` it had on the earlier service, for one from there that
+    /// was numbered: its conflicting operation's number there.
+    pub fn earlier_id(&self) -> Option<String> {
+        self.earlier_service
+            .then(|| self.held.first().and_then(|held| held.seq))
+            .flatten()
+            .map(|seq| format!("sc{seq}"))
     }
 
     /// Whether it's a session's start refused because another machine's
@@ -177,7 +196,8 @@ fn holding(
     holds: impl Fn(&Conflict) -> Result<bool>,
 ) -> Result<Option<Conflict>> {
     for conflict in unsettled(conn)? {
-        if conflict.workspace == workspace
+        if !conflict.earlier_service
+            && conflict.workspace == workspace
             && conflict.session.as_deref() == Some(session)
             && holds(&conflict)?
         {
@@ -300,14 +320,15 @@ pub fn raise(
 /// its number, and a conflict holding it learns its `seq`.
 pub fn numbered(conn: &Connection, op: &str, seq: i64) -> Result<()> {
     conn.execute(
-        "UPDATE sync_conflicts SET number = ?2, seq = ?2 WHERE op = ?1 AND number < 0",
+        "UPDATE sync_conflicts SET number = ?2, seq = ?2 WHERE op = ?1 AND number < 0 AND seq >= 0",
         params![op, seq],
     )?;
     for conflict in unsettled(conn)? {
-        if conflict
-            .held
-            .iter()
-            .any(|held| held.op == op && held.seq.is_none())
+        if !conflict.earlier_service
+            && conflict
+                .held
+                .iter()
+                .any(|held| held.op == op && held.seq.is_none())
         {
             let held: Vec<Held> = conflict
                 .held
@@ -335,14 +356,15 @@ pub fn numbered(conn: &Connection, op: &str, seq: i64) -> Result<()> {
 /// of PR #212, H1).
 pub fn release(conn: &Connection, op: &str) -> Result<()> {
     conn.execute(
-        "DELETE FROM sync_conflicts WHERE op = ?1 AND number < 0",
+        "DELETE FROM sync_conflicts WHERE op = ?1 AND number < 0 AND seq >= 0",
         [op],
     )?;
     for conflict in unsettled(conn)? {
-        if conflict
-            .held
-            .iter()
-            .any(|held| held.op == op && held.seq.is_none())
+        if !conflict.earlier_service
+            && conflict
+                .held
+                .iter()
+                .any(|held| held.op == op && held.seq.is_none())
         {
             let held: Vec<Held> = conflict
                 .held
@@ -361,7 +383,8 @@ pub fn release(conn: &Connection, op: &str) -> Result<()> {
 const SELECT: &str = "SELECT c.id, c.number, c.op, w.gid, w.name, s.gid, s.name, c.code,
                              c.message, c.held_with, c.raised_at, c.settled_at,
                              c.settled_by_op, c.settlement,
-                             (SELECT m.gid FROM machines m WHERE m.id = s.machine_id)
+                             (SELECT m.gid FROM machines m WHERE m.id = s.machine_id),
+                             c.seq
                         FROM sync_conflicts c
                         JOIN workspaces w ON w.id = c.workspace_id
                         LEFT JOIN sessions s ON s.id = c.session_id";
@@ -388,6 +411,7 @@ fn read(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<
                 row.get::<_, Option<String>>(12)?,
                 row.get::<_, Option<String>>(13)?,
                 row.get::<_, Option<String>>(14)?,
+                row.get::<_, i64>(15)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -448,6 +472,7 @@ fn read(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<
                 machine_now,
                 session_machine_now,
                 earlier_identity,
+                earlier_service: row.15 < 0,
                 kind: held
                     .first()
                     .map(|held| held.kind.clone())
@@ -504,6 +529,71 @@ pub fn not_found(id: &str) -> Error {
             "no sync conflict here is {id}; `orcnotes sync show` lists the conflicts this machine holds"
         ),
     )
+}
+
+/// The unsettled conflicts this machine could settle: numbered ones of its
+/// own writes, as `sync settle` judges them, raised neither under an
+/// earlier identity nor on an earlier service.
+pub fn settleable(conn: &Connection) -> Result<Vec<Conflict>> {
+    let mut found = Vec::new();
+    for conflict in unsettled(conn)? {
+        if conflict.id().is_some()
+            && !conflict.earlier_identity
+            && crate::sync::identity::is_this_machine(conn, &conflict.machine)?
+        {
+            found.push(conflict);
+        }
+    }
+    Ok(found)
+}
+
+/// The refusal of a connect to `to`, another sync service than `from`,
+/// while this machine holds `pending`, conflicts it could settle: only
+/// `from` carries a settle to the other machines that hold them, so the
+/// agent settles them there first (the owner's "Settle first",
+/// 2026-12-16).
+pub fn settle_first(pending: &[Conflict], from: &str, to: &str) -> Error {
+    let ids: Vec<String> = pending.iter().filter_map(Conflict::id).collect();
+    let listed: Vec<String> = pending
+        .iter()
+        .filter_map(|conflict| {
+            conflict.id().map(|id| {
+                format!(
+                    "{id} (session '{}', workspace '{}')",
+                    conflict.session_name.as_deref().unwrap_or("?"),
+                    conflict.workspace_name
+                )
+            })
+        })
+        .collect();
+    Error::new(
+        ErrorCode::SyncConflictPending,
+        format!(
+            "this machine holds sync conflicts that only it can settle: {}; on {to}, another sync service, nothing could settle them, so settle each first and send the settle to {from}: run `orcnotes sync settle <id> --redo --reason <why>` or `--drop --reason <why>` (one over the user's words also needs fresh `--user-said <their words>`, so ask the user), then `orcnotes sync now` while connected to {from} (connect to it again first if this machine is paused), then connect here; `orcnotes sync show` gives each; nothing was changed and the connect token is unused",
+            listed.join(", ")
+        ),
+    )
+    .with_details(serde_json::json!({ "conflicts": ids, "service": from }))
+}
+
+/// Makes every conflict here one from the earlier sync service, as a
+/// switch to another service does: each number and `seq` move below every
+/// number here, out of the way of the numbers the new service gives, and a
+/// `seq` below zero marks it, so it has no ID, holds no session and no
+/// operation, and nothing settles it (the owner's "Settle first",
+/// 2026-12-16; round 1 of #251's review, M1).
+pub fn from_earlier_service(conn: &Connection) -> Result<()> {
+    let floor: i64 = conn.query_row(
+        "SELECT MIN(0, COALESCE(MIN(number), 0)) FROM sync_conflicts",
+        [],
+        |row| row.get(0),
+    )?;
+    conn.execute(
+        "UPDATE sync_conflicts SET number = ?1 - id WHERE number > 0",
+        [floor],
+    )?;
+    conn.execute("UPDATE sync_conflicts SET seq = number WHERE seq >= 0", [])?;
+    Ok(())
 }
 
 /// The unsettled conflict holding this machine's writes in the session with

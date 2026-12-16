@@ -832,7 +832,8 @@ pub(crate) fn ensure_no_conflicting_start(
     let held = orcnotes_core::sync::conflicts::unsettled(tx)?
         .into_iter()
         .find(|conflict| {
-            Some(&conflict.workspace) == gid.as_ref()
+            !conflict.earlier_service
+                && Some(&conflict.workspace) == gid.as_ref()
                 && conflict.kind == "session.start"
                 && conflict.machine_now == this_machine
                 && conflict.session_name.as_deref() == Some(name)

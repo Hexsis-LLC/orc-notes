@@ -402,6 +402,19 @@ pub fn connect_with(
             .as_ref()
             .is_some_and(|disconnect| disconnect.paused.is_none());
     let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
+    // Connecting to another service is refused while this machine holds a
+    // sync conflict it could settle, before the token is used, so the agent
+    // settles it on the service it was on first (the owner's "Settle
+    // first", 2026-12-16).
+    let was_on = current.connection.as_ref().or(current
+        .last_disconnect
+        .as_ref()
+        .and_then(|disconnect| disconnect.paused.as_ref()));
+    if let Some(was_on) = was_on
+        && was_on.service.url != url.as_str()
+    {
+        refuse_settleable(&database, &was_on.service.url, url.as_str())?;
+    }
     if surely_fresh && database.exists() {
         let store = orcnotes_core::Store::open(files.dir())?;
         orcnotes_core::sync::snapshot::refuse_linked_unsent(
@@ -460,6 +473,19 @@ pub fn connect_with(
             Leaving::NewIdentity
         }
     };
+    // The same service under another address is checked above only now
+    // that it's known.
+    if let Some(before) = before
+        && before.service.id != connection.service.id
+        && before.service.url == url.as_str()
+        && let Err(refusal) = refuse_settleable(&database, &before.service.url, url.as_str())
+    {
+        return Err(used_up(
+            &url,
+            &refusal,
+            "this machine is still not connected, with nothing shared or renumbered",
+        ));
+    }
     if let Some(waiting) = &waiting
         && backlog == Backlog::Fresh
     {
@@ -522,6 +548,25 @@ pub fn connect_with(
         backup: shared.backup,
         abandon_backup: shared.abandon_backup,
     })
+}
+
+/// Refuses a connect from the service at `from` to `to`, another, with
+/// `SYNC_CONFLICT_PENDING` while the database at `database` holds a sync
+/// conflict this machine could settle.
+fn refuse_settleable(database: &std::path::Path, from: &str, to: &str) -> Result<()> {
+    if !database.exists() {
+        return Ok(());
+    }
+    let dir = database.parent().unwrap_or(database);
+    let pending =
+        orcnotes_core::Store::open(dir)?.read(orcnotes_core::sync::conflicts::settleable)?;
+    if pending.is_empty() {
+        Ok(())
+    } else {
+        Err(orcnotes_core::sync::conflicts::settle_first(
+            &pending, from, to,
+        ))
+    }
 }
 
 /// What becomes of the operations this machine recorded since it was last
