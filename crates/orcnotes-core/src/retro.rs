@@ -401,7 +401,7 @@ fn versions(conn: &Connection, session: &Session) -> Result<Vec<VersionRow>> {
 ///   check that adds the trigger's link leaves one.
 ///
 /// A workflow-wide change names the same fields as an entry's own status
-/// change, so it still counts as a check here.
+/// change, so it still counts as a check here (#255).
 fn checks(version: &VersionRow) -> bool {
     const WITHOUT_CHECK: [&str; 6] = [
         "parent",

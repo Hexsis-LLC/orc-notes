@@ -824,9 +824,10 @@ mod given_an_entry_under_a_one_hour_rule_parked_on_another_checked_three_hours_a
 
         let total = report(&mut test, &s1).overdue.total_secs;
 
-        // `entry list --overdue` gives two hours, counted from the check,
-        // but e1 was parked until the unlink and the retro counts no parked
-        // time (FR-010): the session has been held over e1 since the unlink.
+        // The retro agrees with `entry list --overdue` on the span the
+        // session was held overdue, which starts at the unlink: e1 was
+        // parked before it, and FR-010 counts no parked time. The list's two
+        // hours are how long ago the rule ran out, counted from the check.
         assert!(within_a_minute(total, 1_800), "{total}");
     }
 

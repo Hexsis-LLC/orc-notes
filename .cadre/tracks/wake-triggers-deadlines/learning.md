@@ -198,9 +198,9 @@ At `27a74a2e` (main after #250), all headless with temporary data: Phase 6's CLI
 ### Task observations
 
 - **T9.1** (`da3e7b89`): the retro carries an entry's last check across versions that aren't one and passes it to `ParkTimes` in place of the version's time. `retro::checks` tells them apart by their changed fields, with no schema change. A version isn't a check when it names only links, the deadline, and the trigger and reason a removed "blocked by" link clears, names a link or the deadline, and leaves no trigger. A park written by a check adds the trigger's link but leaves a trigger, and `entry touch` names `touched`, so both still count as checks.
-- A workflow-wide change names the same fields as an entry's own status change, so the retro still counts it as a check, as it did before this track. Telling them apart would need a stored per-version fact.
+- A workflow-wide change names the same fields as an entry's own status change, so the retro still counts it as a check, as it did before this track. Telling them apart needs a stored per-version fact, a schema change: #255 tracks it, with the orchestrator's agreement to leave it out of this fix.
 - The two guard tests, a park written with the next step the entry has and a park cleared that way, pass on the code before the fix by design. Each was shown to fail by removing the condition it guards from `checks`.
-- After an unlink, `entry list --overdue` counts from the last check, so it gives the parked span too. The retro counts no parked time (FR-010), so it gives the time since the unlink. The two agree on the entry being overdue, not on the seconds.
+- After an unlink, the retro gives the time since the unlink, and `entry list --overdue` gives how long ago the rule ran out, counted from the last check. Review 2's "agree with `staleness::list_overdue`" means the same span the session was held overdue and the same ongoing flag, as the orchestrator read it: FR-010 keeps a parked entry from ever being overdue, the retro's overdue time included, so the held span starts at the unlink.
 
 ### Verification
 
