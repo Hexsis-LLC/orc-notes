@@ -3,8 +3,8 @@
   "trackId": "wake-triggers-deadlines",
   "title": "Wake triggers, deadlines, and the waiting view",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 2,
   "dependencies": [],
   "commits": {
@@ -56,6 +56,26 @@
       "bugs": [
         "tracks/wake-triggers-deadlines/bugs/review-2.md"
       ]
+    },
+    {
+      "cycle": 3,
+      "reviewedAt": "2026-12-16T11:05:32.283Z",
+      "outcome": "clean",
+      "executionId": "2026-12-16T06-52-08-051Z",
+      "planRevision": 4,
+      "graphDigest": "589ce28a7e92dfc48b3d6e3dc0fbd85520fdc251245413b190347255cc5371b6",
+      "reviewedHead": "531fcb2a82e0b198ff3ebced8fb502a55025938f",
+      "commitRange": "acc09524eb458d8f55de5c0e7c31dd73b8f5fc5e..531fcb2a82e0b198ff3ebced8fb502a55025938f",
+      "reviewEvidence": "Review cycle 3 of wake-triggers-deadlines (issue #140), reviewing execution 2026-12-16T06-52-08-051Z, range acc09524eb458d8f55de5c0e7c31dd73b8f5fc5e..531fcb2a82e0b198ff3ebced8fb502a55025938f, read at 051b1961 (Cadre bookkeeping only after the head), against spec revision 2 and AC-001 to AC-016, with extra attention on Phase 9's retro fix (PR #254). Cycle 2's bug retro-counts-non-check-versions is fixed: retro::checks (crates/orcnotes-core/src/retro.rs:391-424) tells a link or deadline version from a check by its changed fields, and overdue_time carries the last check across such versions (:684-695, :754). Every version writer was checked: only version::write_entry_version restarts entries.checked_at; link::link, link::unlink, link's move, entry add's versions on a linked entry and deadline::write don't, and no check write changes only links, the deadline and a cleared trigger (workflow-wide sweeps are #255, out of scope; an unlink of an already-finished trigger is #256, out of scope). A temporary probe test, removed afterwards, compared the retro's overdue time and ongoing flag with staleness::list_overdue in eight cases, and all agreed: a link write then a deadline write; a deadline set then cleared; a deadline write after a passed revisit fallback; unlinking a blocker that isn't the trigger on a parked entry; unlinking the trigger while the revisit fallback still parks; a related_to link written from the other entry; a link write followed by a touch; a trigger that finishes after a deadline write. The orchestrator's ruling holds: after an unlink that ends a trigger-only park the retro counts from the unlink, and its ongoing flag agrees with entry list --overdue. Cycle 1's fixes (BUG-001 retro trigger and revisit cut, BUG-002 app clock) still hold. cargo test -p orcnotes-core -p orcnotes passed 5,970 tests with 0 failed, on temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR. One Low was found and is not a track defect: workspace-set-usage-omits-deadline-warning, the hand-written override_usage of workspace set (crates/orcnotes/src/cli.rs:686-694) omits --deadline-warning | --clear-deadline-warning, which work and are listed correctly in --help's options. The orchestrator accepted it under the owner's standing rules: it is tracked as issue #259 and fixed outside the track as a quick change.",
+      "acceptedRisks": [
+        "workspace-set-usage-omits-deadline-warning (Low): workspace set's hand-written usage line (crates/orcnotes/src/cli.rs:686-694) omits --deadline-warning | --clear-deadline-warning, so its --help and usage errors don't name them; the flags work and --help's options list them. Accepted by the orchestrator under the owner's standing rules, not a track defect; tracked as https://github.com/Hexsis-LLC/orc-notes/issues/259 and fixed outside the track as a quick change."
+      ],
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "995f2c265cd5ea83d27e785cb5b4a52b5d688c2be19f5f06954a66692e391090",
+        "confirmedAt": "2026-12-16T11:10:55.202Z",
+        "method": "explicit-apply"
+      }
     }
   ],
   "history": [
@@ -86,6 +106,10 @@
     {
       "action": "implement",
       "commit": "op:implement-15ab08e59d5e7d506db360089eba2526"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-85a656d31e2293afd2e06b4d90460df3"
     }
   ]
 }
