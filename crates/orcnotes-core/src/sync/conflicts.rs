@@ -585,7 +585,18 @@ impl BeforeSwitch {
 
 /// [`BeforeSwitch`] here.
 pub fn before_switch(conn: &Connection) -> Result<BeforeSwitch> {
-    let unreturned = conn.query_row(
+    Ok(BeforeSwitch {
+        conflicts: settleable(conn)?,
+        unreturned: unreturned(conn)?,
+    })
+}
+
+/// How many of this machine's own operations the service it's on took and
+/// hasn't sent back, and those conflicting ahead of their number, which it
+/// hasn't either: until they're back, this machine doesn't know whether
+/// they conflict there.
+pub fn unreturned(conn: &Connection) -> Result<i64> {
+    Ok(conn.query_row(
         "SELECT COUNT(*) FROM (
              SELECT a.op FROM sync_applied a JOIN sync_outbox o ON o.op = a.op
               WHERE a.seq IS NULL AND o.sent_at IS NOT NULL
@@ -595,11 +606,7 @@ pub fn before_switch(conn: &Connection) -> Result<BeforeSwitch> {
               WHERE number < 0 AND seq = 0 AND settled_at IS NULL)",
         [],
         |row| row.get(0),
-    )?;
-    Ok(BeforeSwitch {
-        conflicts: settleable(conn)?,
-        unreturned,
-    })
+    )?)
 }
 
 /// What `holding` holds, in words: each conflict with the commands that

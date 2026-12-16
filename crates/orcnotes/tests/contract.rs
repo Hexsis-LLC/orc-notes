@@ -2188,7 +2188,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "sync disconnect",
-        "{disconnected:{at:_,machine_name:_,paused:_,reason:_,service_url:_}}",
+        "{disconnected:{at:_,machine_name:_,paused:_,reason:_,service_url:_,unreturned:_}}",
     ),
     (
         "sync status (not connected)",

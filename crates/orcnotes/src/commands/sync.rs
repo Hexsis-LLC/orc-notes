@@ -154,10 +154,33 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
                 json,
                 "orcnotes sync disconnect --reason <text> --abandon-deletes",
             )?;
+            // A machine that pauses catches up first, within the command's
+            // network budget, so the service sends back what it took of its
+            // writes, which a switch to another service waits for (the
+            // owner's "Settle first"; round 2 of #251's review). It never
+            // refuses: what didn't come back is said.
+            if let Ok(Some(connected)) = files.connection()
+                && connected.removed_at.is_none()
+            {
+                crate::copies::before_command(&files, &orcnotes_sync_client::Budget::per_command());
+            }
             let disconnect = connection::disconnect(&files, reason, unsent)?;
+            let unreturned = if disconnect.paused.is_some() {
+                unreturned(&files)?
+            } else {
+                0
+            };
             let text = if disconnect.paused.is_some() {
+                let back = if unreturned > 0 {
+                    format!(
+                        " {} hasn't sent back {unreturned} of its writes yet, as it couldn't catch up first, so it doesn't know yet whether they conflict there, and connecting to another service is refused until it has: connect to {} again and run `orcnotes sync now`, or, if it's gone, ask the user to connect at their terminal with `--abandon-unsent`.",
+                        disconnect.service_url, disconnect.service_url
+                    )
+                } else {
+                    String::new()
+                };
                 format!(
-                    "Disconnected this machine, {}, from {}, and forgot its token. It's paused, not gone: it keeps recording its writes, in its slot, to send when it connects again to {}, as it was; connecting to another service shares every workspace there afresh instead. To connect again, make a new connect token for it in the service's web UI and run `orcnotes sync connect {} --token <connect-token>`.",
+                    "Disconnected this machine, {}, from {}, and forgot its token. It's paused, not gone: it keeps recording its writes, in its slot, to send when it connects again to {}, as it was; connecting to another service shares every workspace there afresh instead. To connect again, make a new connect token for it in the service's web UI and run `orcnotes sync connect {} --token <connect-token>`.{back}",
                     disconnect.machine_name,
                     disconnect.service_url,
                     disconnect.service_url,
@@ -169,10 +192,9 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
                     disconnect.machine_name, disconnect.service_url, disconnect.service_url
                 )
             };
-            Ok(Output::new(
-                json!({ "disconnected": disconnect_json(&disconnect) }),
-                text,
-            ))
+            let mut disconnected = disconnect_json(&disconnect);
+            disconnected["unreturned"] = json!(unreturned);
+            Ok(Output::new(json!({ "disconnected": disconnected }), text))
         }
     }
 }
@@ -811,6 +833,19 @@ fn connection_json(connection: &Connection) -> Value {
         "connected_at": connection.connected_at,
         "removed_at": connection.removed_at,
     })
+}
+
+/// How many of this machine's writes the service it paused on hasn't sent
+/// back ([`orcnotes_core::sync::conflicts::unreturned`]).
+fn unreturned(files: &Files) -> orcnotes_core::Result<i64> {
+    if !files
+        .dir()
+        .join(orcnotes_core::store::DATABASE_FILE)
+        .exists()
+    {
+        return Ok(0);
+    }
+    orcnotes_core::Store::open(files.dir())?.read(orcnotes_core::sync::conflicts::unreturned)
 }
 
 fn disconnect_json(disconnect: &Disconnect) -> Value {

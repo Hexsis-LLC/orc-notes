@@ -1506,3 +1506,71 @@ mod given_the_pc_moves_holding_a_provisional_conflict {
         assert_eq!(logged["ok"], true, "{logged}");
     }
 }
+
+/// Round 2 of #251's review: a pausing `sync disconnect` catches up first,
+/// so the pc's line, which it wrote last, comes back from s1 before it
+/// pauses; no app is live.
+mod given_the_pc_pauses_right_after_a_write {
+    use super::*;
+
+    fn act() -> Value {
+        let machines = on_s1(false);
+        machines.pc.close_app();
+        w(&machines.pc, "p1", &["log", "add", LINE]);
+        let s2 = SyncService::start();
+        let (_, token) = s2.add_machine("pc");
+        switch_to(&machines.pc, &s2, &token)
+    }
+
+    #[test]
+    fn when_it_connects_to_s2_then_it_connects() {
+        let connected = act();
+
+        assert_eq!(connected["ok"], true, "{connected}");
+    }
+}
+
+/// Round 2 of #251's review: as above, but s1 stops answering before the
+/// pc pauses, so its line doesn't come back.
+mod given_the_pc_pauses_right_after_a_write_while_s1_doesnt_answer {
+    use super::*;
+
+    fn act(json: bool) -> support::Run {
+        let mut machines = on_s1(false);
+        machines.pc.close_app();
+        w(&machines.pc, "p1", &["log", "add", LINE]);
+        machines.s1.stop();
+        let mut args = vec!["sync", "disconnect", "--reason", "Moving to s2."];
+        if json {
+            args.insert(0, "--json");
+        }
+        machines.pc.run(&args)
+    }
+
+    #[test]
+    fn then_it_pauses() {
+        let disconnected = act(true).json();
+
+        assert_eq!(
+            disconnected["data"]["disconnected"]["paused"], true,
+            "{disconnected}"
+        );
+    }
+
+    #[test]
+    fn then_it_counts_the_write_s1_hasnt_sent_back() {
+        let disconnected = act(true).json();
+
+        assert_eq!(
+            disconnected["data"]["disconnected"]["unreturned"], 1,
+            "{disconnected}"
+        );
+    }
+
+    #[test]
+    fn then_its_line_says_s1_hasnt_sent_its_write_back() {
+        let run = act(false);
+
+        assert!(run.stdout.contains("hasn't sent back"), "{run:?}");
+    }
+}
