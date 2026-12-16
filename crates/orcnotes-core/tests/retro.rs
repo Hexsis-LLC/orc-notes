@@ -633,6 +633,296 @@ mod given_an_entry_under_a_one_hour_rule_parked_on_another_five_hours_ago {
     }
 }
 
+/// Gives `doing` in the `work` workflow a one-hour staleness rule.
+fn one_hour_rule_on_doing(test: &mut TestWorkspace) {
+    sql(
+        test,
+        "UPDATE statuses SET check_within_secs = 3600
+          WHERE name = 'doing' AND workflow_id = (SELECT id FROM workflows WHERE name = 'work');",
+    );
+}
+
+/// Moves entry `number`'s last check to `offset` from now.
+fn age_check(test: &mut TestWorkspace, number: i64, offset: &str) {
+    sql(
+        test,
+        &format!(
+            "UPDATE entries SET checked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '{offset}')
+              WHERE number = {number};"
+        ),
+    );
+}
+
+/// The entries `entry list --overdue` lists, with how long each is overdue.
+fn listed_overdue(test: &mut TestWorkspace) -> Vec<(String, i64)> {
+    let workspace = test.workspace.clone();
+    test.read(|tx| {
+        orcnotes_core::staleness::list_overdue(tx, &workspace, &entry::ListFilter::default())
+    })
+    .into_iter()
+    .map(|item| (item.entry.id, item.overdue_by))
+    .collect()
+}
+
+/// The entries the retro lists as still overdue.
+fn still_overdue(report: &Report) -> Vec<String> {
+    report
+        .overdue
+        .longest
+        .iter()
+        .filter(|time| time.ongoing)
+        .map(|time| time.entry.clone())
+        .collect()
+}
+
+// A deadline write records a version but isn't a check, so the retro counts
+// the rule from the last check before it, as `entry list --overdue` does
+// (review cycle 2, BUG-001).
+mod given_an_entry_under_a_one_hour_rule_checked_ninety_minutes_ago_whose_deadline_was_set_forty_minutes_ago {
+    use super::*;
+
+    /// e1 in `doing` under a one-hour rule, checked 90 minutes ago, with a
+    /// deadline set 40 minutes ago.
+    fn setup_deadline() -> (TestWorkspace, Session) {
+        let (mut test, s1) = setup();
+        add_entry(&mut test, &s1, "build", "work", "doing");
+        one_hour_rule_on_doing(&mut test);
+        start_a_day_ago(&mut test);
+        age_versions(&mut test, 1, "-90 minutes");
+        age_check(&mut test, 1, "-90 minutes");
+        let workspace = test.workspace.clone();
+        test.write(|tx| {
+            orcnotes_core::deadline::set(
+                tx,
+                &workspace,
+                &s1,
+                "e1",
+                "3d",
+                orcnotes_core::deadline::Given::default(),
+            )
+        });
+        age_version(&mut test, 1, 2, "-40 minutes");
+        (test, s1)
+    }
+
+    #[test]
+    fn when_its_retro_is_read_then_its_overdue_time_is_how_long_entry_list_overdue_has_listed_it() {
+        let (mut test, s1) = setup_deadline();
+
+        let total = report(&mut test, &s1).overdue.total_secs;
+        let listed = listed_overdue(&mut test);
+
+        // Overdue from the check plus the rule, 30 minutes ago.
+        assert!(
+            listed.len() == 1 && within_a_minute(total, listed[0].1),
+            "retro {total}, listed {listed:?}"
+        );
+    }
+
+    #[test]
+    fn when_its_retro_is_read_then_it_is_listed_as_still_overdue_as_entry_list_overdue_lists_it() {
+        let (mut test, s1) = setup_deadline();
+
+        let report = report(&mut test, &s1);
+        let listed: Vec<String> = listed_overdue(&mut test)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+
+        assert_eq!(
+            (still_overdue(&report), listed),
+            (vec!["e1".to_owned()], vec!["e1".to_owned()])
+        );
+    }
+}
+
+// A link write records a version but isn't a check (ADR 0005, amended).
+mod given_an_entry_under_a_one_hour_rule_checked_ninety_minutes_ago_and_linked_forty_minutes_ago {
+    use super::*;
+
+    /// e1 in `doing` under a one-hour rule, checked 90 minutes ago, blocked
+    /// by e2 since 40 minutes ago.
+    fn setup_linked() -> (TestWorkspace, Session) {
+        let (mut test, s1) = setup();
+        add_entry(&mut test, &s1, "build", "work", "doing");
+        add_entry(&mut test, &s1, "review", "work", "doing");
+        one_hour_rule_on_doing(&mut test);
+        start_a_day_ago(&mut test);
+        age_versions(&mut test, 1, "-90 minutes");
+        age_check(&mut test, 1, "-90 minutes");
+        let workspace = test.workspace.clone();
+        test.write(|tx| {
+            orcnotes_core::link::link(
+                tx,
+                &workspace,
+                &s1,
+                "e1",
+                orcnotes_core::link::LinkKind::BlockedBy,
+                "e2",
+            )
+        });
+        age_version(&mut test, 1, 2, "-40 minutes");
+        (test, s1)
+    }
+
+    #[test]
+    fn when_its_retro_is_read_then_its_overdue_time_is_how_long_entry_list_overdue_has_listed_it() {
+        let (mut test, s1) = setup_linked();
+
+        let total = report(&mut test, &s1).overdue.total_secs;
+        let listed = listed_overdue(&mut test);
+
+        assert!(
+            listed.len() == 1 && within_a_minute(total, listed[0].1),
+            "retro {total}, listed {listed:?}"
+        );
+    }
+}
+
+// Unlinking an entry's trigger ends its park without a check, so the entry
+// is overdue at once when its last check is older than its rule (review
+// cycle 2, BUG-001).
+mod given_an_entry_under_a_one_hour_rule_parked_on_another_checked_three_hours_ago_and_unlinked_from_it_half_an_hour_ago {
+    use super::*;
+
+    /// e1 parked on e2 with no revisit time, under a one-hour rule, checked
+    /// three hours ago, and unlinked from e2 half an hour ago.
+    fn setup_unlinked() -> (TestWorkspace, Session) {
+        let (mut test, s1) = setup();
+        add_entry(&mut test, &s1, "build", "work", "doing");
+        add_entry(&mut test, &s1, "review", "work", "doing");
+        let workspace = test.workspace.clone();
+        let park = orcnotes_core::park::ParkGiven {
+            wake_on: Some("e2"),
+            reason: Some("Waits on the review."),
+            ..Default::default()
+        };
+        let next = NextStep::new("Ship it after the review.", "agent").unwrap();
+        test.write(|tx| entry::set_next_step_with(tx, &workspace, &s1, "e1", &next, park));
+        one_hour_rule_on_doing(&mut test);
+        start_a_day_ago(&mut test);
+        age_versions(&mut test, 1, "-3 hours");
+        age_check(&mut test, 1, "-3 hours");
+        test.write(|tx| {
+            orcnotes_core::link::unlink(
+                tx,
+                &workspace,
+                &s1,
+                "e1",
+                orcnotes_core::link::LinkKind::BlockedBy,
+                Some("e2"),
+                &reason("The review isn't needed."),
+            )
+        });
+        age_version(&mut test, 1, 3, "-30 minutes");
+        (test, s1)
+    }
+
+    #[test]
+    fn when_its_retro_is_read_then_its_overdue_time_runs_from_the_unlink() {
+        let (mut test, s1) = setup_unlinked();
+
+        let total = report(&mut test, &s1).overdue.total_secs;
+
+        // `entry list --overdue` gives two hours, counted from the check,
+        // but e1 was parked until the unlink and the retro counts no parked
+        // time (FR-010): the session has been held over e1 since the unlink.
+        assert!(within_a_minute(total, 1_800), "{total}");
+    }
+
+    #[test]
+    fn when_its_retro_is_read_then_it_is_listed_as_still_overdue_as_entry_list_overdue_lists_it() {
+        let (mut test, s1) = setup_unlinked();
+
+        let report = report(&mut test, &s1);
+        let listed: Vec<String> = listed_overdue(&mut test)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+
+        assert_eq!(
+            (still_overdue(&report), listed),
+            (vec!["e1".to_owned()], vec!["e1".to_owned()])
+        );
+    }
+}
+
+// A park written with the next step the entry has is a check, even when it
+// adds the trigger's "blocked by" link, and so is clearing it that way: the
+// retro restarts the rule at each, as the last check does.
+mod given_an_entry_under_a_one_hour_rule_added_a_hundred_minutes_ago_and_parked_on_another_with_its_next_step_eighty_minutes_ago {
+    use super::*;
+
+    /// Writes e1's next step again with `park`, as a write of `test`.
+    fn next_again(test: &mut TestWorkspace, s1: &Session, park: orcnotes_core::park::ParkGiven) {
+        let workspace = test.workspace.clone();
+        let next = support::next_step();
+        test.write(|tx| entry::set_next_step_with(tx, &workspace, s1, "e1", &next, park));
+    }
+
+    /// e1 added 100 minutes ago under a one-hour rule, and parked on e2 80
+    /// minutes ago by a write of the next step it has.
+    fn setup_parked() -> (TestWorkspace, Session) {
+        let (mut test, s1) = setup();
+        add_entry(&mut test, &s1, "build", "work", "doing");
+        add_entry(&mut test, &s1, "review", "work", "doing");
+        one_hour_rule_on_doing(&mut test);
+        start_a_day_ago(&mut test);
+        age_versions(&mut test, 1, "-100 minutes");
+        let park = orcnotes_core::park::ParkGiven {
+            wake_on: Some("e2"),
+            reason: Some("Waits on the review."),
+            ..Default::default()
+        };
+        next_again(&mut test, &s1, park);
+        age_version(&mut test, 1, 2, "-80 minutes");
+        age_check(&mut test, 1, "-80 minutes");
+        (test, s1)
+    }
+
+    #[test]
+    fn when_it_was_unlinked_from_the_other_half_an_hour_ago_then_its_overdue_time_is_how_long_entry_list_overdue_has_listed_it()
+     {
+        let (mut test, s1) = setup_parked();
+        let workspace = test.workspace.clone();
+        test.write(|tx| {
+            orcnotes_core::link::unlink(
+                tx,
+                &workspace,
+                &s1,
+                "e1",
+                orcnotes_core::link::LinkKind::BlockedBy,
+                Some("e2"),
+                &reason("The review isn't needed."),
+            )
+        });
+        age_version(&mut test, 1, 3, "-30 minutes");
+
+        let total = report(&mut test, &s1).overdue.total_secs;
+        let listed = listed_overdue(&mut test);
+
+        // Overdue from the park plus the rule, 20 minutes ago.
+        assert!(
+            listed.len() == 1 && within_a_minute(total, listed[0].1),
+            "retro {total}, listed {listed:?}"
+        );
+    }
+
+    #[test]
+    fn when_its_next_step_cleared_its_park_half_an_hour_ago_then_its_overdue_time_is_none_as_entry_list_overdue_lists_none()
+     {
+        let (mut test, s1) = setup_parked();
+        next_again(&mut test, &s1, orcnotes_core::park::ParkGiven::default());
+        age_version(&mut test, 1, 3, "-30 minutes");
+        age_check(&mut test, 1, "-30 minutes");
+
+        let total = report(&mut test, &s1).overdue.total_secs;
+        let listed = listed_overdue(&mut test);
+
+        assert_eq!((total, listed), (0, vec![]));
+    }
+}
+
 mod given_an_entry_waiting_on_the_human_since_two_hours_ago {
     use super::*;
 

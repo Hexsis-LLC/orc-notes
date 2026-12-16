@@ -388,6 +388,41 @@ fn versions(conn: &Connection, session: &Session) -> Result<Vec<VersionRow>> {
     Ok(versions)
 }
 
+/// Whether `version` restarted its entry's last check, which the staleness
+/// rule counts from (`entries.checked_at`, restarted only by
+/// [`crate::version::write_entry_version`]). A link write and a deadline
+/// write record a version without a check, and their changed fields tell
+/// them apart (review cycle 2 of wake-triggers-deadlines, BUG-001):
+///
+/// - each names only the links (`parent`, `blocked_by`, `related_to`), the
+///   deadline, and the trigger and reason a removed "blocked by" link clears;
+/// - each names a link or the deadline;
+/// - a link write only ever clears the trigger, while a park written by a
+///   check that adds the trigger's link leaves one.
+///
+/// A workflow-wide change names the same fields as an entry's own status
+/// change, so it still counts as a check here.
+fn checks(version: &VersionRow) -> bool {
+    const WITHOUT_CHECK: [&str; 6] = [
+        "parent",
+        "blocked_by",
+        "related_to",
+        "deadline_at",
+        "wake_on",
+        "park_reason",
+    ];
+    let named = |field: &str| version.changed.iter().any(|name| name == field);
+    let only_links_or_deadline = version
+        .changed
+        .iter()
+        .all(|field| WITHOUT_CHECK.contains(&field.as_str()));
+    let names_link_or_deadline = ["parent", "blocked_by", "related_to", "deadline_at"]
+        .into_iter()
+        .any(named);
+    let clears_trigger_only = !named("wake_on") || version.snapshot.wake_on.is_none();
+    !(only_links_or_deadline && names_link_or_deadline && clears_trigger_only)
+}
+
 /// Whether `version` moved its entry from a done-group status to an
 /// unfinished one, after `before`, by `entry reopen` or any other path.
 fn reopens(before: Option<&VersionRow>, version: &VersionRow) -> bool {
@@ -623,8 +658,9 @@ fn summarize(spans: BTreeMap<i64, (i64, String, i64, bool)>) -> TimeSummary {
 /// each version until its next version or now, an unfinished entry isn't
 /// overdue while parked, and once its park ends, at the earlier of its
 /// revisit time and its trigger's finish, it is overdue from its rule's time
-/// after the latest of the version and whichever of the two had passed by
-/// each moment (wake-triggers-deadlines FR-008, FR-010).
+/// after the latest of its last check as that version left it ([`checks`])
+/// and whichever of the two had passed by each moment
+/// (wake-triggers-deadlines FR-008, FR-010).
 fn overdue_time(
     conn: &Connection,
     session: &Session,
@@ -645,10 +681,18 @@ fn overdue_time(
     let versions = versions(conn, session)?;
     let mut spans: BTreeMap<i64, (i64, String, i64, bool)> = BTreeMap::new();
     let mut triggers: BTreeMap<(i64, Option<i64>), Option<String>> = BTreeMap::new();
+    // The entry and the time of its last check, carried across the versions
+    // that aren't one.
+    let mut last_check: Option<(i64, &str)> = None;
     for (index, version) in versions.iter().enumerate() {
         let next = versions
             .get(index + 1)
             .filter(|next| next.entry_row == version.entry_row);
+        let checked_at = match last_check {
+            Some((row, at)) if row == version.entry_row && !checks(version) => at,
+            _ => version.written_at.as_str(),
+        };
+        last_check = Some((version.entry_row, checked_at));
         let snapshot = &version.snapshot;
         if snapshot.deleted || snapshot.status_group == crate::types::StatusGroup::Done {
             continue;
@@ -707,7 +751,7 @@ fn overdue_time(
             if park.is_parked_at(start) {
                 continue;
             }
-            let Some(overdue_from) = plus(&park.counts_from_at(from, start), *rule) else {
+            let Some(overdue_from) = plus(&park.counts_from_at(checked_at, start), *rule) else {
                 continue;
             };
             let overdue_from = std::cmp::max(overdue_from.as_str(), start);
