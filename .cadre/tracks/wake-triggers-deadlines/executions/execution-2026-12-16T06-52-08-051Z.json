@@ -13,8 +13,8 @@
   "schemaVersion": 1,
   "executionId": "2026-12-16T06-52-08-051Z",
   "trackId": "wake-triggers-deadlines",
-  "status": "in_progress",
-  "checkpoint": "P10:completed",
+  "status": "completed",
+  "checkpoint": "completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -26,8 +26,8 @@
   "graphDigest": "589ce28a7e92dfc48b3d6e3dc0fbd85520fdc251245413b190347255cc5371b6",
   "baseCommit": "acc09524eb458d8f55de5c0e7c31dd73b8f5fc5e",
   "startedAt": "2026-12-16T06:52:08.051Z",
-  "completedAt": null,
-  "headCommit": null,
+  "completedAt": "2026-12-16T10:25:25.668Z",
+  "headCommit": "531fcb2a82e0b198ff3ebced8fb502a55025938f",
   "nodes": {
     "P1": {
       "id": "P1",
