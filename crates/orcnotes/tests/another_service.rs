@@ -1841,6 +1841,27 @@ mod given_the_box_moves_holding_the_pcs_conflict_before_the_mac {
         assert_eq!(conflicts(&machines.bx)[0]["session"], "p1");
     }
 
+    /// Read from the database: `sync show` would name p1 from the held
+    /// operation even with no session row (fix-only review of #251, L1).
+    #[test]
+    fn then_the_box_keeps_it_on_p1s_row() {
+        use rusqlite::OptionalExtension;
+        let (machines, _s2) = act();
+
+        let rows = rusqlite::Connection::open(machines.bx.data.join("orcnotes.db"))
+            .unwrap()
+            .query_row(
+                "SELECT s.gid = (SELECT gid FROM sessions WHERE name = 'p1')
+                   FROM sync_conflicts c JOIN sessions s ON s.id = c.session_id",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .optional()
+            .unwrap();
+
+        assert_eq!(rows, Some(true));
+    }
+
     #[test]
     fn then_the_box_names_the_pc_as_its_machine() {
         let (machines, _s2) = act();
