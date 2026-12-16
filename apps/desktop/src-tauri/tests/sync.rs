@@ -174,6 +174,38 @@ mod given_a_connected_machine {
         }
     }
 
+    /// sync-service FR-050, review round 1 of PR #264, L1: the list the
+    /// stream hears keeps each machine's reported version in `sync.json`,
+    /// for `workspace link`.
+    #[test]
+    fn when_the_worker_starts_then_sync_json_keeps_this_machines_reported_version() {
+        let connected = connected();
+        let files = cli_files(&connected.state);
+        let mut settings = files.read().unwrap();
+        for machine in &mut settings.connection.as_mut().unwrap().machines {
+            machine.version = None;
+        }
+        files.write(&settings).unwrap();
+        let kept = || {
+            files
+                .connection()
+                .unwrap()
+                .unwrap()
+                .machines
+                .into_iter()
+                .find(|machine| machine.id == connected.uid)
+                .and_then(|machine| machine.version)
+        };
+
+        start_worker(&connected.state);
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while kept().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(kept().is_some());
+    }
+
     #[test]
     fn when_another_machine_is_added_then_the_worker_sees_it() {
         let connected = connected();

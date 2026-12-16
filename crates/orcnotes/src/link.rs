@@ -10,7 +10,9 @@
 use crate::context::Context;
 use crate::copies;
 use crate::holders::{Copy, Holder, Holdings, Linked, Machine};
+use orcnotes_core::sync::links::{self, Link};
 use orcnotes_core::sync::operation::Ref;
+use orcnotes_core::sync::settings;
 use orcnotes_core::types::Reason;
 use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{Error, ErrorCode, Result, Store};
@@ -116,12 +118,28 @@ pub fn link(ctx: &mut Context, name: &str, machine: Option<&str>, reason: &str) 
         });
     }
     // `workspace::link` refuses a checkout with its own workspace here.
-    if let (_, Some(_)) = &here
+    if let (_, Some(received)) = &here
         && machine.is_none()
     {
         // Recorded like any link, so the other machines count this one as
         // linking it (review of PR #209, L1).
         let this = orcnotes_core::sync::settings::Files::in_dir(&data).connection()?;
+        // That link joins the workspace of the machine whose copy here
+        // holds its global ID, so the versions are checked as for any link
+        // (review round 2 of PR #264, L-e). One no copy holds has no other
+        // machine here to check.
+        if let Some(connection) = &this
+            && let Some(gid) = ctx.read_db(|tx| workspace::gid(tx, received))?
+            && let Some((copy, linking)) = copy_holding(&held, &gid)?
+        {
+            check_versions(
+                connection,
+                &copy,
+                received,
+                &linking,
+                &format!("orcnotes workspace link {name} --reason {WHY}"),
+            )?;
+        }
         let linked = ctx.store_write(|tx| {
             let linked = workspace::link(tx, &root, name)?;
             if let (Some(this), Some(gid)) = (&this, workspace::gid(tx, &linked)?) {
@@ -187,10 +205,11 @@ pub fn link(ctx: &mut Context, name: &str, machine: Option<&str>, reason: &str) 
                 [found.id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
-            Ok((found, remote, gid))
+            let linking = links::of(tx, found.id)?;
+            Ok((found, remote, gid, linking))
         })?
     };
-    let (theirs, stored_remote, their_gid) = found;
+    let (theirs, stored_remote, their_gid, linking) = found;
     let advice = format!(
         "orcnotes workspace link {} --machine {} --reason {WHY}",
         theirs.name, copy.machine.name
@@ -289,7 +308,159 @@ pub fn link(ctx: &mut Context, name: &str, machine: Option<&str>, reason: &str) 
             "machine": copy.machine.name,
         })));
     }
+    check_versions(&connection, &copy, &theirs, &linking, &advice)?;
     move_here(ctx, &held, &copy, &theirs, &root, &this, &reason)
+}
+
+/// Refuses the link while a machine that owns or links `theirs` may be on
+/// a version of Orc Notes before the one linked workspaces need
+/// (sync-service FR-050): its owning machine, whose copy holds it, and each
+/// machine `linking` names.
+///
+/// Each is judged by the version the sync service last listed for it in
+/// `sync.json`. A listed machine whose version this machine doesn't know,
+/// or that isn't a version, is refused too, never taken for current: a
+/// `sync.json` 0.6.0 wrote keeps no versions until `orcnotes sync now`
+/// reads the list again (review round 1 of PR #264, H1). A machine the
+/// service no longer lists isn't counted: it writes nothing more, so it
+/// can't diverge, and no update of it could ever let the link go ahead.
+fn check_versions(
+    connection: &settings::Connection,
+    copy: &Copy,
+    theirs: &Workspace,
+    linking: &[Link],
+    advice: &str,
+) -> Result<()> {
+    let this_version = orcnotes_core::VERSION;
+    let mut ids: Vec<String> = vec![copy.machine.id.clone()];
+    for link in linking {
+        if !ids.contains(&link.machine) {
+            ids.push(link.machine.clone());
+        }
+    }
+    ids.retain(|id| *id != connection.machine.id);
+    // Each machine to update, with the version it last reported, and each
+    // whose version this machine doesn't know.
+    let mut older: Vec<(String, String)> = Vec::new();
+    let mut unknown: Vec<String> = Vec::new();
+    for id in &ids {
+        // A machine the service no longer lists isn't counted.
+        let Some(machine) = connection.machines.iter().find(|machine| machine.id == *id) else {
+            continue;
+        };
+        // An empty version says nothing, as none doesn't (review round 2 of
+        // PR #264, L-c).
+        let version = machine
+            .version
+            .as_deref()
+            .map(str::trim)
+            .filter(|version| !version.is_empty());
+        match version {
+            Some(version) if links::update_required(version, this_version) => {
+                older.push((machine.name.clone(), version.to_owned()));
+            }
+            Some(_) => {}
+            None => unknown.push(machine.name.clone()),
+        }
+    }
+    if older.is_empty() && unknown.is_empty() {
+        return Ok(());
+    }
+    let needed = links::needed(this_version);
+    let ws = &theirs.name;
+    // The requirement once, then what this machine knows of each machine
+    // that falls short (review round 2 of PR #264, L-b).
+    let mut facts: Vec<String> = older
+        .iter()
+        .map(|(name, version)| format!("{name} last reported {version}"))
+        .collect();
+    if !unknown.is_empty() {
+        facts.push(format!(
+            "this machine doesn't know which version {} last reported",
+            and_list(&unknown)
+        ));
+    }
+    let mut what_to_do = if older.is_empty() {
+        format!(
+            "run `orcnotes sync now` here, which reads each machine's version from the sync service, then `{advice}` again"
+        )
+    } else {
+        let names: Vec<String> = older.iter().map(|(name, _)| name.clone()).collect();
+        let on = if names.len() == 1 {
+            names[0].clone()
+        } else {
+            format!("each of {}", and_list(&names))
+        };
+        format!(
+            "update Orc Notes on {on} and run `orcnotes sync now` there, then run `orcnotes sync now` here and `{advice}` again"
+        )
+    };
+    // The service may never have heard a version from it, which no `sync
+    // now` here can learn (review round 2 of PR #264, L-a).
+    if !unknown.is_empty() {
+        let (still, has, it) = if unknown.len() == 1 {
+            ("it's", "hasn't", "it")
+        } else {
+            ("they're", "haven't", "them")
+        };
+        what_to_do.push_str(&format!(
+            "; if {still} still unknown after that, {} {has} reported a version; have {it} run `orcnotes sync now`",
+            and_list(&unknown)
+        ));
+    }
+    let machines: Vec<serde_json::Value> = older
+        .iter()
+        .map(|(name, version)| json!({"name": name, "version": version}))
+        .chain(
+            unknown
+                .iter()
+                .map(|name| json!({"name": name, "version": null})),
+        )
+        .collect();
+    Err(Error::new(
+        ErrorCode::MachineUpdateRequired,
+        format!(
+            "every machine that owns or links '{ws}' needs Orc Notes {needed} or later: {}, so this checkout isn't linked to '{ws}'; {what_to_do}",
+            and_list(&facts)
+        ),
+    )
+    .with_details(json!({
+        "workspace": ws,
+        "machine": copy.machine.name,
+        "needed": needed,
+        "machines": machines,
+    })))
+}
+
+/// The copy here that holds the workspace with global ID `gid`, with the
+/// machines that link it there.
+fn copy_holding(held: &Holdings, gid: &str) -> Result<Option<(Copy, Vec<Link>)>> {
+    for copy in &held.copies {
+        let Ok(mut store) = copy.open() else {
+            continue;
+        };
+        let linking = store.read(|tx| {
+            let id: Option<i64> = tx
+                .query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
+                    row.get(0)
+                })
+                .optional()?;
+            id.map(|id| links::of(tx, id)).transpose()
+        })?;
+        if let Some(linking) = linking {
+            return Ok(Some((copy.clone(), linking)));
+        }
+    }
+    Ok(None)
+}
+
+/// `names` for text: "mac", "mac and pc", "mac, pc and box".
+fn and_list(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
 }
 
 /// Whether `machine`, as `--machine` gives it, names `known`.

@@ -8,10 +8,39 @@
 //! keeps a row for it, with `first` set, since it no longer holds its copy.
 
 use crate::error::Result;
+use crate::semver;
 use crate::sync::operation::{self, Body, MachineInfo, New, Operation, Ref, WorkspaceLink};
 use crate::sync::scope;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
+
+/// The release from which machines may own or link a linked workspace
+/// (sync-service FR-050): an older build keeps no undo log, so it couldn't
+/// rewind its own writes beneath another machine's.
+pub const LINKED_RELEASE: &str = "0.7.0";
+
+/// The oldest version a machine that owns or links a linked workspace may
+/// last have reported, for a build on version `this`: [`LINKED_RELEASE`],
+/// or `this` itself while it's older, so builds made before the release
+/// still link each other.
+pub fn needed(this: &str) -> &str {
+    if semver::is_newer(LINKED_RELEASE, this) {
+        this
+    } else {
+        LINKED_RELEASE
+    }
+}
+
+/// Whether a machine that last reported version `reported` has to update
+/// before a build on version `this` links a workspace it owns or links
+/// (sync-service FR-050). A report that isn't a version can't be shown to
+/// be new enough, so it has to (review round 1 of PR #264, L3).
+pub fn update_required(reported: &str, this: &str) -> bool {
+    match semver::Version::parse(reported) {
+        Some(_) => semver::is_newer(needed(this), reported),
+        None => true,
+    }
+}
 
 /// A machine that links a workspace, by its global ID.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

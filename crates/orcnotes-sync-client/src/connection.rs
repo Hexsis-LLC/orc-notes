@@ -478,6 +478,7 @@ pub fn connect_with(
             id: connected.machine.id,
             name: connected.machine.name,
             slot: connected.machine.slot,
+            version: None,
         },
         machines: machines(&connected.machines),
         connected_at: clock::now(),
@@ -802,6 +803,7 @@ fn machines(views: &[crate::MachineView]) -> Vec<Machine> {
             id: view.id.clone(),
             name: view.name.clone(),
             slot: view.slot,
+            version: view.version.clone(),
         })
         .collect()
 }
@@ -986,6 +988,7 @@ mod tests {
             id: id.to_owned(),
             name: name.to_owned(),
             slot,
+            version: None,
         }
     }
 
