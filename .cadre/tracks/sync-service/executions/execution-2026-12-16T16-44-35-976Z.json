@@ -14,7 +14,7 @@
   "executionId": "2026-12-16T16-44-35-976Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "P6:running",
+  "checkpoint": "T6.13:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -2633,16 +2633,84 @@
         "P5",
         "T6.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "e5615a9e75e8dc923250065898908a846af2f919",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first (PR #264): 426ad0c4: workspace link is refused with MACHINE_UPDATE_REQUIRED while a machine the sync service lists that owns or links the workspace last reported a version before 0.7.0 (or before this build's own version while it is older), naming each with its version and advising to update it and run `orcnotes sync now`; a machine the service no longer lists isn't counted; sync.json keeps each listed machine's reported version (workspace_link.rs refusals, link_versions.rs, contract.rs pins the code). The link tests failed first with every link going ahead. Review round 1 (1 High, 4 Low) a60489cb: a listed owning or linking machine whose version isn't known, as in a sync.json 0.6.0 wrote, is refused with version null and advice to run `orcnotes sync now` here (H1); an unparseable version must update (L3); tests for sync status, sync now and the app's stream keeping versions, an older sync.json reading, two machines named, 0.10.0 vs 0.7.0 (L1); the advised sync now is a precondition (L2); ADR 0004 says builds before 0.7.0 shouldn't be linked against released 0.6.0 machines (L4). The 5 H1 tests and the L3 test failed before the fix, which round 2 confirmed. Review round 2 (no High or Medium, review over; 5 Low) e5615a9e: unknown-only advice adds having that machine run `orcnotes sync now` (L-a); the message states the requirement once (L-b); an empty version counts as unknown (L-c); MachineUpdateRequired's doc names the unknown case (L-d); a workspace received before copies, which links in place (AC-034), is checked against the machine whose copy holds its global ID (L-e), its test failing first with the link going ahead. At 426ad0c4: cargo test -p orcnotes-core (111 binaries, 2549), -p orcnotes-sync-client (41), orcnotes suites workspace_link, contract, sync_connect, sync_now, sync_local, sync_send, sync_notices, sync_limits, fresh_connect, another_service, identity, identity_send, machine_reads, holders, copies, copies_rename, update_required, catch_up_before, link_reasons, linked_replay, linked_history, mixed_link_loops, workspace_delete_shared, session_moves, skill_text, skills, skill_gate, skill_ack, scripts/test-desktop.sh (37 binaries, 459). At a60489cb: link_versions and settings_versions (10), orcnotes-sync-client (41), workspace_link (93), contract (44), skill_text (41), skills (61), skill_gate (27), skill_ack (26), sync_connect (71), sync_now (40), sync_local (5), sync_send (16), sync_notices (6), sync_limits (21), scripts/test-desktop.sh (37 binaries, 460). At e5615a9e75e8dc923250065898908a846af2f919: link_versions (9), workspace_link (100), contract (44), skill_text (41), cargo clippy --workspace --all-targets -D warnings, cargo fmt --all --check, pnpm lint:docs, scripts/check-names.sh after git add. main is 03e1458a, already merged. CI task check at e5615a9e75e8dc923250065898908a846af2f919 must be green before this request is applied.",
+      "approval": "Phase approval mode: regular phase-6 task work runs under the persisted mode; the orchestrator's brief asked for T6.13 as one PR (#264), ruled on the version threshold (0.7.0, or this build's own version while it is older), on failing closed for an unknown version, and on accepting the stale-list race under FR-050, and approves this exact complete_group request by its SHA-256, under the owner's standing rules, once CI is green at e5615a9e75e8dc923250065898908a846af2f919, before it is applied.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "workspace link refuses with MACHINE_UPDATE_REQUIRED while a listed owning or linking machine last reported a version before links::needed(VERSION): 0.7.0, or this build's own version while it is older, so builds made before the release still link each other (orchestrator's ruling).",
+          "Fail closed: a listed machine whose version sync.json doesn't keep, or that is empty, is refused with version null; a version that doesn't parse must update. A machine the service no longer lists isn't counted.",
+          "The check reads only sync.json, which sync now, sync status, connect and the app's stream refresh; link itself stays offline and advises `orcnotes sync now` here.",
+          "A workspace received before copies (AC-034) that links in place is checked against the machine whose copy holds its global ID; one no copy holds has no other machine here to check.",
+          "The stale-list race (a linking machine joining and linking between sync now's list read and its fetch isn't counted until the next sync now) is accepted under FR-050: only 0.7.0 builds can link, and the owning machine is always checked (unlisted, it can't be linked at all)."
+        ],
+        "failedApproaches": [
+          "Counting an unlisted machine as unknown when its copy's cursor is past the list's machines_seq: a copy's cursor follows the service's whole order, so a removed machine's copy passes it too and it refused links the removed-machine test expects to go ahead.",
+          "kept::removed_owners judges a removed machine whose copy holds no operations as not removed, so it couldn't tell removed linkers either."
+        ],
+        "openQuestions": [
+          "Until Cargo.toml moves to 0.7.0, builds before the release can't tell a released 0.6.0 machine from another unreleased build; ADR 0004 says not to link them against released 0.6.0 machines.",
+          "workspace merge returns MACHINE_UPDATE_REQUIRED from phase 7, reusing check_versions."
+        ],
+        "nextAction": "Commit the journal as cadre(implement): record T6.13 of sync-service once CI is green and this request is approved; then the next phase-6 task the orchestrator assigns (T6.14 to T6.17).",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/link.rs",
+            "sha256": "65ffa2853c3983e2254f599dea8ad98f30c09e24a8309256d4e9223d4c13c084"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/links.rs",
+            "sha256": "9a36b9719d434f0f753e506f0381d600c3fc9099efe6baab92663e57829ab925"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/settings.rs",
+            "sha256": "f6883a85c72f02cec28ee2e01596b5e31314f5270b6e5fe58939c5bec327612b"
+          },
+          {
+            "path": "crates/orcnotes-core/src/error.rs",
+            "sha256": "631c26ff8b9007da1d70ec1c6d7e76dd42a509209954b52220b0c7951420cd40"
+          },
+          {
+            "path": "crates/orcnotes-sync-client/src/connection.rs",
+            "sha256": "88fb51a3e4808bc379b49747da3a2768613b3c92af2dd3cc4ee3027464d28b38"
+          },
+          {
+            "path": "crates/orcnotes/tests/workspace_link.rs",
+            "sha256": "bc1028b0b1ad84b7459ac804296052836812b855c9ffb56cec2ca87832a46703"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/link_versions.rs",
+            "sha256": "b719e0dc964578d16895a0f4b8045eac1fb2c535b62fa6898370069abde25358"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/settings_versions.rs",
+            "sha256": "67adf5b376fba785b4aa6f9fcd540acef70ed7e3ad0daf9568dd4c0c0e3e1455"
+          },
+          {
+            "path": "crates/orcnotes/tests/contract.rs",
+            "sha256": "d5102deb0b01e4cad00c5a7e66b6a2d02bcb2f5bf5cb14631e9c208503eab8e2"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/sync.rs",
+            "sha256": "da4437c2ff67fb5885f7dc7dfe9db1c91318c4ffc1feb60f4fabb4d91c80462b"
+          },
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "cefdd1b8f8bb71891439d1a192035dd1eb8354dd2e3f315d34ba2218bb3f4ddb"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "2a13ae06a281acc2c61e7828060fda48bd9963c51750aedf58bcc93e5b6eddf0"
+          }
+        ]
+      }
     },
     "T6.14": {
       "commitGroup": "app-shared",
