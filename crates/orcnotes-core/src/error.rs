@@ -160,7 +160,8 @@ pub enum ErrorCode {
     SyncLinkedUnsent,
     /// A machine the sync service lists that owns or links the workspace
     /// last reported a version of Orc Notes before the one linked
-    /// workspaces need (sync-service FR-050): update it and sync first.
+    /// workspaces need, or one whose version this machine doesn't know
+    /// (sync-service FR-050): update it, or sync, first.
     MachineUpdateRequired,
     /// `session resume` without `--harness` (ADR 0026).
     HarnessRequired,

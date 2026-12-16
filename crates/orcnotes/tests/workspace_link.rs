@@ -1578,7 +1578,7 @@ mod refusals {
                 refused["error"]["message"]
                     .as_str()
                     .unwrap_or_default()
-                    .contains("mac (0.5.0)"),
+                    .contains("mac last reported 0.5.0"),
                 "{refused}"
             );
         }
@@ -1647,6 +1647,148 @@ mod refusals {
                 named_versions(&refused),
                 [("mac".to_owned(), None)],
                 "{refused}"
+            );
+        }
+
+        /// Review round 2 of PR #264, L-a: `sync now` here can't learn a
+        /// version the service never heard.
+        #[test]
+        fn when_it_is_linked_then_the_message_says_to_have_the_mac_sync_if_it_stays_unknown() {
+            let (_service, _mac, _pc, refused) = act();
+            assert!(
+                refused["error"]["message"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .ends_with(
+                        "if it's still unknown after that, mac hasn't reported a version; have it run `orcnotes sync now`"
+                    ),
+                "{refused}"
+            );
+        }
+    }
+
+    /// Review round 2 of PR #264, L-c: the service heard an empty version
+    /// from the mac.
+    mod given_the_mac_reported_an_empty_version {
+        use super::*;
+
+        #[test]
+        fn when_it_is_linked_then_the_refusal_names_the_mac_with_no_version() {
+            let (service, mac, pc) = setup();
+            reported(&service, &mac, Some(""));
+            pc.ok(&["sync", "now"]);
+
+            let refused = link(&pc, &["repo", "--reason", REASON]);
+
+            assert_eq!(
+                named_versions(&refused),
+                [("mac".to_owned(), None)],
+                "{refused}"
+            );
+        }
+    }
+
+    /// Review round 2 of PR #264, L-b: the mac, which owns `repo`, last
+    /// reported an older version, and the box doesn't know the pc's, which
+    /// links it.
+    mod given_one_machine_older_and_one_unknown {
+        use super::*;
+
+        fn act() -> Value {
+            let (service, mac, pc) = setup();
+            let linked = link(&pc, &["repo", "--reason", REASON]);
+            assert!(linked["ok"] == true, "precondition: link: {linked}");
+            let bx = other(&service, "box", Some(ORIGIN));
+            reported(&service, &mac, Some("0.5.0"));
+            reported(&service, &pc, None);
+            bx.ok(&["sync", "now"]);
+            link(&bx, &["repo", "--reason", REASON])
+        }
+
+        #[test]
+        fn when_the_box_links_then_the_message_names_each_once() {
+            let refused = act();
+            assert!(
+                refused["error"]["message"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains(": mac last reported 0.5.0 and this machine doesn't know which version pc last reported, so this checkout isn't linked to 'repo'; "),
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn when_the_box_links_then_the_message_states_the_requirement_once() {
+            let refused = act();
+            assert_eq!(
+                refused["error"]["message"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .matches("needs Orc Notes")
+                    .count(),
+                1,
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn when_the_box_links_then_the_refusal_names_both() {
+            let refused = act();
+            assert_eq!(
+                named_versions(&refused),
+                [
+                    ("mac".to_owned(), Some("0.5.0".to_owned())),
+                    ("pc".to_owned(), None)
+                ],
+                "{refused}"
+            );
+        }
+    }
+
+    /// Review round 2 of PR #264, L-e: the pc holds the mac's `repo` as a
+    /// workspace received before copies, which links in place (AC-034),
+    /// and the mac last reported an older version.
+    mod given_a_received_workspace_whose_owner_last_reported_an_older_version {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Env, Value) {
+            let (service, mac, pc) = setup();
+            let gid: String = rusqlite::Connection::open(mac.data.join("orcnotes.db"))
+                .unwrap()
+                .query_row(
+                    "SELECT gid FROM workspaces WHERE name = 'repo'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            pc.sql(&format!(
+                "INSERT INTO workspaces (gid, name, created_at, remote_url, received_at)
+                     VALUES ('{gid}', 'repo', 't', 'github.com/acme/app', 't')"
+            ));
+            reported(&service, &mac, Some("0.5.0"));
+            pc.ok(&["sync", "now"]);
+            let refused = link(&pc, &["repo", "--reason", REASON]);
+            (service, mac, pc, refused)
+        }
+
+        #[test]
+        fn when_it_is_linked_then_it_is_refused_as_update_required() {
+            let (_service, _mac, _pc, refused) = act();
+            assert_eq!(
+                refused["error"]["code"], "MACHINE_UPDATE_REQUIRED",
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn when_it_is_linked_then_it_stays_unlinked() {
+            let (_service, _mac, pc, _refused) = act();
+            assert_eq!(
+                count_here(
+                    &pc,
+                    "SELECT COUNT(*) FROM workspaces WHERE name = 'repo' AND repo_root IS NOT NULL"
+                ),
+                0
             );
         }
     }
@@ -1723,7 +1865,7 @@ mod refusals {
                 refused["error"]["message"]
                     .as_str()
                     .unwrap_or_default()
-                    .starts_with("mac (0.5.0) and pc (0.5.1) own or link 'repo'"),
+                    .contains(": mac last reported 0.5.0 and pc last reported 0.5.1, so"),
                 "{refused}"
             );
         }
