@@ -848,6 +848,93 @@ mod given_an_entry_under_a_one_hour_rule_parked_on_another_checked_three_hours_a
     }
 }
 
+// A deadline write on a parked entry keeps its trigger and isn't a check, so
+// the unlink after it still counts from the check before both (round 1 of
+// #254, probe P2).
+mod given_an_entry_under_a_one_hour_rule_parked_on_another_and_checked_three_hours_ago_whose_deadline_was_set_fifty_minutes_ago {
+    use super::*;
+
+    /// e1 parked on e2 with no revisit time, under a one-hour rule, checked
+    /// three hours ago, with a deadline set 50 minutes ago.
+    fn setup_deadline() -> (TestWorkspace, Session) {
+        let (mut test, s1) = setup();
+        add_entry(&mut test, &s1, "build", "work", "doing");
+        add_entry(&mut test, &s1, "review", "work", "doing");
+        let workspace = test.workspace.clone();
+        let park = orcnotes_core::park::ParkGiven {
+            wake_on: Some("e2"),
+            reason: Some("Waits on the review."),
+            ..Default::default()
+        };
+        let next = NextStep::new("Ship it after the review.", "agent").unwrap();
+        test.write(|tx| entry::set_next_step_with(tx, &workspace, &s1, "e1", &next, park));
+        one_hour_rule_on_doing(&mut test);
+        start_a_day_ago(&mut test);
+        age_versions(&mut test, 1, "-3 hours");
+        age_check(&mut test, 1, "-3 hours");
+        test.write(|tx| {
+            orcnotes_core::deadline::set(
+                tx,
+                &workspace,
+                &s1,
+                "e1",
+                "3d",
+                orcnotes_core::deadline::Given::default(),
+            )
+        });
+        age_version(&mut test, 1, 3, "-50 minutes");
+        (test, s1)
+    }
+
+    /// Unlinks e1 from e2 and moves that version half an hour back.
+    fn unlink_half_an_hour_ago(test: &mut TestWorkspace, s1: &Session) {
+        let workspace = test.workspace.clone();
+        test.write(|tx| {
+            orcnotes_core::link::unlink(
+                tx,
+                &workspace,
+                s1,
+                "e1",
+                orcnotes_core::link::LinkKind::BlockedBy,
+                Some("e2"),
+                &reason("The review isn't needed."),
+            )
+        });
+        age_version(test, 1, 4, "-30 minutes");
+    }
+
+    #[test]
+    fn when_it_was_unlinked_from_the_other_half_an_hour_ago_then_its_overdue_time_runs_from_the_unlink()
+     {
+        let (mut test, s1) = setup_deadline();
+        unlink_half_an_hour_ago(&mut test, &s1);
+
+        let total = report(&mut test, &s1).overdue.total_secs;
+
+        // The span the session was held overdue starts at the unlink: e1 was
+        // parked before it, and FR-010 counts no parked time.
+        assert!(within_a_minute(total, 1_800), "{total}");
+    }
+
+    #[test]
+    fn when_it_was_unlinked_from_the_other_half_an_hour_ago_then_it_is_listed_as_still_overdue_as_entry_list_overdue_lists_it()
+     {
+        let (mut test, s1) = setup_deadline();
+        unlink_half_an_hour_ago(&mut test, &s1);
+
+        let report = report(&mut test, &s1);
+        let listed: Vec<String> = listed_overdue(&mut test)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+
+        assert_eq!(
+            (still_overdue(&report), listed),
+            (vec!["e1".to_owned()], vec!["e1".to_owned()])
+        );
+    }
+}
+
 // A park written with the next step the entry has is a check, even when it
 // adds the trigger's "blocked by" link, and so is clearing it that way: the
 // retro restarts the rule at each, as the last check does.
