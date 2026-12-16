@@ -158,6 +158,10 @@ pub enum ErrorCode {
     /// A fresh connect would drop writes to linked workspaces that haven't
     /// reached the sync service yet (sync-service FR-041).
     SyncLinkedUnsent,
+    /// A machine the sync service lists that owns or links the workspace
+    /// last reported a version of Orc Notes before the one linked
+    /// workspaces need (sync-service FR-050): update it and sync first.
+    MachineUpdateRequired,
     /// `session resume` without `--harness` (ADR 0026).
     HarnessRequired,
     /// `harness add` for an ID registered with another name (ADR 0026).
@@ -283,6 +287,7 @@ impl ErrorCode {
         ErrorCode::WorkspaceCopySource,
         ErrorCode::SyncDeleteUnsent,
         ErrorCode::SyncLinkedUnsent,
+        ErrorCode::MachineUpdateRequired,
         ErrorCode::HarnessRequired,
         ErrorCode::HarnessExists,
         ErrorCode::WakeOnFinished,
@@ -404,6 +409,7 @@ impl ErrorCode {
             ErrorCode::WorkspaceCopySource => "WORKSPACE_COPY_SOURCE",
             ErrorCode::SyncDeleteUnsent => "SYNC_DELETE_UNSENT",
             ErrorCode::SyncLinkedUnsent => "SYNC_LINKED_UNSENT",
+            ErrorCode::MachineUpdateRequired => "MACHINE_UPDATE_REQUIRED",
             ErrorCode::HarnessRequired => "HARNESS_REQUIRED",
             ErrorCode::HarnessExists => "HARNESS_EXISTS",
             ErrorCode::WakeOnFinished => "WAKE_ON_FINISHED",

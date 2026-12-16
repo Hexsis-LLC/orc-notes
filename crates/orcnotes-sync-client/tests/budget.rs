@@ -221,6 +221,7 @@ fn connected_in(dir: &std::path::Path, url: &str) -> Files {
         id: "0190a0b0-0000-7000-8000-000000000001".to_owned(),
         name: "mac".to_owned(),
         slot: 1,
+        version: None,
     };
     files
         .write(&Settings {

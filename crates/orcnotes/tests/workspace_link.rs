@@ -184,6 +184,32 @@ fn machine_id(env: &Env) -> String {
         .id
 }
 
+/// Sets the version the service last heard `env`'s machine report, as a
+/// request from that build would, or none.
+fn reported(service: &SyncService, env: &Env, version: Option<&str>) {
+    let version = version.map_or("NULL".to_owned(), |version| format!("'{version}'"));
+    service.execute(&format!(
+        "UPDATE machines SET version = {version} WHERE uid = '{}'",
+        machine_id(env)
+    ));
+}
+
+/// The name and version of each machine a `MACHINE_UPDATE_REQUIRED`
+/// refusal names.
+fn named_versions(refused: &Value) -> Vec<(String, String)> {
+    refused["error"]["details"]["machines"]
+        .as_array()
+        .unwrap_or(&Vec::new())
+        .iter()
+        .map(|machine| {
+            (
+                machine["name"].as_str().unwrap_or_default().to_owned(),
+                machine["version"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect()
+}
+
 fn titles(listed: &Value) -> Vec<String> {
     listed["data"]["entries"]
         .as_array()
@@ -1485,6 +1511,145 @@ mod refusals {
             let refused = link(&pc, &["repo", "--reason", REASON]);
 
             assert_eq!(refused["error"]["code"], "DATABASE_BUSY", "{refused}");
+        }
+    }
+
+    /// sync-service FR-050: the mac, which owns `repo`, last reported a
+    /// version before this build's, as a build before 0.7.0 does.
+    mod given_the_mac_last_reported_an_older_version {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Env, Value) {
+            let (service, mac, pc) = setup();
+            reported(&service, &mac, Some("0.5.0"));
+            pc.ok(&["sync", "now"]);
+            let refused = link(&pc, &["repo", "--reason", REASON]);
+            (service, mac, pc, refused)
+        }
+
+        #[test]
+        fn when_it_is_linked_then_it_is_refused_as_update_required() {
+            let (_service, _mac, _pc, refused) = act();
+            assert_eq!(
+                refused["error"]["code"], "MACHINE_UPDATE_REQUIRED",
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn when_it_is_linked_then_the_refusal_names_the_mac_and_its_version() {
+            let (_service, _mac, _pc, refused) = act();
+            assert_eq!(
+                named_versions(&refused),
+                [("mac".to_owned(), "0.5.0".to_owned())],
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn when_it_is_linked_then_the_message_names_the_mac_and_its_version() {
+            let (_service, _mac, _pc, refused) = act();
+            assert!(
+                refused["error"]["message"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains("mac (0.5.0)"),
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn when_it_is_linked_then_the_copy_of_the_mac_still_holds_it() {
+            let (_service, _mac, pc, _refused) = act();
+            assert_eq!(
+                count_in_copy(
+                    &pc,
+                    "mac",
+                    "SELECT COUNT(*) FROM workspaces WHERE name = 'repo'"
+                ),
+                1
+            );
+        }
+
+        #[test]
+        fn when_the_mac_updates_and_the_pc_follows_the_advice_then_the_link_succeeds() {
+            let (_service, mac, pc, refused) = act();
+            mac.ok(&["sync", "now"]);
+            let synced = follow(&pc, &advice(&refused, "orcnotes sync now"), &[]);
+            assert_eq!(synced["ok"], true, "{synced}");
+            let linked = link(&pc, &["repo", "--reason", REASON]);
+            assert_eq!(linked["ok"], true, "{linked}");
+        }
+
+        #[test]
+        fn when_the_service_no_longer_lists_the_mac_then_the_link_succeeds() {
+            let (service, mac, pc, _refused) = act();
+            service.remove(&machine_id(&mac));
+            pc.ok(&["sync", "now"]);
+            let linked = link(&pc, &["repo", "--reason", REASON]);
+            assert_eq!(linked["ok"], true, "{linked}");
+        }
+    }
+
+    /// sync-service FR-050: the service heard no version from the mac.
+    mod given_the_mac_reported_no_version {
+        use super::*;
+
+        #[test]
+        fn when_it_is_linked_then_the_link_succeeds() {
+            let (service, mac, pc) = setup();
+            reported(&service, &mac, None);
+            pc.ok(&["sync", "now"]);
+
+            let linked = link(&pc, &["repo", "--reason", REASON]);
+
+            assert_eq!(linked["ok"], true, "{linked}");
+        }
+    }
+
+    /// sync-service FR-050: the pc links the mac's `repo` and last reported
+    /// a version before this build's; the box, a checkout of the same
+    /// repository, links it too.
+    mod given_a_linking_machine_last_reported_an_older_version {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Env, Env, Value) {
+            let (service, mac, pc) = setup();
+            let linked = link(&pc, &["repo", "--reason", REASON]);
+            assert_eq!(linked["ok"], true, "{linked}");
+            let bx = other(&service, "box", Some(ORIGIN));
+            reported(&service, &pc, Some("0.5.0"));
+            bx.ok(&["sync", "now"]);
+            let refused = link(&bx, &["repo", "--reason", REASON]);
+            (service, mac, pc, bx, refused)
+        }
+
+        #[test]
+        fn when_the_box_links_then_it_is_refused_as_update_required() {
+            let (_service, _mac, _pc, _bx, refused) = act();
+            assert_eq!(
+                refused["error"]["code"], "MACHINE_UPDATE_REQUIRED",
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn when_the_box_links_then_the_refusal_names_only_the_pc() {
+            let (_service, _mac, _pc, _bx, refused) = act();
+            assert_eq!(
+                named_versions(&refused),
+                [("pc".to_owned(), "0.5.0".to_owned())],
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn when_the_service_no_longer_lists_the_pc_then_the_box_links() {
+            let (service, _mac, pc, bx, _refused) = act();
+            service.remove(&machine_id(&pc));
+            bx.ok(&["sync", "now"]);
+            let linked = link(&bx, &["repo", "--reason", REASON]);
+            assert_eq!(linked["ok"], true, "{linked}");
         }
     }
 }

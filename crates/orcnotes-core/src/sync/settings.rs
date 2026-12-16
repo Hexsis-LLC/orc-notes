@@ -34,6 +34,11 @@ pub struct Machine {
     pub name: String,
     /// Its slot, 1 to 9, which numbers its short IDs.
     pub slot: u8,
+    /// The version of Orc Notes it last reported to the service, when the
+    /// service heard one: `workspace link` reads it (sync-service FR-050).
+    /// None for this machine, and in a list from before 0.7.0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 /// A live connection to a sync service.

@@ -66,6 +66,7 @@ mod given_a_machine_whose_sync_json_names_a_connection {
             id: MACHINE.to_owned(),
             name: "mac".to_owned(),
             slot: 1,
+            version: None,
         };
         files
             .write(&settings::Settings {

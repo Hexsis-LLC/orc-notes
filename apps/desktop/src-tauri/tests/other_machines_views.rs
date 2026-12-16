@@ -39,6 +39,7 @@ fn with_a_copy_of_the_mac_after(sql: &str) -> Seeded {
         id: id.to_owned(),
         name: name.to_owned(),
         slot,
+        version: None,
     };
     Files::in_dir(dir)
         .write(&Settings {

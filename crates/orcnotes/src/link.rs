@@ -10,7 +10,9 @@
 use crate::context::Context;
 use crate::copies;
 use crate::holders::{Copy, Holder, Holdings, Linked, Machine};
+use orcnotes_core::sync::links::{self, Link};
 use orcnotes_core::sync::operation::Ref;
+use orcnotes_core::sync::settings;
 use orcnotes_core::types::Reason;
 use orcnotes_core::workspace::{self, Workspace};
 use orcnotes_core::{Error, ErrorCode, Result, Store};
@@ -187,10 +189,11 @@ pub fn link(ctx: &mut Context, name: &str, machine: Option<&str>, reason: &str) 
                 [found.id],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?;
-            Ok((found, remote, gid))
+            let linking = links::of(tx, found.id)?;
+            Ok((found, remote, gid, linking))
         })?
     };
-    let (theirs, stored_remote, their_gid) = found;
+    let (theirs, stored_remote, their_gid, linking) = found;
     let advice = format!(
         "orcnotes workspace link {} --machine {} --reason {WHY}",
         theirs.name, copy.machine.name
@@ -289,7 +292,75 @@ pub fn link(ctx: &mut Context, name: &str, machine: Option<&str>, reason: &str) 
             "machine": copy.machine.name,
         })));
     }
+    check_versions(&connection, &copy, &theirs, &linking, &advice)?;
     move_here(ctx, &held, &copy, &theirs, &root, &this, &reason)
+}
+
+/// Refuses the link while a machine the sync service lists that owns or
+/// links `theirs` last reported a version of Orc Notes before the one
+/// linked workspaces need (sync-service FR-050): its owning machine, whose
+/// copy holds it, and each machine `linking` names. A machine the service
+/// no longer lists isn't counted: it writes nothing more, so it can't
+/// diverge, and no update of it could ever let the link go ahead.
+fn check_versions(
+    connection: &settings::Connection,
+    copy: &Copy,
+    theirs: &Workspace,
+    linking: &[Link],
+    advice: &str,
+) -> Result<()> {
+    let this_version = orcnotes_core::VERSION;
+    let mut ids = vec![copy.machine.id.as_str()];
+    for link in linking {
+        if !ids.contains(&link.machine.as_str()) {
+            ids.push(&link.machine);
+        }
+    }
+    let older: Vec<(&str, &str)> = ids
+        .into_iter()
+        .filter(|id| *id != connection.machine.id)
+        .filter_map(|id| connection.machines.iter().find(|machine| machine.id == id))
+        .filter_map(|machine| {
+            let version = machine.version.as_deref()?;
+            links::update_required(version, this_version)
+                .then_some((machine.name.as_str(), version))
+        })
+        .collect();
+    if older.is_empty() {
+        return Ok(());
+    }
+    let needed = links::needed(this_version);
+    let named: Vec<String> = older
+        .iter()
+        .map(|(name, version)| format!("{name} ({version})"))
+        .collect();
+    let names: Vec<&str> = older.iter().map(|(name, _)| *name).collect();
+    let (who, verb) = match named.as_slice() {
+        [one] => (one.clone(), "owns or links"),
+        [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "own or link"),
+        [] => unreachable!("older isn't empty"),
+    };
+    let on = match names.as_slice() {
+        [one] => (*one).to_owned(),
+        [rest @ .., last] => format!("each of {} and {last}", rest.join(", ")),
+        [] => unreachable!("older isn't empty"),
+    };
+    Err(Error::new(
+        ErrorCode::MachineUpdateRequired,
+        format!(
+            "{who} {verb} '{}' and last reported a version of Orc Notes before {needed}, which every machine that owns or links a linked workspace needs, so this checkout isn't linked to it; update Orc Notes on {on} and run `orcnotes sync now` there, then run `orcnotes sync now` here and `{advice}` again",
+            theirs.name
+        ),
+    )
+    .with_details(json!({
+        "workspace": theirs.name,
+        "machine": copy.machine.name,
+        "needed": needed,
+        "machines": older
+            .iter()
+            .map(|(name, version)| json!({"name": name, "version": version}))
+            .collect::<Vec<_>>(),
+    })))
 }
 
 /// Whether `machine`, as `--machine` gives it, names `known`.
