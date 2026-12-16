@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "operationId": "implement-62a73a701d91cf33b7a1fd0a23c8cf57",
+  "kind": "implement",
+  "status": "completed",
+  "approvalDigest": "39c6b4d9117af4a97ade7e039f1474e73264bd8670079949ca731e46423736fe",
+  "baseCommit": "a9de926dad4488506e3614d1bd717edbd4491711",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "d4d94d629638c7b9e2b73fefb0738e877dd15d9b55415399ebb760e5ebf6d084"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/executions/execution-2026-12-15T19-28-19-776Z.json",
+      "sha256": "3e3e650a4ffb38e4996dcd3822272304d15f14fb172c93828b5c08dc0346ecb9"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/learning.md",
+      "sha256": "daced71dfb3fc9f0d9e3e0ecc29663e91408891d1791169a6019b02517bf24c1"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/plan.md",
+      "sha256": "7d7c2b8785761498fc9dbf32776ad9e98e53c1f544d1cd3407d640f27bbf4220"
+    },
+    {
+      "path": ".cadre/tracks/wake-triggers-deadlines/state.json",
+      "sha256": "c1489d9d020f3d9a1e8c11ed94f93baf31d084bc7011787184524ed92d6cf449"
+    }
+  ]
+}

@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":2,"planRevision":3,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":2,"planRevision":4,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
 - Spec revision: 2
-- Plan revision: 3
+- Plan revision: 4
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -181,3 +181,48 @@ No product change was needed.
 - Cadre gives each task in a phase its own commit unless they share a commit group. A pull-request task recorded at the last product task's commit is refused, so it records the pull request's head.
 - Under a whole-second rule, an entry whose trigger finished exactly one rule ago turns overdue again at the read's own moment. The retro, comparing to the millisecond, calls it ongoing, while `entry list --overdue` lists only an entry more than 0s overdue. A check of both reads stays away from that instant.
 - A verification script's own data can add overdue time. An entry added three hours before it finished, under a one-hour rule, is overdue itself. Age the trigger's versions together.
+
+## Phase 8: Track-level verification after review remediation 1
+
+### What ran
+
+At `27a74a2e` (main after #250), all headless with temporary data: Phase 6's CLI walk, upgrade and snapshot scripts, Phase 7's BUG-001 script, BUG-002's fake-timer tests, every step of `task check`, `task bench`, and headless screenshots. The scripts were Phase 6's and Phase 7's, with only their evidence folder changed, and every check passed. No product change was needed.
+
+### Observations
+
+- Phase 6's scripts carried over unchanged. Nothing merged since then changed the schema or the CLI's park, trigger and deadline commands, so a later verification can run them again before writing anything new.
+- A summary step that counts `FAIL` lines with `grep -c` exits 1 when there are none. Read a script's own result line, not the exit status of the summary pipeline.
+
+## Phase 9: Review remediation 2, the retro's last check
+
+### Task observations
+
+- **T9.1** (`da3e7b89`): the retro carries an entry's last check across versions that aren't one and passes it to `ParkTimes` in place of the version's time. `retro::checks` tells them apart by their changed fields, with no schema change. A version isn't a check when it names only links, the deadline, and the trigger and reason a removed "blocked by" link clears, names a link or the deadline, and either doesn't name `wake_on` or leaves no trigger. So a deadline write on an entry parked on a trigger isn't a check. A park written by a check adds the trigger's link but names `wake_on` and leaves a trigger, and `entry touch` names `touched`, so both still count as checks.
+- A workflow-wide change names the same fields as an entry's own status change, so the retro still counts it as a check, as it did before this track. Telling them apart needs a stored per-version fact, a schema change: #255 tracks it, with the orchestrator's agreement to leave it out of this fix.
+- Of the two guard tests, the park cleared with the next step the entry has passes on the code before the fix by design. The park written that way and later unlinked also reproduces the unlink bug, so it fails there too (round 1 of #254, L1): six of the seven tests T9.1 added fail before the fix. Each guard test was shown to fail by removing the condition it guards from `checks`.
+- After an unlink, the retro gives the time since the unlink, and `entry list --overdue` gives how long ago the rule ran out, counted from the last check. Review 2's "agree with `staleness::list_overdue`" means the same span the session was held overdue and the same ongoing flag, as the orchestrator read it: FR-010 keeps a parked entry from ever being overdue, the retro's overdue time included, so the held span starts at the unlink.
+
+### Verification
+
+- At the PR's head, headless with temporary data: a CLI script of review 2's deadline and unlink reproductions and a plain link write (8 checks), Phase 7's BUG-001 script (9 checks), BUG-002's fake-timer tests (48) and its desktop tests (2).
+- A zsh glob such as `--include=*.rs` inside `$(...)` fails with "no matches found" and leaves the variable empty, so a filtered `cargo test` silently runs the whole crate. Quote the glob.
+- Review round 1 of #254 at `ab1a2d10`: 0 High, 0 Medium, 2 Low, fixed at `051336e4` with probe P2's test (a deadline write on a parked entry keeps the trigger and isn't a check). The round also found #256, outside this fix.
+- Through the CLI, `ENTRIES_OVERDUE` refuses an unlink once the entry is overdue, so a reproduction of an unlink's effect on the overdue count unlinks before the entry turns overdue.
+
+## Phase 10: Track-level verification after review remediation 2
+
+### What ran
+
+At `0ba4e84c` (main after #254), all headless with temporary data, every check passed and no product change was needed:
+- Phase 8's CLI walk, upgrade, snapshot and BUG-001 scripts;
+- Phase 9's review-2 script;
+- BUG-002's fake-timer tests;
+- every step of `task check`, then `task bench`;
+- headless screenshots.
+
+The scripts changed only their evidence folder.
+
+### Observations
+
+- Phase 9 changed only the retro, so the earlier scripts carried over again unchanged, and the review-2 script joined them as written.
+- The CLI scripts, the Vitest subset and the screenshots ran during `task check`'s app steps and finished half an hour before its bench step. The bench still ran alone and met every target.
