@@ -1354,12 +1354,13 @@ mod given_the_pcs_conflict_under_p1_when_it_switches_to_another_service {
         );
     }
 
+    /// #251's review round 2, L1: `sync settle` takes no `--user-said`.
     #[test]
-    fn then_the_refusal_says_a_conflict_over_the_users_words_needs_them() {
+    fn then_the_refusal_advises_no_user_said() {
         let (_, _, _, _, connected) = act();
 
         assert!(
-            connected["error"]["message"]
+            !connected["error"]["message"]
                 .as_str()
                 .unwrap()
                 .contains("--user-said"),
@@ -1377,6 +1378,103 @@ mod given_the_pcs_conflict_under_p1_when_it_switches_to_another_service {
             .pc
             .ok(&["sync", "settle", &id, "--drop", "--reason", WHY]);
         let mut args = connect_args(&other, &token);
+        args.push("--abandon-unsent".to_owned());
+
+        let run = run_at_terminal(
+            &machines.pc,
+            &machines.pc.repo,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+            b"repo\n",
+            Stdout::Terminal,
+        );
+
+        assert_eq!(run.code, 0, "{run:?}");
+    }
+}
+
+/// Round 2 of #251's review, M-B: the pc's line conflicts in p1, and the
+/// pc pauses; another sync service then takes the service's address, as
+/// one set up afresh there does, and the pc connects to it with a new
+/// connect token.
+mod given_the_pcs_conflict_under_p1_when_another_service_takes_its_address {
+    use super::*;
+
+    fn act() -> (Machines, String, Value) {
+        let (machines, id) = conflict_in_p1();
+        machines.pc.ok(&[
+            "sync",
+            "disconnect",
+            "--reason",
+            "Moving to another service.",
+        ]);
+        machines
+            .service
+            .execute("UPDATE service SET id = 'another-service'");
+        let token = machines.service.new_token(&machines.pc_uid);
+        let args = connect_args(&machines.service, &token);
+        let connected = envelope(
+            &machines.pc,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+        (machines, id, connected)
+    }
+
+    #[test]
+    fn then_the_connect_is_refused_as_sync_conflict_pending() {
+        let (_, _, connected) = act();
+
+        assert_eq!(
+            connected["error"]["code"], "SYNC_CONFLICT_PENDING",
+            "{connected}"
+        );
+    }
+
+    #[test]
+    fn then_the_refusal_says_the_token_is_used() {
+        let (_, _, connected) = act();
+
+        assert_eq!(
+            connected["error"]["details"]["token_used"], true,
+            "{connected}"
+        );
+    }
+
+    #[test]
+    fn then_the_refusal_doesnt_say_the_token_is_unused() {
+        let (_, _, connected) = act();
+
+        assert!(
+            !connected["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("unused"),
+            "{connected}"
+        );
+    }
+
+    #[test]
+    fn then_the_refusal_advises_a_person_to_connect_abandoning_unsent() {
+        let (_, _, connected) = act();
+
+        assert!(
+            connected["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("--abandon-unsent"),
+            "{connected}"
+        );
+    }
+
+    /// As the refusal advises: the pc settles paused, and a person connects
+    /// it with a new token, abandoning the settle it can't send.
+    #[test]
+    fn when_it_settles_paused_and_a_person_connects_abandoning_unsent_then_it_connects() {
+        let (machines, id, _) = act();
+        machines
+            .pc
+            .ok(&["sync", "settle", &id, "--drop", "--reason", WHY]);
+        let token = machines.service.new_token(&machines.pc_uid);
+        let mut args = connect_args(&machines.service, &token);
         args.push("--abandon-unsent".to_owned());
 
         let run = run_at_terminal(

@@ -564,33 +564,137 @@ pub fn settleable(conn: &Connection) -> Result<Vec<Conflict>> {
     Ok(found)
 }
 
-/// The refusal of a connect to `to`, another sync service than `from`,
-/// while this machine holds `pending`, conflicts it could settle: only
-/// `from` carries a settle to the other machines that hold them, so the
-/// agent settles them there first (the owner's "Settle first",
-/// 2026-12-16).
-pub fn settle_first(pending: &[Conflict], from: &str, to: &str) -> Error {
-    let ids: Vec<String> = pending.iter().filter_map(Conflict::id).collect();
-    let listed: Vec<String> = pending
-        .iter()
-        .filter_map(|conflict| {
-            conflict.id().map(|id| {
-                format!(
-                    "{id} (session '{}', workspace '{}')",
-                    conflict.session_name.as_deref().unwrap_or("?"),
-                    conflict.workspace_name
-                )
+/// What holds a switch from the sync service this machine is paused on to
+/// another (the owner's "Settle first", 2026-12-16): the conflicts it
+/// could settle there, and its own writes that service hasn't sent back
+/// yet, so this machine doesn't know yet whether they conflict there
+/// (round 2 of #251's review, M-A).
+#[derive(Debug, Default)]
+pub struct BeforeSwitch {
+    pub conflicts: Vec<Conflict>,
+    /// Its own operations the service took and hasn't sent back, and those
+    /// conflicting ahead of their number, which it hasn't either.
+    pub unreturned: i64,
+}
+
+impl BeforeSwitch {
+    pub fn is_empty(&self) -> bool {
+        self.conflicts.is_empty() && self.unreturned == 0
+    }
+}
+
+/// [`BeforeSwitch`] here.
+pub fn before_switch(conn: &Connection) -> Result<BeforeSwitch> {
+    let unreturned = conn.query_row(
+        "SELECT COUNT(*) FROM (
+             SELECT a.op FROM sync_applied a JOIN sync_outbox o ON o.op = a.op
+              WHERE a.seq IS NULL AND o.sent_at IS NOT NULL
+                AND a.state IN ('unconfirmed', 'noop', 'moot', 'conflict')
+             UNION
+             SELECT op FROM sync_conflicts
+              WHERE number < 0 AND seq = 0 AND settled_at IS NULL)",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(BeforeSwitch {
+        conflicts: settleable(conn)?,
+        unreturned,
+    })
+}
+
+/// What `holding` holds, in words: each conflict with the commands that
+/// settle it, and the writes not sent back.
+fn held(holding: &BeforeSwitch, from: &str) -> String {
+    let mut parts = Vec::new();
+    if !holding.conflicts.is_empty() {
+        let listed: Vec<String> = holding
+            .conflicts
+            .iter()
+            .filter_map(|conflict| {
+                conflict.id().map(|id| {
+                    format!(
+                        "{id} (session '{}', workspace '{}': {})",
+                        conflict.session_name.as_deref().unwrap_or("?"),
+                        conflict.workspace_name,
+                        conflict
+                            .settle_commands()
+                            .iter()
+                            .map(|command| format!("`{command}`"))
+                            .collect::<Vec<_>>()
+                            .join(" or ")
+                    )
+                })
             })
-        })
-        .collect();
+            .collect();
+        parts.push(format!(
+            "sync conflicts that only it can settle: {}",
+            listed.join(", ")
+        ));
+    }
+    if holding.unreturned > 0 {
+        parts.push(format!(
+            "{} of its own writes that {from} took and hasn't sent back yet, so it doesn't know yet whether they conflict there",
+            holding.unreturned
+        ));
+    }
+    parts.join(", and ")
+}
+
+/// Its details: the conflicts' IDs, the writes not sent back, the service
+/// this machine was on, and whether the connect used its token.
+fn details(holding: &BeforeSwitch, from: &str, token_used: bool) -> serde_json::Value {
+    let ids: Vec<String> = holding.conflicts.iter().filter_map(Conflict::id).collect();
+    serde_json::json!({
+        "conflicts": ids,
+        "unreturned": holding.unreturned,
+        "service": from,
+        "token_used": token_used,
+    })
+}
+
+/// The refusal of a connect to `to`, at another address than `from`, the
+/// service this machine is paused on, while it holds `holding`, before the
+/// token is used. `to` may be another service, where nothing could settle
+/// a conflict of `from`'s, or `from` moved: this machine can't tell until
+/// it uses the token, so it words both (round 2 of #251's review, L2).
+pub fn settle_first(holding: &BeforeSwitch, from: &str, to: &str) -> Error {
+    let (settle, settle_paused) = if holding.conflicts.is_empty() {
+        ("", "")
+    } else {
+        (
+            "settle each conflict it holds then, ",
+            "settle each conflict while paused, then ",
+        )
+    };
     Error::new(
         ErrorCode::SyncConflictPending,
         format!(
-            "this machine holds sync conflicts that only it can settle: {}; on {to}, another sync service, nothing could settle them, so settle each first and send the settle to {from}: run `orcnotes sync settle <id> --redo --reason <why>` or `--drop --reason <why>` (one over the user's words also needs fresh `--user-said <their words>`, so ask the user), then `orcnotes sync now` while connected to {from} (connect to it again first if this machine is paused), then connect here; `orcnotes sync show` gives each; nothing was changed and the connect token is unused",
-            listed.join(", ")
+            "this machine is paused on the sync service at {from}, and it holds {}; {to} is another address, so it may be another sync service, where nothing could settle them. Connect to {from} again, with a new connect token from its Machines page ({from}/machines), and run `orcnotes sync now`, so {from} sends back what it took and any conflict that raises shows here; {settle}run `orcnotes sync now` again to send each settle, and then connect here; `orcnotes sync show` gives each conflict. If {from} is gone, or moved to {to}, {settle_paused}ask the user to connect here at their terminal with `--abandon-unsent`, which goes ahead without what {from} never sent back. Nothing was changed and the connect token is unused",
+            held(holding, from)
         ),
     )
-    .with_details(serde_json::json!({ "conflicts": ids, "service": from }))
+    .with_details(details(holding, from, false))
+}
+
+/// The refusal of a connect to `url`, which this machine was paused on, now
+/// another sync service, while it holds `holding`: the service it was on is
+/// gone from this address, and the connect used its token (round 2 of
+/// #251's review, M-B).
+pub fn service_replaced(holding: &BeforeSwitch, url: &str) -> Error {
+    let settle = if holding.conflicts.is_empty() {
+        ""
+    } else {
+        "Settle each conflict while paused, then "
+    };
+    let ask = if settle.is_empty() { "Ask" } else { "ask" };
+    Error::new(
+        ErrorCode::SyncConflictPending,
+        format!(
+            "the sync service at {url} is another one now, and the one this machine was paused on is gone from this address, so nothing can settle its conflicts or send back its writes: it holds {}. {settle}{ask} the user to connect at their terminal with a new connect token from this machine's row on the Machines page ({url}/machines) and `--abandon-unsent`, which goes ahead without what the old service never sent back. This connect used its token, and this machine is still not connected, with nothing shared or renumbered",
+            held(holding, "the old service")
+        ),
+    )
+    .with_details(details(holding, url, true))
 }
 
 /// Makes every conflict here one from the earlier sync service, as a

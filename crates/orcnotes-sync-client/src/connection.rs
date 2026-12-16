@@ -402,18 +402,36 @@ pub fn connect_with(
             .as_ref()
             .is_some_and(|disconnect| disconnect.paused.is_none());
     let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
-    // Connecting to another service is refused while this machine holds a
-    // sync conflict it could settle, before the token is used, so the agent
-    // settles it on the service it was on first (the owner's "Settle
-    // first", 2026-12-16).
-    let was_on = current.connection.as_ref().or(current
-        .last_disconnect
-        .as_ref()
-        .and_then(|disconnect| disconnect.paused.as_ref()));
-    if let Some(was_on) = was_on
-        && was_on.service.url != url.as_str()
+    // Connecting to another service is refused while this paused machine
+    // holds a sync conflict it could settle, or a write the service it was
+    // on hasn't sent back, so the agent settles there first (the owner's
+    // "Settle first", 2026-12-16). Another address is checked before the
+    // token is used; it may be the same service moved, which only the token
+    // tells (round 2 of #251's review, L2). A removed machine can't send a
+    // settle to the service that removed it, so, as one that left sync, it
+    // connects with its conflicts becoming ones from the earlier service
+    // (round 2, L4).
+    let paused = current
+        .connection
+        .is_none()
+        .then(|| {
+            current
+                .last_disconnect
+                .as_ref()
+                .and_then(|disconnect| disconnect.paused.as_ref())
+        })
+        .flatten();
+    if let Some(paused) = paused
+        && paused.service.url != url.as_str()
     {
-        refuse_settleable(&database, &was_on.service.url, url.as_str())?;
+        let holding = before_switch(&database, &writes)?;
+        if !holding.is_empty() {
+            return Err(orcnotes_core::sync::conflicts::settle_first(
+                &holding,
+                &paused.service.url,
+                url.as_str(),
+            ));
+        }
     }
     if surely_fresh && database.exists() {
         let store = orcnotes_core::Store::open(files.dir())?;
@@ -473,18 +491,25 @@ pub fn connect_with(
             Leaving::NewIdentity
         }
     };
-    // The same service under another address is checked above only now
-    // that it's known.
-    if let Some(before) = before
-        && before.service.id != connection.service.id
-        && before.service.url == url.as_str()
-        && let Err(refusal) = refuse_settleable(&database, &before.service.url, url.as_str())
+    // Another service at the same address is known only now that the
+    // token is used (round 2 of #251's review, M-B).
+    if let Some(paused) = paused
+        && paused.service.id != connection.service.id
+        && paused.service.url == url.as_str()
     {
-        return Err(used_up(
-            &url,
-            &refusal,
-            "this machine is still not connected, with nothing shared or renumbered",
-        ));
+        let holding = before_switch(&database, &writes).map_err(|error| {
+            used_up(
+                &url,
+                &error,
+                "this machine is still not connected, with nothing shared or renumbered",
+            )
+        })?;
+        if !holding.is_empty() {
+            return Err(orcnotes_core::sync::conflicts::service_replaced(
+                &holding,
+                url.as_str(),
+            ));
+        }
     }
     if let Some(waiting) = &waiting
         && backlog == Backlog::Fresh
@@ -550,23 +575,24 @@ pub fn connect_with(
     })
 }
 
-/// Refuses a connect from the service at `from` to `to`, another, with
-/// `SYNC_CONFLICT_PENDING` while the database at `database` holds a sync
-/// conflict this machine could settle.
-fn refuse_settleable(database: &std::path::Path, from: &str, to: &str) -> Result<()> {
+/// What holds a switch from the service this machine is paused on, in the
+/// database at `database`: the conflicts it could settle, and, unless a
+/// person abandons them (`--abandon-unsent`, the route when that service is
+/// gone), its writes that service hasn't sent back.
+fn before_switch(
+    database: &std::path::Path,
+    writes: &UnsentWrites,
+) -> Result<orcnotes_core::sync::conflicts::BeforeSwitch> {
     if !database.exists() {
-        return Ok(());
+        return Ok(Default::default());
     }
     let dir = database.parent().unwrap_or(database);
-    let pending =
-        orcnotes_core::Store::open(dir)?.read(orcnotes_core::sync::conflicts::settleable)?;
-    if pending.is_empty() {
-        Ok(())
-    } else {
-        Err(orcnotes_core::sync::conflicts::settle_first(
-            &pending, from, to,
-        ))
+    let mut holding =
+        orcnotes_core::Store::open(dir)?.read(orcnotes_core::sync::conflicts::before_switch)?;
+    if matches!(writes, UnsentWrites::Abandon(_)) {
+        holding.unreturned = 0;
     }
+    Ok(holding)
 }
 
 /// What becomes of the operations this machine recorded since it was last

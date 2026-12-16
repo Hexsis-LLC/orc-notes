@@ -20,6 +20,7 @@ use orcnotes_core::clock;
 use serde_json::Value;
 use support::Env;
 use support::sync_service::SyncService;
+use support::terminal::{Stdout, run_at_terminal};
 
 const ORIGIN: &str = "git@github.com:Acme/App.git";
 const LINE: &str = "Written on s2.";
@@ -907,7 +908,22 @@ mod given_the_pc_moves_before_s1_confirms_its_line {
         );
         machines.mac.ok(&["sync", "now"]);
         let s2 = SyncService::start();
-        move_to(&machines.pc, &s2, "pc");
+        // s1 hasn't sent the line back, so only a person moves it so (round
+        // 2 of #251's review, M-A).
+        machines
+            .pc
+            .ok(&["sync", "disconnect", "--reason", "Moving to s2."]);
+        let (_, token) = s2.add_machine("pc");
+        let mut args = connect_args(&s2, &token);
+        args.push("--abandon-unsent".to_owned());
+        let run = run_at_terminal(
+            &machines.pc,
+            &machines.pc.repo,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+            b"",
+            Stdout::Terminal,
+        );
+        assert_eq!(run.code, 0, "the person's connect failed: {run:?}");
         machines.pc.ok(&["sync", "now"]);
         move_to(&machines.mac, &s2, "mac");
         machines.mac.ok(&["sync", "now"]);
@@ -1310,32 +1326,180 @@ mod given_the_mac_moves_holding_the_pcs_conflict {
     }
 }
 
-/// #251's review round 1, M3: the pc's line conflicts in p1 and its
-/// conflict is still provisional, as one judged again in a rewind is until
-/// the service relays its operation back, so it has no ID and nothing
-/// settles it; s1 no longer lists the mac, and the pc moves to s2 and
-/// shares `repo` there.
-mod given_the_pc_moves_holding_a_provisional_conflict {
+/// The pc writes a line about e1 in p1 while it can't reach s1, and the
+/// mac drops and deletes e1 meanwhile, which s1 numbers first; then the pc
+/// can reach s1 again. The line is still unsent.
+fn line_about_e1_while_offline(machines: &OnS1) {
+    go_offline(&machines.pc);
+    w(
+        &machines.pc,
+        "p1",
+        &["log", "add", "About e1.", "--entry", "e1"],
+    );
+    w(
+        &machines.mac,
+        "s1",
+        &["entry", "status", "e1", "dropped", "--reason", "Elsewhere."],
+    );
+    w(
+        &machines.mac,
+        "s1",
+        &["entry", "delete", "e1", "--reason", "Shipped."],
+    );
+    machines.mac.ok(&["sync", "now"]);
+    go_online(&machines.pc);
+}
+
+/// The arguments that connect a machine to `s2` with `token`, sharing.
+fn connect_args(s2: &SyncService, token: &str) -> Vec<String> {
+    [
+        "sync",
+        "connect",
+        &s2.url(),
+        "--token",
+        token,
+        "--share-workspaces",
+    ]
+    .map(str::to_owned)
+    .to_vec()
+}
+
+/// Pauses `env` and connects it to `s2` with `token`, with `--json`: its
+/// envelope.
+fn switch_to(env: &Env, s2: &SyncService, token: &str) -> Value {
+    env.ok(&["sync", "disconnect", "--reason", "Moving to s2."]);
+    let args = connect_args(s2, token);
+    envelope(env, &args.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// #251's review round 2, M-A: the pc sends its line as it starts p2, with
+/// no catch-up after, so it doesn't know yet that the line conflicts on s1
+/// after the mac's delete; it pauses to move to s2.
+mod given_the_pc_moves_before_s1_sends_its_line_back {
     use super::*;
 
-    fn act() -> (OnS1, SyncService) {
+    fn act() -> (OnS1, SyncService, String, String, Value) {
         let machines = on_s1(false);
-        conflict_over_e1(&machines);
-        rusqlite::Connection::open(machines.pc.data.join("orcnotes.db"))
-            .unwrap()
-            .execute("UPDATE sync_conflicts SET number = -1, seq = 0", [])
-            .unwrap();
-        machines.s1.remove(&machines.mac_uid);
-        machines.pc.ok(&["sync", "status"]);
+        line_about_e1_while_offline(&machines);
+        machines
+            .pc
+            .ok(&["session", "start", "p2", "--harness", "codex"]);
+        let pc = uid_of(&machines.pc);
         let s2 = SyncService::start();
-        move_to(&machines.pc, &s2, "pc");
-        machines.pc.ok(&["sync", "now"]);
-        (machines, s2)
+        let (_, token) = s2.add_machine("pc");
+        let connected = switch_to(&machines.pc, &s2, &token);
+        (machines, s2, pc, token, connected)
     }
 
     #[test]
-    fn when_it_logs_a_line_in_p1_then_the_line_is_logged() {
-        let (machines, _s2) = act();
+    fn then_the_connect_is_refused_as_sync_conflict_pending() {
+        let (_, _, _, _, connected) = act();
+
+        assert_eq!(
+            connected["error"]["code"], "SYNC_CONFLICT_PENDING",
+            "{connected}"
+        );
+    }
+
+    /// The line, and the start of p2.
+    #[test]
+    fn then_the_refusal_counts_the_writes_s1_hasnt_sent_back() {
+        let (_, _, _, _, connected) = act();
+
+        assert_eq!(
+            connected["error"]["details"]["unreturned"], 2,
+            "{connected}"
+        );
+    }
+
+    #[test]
+    fn then_the_refusal_names_s1() {
+        let (machines, _, _, _, connected) = act();
+
+        assert_eq!(
+            connected["error"]["details"]["service"],
+            machines.s1.url(),
+            "{connected}"
+        );
+    }
+
+    /// As the refusal advises: back on s1, the pc gets its line back,
+    /// settles the conflict it raises, and sends the settle.
+    #[test]
+    fn when_it_settles_on_s1_first_then_the_same_token_connects_it() {
+        let (machines, s2, pc, token, _) = act();
+        connect(&machines.pc, &machines.s1, &machines.s1.new_token(&pc));
+        machines.pc.ok(&["sync", "now"]);
+        let id = data(&machines.pc, &["sync", "show"])["conflicts"][0]["id"]
+            .as_str()
+            .expect("the pc's line conflicts")
+            .to_owned();
+        machines
+            .pc
+            .ok(&["sync", "settle", &id, "--drop", "--reason", "e1 is gone."]);
+        machines.pc.ok(&["sync", "now"]);
+
+        let connected = switch_to(&machines.pc, &s2, &token);
+
+        assert_eq!(connected["ok"], true, "{connected}");
+    }
+}
+
+/// #251's review round 1, M3, and round 2, L6 and M-A: the pc catches up
+/// the mac's delete before it sends its line, so the line conflicts in p1
+/// ahead of its number: its conflict is provisional, with no ID until s1
+/// sends the line back, and nothing settles it. s1 no longer lists the
+/// mac, and the pc pauses to move to s2.
+mod given_the_pc_moves_holding_a_provisional_conflict {
+    use super::*;
+
+    fn setup() -> (OnS1, SyncService, String) {
+        let machines = on_s1(false);
+        line_about_e1_while_offline(&machines);
+        machines.pc.close_app();
+        machines.pc.ok(&["log"]);
+        machines.s1.remove(&machines.mac_uid);
+        machines.pc.ok(&["sync", "status"]);
+        machines
+            .pc
+            .ok(&["sync", "disconnect", "--reason", "Moving to s2."]);
+        let s2 = SyncService::start();
+        let (_, token) = s2.add_machine("pc");
+        (machines, s2, token)
+    }
+
+    #[test]
+    fn when_it_connects_to_s2_then_it_is_refused_as_sync_conflict_pending() {
+        let (machines, s2, token) = setup();
+        let args = connect_args(&s2, &token);
+
+        let connected = envelope(
+            &machines.pc,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+
+        assert_eq!(
+            connected["error"]["code"], "SYNC_CONFLICT_PENDING",
+            "{connected}"
+        );
+    }
+
+    /// The person's route when s1 can't send the line back: the provisional
+    /// conflict becomes one from the earlier service, holding nothing.
+    #[test]
+    fn when_a_person_connects_it_to_s2_abandoning_unsent_then_it_logs_a_line_in_p1() {
+        let (machines, s2, token) = setup();
+        let mut args = connect_args(&s2, &token);
+        args.push("--abandon-unsent".to_owned());
+        let run = run_at_terminal(
+            &machines.pc,
+            &machines.pc.repo,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+            b"repo\n",
+            Stdout::Terminal,
+        );
+        assert_eq!(run.code, 0, "the person's connect failed: {run:?}");
+        machines.pc.ok(&["sync", "now"]);
 
         let logged = envelope(&machines.pc, &["--session", "p1", "log", "add", LINE]);
 

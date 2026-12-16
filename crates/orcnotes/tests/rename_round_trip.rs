@@ -215,6 +215,9 @@ mod given_mac_renamed_on_one_service_and_switches_to_another {
         let mac = Env::with_session();
         mac_on(&first, &mac);
         rename(&mac, "renamed");
+        // It syncs before it pauses, so the service sends back what it
+        // took, which a switch waits for (round 2 of #251's review, M-A).
+        mac.ok(&["sync", "now"]);
         mac.ok(&["sync", "disconnect", "--reason", "Moving services"]);
         let second = SyncService::start();
         let (_, token) = second.add_machine("mac");
