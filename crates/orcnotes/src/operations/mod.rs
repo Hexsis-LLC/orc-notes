@@ -706,6 +706,72 @@ pub fn replay_into_copy(
     replay_with(store, envelope, applied_at, Holds::Recorded)
 }
 
+/// Replaces the workspace a snapshot, `envelope`, is of, linked here, with
+/// it, keeping its checkout, as the first snapshot of it another service
+/// numbered (sync-service FR-041, AC-036): what this machine held that the
+/// snapshot lacks, counted first. A snapshot from an older schema is brought
+/// to this one first; one that can't apply leaves the workspace as it was.
+pub fn replace_linked(
+    mut store: orcnotes_core::Store,
+    envelope: &Envelope,
+    applied_at: &str,
+) -> (
+    orcnotes_core::Store,
+    Result<orcnotes_core::sync::snapshot::Lacked>,
+) {
+    let Operation::WorkspaceSnapshot(body) = &envelope.operation else {
+        return (
+            store,
+            Err(Error::new(
+                ErrorCode::Storage,
+                "the operation isn't a snapshot",
+            )),
+        );
+    };
+    let mut snapshot = body.args.clone();
+    if let Err(error) = orcnotes_core::sync::snapshot::migrate(&mut snapshot, envelope.schema) {
+        return (store, Err(error));
+    }
+    if body.args.workspace_gid() != envelope.workspace.as_deref() {
+        return (
+            store,
+            Err(Error::new(
+                ErrorCode::Storage,
+                "a snapshot's workspace isn't the one its operation names",
+            )),
+        );
+    }
+    let writer = scope::Writer {
+        this: scope::Machine {
+            gid: envelope.machine.clone(),
+            name: body.writer.name.clone(),
+            slot: body.writer.slot,
+        },
+        known: body
+            .writer
+            .known
+            .iter()
+            .map(|machine| scope::Machine {
+                gid: machine.id.clone(),
+                name: machine.name.clone(),
+                slot: machine.slot,
+            })
+            .collect(),
+        service: None,
+    };
+    let result = store.write_unscoped(|tx| {
+        scope::replay(
+            envelope.op.clone(),
+            envelope.written_at.clone(),
+            applied_at.to_owned(),
+            Some(writer),
+            Recorded::default(),
+            || orcnotes_core::sync::snapshot::replace(tx, &snapshot),
+        )
+    });
+    (store, result)
+}
+
 fn replay_with(
     mut store: orcnotes_core::Store,
     envelope: &Envelope,

@@ -241,7 +241,7 @@ The `workspace.delete` **Operation** the **Sync service** keeps for good once it
 _Avoid_: Deletion marker, grave
 
 **Sync conflict**:
-An **Operation** that no longer fits once the operations ahead of it in the **Sync service**'s order are applied, held with its **Session**'s later operations that depend on it. It holds that session on every **Machine**, under the same short ID, until an agent settles it by redoing or dropping it; one over the owner's words needs the owner's words to settle.
+An **Operation** that no longer fits once the operations ahead of it in the **Sync service**'s order are applied, held with its **Session**'s later operations that depend on it. It holds that session on every **Machine**, under the same short ID, until an agent settles it by redoing or dropping it; one over the owner's words needs the owner's words to settle. A **Machine** settles its own before it moves to another **Sync service**, unless the service it leaves removed it; a person can move it without waiting for its writes that service hasn't sent back, whose conflicts it then never learns. One left from the service it moved from holds nothing, and nothing settles it.
 _Avoid_: Merge conflict, clash (in code), collision
 
 ### Referencing

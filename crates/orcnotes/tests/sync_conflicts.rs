@@ -1607,6 +1607,35 @@ mod given_the_pc_started_a_session_the_mac_had_started_by_that_name {
             );
         }
 
+        /// #251's review round 2, L1: the refusal of a switch to another
+        /// service offers what `sync show` does.
+        #[test]
+        fn then_a_switch_to_another_service_is_refused_offering_no_redo() {
+            let machines = two_sessions_of_one_name();
+            machines
+                .pc
+                .ok(&["sync", "disconnect", "--reason", "Moving."]);
+            let other = SyncService::start();
+            let (_, token) = other.add_machine("pc");
+
+            let message = refused(
+                &machines.pc,
+                &[
+                    "sync",
+                    "connect",
+                    &other.url(),
+                    "--token",
+                    &token,
+                    "--share-workspaces",
+                ],
+            )["message"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+
+            assert!(!message.contains("--redo"), "{message}");
+        }
+
         #[test]
         fn then_a_redo_is_refused_as_invalid_input() {
             let machines = two_sessions_of_one_name();

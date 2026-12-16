@@ -19,6 +19,7 @@ fn snapshot(tables: &[&str]) -> WorkspaceSnapshot {
                 rows: Vec::new(),
             })
             .collect(),
+        linked: false,
     }
 }
 

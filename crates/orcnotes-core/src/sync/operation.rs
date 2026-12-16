@@ -544,7 +544,8 @@ impl Operation {
             | Operation::EntryAdd(_)
             | Operation::CheckpointSettle(_)
             | Operation::SessionResume(_)
-            | Operation::WorkspaceLink(_) => 2,
+            | Operation::WorkspaceLink(_)
+            | Operation::WorkspaceSnapshot(_) => 2,
             Operation::InstructionAdd(_) | Operation::InstructionEdit(_) => {
                 INSTRUCTIONS_BODY_VERSION
             }
@@ -619,8 +620,10 @@ impl Operation {
     /// at 2 with a deadline, and `workspace.set` at 3 with the deadline
     /// warning and at 2 otherwise (wake-triggers-deadlines FR-032),
     /// `entry.edit` with `human_note_unchanged` (FR-022), and `session.resume`
-    /// with a reason or a move (sync-service FR-021), and `workspace.link` at
-    /// 2 with `former` and at 1 otherwise (FR-041).
+    /// with a reason or a move (sync-service FR-021), `workspace.link` at
+    /// 2 with `former` and at 1 otherwise (FR-041), and `workspace.snapshot`
+    /// at 2 for a workspace linked on another service and at 1 otherwise
+    /// (FR-041).
     pub fn set_body_version(&mut self) {
         let version = self.body_version();
         match self {
@@ -675,6 +678,13 @@ impl Operation {
                 let a = &body.args;
                 let new = a.deadline_warning.is_some() || a.clear_deadline_warning;
                 body.v = if new { version } else { version - 1 };
+            }
+            Operation::WorkspaceSnapshot(body) => {
+                body.v = if body.args.linked {
+                    version
+                } else {
+                    version - 1
+                };
             }
             Operation::InstructionAdd(body) => body.v = version,
             Operation::InstructionEdit(body) => body.v = version,
@@ -1813,6 +1823,13 @@ pub struct WorkspaceSnapshot {
     pub name: String,
     pub remote_url: Option<String>,
     pub tables: Vec<SnapshotTable>,
+    /// Whether it's the share of a workspace linked on another service, at
+    /// version 2: the first such snapshot of a workspace this service
+    /// numbers decides where every machine holds it, and a later one applies
+    /// as nothing (sync-service FR-041, AC-036). Any other snapshot replaces
+    /// a copy's workspace as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub linked: bool,
 }
 
 impl WorkspaceSnapshot {

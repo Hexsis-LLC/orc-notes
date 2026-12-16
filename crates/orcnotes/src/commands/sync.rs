@@ -154,10 +154,45 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
                 json,
                 "orcnotes sync disconnect --reason <text> --abandon-deletes",
             )?;
+            // A machine that pauses catches up first, within the command's
+            // network budget, so the service sends back what it took of its
+            // writes, which a switch to another service waits for (the
+            // owner's "Settle first"; round 2 of #251's review). It never
+            // refuses: what didn't come back is said.
+            // What the catch-up couldn't do is said too, as before any
+            // other command (round 3 of #251's review, L-4).
+            let notices = match files.connection() {
+                Ok(Some(connected)) if connected.removed_at.is_none() => {
+                    crate::copies::before_command(
+                        &files,
+                        &orcnotes_sync_client::Budget::per_command(),
+                    )
+                }
+                _ => Vec::new(),
+            };
             let disconnect = connection::disconnect(&files, reason, unsent)?;
+            let unreturned = if disconnect.paused.is_some() {
+                unreturned(&files)?
+            } else {
+                Default::default()
+            };
             let text = if disconnect.paused.is_some() {
+                let back = if unreturned.count > 0 {
+                    let first = unreturned.first();
+                    let first = if first.is_empty() {
+                        String::new()
+                    } else {
+                        format!(", and before they come back, {first}")
+                    };
+                    format!(
+                        " {} hasn't sent back or numbered {} of its writes yet, as it couldn't catch up first, so it doesn't know yet whether they conflict there, and connecting to another service is refused until it has: connect to {} again and run `orcnotes sync now`{first}; or, if it's gone, ask the user to connect at their terminal with `--abandon-unsent`.",
+                        disconnect.service_url, unreturned.count, disconnect.service_url
+                    )
+                } else {
+                    String::new()
+                };
                 format!(
-                    "Disconnected this machine, {}, from {}, and forgot its token. It's paused, not gone: it keeps recording its writes, in its slot, to send when it connects again to {}, as it was; connecting to another service shares every workspace there afresh instead. To connect again, make a new connect token for it in the service's web UI and run `orcnotes sync connect {} --token <connect-token>`.",
+                    "Disconnected this machine, {}, from {}, and forgot its token. It's paused, not gone: it keeps recording its writes, in its slot, to send when it connects again to {}, as it was; connecting to another service shares every workspace there afresh instead. To connect again, make a new connect token for it in the service's web UI and run `orcnotes sync connect {} --token <connect-token>`.{back}",
                     disconnect.machine_name,
                     disconnect.service_url,
                     disconnect.service_url,
@@ -169,10 +204,11 @@ pub fn run(command: &SyncCommand, json: bool) -> CommandResult {
                     disconnect.machine_name, disconnect.service_url, disconnect.service_url
                 )
             };
-            Ok(Output::new(
-                json!({ "disconnected": disconnect_json(&disconnect) }),
-                text,
-            ))
+            let mut disconnected = disconnect_json(&disconnect);
+            disconnected["unreturned"] = json!(unreturned.count);
+            let mut output = Output::new(json!({ "disconnected": disconnected }), text);
+            output.notices = notices;
+            Ok(output)
         }
     }
 }
@@ -262,60 +298,125 @@ fn unsent_writes(
     if !abandon {
         return Ok(connection::UnsentWrites::Refuse);
     }
+    // The service this machine is paused on, and how many of its writes
+    // that service hasn't sent back: going ahead without them is the
+    // person's too (round 3 of #251's review, L-1).
+    let settings = files.read()?;
+    let paused = settings
+        .connection
+        .is_none()
+        .then(|| {
+            settings
+                .last_disconnect
+                .as_ref()
+                .and_then(|disconnect| disconnect.paused.as_ref())
+                .map(|paused| paused.service.url.clone())
+        })
+        .flatten();
+    let unreturned = match &paused {
+        Some(_) => unreturned(files)?.count,
+        None => 0,
+    };
     if json || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         let workspaces: Vec<String> = connection::unsent_linked(files)
             .unwrap_or_default()
             .into_iter()
             .map(|(_, name)| name)
             .collect();
+        // Name only what this connect would go ahead without (round 3 of
+        // #251's review, L-1).
+        let mut what = Vec::new();
+        if !workspaces.is_empty() {
+            what.push(
+                "drop the writes to a linked workspace that haven't reached the sync service, which the other machines holding it then never get".to_owned(),
+            );
+        }
+        if let (Some(service), true) = (&paused, unreturned > 0) {
+            what.push(format!(
+                "go ahead without the {unreturned} writes {service} hasn't sent back yet, whose conflicts there this machine then never learns"
+            ));
+        }
+        if what.is_empty() {
+            what.push(
+                "connect with `--abandon-unsent`, which drops what hasn't reached the sync service or come back from it".to_owned(),
+            );
+        }
         return Err(orcnotes_core::Error::new(
             orcnotes_core::ErrorCode::HumanOnly,
             format!(
-                "Only the user can drop the writes to a linked workspace that haven't reached the sync service, which the other machines holding it then never get. Don't look for another way to do it: ask the user to run `{again}` in their own terminal."
+                "Only the user can {}. Don't look for another way to do it: ask the user to run `{again}` in their own terminal.",
+                what.join(", and ")
             ),
         )
-        .with_details(json!({"workspaces": workspaces, "needs": "terminal"})));
+        .with_details(json!({
+            "workspaces": workspaces,
+            "unreturned": unreturned,
+            "service": paused,
+            "needs": "terminal",
+        })));
     }
     let unsent = connection::unsent_linked(files)?;
-    if unsent.is_empty() {
-        return Ok(connection::UnsentWrites::Abandon(Vec::new()));
-    }
     let io = |error: std::io::Error| {
         orcnotes_core::Error::new(
             orcnotes_core::ErrorCode::Io,
-            format!("couldn't ask for the workspace's name: {error}"),
+            format!("couldn't ask for the confirmation: {error}"),
         )
     };
-    let mut stdout = std::io::stdout().lock();
-    writeln!(
-        stdout,
-        "Writes to these linked workspaces haven't reached the sync service this machine was on. Connecting afresh drops them: the other machines holding these workspaces never get them. Back on that service, this machine takes back what they did, after backing the database up, so it holds each workspace as the other machines do; on another service, it keeps them, and shares them there with the workspace: {}.",
-        unsent
-            .iter()
-            .map(|(_, name)| name.as_str())
-            .collect::<Vec<_>>()
-            .join(", ")
-    )
-    .map_err(io)?;
-    drop(stdout);
-    for (_, workspace) in &unsent {
+    let ask = |prompt: &str| -> orcnotes_core::Result<String> {
         let mut stdout = std::io::stdout().lock();
-        write!(stdout, "Type '{workspace}' to drop its unsent writes: ")
+        write!(stdout, "{prompt}")
             .and_then(|()| stdout.flush())
             .map_err(io)?;
         drop(stdout);
         let mut typed = String::new();
         std::io::stdin().lock().read_line(&mut typed).map_err(io)?;
-        let typed = typed
+        Ok(typed
             .strip_suffix('\n')
             .map(|line| line.strip_suffix('\r').unwrap_or(line))
-            .unwrap_or(&typed);
-        if typed != workspace {
+            .unwrap_or(&typed)
+            .to_owned())
+    };
+    if !unsent.is_empty() {
+        let mut stdout = std::io::stdout().lock();
+        writeln!(
+            stdout,
+            "Writes to these linked workspaces haven't reached the sync service this machine was on. Connecting afresh drops them: the other machines holding these workspaces never get them. Back on that service as a new machine, this machine takes back what they did, after backing the database up, so it holds each workspace as the other machines do; on another service, it keeps them, and shares them there with the workspace. If this is the service it was paused on, moved to a new address, it drops nothing and sends them there: {}.",
+            unsent
+                .iter()
+                .map(|(_, name)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+        .map_err(io)?;
+        drop(stdout);
+        for (_, workspace) in &unsent {
+            let typed = ask(&format!("Type '{workspace}' to drop its unsent writes: "))?;
+            if typed != *workspace {
+                return Err(orcnotes_core::Error::new(
+                    orcnotes_core::ErrorCode::DeleteNotConfirmed,
+                    format!("Nothing was changed: you typed '{typed}', not '{workspace}'."),
+                )
+                .with_details(json!({"workspace": workspace, "typed": typed})));
+            }
+        }
+    }
+    if let Some(service) = &paused
+        && unreturned > 0
+    {
+        let mut stdout = std::io::stdout().lock();
+        writeln!(
+            stdout,
+            "The sync service this machine is paused on, {service}, hasn't sent back or numbered {unreturned} of its writes yet, so it doesn't know whether they conflict there. On another service it never learns that, and a conflict there stays unsettled; if this is {service} moved to a new address, it gets them back there as before."
+        )
+        .map_err(io)?;
+        drop(stdout);
+        let typed = ask(&format!("Type '{service}' to go ahead without them: "))?;
+        if typed != *service {
             return Err(orcnotes_core::Error::new(
                 orcnotes_core::ErrorCode::DeleteNotConfirmed,
-                format!("Nothing was changed: you typed '{typed}', not '{workspace}'."),
+                format!("Nothing was changed: you typed '{typed}', not '{service}'."),
             )
-            .with_details(json!({"workspace": workspace, "typed": typed})));
+            .with_details(json!({"service": service, "typed": typed})));
         }
     }
     Ok(connection::UnsentWrites::Abandon(
@@ -354,6 +455,7 @@ fn status(files: &Files) -> CommandResult {
             let retrying = retrying()?;
             text.push_str(&retrying_lines(&retrying));
             text.push_str(&rebuilding_text);
+            let replaced = replaced(&mut text)?;
             Ok(Output::new(
                 json!({
                     "connected": false,
@@ -369,6 +471,7 @@ fn status(files: &Files) -> CommandResult {
                     "retrying": retrying,
                     "held_instructions": [],
                     "unlisted_instructions": [],
+                    "replaced": replaced,
                     "last_disconnect": last.as_ref().map(disconnect_json),
                 }),
                 text,
@@ -426,6 +529,7 @@ fn status(files: &Files) -> CommandResult {
             }
             let retrying = retrying()?;
             text.push_str(&retrying_lines(&retrying));
+            let replaced = replaced(&mut text)?;
             // Each copy being rebuilt, which reads leave out until it's
             // whole (review round 3 of #132, M1). A removed machine's
             // `sync now` refuses, so it's never advised then (L-b).
@@ -490,12 +594,51 @@ fn status(files: &Files) -> CommandResult {
                     "retrying": retrying,
                     "held_instructions": held,
                     "unlisted_instructions": unlisted,
+                    "replaced": replaced,
                     "last_disconnect": Value::Null,
                 }),
                 text,
             ))
         }
     }
+}
+
+/// Each linked workspace another service's first snapshot of it replaced
+/// here, oldest first: whose snapshot, the backup taken first, and what this
+/// machine held that the snapshot lacks, each with a line in `text`
+/// (sync-service FR-041, AC-036).
+fn replaced(text: &mut String) -> orcnotes_core::Result<Vec<Value>> {
+    let dir = orcnotes_core::store::data_dir()?;
+    if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        return Ok(Vec::new());
+    }
+    let mut store = orcnotes_core::Store::open(&dir)?;
+    let all = store.read(orcnotes_core::sync::awaiting::replaced)?;
+    Ok(all
+        .into_iter()
+        .map(|replaced| {
+            text.push_str(&format!(
+                "\nThe workspace {} was replaced here by {}'s snapshot of it, the first this sync service numbered (operation {}), after backing this machine's database up to {}. What it held that the snapshot lacks: {} rows, {} operations, and {} settled checkpoint items, which are pending again.",
+                replaced.workspace,
+                replaced.machine,
+                replaced.seq,
+                replaced.backup,
+                replaced.rows,
+                replaced.operations,
+                replaced.settled_items,
+            ));
+            json!({
+                "workspace": replaced.workspace,
+                "machine": replaced.machine,
+                "backup": replaced.backup,
+                "rows": replaced.rows,
+                "operations": replaced.operations,
+                "settled_items": replaced.settled_items,
+                "seq": replaced.seq,
+                "at": replaced.at,
+            })
+        })
+        .collect())
 }
 
 /// Each linked workspace whose sync stopped here, with its name, where and
@@ -769,6 +912,19 @@ fn connection_json(connection: &Connection) -> Value {
         "connected_at": connection.connected_at,
         "removed_at": connection.removed_at,
     })
+}
+
+/// This machine's writes the service it paused on hasn't sent back
+/// ([`orcnotes_core::sync::conflicts::unreturned`]).
+fn unreturned(files: &Files) -> orcnotes_core::Result<orcnotes_core::sync::conflicts::Unreturned> {
+    if !files
+        .dir()
+        .join(orcnotes_core::store::DATABASE_FILE)
+        .exists()
+    {
+        return Ok(Default::default());
+    }
+    orcnotes_core::Store::open(files.dir())?.read(orcnotes_core::sync::conflicts::unreturned)
 }
 
 fn disconnect_json(disconnect: &Disconnect) -> Value {

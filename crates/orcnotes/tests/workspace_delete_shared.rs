@@ -1113,6 +1113,9 @@ mod given_a_workspace_shared_again_after_a_switch_of_service {
             "--cadence",
             "start",
         ]);
+        // It syncs before it pauses, so the service sends back what it
+        // took, which a switch waits for (round 2 of #251's review, M-A).
+        env.ok(&["sync", "now"]);
         env.ok(&[
             "sync",
             "disconnect",

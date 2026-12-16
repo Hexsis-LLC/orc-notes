@@ -394,6 +394,31 @@ impl Holdings {
         self.machine_holding(machine, None)
     }
 
+    /// [`Holdings::machine`], for the `--machine` of a read that names the
+    /// workspace `workspace`, when it does: one that machine owned on a
+    /// service this machine was on before, and so doesn't hold under that
+    /// name now, is read where it's held, by its global ID (sync-service
+    /// FR-041, AC-036).
+    pub fn machine_for(&self, machine: &str, workspace: Option<&str>) -> Result<Holder> {
+        let Some(workspace) = workspace else {
+            return self.machine(machine);
+        };
+        match self.machine(machine) {
+            Ok(Holder::Copy(copy))
+                if !find_in(&copy, workspace).is_ok_and(|found| found.is_some()) =>
+            {
+                Ok(self
+                    .formerly(workspace, machine)?
+                    .map_or(Holder::Copy(copy), |located| located.holder))
+            }
+            Err(error) if error.code == ErrorCode::MachineUnknown => self
+                .formerly(workspace, machine)?
+                .map(|located| located.holder)
+                .ok_or(error),
+            chosen => chosen,
+        }
+    }
+
     /// [`Holdings::machine`], for the workspace `workspace` when given: a
     /// machine removed and added again can have two copies here by one name,
     /// its old one, holding the workspaces it linked again, and its new one
@@ -533,7 +558,10 @@ impl Holdings {
                     elsewhere: Vec::new(),
                 });
             }
-            let holder = self.machine_holding(machine, Some(name))?;
+            let holder = match self.machine_holding(machine, Some(name)) {
+                Ok(holder) => holder,
+                Err(error) => return self.formerly(name, machine)?.ok_or(error),
+            };
             if let Holder::Copy(copy) = &holder
                 && let Some((_, linked)) = self.linked_here(name)?
                 && linked.owning_machine.id == copy.machine.id
@@ -546,6 +574,9 @@ impl Holdings {
             if let Holder::Copy(copy) = &holder
                 && find_in(copy, name)?.is_none()
             {
+                if let Some(located) = self.formerly(name, machine)? {
+                    return Ok(located);
+                }
                 // A workspace that machine deleted is explained through the
                 // record of deletions, as any read of the copy is
                 // (workspace-delete FR-008, FR-020).
@@ -593,6 +624,48 @@ impl Holdings {
                     .collect(),
             )),
         }
+    }
+
+    /// Where the workspace `name` is held, here or in a copy, when `machine`
+    /// owned it on a service this machine was on before, and so doesn't
+    /// hold it under that name now: a reference qualified with it resolves
+    /// by the workspace's global ID (sync-service FR-041, AC-036).
+    fn formerly(&self, name: &str, machine: &str) -> Result<Option<Located>> {
+        let Opened::Ready(mut own) = read_only::open(&self.data)? else {
+            return Ok(None);
+        };
+        let gid_of = |tx: &rusqlite::Connection| match find_named(tx, name)? {
+            Some(found) => workspace::gid(tx, &found),
+            None => Ok(None),
+        };
+        let wanted = machine.to_lowercase();
+        let mut owned = |gid: Option<String>| -> Result<bool> {
+            let Some(gid) = gid else {
+                return Ok(false);
+            };
+            let owners = own.read(|tx| orcnotes_core::sync::awaiting::former_owners(tx, &gid))?;
+            Ok(owners.iter().any(|owner| owner.to_lowercase() == wanted))
+        };
+        let here = match read_only::open(&self.data)? {
+            Opened::Ready(mut store) => store.read(gid_of)?,
+            Opened::Unavailable(_) => None,
+        };
+        if owned(here)? {
+            return Ok(Some(Located {
+                holder: Holder::Here,
+                elsewhere: Vec::new(),
+            }));
+        }
+        for copy in self.copies_holding(name)? {
+            let gid = copy.open()?.read(gid_of)?;
+            if owned(gid)? {
+                return Ok(Some(Located {
+                    holder: Holder::Copy(copy),
+                    elsewhere: Vec::new(),
+                }));
+            }
+        }
+        Ok(None)
     }
 
     /// Resolves a reference's holder (FR-027, FR-031). For a workspace's

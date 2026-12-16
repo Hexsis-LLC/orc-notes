@@ -144,7 +144,8 @@ fn main() -> ExitCode {
     let mut reader = orcnotes::holders::this_machine(&data_dir);
     if let Some(machine) = &cli.machine {
         let chosen = if cli.command.takes_machine() {
-            orcnotes::holders::Holdings::read(&data_dir).and_then(|held| held.machine(machine))
+            orcnotes::holders::Holdings::read(&data_dir)
+                .and_then(|held| held.machine_for(machine, cli.workspace.as_deref()))
         } else {
             Err(orcnotes_core::Error::new(
                 orcnotes_core::ErrorCode::InvalidInput,

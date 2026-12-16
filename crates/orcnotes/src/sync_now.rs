@@ -157,13 +157,23 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     // A copy another version stopped starts again from the first
     // operation, so one this version can read or apply goes on.
     copies::restart_stopped(files, timeouts)?;
+    let queued = waiting(files)?;
     let caught = copies::catch_up(files, timeouts)?;
     if let Some(stop) = &caught.update_required {
         return Err(update_required(files, stop));
     }
+    // What the catch-up recorded goes now too, as a linked workspace's
+    // `workspace.link` once another service's first snapshot of it replaced
+    // it here (sync-service FR-041), and counts as sent. The catch-up went
+    // through, so a send that fails here only leaves it waiting, for the
+    // next send, as a write's own send does (#251's review, L4).
+    let recorded = waiting(files)?;
+    if recorded > queued {
+        send::send(files, timeouts, true);
+    }
     let waiting = waiting(files)?;
     Ok(Synced {
-        sent: waiting_before.saturating_sub(waiting),
+        sent: waiting_before.saturating_sub(queued) + recorded.saturating_sub(waiting),
         received: caught.received,
         applied: caught.applied,
         waiting,

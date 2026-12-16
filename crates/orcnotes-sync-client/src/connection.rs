@@ -59,17 +59,24 @@ pub enum UnsentDeletes {
     Abandon(Vec<String>),
 }
 
-/// Whether a fresh connect that would drop writes to linked workspaces still
-/// unsent to the service this machine was on goes ahead (sync-service
-/// FR-041).
+/// Whether a connect goes ahead without what hasn't reached the service
+/// this machine was on, or come back from it: a fresh connect that would
+/// drop writes to linked workspaces still unsent there (sync-service
+/// FR-041), and a paused machine's switch to another service before that
+/// service has sent back its writes (the owner's "Settle first"; round 2
+/// of #251's review, M-A).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnsentWrites {
-    /// Refuse it with `SYNC_LINKED_UNSENT`, naming the workspaces.
+    /// Refuse the first with `SYNC_LINKED_UNSENT`, naming the workspaces,
+    /// and the second with `SYNC_CONFLICT_PENDING`, counting the writes.
     Refuse,
-    /// Go ahead for the linked workspaces with these global IDs: a person at
-    /// a terminal typed each one's name (`--abandon-unsent`). A write to
+    /// Go ahead for the linked workspaces with these global IDs, and
+    /// without the writes the service hasn't sent back: a person at a
+    /// terminal typed each workspace's name, and that service's address
+    /// when it hadn't sent some back (`--abandon-unsent`). A write to
     /// another linked workspace, as one recorded while the person was
-    /// typing, is still refused.
+    /// typing, is still refused, and so is a sync conflict this machine
+    /// could settle.
     Abandon(Vec<String>),
 }
 
@@ -305,6 +312,13 @@ fn late_unsent(error: Error, before: Option<&Connection>, leaving: Leaving<'_>) 
 /// `SYNC_LINKED_UNSENT`, unless `writes` abandons them (sync-service
 /// FR-041): before the token is taken when the connect is surely fresh, a
 /// removed connection or one that left sync, and otherwise after.
+///
+/// A paused machine's connect to another service is refused with
+/// `SYNC_CONFLICT_PENDING` while it holds a sync conflict it could settle,
+/// or writes the service it's paused on hasn't sent back, unless `writes`
+/// abandons those (the owner's "Settle first"; #251's review, rounds 1 and
+/// 2): at another address before the token is taken, and at the same
+/// address after, once the token shows another service there.
 pub fn connect(
     files: &Files,
     url: &str,
@@ -402,6 +416,37 @@ pub fn connect_with(
             .as_ref()
             .is_some_and(|disconnect| disconnect.paused.is_none());
     let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
+    // Connecting to another service is refused while this paused machine
+    // holds a sync conflict it could settle, or a write the service it was
+    // on hasn't sent back, so the agent settles there first (the owner's
+    // "Settle first", 2026-12-16). Another address is checked before the
+    // token is used; it may be the same service moved, which only the token
+    // tells (round 2 of #251's review, L2). A removed machine can't send a
+    // settle to the service that removed it, so, as one that left sync, it
+    // connects with its conflicts becoming ones from the earlier service
+    // (round 2, L4).
+    let paused = current
+        .connection
+        .is_none()
+        .then(|| {
+            current
+                .last_disconnect
+                .as_ref()
+                .and_then(|disconnect| disconnect.paused.as_ref())
+        })
+        .flatten();
+    if let Some(paused) = paused
+        && paused.service.url != url.as_str()
+    {
+        let holding = before_switch(&database, &writes)?;
+        if !holding.is_empty() {
+            return Err(orcnotes_core::sync::conflicts::settle_first(
+                &holding,
+                &paused.service.url,
+                url.as_str(),
+            ));
+        }
+    }
     if surely_fresh && database.exists() {
         let store = orcnotes_core::Store::open(files.dir())?;
         orcnotes_core::sync::snapshot::refuse_linked_unsent(
@@ -460,6 +505,26 @@ pub fn connect_with(
             Leaving::NewIdentity
         }
     };
+    // Another service at the same address is known only now that the
+    // token is used (round 2 of #251's review, M-B).
+    if let Some(paused) = paused
+        && paused.service.id != connection.service.id
+        && paused.service.url == url.as_str()
+    {
+        let holding = before_switch(&database, &writes).map_err(|error| {
+            used_up(
+                &url,
+                &error,
+                "this machine is still not connected, with nothing shared or renumbered",
+            )
+        })?;
+        if !holding.is_empty() {
+            return Err(orcnotes_core::sync::conflicts::service_replaced(
+                &holding,
+                url.as_str(),
+            ));
+        }
+    }
     if let Some(waiting) = &waiting
         && backlog == Backlog::Fresh
     {
@@ -522,6 +587,26 @@ pub fn connect_with(
         backup: shared.backup,
         abandon_backup: shared.abandon_backup,
     })
+}
+
+/// What holds a switch from the service this machine is paused on, in the
+/// database at `database`: the conflicts it could settle, and, unless a
+/// person abandons them (`--abandon-unsent`, the route when that service is
+/// gone), its writes that service hasn't sent back.
+fn before_switch(
+    database: &std::path::Path,
+    writes: &UnsentWrites,
+) -> Result<orcnotes_core::sync::conflicts::BeforeSwitch> {
+    if !database.exists() {
+        return Ok(Default::default());
+    }
+    let dir = database.parent().unwrap_or(database);
+    let mut holding =
+        orcnotes_core::Store::open(dir)?.read(orcnotes_core::sync::conflicts::before_switch)?;
+    if matches!(writes, UnsentWrites::Abandon(_)) {
+        holding.unreturned = Default::default();
+    }
+    Ok(holding)
 }
 
 /// What becomes of the operations this machine recorded since it was last
@@ -848,6 +933,19 @@ pub fn disconnect(files: &Files, reason: &str, unsent: UnsentDeletes) -> Result<
         machine_name: connection.machine.name.clone(),
         paused: connection.removed_at.is_none().then_some(connection),
     };
+    // A machine that leaves sync gets no snapshot on its service any more,
+    // so none of its workspaces waits for one (#251's review, L2); a paused
+    // one still gets it when it connects again. Here, so the app's
+    // disconnect does it too (round 2, L3).
+    if disconnect.paused.is_none()
+        && files
+            .dir()
+            .join(orcnotes_core::store::DATABASE_FILE)
+            .exists()
+    {
+        orcnotes_core::Store::open(files.dir())?
+            .write_unscoped(orcnotes_core::sync::awaiting::clear_all)?;
+    }
     files.remove_token()?;
     files.write(&settings::Settings {
         connection: None,
@@ -924,6 +1022,40 @@ mod tests {
             })
             .unwrap();
         files
+    }
+
+    // Round 2 of #251's review, L3: the desktop disconnects through here
+    // too, so the waits end here, not in the CLI.
+    #[test]
+    fn given_a_removed_machine_with_a_workspace_awaiting_a_snapshot_when_it_disconnects_then_none_waits()
+     {
+        let dir = folder("leave-awaiting");
+        let files = connected(&dir.0);
+        let mut settings = files.read().unwrap();
+        if let Some(connection) = settings.connection.as_mut() {
+            connection.removed_at = Some("2026-12-07T11:00:00.000Z".to_owned());
+        }
+        files.write(&settings).unwrap();
+        let mut store = orcnotes_core::Store::open(&dir.0).unwrap();
+        store
+            .write_unscoped(|conn| {
+                orcnotes_core::sync::awaiting::record(
+                    conn,
+                    &orcnotes_core::sync::awaiting::Awaiting {
+                        workspace: "w-1".to_owned(),
+                        machine: Some("mac".to_owned()),
+                        snapshot: None,
+                    },
+                )
+            })
+            .unwrap();
+
+        disconnect(&files, "Removed from sync.", UnsentDeletes::Refuse).unwrap();
+
+        let waiting = store
+            .read(|conn| orcnotes_core::sync::awaiting::of(conn, "w-1"))
+            .unwrap();
+        assert_eq!(waiting, None);
     }
 
     /// The share's own refusal of a delete recorded after the connect's

@@ -94,6 +94,17 @@ fn name_of(holdings: &Holdings, id: &str) -> String {
         .map_or_else(|| id.to_owned(), |machine| machine.name.clone())
 }
 
+/// The name of the machine that wrote `conflict`'s operation: as the
+/// service listed it, else as the database it's in last knew it, as for a
+/// conflict from an earlier service (the final round of #251's review, L1).
+fn machine_of(holdings: &Holdings, conflict: &Conflict) -> String {
+    let named = name_of(holdings, &conflict.machine);
+    match &conflict.machine_name {
+        Some(name) if named == conflict.machine => name.clone(),
+        _ => named,
+    }
+}
+
 /// The commands that settle `conflict`, when this machine settles it: one
 /// in this machine's database, of its own session, numbered.
 fn commands(listed: &Listed, holdings: &Holdings) -> Vec<String> {
@@ -102,19 +113,10 @@ fn commands(listed: &Listed, holdings: &Holdings) -> Vec<String> {
         .this
         .as_ref()
         .is_some_and(|this| this.id == conflict.machine_now);
-    match conflict.id() {
-        Some(id) if listed.copy.is_none() && mine && conflict.settled_at.is_none() => {
-            let drop = format!("orcnotes sync settle {id} --drop --reason <why>");
-            if conflict.drop_only() {
-                vec![drop]
-            } else {
-                vec![
-                    format!("orcnotes sync settle {id} --redo --reason <why>"),
-                    drop,
-                ]
-            }
-        }
-        _ => Vec::new(),
+    if listed.copy.is_none() && mine && conflict.settled_at.is_none() {
+        conflict.settle_commands()
+    } else {
+        Vec::new()
     }
 }
 
@@ -124,7 +126,7 @@ fn to_json(listed: &Listed, holdings: &Holdings) -> Value {
         "id": conflict.id(),
         "workspace": conflict.workspace_name,
         "session": conflict.session_name,
-        "machine": name_of(holdings, &conflict.machine),
+        "machine": machine_of(holdings, conflict),
         "kind": conflict.kind,
         "code": conflict.code,
         "message": conflict.refusal(),
@@ -137,14 +139,20 @@ fn to_json(listed: &Listed, holdings: &Holdings) -> Value {
         "copy": listed.copy.as_ref().map(|copy| copy.name.clone()),
         "commands": commands(listed, holdings),
         "earlier_identity": conflict.earlier_identity,
+        "earlier_service": conflict.earlier_service,
     })
 }
 
 fn to_text(listed: &Listed, shown: &Value) -> String {
     let conflict = &listed.conflict;
-    let id = conflict
-        .id()
-        .unwrap_or_else(|| "(not numbered yet: run `orcnotes sync now`)".to_owned());
+    let id = match conflict.id() {
+        Some(id) => id,
+        None if conflict.earlier_service => match conflict.earlier_id() {
+            Some(was) => format!("(from the earlier sync service, where it was {was})"),
+            None => "(from the earlier sync service)".to_owned(),
+        },
+        None => "(not numbered yet: run `orcnotes sync now`)".to_owned(),
+    };
     let session = conflict.session_name.as_deref().unwrap_or("?");
     let machine = shown["machine"].as_str().unwrap_or("?");
     let place = match &listed.copy {
@@ -181,7 +189,9 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
         .flatten()
         .filter_map(|command| command.as_str().map(|command| format!("`{command}`")))
         .collect();
-    if conflict.earlier_identity && conflict.settled_at.is_none() {
+    if conflict.earlier_service && conflict.settled_at.is_none() {
+        lines.push(format!("  {EARLIER_SERVICE}"));
+    } else if conflict.earlier_identity && conflict.settled_at.is_none() {
         lines.push(format!("  {}", earlier_identity_note(machine)));
     } else if commands.is_empty() && conflict.settled_at.is_none() {
         lines.push(format!("  settled on {machine}, by the session's agent"));
@@ -227,8 +237,28 @@ pub fn settle(id: &str, redo: bool, reason: &str, ctx: &mut Context) -> CommandR
         })?
         .into_iter()
         .find(|listed| listed.copy.is_some());
-        return Err(match in_copy {
-            Some(listed) => on_other_machine(id, &listed.conflict, &holdings),
+        if let Some(listed) = in_copy {
+            return Err(on_other_machine(id, &listed.conflict, &holdings).into());
+        }
+        // One this machine had on the service it switched from keeps no ID
+        // here (the owner's "Settle first", 2026-12-16).
+        let earlier = ctx
+            .read_db(conflicts::unsettled)?
+            .into_iter()
+            .find(|conflict| conflict.earlier_id().as_deref() == Some(id));
+        return Err(match earlier {
+            Some(conflict) => Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "{id} was a sync conflict on the session '{}' on the earlier sync service: {EARLIER_SERVICE}",
+                    conflict.session_name.as_deref().unwrap_or("?")
+                ),
+            )
+            .with_details(json!({
+                "conflict": id,
+                "session": conflict.session_name,
+                "earlier_service": true,
+            })),
             None => conflicts::not_found(id),
         }
         .into());
@@ -371,7 +401,7 @@ fn settle_here(ctx: &mut Context, number: i64, settlement: &str, redo: bool) -> 
 
 /// The refusal for settling a conflict of another machine's session here.
 fn on_other_machine(id: &str, conflict: &Conflict, holdings: &Holdings) -> Error {
-    let machine = name_of(holdings, &conflict.machine);
+    let machine = machine_of(holdings, conflict);
     let session = conflict.session_name.as_deref().unwrap_or("?");
     if conflict.earlier_identity {
         return Error::new(
@@ -403,6 +433,11 @@ fn on_other_machine(id: &str, conflict: &Conflict, holdings: &Holdings) -> Error
     )
     .with_details(json!({ "conflict": id, "machine": machine, "session": session }))
 }
+
+/// What a conflict raised on the sync service this machine switched from
+/// says: its machine settles it there, or it stays as it is (the owner's
+/// "Settle first", 2026-12-16).
+const EARLIER_SERVICE: &str = "it was raised on the earlier sync service, which a settle of it reaches and this one doesn't, so it has no ID here, holds nothing, and nothing here can settle it; it stays listed and needs nothing from you";
 
 /// What a conflict raised under this machine's earlier identity `machine`
 /// says, for one the service still listed when this machine connected

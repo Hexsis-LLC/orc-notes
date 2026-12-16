@@ -14,7 +14,7 @@
   "executionId": "2026-12-15T13-11-32-700Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "T6.11:completed",
+  "checkpoint": "T6.12:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -2513,16 +2513,115 @@
         "P5",
         "T6.11"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "1fe48ab857eae548393cc0a96790de4e8a81aa4d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first (PR #251): 467c48d6 then facd7c3e: on another service the first snapshot of a linked workspace the new service numbers decides its owning machine; every other holder waits for it (sync::awaiting) and a write to the workspace before it arrives is refused with WORKSPACE_NOT_LINKED naming the machine to wait for; a later snapshot replaces a holder's rows after a backup, logging what it lacked; the pc's s1 -> s2 -> s1 return as a new identity sends no snapshot and both machines hold both lines (another_service.rs). Review round 1 (2 High, 2 Medium, 6 Low, and the owner's \"Settle first\" for M1/M3) 0078dd42, 60457bb2, a222ca6a, 40c4536f, adc07682, 0724142b, 55d99bf5, a5f95f05, 8a4609ce, dbf2f368, a9733681, 22912793, 96a1d56f; round 2 (2 Medium, 7 Low) 3ee713ee, 44a7c040, 006626c4, 8c4e9a5b, and the orchestrator's decision that a pausing sync disconnect catches up first, 5eb5a320, 3515fac7; round 3 (7 Low) 35a100e5, 0f48e4d2: --abandon-unsent asks for the paused service's address while writes are unreturned, refusals name a stopped workspace or an update-required stop, disconnect returns its catch-up's notices; final round (1 Medium, 5 Low) 0478e7d0, 2f291643: a snapshot replace keeps earlier-service conflicts re-pointed by session global ID, and sync show names a machine the service no longer lists from the machines table; fix-only review (2 Low) 75d0ac54: a test reading the database pins a kept conflict to its session's new row (fails with session_id set to NULL), and the skill's DELETE_NOT_CONFIRMED row covers the mistyped address. Each behaviour test failed before its fix. At 2f291643: orcnotes suites another_service (76), fresh_connect (80), sync_conflicts (123), sync_connect (71), workspace_delete_shared (38), rename_round_trip (11), contract (44), linked_replay (113), workspace_delete_round_trip (67), cargo test -p orcnotes-core (110 binaries) and -p orcnotes-sync-client, scripts/test-desktop.sh exit 0, cargo clippy --workspace --all-targets -D warnings, cargo fmt --all --check, pnpm lint:docs, scripts/check-names.sh after git add. At 75d0ac54: another_service (77), fmt, clippy, lint:docs, check-names. At 1fe48ab857eae548393cc0a96790de4e8a81aa4d (merges main 8ba6010d, which touched only cli.rs, tests/deadline.rs and skills-lock.json, none shared): deadline (37), contract (44), another_service (77), fmt, clippy, check-names. The fix-only review of d6d9dfad..2f291643 found no High or Medium, ending the review; the orchestrator diffs 2f291643..75d0ac54. CI task check at 1fe48ab857eae548393cc0a96790de4e8a81aa4d must be green before this request is applied.",
+      "approval": "Phase approval mode: regular phase-6 task work runs under the persisted mode; the orchestrator's brief asked for T6.12 as one PR (#251), its rulings carry the owner's \"Settle first\" (2026-12-16) and the owner's ruling to fix the final round's M1 and Lows, and the orchestrator approves this exact complete_group request by its SHA-256, under the owner's standing rules, once CI is green at 1fe48ab857eae548393cc0a96790de4e8a81aa4d, before it is applied.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "On another service the first snapshot of a linked workspace the new service numbers decides its owning machine; every other machine holding it waits (sync::awaiting) and refuses writes to it with WORKSPACE_NOT_LINKED until that snapshot arrives; snapshot::replace then replaces its rows after a backup, keeping its checkout, and logs what it lacked.",
+          "Settle first (owner, 2026-12-16): a paused machine's connect to another service is refused with SYNC_CONFLICT_PENDING while it holds a conflict it could settle or writes the old service hasn't sent back: before the token is used at another address (conflicts::settle_first), after it at the same address with another service ID (conflicts::service_replaced). A machine the old service removed isn't checked.",
+          "--abandon-unsent, a person's at a terminal, waives the unreturned writes once they type the paused service's address (a mistype refuses with DELETE_NOT_CONFIRMED), never a settleable conflict.",
+          "A switch makes every conflict one from the earlier service (seq below zero): no sc<N>, holds nothing, nothing settles it, and it stays listed, including through a later snapshot replace, which re-points it by its session's global ID; a conflict in a read-only copy goes with the copy.",
+          "A pausing sync disconnect catches up first within the command budget and never refuses; disconnected.unreturned counts the writes not sent back, its line gives a stop's remedy, and it returns the catch-up's notices."
+        ],
+        "failedApproaches": [
+          "snapshot::replace deleted every sync_conflicts row of the workspace, erasing earlier-service leftovers and this machine's settled history (final round, M1); it now keeps seq below zero.",
+          "--abandon-unsent with no linked unsent writes waived the unreturned check behind only the terminal check (round 3, L-1); it now asks for the old service's address.",
+          "A test asserting the session name of a kept conflict passed with session_id NULL, since reads fall back to the held operation's session; the database is read instead."
+        ],
+        "openQuestions": [
+          "For the sync-service track's next revision, after T6.12 merges: FR-041's text still predates \"Settle first\" (and round 2's M-A, that a switch also waits for the writes the old service hasn't sent back) and needs updating to it.",
+          "For the same revision: #248's fix, which this PR leaves open.",
+          "For the same revision: the L2 risk that the pre-token check compares addresses, so the same service at another address is refused before the token is used, and another service at the same address is caught only after.",
+          "#257 (desktop: clear the token field after a SYNC_CONFLICT_PENDING connect that used the token) stays open for the app."
+        ],
+        "nextAction": "Commit the journal as cadre(implement): record T6.12 of sync-service once CI is green and this request is approved; revise the sync-service track with the three notes above after T6.12 merges; then T6.13 (link-versions).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "f81e709cf6d5d64ba323ebbea11eccb7321b34eed51fb483a8775ec11ca13d11"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/conflicts.rs",
+            "sha256": "ed61b394d87f1469f1878bfc1438c84d978863e0cac3e4a1c6b9cbfa991c3cbf"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/awaiting.rs",
+            "sha256": "65be44fc2017016130a3b49603a7e0fa83b2349e0c37e1e4cd0a79eec5e6dc1a"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/operation.rs",
+            "sha256": "9feb4835d08ca22d5e77973c42fd8ac57813536f4645e027c9ce33f0e05bf45a"
+          },
+          {
+            "path": "crates/orcnotes-sync-client/src/connection.rs",
+            "sha256": "77bc8a6e80f371156beb3bce76cffc282535bd98f0ca0a362f108f9990e678a4"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/sync.rs",
+            "sha256": "75c37f7e93d173c95a1e735d91b605bd441179dd9d64ef668888358bb47c5650"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/conflict.rs",
+            "sha256": "990624f36d535c38987e11190dddb85dcbe5512364cb444b67819ab891af56ca"
+          },
+          {
+            "path": "crates/orcnotes/src/copies.rs",
+            "sha256": "ff50f0ed218d6018e271db33ab2e9f3e26f58297a7cfa4bd47197dee6549abd8"
+          },
+          {
+            "path": "crates/orcnotes/src/holders.rs",
+            "sha256": "96a66ee4e38f15282f2f5bf91e897dec186f0840dbada33559cbed338c282af7"
+          },
+          {
+            "path": "crates/orcnotes/src/linked.rs",
+            "sha256": "ab05a4ae18be306bc3a7c4706b106821076e878e2aefb0169634eef4cc15b33a"
+          },
+          {
+            "path": "crates/orcnotes/src/operations/mod.rs",
+            "sha256": "fb1e83a0a539507bf338dd04403c2ed64f6a0b1a8cd6442103658eaf7583263d"
+          },
+          {
+            "path": "crates/orcnotes/tests/another_service.rs",
+            "sha256": "5243be44b146f6bc2fb13ec5238a1a0341b6bdc893702f78f48d99e51bdb6c43"
+          },
+          {
+            "path": "crates/orcnotes/tests/fresh_connect.rs",
+            "sha256": "bc183db7539201dafcaa3d0261b79fb826d950e147fc47199ca1228f735d84ee"
+          },
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "c4e04d44e75b80c85000a3ede09eea58c2bdf174fecc115a14d2cb7724f3cc4b"
+          },
+          {
+            "path": "docs/adr/0028-two-way-replay.md",
+            "sha256": "4a60064aa7e77e14f09f5825a89e524b5960b23f11cacebde1209364755d96f4"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "3b9670ea9dd96c105e967d7bacb7b872f7c772a4df5802844e1d11688cff33f7"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "3fedff222dd03f7239fef6fd78856111f166eaf14da74943cb3c243bebfed20e"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "7112075c4901eb061dceac472916c6b295eb1691c53199fd3d79542186547c6e"
+          },
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "2464d44fc2f080affa7ba5654d0bfcc43d1c090118f347116faf3b694f118c29"
+          }
+        ]
+      }
     },
     "T6.13": {
       "commitGroup": "link-versions",

@@ -256,6 +256,14 @@ impl Context {
             {
                 return Err(refusal);
             }
+            // On another service, a write to a linked workspace waits for
+            // the snapshot that decides its owning machine there
+            // (sync-service FR-041, AC-036).
+            if let Some(gid) = draft.as_ref().and_then(|draft| draft.workspace.as_deref())
+                && let Some(refusal) = orcnotes_core::sync::awaiting::refusal(tx, gid)?
+            {
+                return Err(refusal);
+            }
             let value = f(tx)?;
             if let Some(draft) = draft {
                 crate::operations::record(tx, draft)?;
@@ -824,7 +832,8 @@ pub(crate) fn ensure_no_conflicting_start(
     let held = orcnotes_core::sync::conflicts::unsettled(tx)?
         .into_iter()
         .find(|conflict| {
-            Some(&conflict.workspace) == gid.as_ref()
+            !conflict.earlier_service
+                && Some(&conflict.workspace) == gid.as_ref()
                 && conflict.kind == "session.start"
                 && conflict.machine_now == this_machine
                 && conflict.session_name.as_deref() == Some(name)
