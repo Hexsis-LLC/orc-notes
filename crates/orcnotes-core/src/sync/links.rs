@@ -33,9 +33,13 @@ pub fn needed(this: &str) -> &str {
 
 /// Whether a machine that last reported version `reported` has to update
 /// before a build on version `this` links a workspace it owns or links
-/// (sync-service FR-050). A report that isn't a version counts as none.
+/// (sync-service FR-050). A report that isn't a version can't be shown to
+/// be new enough, so it has to (review round 1 of PR #264, L3).
 pub fn update_required(reported: &str, this: &str) -> bool {
-    semver::is_newer(needed(this), reported)
+    match semver::Version::parse(reported) {
+        Some(_) => semver::is_newer(needed(this), reported),
+        None => true,
+    }
 }
 
 /// A machine that links a workspace, by its global ID.

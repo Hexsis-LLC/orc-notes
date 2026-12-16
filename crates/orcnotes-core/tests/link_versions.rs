@@ -29,8 +29,13 @@ mod given_a_build_on_0_7_0 {
     }
 
     #[test]
-    fn when_a_machine_reported_text_that_isnt_a_version_then_it_need_not_update() {
-        assert!(!update_required("unknown", "0.7.0"));
+    fn when_a_machine_reported_0_10_0_then_it_need_not_update() {
+        assert!(!update_required("0.10.0", "0.7.0"));
+    }
+
+    #[test]
+    fn when_a_machine_reported_text_that_isnt_a_version_then_it_must_update() {
+        assert!(update_required("unknown", "0.7.0"));
     }
 }
 

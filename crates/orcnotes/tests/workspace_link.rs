@@ -194,9 +194,34 @@ fn reported(service: &SyncService, env: &Env, version: Option<&str>) {
     ));
 }
 
+/// Drops every version `env`'s `sync.json` keeps, as a `sync.json` that
+/// 0.6.0 wrote has none.
+fn forget_versions(env: &Env) {
+    let files = orcnotes_core::sync::settings::Files::in_dir(&env.data);
+    let mut settings = files.read().unwrap();
+    let connection = settings.connection.as_mut().unwrap();
+    for machine in &mut connection.machines {
+        machine.version = None;
+    }
+    files.write(&settings).unwrap();
+}
+
+/// The version `env`'s `sync.json` keeps for the machine `other` is.
+fn kept_version(env: &Env, other: &Env) -> Option<String> {
+    let id = machine_id(other);
+    orcnotes_core::sync::settings::Files::in_dir(&env.data)
+        .connection()
+        .unwrap()
+        .unwrap()
+        .machines
+        .into_iter()
+        .find(|machine| machine.id == id)
+        .and_then(|machine| machine.version)
+}
+
 /// The name and version of each machine a `MACHINE_UPDATE_REQUIRED`
 /// refusal names.
-fn named_versions(refused: &Value) -> Vec<(String, String)> {
+fn named_versions(refused: &Value) -> Vec<(String, Option<String>)> {
     refused["error"]["details"]["machines"]
         .as_array()
         .unwrap_or(&Vec::new())
@@ -204,7 +229,7 @@ fn named_versions(refused: &Value) -> Vec<(String, String)> {
         .map(|machine| {
             (
                 machine["name"].as_str().unwrap_or_default().to_owned(),
-                machine["version"].as_str().unwrap_or_default().to_owned(),
+                machine["version"].as_str().map(str::to_owned),
             )
         })
         .collect()
@@ -1541,7 +1566,7 @@ mod refusals {
             let (_service, _mac, _pc, refused) = act();
             assert_eq!(
                 named_versions(&refused),
-                [("mac".to_owned(), "0.5.0".to_owned())],
+                [("mac".to_owned(), Some("0.5.0".to_owned()))],
                 "{refused}"
             );
         }
@@ -1576,8 +1601,10 @@ mod refusals {
             let (_service, mac, pc, refused) = act();
             mac.ok(&["sync", "now"]);
             let synced = follow(&pc, &advice(&refused, "orcnotes sync now"), &[]);
-            assert_eq!(synced["ok"], true, "{synced}");
+            assert!(synced["ok"] == true, "precondition: sync now: {synced}");
+
             let linked = link(&pc, &["repo", "--reason", REASON]);
+
             assert_eq!(linked["ok"], true, "{linked}");
         }
 
@@ -1591,19 +1618,140 @@ mod refusals {
         }
     }
 
-    /// sync-service FR-050: the service heard no version from the mac.
+    /// sync-service FR-050, review round 1 of PR #264, H1: the pc knows no
+    /// version for the mac, so it can't tell the mac is on 0.7.0.
     mod given_the_mac_reported_no_version {
         use super::*;
 
-        #[test]
-        fn when_it_is_linked_then_the_link_succeeds() {
+        fn act() -> (SyncService, Env, Env, Value) {
             let (service, mac, pc) = setup();
             reported(&service, &mac, None);
             pc.ok(&["sync", "now"]);
+            let refused = link(&pc, &["repo", "--reason", REASON]);
+            (service, mac, pc, refused)
+        }
 
+        #[test]
+        fn when_it_is_linked_then_it_is_refused_as_update_required() {
+            let (_service, _mac, _pc, refused) = act();
+            assert_eq!(
+                refused["error"]["code"], "MACHINE_UPDATE_REQUIRED",
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn when_it_is_linked_then_the_refusal_names_the_mac_with_no_version() {
+            let (_service, _mac, _pc, refused) = act();
+            assert_eq!(
+                named_versions(&refused),
+                [("mac".to_owned(), None)],
+                "{refused}"
+            );
+        }
+    }
+
+    /// Review round 1 of PR #264, H1: the pc's `sync.json` keeps no
+    /// versions, as one 0.6.0 wrote doesn't, until it next hears the
+    /// service's list.
+    mod given_a_sync_json_without_versions {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Env, Value) {
+            let (service, mac, pc) = setup();
+            reported(&service, &mac, Some("0.5.0"));
+            pc.ok(&["sync", "now"]);
+            forget_versions(&pc);
+            let refused = link(&pc, &["repo", "--reason", REASON]);
+            (service, mac, pc, refused)
+        }
+
+        #[test]
+        fn when_it_is_linked_then_it_is_refused_as_update_required() {
+            let (_service, _mac, _pc, refused) = act();
+            assert_eq!(
+                refused["error"]["code"], "MACHINE_UPDATE_REQUIRED",
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn when_it_is_linked_then_the_message_advises_sync_now_here() {
+            let (_service, _mac, _pc, refused) = act();
+            assert_eq!(
+                advised(&refused).first().map(String::as_str),
+                Some("orcnotes sync now"),
+                "{refused}"
+            );
+        }
+
+        #[test]
+        fn when_it_follows_the_advice_then_the_refusal_names_the_macs_version() {
+            let (_service, _mac, pc, refused) = act();
+            let synced = follow(&pc, &advice(&refused, "orcnotes sync now"), &[]);
+            assert!(synced["ok"] == true, "precondition: sync now: {synced}");
+
+            let again = link(&pc, &["repo", "--reason", REASON]);
+
+            assert_eq!(
+                named_versions(&again),
+                [("mac".to_owned(), Some("0.5.0".to_owned()))],
+                "{again}"
+            );
+        }
+    }
+
+    /// Review round 1 of PR #264, L1: the mac and the pc, which links its
+    /// `repo`, both last reported a version before this build's; the box
+    /// links it too.
+    mod given_two_machines_last_reported_older_versions {
+        use super::*;
+
+        #[test]
+        fn when_the_box_links_then_the_message_names_both_with_their_versions() {
+            let (service, mac, pc) = setup();
             let linked = link(&pc, &["repo", "--reason", REASON]);
+            assert!(linked["ok"] == true, "precondition: link: {linked}");
+            let bx = other(&service, "box", Some(ORIGIN));
+            reported(&service, &mac, Some("0.5.0"));
+            reported(&service, &pc, Some("0.5.1"));
+            bx.ok(&["sync", "now"]);
 
-            assert_eq!(linked["ok"], true, "{linked}");
+            let refused = link(&bx, &["repo", "--reason", REASON]);
+
+            assert!(
+                refused["error"]["message"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .starts_with("mac (0.5.0) and pc (0.5.1) own or link 'repo'"),
+                "{refused}"
+            );
+        }
+    }
+
+    /// Review round 1 of PR #264, L1: what keeps the versions in
+    /// `sync.json` current.
+    mod given_the_mac_reported_an_older_version_on_the_service {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_reads_sync_status_then_its_sync_json_keeps_the_macs_version() {
+            let (service, mac, pc) = setup();
+            reported(&service, &mac, Some("0.5.0"));
+
+            pc.ok(&["sync", "status"]);
+
+            assert_eq!(kept_version(&pc, &mac).as_deref(), Some("0.5.0"));
+        }
+
+        #[test]
+        fn when_the_pc_runs_sync_now_then_its_sync_json_keeps_the_macs_version() {
+            let (service, mac, pc) = setup();
+            reported(&service, &mac, Some("0.5.0"));
+
+            pc.ok(&["sync", "now"]);
+
+            assert_eq!(kept_version(&pc, &mac).as_deref(), Some("0.5.0"));
         }
     }
 
@@ -1638,7 +1786,7 @@ mod refusals {
             let (_service, _mac, _pc, _bx, refused) = act();
             assert_eq!(
                 named_versions(&refused),
-                [("pc".to_owned(), "0.5.0".to_owned())],
+                [("pc".to_owned(), Some("0.5.0".to_owned()))],
                 "{refused}"
             );
         }
