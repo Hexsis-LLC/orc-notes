@@ -134,6 +134,23 @@ impl Conflict {
         self.is_taken_name() || self.is_moved_session() || self.session_moved_away()
     }
 
+    /// The commands that settle it: `--drop` only for one that can only be
+    /// dropped, and none for one with no ID.
+    pub fn settle_commands(&self) -> Vec<String> {
+        let Some(id) = self.id() else {
+            return Vec::new();
+        };
+        let drop = format!("orcnotes sync settle {id} --drop --reason <why>");
+        if self.drop_only() {
+            vec![drop]
+        } else {
+            vec![
+                format!("orcnotes sync settle {id} --redo --reason <why>"),
+                drop,
+            ]
+        }
+    }
+
     /// Whether it holds the session's later operations from `machine`, by
     /// global ID: those of its own machine, whose agent wrote them knowing
     /// what the refused one did. A session runs on one machine at a time,

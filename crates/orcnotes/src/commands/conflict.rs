@@ -102,19 +102,10 @@ fn commands(listed: &Listed, holdings: &Holdings) -> Vec<String> {
         .this
         .as_ref()
         .is_some_and(|this| this.id == conflict.machine_now);
-    match conflict.id() {
-        Some(id) if listed.copy.is_none() && mine && conflict.settled_at.is_none() => {
-            let drop = format!("orcnotes sync settle {id} --drop --reason <why>");
-            if conflict.drop_only() {
-                vec![drop]
-            } else {
-                vec![
-                    format!("orcnotes sync settle {id} --redo --reason <why>"),
-                    drop,
-                ]
-            }
-        }
-        _ => Vec::new(),
+    if listed.copy.is_none() && mine && conflict.settled_at.is_none() {
+        conflict.settle_commands()
+    } else {
+        Vec::new()
     }
 }
 
