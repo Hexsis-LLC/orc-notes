@@ -696,6 +696,8 @@ Changed on 2026-12-03: "Refuse the switch" narrows this. While a `workspace.dele
 
 Changed on 2026-12-12: a fresh connect, under a new identity or to another service, is also refused with `SYNC_LINKED_UNSENT` while a write to a linked workspace waits unsent, the machine's own linked workspaces included, unless a person abandons those writes with `--abandon-unsent` at a terminal; an agent is refused with `HUMAN_ONLY` ([decision](#share-a-workspace-per-checkout-with-workspace-link), the `sync-service` spec's FR-041).
 
+Changed on 2026-12-16: connecting to another service is also refused with `SYNC_CONFLICT_PENDING` while this machine holds a sync conflict it could settle, as the owner chose ("Settle first"): "Connecting to another service is refused while this machine holds a conflict it could settle, so the agent settles it on the old service first. Leftover copies of other machines' conflicts stay listed, marked as from the earlier service, hold nothing, and can't be settled." ([decision](#let-agents-settle-sync-conflicts-except-over-the-owners-words), round 1 of [#251](https://github.com/Hexsis-LLC/orc-notes/pull/251)'s review, M3).
+
 ## Release .deb and .rpm packages as downloads from each GitHub Release
 
 Accepted on 2026-11-30. After the Arch Linux release, Orc Notes ships for Debian and Ubuntu as a `.deb` and for Fedora and RHEL as an `.rpm`. The owner chose, relayed by the orchestrator:
@@ -900,6 +902,8 @@ So an agent on any machine that links a workspace renames it with `orcnotes work
 Accepted on 2026-12-12. The owner decided, relayed by the orchestrator: "**Conflicts:** agents settle ordinary sync conflicts. Only a conflict over something the owner said, such as a threshold or a friction policy, needs the owner's words, and only those reach Waiting on you."
 
 So an agent settles a sync conflict with `orcnotes sync settle <id> --redo … | --drop --reason <text>`, and the conflict ends on every machine. A conflict over an operation recorded with the owner's words (`--user-said`), such as a threshold, a workspace friction policy, or a merge, needs fresh `--user-said` to settle, and only those conflicts show in Waiting on you. This follows decision 19 of [Build sync to the approved plan](#build-sync-to-the-approved-plan). The Cadre track `sync-service` builds it in phases 6 and 7 ([spec](../.cadre/tracks/sync-service/spec.md), [ADR 0028](adr/0028-two-way-replay.md)).
+
+Changed on 2026-12-16: on a switch to another sync service, the owner chose "Settle first": "Connecting to another service is refused while this machine holds a conflict it could settle, so the agent settles it on the old service first. Leftover copies of other machines' conflicts stay listed, marked as from the earlier service, hold nothing, and can't be settled." The connect is refused with `SYNC_CONFLICT_PENDING`, naming the conflicts, before its token is used, and its advice says a conflict over the owner's words still needs fresh `--user-said`; there's no flag past it. Every other conflict a switch finds, its own provisional ones included, has no `sc<N>` there, so the new service's numbers never collide with it, and doesn't hold its session (round 1 of [#251](https://github.com/Hexsis-LLC/orc-notes/pull/251)'s review, M1, M3; [ADR 0028](adr/0028-two-way-replay.md)).
 
 ## Accept sync's measurements, and keep each command's network time in one budget
 
