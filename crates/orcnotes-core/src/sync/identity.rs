@@ -163,6 +163,39 @@ pub fn former_on(conn: &Connection, service: &str, current: &str) -> Result<Vec<
         .collect())
 }
 
+/// This machine's identities on services other than the one its identity
+/// `current` belongs to that a session of the workspace `workspace_id` runs
+/// on, oldest recorded first: a resume moved the session there before this
+/// machine switched service. A switch names them in `former` on the new
+/// service, so every database there takes this machine's writes in the
+/// session as this machine does (sync-service FR-041, issue #248).
+pub fn moved_onto_other_services(
+    conn: &Connection,
+    workspace_id: i64,
+    current: &str,
+) -> Result<Vec<String>> {
+    let Some(service) = service_of(conn, current)? else {
+        return Ok(Vec::new());
+    };
+    let mut stmt = conn.prepare(
+        "SELECT substr(s.key, length('identity:') + 1) FROM sync_state s
+          WHERE s.key LIKE 'identity:%' AND s.value != ?1
+            AND EXISTS (SELECT 1 FROM sessions x JOIN machines m ON m.id = x.machine_id
+                         WHERE x.workspace_id = ?2
+                           AND m.gid = substr(s.key, length('identity:') + 1))
+          ORDER BY s.rowid",
+    )?;
+    let moved = stmt
+        .query_map(rusqlite::params![service, workspace_id], |row| {
+            row.get::<_, String>(0)
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(moved
+        .into_iter()
+        .filter(|machine| machine != current)
+        .collect())
+}
+
 /// The machine the identity `machine` is now, as this database resolves it,
 /// so every machine, and every copy, reaches the same verdict on whose a
 /// write is (issue #235): it follows the `successor:` keys fresh connects
@@ -171,9 +204,11 @@ pub fn former_on(conn: &Connection, service: &str, current: &str) -> Result<Vec<
 /// on now resolve the same way, through the successors its own connect
 /// recorded, the very list it sent as `former`, so an identity the service
 /// still lists stays itself here as everywhere else (round 1 of #245's
-/// review, M1). One on another service is this machine: no database on the
-/// service it's on now sees a write under it, so that can't make verdicts
-/// differ (round 2 of #245's review, M1).
+/// review, M1). One on another service is this machine (round 2 of #245's
+/// review, M1). A session a resume moved onto it carries it in the snapshot
+/// this machine sends on the service it's on now, so the link that follows
+/// names it in `former` and every database there resolves it to this
+/// machine too, through the `successor:` key that link records (issue #248).
 pub fn current_of(conn: &Connection, machine: &str) -> Result<String> {
     let this = this_machine(conn)?;
     let service = match &this {

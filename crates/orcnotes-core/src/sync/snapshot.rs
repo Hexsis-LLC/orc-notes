@@ -2091,6 +2091,25 @@ pub fn share_all_abandoning(
                 "DELETE FROM sync_state WHERE key = ?1",
                 [crate::sync::locate::located_key(&gid)],
             )?;
+            // A session a resume moved onto this machine's identity on a
+            // service it was on before stays this machine's here: a link
+            // after the snapshot names that identity in `former`, so every
+            // database takes it as this machine, while the connect stays a
+            // fresh first one (issue #248). Every other database adds no
+            // row for it, since this machine owns the workspace.
+            let moved = crate::sync::identity::moved_onto_other_services(tx, id, &writer.this.gid)?;
+            if !moved.is_empty() {
+                crate::sync::links::record_with(
+                    tx,
+                    operation::Ref {
+                        gid: gid.clone(),
+                        was: name.clone(),
+                    },
+                    MOVED_SESSIONS_REASON,
+                    moved,
+                    crate::sync::scope::new_gid(),
+                )?;
+            }
             shared.push(name);
         }
         // Every other machine takes the identities `former` names as this
@@ -2111,6 +2130,11 @@ pub fn share_all_abandoning(
         })
     })
 }
+
+/// Why a machine that shares a workspace on another service links it too:
+/// to name the identities its moved sessions ran on before (issue #248).
+const MOVED_SESSIONS_REASON: &str =
+    "Shared on this sync service; sessions resumed on this machine before it still run here.";
 
 /// The names of the workspaces connecting to `service` would share: every
 /// workspace this machine has that it hasn't shared with it.

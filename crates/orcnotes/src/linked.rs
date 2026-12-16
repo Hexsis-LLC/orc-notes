@@ -651,6 +651,12 @@ impl<'a> Own<'a> {
                     &now,
                     Some(&link),
                 )?;
+                // A session a resume moved onto this machine's identity on
+                // the service it was on stays this machine's here: the link
+                // names that identity, so every database takes it as this
+                // machine (issue #248).
+                let former =
+                    orcnotes_core::sync::identity::moved_onto_other_services(tx, id, &this)?;
                 orcnotes_core::sync::links::record_with(
                     tx,
                     orcnotes_core::sync::operation::Ref {
@@ -658,7 +664,7 @@ impl<'a> Own<'a> {
                         was: name.clone(),
                     },
                     &reason,
-                    Vec::new(),
+                    former,
                     link,
                 )
             });
