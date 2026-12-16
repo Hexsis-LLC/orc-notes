@@ -2081,6 +2081,8 @@ mod given_the_mac_resumed_the_pcs_session_before_moving_to_s2 {
         assert_eq!(conflicts_listed(&machines.bx), Vec::<Value>::new());
     }
 
+    /// A guard: the writer's own database listed no conflict without the
+    /// fix either.
     #[test]
     fn then_the_mac_lists_no_conflict() {
         let (machines, _s2) = act();
@@ -2109,8 +2111,10 @@ mod given_the_mac_resumed_the_pcs_session_before_moving_to_s2 {
     }
 }
 
-/// Issue #248: with no session moved, a switch stays as it was.
-mod given_every_machine_moves_to_s2_with_no_session_moved {
+/// Issue #248: the mac's only session began before it connected to s1, so
+/// none runs under its identity there, and its switch to s2 stays as it
+/// was. A guard: it passes without the fix too.
+mod given_every_machine_moves_to_s2_with_no_session_run_under_the_macs_identity_on_s1 {
     use super::*;
 
     #[test]
@@ -2211,6 +2215,8 @@ mod given_the_pc_resumed_the_macs_session_before_moving_to_s2 {
         assert_eq!(conflicts_listed(&machines.bx), Vec::<Value>::new());
     }
 
+    /// A guard: the writer's own database listed no conflict without the
+    /// fix either.
     #[test]
     fn then_the_pc_lists_no_conflict() {
         let (machines, _s2, _) = act();
@@ -2276,6 +2282,8 @@ mod given_the_mac_resumed_the_pcs_session_and_its_share_of_repo_on_s2_lost {
         machines
     }
 
+    /// A guard against round 1's L1: without the fix no link names the
+    /// mac's identity on s1, and this passes too.
     #[test]
     fn then_the_pc_holds_the_macs_link_with_the_reason_the_mac_holds() {
         let machines = act();
@@ -2287,6 +2295,7 @@ mod given_the_mac_resumed_the_pcs_session_and_its_share_of_repo_on_s2_lost {
         );
     }
 
+    /// A guard against round 1's L1, as the test above is.
     #[test]
     fn then_the_pc_holds_the_macs_link_as_the_operation_the_mac_holds() {
         let machines = act();
@@ -2492,5 +2501,82 @@ mod given_the_mac_resumed_a_pc_session_on_s1_and_another_on_s2_before_moving_to_
         let (machines, _s2, _s3) = act();
 
         assert_eq!(conflicts_listed(&machines.bx), Vec::<Value>::new());
+    }
+}
+
+/// The extra round of #265's review, L1: on s1 the mac resumed the pc's p1;
+/// then the mac moved to s2 alone, where it shared `repo` with no machine
+/// linking it, and then the mac and the box moved to s3, where nothing
+/// links `repo` either, and the mac logs a line in p1.
+mod given_the_mac_resumed_the_pcs_session_and_moved_on_alone_with_the_box {
+    use super::*;
+
+    /// The machines, the mac's ID on s3, and s2 and s3, kept running.
+    fn act() -> (OnS1, String, SyncService, SyncService) {
+        let machines = on_s1(false);
+        let resumed = envelope(
+            &machines.mac,
+            &[
+                "session",
+                "resume",
+                "p1",
+                "--reason",
+                "Carry the parser work on from the mac.",
+                "--harness",
+                "claude-code",
+            ],
+        );
+        assert!(resumed["ok"] == true, "precondition: resume: {resumed}");
+        machines.mac.ack_pending("p1");
+        machines.sync_all();
+        let s2 = SyncService::start();
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        machines.mac.ok(&["sync", "now"]);
+        let s3 = SyncService::start();
+        let mac = move_to(&machines.mac, &s3, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.bx, &s3, "box");
+        for env in [&machines.bx, &machines.mac] {
+            env.ok(&["sync", "now"]);
+        }
+        let logged = envelope(&machines.mac, &["--session", "p1", "log", "add", LINE]);
+        assert!(logged["ok"] == true, "precondition: log: {logged}");
+        for env in [&machines.mac, &machines.bx] {
+            env.ok(&["sync", "now"]);
+        }
+        (machines, mac, s2, s3)
+    }
+
+    #[test]
+    fn then_the_boxs_copy_of_the_mac_holds_the_line() {
+        let (machines, _, _s2, _s3) = act();
+
+        assert!(copy_log_texts(&machines.bx, "mac").contains(&LINE.to_owned()));
+    }
+
+    /// A guard: without the fix the box's copy refuses the line rather than
+    /// listing a conflict over it.
+    #[test]
+    fn then_the_box_lists_no_conflict() {
+        let (machines, _, _s2, _s3) = act();
+
+        assert_eq!(conflicts_listed(&machines.bx), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn then_the_macs_link_on_s3_names_its_identity_on_s1() {
+        let (machines, mac, _s2, s3) = act();
+
+        let links = sent(&s3, &mac, "workspace.link", &repo_gid(&machines.mac));
+
+        assert_eq!(
+            links
+                .iter()
+                .map(|link| link["body"]["former"].clone())
+                .collect::<Vec<_>>(),
+            [serde_json::json!([machines.mac_uid])],
+            "{links:?}"
+        );
     }
 }

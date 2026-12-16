@@ -165,10 +165,11 @@ pub fn former_on(conn: &Connection, service: &str, current: &str) -> Result<Vec<
 
 /// This machine's identities on services other than the one its identity
 /// `current` belongs to that a session of the workspace `workspace_id` runs
-/// on, oldest recorded first: a resume moved the session there before this
-/// machine switched service. A switch names them in `former` on the new
-/// service, so every database there takes this machine's writes in the
-/// session as this machine does (sync-service FR-041, issue #248).
+/// on, oldest recorded first: the session ran on this machine under that
+/// identity, started there or moved there by a resume, before this machine
+/// switched service. A switch names them in `former` on the new service, so
+/// every database there takes this machine's writes in the session as this
+/// machine does (sync-service FR-041, issue #248).
 pub fn moved_onto_other_services(
     conn: &Connection,
     workspace_id: i64,
