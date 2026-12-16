@@ -893,6 +893,19 @@ pub fn disconnect(files: &Files, reason: &str, unsent: UnsentDeletes) -> Result<
         machine_name: connection.machine.name.clone(),
         paused: connection.removed_at.is_none().then_some(connection),
     };
+    // A machine that leaves sync gets no snapshot on its service any more,
+    // so none of its workspaces waits for one (#251's review, L2); a paused
+    // one still gets it when it connects again. Here, so the app's
+    // disconnect does it too (round 2, L3).
+    if disconnect.paused.is_none()
+        && files
+            .dir()
+            .join(orcnotes_core::store::DATABASE_FILE)
+            .exists()
+    {
+        orcnotes_core::Store::open(files.dir())?
+            .write_unscoped(orcnotes_core::sync::awaiting::clear_all)?;
+    }
     files.remove_token()?;
     files.write(&settings::Settings {
         connection: None,
@@ -969,6 +982,40 @@ mod tests {
             })
             .unwrap();
         files
+    }
+
+    // Round 2 of #251's review, L3: the desktop disconnects through here
+    // too, so the waits end here, not in the CLI.
+    #[test]
+    fn given_a_removed_machine_with_a_workspace_awaiting_a_snapshot_when_it_disconnects_then_none_waits()
+     {
+        let dir = folder("leave-awaiting");
+        let files = connected(&dir.0);
+        let mut settings = files.read().unwrap();
+        if let Some(connection) = settings.connection.as_mut() {
+            connection.removed_at = Some("2026-12-07T11:00:00.000Z".to_owned());
+        }
+        files.write(&settings).unwrap();
+        let mut store = orcnotes_core::Store::open(&dir.0).unwrap();
+        store
+            .write_unscoped(|conn| {
+                orcnotes_core::sync::awaiting::record(
+                    conn,
+                    &orcnotes_core::sync::awaiting::Awaiting {
+                        workspace: "w-1".to_owned(),
+                        machine: Some("mac".to_owned()),
+                        snapshot: None,
+                    },
+                )
+            })
+            .unwrap();
+
+        disconnect(&files, "Removed from sync.", UnsentDeletes::Refuse).unwrap();
+
+        let waiting = store
+            .read(|conn| orcnotes_core::sync::awaiting::of(conn, "w-1"))
+            .unwrap();
+        assert_eq!(waiting, None);
     }
 
     /// The share's own refusal of a delete recorded after the connect's
