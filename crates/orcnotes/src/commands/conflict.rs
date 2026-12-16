@@ -94,6 +94,17 @@ fn name_of(holdings: &Holdings, id: &str) -> String {
         .map_or_else(|| id.to_owned(), |machine| machine.name.clone())
 }
 
+/// The name of the machine that wrote `conflict`'s operation: as the
+/// service listed it, else as the database it's in last knew it, as for a
+/// conflict from an earlier service (the final round of #251's review, L1).
+fn machine_of(holdings: &Holdings, conflict: &Conflict) -> String {
+    let named = name_of(holdings, &conflict.machine);
+    match &conflict.machine_name {
+        Some(name) if named == conflict.machine => name.clone(),
+        _ => named,
+    }
+}
+
 /// The commands that settle `conflict`, when this machine settles it: one
 /// in this machine's database, of its own session, numbered.
 fn commands(listed: &Listed, holdings: &Holdings) -> Vec<String> {
@@ -115,7 +126,7 @@ fn to_json(listed: &Listed, holdings: &Holdings) -> Value {
         "id": conflict.id(),
         "workspace": conflict.workspace_name,
         "session": conflict.session_name,
-        "machine": name_of(holdings, &conflict.machine),
+        "machine": machine_of(holdings, conflict),
         "kind": conflict.kind,
         "code": conflict.code,
         "message": conflict.refusal(),
@@ -390,7 +401,7 @@ fn settle_here(ctx: &mut Context, number: i64, settlement: &str, redo: bool) -> 
 
 /// The refusal for settling a conflict of another machine's session here.
 fn on_other_machine(id: &str, conflict: &Conflict, holdings: &Holdings) -> Error {
-    let machine = name_of(holdings, &conflict.machine);
+    let machine = machine_of(holdings, conflict);
     let session = conflict.session_name.as_deref().unwrap_or("?");
     if conflict.earlier_identity {
         return Error::new(

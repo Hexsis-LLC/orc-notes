@@ -548,7 +548,7 @@ mod given_the_pc_moves_to_s2_and_back_to_s1_as_a_new_identity {
     const FROM_MAC: &str = "The mac, on s1 throughout.";
 
     #[test]
-    fn then_the_mac_and_the_pc_hold_the_same_lines() {
+    fn then_the_mac_and_the_pc_each_hold_both_lines() {
         let machines = after_the_return();
 
         assert_eq!(
@@ -1617,8 +1617,10 @@ mod given_a_person_abandons_the_writes_s1_hasnt_sent_back {
         assert_eq!(run.code, 0, "{run:?}");
     }
 
+    /// The text output carries no code: this is `DELETE_NOT_CONFIRMED`'s
+    /// message, as the details' `typed` line is its own.
     #[test]
-    fn when_they_type_another_address_then_it_is_refused() {
+    fn when_they_type_another_address_then_it_is_refused_as_not_confirmed() {
         let (machines, s2, token) = setup();
         let args = abandon_args(&s2, &token);
 
@@ -1630,7 +1632,14 @@ mod given_a_person_abandons_the_writes_s1_hasnt_sent_back {
             Stdout::Terminal,
         );
 
-        assert_ne!(run.code, 0, "{run:?}");
+        assert_eq!(
+            run.stderr.lines().next().unwrap_or_default(),
+            format!(
+                "error: Nothing was changed: you typed 'http://elsewhere.example', not '{}'.",
+                machines.s1.url()
+            ),
+            "{run:?}"
+        );
     }
 
     #[test]
@@ -1789,5 +1798,173 @@ mod given_the_pc_pauses_with_a_write_in_a_workspace_whose_sync_stopped {
                 .contains("orcnotes sync rebuild repo"),
             "{refused}"
         );
+    }
+}
+
+/// The final round of #251's review, M1 and L1: on s1 the box links `repo`
+/// and the pc's line conflicts in p1; the box, which can't settle it, moves
+/// to s2 first, and then the mac, whose snapshot of `repo` replaces the
+/// box's. The pc stays on s1.
+mod given_the_box_moves_holding_the_pcs_conflict_before_the_mac {
+    use super::*;
+
+    fn act() -> (OnS1, SyncService) {
+        let machines = on_s1(true);
+        conflict_over_e1(&machines);
+        let s2 = SyncService::start();
+        move_to(&machines.bx, &s2, "box");
+        machines.bx.ok(&["sync", "now"]);
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        machines.bx.ok(&["sync", "now"]);
+        (machines, s2)
+    }
+
+    fn conflicts(env: &Env) -> Vec<Value> {
+        data(env, &["sync", "show"])["conflicts"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    #[test]
+    fn then_the_box_still_lists_it() {
+        let (machines, _s2) = act();
+
+        assert_eq!(conflicts(&machines.bx).len(), 1);
+    }
+
+    #[test]
+    fn then_the_box_lists_it_in_p1() {
+        let (machines, _s2) = act();
+
+        assert_eq!(conflicts(&machines.bx)[0]["session"], "p1");
+    }
+
+    #[test]
+    fn then_the_box_names_the_pc_as_its_machine() {
+        let (machines, _s2) = act();
+
+        assert_eq!(conflicts(&machines.bx)[0]["machine"], "pc");
+    }
+}
+
+/// The final round of #251's review, L3: the pc's line conflicts in p1 on
+/// s1, a conflict only the pc can settle.
+mod given_the_pc_holds_its_conflict_on_s1 {
+    use super::*;
+
+    fn setup() -> OnS1 {
+        let machines = on_s1(false);
+        conflict_over_e1(&machines);
+        machines
+    }
+
+    #[test]
+    fn when_s1_removes_it_then_it_connects_to_s2() {
+        let machines = setup();
+        machines.s1.remove(&uid_of(&machines.pc));
+        machines.pc.ok(&["sync", "status"]);
+        let s2 = SyncService::start();
+        let (_, token) = s2.add_machine("pc");
+        let args = connect_args(&s2, &token);
+
+        let connected = envelope(
+            &machines.pc,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+
+        assert_eq!(connected["ok"], true, "{connected}");
+    }
+
+    /// A person at the terminal, past the agent's refusal.
+    fn abandon_at_terminal(machines: &OnS1) -> support::terminal::TerminalRun {
+        machines
+            .pc
+            .ok(&["sync", "disconnect", "--reason", "Moving to s2."]);
+        let s2 = SyncService::start();
+        let (_, token) = s2.add_machine("pc");
+        let mut args = connect_args(&s2, &token);
+        args.push("--abandon-unsent".to_owned());
+        run_at_terminal(
+            &machines.pc,
+            &machines.pc.repo,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+            format!("{}\n", machines.s1.url()).as_bytes(),
+            Stdout::Terminal,
+        )
+    }
+
+    /// The text output carries no code: this is `SYNC_CONFLICT_PENDING`'s
+    /// message for a paused machine.
+    #[test]
+    fn when_a_person_connects_it_to_s2_abandoning_unsent_then_it_is_refused_as_sync_conflict_pending()
+     {
+        let machines = setup();
+
+        let run = abandon_at_terminal(&machines);
+
+        assert!(
+            run.stderr.starts_with(&format!(
+                "error: this machine is paused on the sync service at {}, and it holds",
+                machines.s1.url()
+            )),
+            "{run:?}"
+        );
+    }
+
+    #[test]
+    fn when_a_person_connects_it_to_s2_abandoning_unsent_then_the_token_is_unused() {
+        let machines = setup();
+
+        let run = abandon_at_terminal(&machines);
+
+        assert!(
+            run.stderr.lines().any(|line| line == "  token_used: false"),
+            "{run:?}"
+        );
+    }
+}
+
+/// The final round of #251's review, L3: the box links nothing, so the pc's
+/// conflict in p1 is in its read-only copy of the mac.
+mod given_the_box_holds_the_pcs_conflict_in_its_copy_of_the_mac {
+    use super::*;
+
+    fn setup() -> OnS1 {
+        let machines = on_s1(false);
+        conflict_over_e1(&machines);
+        machines
+    }
+
+    fn conflicts(env: &Env) -> Vec<Value> {
+        data(env, &["sync", "show"])["conflicts"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    #[test]
+    fn then_the_box_lists_it_in_the_copy() {
+        let machines = setup();
+
+        assert_eq!(
+            conflicts(&machines.bx)
+                .iter()
+                .map(|conflict| conflict["copy"].clone())
+                .collect::<Vec<_>>(),
+            vec![Value::from("mac")]
+        );
+    }
+
+    #[test]
+    fn when_the_box_moves_to_s2_then_the_conflict_goes_with_the_copy() {
+        let machines = setup();
+        let s2 = SyncService::start();
+        move_to(&machines.bx, &s2, "box");
+
+        machines.bx.ok(&["sync", "now"]);
+
+        assert_eq!(conflicts(&machines.bx), Vec::<Value>::new());
     }
 }

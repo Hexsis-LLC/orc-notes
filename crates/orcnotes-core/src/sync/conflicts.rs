@@ -60,6 +60,10 @@ pub struct Conflict {
     pub session_machine: Option<String>,
     /// The machine that wrote the conflicting operation, by global ID.
     pub machine: String,
+    /// That machine's name as this database last knew it, for one the
+    /// service no longer lists, as after a switch to another service (the
+    /// final round of #251's review, L1).
+    pub machine_name: Option<String>,
     /// That machine as this database resolves it now, through the
     /// identities its fresh connects took (issue #235), and the session's
     /// machine likewise: every verdict on whose a write is compares these.
@@ -467,6 +471,13 @@ fn read(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<
                 .as_ref()
                 .map(|envelope| envelope.machine.clone())
                 .unwrap_or_default();
+            let machine_name: Option<String> = conn
+                .query_row(
+                    "SELECT name FROM machines WHERE gid = ?1 ORDER BY id DESC LIMIT 1",
+                    [&machine],
+                    |row| row.get(0),
+                )
+                .optional()?;
             let machine_now = crate::sync::identity::current_of(conn, &machine)?;
             let earlier_identity = crate::sync::identity::service_of(conn, &machine)?.is_some()
                 && !crate::sync::identity::is_this_machine(conn, &machine)?;
@@ -486,6 +497,7 @@ fn read(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<
                 session,
                 session_name: session_name.or_else(|| first.as_ref().and_then(session_name_of)),
                 machine,
+                machine_name,
                 machine_now,
                 session_machine_now,
                 earlier_identity,

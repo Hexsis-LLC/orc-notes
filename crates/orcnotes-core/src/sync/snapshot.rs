@@ -813,12 +813,21 @@ pub fn remove_received(conn: &Connection, gid: &str) -> Result<()> {
         }
         None => return Ok(()),
     };
-    remove_rows(conn, workspace)
+    remove_rows(conn, workspace, Conflicts::Remove)
+}
+
+/// What [`remove_rows`] does with the workspace's sync conflicts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Conflicts {
+    Remove,
+    /// Keeps those from an earlier sync service (`seq` below zero), which
+    /// a replacement keeps listed (the owner's "Settle first").
+    KeepEarlierService,
 }
 
 /// Removes every row of the workspace `workspace` that a snapshot carries,
 /// and the bookkeeping rows that name it, which no snapshot carries.
-fn remove_rows(conn: &Connection, workspace: i64) -> Result<()> {
+fn remove_rows(conn: &Connection, workspace: i64, conflicts: Conflicts) -> Result<()> {
     conn.pragma_update(None, "defer_foreign_keys", true)?;
     conn.execute(
         "DELETE FROM session_check_prints WHERE session_id IN (
@@ -831,12 +840,20 @@ fn remove_rows(conn: &Connection, workspace: i64) -> Result<()> {
     )?;
     // The machines that link it and its sync conflicts, which no snapshot
     // carries (sync-service phase 6).
-    for table in ["sync_conflicts", "workspace_links"] {
-        conn.execute(
-            &format!("DELETE FROM {table} WHERE workspace_id = ?1"),
+    conn.execute(
+        "DELETE FROM workspace_links WHERE workspace_id = ?1",
+        [workspace],
+    )?;
+    match conflicts {
+        Conflicts::Remove => conn.execute(
+            "DELETE FROM sync_conflicts WHERE workspace_id = ?1",
             [workspace],
-        )?;
-    }
+        )?,
+        Conflicts::KeepEarlierService => conn.execute(
+            "DELETE FROM sync_conflicts WHERE workspace_id = ?1 AND seq >= 0",
+            [workspace],
+        )?,
+    };
     for (name, select) in TABLES.iter().rev() {
         if *name == "machines" {
             continue;
@@ -897,8 +914,32 @@ pub fn replace(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<Lacked
                 IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
         [workspace],
     )?;
-    remove_rows(conn, workspace)?;
+    // The conflicts from an earlier sync service stay listed, as the owner's
+    // "Settle first" has it: other machines' leftovers, and this machine's
+    // own settled or given-up ones with them. No live conflict can be here
+    // yet: writes to the workspace wait for this snapshot. They're kept by
+    // their sessions' global IDs, as the snapshot's sessions take new rows
+    // (the final round of #251's review, M1).
+    let earlier: Vec<(i64, Option<String>)> = {
+        let mut stmt = conn.prepare(
+            "SELECT c.id, s.gid FROM sync_conflicts c
+               LEFT JOIN sessions s ON s.id = c.session_id
+              WHERE c.workspace_id = ?1 AND c.seq < 0",
+        )?;
+        stmt.query_map([workspace], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    remove_rows(conn, workspace, Conflicts::KeepEarlierService)?;
     apply(conn, snapshot)?;
+    for (row, session) in &earlier {
+        conn.execute(
+            "UPDATE sync_conflicts
+                SET workspace_id = (SELECT id FROM workspaces WHERE gid = ?2),
+                    session_id = (SELECT id FROM sessions WHERE gid = ?3)
+              WHERE id = ?1",
+            rusqlite::params![row, gid, session],
+        )?;
+    }
     // It stays linked here: its checkout is kept, and one this machine made
     // without a checkout stays made here.
     match repo_root {
