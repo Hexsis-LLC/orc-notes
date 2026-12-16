@@ -208,3 +208,21 @@ At `27a74a2e` (main after #250), all headless with temporary data: Phase 6's CLI
 - A zsh glob such as `--include=*.rs` inside `$(...)` fails with "no matches found" and leaves the variable empty, so a filtered `cargo test` silently runs the whole crate. Quote the glob.
 - Review round 1 of #254 at `ab1a2d10`: 0 High, 0 Medium, 2 Low, fixed at `051336e4` with probe P2's test (a deadline write on a parked entry keeps the trigger and isn't a check). The round also found #256, outside this fix.
 - Through the CLI, `ENTRIES_OVERDUE` refuses an unlink once the entry is overdue, so a reproduction of an unlink's effect on the overdue count unlinks before the entry turns overdue.
+
+## Phase 10: Track-level verification after review remediation 2
+
+### What ran
+
+At `0ba4e84c` (main after #254), all headless with temporary data, every check passed and no product change was needed:
+- Phase 8's CLI walk, upgrade, snapshot and BUG-001 scripts;
+- Phase 9's review-2 script;
+- BUG-002's fake-timer tests;
+- every step of `task check`, then `task bench`;
+- headless screenshots.
+
+The scripts changed only their evidence folder.
+
+### Observations
+
+- Phase 9 changed only the retro, so the earlier scripts carried over again unchanged, and the review-2 script joined them as written.
+- The CLI scripts, the Vitest subset and the screenshots ran during `task check`'s app steps and finished half an hour before its bench step. The bench still ran alone and met every target.

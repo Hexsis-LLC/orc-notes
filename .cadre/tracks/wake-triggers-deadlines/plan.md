@@ -205,15 +205,15 @@ Manual verification (agents, headless):
 - cycle 1's reproductions in `bugs/review-1.md` still give their approved results;
 - the touched crates' tests pass, and CI's `task check` is green at the pull request's head.
 
-- [ ] T9.1 Test first, Given/When/Then with `gwt-tester`, in `crates/orcnotes-core/tests/retro.rs`, covering both reproductions of `bugs/review-2.md`, each pinning that the retro's overdue time, and whether it lists the entry as still overdue, agree with what `staleness::list_overdue` gives: an entry under a one-hour rule, parked on another with no revisit time and checked three hours ago, unlinked from its trigger 30 minutes ago; and an entry under a one-hour rule, checked 90 minutes ago, whose deadline was set 40 minutes ago. Then make `retro::overdue_time` carry each entry's last check across versions that aren't a check, and pass it to `ParkTimes::is_parked_at` and `counts_from_at` in place of the version's time (BUG-001, `retro-counts-non-check-versions`, FR-008, FR-010). Prefer telling the versions apart from data the retro already reads, such as a version's `changed` fields; a schema change, if needed, takes the next free schema number and an ADR note.
+- [x] T9.1 Test first, Given/When/Then with `gwt-tester`, in `crates/orcnotes-core/tests/retro.rs`, covering both reproductions of `bugs/review-2.md`, each pinning that the retro's overdue time, and whether it lists the entry as still overdue, agree with what `staleness::list_overdue` gives: an entry under a one-hour rule, parked on another with no revisit time and checked three hours ago, unlinked from its trigger 30 minutes ago; and an entry under a one-hour rule, checked 90 minutes ago, whose deadline was set 40 minutes ago. Then make `retro::overdue_time` carry each entry's last check across versions that aren't a check, and pass it to `ParkTimes::is_parked_at` and `counts_from_at` in place of the version's time (BUG-001, `retro-counts-non-check-versions`, FR-008, FR-010). Prefer telling the versions apart from data the retro already reads, such as a version's `changed` fields; a schema change, if needed, takes the next free schema number and an ADR note. <!-- commit: da3e7b899f3f8055f81478b1d0cf71f0d7ec0fd5 -->
   - Task dependencies: none
   - Commit group: retro-checks
-- [ ] T9.2 Run the affected checks: the core tests this task touches, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, and `scripts/check-names.sh` after `git add`. Push, open the phase's pull request to `main` saying what was and wasn't checked, read CI's `task check` conclusion at its head with `gh`, and fix until it is green.
+- [x] T9.2 Run the affected checks: the core tests this task touches, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, and `scripts/check-names.sh` after `git add`. Push, open the phase's pull request to `main` saying what was and wasn't checked, read CI's `task check` conclusion at its head with `gh`, and fix until it is green. <!-- commit: 051336e49cd1ea5c1dd5bdd769d1a8fa1f86c7df -->
   - Task dependencies: T9.1
   - Commit group: p9-pull-request
-- [ ] T9.3 User Manual Verification
+- [x] T9.3 User Manual Verification <!-- commit: 051336e49cd1ea5c1dd5bdd769d1a8fa1f86c7df -->
 
-- Phase completion commit: pending
+- Phase completion commit: `051336e49cd1ea5c1dd5bdd769d1a8fa1f86c7df`
 
 ## Phase 10: Track-level User Manual Verification
 
@@ -221,9 +221,9 @@ Manual verification (agents, headless):
 
 Agents verify the complete track again, after review remediation 2, against the approved specification and acceptance criteria, headless and with test data, as Phases 6 and 8 did. The reproductions in `bugs/review-1.md` and `bugs/review-2.md` give their approved results, and CI's `task check` is green at `main`'s head after Phase 9's merge (NFR-008).
 
-- [ ] T10.1 User Manual Verification
+- [x] T10.1 User Manual Verification <!-- commit: 0ba4e84cd170642d6cf5a2e1204eff74a80c3d66 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `0ba4e84cd170642d6cf5a2e1204eff74a80c3d66`
 
 ## Approval
 
