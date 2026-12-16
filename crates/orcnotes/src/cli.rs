@@ -690,6 +690,7 @@ pub enum WorkspaceCommand {
         [--checkpoint-min-interval <DURATION> | --clear-checkpoint-min-interval] \
         [--context-check-every <N> | --clear-context-check-every] \
         [--context-check-after <DURATION> | --clear-context-check-after] \
+        [--deadline-warning <DURATION> | --clear-deadline-warning] \
         [--user-said <TEXT>, required with any threshold flag]"
     )]
     #[command(group(
