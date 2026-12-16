@@ -192,3 +192,17 @@ At `27a74a2e` (main after #250), all headless with temporary data: Phase 6's CLI
 
 - Phase 6's scripts carried over unchanged. Nothing merged since then changed the schema or the CLI's park, trigger and deadline commands, so a later verification can run them again before writing anything new.
 - A summary step that counts `FAIL` lines with `grep -c` exits 1 when there are none. Read a script's own result line, not the exit status of the summary pipeline.
+
+## Phase 9: Review remediation 2, the retro's last check
+
+### Task observations
+
+- **T9.1** (`da3e7b89`): the retro carries an entry's last check across versions that aren't one and passes it to `ParkTimes` in place of the version's time. `retro::checks` tells them apart by their changed fields, with no schema change. A version isn't a check when it names only links, the deadline, and the trigger and reason a removed "blocked by" link clears, names a link or the deadline, and leaves no trigger. A park written by a check adds the trigger's link but leaves a trigger, and `entry touch` names `touched`, so both still count as checks.
+- A workflow-wide change names the same fields as an entry's own status change, so the retro still counts it as a check, as it did before this track. Telling them apart would need a stored per-version fact.
+- The two guard tests, a park written with the next step the entry has and a park cleared that way, pass on the code before the fix by design. Each was shown to fail by removing the condition it guards from `checks`.
+- After an unlink, `entry list --overdue` counts from the last check, so it gives the parked span too. The retro counts no parked time (FR-010), so it gives the time since the unlink. The two agree on the entry being overdue, not on the seconds.
+
+### Verification
+
+- At the PR's head, headless with temporary data: a CLI script of review 2's deadline and unlink reproductions and a plain link write (8 checks), Phase 7's BUG-001 script (9 checks), BUG-002's fake-timer tests (48) and its desktop tests (2).
+- A zsh glob such as `--include=*.rs` inside `$(...)` fails with "no matches found" and leaves the variable empty, so a filtered `cargo test` silently runs the whole crate. Quote the glob.
