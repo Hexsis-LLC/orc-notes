@@ -14,7 +14,7 @@
   "executionId": "2026-12-16T06-52-08-051Z",
   "trackId": "wake-triggers-deadlines",
   "status": "in_progress",
-  "checkpoint": "approved",
+  "checkpoint": "P9:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -1265,15 +1265,15 @@
       "dependencies": [
         "P8"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "051336e49cd1ea5c1dd5bdd769d1a8fa1f86c7df",
+      "mergeCommit": "051336e49cd1ea5c1dd5bdd769d1a8fa1f86c7df",
+      "verification": "T9.1 to T9.3 complete. Review of PR #254, round 1 at ab1a2d10: 0 High, 0 Medium, 2 Low, fixed at 051336e4, so the review is done. CI's task check passed at 051336e4 (run 49754458464). origin/main is acc09524, already in the branch. Known gaps #255 and #256 are filed outside this fix.",
+      "approval": "Phase completion approved by the orchestrator under the owner's standing rules, by naming this proposal's SHA-256.",
       "blocker": null
     },
     "T9.1": {
@@ -1284,16 +1284,36 @@
       "dependencies": [
         "P8"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "da3e7b899f3f8055f81478b1d0cf71f0d7ec0fd5",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At da3e7b89:\n- retro::overdue_time carries an entry's last check across versions that aren't one, and passes it to ParkTimes::is_parked_at and counts_from_at in place of the version's time. The park rule is unchanged.\n- retro::checks tells the versions apart by their changed fields, with no schema change. A version isn't a check when it names only links (parent, blocked_by, related_to), the deadline, and the trigger and reason a removed \"blocked by\" link clears; names a link or the deadline; and either doesn't name wake_on or leaves no trigger. Every check write names another field (status, next_step, touched, checklist, created and so on), or parks with wake_on and leaves a trigger.\n- Tests in crates/orcnotes-core/tests/retro.rs, written first:\n  - review 2's deadline reproduction: the overdue time matches entry list --overdue (1800s), and both list e1 as still overdue;\n  - a plain link write: the overdue time matches entry list --overdue;\n  - review 2's unlink reproduction: the retro gives the 1800s since the unlink, and both list e1 as still overdue;\n  - guards: a park written with the next step the entry has, then unlinked; and a park cleared that way.\n  Six of the seven failed before the fix (the retro gave 0 while entry list --overdue listed e1). The cleared-park guard passes there by design.\n- Mutations: with the wake_on condition removed from checks, only the unlinked-park guard failed (44 passed, 1 failed); with the link-or-deadline condition removed, only the cleared-park guard failed. Both mutations were reverted.\n- cargo test -p orcnotes-core --test retro: 45 passed.\n- The retro's readers are the core and the CLI's retro command; the desktop crate and the front end don't read it. Every core and CLI suite ran: 252 suites, 5,968 passed, 0 failed (scratchpad p9/t91-checks.log, sha256 0027628ee1e0242a6cf4e4545fdb339affee18a29760ed95ea9810642f10df47).\n- cargo clippy --workspace --all-targets -- -D warnings and cargo fmt --all --check: clean. scripts/check-names.sh: passed after git add.\nWorkflow-wide changes name the same fields as an entry's own status change, so the retro still counts them as checks, as it did before this track. The orchestrator agreed to leave them out of this fix: #255 tracks them.",
+      "approval": "Phase approval mode: regular phase work runs under the implement invocation; the orchestrator approved this record by naming this proposal's SHA-256.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The retro carries the last check across versions that aren't one and tells them apart by their changed fields, with no schema change.",
+          "A park written by a check adds the trigger's link but names wake_on and leaves a trigger, so it stays a check.",
+          "Workflow-wide changes stay counted as checks; a stored per-version fact would separate them (#255)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T9.2, the affected checks and the phase's pull request.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/retro.rs",
+            "sha256": "7aff0aafdfc7b7821a611c337e4911aa3addf200c15b69d1c8bb0cb954ec213d"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/retro.rs",
+            "sha256": "d534af794bdf473e64386faa36caccc63b236cee24eb5fc7b8a163405189a270"
+          }
+        ]
+      }
     },
     "T9.2": {
       "commitGroup": "p9-pull-request",
@@ -1304,16 +1324,26 @@
         "P8",
         "T9.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "051336e49cd1ea5c1dd5bdd769d1a8fa1f86c7df",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Affected checks before the first push, at da3e7b89:\n- cargo test -p orcnotes-core and every orcnotes CLI suite: 252 suites, 5,968 passed;\n- cargo clippy --workspace --all-targets -- -D warnings: clean;\n- cargo fmt --all --check: clean;\n- scripts/check-names.sh: passed after git add.\nscripts/test-desktop.sh wasn't needed for the fix, since the desktop crate doesn't read the retro. It ran for review 1's reproductions under T9.3.\nPushed fix/wake-triggers-review-2 and opened PR #254 to main. Its body leaves #140 open, with no closing keyword before an issue number, and names #255 and #256 as known gaps with \"See #N\".\nLater commits, each checked before its push:\n- ab1a2d10: the unlink case's wording and #255's note. Retro tests 45 passed; clippy -p orcnotes-core -D warnings, fmt and check-names clean.\n- 051336e4: round 1's two Low fixes and probe P2's test. Retro tests 52 passed, park tests 47 passed; clippy -p orcnotes-core -D warnings, fmt and check-names clean.\nReview round 1 of #254 at ab1a2d10: 0 High, 0 Medium, 2 Low, both fixed at 051336e4. The orchestrator diffed that push against the findings and called the review done.\nCI's task check (Check):\n- at ab1a2d10, run 49747276113: success;\n- at 051336e4, the PR's head, run 49754458464: success.\n- The runs at da3e7b89 (49746435207) and 598283b2 (49746864401) were cancelled by the next push.\nThis group records 051336e4, the PR's head, because Cadre gives each task in a phase its own commit, and T9.1 holds da3e7b89.",
+      "approval": "Phase approval mode: regular phase work runs under the implement invocation; the orchestrator approved this record by naming this proposal's SHA-256.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The PR leaves #140 open: #140 closes after a clean review cycle.",
+          "T9.2 records the PR's head, 051336e4, since a task can't share T9.1's commit."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T9.3, the phase's headless verification.",
+        "sources": []
+      }
     },
     "T9.3": {
       "id": "T9.3",
@@ -1324,15 +1354,15 @@
         "T9.1",
         "T9.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "051336e49cd1ea5c1dd5bdd769d1a8fa1f86c7df",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Headless, by agent, on temporary HOME, ORCNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, in the machine's own time zone. Nothing was opened or captured on the owner's desktop, and nothing touched orc.ex3.dev. Stored times were moved instead of waiting.\nReview 2's reproductions, through the CLI built at 051336e4 (scratchpad p9/repro-002.sh, sha256 deead007725d4294f619b4a3b6cb7d2355f05777f88b169b68ca7bc462e4202c; repro-002.log, sha256 cd0249e5cc76c71308119c4c8800f902aacb27fb2e4b12173e478c3ae5b299e1): 8 passed, 0 failed. The rule was doing checked within 1h.\n- Deadline: e1 checked 90 minutes ago, entry deadline set e1 3d written 40 minutes ago. entry list --overdue holds e1 overdue by 30 minutes, and the retro gives e1 1800s, still overdue. Before the fix the retro gave 0.\n- Unlink: e1 parked with entry touch --wake-on e2 and checked three hours ago, entry unlink e1 --blocked-by e2 written 30 minutes ago. entry list --overdue holds e1 overdue by 2h, counted from the check. The retro gives e1 1800s, still overdue. That is the span the session was held overdue, which starts at the unlink: e1 was parked before it, and FR-010 keeps a parked entry from ever being overdue, the retro's overdue time included. As the orchestrator ruled, review 2's \"agree with staleness::list_overdue\" means the same held-overdue span and the same ongoing flag. The list's 2h is how long ago the rule ran out.\n- A plain link write: e1 checked 90 minutes ago, entry link e1 --blocked-by e2 written 40 minutes ago. Both reads give 30 minutes, and e1 is still overdue in both.\nReview 1's reproductions keep their approved results:\n- BUG-001, Phase 7's CLI script, run at 051336e4 (p9/repro-001.sh, sha256 123cab1c3af1d55d80160c1508ce8adc727c534e8eb02e9b29c17c7e6ba94f9e; repro-001.log, sha256 5918352099f60ece480ede0ad8f1776557d7de9942658de9e44f6c60536398e8): 9 passed, 0 failed, as in Phase 8.\n- BUG-002, run at da3e7b89, with no app or desktop file changed since: the three fake-timer Vitest files, 48 passed (p9/repro-002-vitest.log, sha256 ab0bb967c1b5540255275a7c3eb66446730350bfad998cfdde2076460611377b); scripts/test-desktop.sh given_e1_due_in_2099, 2 passed (p9/repro-002-desktop.log, sha256 2ebea4bd96d6fd268e62d37ef3775cbacf03404d82c8d4cac3f73eeab6990422).\nCI's task check at 051336e4, the PR's head: success (run 49754458464).\nKnown gaps, outside this fix, each reproduced through the CLI on temporary data and filed:\n- #255: workflow-wide changes (workflow rename, delete, move-entries, and status rename, set, merge, remove) write versions without a check that name the same fields as an entry's own move, so the retro still restarts its count there. After workflow status rename, entry list --overdue holds e1 overdue by 30 minutes while the retro gives 0 (p9/gap-workflow.log, sha256 e0396229d38eb34bf4bcd1a3ee5c1abde9826597f36d9ed636cce77e51c03f8e).\n- #256: unlinking a trigger that has already finished makes the live rule count from the last check again instead of the trigger's finish (AC-002). An entry checked five hours ago, whose trigger finished 30 minutes ago, isn't overdue, and is 4h overdue right after the unlink (p9/gap-unlink-finished.log, sha256 86ce51ded765bcda6920c65f91f389fb2cc0065bfea6620c8c325a6e246514f0).\nNot run: nothing from the plan's list was skipped.",
+      "approval": "Phase-mode manual verification, run headless by agent as the owner's standing rules require (never by the owner); the orchestrator approved this record under the owner's standing rules by naming this proposal's SHA-256.",
       "blocker": null
     },
     "P10": {
