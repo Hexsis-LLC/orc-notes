@@ -162,18 +162,18 @@ Manual verification (agents, headless):
 - BUG-002's reproduction, in component tests with fake timers over the dev fixtures: the deadline takes the accent once within the warning, and the entry view stops showing the park once its revisit time passes, with no new command or permission;
 - the touched crates' and the app's tests pass, and CI's `task check` is green at the pull request's head.
 
-- [ ] T7.1 Test first, Given/When/Then with `gwt-tester`, in `crates/orcnotes-core/tests/retro.rs`: given an entry under a one-hour rule parked on another with `--revisit 1d`, checked three hours ago, whose trigger finished two hours ago, when its retro is read, then its overdue time is one hour; given the same park whose revisit time passed three hours ago and whose trigger finished an hour ago, then its overdue time is what the live rule gives (overdue from the revisit time plus the rule until the trigger finished, then from the finish plus the rule). Then make `retro::overdue_time` judge each version's span with the same rule as `park::ParkTimes` (`is_parked` and `counts_from`), counting only the revisit time and trigger finish that had passed at each moment, preferably through one shared function rather than a second copy (BUG-001, `retro-overdue-trigger-before-revisit`, FR-008, FR-010).
+- [x] T7.1 Test first, Given/When/Then with `gwt-tester`, in `crates/orcnotes-core/tests/retro.rs`: given an entry under a one-hour rule parked on another with `--revisit 1d`, checked three hours ago, whose trigger finished two hours ago, when its retro is read, then its overdue time is one hour; given the same park whose revisit time passed three hours ago and whose trigger finished an hour ago, then its overdue time is what the live rule gives (overdue from the revisit time plus the rule until the trigger finished, then from the finish plus the rule). Then make `retro::overdue_time` judge each version's span with the same rule as `park::ParkTimes` (`is_parked` and `counts_from`), counting only the revisit time and trigger finish that had passed at each moment, preferably through one shared function rather than a second copy (BUG-001, `retro-overdue-trigger-before-revisit`, FR-008, FR-010). <!-- commit: 987f054b665c1d4c48fb937a8e41f9b3712a1166 -->
   - Task dependencies: none
   - Commit group: retro-overdue
-- [ ] T7.2 Test first, Vitest component tests with fake timers: with the view open and no data change, a deadline read as `later` takes the near style once within the workspace's deadline warning, and the entry view's Parked row goes once its revisit time passes. Then give the front end what it needs to judge that, such as the time a deadline turns near on the reads the app already makes, and use it in `Deadline.svelte`, `deadlineNow`, and `EntryDetail.svelte`, keeping the app's command list and permissions unchanged (NFR-003). Use the `svelte` MCP server's docs and run `svelte-autofixer` on each changed component until it reports nothing; update `docs/design/desktop-app.md` if it describes the states (BUG-002, `app-clock-park-and-near`, FR-027, FR-028, FR-029).
+- [x] T7.2 Test first, Vitest component tests with fake timers: with the view open and no data change, a deadline read as `later` takes the near style once within the workspace's deadline warning, and the entry view's Parked row goes once its revisit time passes. Then give the front end what it needs to judge that, such as the time a deadline turns near on the reads the app already makes, and use it in `Deadline.svelte`, `deadlineNow`, and `EntryDetail.svelte`, keeping the app's command list and permissions unchanged (NFR-003). Use the `svelte` MCP server's docs and run `svelte-autofixer` on each changed component until it reports nothing; update `docs/design/desktop-app.md` if it describes the states (BUG-002, `app-clock-park-and-near`, FR-027, FR-028, FR-029). <!-- commit: a4c13eb0accf42197e46cd3e19adcc4f18063163 -->
   - Task dependencies: none
   - Commit group: app-clock
-- [ ] T7.3 Run the affected checks: the tests these tasks touch (desktop crate tests through `scripts/test-desktop.sh`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, the app's lint and Vitest, and `scripts/check-names.sh` after `git add`. Push, open the phase's pull request to `main` saying what was and wasn't checked, read CI's `task check` conclusion at its head with `gh`, and fix until it is green.
+- [x] T7.3 Run the affected checks: the tests these tasks touch (desktop crate tests through `scripts/test-desktop.sh`), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, the app's lint and Vitest, and `scripts/check-names.sh` after `git add`. Push, open the phase's pull request to `main` saying what was and wasn't checked, read CI's `task check` conclusion at its head with `gh`, and fix until it is green. <!-- commit: 4b63afdc3369d2ce7f4e423dd9a1d6cf462bf4c9 -->
   - Task dependencies: T7.1, T7.2
   - Commit group: p7-pull-request
-- [ ] T7.4 User Manual Verification
+- [x] T7.4 User Manual Verification <!-- commit: 4b63afdc3369d2ce7f4e423dd9a1d6cf462bf4c9 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `4b63afdc3369d2ce7f4e423dd9a1d6cf462bf4c9`
 
 ## Phase 8: Track-level User Manual Verification
 
@@ -181,9 +181,9 @@ Manual verification (agents, headless):
 
 Agents verify the complete track again, after review remediation 1, against the approved specification and acceptance criteria, headless and with test data, as Phase 6 did, with the two reproductions in `bugs/review-1.md` now giving the approved results and CI's `task check` green at `main`'s head after Phase 7's merge (NFR-008).
 
-- [ ] T8.1 User Manual Verification
+- [x] T8.1 User Manual Verification <!-- commit: 27a74a2e45801b8b4e542da27f8bdbb902ddee6b -->
 
-- Phase completion commit: pending
+- Phase completion commit: `27a74a2e45801b8b4e542da27f8bdbb902ddee6b`
 
 ## Approval
 

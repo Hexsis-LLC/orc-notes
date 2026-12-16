@@ -3,8 +3,8 @@
   "trackId": "wake-triggers-deadlines",
   "title": "Wake triggers, deadlines, and the waiting view",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "executing",
+  "status": "ready_for_review",
+  "checkpoint": "ready_for_review",
   "revision": 2,
   "dependencies": [],
   "commits": {
@@ -13,7 +13,10 @@
     "dependencyContext": "op:review-5d963147a7ff542eae061f8a02154863"
   },
   "artifactProgress": [],
-  "operation": {
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-12-15T19-28-19-776Z",
+    "journal": "executions/execution-2026-12-15T19-28-19-776Z.json",
     "decisionAuthority": {
       "policyVersion": 1,
       "policy": "ask",
@@ -22,41 +25,12 @@
       "authorization": "Explicit implementation invocation",
       "baseline": "9948e36a2bd90ea091b9c42bd9065e24bc79f5d9c0c584b78f4c119f66594d60"
     },
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "37f4fa8ff949191d16321eab9519ddc4438f8d2a",
-    "expectedCommit": "cadre(implement): start wake-triggers-deadlines",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-15T19-28-19-776Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-15T19:28:19.776Z",
-    "executionId": "2026-12-15T19-28-19-776Z",
-    "journal": "executions/execution-2026-12-15T19-28-19-776Z.json",
-    "mode": "sequential",
     "approvalMode": "phase",
     "approvalPolicyVersion": 2,
+    "planRevision": 3,
     "graphDigest": "ead97e028e4439d6e84d07544104fbb6d827ad0db1a946b1fe1bced4a63e02b8",
-    "planRevision": 3
-  },
-  "lastExecution": {
-    "executionId": "2026-12-13T18-38-04-894Z",
-    "journal": "executions/execution-2026-12-13T18-38-04-894Z.json",
-    "decisionAuthority": {
-      "policyVersion": 1,
-      "policy": "ask",
-      "originExecutionId": "2026-12-13T18-38-04-894Z",
-      "authorizedAt": "2026-12-13T18:38:04.894Z",
-      "authorization": "Explicit implementation invocation",
-      "baseline": "9948e36a2bd90ea091b9c42bd9065e24bc79f5d9c0c584b78f4c119f66594d60"
-    },
-    "approvalMode": "phase",
-    "approvalPolicyVersion": 2,
-    "planRevision": 2,
-    "graphDigest": "c2cbab3b1f3749ec6c0265a1438402ece90991dc96baeacb990cb98b37885ea7",
-    "headCommit": "ed8ac9812b50ef58a3edc2d56563ce05322656c8",
-    "completedAt": "2026-12-15T18:06:33.016Z"
+    "headCommit": "a9de926dad4488506e3614d1bd717edbd4491711",
+    "completedAt": "2026-12-15T23:24:11.679Z"
   },
   "reviewCycles": [
     {
@@ -88,6 +62,10 @@
     {
       "action": "review",
       "commit": "op:review-5d963147a7ff542eae061f8a02154863"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-62a73a701d91cf33b7a1fd0a23c8cf57"
     }
   ]
 }
