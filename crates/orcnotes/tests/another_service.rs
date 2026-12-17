@@ -3933,6 +3933,30 @@ mod given_the_pc_writes_before_s1_numbers_the_returned_macs_share {
             owning_machine_of_repo(&machines.mac)
         );
     }
+
+    /// Round 4 of #268's review, N3: the mac's second share restores what
+    /// its first lacked, so no replacement the pc lists lacks it still.
+    #[test]
+    fn then_no_replacement_the_pc_lists_lacks_a_row_or_operation() {
+        let (machines, _s2) = pc_writes_before_s1_numbers_the_macs_share();
+
+        let status = data(&machines.pc, &["sync", "status"]);
+        let lacking: Vec<(Value, Value, Value)> = status["replaced"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|replaced| {
+                (
+                    replaced["seq"].clone(),
+                    replaced["rows"].clone(),
+                    replaced["operations"].clone(),
+                )
+            })
+            .filter(|(_, rows, operations)| *rows != 0 || *operations != 0)
+            .collect();
+
+        assert_eq!(lacking, Vec::new(), "{status}");
+    }
 }
 
 /// The line the pc logs right after s1 numbers the returned mac's share,
