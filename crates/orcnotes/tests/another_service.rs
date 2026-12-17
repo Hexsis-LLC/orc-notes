@@ -4090,3 +4090,54 @@ mod given_the_mac_records_more_between_its_share_and_the_pcs_write {
         assert_eq!(pc, mac);
     }
 }
+
+/// The line the returned pc logs once one `sync now` has shared `repo`.
+const AFTER_ONE_SYNC: &str = "The pc, back on s1 after one sync.";
+
+/// Round 4 of #268's review, N4: the mac and the pc move to s2, where the
+/// mac's share decides `repo`, and s2 removes the mac, which the pc reads;
+/// then the pc moves back to s1 alone, where it shares `repo`, which it
+/// links, as the first machine that linked it among those s2 still lists.
+/// It runs `sync now` once, as the refusal while its share waits for its
+/// catch-up says, and writes to `repo` while commands skip catching up, as
+/// within 30 seconds of a failed request. The write's envelope.
+fn pc_writes_after_one_sync_now() -> Value {
+    let machines = on_s1(false);
+    let s2 = SyncService::start();
+    let mac_on_s2 = move_to(&machines.mac, &s2, "mac");
+    machines.mac.ok(&["sync", "now"]);
+    move_to(&machines.pc, &s2, "pc");
+    for env in [&machines.pc, &machines.mac, &machines.pc] {
+        env.ok(&["sync", "now"]);
+    }
+    s2.remove(&mac_on_s2);
+    machines.pc.ok(&["sync", "now"]);
+    move_to(&machines.pc, &machines.s1, "pc2");
+    machines.pc.ok(&["sync", "now"]);
+    go_offline(&machines.pc);
+    envelope(
+        &machines.pc,
+        &[
+            "--session",
+            "p1",
+            "log",
+            "add",
+            AFTER_ONE_SYNC,
+            "--no-promise",
+        ],
+    )
+}
+
+/// Round 4 of #268's review, N4: one `sync now` both shares what waited for
+/// the returning machine's catch-up and takes its share back, so a write
+/// after it goes through, as the refusal's advice says.
+mod given_the_returned_pc_runs_sync_now_once {
+    use super::*;
+
+    #[test]
+    fn when_it_writes_to_repo_without_catching_up_then_it_is_written() {
+        let written = pc_writes_after_one_sync_now();
+
+        assert_eq!(written["ok"], true, "{written}");
+    }
+}
