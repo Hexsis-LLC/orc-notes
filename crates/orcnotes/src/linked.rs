@@ -34,11 +34,12 @@ use std::path::Path;
 /// service numbered after another machine's operation of it
 /// ([`orcnotes_core::sync::snapshot::share_due`]), after a whole
 /// catch-up, so each holds everything the service numbered before it
-/// (the owner's decision of 2026-12-17).
-pub(crate) fn share_due(data: &Path) -> Result<()> {
+/// (the owner's decision of 2026-12-17): what `sync now` and the app's live
+/// worker both do once caught up. How many shares it recorded.
+pub fn share_due(data: &Path) -> Result<usize> {
     let files = orcnotes_core::sync::settings::Files::in_dir(data);
     let Some(writer) = orcnotes_core::sync::settings::writer(&files)? else {
-        return Ok(());
+        return Ok(0);
     };
     let _lock = copies::lock_copy(&copies::linked_dir(data))?;
     let mut store = Store::open(data)?;
@@ -47,12 +48,12 @@ pub(crate) fn share_due(data: &Path) -> Result<()> {
             || !orcnotes_core::sync::switch::behind(tx)?.is_empty())
     })?;
     if !pending {
-        return Ok(());
+        return Ok(0);
     }
     store.set_writer(Some(writer.clone()));
     let recorded = store.write(|tx| orcnotes_core::sync::snapshot::share_due(tx, &writer));
     store.set_writer(None);
-    recorded.map(|_| ())
+    recorded
 }
 
 /// A catch-up of this machine's own database: opened at its first

@@ -554,6 +554,26 @@ impl SyncWorker {
                 }
             }
         };
+        // Once this stream has applied everything the service held at its
+        // hello, this machine records what waited for it to catch up on a
+        // service it returned to, as `sync now` does, and sends it (the
+        // owner's decision of 2026-12-17).
+        let mut hello_seq: Option<i64> = None;
+        let share_due = |hello_seq: Option<i64>| {
+            let caught_up =
+                hello_seq.is_some_and(|seq| copies::cursor(dir).is_ok_and(|cursor| cursor >= seq));
+            if !caught_up {
+                return;
+            }
+            match orcnotes::linked::share_due(dir) {
+                Ok(0) => {}
+                Ok(_) => send_queued(),
+                Err(error) => crate::applog::line(format!(
+                    "sync: couldn't share what waited for this machine to catch up: {}",
+                    error.message
+                )),
+            }
+        };
         crate::applog::line(format!("sync: live with {}", url.as_str()));
         self.set(on_change, |live| {
             live.stream = Stream::Live {
@@ -579,6 +599,7 @@ impl SyncWorker {
             };
             match item {
                 Ok(Some(Item::KeepAlive)) => {
+                    share_due(hello_seq);
                     send_queued();
                     report(&mut reported);
                 }
@@ -587,6 +608,7 @@ impl SyncWorker {
                         proven = true;
                         if let Ok(hello) = serde_json::from_str::<Hello>(&event.data) {
                             stream_seq = stream_seq.max(Some(hello.service.last_seq));
+                            hello_seq = Some(hello.service.last_seq);
                             // What the service lost, as after a restore from
                             // a backup, is sent again (review round 2).
                             let lost = match hello.machine.machine_seq {
@@ -632,6 +654,7 @@ impl SyncWorker {
                                 live.skew_seconds = skew;
                             });
                         }
+                        share_due(hello_seq);
                         send_queued();
                         report(&mut reported);
                     }
@@ -688,6 +711,7 @@ impl SyncWorker {
                                 if applied.applied > 0 {
                                     on_change();
                                 }
+                                share_due(hello_seq);
                                 report(&mut reported);
                             }
                             Err(error) => crate::applog::line(format!(
