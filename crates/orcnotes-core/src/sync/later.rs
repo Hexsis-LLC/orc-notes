@@ -57,6 +57,18 @@ const SETTLED: &[&str] = &["checkpoints", "checkpoint_items"];
 /// the status's group, which follow the status.
 const DERIVED: &[&str] = &["status_group", "needs_human"];
 
+/// The tables whose rows are numbered within another row, by the column
+/// naming it, and whether the number ends in its machine's slot, as an
+/// entry's and a fog item's do.
+const NUMBERED: &[(&str, &str, bool)] = &[
+    ("entries", "workspace_id", true),
+    ("fog_items", "workspace_id", true),
+    ("checkpoints", "session_id", false),
+    ("checkpoint_items", "checkpoint_id", false),
+    ("entry_checklist_items", "entry_id", false),
+    ("retros", "session_id", false),
+];
+
 /// The entry's field a version records outside its snapshot.
 const HUMAN_NOTE: &str = "human_note";
 
@@ -1133,6 +1145,41 @@ pub fn merge(
             columns.push(format!("\"{column}\""));
             values.push(value);
         }
+        // A number the workspace gave another row since, as both sides
+        // opening a checkpoint in one session, takes the next free one, as
+        // a new row would (round 5 of #268's review).
+        if let Some((_, within, slotted)) = NUMBERED.iter().find(|(name, _, _)| *name == table) {
+            let at = |name: &str| columns.iter().position(|c| *c == format!("\"{name}\""));
+            if let (Some(number_at), Some(within_at)) = (at("number"), at(within)) {
+                let taken: bool = conn.query_row(
+                    &format!(
+                        "SELECT EXISTS (SELECT 1 FROM \"{table}\" WHERE \"{within}\" = ?1 AND number = ?2)"
+                    ),
+                    rusqlite::params![values[within_at], values[number_at]],
+                    |found| found.get(0),
+                )?;
+                if taken {
+                    let highest: i64 = conn.query_row(
+                        &format!(
+                            "SELECT IFNULL(MAX(number), 0) FROM \"{table}\" WHERE \"{within}\" = ?1"
+                        ),
+                        [&values[within_at]],
+                        |found| found.get(0),
+                    )?;
+                    let slot = match &values[number_at] {
+                        rusqlite::types::Value::Integer(number) if *slotted => {
+                            u8::try_from(number.rem_euclid(10))
+                                .ok()
+                                .filter(|slot| *slot > 0)
+                        }
+                        _ => None,
+                    };
+                    values[number_at] = rusqlite::types::Value::Integer(
+                        crate::sync::scope::number_after(highest, slot)?,
+                    );
+                }
+            }
+        }
         let marks = vec!["?"; values.len()].join(", ");
         let or = if table == "links" { " OR IGNORE" } else { "" };
         conn.execute(
@@ -1141,7 +1188,19 @@ pub fn merge(
                 columns.join(", ")
             ),
             rusqlite::params_from_iter(values.iter()),
-        )?;
+        )
+        .map_err(|error| match error {
+            // Any other clash names the row, never the database's words.
+            rusqlite::Error::SqliteFailure(failure, _)
+                if failure.code == rusqlite::ErrorCode::ConstraintViolation =>
+            {
+                refused(format!(
+                    "its {} clashes with a row the workspace here holds",
+                    theirs.label(table, at)
+                ))
+            }
+            error => error.into(),
+        })?;
         // A history row keeps the operation and machine that wrote it,
         // which the insert's trigger replaced with the settle's.
         if crate::schema::HISTORY_TABLES.contains(&table)
