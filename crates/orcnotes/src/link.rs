@@ -593,7 +593,7 @@ fn move_here(
         )
         .with_details(json!({"machine": copy.machine.name, "workspace": theirs.name})));
     }
-    let (snapshot, links, successors, cursor, gid) = copy_store.read(|tx| {
+    let (snapshot, links, successors, switches, cursor, gid) = copy_store.read(|tx| {
         let snapshot = orcnotes_core::sync::snapshot::take(tx, theirs.id)?;
         let links = orcnotes_core::sync::links::of(tx, theirs.id)?;
         let successors = orcnotes_core::sync::identity::successors(tx)?;
@@ -607,7 +607,8 @@ fn move_here(
                 ),
             )
         })?;
-        Ok((snapshot, links, successors, cursor, gid))
+        let switches = orcnotes_core::sync::switch::held(tx, &gid)?;
+        Ok((snapshot, links, successors, switches, cursor, gid))
     })?;
     let owner = copy.machine.clone();
     let root_text = root.to_string_lossy().into_owned();
@@ -684,6 +685,9 @@ fn move_here(
         for (former, successor) in &successors {
             orcnotes_core::sync::identity::record_successor(tx, former, successor)?;
         }
+        // So do the switches the copy held it by, so a share of a later
+        // switch is taken here as there (the extra round of #268's review).
+        orcnotes_core::sync::switch::keep(tx, &gid, &switches)?;
         let op = orcnotes_core::sync::scope::op();
         orcnotes_core::sync::links::add(
             tx,

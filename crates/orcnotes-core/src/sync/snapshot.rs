@@ -205,7 +205,7 @@ pub fn take(conn: &Connection, workspace: i64) -> Result<WorkspaceSnapshot> {
         remote_url,
         tables,
         linked: false,
-        prior: None,
+        prior: Vec::new(),
     })
 }
 
@@ -1438,50 +1438,6 @@ fn listed_before(dir: &std::path::Path) -> Result<Option<Vec<crate::sync::settin
         .map(|connection| connection.machines))
 }
 
-/// The identity this machine had on the service it was on before, live or
-/// paused, from its connection, the one it leaves, with that service's ID.
-fn left_before(dir: &std::path::Path) -> Result<Option<(String, String)>> {
-    let settings = crate::sync::settings::Files::in_dir(dir).read()?;
-    Ok(settings
-        .connection
-        .or_else(|| {
-            settings
-                .last_disconnect
-                .and_then(|disconnect| disconnect.paused)
-        })
-        .map(|connection| (connection.machine.id, connection.service.id)))
-}
-
-/// The owning machine of the workspace `id` (global ID `gid`) on the
-/// service this machine leaves as `left`, by the identity every machine
-/// that held it there names it by: its first link's machine, as each
-/// linking machine holds it, or, where this machine owns it and keeps no
-/// first link, the identity it shared or made it under on its stay there
-/// ([`crate::sync::identity::stay_identity`]), else `left`. `this` is the
-/// identity it connects as now. The share of it a fresh connect to another
-/// service sends names it as `prior`, linked or not, and every machine
-/// waiting for that share keeps it, so a share of an earlier switch,
-/// numbered before, is told apart (issue #266; round 1 of #268's review,
-/// H2, H3).
-fn prior_owner(
-    conn: &Connection,
-    id: i64,
-    gid: &str,
-    this: &str,
-    left: Option<&str>,
-) -> Result<Option<String>> {
-    if let Some(first) = crate::sync::links::first(conn, id)? {
-        return Ok(Some(first));
-    }
-    let Some(left) = left else {
-        return Ok(None);
-    };
-    Ok(Some(
-        crate::sync::identity::stay_identity(conn, gid, this, left)?
-            .unwrap_or_else(|| left.to_owned()),
-    ))
-}
-
 /// The machine that shares the workspace `id` (global ID `gid`), linked on
 /// the service this machine was on before, with the one it connects to
 /// afresh, by identity: `this`, the one this machine connects as, when it
@@ -1982,18 +1938,18 @@ pub fn share_all_abandoning(
         let mut snapshots = Vec::new();
         let own = crate::sync::identity::own(tx, &writer.this.gid)?;
         let listed = if fresh { listed_before(&dir)? } else { None };
-        let left_with_service = if fresh { left_before(&dir)? } else { None };
-        let left = left_with_service.as_ref().map(|(machine, _)| machine.clone());
-        // Whether this connect moves this machine from another service, so
-        // every share it sends names its switch (round 1 of #268's review,
-        // H3).
-        let switching = left_with_service
-            .as_ref()
-            .is_some_and(|(_, was)| was != service);
+        // Whether this connect moves this machine from another service,
+        // whether it paused there or left sync, so every share it sends
+        // names the switches it holds the workspace by (round 1 of #268's
+        // review, H3; the extra round, F4).
+        let switching = fresh
+            && crate::sync::identity::previous_service(tx, &writer.this.gid)?
+                .is_some_and(|was| was != service);
         if fresh {
             // What this machine waited for on the service it was on goes;
             // the new one's is worked out below.
             crate::sync::awaiting::clear_all(tx)?;
+            crate::sync::switch::forget_all_sent(tx)?;
             follow_order_of(tx, service, &writer.this.gid)?;
         }
         for (id, gid, name) in to_share {
@@ -2073,9 +2029,13 @@ pub fn share_all_abandoning(
             // every other machine waits for that snapshot (sync-service
             // FR-041, AC-036).
             if fresh && let Some(sharer) = another_service_sharer(tx, id, &gid, &writer.this.gid, &own, &listed)? {
-                // The switch this is: the owning machine on the service this
-                // machine leaves (issue #266).
-                let prior = prior_owner(tx, id, &gid, &writer.this.gid, left.as_deref())?;
+                // The switches this machine holds the workspace by: the
+                // share names them, and a wait keeps the last, so only a
+                // share of a switch made from that state is taken (issue
+                // #266; the extra round of #268's review, F1, F2).
+                let held = crate::sync::switch::held(tx, &gid)?;
+                let last = held.last().cloned();
+                let prior = if switching { held } else { Vec::new() };
                 if own.contains(&sharer) {
                     tx.execute("DELETE FROM workspace_links WHERE workspace_id = ?1", [id])?;
                     let op = crate::sync::scope::new_gid();
@@ -2085,7 +2045,7 @@ pub fn share_all_abandoning(
                             workspace: gid.clone(),
                             machine: None,
                             snapshot: Some(op.clone()),
-                            prior: prior.clone(),
+                            prior: last,
                         },
                     )?;
                     snapshots.push((id, gid, name, op, true, prior));
@@ -2096,7 +2056,7 @@ pub fn share_all_abandoning(
                             workspace: gid.clone(),
                             machine: Some(machine_name(tx, &sharer, &listed)?),
                             snapshot: None,
-                            prior,
+                            prior: last,
                         },
                     )?;
                     tx.execute(
@@ -2107,14 +2067,16 @@ pub fn share_all_abandoning(
                 continue;
             }
             // The share of a workspace no other machine links names its
-            // switch too, so a machine that took this machine's share of it
-            // on the service it leaves, and links it there after this
+            // switches too, so a machine that took this machine's share of
+            // it on the service it leaves, and links it there after this
             // machine left, takes this one on its own return (round 1 of
-            // #268's review, H3).
+            // #268's review, H3), and a machine still linking it on a
+            // service this machine returns to takes it there (the extra
+            // round, F3).
             let prior = if switching {
-                prior_owner(tx, id, &gid, &writer.this.gid, left.as_deref())?
+                crate::sync::switch::held(tx, &gid)?
             } else {
-                None
+                Vec::new()
             };
             snapshots.push((id, gid, name, crate::sync::scope::new_gid(), false, prior));
         }
@@ -2132,6 +2094,7 @@ pub fn share_all_abandoning(
             crate::sync::identity::keep_listed_whole(tx, &listed_now)?;
         }
         for (id, gid, name, op, linked, prior) in snapshots {
+            let switches = prior.clone();
             let body = Body {
                 scrubbed: None,
                 v: operation::BODY_VERSION,
@@ -2161,6 +2124,17 @@ pub fn share_all_abandoning(
             };
             let mut operation = Operation::WorkspaceSnapshot(body);
             operation.set_body_version();
+            // This machine holds the workspace by the share's switch from
+            // now on, unless another machine's share of the switch comes
+            // first, which it then takes; until its catch-up reaches its
+            // share, an operation of the workspace numbered before it on a
+            // service this machine returns to applies here as nothing, as
+            // the share replaces the workspace on every machine holding it
+            // there (the extra round of #268's review, F3).
+            if !switches.is_empty() {
+                crate::sync::switch::took(tx, &gid, &switches, &op)?;
+                crate::sync::switch::record_sent(tx, &gid, &op)?;
+            }
             // One operation per workspace, each with its own ID.
             crate::sync::outbox::record_with_op(tx, Some(gid.clone()), operation, op)?;
             tx.execute(

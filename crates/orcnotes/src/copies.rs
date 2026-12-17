@@ -1264,11 +1264,11 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
     };
     let applying = whole.as_ref().unwrap_or(envelope);
     // The share of a new switch of service, whole or joined from parts, in
-    // a copy holding the workspace from an earlier switch, where the route
-    // takes it while its writer's copy doesn't hold the workspace, or can't
-    // say, being rebuilt: this copy gives the workspace up, and the share
-    // builds it in its writer's copy (issue #266; round 1 of #268's review,
-    // L1).
+    // a copy holding the workspace by the switch the share was made from,
+    // where the route takes it while its writer's copy doesn't hold the
+    // workspace, or can't say, being rebuilt: this copy gives the workspace
+    // up, and the share builds it in its writer's copy (issue #266; round 1
+    // of #268's review, L1; the extra round, F3, F4).
     if let Some(gid) = applying.workspace.as_deref()
         && from_earlier_switch(dir, applying)?
     {
@@ -1345,66 +1345,32 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
         _ => Ok(()),
     };
     match result {
-        Ok(()) => {
-            let mut store = store;
-            record_switch(&mut store, applying)?;
-            applied_in_copy(store, dir, envelope, applying, op)
-        }
+        Ok(()) => applied_in_copy(store, dir, envelope, applying, op),
         Err(error) => stop_copy(store, envelope, op.seq, error.message),
     }
 }
 
-/// The `sync_state` key, in a copy, holding the `prior` of the linked share
-/// it holds the workspace with global ID `gid` from: the switch of service
-/// the share is of (issue #266). A copy holding it from any other share, or
-/// from its first operation, has none.
-fn switch_key(gid: &str) -> String {
-    format!("copy_switch:{gid}")
-}
-
-/// Keeps, in the copy `store`, the switch the share `applying` is of, when
-/// it's one, for the workspace it replaced or made there.
-fn record_switch(store: &mut Store, applying: &Envelope) -> Result<()> {
-    let (Operation::WorkspaceSnapshot(body), Some(gid)) =
-        (&applying.operation, applying.workspace.as_deref())
-    else {
-        return Ok(());
-    };
-    let key = switch_key(gid);
-    let prior = body.args.prior.clone();
-    store.write_unscoped(|tx| {
-        match &prior {
-            Some(prior) => tx.execute(
-                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                rusqlite::params![key, prior],
-            )?,
-            None => tx.execute("DELETE FROM sync_state WHERE key = ?1", [&key])?,
-        };
-        Ok(())
-    })
-}
-
 /// Whether the copy in `dir`, not the writer's, holds the workspace the
-/// share `applying` is of, a connect's from another service, from an
-/// earlier switch of service: from another share, as one numbered before
-/// on a service this machine returns to, or from its first operation there.
-/// The share of a new switch decides where every machine holds the
-/// workspace, as on the first switch, so it goes to its writer's copy, and
-/// this copy gives the workspace up (sync-service FR-041, issue #266). The
-/// switches are compared by the identities they name, as they are, as
-/// every machine names them alike (round 1 of #268's review, L4). A share
-/// of the same switch, or one naming none, is left to [`later_snapshot`]. A
-/// copy being rebuilt is read as it stands.
+/// share `applying` is of, a connect's from another service, by a switch
+/// the share was made from: the last switch the copy holds it by is among
+/// those the share names ([`orcnotes_core::sync::switch`]). The share of a
+/// new switch decides where every machine holds the workspace, as on the
+/// first switch, so it goes to its writer's copy, and this copy gives the
+/// workspace up (sync-service FR-041, issue #266), whether the copy still
+/// holds it as the machines that stayed on a service its writer returns to
+/// do (the extra round of #268's review, F3, F4) or from a share of an
+/// earlier switch numbered before. A share of the same switch as the one
+/// the copy holds it by, or one naming none, is left to
+/// [`later_snapshot`]. A copy being rebuilt is read as it stands.
 fn from_earlier_switch(dir: &Path, applying: &Envelope) -> Result<bool> {
     let Operation::WorkspaceSnapshot(body) = &applying.operation else {
         return Ok(false);
     };
-    let (Some(prior), Some(gid)) = (body.args.prior.as_deref(), applying.workspace.as_deref())
-    else {
+    let Some(gid) = applying.workspace.as_deref() else {
         return Ok(false);
     };
-    if dir.file_name().and_then(|name| name.to_str()) == Some(applying.machine.as_str())
+    if body.args.prior.is_empty()
+        || dir.file_name().and_then(|name| name.to_str()) == Some(applying.machine.as_str())
         || holds_workspace(dir, gid, true) != Some(true)
     {
         return Ok(false);
@@ -1412,16 +1378,20 @@ fn from_earlier_switch(dir: &Path, applying: &Envelope) -> Result<bool> {
     let Some(conn) = open_read_only(dir) else {
         return Ok(false);
     };
-    Ok(read_text(&conn, &switch_key(gid))?.as_deref() != Some(prior))
+    let last = orcnotes_core::sync::switch::last(&conn, gid)?;
+    Ok(orcnotes_core::sync::switch::follows(
+        &body.args.prior,
+        &last,
+    ))
 }
 
 /// Gives up the workspace with global ID `gid` in the copy `store`, which
-/// holds it from an earlier switch ([`from_earlier_switch`]).
+/// holds it by a switch an arriving share was made from
+/// ([`from_earlier_switch`]).
 fn give_up(store: &mut Store, gid: &str) -> Result<()> {
     store.write_unscoped(|tx| {
         orcnotes_core::sync::snapshot::remove_received(tx, gid)?;
-        tx.execute("DELETE FROM sync_state WHERE key = ?1", [switch_key(gid)])?;
-        Ok(())
+        orcnotes_core::sync::switch::forget(tx, gid)
     })
 }
 

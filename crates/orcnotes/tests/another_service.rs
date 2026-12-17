@@ -3108,7 +3108,9 @@ mod given_the_mac_returns_to_s1_before_the_pc_moves_to_s2 {
 
         assert!(
             shares.iter().any(|share| share["body"]["v"] == 2
-                && share["body"]["prior"].is_string()
+                && share["body"]["prior"]
+                    .as_array()
+                    .is_some_and(|prior| !prior.is_empty())
                 && share["body"]["linked"].is_null()),
             "{shares:?}"
         );
@@ -3330,12 +3332,17 @@ mod given_the_mac_alone_moves_to_s2_and_back_before_every_machine_moves_to_s2 {
         );
     }
 
-    /// A guard: it passes without the fix too.
+    /// A guard: it passes without the fix too. The pc's line from s1
+    /// opened a checkpoint in p1, which a line declaring its promise goes
+    /// through.
     #[test]
     fn when_the_pc_logs_a_line_in_p1_then_it_is_written() {
         let (machines, _s2) = act();
 
-        let logged = envelope(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+        let logged = envelope(
+            &machines.pc,
+            &["--session", "p1", "log", "add", LINE, "--no-promise"],
+        );
 
         assert_eq!(logged["ok"], true, "{logged}");
     }

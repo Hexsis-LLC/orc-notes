@@ -760,14 +760,21 @@ pub fn replace_linked(
         service: None,
     };
     let result = store.write_unscoped(|tx| {
-        scope::replay(
+        let lacked = scope::replay(
             envelope.op.clone(),
             envelope.written_at.clone(),
             applied_at.to_owned(),
             Some(writer),
             Recorded::default(),
             || orcnotes_core::sync::snapshot::replace(tx, &snapshot),
-        )
+        )?;
+        // The switches the workspace is held by from now on, in the
+        // transaction that replaces it (the extra round of #268's review,
+        // F5).
+        if let Some(gid) = &envelope.workspace {
+            orcnotes_core::sync::switch::took(tx, gid, &snapshot.prior, &envelope.op)?;
+        }
+        Ok(lacked)
     });
     (store, result)
 }
@@ -872,7 +879,14 @@ fn replay_with(
                             orcnotes_core::sync::snapshot::remove_received(tx, gid)?;
                         }
                     }
-                    orcnotes_core::sync::snapshot::apply(tx, &snapshot)
+                    orcnotes_core::sync::snapshot::apply(tx, &snapshot)?;
+                    // The switches the copy holds the workspace by, in the
+                    // transaction that makes it there, with the copy's
+                    // cursor (the extra round of #268's review, F5).
+                    if let Some(gid) = &envelope.workspace {
+                        orcnotes_core::sync::switch::took(tx, gid, &snapshot.prior, &envelope.op)?;
+                    }
+                    Ok(())
                 },
             )
         });

@@ -7,9 +7,10 @@
 //! listed. Every machine that holds the workspace then waits: one that sent
 //! no snapshot for that machine's, and one that sent one for the first
 //! snapshot of it the new service numbered, which its catch-up reaches
-//! first. Only a snapshot of this switch counts: one naming, as `prior`,
-//! the owning machine this machine held the workspace from on the service
-//! it left (issue #266). Meanwhile a write to the workspace is refused with
+//! first. Only a snapshot of this switch counts: one whose `prior` names
+//! the switch this machine held the workspace by on the service it left
+//! ([`crate::sync::switch`], issue #266). Meanwhile a write to the
+//! workspace is refused with
 //! `WORKSPACE_NOT_LINKED`. A snapshot that replaces the workspace here is
 //! logged, with the backup taken before it and what this machine held that
 //! the snapshot lacks. All of it is this machine's own bookkeeping, never
@@ -31,33 +32,32 @@ pub struct Awaiting {
     pub machine: Option<String>,
     /// The ID of this machine's own snapshot of it, when it shared it.
     pub snapshot: Option<String>,
-    /// The workspace's owning machine on the service this machine left, by
-    /// its identity there: only a snapshot naming it as `prior` is of this
-    /// switch. `None` in a wait recorded before it was kept, which takes
-    /// the first snapshot its catch-up reaches.
+    /// The switch this machine held the workspace by on the service it left
+    /// ([`crate::sync::switch::last`]): only a snapshot whose `prior` names
+    /// it is of this switch. `None` in a wait recorded before it was kept,
+    /// which takes the first snapshot its catch-up reaches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prior: Option<String>,
 }
 
 impl Awaiting {
     /// Whether `snapshot` is the share of this switch this wait takes: one,
-    /// linked or not, whose `prior` is the very identity this machine held
-    /// the workspace's owning machine by. Every machine names that identity
-    /// alike, so they're compared as they are, never resolved: on the
-    /// sharing machine's own database, every earlier identity of its own is
-    /// this machine (round 1 of #268's review, H3, L4). Every other share
-    /// applies as nothing here, as one of an earlier switch numbered before
-    /// on a service this machine returns to does (issue #266). A linked
-    /// share naming no `prior`, from a build of this track before it, is
-    /// still taken, as before.
+    /// linked or not, whose `prior` names the switch this machine held the
+    /// workspace by, made from the state this machine held. Every other
+    /// share applies as nothing here, as one of an earlier switch numbered
+    /// before on a service this machine returns to does, which names none
+    /// of the switches made since (issue #266; the extra round of #268's
+    /// review, F1, F2). A linked share naming no `prior`, from a build of
+    /// this track before it, is still taken, as before: no release sent
+    /// one (F8).
     pub fn takes(&self, snapshot: &crate::sync::operation::WorkspaceSnapshot) -> bool {
         let Some(held) = &self.prior else {
             return true;
         };
-        match &snapshot.prior {
-            Some(prior) => prior == held,
-            None => snapshot.linked,
+        if snapshot.prior.is_empty() {
+            return snapshot.linked;
         }
+        crate::sync::switch::follows(&snapshot.prior, held)
     }
 }
 

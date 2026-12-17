@@ -202,60 +202,23 @@ pub fn keep_listed_whole(conn: &Connection, listed: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// The identity this machine first wrote the workspace `gid` under on the
-/// service its identity `left` belongs to, in the stay there that `left`
-/// is of: its own identities recorded with that service in a row, oldest
-/// first, up to the one it connects as now, `current`, which a fresh
-/// connect records before it shares, and passing over it. That's the
-/// identity the others hold as the workspace's first link there: the one
-/// that shared it on that stay, or made it there, whether or not the admin
-/// added this machine again since, under `left`. `None` when no write of
-/// the workspace by one of them is kept. A share to another service names
-/// it as `prior`, so every machine names the same switch (round 1 of
-/// #268's review, H2).
-pub fn stay_identity(
-    conn: &Connection,
-    gid: &str,
-    current: &str,
-    left: &str,
-) -> Result<Option<String>> {
-    let Some(service) = service_of(conn, left)? else {
-        return Ok(None);
-    };
-    let mut stmt = conn.prepare(
-        "SELECT substr(key, length('identity:') + 1), value FROM sync_state
-          WHERE key LIKE 'identity:%' ORDER BY rowid",
-    )?;
-    let recorded = stmt
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    let mut stay: Vec<String> = Vec::new();
-    let mut found = false;
-    for (machine, theirs) in recorded {
-        if machine == current {
-            continue;
-        }
-        if theirs != service {
-            if found {
-                break;
-            }
-            stay.clear();
-            continue;
-        }
-        found |= machine == left;
-        stay.push(machine);
-    }
-    if !found {
-        return Ok(None);
-    }
-    let mut stmt =
-        conn.prepare("SELECT machine FROM sync_outbox WHERE workspace = ?1 ORDER BY id")?;
-    let writers = stmt
-        .query_map([gid], |row| row.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(writers.into_iter().find(|writer| stay.contains(writer)))
+/// The service this machine was on before the one its identity `current`
+/// belongs to: that of the identity it recorded last before `current`, or
+/// `None` when it recorded none, as on its first connect. Whether it paused
+/// there or left sync, as a machine the service removed does, the identity
+/// stays recorded, so a fresh connect tells a switch of service from a
+/// connect to the same service again (the extra round of #268's review,
+/// F4).
+pub fn previous_service(conn: &Connection, current: &str) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT value FROM sync_state
+              WHERE key LIKE 'identity:%' AND key <> ?1
+              ORDER BY rowid DESC LIMIT 1",
+            [key(current)],
+            |row| row.get(0),
+        )
+        .optional()?)
 }
 
 /// This machine's earlier identities on the service `service`, every one
