@@ -5031,11 +5031,14 @@ mod given_the_pc_and_the_box_both_log_on_s2_after_it_removes_the_mac {
         machines
     }
 
+    /// Round 6 of #268's review, H-2: a row only a dropped earlier share
+    /// covers comes back into the later share's judgement, so the box's
+    /// redo brings back the pc's line its share holds too.
     #[test]
-    fn when_the_pc_drops_its_share_and_the_box_redoes_its_then_the_mac_lacks_the_pcs_line() {
+    fn when_the_pc_drops_its_share_and_the_box_redoes_its_then_the_mac_holds_the_pcs_line() {
         let machines = pc_drops_and_box_redoes();
 
-        assert!(!log_texts(&machines.mac).contains(&PC_AFTER_REMOVAL.to_owned()));
+        assert!(log_texts(&machines.mac).contains(&PC_AFTER_REMOVAL.to_owned()));
     }
 
     /// A guard: it passes without the fix too.
@@ -5534,9 +5537,120 @@ mod orderings {
         missing
     }
 
-    /// Generates, for an ordering and the box's part, the three checks:
+    /// Every database under `env`'s data that holds the workspace `gid`,
+    /// this machine's and each copy, but no backup.
+    fn databases_with(env: &Env, gid: &str) -> Vec<std::path::PathBuf> {
+        let mut found = Vec::new();
+        let mut stack = vec![env.data.clone()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|extension| extension == "db")
+                    && !path.to_string_lossy().contains("backup")
+                    && let Ok(conn) = rusqlite::Connection::open(&path)
+                    && conn
+                        .query_row(
+                            "SELECT EXISTS (SELECT 1 FROM workspaces WHERE gid = ?1)",
+                            [gid],
+                            |row| row.get::<_, bool>(0),
+                        )
+                        .unwrap_or(false)
+                {
+                    found.push(path);
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+
+    /// What the database at `path` holds of the workspace `gid`, row by
+    /// row, by global IDs and values rather than row IDs, sorted.
+    fn fingerprint(path: &std::path::Path, gid: &str) -> Vec<String> {
+        let conn = rusqlite::Connection::open(path).unwrap();
+        let workspace: i64 = conn
+            .query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        let mut out = Vec::new();
+        for sql in [
+            "SELECT 'W', name, drift_after, friction_after, checkpoint_every FROM workspaces WHERE id = ?1",
+            "SELECT 'R', from_name, to_name FROM workspace_renames WHERE workspace_id = ?1",
+            "SELECT 'S', setting, new_value FROM workspace_setting_events WHERE workspace_id = ?1",
+            "SELECT 'E', e.gid, e.number, e.title, st.name, s.gid, e.version, (SELECT gid FROM machines WHERE id = e.runs_on), e.next_step, e.next_by, e.deleted_at IS NOT NULL, e.wake_on_version FROM entries e JOIN statuses st ON st.id = e.status_id JOIN sessions s ON s.id = e.session_id WHERE e.workspace_id = ?1",
+            "SELECT 'V', e.gid, v.version, v.op, v.snapshot, v.human_note, v.wake_on_version FROM entry_versions v JOIN entries e ON e.id = v.entry_id WHERE e.workspace_id = ?1",
+            "SELECT 'C', s.gid, c.number, c.gid, c.settled_at IS NOT NULL FROM checkpoints c JOIN sessions s ON s.id = c.session_id WHERE s.workspace_id = ?1",
+            "SELECT 'I', c.gid, i.number, i.gid, i.kind, i.settled_at IS NOT NULL, i.outcome, i.note FROM checkpoint_items i JOIN checkpoints c ON c.id = i.checkpoint_id JOIN sessions s ON s.id = c.session_id WHERE s.workspace_id = ?1",
+            "SELECT 'L', s.gid, l.text FROM log_lines l JOIN sessions s ON s.id = l.session_id WHERE s.workspace_id = ?1",
+            "SELECT 'K', e.gid, k.number, k.text, k.state FROM entry_checklist_items k JOIN entries e ON e.id = k.entry_id WHERE e.workspace_id = ?1",
+            "SELECT 'Q', number, code, settled_at IS NOT NULL, settlement FROM sync_conflicts WHERE workspace_id = ?1",
+        ] {
+            let mut stmt = conn.prepare(sql).unwrap();
+            let count = stmt.column_count();
+            let mut rows: Vec<String> = stmt
+                .query_map([workspace], |row| {
+                    Ok((0..count)
+                        .map(|at| format!("{:?}", row.get_ref(at).unwrap()))
+                        .collect::<Vec<_>>()
+                        .join("|"))
+                })
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            rows.sort();
+            out.extend(rows);
+        }
+        out
+    }
+
+    /// How each database holding `repo` differs from the mac's: the rows
+    /// only one of the two holds, by database.
+    pub fn differences(machines: &OnS1) -> Vec<String> {
+        let gid: String = rusqlite::Connection::open(machines.mac.data.join("orcnotes.db"))
+            .unwrap()
+            .query_row(
+                "SELECT gid FROM workspaces ORDER BY id LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let mut all = Vec::new();
+        for (name, env) in [
+            ("mac", &machines.mac),
+            ("pc", &machines.pc),
+            ("box", &machines.bx),
+        ] {
+            for database in databases_with(env, &gid) {
+                let at = database
+                    .strip_prefix(&env.data)
+                    .unwrap()
+                    .display()
+                    .to_string();
+                all.push((format!("{name}:{at}"), fingerprint(&database, &gid)));
+            }
+        }
+        let Some((base_name, base)) = all.first().cloned() else {
+            return vec!["no database holds repo".to_owned()];
+        };
+        let mut found = Vec::new();
+        for (name, rows) in &all[1..] {
+            for row in base.iter().filter(|row| !rows.contains(row)) {
+                found.push(format!("only {base_name}, not {name}: {row}"));
+            }
+            for row in rows.iter().filter(|row| !base.contains(row)) {
+                found.push(format!("only {name}, not {base_name}: {row}"));
+            }
+        }
+        found
+    }
+
+    /// Generates, for an ordering and the box's part, the four checks:
     /// every machine names one owning machine, lists the same conflicts,
-    /// and, once each redoes its conflicts, holds every line.
+    /// and, once each redoes its conflicts, holds every line, every
+    /// database holding `repo` alike.
     macro_rules! checks {
         ($module:ident, $ordering:ident, $box_links:expr) => {
             mod $module {
@@ -5570,6 +5684,17 @@ mod orderings {
                         missing(&machines, $box_links, &logged),
                         Vec::<String>::new()
                     );
+                }
+
+                /// Round 6 of #268's review: every database that holds
+                /// `repo`, each copy included, holds it alike.
+                #[test]
+                fn when_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike() {
+                    let (machines, _logged) = $ordering($box_links);
+
+                    redo_everything(&machines);
+
+                    assert_eq!(differences(&machines), Vec::<String>::new());
                 }
             }
         };
@@ -5625,4 +5750,742 @@ mod orderings {
         leaves_sync,
         false
     );
+}
+
+/// The step the pc gives e2 on s2, for a subagent on the pc.
+const PC_STEP: &str = "Run the suite on the pc";
+
+/// Round 6 of #268's review, H-1: on s2, once s2 has removed the mac, the
+/// pc gives e2 a step for a subagent that runs on the pc.
+fn pc_gives_e2_a_step_on_s2() -> (OnS1, SyncService, Shares) {
+    after_s2_removes_the_mac(Removal {
+        prepare: &pc_adds_e2,
+        on_s2: &|machines, _| {
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "entry",
+                    "next",
+                    "e2",
+                    "--next-step",
+                    PC_STEP,
+                    "--next-by",
+                    "subagent",
+                    "--runs-on",
+                    "pc",
+                ],
+            );
+            machines.pc.ok(&["sync", "now"]);
+        },
+        ..Removal::default()
+    })
+}
+
+/// Round 6 of #268's review, H-1: a redo of the pc's share carries the
+/// machine e2's step runs on with the step.
+mod given_the_pc_gives_e2_a_subagents_step_on_s2_after_it_removes_the_mac {
+    use super::*;
+
+    /// A guard: it passes without the fix too.
+    #[test]
+    fn when_the_pc_redoes_it_then_the_macs_e2_takes_the_pcs_step() {
+        let (machines, _s2, shares) = pc_gives_e2_a_step_on_s2();
+
+        pc_redoes(&machines, &shares.pc);
+
+        assert_eq!(e2(&machines.mac, None)["next_step"], PC_STEP);
+    }
+
+    #[test]
+    fn when_the_pc_redoes_it_then_the_macs_e2_names_the_machine_its_step_runs_on() {
+        let (machines, _s2, shares) = pc_gives_e2_a_step_on_s2();
+
+        pc_redoes(&machines, &shares.pc);
+
+        let e2 = e2(&machines.mac, None);
+        assert!(!e2["runs_on"].is_null(), "{e2}");
+    }
+
+    #[test]
+    fn then_the_mac_lists_the_machine_e2s_step_runs_on_in_the_pcs_share() {
+        let (machines, _s2, _shares) = pc_gives_e2_a_step_on_s2();
+
+        let listed = conflicts_listed(&machines.mac);
+
+        assert!(
+            listed[0]["share"]["changed"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|changed| changed["what"] == "e2" && changed["field"] == "runs_on"),
+            "{listed:?}"
+        );
+    }
+
+    #[test]
+    fn when_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike() {
+        let (machines, _s2, _shares) = pc_gives_e2_a_step_on_s2();
+
+        redo_everything(&machines);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+}
+
+/// The title the box gives the entry the pc adds on s2.
+const BOX_TITLE: &str = "The box renamed it";
+
+/// Round 6 of #268's review, H-2: the box links `repo` and moves with the
+/// others. On s2, once s2 has removed the mac, the pc adds an entry, which
+/// the box reads, moves into b1 and renames. The pc's share and the box's
+/// each become a conflict on s1, the box's depending on the pc's entry.
+fn box_takes_the_pcs_new_entry_on_s2() -> (OnS1, SyncService, Shares) {
+    after_s2_removes_the_mac(Removal {
+        box_links: true,
+        box_moves: true,
+        on_s2: &|machines, _| {
+            let added = data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "entry",
+                    "add",
+                    "The pc's new entry",
+                    "--workflow",
+                    "work",
+                    "--status",
+                    "todo",
+                ],
+            );
+            let id = added["entry"]["id"].as_str().unwrap().to_owned();
+            machines.pc.ok(&["sync", "now"]);
+            machines.bx.ok(&["sync", "now"]);
+            data(
+                &machines.bx,
+                &[
+                    "--session",
+                    "b1",
+                    "entry",
+                    "move",
+                    &id,
+                    "--to-session",
+                    "b1",
+                    "--reason",
+                    "The box takes it.",
+                ],
+            );
+            data(
+                &machines.bx,
+                &[
+                    "--session",
+                    "b1",
+                    "entry",
+                    "edit",
+                    &id,
+                    "--title",
+                    BOX_TITLE,
+                ],
+            );
+            machines.bx.ok(&["sync", "now"]);
+        },
+        ..Removal::default()
+    })
+}
+
+/// The titles of the entries `env` holds of `repo`.
+fn entry_titles(env: &Env) -> Vec<String> {
+    data(env, &["entry", "list", "--all"])["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["title"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
+
+/// Round 6 of #268's review, H-2: the box's share holds the pc's new entry
+/// with the box's changes, so a drop of the pc's share leaves the box's
+/// redo nothing missing, and a redo of the box's before the pc's is
+/// settled names the pc's to settle first.
+mod given_the_box_takes_the_pcs_new_entry_on_s2_after_it_removes_the_mac {
+    use super::*;
+
+    fn pc_drops_and_box_redoes(machines: &OnS1, shares: &Shares) -> Value {
+        settle_share(machines, &machines.pc, &shares.pc, "--drop");
+        let id = conflict_at(&machines.s1, &shares.bx);
+        let redone = envelope(
+            &machines.bx,
+            &[
+                "sync",
+                "settle",
+                id.as_str().unwrap(),
+                "--redo",
+                "--reason",
+                "Settled by the box's agent.",
+            ],
+        );
+        machines.sync_all();
+        redone
+    }
+
+    #[test]
+    fn when_the_pc_drops_its_share_and_the_box_redoes_its_then_it_is_settled() {
+        let (machines, _s2, shares) = box_takes_the_pcs_new_entry_on_s2();
+
+        let redone = pc_drops_and_box_redoes(&machines, &shares);
+
+        assert_eq!(redone["ok"], true, "{redone}");
+    }
+
+    #[test]
+    fn when_the_pc_drops_its_share_and_the_box_redoes_its_then_the_mac_holds_the_boxs_title() {
+        let (machines, _s2, shares) = box_takes_the_pcs_new_entry_on_s2();
+
+        pc_drops_and_box_redoes(&machines, &shares);
+
+        assert!(entry_titles(&machines.mac).contains(&BOX_TITLE.to_owned()));
+    }
+
+    #[test]
+    fn when_the_pc_drops_its_share_and_the_box_redoes_its_then_every_database_holds_repo_alike() {
+        let (machines, _s2, shares) = box_takes_the_pcs_new_entry_on_s2();
+
+        pc_drops_and_box_redoes(&machines, &shares);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_the_box_redoes_its_share_first_then_it_is_told_to_settle_the_pcs_first() {
+        let (machines, _s2, shares) = box_takes_the_pcs_new_entry_on_s2();
+        let id = conflict_at(&machines.s1, &shares.bx);
+
+        let redone = envelope(
+            &machines.bx,
+            &[
+                "sync",
+                "settle",
+                id.as_str().unwrap(),
+                "--redo",
+                "--reason",
+                "Settled by the box's agent.",
+            ],
+        );
+
+        let pcs = conflict_at(&machines.s1, &shares.pc);
+        let message = redone["error"]["message"].as_str().unwrap_or_default();
+        assert!(
+            message.contains(&format!("settle {} first", pcs.as_str().unwrap())),
+            "{redone}"
+        );
+    }
+
+    #[test]
+    fn when_each_machine_redoes_its_conflicts_then_the_mac_holds_the_boxs_title() {
+        let (machines, _s2, _shares) = box_takes_the_pcs_new_entry_on_s2();
+
+        redo_everything(&machines);
+
+        assert!(entry_titles(&machines.mac).contains(&BOX_TITLE.to_owned()));
+    }
+
+    #[test]
+    fn when_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike() {
+        let (machines, _s2, _shares) = box_takes_the_pcs_new_entry_on_s2();
+
+        redo_everything(&machines);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+
+    /// Round 6 of #268's review, L-1: a lacked checkpoint item names the
+    /// session of its checkpoint.
+    #[test]
+    fn then_the_mac_names_the_session_of_each_lacked_checkpoint_item() {
+        let (machines, _s2, _shares) = box_takes_the_pcs_new_entry_on_s2();
+
+        let unnamed: Vec<Value> = conflicts_listed(&machines.mac)
+            .iter()
+            .flat_map(|conflict| {
+                conflict["share"]["lacked"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .filter(|lacked| {
+                lacked["what"]
+                    .as_str()
+                    .is_some_and(|what| what.ends_with("of ?"))
+            })
+            .collect();
+        assert_eq!(unnamed, Vec::<Value>::new());
+    }
+}
+
+/// What `sql` reads, one value, from `env`'s own database.
+fn read_one<T: rusqlite::types::FromSql>(env: &Env, sql: &str) -> T {
+    rusqlite::Connection::open(env.data.join("orcnotes.db"))
+        .unwrap()
+        .query_row(sql, [], |row| row.get(0))
+        .unwrap()
+}
+
+/// Round 6 of #268's review, M-1: on s2, once s2 has removed the mac, the
+/// pc sets `repo` to count drift after 7 writes.
+fn pc_sets_drift_after_on_s2() -> (OnS1, SyncService, Shares) {
+    after_s2_removes_the_mac(Removal {
+        on_s2: &|machines, _| {
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "workspace",
+                    "set",
+                    "--drift-after",
+                    "7",
+                    "--user-said",
+                    "Seven is enough.",
+                ],
+            );
+            machines.pc.ok(&["sync", "now"]);
+        },
+        ..Removal::default()
+    })
+}
+
+/// Round 6 of #268's review, M-1: a redo takes a setting the share changed
+/// into the workspace, not only into its history.
+mod given_the_pc_sets_drift_after_on_s2_after_it_removes_the_mac {
+    use super::*;
+
+    #[test]
+    fn when_the_pc_redoes_it_then_the_macs_repo_counts_drift_after_7() {
+        let (machines, _s2, shares) = pc_sets_drift_after_on_s2();
+
+        pc_redoes(&machines, &shares.pc);
+
+        let drift_after: Option<i64> = read_one(
+            &machines.mac,
+            "SELECT drift_after FROM workspaces WHERE name = 'repo'",
+        );
+        assert_eq!(drift_after, Some(7));
+    }
+
+    #[test]
+    fn then_the_mac_lists_drift_after_in_the_pcs_share() {
+        let (machines, _s2, _shares) = pc_sets_drift_after_on_s2();
+
+        let listed = conflicts_listed(&machines.mac);
+
+        assert!(
+            listed[0]["share"]["changed"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|changed| changed["field"] == "drift_after" && changed["share"] == 7),
+            "{listed:?}"
+        );
+    }
+
+    #[test]
+    fn when_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike() {
+        let (machines, _s2, _shares) = pc_sets_drift_after_on_s2();
+
+        redo_everything(&machines);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+}
+
+/// The name the mac gives `repo` on s2.
+const RENAMED: &str = "repo-renamed";
+
+/// Round 6 of #268's review, M-1: only the owning machine renames a
+/// workspace, so here the mac's share is the later one. The mac and the pc
+/// move to s2. The mac, unable to reach s2, renames `repo`, and s2 removes
+/// it before the rename reaches s2; the pc reads the removal. The pc moves
+/// back to s1, sharing `repo` there first. The mac leaves sync and connects
+/// to s1 again as a new machine, letting the rename's send to s2 go as the
+/// user chose, and shares `repo`, rename and all. The mac's share on s1.
+fn mac_renames_repo_after_the_pc_returns() -> (OnS1, String) {
+    let machines = on_s1(false);
+    let s2 = SyncService::start();
+    let mac_on_s2 = move_to(&machines.mac, &s2, "mac");
+    machines.mac.ok(&["sync", "now"]);
+    move_to(&machines.pc, &s2, "pc");
+    for env in [&machines.pc, &machines.mac, &machines.pc] {
+        env.ok(&["sync", "now"]);
+    }
+    let gid = repo_gid_of(&machines.mac);
+    go_offline(&machines.mac);
+    data(
+        &machines.mac,
+        &[
+            "--session",
+            "s1",
+            "workspace",
+            "rename",
+            RENAMED,
+            "--reason",
+            "A clearer name.",
+        ],
+    );
+    s2.remove(&mac_on_s2);
+    machines.pc.ok(&["sync", "now"]);
+    move_to(&machines.pc, &machines.s1, "pc2");
+    machines.pc.ok(&["sync", "now"]);
+    go_online(&machines.mac);
+    machines.mac.ok(&["sync", "status"]);
+    machines
+        .mac
+        .ok(&["sync", "disconnect", "--reason", "Removed from s2."]);
+    let (mac_on_s1, token) = machines.s1.add_machine("mac2");
+    let mut args = connect_args(&machines.s1, &token);
+    args.push("--abandon-unsent".to_owned());
+    let run = run_at_terminal(
+        &machines.mac,
+        &machines.mac.repo,
+        &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        format!("{RENAMED}\n").as_bytes(),
+        Stdout::Terminal,
+    );
+    assert_eq!(run.code, 0, "the person's connect failed: {run:?}");
+    machines.mac.ok(&["sync", "now"]);
+    machines.sync_all();
+    machines.sync_all();
+    let share = sent(&machines.s1, &mac_on_s1, "workspace.snapshot", &gid)
+        .last()
+        .map(|envelope| envelope["op"].as_str().unwrap().to_owned())
+        .unwrap_or_default();
+    (machines, share)
+}
+
+/// The global ID of the first workspace `env` holds, whatever its name.
+fn repo_gid_of(env: &Env) -> String {
+    read_one(env, "SELECT gid FROM workspaces ORDER BY id LIMIT 1")
+}
+
+/// Redoes the mac's share `share` on s1, then syncs every machine.
+fn mac_redoes(machines: &OnS1, share: &str) -> Value {
+    let id = conflict_at(&machines.s1, share);
+    let redone = envelope(
+        &machines.mac,
+        &[
+            "sync",
+            "settle",
+            id.as_str().unwrap(),
+            "--redo",
+            "--reason",
+            "Settled by the mac's agent.",
+        ],
+    );
+    machines.sync_all();
+    redone
+}
+
+/// Round 6 of #268's review, M-1: a redo takes a rename the share holds,
+/// keeping the former name's pointer.
+mod given_the_mac_renames_repo_on_s2_after_the_pc_returns_to_s1 {
+    use super::*;
+
+    #[test]
+    fn when_the_mac_redoes_its_share_then_the_pcs_workspace_takes_the_new_name() {
+        let (machines, share) = mac_renames_repo_after_the_pc_returns();
+
+        mac_redoes(&machines, &share);
+
+        let name: String = read_one(
+            &machines.pc,
+            &format!(
+                "SELECT name FROM workspaces WHERE gid = '{}'",
+                repo_gid_of(&machines.mac)
+            ),
+        );
+        assert_eq!(name, RENAMED);
+    }
+
+    #[test]
+    fn when_the_mac_redoes_its_share_then_the_former_name_is_refused_as_renamed_on_the_pc() {
+        let (machines, share) = mac_renames_repo_after_the_pc_returns();
+        mac_redoes(&machines, &share);
+
+        let all = ["--json", "--workspace", "repo", "entry", "list"];
+        let listed = machines
+            .pc
+            .run_with(&machines.pc.outside(), &all, &[])
+            .json();
+
+        assert_eq!(listed["error"]["code"], "WORKSPACE_RENAMED", "{listed}");
+    }
+
+    #[test]
+    fn then_the_pc_lists_the_name_in_the_macs_share() {
+        let (machines, _share) = mac_renames_repo_after_the_pc_returns();
+
+        let listed = conflicts_listed(&machines.pc);
+
+        assert!(
+            listed.iter().any(|conflict| conflict["share"]["changed"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|changed| changed["field"] == "name" && changed["share"] == RENAMED)),
+            "{listed:?}"
+        );
+    }
+
+    #[test]
+    fn when_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike() {
+        let (machines, _share) = mac_renames_repo_after_the_pc_returns();
+
+        redo_everything(&machines);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+}
+
+/// Round 6 of #268's review, L-2: a redo never moves an entry's
+/// `updated_at` back.
+mod given_both_change_e2_and_the_pc_redoes_its_share {
+    use super::*;
+
+    #[test]
+    fn then_the_macs_e2_was_updated_no_earlier_than_before_the_redo() {
+        let (machines, _s2, shares) = both_change_e2();
+        let sql = "SELECT updated_at FROM entries WHERE number = 2";
+        let before: String = read_one(&machines.mac, sql);
+
+        pc_redoes(&machines, &shares.pc);
+
+        let after: String = read_one(&machines.mac, sql);
+        assert!(after >= before, "{after} < {before}");
+    }
+}
+
+/// Round 6 of #268's review, L-3: the pc adds e12 on s1; on s2, once s2 has
+/// removed the mac, it renames e2 and parks e12 until e2 finishes; back on
+/// s1 the mac renames e2 too, so the redo numbers the pc's versions of e2
+/// after the mac's.
+fn pc_parks_an_entry_on_e2_on_s2() -> (OnS1, SyncService, Shares) {
+    after_s2_removes_the_mac(Removal {
+        prepare: &|machines| {
+            pc_adds_e2(machines);
+            let added = data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "entry",
+                    "add",
+                    "Wait for the tests",
+                    "--workflow",
+                    "work",
+                    "--status",
+                    "todo",
+                ],
+            );
+            assert_eq!(added["entry"]["id"], "e12", "{added}");
+        },
+        on_s2: &|machines, _| {
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "entry",
+                    "edit",
+                    "e2",
+                    "--title",
+                    PC_TITLE,
+                ],
+            );
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "entry",
+                    "next",
+                    "e12",
+                    "--next-step",
+                    "Run it once e2 is done",
+                    "--next-by",
+                    "agent",
+                    "--wake-on",
+                    "e2",
+                    "--reason",
+                    "It needs the tests.",
+                ],
+            );
+            machines.pc.ok(&["sync", "now"]);
+        },
+        after_return: &|machines| {
+            data(
+                &machines.mac,
+                &[
+                    "--session",
+                    "s1",
+                    "entry",
+                    "move",
+                    "e2",
+                    "--to-session",
+                    "s1",
+                    "--reason",
+                    "The mac takes it over.",
+                ],
+            );
+            data(
+                &machines.mac,
+                &[
+                    "--session",
+                    "s1",
+                    "entry",
+                    "edit",
+                    "e2",
+                    "--title",
+                    "The mac's title",
+                ],
+            );
+        },
+        ..Removal::default()
+    })
+}
+
+/// Round 6 of #268's review, L-3: the version a parked entry waits past
+/// follows the renumbering of the entry it waits on.
+mod given_the_pc_parks_e12_on_e2_while_both_change_e2 {
+    use super::*;
+
+    #[test]
+    fn when_the_pc_redoes_it_then_the_macs_e12_waits_past_the_pcs_version_of_e2() {
+        let (machines, _s2, shares) = pc_parks_an_entry_on_e2_on_s2();
+
+        pc_redoes(&machines, &shares.pc);
+
+        let snapshot: String = read_one(
+            &machines.mac,
+            "SELECT v.snapshot FROM entries w
+               JOIN entry_versions v ON v.entry_id = w.wake_on_id AND v.version = w.wake_on_version
+              WHERE w.number = 12",
+        );
+        assert!(snapshot.contains(PC_TITLE), "{snapshot}");
+    }
+}
+
+/// Round 6 of #268's review, L-4: the H1 scenario, and then, back on s1,
+/// the pc settles the same item again, otherwise.
+fn pc_settles_twice() -> (OnS1, SyncService, Shares) {
+    let item = std::cell::RefCell::new(String::new());
+    after_s2_removes_the_mac(Removal {
+        prepare: &|machines| {
+            pc_adds_e2(machines);
+            let opened = data(&machines.pc, &["--session", "p1", "checkpoint", "run"]);
+            *item.borrow_mut() = opened["checkpoint"]["items"][0]["id"]
+                .as_str()
+                .unwrap_or_else(|| panic!("{opened}"))
+                .to_owned();
+        },
+        on_s2: &|machines, _| {
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "checkpoint",
+                    "settle",
+                    &item.borrow(),
+                    "--outcome",
+                    "still-open",
+                    "--note",
+                    "Not run yet.",
+                ],
+            );
+            machines.pc.ok(&["sync", "now"]);
+        },
+        after_return: &|machines| {
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "checkpoint",
+                    "settle",
+                    &item.borrow(),
+                    "--outcome",
+                    "still-open",
+                    "--note",
+                    "Still not run.",
+                ],
+            );
+        },
+        ..Removal::default()
+    })
+}
+
+/// Round 6 of #268's review, L-4: an item both sides settled otherwise is
+/// a clash, listed before the redo and after it.
+mod given_the_pc_settles_an_item_on_s2_and_again_back_on_s1 {
+    use super::*;
+
+    fn clashes(env: &Env) -> Vec<Value> {
+        conflicts_listed_all(env)
+            .iter()
+            .flat_map(|conflict| {
+                conflict["share"]["changed"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .filter(|changed| changed["clash"] == true && changed["field"] == "note")
+            .collect()
+    }
+
+    #[test]
+    fn then_the_mac_lists_the_items_note_as_a_clash() {
+        let (machines, _s2, _shares) = pc_settles_twice();
+
+        let found = clashes(&machines.mac);
+
+        assert_eq!(
+            found.first().map(|changed| changed["share"].clone()),
+            Some(Value::from("Not run yet.")),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn when_the_pc_redoes_it_then_the_mac_still_lists_the_shares_note_as_left() {
+        let (machines, _s2, shares) = pc_settles_twice();
+
+        pc_redoes(&machines, &shares.pc);
+
+        let found = clashes(&machines.mac);
+        assert_eq!(
+            found.first().map(|changed| changed["share"].clone()),
+            Some(Value::from("Not run yet.")),
+            "{found:?}"
+        );
+    }
+}
+
+/// Every conflict `env` holds, settled ones included, as `sync show <id>`
+/// gives each.
+fn conflicts_listed_all(env: &Env) -> Vec<Value> {
+    let numbers: Vec<i64> = {
+        let conn = rusqlite::Connection::open(env.data.join("orcnotes.db")).unwrap();
+        let mut stmt = conn
+            .prepare("SELECT number FROM sync_conflicts WHERE seq >= 0 ORDER BY number")
+            .unwrap();
+        stmt.query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    numbers
+        .into_iter()
+        .map(|number| data(env, &["sync", "show", &format!("sc{number}")])["conflict"].clone())
+        .collect()
 }
