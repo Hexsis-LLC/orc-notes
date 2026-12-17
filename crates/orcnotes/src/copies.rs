@@ -507,13 +507,6 @@ pub fn apply(data: &Path, this_machine: &str, ops: &[Relayed]) -> Result<Applied
         if matches!(op.envelope.operation, Operation::WorkspaceDelete(_)) {
             own.commit_so_far()?;
         }
-        // The share of a new switch of service builds the workspace in its
-        // writer's copy, which a copy holding it from an earlier switch
-        // gives up first (issue #266).
-        if let Some(holder) = earlier_switch_holder(data, &op.envelope)? {
-            own.commit_so_far()?;
-            give_up_earlier_switch(data, &holder, &op.envelope)?;
-        }
         let outcome = match route(data, &op.envelope) {
             Route::Own => own.arrive(op)?,
             // A copy that's free applies at once, beside the open
@@ -1270,12 +1263,14 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
         _ => None,
     };
     let applying = whole.as_ref().unwrap_or(envelope);
-    // The share of a new switch of service, joined from parts in a copy
-    // holding the workspace from an earlier switch: that copy gives it up,
-    // and the share builds it in its writer's copy (issue #266).
-    if whole.is_some()
-        && let Some(gid) = applying.workspace.as_deref()
-        && from_earlier_switch(data, dir, applying)?
+    // The share of a new switch of service, whole or joined from parts, in
+    // a copy holding the workspace from an earlier switch, where the route
+    // takes it while its writer's copy doesn't hold the workspace, or can't
+    // say, being rebuilt: this copy gives the workspace up, and the share
+    // builds it in its writer's copy (issue #266; round 1 of #268's review,
+    // L1).
+    if let Some(gid) = applying.workspace.as_deref()
+        && from_earlier_switch(dir, applying)?
     {
         give_up(&mut store, gid)?;
         let writers = copy_dir(data, &applying.machine);
@@ -1376,7 +1371,7 @@ fn record_switch(store: &mut Store, applying: &Envelope) -> Result<()> {
         return Ok(());
     };
     let key = switch_key(gid);
-    let prior = body.args.prior.clone().filter(|_| body.args.linked);
+    let prior = body.args.prior.clone();
     store.write_unscoped(|tx| {
         match &prior {
             Some(prior) => tx.execute(
@@ -1391,23 +1386,22 @@ fn record_switch(store: &mut Store, applying: &Envelope) -> Result<()> {
 }
 
 /// Whether the copy in `dir`, not the writer's, holds the workspace the
-/// linked share `applying` is of from an earlier switch of service: from
-/// another share, as one numbered before on a service this machine returns
-/// to, or from its first operation there. The share of a new switch decides
-/// where every machine holds the workspace, as on the first switch, so it
-/// goes to its writer's copy, and this copy gives the workspace up
-/// (sync-service FR-041, issue #266). A share of the same switch, or one
-/// naming none, is left to [`later_snapshot`]. A copy being rebuilt is read
-/// as it stands.
-fn from_earlier_switch(data: &Path, dir: &Path, applying: &Envelope) -> Result<bool> {
+/// share `applying` is of, a connect's from another service, from an
+/// earlier switch of service: from another share, as one numbered before
+/// on a service this machine returns to, or from its first operation there.
+/// The share of a new switch decides where every machine holds the
+/// workspace, as on the first switch, so it goes to its writer's copy, and
+/// this copy gives the workspace up (sync-service FR-041, issue #266). The
+/// switches are compared by the identities they name, as they are, as
+/// every machine names them alike (round 1 of #268's review, L4). A share
+/// of the same switch, or one naming none, is left to [`later_snapshot`]. A
+/// copy being rebuilt is read as it stands.
+fn from_earlier_switch(dir: &Path, applying: &Envelope) -> Result<bool> {
     let Operation::WorkspaceSnapshot(body) = &applying.operation else {
         return Ok(false);
     };
-    let (true, Some(prior), Some(gid)) = (
-        body.args.linked,
-        body.args.prior.as_deref(),
-        applying.workspace.as_deref(),
-    ) else {
+    let (Some(prior), Some(gid)) = (body.args.prior.as_deref(), applying.workspace.as_deref())
+    else {
         return Ok(false);
     };
     if dir.file_name().and_then(|name| name.to_str()) == Some(applying.machine.as_str())
@@ -1418,35 +1412,7 @@ fn from_earlier_switch(data: &Path, dir: &Path, applying: &Envelope) -> Result<b
     let Some(conn) = open_read_only(dir) else {
         return Ok(false);
     };
-    let same = match read_text(&conn, &switch_key(gid))? {
-        Some(held) => {
-            held == prior
-                || match open_read_only(data) {
-                    Some(main) => orcnotes_core::sync::identity::same_machine(&main, &held, prior)?,
-                    None => false,
-                }
-        }
-        None => false,
-    };
-    Ok(!same)
-}
-
-/// The copy that holds the workspace the linked share `envelope` is of from
-/// an earlier switch of service ([`from_earlier_switch`]), when its
-/// writer's copy doesn't hold it.
-fn earlier_switch_holder(data: &Path, envelope: &Envelope) -> Result<Option<String>> {
-    let Some(gid) = envelope.workspace.as_deref() else {
-        return Ok(None);
-    };
-    if !matches!(envelope.operation, Operation::WorkspaceSnapshot(_))
-        || holds_workspace(&copy_dir(data, &envelope.machine), gid, false) != Some(false)
-    {
-        return Ok(None);
-    }
-    let Route::Copy(holder) = route(data, envelope) else {
-        return Ok(None);
-    };
-    Ok(from_earlier_switch(data, &copy_dir(data, &holder), envelope)?.then_some(holder))
+    Ok(read_text(&conn, &switch_key(gid))?.as_deref() != Some(prior))
 }
 
 /// Gives up the workspace with global ID `gid` in the copy `store`, which
@@ -1457,18 +1423,6 @@ fn give_up(store: &mut Store, gid: &str) -> Result<()> {
         tx.execute("DELETE FROM sync_state WHERE key = ?1", [switch_key(gid)])?;
         Ok(())
     })
-}
-
-/// [`give_up`] in the copy of `holder`, taking its `apply.lock`, so the
-/// share `envelope` builds the workspace in its writer's copy. The caller
-/// holds no transaction of `own`.
-fn give_up_earlier_switch(data: &Path, holder: &str, envelope: &Envelope) -> Result<()> {
-    let Some(gid) = envelope.workspace.as_deref() else {
-        return Ok(());
-    };
-    let dir = copy_dir(data, holder);
-    let _lock = lock_copy(&dir)?;
-    give_up(&mut Store::open(&dir)?, gid)
 }
 
 /// Why `applying`, applied into the copy in `dir`, applies as nothing, if
@@ -2125,14 +2079,6 @@ fn rebuild_copy(
                     return Ok(());
                 }
             };
-            // A copy rebuilt holding a workspace from an earlier switch of
-            // service gives it up at the share of a new one, as a catch-up
-            // does (issue #266).
-            if let Some(gid) = op.envelope.workspace.as_deref()
-                && from_earlier_switch(files.dir(), dir, &op.envelope)?
-            {
-                give_up(&mut Store::open(dir)?, gid)?;
-            }
             // The copy's own machine's operations, and any other linked
             // machine's of a workspace it holds (FR-040).
             if !routes_to_rebuilt(files.dir(), machine, &op.envelope) {

@@ -40,26 +40,23 @@ pub struct Awaiting {
 }
 
 impl Awaiting {
-    /// Whether `snapshot` is the share of this switch this wait takes: a
-    /// linked one whose `prior` is the owning machine this machine held the
-    /// workspace from, as this database, `conn`, resolves both. Every other
-    /// applies as nothing here, as a share of an earlier switch numbered
-    /// before it on a service this machine returns to does (issue #266). A
-    /// linked share naming no `prior` is still taken, as before.
-    pub fn takes(
-        &self,
-        conn: &Connection,
-        snapshot: &crate::sync::operation::WorkspaceSnapshot,
-    ) -> Result<bool> {
+    /// Whether `snapshot` is the share of this switch this wait takes: one,
+    /// linked or not, whose `prior` is the very identity this machine held
+    /// the workspace's owning machine by. Every machine names that identity
+    /// alike, so they're compared as they are, never resolved: on the
+    /// sharing machine's own database, every earlier identity of its own is
+    /// this machine (round 1 of #268's review, H3, L4). Every other share
+    /// applies as nothing here, as one of an earlier switch numbered before
+    /// on a service this machine returns to does (issue #266). A linked
+    /// share naming no `prior`, from a build of this track before it, is
+    /// still taken, as before.
+    pub fn takes(&self, snapshot: &crate::sync::operation::WorkspaceSnapshot) -> bool {
         let Some(held) = &self.prior else {
-            return Ok(true);
+            return true;
         };
-        if !snapshot.linked {
-            return Ok(false);
-        }
         match &snapshot.prior {
-            Some(prior) => crate::sync::identity::same_machine(conn, prior, held),
-            None => Ok(true),
+            Some(prior) => prior == held,
+            None => snapshot.linked,
         }
     }
 }

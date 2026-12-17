@@ -622,8 +622,8 @@ impl Operation {
     /// `entry.edit` with `human_note_unchanged` (FR-022), and `session.resume`
     /// with a reason or a move (sync-service FR-021), `workspace.link` at
     /// 2 with `former` and at 1 otherwise (FR-041), and `workspace.snapshot`
-    /// at 2 for a workspace linked on another service and at 1 otherwise
-    /// (FR-041).
+    /// at 2 for a workspace linked on another service or one naming its
+    /// switch of service (`prior`) and at 1 otherwise (FR-041, #266).
     pub fn set_body_version(&mut self) {
         let version = self.body_version();
         match self {
@@ -680,7 +680,7 @@ impl Operation {
                 body.v = if new { version } else { version - 1 };
             }
             Operation::WorkspaceSnapshot(body) => {
-                body.v = if body.args.linked {
+                body.v = if body.args.linked || body.args.prior.is_some() {
                     version
                 } else {
                     version - 1
@@ -1830,14 +1830,16 @@ pub struct WorkspaceSnapshot {
     /// a copy's workspace as before.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub linked: bool,
-    /// For a linked share, the workspace's owning machine on the service the
-    /// sharing machine left, by its identity there: the switch the share is
-    /// of. A machine waiting for the share of a switch takes only one naming
-    /// the owning machine it held, and a copy holding the workspace from an
-    /// earlier switch gives it up to the share of a later one, so a share
-    /// numbered before, as on a return to a service a machine was on, never
-    /// decides where the workspace is held now (sync-service FR-041, issue
-    /// #266). Leaving it out, as an older share does, names no switch.
+    /// For a share a connect from another service sends, linked or not, the
+    /// workspace's owning machine on the service the sharing machine left,
+    /// by the identity every machine there held it by: the switch the share
+    /// is of. A machine waiting for the share of a switch takes only one
+    /// naming the owning machine it held, and a copy holding the workspace
+    /// from an earlier switch gives it up to the share of a later one, so a
+    /// share numbered before, as on a return to a service a machine was on,
+    /// never decides where the workspace is held now (sync-service FR-041,
+    /// issue #266; round 1 of #268's review, H2, H3). Leaving it out, as an
+    /// older share does, names no switch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prior: Option<String>,
 }

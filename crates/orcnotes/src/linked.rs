@@ -404,7 +404,7 @@ impl<'a> Own<'a> {
             if let Some(awaiting) =
                 orcnotes_core::sync::awaiting::of(self.store()?.connection(), &gid)?
                 && let Operation::WorkspaceSnapshot(body) = &snapshot.operation
-                && awaiting.takes(self.store()?.connection(), &body.args)?
+                && awaiting.takes(&body.args)
             {
                 let snapshot = snapshot.clone();
                 return self.replace(&gid, op, &snapshot, &applied_at);

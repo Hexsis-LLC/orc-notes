@@ -1439,8 +1439,8 @@ fn listed_before(dir: &std::path::Path) -> Result<Option<Vec<crate::sync::settin
 }
 
 /// The identity this machine had on the service it was on before, live or
-/// paused, from its connection: the one it leaves.
-fn left_before(dir: &std::path::Path) -> Result<Option<String>> {
+/// paused, from its connection, the one it leaves, with that service's ID.
+fn left_before(dir: &std::path::Path) -> Result<Option<(String, String)>> {
     let settings = crate::sync::settings::Files::in_dir(dir).read()?;
     Ok(settings
         .connection
@@ -1449,26 +1449,37 @@ fn left_before(dir: &std::path::Path) -> Result<Option<String>> {
                 .last_disconnect
                 .and_then(|disconnect| disconnect.paused)
         })
-        .map(|connection| connection.machine.id))
+        .map(|connection| (connection.machine.id, connection.service.id)))
 }
 
-/// The owning machine of the workspace `id`, linked, on the service this
-/// machine leaves as `left`, by its identity there: its first link's
-/// machine when that's another's (`own` are all of this machine's), and
-/// otherwise `left`, this machine. The share of it a fresh connect to
-/// another service sends names it as `prior`, and every machine waiting
-/// for that share keeps it, so a share of an earlier switch, numbered
-/// before, is told apart (issue #266).
+/// The owning machine of the workspace `id` (global ID `gid`) on the
+/// service this machine leaves as `left`, by the identity every machine
+/// that held it there names it by: its first link's machine, as each
+/// linking machine holds it, or, where this machine owns it and keeps no
+/// first link, the identity it shared or made it under on its stay there
+/// ([`crate::sync::identity::stay_identity`]), else `left`. `this` is the
+/// identity it connects as now. The share of it a fresh connect to another
+/// service sends names it as `prior`, linked or not, and every machine
+/// waiting for that share keeps it, so a share of an earlier switch,
+/// numbered before, is told apart (issue #266; round 1 of #268's review,
+/// H2, H3).
 fn prior_owner(
     conn: &Connection,
     id: i64,
-    own: &std::collections::HashSet<String>,
+    gid: &str,
+    this: &str,
     left: Option<&str>,
 ) -> Result<Option<String>> {
-    Ok(match crate::sync::links::first(conn, id)? {
-        Some(owner) if !own.contains(&owner) => Some(owner),
-        _ => left.map(str::to_owned),
-    })
+    if let Some(first) = crate::sync::links::first(conn, id)? {
+        return Ok(Some(first));
+    }
+    let Some(left) = left else {
+        return Ok(None);
+    };
+    Ok(Some(
+        crate::sync::identity::stay_identity(conn, gid, this, left)?
+            .unwrap_or_else(|| left.to_owned()),
+    ))
 }
 
 /// The machine that shares the workspace `id` (global ID `gid`), linked on
@@ -1971,7 +1982,14 @@ pub fn share_all_abandoning(
         let mut snapshots = Vec::new();
         let own = crate::sync::identity::own(tx, &writer.this.gid)?;
         let listed = if fresh { listed_before(&dir)? } else { None };
-        let left = if fresh { left_before(&dir)? } else { None };
+        let left_with_service = if fresh { left_before(&dir)? } else { None };
+        let left = left_with_service.as_ref().map(|(machine, _)| machine.clone());
+        // Whether this connect moves this machine from another service, so
+        // every share it sends names its switch (round 1 of #268's review,
+        // H3).
+        let switching = left_with_service
+            .as_ref()
+            .is_some_and(|(_, was)| was != service);
         if fresh {
             // What this machine waited for on the service it was on goes;
             // the new one's is worked out below.
@@ -2057,7 +2075,7 @@ pub fn share_all_abandoning(
             if fresh && let Some(sharer) = another_service_sharer(tx, id, &gid, &writer.this.gid, &own, &listed)? {
                 // The switch this is: the owning machine on the service this
                 // machine leaves (issue #266).
-                let prior = prior_owner(tx, id, &own, left.as_deref())?;
+                let prior = prior_owner(tx, id, &gid, &writer.this.gid, left.as_deref())?;
                 if own.contains(&sharer) {
                     tx.execute("DELETE FROM workspace_links WHERE workspace_id = ?1", [id])?;
                     let op = crate::sync::scope::new_gid();
@@ -2070,7 +2088,7 @@ pub fn share_all_abandoning(
                             prior: prior.clone(),
                         },
                     )?;
-                    snapshots.push((id, gid, name, op, Some(prior)));
+                    snapshots.push((id, gid, name, op, true, prior));
                 } else {
                     crate::sync::awaiting::record(
                         tx,
@@ -2088,7 +2106,17 @@ pub fn share_all_abandoning(
                 }
                 continue;
             }
-            snapshots.push((id, gid, name, crate::sync::scope::new_gid(), None));
+            // The share of a workspace no other machine links names its
+            // switch too, so a machine that took this machine's share of it
+            // on the service it leaves, and links it there after this
+            // machine left, takes this one on its own return (round 1 of
+            // #268's review, H3).
+            let prior = if switching {
+                prior_owner(tx, id, &gid, &writer.this.gid, left.as_deref())?
+            } else {
+                None
+            };
+            snapshots.push((id, gid, name, crate::sync::scope::new_gid(), false, prior));
         }
         // Back on a service that lists identities this database took as
         // others, as on a return to one it was on, each stays itself here:
@@ -2103,11 +2131,7 @@ pub fn share_all_abandoning(
                 .collect();
             crate::sync::identity::keep_listed_whole(tx, &listed_now)?;
         }
-        for (id, gid, name, op, linked) in snapshots {
-            let (linked, prior) = match linked {
-                Some(prior) => (true, prior),
-                None => (false, None),
-            };
+        for (id, gid, name, op, linked, prior) in snapshots {
             let body = Body {
                 scrubbed: None,
                 v: operation::BODY_VERSION,
