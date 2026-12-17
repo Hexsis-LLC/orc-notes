@@ -225,6 +225,33 @@ pub fn record_with(
     Ok(())
 }
 
+/// Why this machine links a workspace it shared on this service when the
+/// link only names, in `former`, its identities on other services that
+/// sessions in the workspace ran on.
+pub const MOVED_SESSIONS_REASON: &str = "Shared on this sync service; sessions that ran on this machine under its identity on another sync service still run here.";
+
+/// Records this machine's `workspace.link` of the workspace `workspace`,
+/// its row `id`, naming in `former` this machine's identities on other
+/// services that a session in it runs on, once its snapshot decides where
+/// every machine holds it on this service, and nothing when there are none.
+/// So a session that ran on this machine under its identity on a service
+/// it was on before, started there or moved there by a resume, stays this
+/// machine's here: every database that applies the link takes that
+/// identity as this machine `this` (sync-service FR-041, issue #248).
+pub fn record_moved(tx: &Connection, workspace: Ref, id: i64, this: &str) -> Result<()> {
+    let moved = crate::sync::identity::moved_onto_other_services(tx, id, this)?;
+    if moved.is_empty() {
+        return Ok(());
+    }
+    record_with(
+        tx,
+        workspace,
+        MOVED_SESSIONS_REASON,
+        moved,
+        scope::new_gid(),
+    )
+}
+
 /// Applies the `former` of another machine's `workspace.link`, written by
 /// `machine`, which knew the machines `known` as the service listed them:
 /// each former identity is `machine` now, in this database, its own or a

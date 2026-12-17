@@ -14,7 +14,7 @@
   "executionId": "2026-12-16T16-44-35-976Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "T6.13:completed",
+  "checkpoint": "T6.17:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -2789,16 +2789,60 @@
         "T6.9",
         "T6.12"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "0b1bc0e1c69a8ba5af912c54f913429f106e11e5",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first (PR #265, issue #248): 1b38667f holds the reproduction alone, which fails on main (9 of 12, as round 1's reviewer counted): after every machine moves s1 to s2, the writes this machine makes in a session a resume moved onto its identity on s1 reach the linking machine and the read-only copy with no sync conflict, in a workspace it owns and in a linked one; a guard shows no link when no session ran under the old identity. 87360571: identity::moved_onto_other_services names this machine's identities on another service that a session in the workspace runs on, and the switch sends them in `former` on a workspace.link, so every database records successor keys to the new identity through links::apply_former; another service stays a fresh first connect (\"Treat disconnecting as a pause\" whole); ADR 0028 note 2026-12-17; no command output changes, so the skill and ADR 0004 are unchanged. Review round 1 (no High or Medium, review over; 3 Low) 3a018e14: a linked workspace's link waits until this machine's own snapshot came first (links::record_moved from linked.rs echo), so a losing snapshot sends only the link its replacement records and every database holds the same row (L1, its two tests failing at 87360571); the current_of comment names the workspace's snapshot (L2); unit tests identity_moved, the pc's former in the linked case, crosswise resumes, and s1 to s2 to s3 (L3). Extra full round against main (no High or Medium; 4 Low and an option) 0b1bc0e1c69a8ba5af912c54f913429f106e11e5: a test of the branch for a workspace no other machine links (the mac resumes p1, moves to s2 alone, then to s3 with the box), whose line and link tests fail with that branch disabled (L1); the doc comments, the link's reason and the guard's name say a session ran on the old identity, started or resumed (L2); the stray doc lines above unshared are gone (L3); tests passing without the fix are marked as guards (L4); link_moved fails with SYNC_NOT_CONNECTED without a writer (option). At 87360571: orcnotes suites another_service (89), fresh_connect (80), sync_conflicts (123), copies (33), copies_rename (12), linked_replay (113), session_moves (77), identity (14), identity_send (1), holders (26), machine_reads (43), workspace_identity (11); cargo test -p orcnotes-core (2551), -p orcnotes-sync-client (41). At 3a018e14: the same orcnotes suites with another_service (106), orcnotes-core (2555), orcnotes-sync-client (41). At 0b1bc0e1c69a8ba5af912c54f913429f106e11e5: another_service (109), fresh_connect (80), sync_conflicts (123), copies (33), copies_rename (12), linked_replay (113), session_moves (77), identity (14), identity_send (1), holders (26), machine_reads (43); cargo test -p orcnotes-core (2555, identity_moved and identity_successor included), -p orcnotes-sync-client (41); cargo clippy --workspace --all-targets -D warnings, cargo fmt --all --check, pnpm lint:docs, scripts/check-names.sh after git add. The desktop isn't touched. main is 41258e25, already the base. CI task check at 0b1bc0e1c69a8ba5af912c54f913429f106e11e5 must be green before this request is applied.",
+      "approval": "Phase approval mode: regular phase-6 task work runs under the persisted mode; the orchestrator's brief asked for T6.17 as one PR (#265), its review rounds found no High or Medium, and the orchestrator approves this exact complete_group request by its SHA-256, under the owner's standing rules, once CI is green at 0b1bc0e1c69a8ba5af912c54f913429f106e11e5, before it is applied.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A switch to another service names in `former`, on a workspace.link, this machine's identities recorded with another service that a session in the workspace ran on (started there or moved there by a resume); every database that applies it records a successor key to the new identity, so it judges this machine's writes there as this machine does. Nothing else about the fresh first connect changes.",
+          "A workspace no other machine links sends that link right after its snapshot; a linked one sends it only once this machine's own snapshot came first, and a machine whose snapshot lost names them on the link it records on taking the first one, so each machine sends one link and every database holds the same row.",
+          "The link names only identities this machine recorded with another service, and apply_former still skips one the writer's known lists, so ADR 0028's former risk is unchanged."
+        ],
+        "failedApproaches": [
+          "Sending the link right after every snapshot, linked ones included: a losing snapshot's link added a row with its own reason and operation on other databases while the losing machine recorded another (round 1, L1)."
+        ],
+        "openQuestions": [
+          "#266, found by the review and already on main: after every machine moves s1 to s2 to s1 the pc loses its own session p1; the orchestrator routes it after #265 merges."
+        ],
+        "nextAction": "Commit the journal as cadre(implement): record T6.17 of sync-service once CI is green and this request is approved; then the next phase-6 task the orchestrator assigns (T6.14 to T6.16).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/identity.rs",
+            "sha256": "c2ef8af6c2b790eedff687b87c285570604f5f8e61439fa74a29ba108a81a8d6"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/links.rs",
+            "sha256": "9583c4c8dbfab67a04ec00eda39cc6a62abded10341c2a2d9a5ee1a9ac0f516e"
+          },
+          {
+            "path": "crates/orcnotes-core/src/sync/snapshot.rs",
+            "sha256": "4c1f57e65077a6bab07d4084e78ed4ec2cdba9b2d10cc52a5410d306e231583c"
+          },
+          {
+            "path": "crates/orcnotes/src/linked.rs",
+            "sha256": "47df659685fab87b15ade10391990d7deb70b08bf05a76d36244c3fb8e542bbc"
+          },
+          {
+            "path": "crates/orcnotes/tests/another_service.rs",
+            "sha256": "7232138e0c2d1e96a98b23798bd9e63729f44ccfb28d666f5ed65889685bf883"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/identity_moved.rs",
+            "sha256": "91b2e6c64bbf9810b6e31886998054a78b8b79bd72088af7fc4fb88b2ea8df87"
+          },
+          {
+            "path": "docs/adr/0028-two-way-replay.md",
+            "sha256": "db94f379e000dcf0e83850a7c28e5176bc55082063e7806b20b159781c55caed"
+          }
+        ]
+      }
     },
     "T6.18": {
       "id": "T6.18",

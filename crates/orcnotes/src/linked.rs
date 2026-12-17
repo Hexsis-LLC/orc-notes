@@ -229,12 +229,15 @@ impl<'a> Own<'a> {
                     rusqlite::params![op.seq, id, gid, machine, orcnotes_core::clock::now()],
                 )?;
             } else {
-                return Ok(false);
+                return Ok(None);
             }
             copies::advance(tx, &key, op.seq)?;
-            Ok(true)
+            Ok(Some(first))
         })?;
-        if settled {
+        if let Some(first) = settled {
+            if first {
+                self.link_moved(&gid)?;
+            }
             return Ok(());
         }
         let logged: Option<(String, Option<i64>, String)> = self
@@ -651,6 +654,13 @@ impl<'a> Own<'a> {
                     &now,
                     Some(&link),
                 )?;
+                // A session that ran on this machine under its identity on
+                // the service it was on, started there or moved there by a
+                // resume, stays this machine's here: the link names that
+                // identity, so every database takes it as this machine
+                // (issue #248).
+                let former =
+                    orcnotes_core::sync::identity::moved_onto_other_services(tx, id, &this)?;
                 orcnotes_core::sync::links::record_with(
                     tx,
                     orcnotes_core::sync::operation::Ref {
@@ -658,7 +668,7 @@ impl<'a> Own<'a> {
                         was: name.clone(),
                     },
                     &reason,
-                    Vec::new(),
+                    former,
                     link,
                 )
             });
@@ -666,6 +676,45 @@ impl<'a> Own<'a> {
             recorded?;
         }
         Ok(Outcome::Applied)
+    }
+
+    /// Records this machine's link of the workspace `gid`, linked on
+    /// another service, once its own snapshot of it is the first the
+    /// service numbered, naming its identities on other services that a
+    /// session in it ran on (issue #248). Sent only then, so a machine
+    /// whose snapshot lost sends just the link it records on taking the
+    /// first one, and every database holds the same row of it (round 1 of
+    /// #265's review, L1).
+    fn link_moved(&mut self, gid: &str) -> Result<()> {
+        let files = orcnotes_core::sync::settings::Files::in_dir(self.data);
+        // A catch-up runs only while this machine is connected.
+        let writer = orcnotes_core::sync::settings::writer(&files)?.ok_or_else(|| {
+            Error::new(
+                ErrorCode::SyncNotConnected,
+                "this machine isn't connected to a sync service, so it can't link the workspace its own snapshot shared there; run `orcnotes sync status`",
+            )
+        })?;
+        let this = writer.this.gid.clone();
+        let store = self.store()?;
+        store.set_writer(Some(writer));
+        let recorded = store.write(|tx| {
+            let (id, name): (i64, String) = tx.query_row(
+                "SELECT id, name FROM workspaces WHERE gid = ?1",
+                [gid],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            orcnotes_core::sync::links::record_moved(
+                tx,
+                orcnotes_core::sync::operation::Ref {
+                    gid: gid.to_owned(),
+                    was: name,
+                },
+                id,
+                &this,
+            )
+        });
+        store.set_writer(None);
+        recorded
     }
 
     /// Applies again, in order, this machine's operations this catch-up

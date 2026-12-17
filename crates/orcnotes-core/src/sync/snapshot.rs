@@ -2091,6 +2091,27 @@ pub fn share_all_abandoning(
                 "DELETE FROM sync_state WHERE key = ?1",
                 [crate::sync::locate::located_key(&gid)],
             )?;
+            // A session that ran on this machine under its identity on a
+            // service it was on before, started there or moved there by a
+            // resume, stays this machine's here, through a link after the
+            // snapshot, while the connect stays a fresh first one (issue
+            // #248). Every other database adds no row for it,
+            // since this machine owns the workspace. A linked workspace's
+            // snapshot can lose to another machine's, so its link waits
+            // until this machine's catch-up reaches the first snapshot the
+            // service numbered: one link from each machine, so every
+            // database holds the same row (round 1 of #265's review, L1).
+            if !linked {
+                crate::sync::links::record_moved(
+                    tx,
+                    operation::Ref {
+                        gid: gid.clone(),
+                        was: name.clone(),
+                    },
+                    id,
+                    &writer.this.gid,
+                )?;
+            }
             shared.push(name);
         }
         // Every other machine takes the identities `former` names as this
