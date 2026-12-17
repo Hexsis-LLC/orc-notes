@@ -199,7 +199,12 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
     } else if conflict.earlier_identity && conflict.settled_at.is_none() {
         lines.push(format!("  {}", earlier_identity_note(machine)));
     } else if commands.is_empty() && conflict.settled_at.is_none() {
-        lines.push(format!("  settled on {machine}, by the session's agent"));
+        // Unsettled: who settles it, and where (round 5 of #268's review,
+        // L2).
+        lines.push(match conflict.session {
+            Some(_) => format!("  unsettled: the session's agent settles it on {machine}"),
+            None => format!("  unsettled: the agent on {machine} settles it there"),
+        });
     } else if !commands.is_empty() {
         lines.push(format!("  settle: {}", commands.join(" or ")));
         if conflict.is_taken_name() {

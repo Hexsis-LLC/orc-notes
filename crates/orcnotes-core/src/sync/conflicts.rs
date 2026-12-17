@@ -130,6 +130,15 @@ impl Conflict {
             .is_some_and(|machine| machine != self.machine_now)
     }
 
+    /// What it holds, for a message: its session, or, with none, a later
+    /// share of a switch (round 5 of #268's review, L1).
+    pub fn holds(&self) -> String {
+        match &self.session {
+            Some(_) => format!("session '{}'", self.session_name.as_deref().unwrap_or("?")),
+            None => "a later share of the workspace".to_owned(),
+        }
+    }
+
     /// Whether it can only be dropped: a taken name's start, or a write in
     /// a session that moved to another machine, before the write was
     /// numbered or after, which never applies while the session runs
@@ -715,8 +724,8 @@ fn held(holding: &BeforeSwitch, from: &str) -> String {
             .filter_map(|conflict| {
                 conflict.id().map(|id| {
                     format!(
-                        "{id} (session '{}', workspace '{}': {})",
-                        conflict.session_name.as_deref().unwrap_or("?"),
+                        "{id} ({}, workspace '{}': {})",
+                        conflict.holds(),
                         conflict.workspace_name,
                         conflict
                             .settle_commands()
