@@ -2969,6 +2969,7 @@ mod given_the_pc_starts_a_session_on_s2_before_every_machine_returns_to_s1 {
         (machines, s2, connected)
     }
 
+    /// A guard: it passes without the fix too.
     #[test]
     fn when_the_mac_connects_back_to_s1_then_it_connects() {
         let (_machines, _s2, connected) = act();
@@ -3021,6 +3022,7 @@ mod given_the_pc_pauses_while_s1_adds_the_mac_again_before_both_move_to_s2 {
         (machines, s2)
     }
 
+    /// A guard: it passes without the fix too.
     #[test]
     fn when_the_pc_logs_a_line_in_p1_then_it_is_written() {
         let (machines, _s2) = act();
@@ -3030,6 +3032,7 @@ mod given_the_pc_pauses_while_s1_adds_the_mac_again_before_both_move_to_s2 {
         assert_eq!(logged["ok"], true, "{logged}");
     }
 
+    /// A guard: it passes without the fix too.
     #[test]
     fn then_the_pc_names_the_owning_machine_the_mac_names() {
         let (machines, _s2) = act();
@@ -3082,7 +3085,6 @@ mod given_the_mac_returns_to_s1_before_the_pc_moves_to_s2 {
         );
     }
 
-    /// A guard: it passes without the fix too.
     #[test]
     fn then_the_box_names_the_owning_machine_the_mac_names() {
         let (machines, _s2) = act();
@@ -3159,7 +3161,6 @@ mod given_the_box_rebuilds_its_copy_of_the_returned_mac_before_meeting_its_share
         assert_eq!(repos_listed(&machines.bx), 1);
     }
 
-    /// A guard: it passes without the fix too.
     #[test]
     fn then_the_boxs_copy_of_the_returned_mac_holds_repo() {
         let (machines, _s2) = act();
@@ -3170,5 +3171,371 @@ mod given_the_box_rebuilds_its_copy_of_the_returned_mac_before_meeting_its_share
         );
 
         assert_eq!(read["ok"], true, "{read}");
+    }
+}
+
+/// The extra round of #268's review, F3 and F6: the mac alone moves to s2,
+/// logs a line in s1 there, and comes back to s1 as a new machine, while
+/// the pc, which links `repo`, and the box, which holds it in its copy of
+/// the mac, stay on s1. The machines and s2, kept running.
+fn mac_alone_round_trip() -> (OnS1, SyncService) {
+    let machines = on_s1(false);
+    let s2 = SyncService::start();
+    move_to(&machines.mac, &s2, "mac");
+    machines.mac.ok(&["sync", "now"]);
+    data(
+        &machines.mac,
+        &["--session", "s1", "log", "add", MAC_ON_S2, "--no-promise"],
+    );
+    machines.mac.ok(&["sync", "now"]);
+    move_to(&machines.mac, &machines.s1, "mac2");
+    machines.sync_all();
+    (machines, s2)
+}
+
+/// The line the mac logs in s1 on its stay on s2 alone.
+const MAC_ON_S2: &str = "The mac, alone on s2.";
+
+/// The extra round of #268's review, F3: the mac alone moves to s2 and
+/// back to s1.
+mod given_the_mac_alone_moves_to_s2_and_back_to_s1 {
+    use super::*;
+
+    #[test]
+    fn then_the_pc_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = mac_alone_round_trip();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.pc),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    #[test]
+    fn then_the_pc_holds_the_line_the_mac_logged_on_s2() {
+        let (machines, _s2) = mac_alone_round_trip();
+
+        assert!(log_texts(&machines.pc).contains(&MAC_ON_S2.to_owned()));
+    }
+
+    /// A guard: it passes without the fix too.
+    #[test]
+    fn then_the_box_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = mac_alone_round_trip();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.bx),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    /// A guard: it passes without the fix too.
+    #[test]
+    fn then_the_box_holds_repo_once() {
+        let (machines, _s2) = mac_alone_round_trip();
+
+        assert_eq!(repos_listed(&machines.bx), 1);
+    }
+}
+
+/// The extra round of #268's review, F1: after the mac's round trip alone,
+/// every machine moves to s3, the mac first.
+mod given_the_mac_alone_moves_to_s2_and_back_before_every_machine_moves_to_s3 {
+    use super::*;
+
+    /// The machines, s2 and s3, kept running.
+    fn act() -> (OnS1, SyncService, SyncService) {
+        let (machines, s2) = mac_alone_round_trip();
+        let s3 = SyncService::start();
+        move_to(&machines.mac, &s3, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &s3, "pc");
+        machines.pc.ok(&["sync", "now"]);
+        move_to(&machines.bx, &s3, "box");
+        machines.sync_all();
+        (machines, s2, s3)
+    }
+
+    #[test]
+    fn when_the_pc_logs_a_line_in_p1_then_it_is_written() {
+        let (machines, _s2, _s3) = act();
+
+        let logged = envelope(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+
+        assert_eq!(logged["ok"], true, "{logged}");
+    }
+
+    #[test]
+    fn then_the_pc_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2, _s3) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.pc),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    /// A guard: it passes without the fix too.
+    #[test]
+    fn then_the_box_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2, _s3) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.bx),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+}
+
+/// The extra round of #268's review, F2: after the mac's round trip alone,
+/// the pc logs a line in p1 on s1, every machine syncs, and every machine
+/// moves back to s2, the mac first, where s2 numbered the mac's share of
+/// its stay alone first.
+mod given_the_mac_alone_moves_to_s2_and_back_before_every_machine_moves_to_s2 {
+    use super::*;
+
+    const FROM_PC: &str = "The pc, on s1 after the mac came back.";
+
+    /// The machines and s2, kept running.
+    fn act() -> (OnS1, SyncService) {
+        let (machines, s2) = mac_alone_round_trip();
+        data(
+            &machines.pc,
+            &["--session", "p1", "log", "add", FROM_PC, "--no-promise"],
+        );
+        machines.sync_all();
+        move_to(&machines.mac, &s2, "mac2");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &s2, "pc");
+        machines.pc.ok(&["sync", "now"]);
+        move_to(&machines.bx, &s2, "box");
+        machines.sync_all();
+        (machines, s2)
+    }
+
+    #[test]
+    fn then_the_pc_holds_its_line_from_s1() {
+        let (machines, _s2) = act();
+
+        assert!(log_texts(&machines.pc).contains(&FROM_PC.to_owned()));
+    }
+
+    #[test]
+    fn then_the_pc_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.pc),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    /// A guard: it passes without the fix too.
+    #[test]
+    fn when_the_pc_logs_a_line_in_p1_then_it_is_written() {
+        let (machines, _s2) = act();
+
+        let logged = envelope(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+
+        assert_eq!(logged["ok"], true, "{logged}");
+    }
+}
+
+/// The extra round of #268's review, F4: the mac and the pc move to s2,
+/// where the mac's share decides `repo`; the box stays on s1. s2 removes
+/// the mac, which leaves sync and connects to s1 again as a new machine;
+/// then the pc moves back to s1 too.
+mod given_s2_removes_the_mac_which_leaves_sync_and_returns_to_s1 {
+    use super::*;
+
+    /// The machines and s2, kept running.
+    fn act() -> (OnS1, SyncService) {
+        let machines = on_s1(false);
+        let s2 = SyncService::start();
+        let mac_on_s2 = move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &s2, "pc");
+        for env in [&machines.pc, &machines.mac, &machines.pc] {
+            env.ok(&["sync", "now"]);
+        }
+        s2.remove(&mac_on_s2);
+        machines.mac.ok(&["sync", "status"]);
+        machines
+            .mac
+            .ok(&["sync", "disconnect", "--reason", "Removed from s2."]);
+        let (_, token) = machines.s1.add_machine("mac2");
+        connect(&machines.mac, &machines.s1, &token);
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &machines.s1, "pc2");
+        machines.sync_all();
+        (machines, s2)
+    }
+
+    #[test]
+    fn then_the_box_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.bx),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    /// A guard: it passes without the fix too.
+    #[test]
+    fn then_the_box_holds_repo_once() {
+        let (machines, _s2) = act();
+
+        assert_eq!(repos_listed(&machines.bx), 1);
+    }
+
+    #[test]
+    fn then_the_pc_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.pc),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    #[test]
+    fn when_the_pc_logs_a_line_in_p1_then_it_is_written() {
+        let (machines, _s2) = act();
+
+        let logged = envelope(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+
+        assert_eq!(logged["ok"], true, "{logged}");
+    }
+}
+
+/// The extra round of #268's review, F4's mixed case: every machine moves
+/// to s2, where the mac's share decides `repo`. s2 removes the mac, which
+/// the pc reads; the mac leaves sync and connects to s1 again as a new
+/// machine, sharing `repo` there first; then the pc, which shares it too,
+/// as the first machine that linked it among those s2 still listed, and
+/// the box move back to s1.
+mod given_s2_removes_the_mac_and_both_it_and_the_pc_share_repo_on_s1 {
+    use super::*;
+
+    /// The machines and s2, kept running.
+    fn act() -> (OnS1, SyncService) {
+        let machines = on_s1(false);
+        let s2 = SyncService::start();
+        let mac_on_s2 = move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &s2, "pc");
+        machines.pc.ok(&["sync", "now"]);
+        move_to(&machines.bx, &s2, "box");
+        for env in [&machines.mac, &machines.pc, &machines.bx] {
+            env.ok(&["sync", "now"]);
+        }
+        s2.remove(&mac_on_s2);
+        machines.pc.ok(&["sync", "now"]);
+        machines.mac.ok(&["sync", "status"]);
+        machines
+            .mac
+            .ok(&["sync", "disconnect", "--reason", "Removed from s2."]);
+        let (_, token) = machines.s1.add_machine("mac2");
+        connect(&machines.mac, &machines.s1, &token);
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &machines.s1, "pc2");
+        machines.pc.ok(&["sync", "now"]);
+        move_to(&machines.bx, &machines.s1, "box2");
+        machines.sync_all();
+        (machines, s2)
+    }
+
+    #[test]
+    fn then_the_pc_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.pc),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    #[test]
+    fn then_the_box_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.bx),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    /// A guard: it passes without the fix too.
+    #[test]
+    fn then_the_box_holds_repo_once() {
+        let (machines, _s2) = act();
+
+        assert_eq!(repos_listed(&machines.bx), 1);
+    }
+
+    #[test]
+    fn when_the_pc_logs_a_line_in_p1_then_it_is_written() {
+        let (machines, _s2) = act();
+
+        let logged = envelope(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+
+        assert_eq!(logged["ok"], true, "{logged}");
+    }
+}
+
+/// The extra round of #268's review, F5: the mac alone moves to s2 and back
+/// to s1, and the box's copy of the returned mac can't record the switch
+/// its share is of, as when the database is busy just then.
+mod given_the_box_cant_record_the_switch_of_the_returned_macs_share {
+    use super::*;
+
+    /// The box and its copy of the returned mac, with s1 and s2 kept
+    /// running.
+    fn act() -> (OnS1, SyncService, std::path::PathBuf) {
+        let machines = on_s1(false);
+        let s2 = SyncService::start();
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        let returned = move_to(&machines.mac, &machines.s1, "mac2");
+        machines.mac.ok(&["sync", "now"]);
+        let dir = orcnotes::copies::copy_dir(&machines.bx.data, &returned);
+        std::fs::create_dir_all(&dir).unwrap();
+        drop(orcnotes_core::Store::open(&dir).unwrap());
+        rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE))
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER busy BEFORE INSERT ON sync_state
+                  WHEN NEW.key LIKE '%switch:%'
+                  BEGIN SELECT RAISE(ABORT, 'database is locked'); END;",
+            )
+            .unwrap();
+        envelope(&machines.bx, &["sync", "now"]);
+        (machines, s2, dir)
+    }
+
+    #[test]
+    fn then_its_copy_holds_repo_only_with_the_switch() {
+        let (machines, _s2, dir) = act();
+
+        let conn =
+            rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+        let gid = repo_gid(&machines.mac);
+        let holds: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM workspaces WHERE gid = ?1",
+                [&gid],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let switch: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sync_state WHERE key LIKE '%switch:' || ?1",
+                [&gid],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        assert_eq!(holds > 0, switch > 0, "holds {holds}, switch {switch}");
     }
 }
