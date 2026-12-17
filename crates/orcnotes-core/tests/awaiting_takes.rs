@@ -34,6 +34,7 @@ fn share(linked: bool, prior: &[&str]) -> WorkspaceSnapshot {
         tables: Vec::new(),
         linked,
         prior: prior.iter().map(|switch| (*switch).to_owned()).collect(),
+        conflicts: Vec::new(),
     }
 }
 

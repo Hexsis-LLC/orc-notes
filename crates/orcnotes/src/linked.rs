@@ -29,6 +29,32 @@ use rusqlite::OptionalExtension;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// Records the shares due once this machine has caught up on a service
+/// it was on before, and shares again each workspace whose share the
+/// service numbered after another machine's operation of it
+/// ([`orcnotes_core::sync::snapshot::share_due`]), after a whole
+/// catch-up, so each holds everything the service numbered before it
+/// (the owner's decision of 2026-12-17).
+pub(crate) fn share_due(data: &Path) -> Result<()> {
+    let files = orcnotes_core::sync::settings::Files::in_dir(data);
+    let Some(writer) = orcnotes_core::sync::settings::writer(&files)? else {
+        return Ok(());
+    };
+    let _lock = copies::lock_copy(&copies::linked_dir(data))?;
+    let mut store = Store::open(data)?;
+    let pending = store.read(|tx| {
+        Ok(!orcnotes_core::sync::switch::all_due(tx)?.is_empty()
+            || !orcnotes_core::sync::switch::behind(tx)?.is_empty())
+    })?;
+    if !pending {
+        return Ok(());
+    }
+    store.set_writer(Some(writer.clone()));
+    let recorded = store.write(|tx| orcnotes_core::sync::snapshot::share_due(tx, &writer));
+    store.set_writer(None);
+    recorded.map(|_| ())
+}
+
 /// A catch-up of this machine's own database: opened at its first
 /// operation, it holds the `apply.lock` of the workspaces linked here and a
 /// transaction, which commits after [`PER_TRANSACTION`] operations, or as
@@ -428,15 +454,19 @@ impl<'a> Own<'a> {
             }
             return self.as_nothing(&gid, op, &snapshot.operation.kind());
         }
-        // Before the share of a switch decides the workspace here, every
-        // other operation of it, numbered before the share on a service
-        // this machine returns to, applies as nothing: the share replaces
-        // the workspace on every machine holding it there, and lacks it
-        // (the extra round of #268's review, F2, F3).
+        // While this machine waits for another machine's share of a switch,
+        // every other operation of the workspace, numbered before the share
+        // on a service this machine returns to, applies as nothing: the
+        // share replaces the workspace here and holds it (the extra round of
+        // #268's review, F2). Before this machine's own share is numbered,
+        // one applies here as any does, and the share, which lacks it, is
+        // sent again once the catch-up reaches it, so every machine holds
+        // it (the owner's decision of 2026-12-17).
+        let mut behind = false;
         if applying.is_some() {
             let conn = self.store()?.connection();
-            if orcnotes_core::sync::awaiting::of(conn, &gid)?.is_some()
-                || orcnotes_core::sync::switch::sent(conn, &gid)?.is_some()
+            if orcnotes_core::sync::awaiting::of(conn, &gid)?
+                .is_some_and(|awaiting| awaiting.snapshot.is_none())
             {
                 let kind = applying.as_ref().map_or_else(
                     || envelope.operation.kind(),
@@ -444,6 +474,7 @@ impl<'a> Own<'a> {
                 );
                 return self.as_nothing(&gid, op, &kind);
             }
+            behind = orcnotes_core::sync::switch::sent(conn, &gid)?.is_some();
         }
         // This machine's unconfirmed operations of the workspace, which the
         // service orders after it, are rewound first, once per transaction.
@@ -499,6 +530,9 @@ impl<'a> Own<'a> {
                 watch.after(tx, op.seq)?;
             }
             copies::advance(tx, &key, op.seq)?;
+            if behind {
+                orcnotes_core::sync::switch::mark_behind(tx, &gid)?;
+            }
             tx.execute(
                 "INSERT INTO sync_applied (seq, op, workspace, machine, kind, state, applied_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
@@ -638,7 +672,11 @@ impl<'a> Own<'a> {
                 )?;
             }
             orcnotes_core::sync::awaiting::clear(tx, gid, lost)?;
+            // Another machine's share of the switch decides the workspace:
+            // this machine's own, sent or due, is moot.
             orcnotes_core::sync::switch::forget_sent(tx, gid)?;
+            orcnotes_core::sync::switch::forget_due(tx, gid)?;
+            orcnotes_core::sync::switch::forget_behind(tx, gid)?;
             if let Some(former_owner) = &former_owner {
                 orcnotes_core::sync::awaiting::record_former_owner(tx, gid, former_owner)?;
             }

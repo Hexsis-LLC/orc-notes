@@ -206,6 +206,7 @@ pub fn take(conn: &Connection, workspace: i64) -> Result<WorkspaceSnapshot> {
         tables,
         linked: false,
         prior: Vec::new(),
+        conflicts: Vec::new(),
     })
 }
 
@@ -789,6 +790,7 @@ pub fn apply(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
         "UPDATE workspaces SET received_at = ?2 WHERE gid = ?1",
         rusqlite::params![workspace_gid, crate::sync::scope::applied_at()],
     )?;
+    keep_conflicts(conn, &workspace_gid, snapshot)?;
     Ok(())
 }
 
@@ -984,6 +986,26 @@ fn lacked(conn: &Connection, workspace: i64, snapshot: &WorkspaceSnapshot) -> Re
             .query_map([workspace], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<_>>()?)
     };
+    // What a conflict the snapshot carries holds isn't lacked: it waits
+    // there for a settle (the owner's decision of 2026-12-17).
+    let held: BTreeSet<String> = snapshot
+        .conflicts
+        .iter()
+        .flat_map(|conflict| conflict.held.iter().map(|held| held.op.clone()))
+        .collect();
+    let unheld = |table: &str| -> Result<String> {
+        Ok(
+            if held.is_empty() || !columns_of(conn, table)?.contains("op") {
+                String::new()
+            } else {
+                let ops: Vec<String> = held
+                    .iter()
+                    .map(|op| format!("'{}'", op.replace('\'', "''")))
+                    .collect();
+                format!(" AND (op IS NULL OR op NOT IN ({}))", ops.join(", "))
+            },
+        )
+    };
     let mut lacked = Lacked::default();
     let mut operations_here = BTreeSet::new();
     let mut operations_there = BTreeSet::new();
@@ -993,7 +1015,7 @@ fn lacked(conn: &Connection, workspace: i64, snapshot: &WorkspaceSnapshot) -> Re
         }
         if columns_of(conn, name)?.contains("gid") {
             let there = texts(theirs(name, "gid"));
-            lacked.rows += ours(select, "gid", "")?
+            lacked.rows += ours(select, "gid", &unheld(name)?)?
                 .iter()
                 .filter(|gid| !there.contains(*gid))
                 .count() as i64;
@@ -1003,7 +1025,10 @@ fn lacked(conn: &Connection, workspace: i64, snapshot: &WorkspaceSnapshot) -> Re
             operations_there.extend(texts(theirs(name, "op")));
         }
     }
-    lacked.operations = operations_here.difference(&operations_there).count() as i64;
+    lacked.operations = operations_here
+        .difference(&operations_there)
+        .filter(|op| !held.contains(*op))
+        .count() as i64;
     let unsettled_there: BTreeSet<String> = {
         let gids = theirs("checkpoint_items", "gid");
         let settled = theirs("checkpoint_items", "settled_at");
@@ -1945,6 +1970,11 @@ pub fn share_all_abandoning(
         let switching = fresh
             && crate::sync::identity::previous_service(tx, &writer.this.gid)?
                 .is_some_and(|was| was != service);
+        // Back on a service it was on before, this machine shares only once
+        // it has caught up on what it missed there, so its share carries
+        // what the machines that stayed wrote meanwhile (the owner's
+        // decision of 2026-12-17).
+        let returning = switching && !earlier.is_empty();
         if fresh {
             // What this machine waited for on the service it was on goes;
             // the new one's is worked out below.
@@ -2036,6 +2066,22 @@ pub fn share_all_abandoning(
                 let held = crate::sync::switch::held(tx, &gid)?;
                 let last = held.last().cloned();
                 let prior = if switching { held } else { Vec::new() };
+                if own.contains(&sharer) && returning {
+                    crate::sync::switch::record_due(
+                        tx,
+                        &crate::sync::switch::Due {
+                            workspace: gid.clone(),
+                            linked: true,
+                            prior,
+                        },
+                    )?;
+                    tx.execute(
+                        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                        rusqlite::params![format!("shared:{service}:{gid}"), crate::clock::now()],
+                    )?;
+                    shared.push(name);
+                    continue;
+                }
                 if own.contains(&sharer) {
                     tx.execute("DELETE FROM workspace_links WHERE workspace_id = ?1", [id])?;
                     let op = crate::sync::scope::new_gid();
@@ -2078,6 +2124,22 @@ pub fn share_all_abandoning(
             } else {
                 Vec::new()
             };
+            if returning {
+                crate::sync::switch::record_due(
+                    tx,
+                    &crate::sync::switch::Due {
+                        workspace: gid.clone(),
+                        linked: false,
+                        prior,
+                    },
+                )?;
+                tx.execute(
+                    "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                    rusqlite::params![format!("shared:{service}:{gid}"), crate::clock::now()],
+                )?;
+                shared.push(name);
+                continue;
+            }
             snapshots.push((id, gid, name, crate::sync::scope::new_gid(), false, prior));
         }
         // Back on a service that lists identities this database took as
@@ -2094,58 +2156,10 @@ pub fn share_all_abandoning(
             crate::sync::identity::keep_listed_whole(tx, &listed_now)?;
         }
         for (id, gid, name, op, linked, prior) in snapshots {
-            let switches = prior.clone();
-            let body = Body {
-                scrubbed: None,
-                v: operation::BODY_VERSION,
-                session: None,
-                carry_out: Vec::new(),
-                args: WorkspaceSnapshot {
-                    linked,
-                    prior,
-                    ..take(tx, id)?
-                },
-                new: New::default(),
-                writer: Writer {
-                    name: writer.this.name.clone(),
-                    slot: writer.this.slot,
-                    known: writer
-                        .known
-                        .iter()
-                        .map(|machine| MachineInfo {
-                            id: machine.gid.clone(),
-                            name: machine.name.clone(),
-                            slot: machine.slot,
-                        })
-                        .collect(),
-                },
-                expect: Default::default(),
-                effects: Default::default(),
-            };
-            let mut operation = Operation::WorkspaceSnapshot(body);
-            operation.set_body_version();
-            // This machine holds the workspace by the share's switch from
-            // now on, unless another machine's share of the switch comes
-            // first, which it then takes; until its catch-up reaches its
-            // share, an operation of the workspace numbered before it on a
-            // service this machine returns to applies here as nothing, as
-            // the share replaces the workspace on every machine holding it
-            // there (the extra round of #268's review, F3).
-            if !switches.is_empty() {
-                crate::sync::switch::took(tx, &gid, &switches, &op)?;
-                crate::sync::switch::record_sent(tx, &gid, &op)?;
-            }
-            // One operation per workspace, each with its own ID.
-            crate::sync::outbox::record_with_op(tx, Some(gid.clone()), operation, op)?;
+            record_share(tx, &writer, id, &gid, op, linked, prior)?;
             tx.execute(
                 "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
                 rusqlite::params![format!("shared:{service}:{gid}"), crate::clock::now()],
-            )?;
-            // Its location follows its snapshot, which replaces the copy's
-            // workspace without one (workspace-locations FR-003).
-            tx.execute(
-                "DELETE FROM sync_state WHERE key = ?1",
-                [crate::sync::locate::located_key(&gid)],
             )?;
             // A session that ran on this machine under its identity on a
             // service it was on before, started there or moved there by a
@@ -2187,6 +2201,213 @@ pub fn share_all_abandoning(
             abandon_backup: abandon_backup.clone(),
         })
     })
+}
+
+/// Records this machine's share of the workspace `id`, global ID `gid`, as
+/// the operation `op`, written by `writer`: linked or not, naming the
+/// switches `prior`, with the workspace's sync conflicts this machine
+/// raised on the service ([`WorkspaceSnapshot::conflicts`]). A share naming
+/// switches makes this machine hold the workspace by it, unless another
+/// machine's share of the switch comes first, which it then takes.
+fn record_share(
+    tx: &Connection,
+    writer: &crate::sync::scope::Writer,
+    id: i64,
+    gid: &str,
+    op: String,
+    linked: bool,
+    prior: Vec<String>,
+) -> Result<()> {
+    use crate::sync::operation::{self, Body, MachineInfo, New, Operation, Writer};
+    let switches = prior.clone();
+    let body = Body {
+        scrubbed: None,
+        v: operation::BODY_VERSION,
+        session: None,
+        carry_out: Vec::new(),
+        args: WorkspaceSnapshot {
+            linked,
+            prior,
+            conflicts: shared_conflicts(tx, gid)?,
+            ..take(tx, id)?
+        },
+        new: New::default(),
+        writer: Writer {
+            name: writer.this.name.clone(),
+            slot: writer.this.slot,
+            known: writer
+                .known
+                .iter()
+                .map(|machine| MachineInfo {
+                    id: machine.gid.clone(),
+                    name: machine.name.clone(),
+                    slot: machine.slot,
+                })
+                .collect(),
+        },
+        expect: Default::default(),
+        effects: Default::default(),
+    };
+    let mut operation = Operation::WorkspaceSnapshot(body);
+    operation.set_body_version();
+    // Until this machine's catch-up reaches its share, another machine's
+    // operation of the workspace that arrives was numbered before it, so
+    // the share lacks it, and the workspace is shared again
+    // ([`crate::sync::switch::mark_behind`]).
+    if !switches.is_empty() {
+        crate::sync::switch::took(tx, gid, &switches, &op)?;
+        crate::sync::switch::record_sent(tx, gid, &op)?;
+    }
+    // One operation per workspace, each with its own ID.
+    crate::sync::outbox::record_with_op(tx, Some(gid.to_owned()), operation, op)?;
+    // Its location follows its snapshot, which replaces the copy's
+    // workspace without one (workspace-locations FR-003).
+    tx.execute(
+        "DELETE FROM sync_state WHERE key = ?1",
+        [crate::sync::locate::located_key(gid)],
+    )?;
+    Ok(())
+}
+
+/// The sync conflicts of the workspace `gid` a share of it carries: every
+/// one unsettled here that the service this machine is on numbered, as
+/// those this machine raised as it caught up there before it shared.
+fn shared_conflicts(
+    tx: &Connection,
+    gid: &str,
+) -> Result<Vec<crate::sync::operation::SharedConflict>> {
+    Ok(crate::sync::conflicts::unsettled(tx)?
+        .into_iter()
+        .filter(|conflict| {
+            conflict.workspace == gid && !conflict.earlier_service && conflict.number > 0
+        })
+        .map(|conflict| crate::sync::operation::SharedConflict {
+            number: conflict.number,
+            op: conflict.op,
+            session: conflict.session,
+            code: conflict.code,
+            message: conflict.message,
+            held: conflict.held,
+            raised_at: conflict.raised_at,
+        })
+        .collect())
+}
+
+/// Logs the sync conflicts `snapshot` carries, of the workspace `gid` just
+/// applied here, each as the machine that shared it holds it; the
+/// operations each holds are logged held here too.
+fn keep_conflicts(conn: &Connection, gid: &str, snapshot: &WorkspaceSnapshot) -> Result<()> {
+    for conflict in &snapshot.conflicts {
+        let session: Option<i64> = match &conflict.session {
+            Some(session) => conn
+                .query_row("SELECT id FROM sessions WHERE gid = ?1", [session], |row| {
+                    row.get(0)
+                })
+                .optional()?,
+            None => None,
+        };
+        conn.execute(
+            "INSERT INTO sync_conflicts
+                 (number, seq, op, workspace_id, session_id, code, message, held_with, raised_at)
+             VALUES (?1, ?1, ?2, (SELECT id FROM workspaces WHERE gid = ?3), ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(op) DO NOTHING",
+            rusqlite::params![
+                conflict.number,
+                conflict.op,
+                gid,
+                session,
+                conflict.code,
+                conflict.message,
+                serde_json::to_string(&conflict.held)?,
+                conflict.raised_at
+            ],
+        )?;
+        for held in &conflict.held {
+            conn.execute(
+                "UPDATE sync_applied SET state = 'conflict' WHERE op = ?1",
+                [&held.op],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Records the shares this machine kept due on a fresh connect back to a
+/// service it was on before ([`crate::sync::switch::Due`]), once it has
+/// caught up there, written by `writer`; then shares again each workspace
+/// whose share the service numbered after another machine's operation of
+/// it ([`crate::sync::switch::mark_behind`]), once the catch-up has reached
+/// the share. How many it recorded.
+pub fn share_due(tx: &Connection, writer: &crate::sync::scope::Writer) -> Result<usize> {
+    let workspace = |gid: &str| -> Result<Option<i64>> {
+        Ok(tx
+            .query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
+                row.get(0)
+            })
+            .optional()?)
+    };
+    let mut recorded = 0;
+    for due in crate::sync::switch::all_due(tx)? {
+        crate::sync::switch::forget_due(tx, &due.workspace)?;
+        let Some(id) = workspace(&due.workspace)? else {
+            continue;
+        };
+        let op = crate::sync::scope::new_gid();
+        // A linked workspace waits for the first share of this switch the
+        // service numbers, this one or another machine's, as a connect from
+        // another service has it (sync-service FR-041).
+        if due.linked {
+            tx.execute("DELETE FROM workspace_links WHERE workspace_id = ?1", [id])?;
+            crate::sync::awaiting::record(
+                tx,
+                &crate::sync::awaiting::Awaiting {
+                    workspace: due.workspace.clone(),
+                    machine: None,
+                    snapshot: Some(op.clone()),
+                    prior: due.prior.last().cloned(),
+                },
+            )?;
+        }
+        record_share(tx, writer, id, &due.workspace, op, due.linked, due.prior)?;
+        // As a connect records it after an unlinked workspace's share.
+        if !due.linked {
+            let name: String =
+                tx.query_row("SELECT name FROM workspaces WHERE id = ?1", [id], |row| {
+                    row.get(0)
+                })?;
+            crate::sync::links::record_moved(
+                tx,
+                crate::sync::operation::Ref {
+                    gid: due.workspace.clone(),
+                    was: name,
+                },
+                id,
+                &writer.this.gid,
+            )?;
+        }
+        recorded += 1;
+    }
+    for gid in crate::sync::switch::behind(tx)? {
+        if crate::sync::switch::sent(tx, &gid)?.is_some() {
+            continue;
+        }
+        crate::sync::switch::forget_behind(tx, &gid)?;
+        let Some(id) = workspace(&gid)? else {
+            continue;
+        };
+        let prior = crate::sync::switch::held(tx, &gid)?;
+        record_share(
+            tx,
+            writer,
+            id,
+            &gid,
+            crate::sync::scope::new_gid(),
+            false,
+            prior,
+        )?;
+        recorded += 1;
+    }
+    Ok(recorded)
 }
 
 /// The names of the workspaces connecting to `service` would share: every

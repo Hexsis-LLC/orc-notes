@@ -139,15 +139,36 @@ pub fn clear_all(conn: &Connection) -> Result<()> {
 /// waits here, if it does: `WORKSPACE_NOT_LINKED`, naming the machine it
 /// waits for.
 pub fn refusal(conn: &Connection, gid: &str) -> Result<Option<Error>> {
+    let name = || -> Result<String> {
+        Ok(conn
+            .query_row("SELECT name FROM workspaces WHERE gid = ?1", [gid], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .unwrap_or_else(|| gid.to_owned()))
+    };
+    // Back on a service this machine was on before, its share waits until
+    // it has caught up there (the owner's decision of 2026-12-17).
+    if crate::sync::switch::due(conn, gid)?.is_some() {
+        let name = name()?;
+        return Ok(Some(
+            Error::new(
+                ErrorCode::WorkspaceNotLinked,
+                format!(
+                    "this machine shares the workspace '{name}' with this sync service once it has caught up on what the other machines wrote there while it was away, so nothing was written. Run `orcnotes sync now`, then write again"
+                ),
+            )
+            .with_details(serde_json::json!({
+                "workspace": name,
+                "machine": null,
+                "waiting_for": "catch_up",
+            })),
+        ));
+    }
     let Some(awaiting) = of(conn, gid)? else {
         return Ok(None);
     };
-    let name: String = conn
-        .query_row("SELECT name FROM workspaces WHERE gid = ?1", [gid], |row| {
-            row.get(0)
-        })
-        .optional()?
-        .unwrap_or_else(|| gid.to_owned());
+    let name = name()?;
     let message = match &awaiting.machine {
         Some(machine) => format!(
             "the workspace '{name}' is linked here, but on this sync service it waits for {machine}'s snapshot of it, which decides where every machine holds it, so nothing was written. Run `orcnotes sync now` once {machine} has connected to this service, then write again"

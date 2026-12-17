@@ -1843,6 +1843,31 @@ pub struct WorkspaceSnapshot {
     /// Leaving it out, as an older share does, names no switch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub prior: Vec<String>,
+    /// For a share a connect from another service sends, the workspace's
+    /// sync conflicts its machine raised on this service as it caught up
+    /// on what it missed there, before it shared: a write of a machine
+    /// that stayed that clashes with what this one wrote away. A machine
+    /// that takes the share logs each as it is, holding what it holds, so
+    /// every machine holds the same conflict, and the writes it holds wait
+    /// for a settle there too (the owner's decision of 2026-12-17).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<SharedConflict>,
+}
+
+/// A sync conflict a share carries ([`WorkspaceSnapshot::conflicts`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedConflict {
+    /// `N` of `sc<N>`: the service's `seq` of the conflicting operation.
+    pub number: i64,
+    /// The conflicting operation.
+    pub op: String,
+    /// The session it holds, by global ID.
+    pub session: Option<String>,
+    pub code: String,
+    pub message: String,
+    /// The operations it holds, the conflicting one first.
+    pub held: Vec<crate::sync::conflicts::Held>,
+    pub raised_at: String,
 }
 
 impl WorkspaceSnapshot {

@@ -162,6 +162,9 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     if let Some(stop) = &caught.update_required {
         return Err(update_required(files, stop));
     }
+    // Caught up, this machine shares what waited for it to catch up on a
+    // service it returned to (the owner's decision of 2026-12-17).
+    crate::linked::share_due(files.dir())?;
     // What the catch-up recorded goes now too, as a linked workspace's
     // `workspace.link` once another service's first snapshot of it replaced
     // it here (sync-service FR-041), and counts as sent. The catch-up went

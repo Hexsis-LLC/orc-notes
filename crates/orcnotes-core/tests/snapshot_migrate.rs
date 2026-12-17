@@ -10,6 +10,7 @@ use orcnotes_core::sync::snapshot::{OLDEST_MIGRATABLE, migrate};
 fn snapshot(tables: &[&str]) -> WorkspaceSnapshot {
     WorkspaceSnapshot {
         prior: Vec::new(),
+        conflicts: Vec::new(),
         name: "repo".to_owned(),
         remote_url: None,
         tables: tables

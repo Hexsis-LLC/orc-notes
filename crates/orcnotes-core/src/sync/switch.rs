@@ -13,7 +13,12 @@
 //! holds it by that alone.
 //!
 //! A fresh connect from another service names, on each share it sends, the
-//! switches its machine holds the workspace by, as `prior`. A machine takes
+//! switches its machine holds the workspace by, as `prior`. Back on a
+//! service it was on before, a machine shares only once it has caught up on
+//! what it missed there ([`Due`]), so its share carries what the machines
+//! that stayed wrote meanwhile; one the service numbered before the share
+//! all the same, as while the share waited to send, has the workspace
+//! shared again ([`mark_behind`]), as the owner decided on 2026-12-17. A machine takes
 //! the share, or a copy gives the workspace up to it, only when `prior`
 //! holds the last switch it holds the workspace by: the share is of a
 //! switch made from the very state that machine holds. A share of an
@@ -23,6 +28,7 @@
 
 use crate::error::Result;
 use rusqlite::{Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 
 const PREFIX: &str = "switch:";
 
@@ -103,9 +109,8 @@ const SENT_PREFIX: &str = "switch_sent:";
 /// Records that this machine sent the share `op` of the workspace `gid` on
 /// a switch of service: until its catch-up reaches it, or it takes another
 /// machine's share of the switch, every other operation of the workspace
-/// that arrives was numbered before the switch, on a service this machine
-/// returns to, and applies here as nothing, as the share replaces the
-/// workspace on every machine that holds it there.
+/// that arrives was numbered before the share, which lacks it, so the
+/// workspace is shared again ([`mark_behind`]).
 pub fn record_sent(conn: &Connection, gid: &str, op: &str) -> Result<()> {
     conn.execute(
         "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
@@ -138,11 +143,127 @@ pub fn forget_sent(conn: &Connection, gid: &str) -> Result<()> {
 }
 
 /// Forgets every share sent on a switch that this machine's catch-up never
-/// reached, as a fresh connect does before it works out the new service's.
+/// reached, every share still due, and every workspace to share again, as a
+/// fresh connect does before it works out the new service's.
 pub fn forget_all_sent(conn: &Connection) -> Result<()> {
+    for prefix in [SENT_PREFIX, DUE_PREFIX, BEHIND_PREFIX] {
+        conn.execute(
+            "DELETE FROM sync_state WHERE substr(key, 1, ?1) = ?2",
+            rusqlite::params![prefix.len() as i64, prefix],
+        )?;
+    }
+    Ok(())
+}
+
+const DUE_PREFIX: &str = "switch_due:";
+
+/// A share of a workspace that a fresh connect back to a service this
+/// machine was on before keeps until this machine has caught up on what it
+/// missed there, so it carries what the machines that stayed wrote
+/// meanwhile, and a clash with what this machine wrote away is an ordinary
+/// sync conflict (the owner's decision of 2026-12-17). Until it's recorded,
+/// a write to the workspace is refused, as while it waits for a share.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Due {
+    /// The workspace's global ID.
+    pub workspace: String,
+    /// Whether it's the share of a workspace linked on the service this
+    /// machine leaves.
+    pub linked: bool,
+    /// The switches the share names ([`held`] at the connect).
+    pub prior: Vec<String>,
+}
+
+/// Records that the share `due` is due.
+pub fn record_due(conn: &Connection, due: &Due) -> Result<()> {
     conn.execute(
-        "DELETE FROM sync_state WHERE substr(key, 1, ?1) = ?2",
-        rusqlite::params![SENT_PREFIX.len() as i64, SENT_PREFIX],
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        rusqlite::params![
+            format!("{DUE_PREFIX}{}", due.workspace),
+            serde_json::to_string(due)?
+        ],
+    )?;
+    Ok(())
+}
+
+/// The share of the workspace `gid` that's due, if one is.
+pub fn due(conn: &Connection, gid: &str) -> Result<Option<Due>> {
+    let text: Option<String> = conn
+        .query_row(
+            "SELECT value FROM sync_state WHERE key = ?1",
+            [format!("{DUE_PREFIX}{gid}")],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(text.and_then(|text| serde_json::from_str(&text).ok()))
+}
+
+/// Every share that's due, in the order the connect kept them.
+pub fn all_due(conn: &Connection) -> Result<Vec<Due>> {
+    let mut stmt =
+        conn.prepare("SELECT value FROM sync_state WHERE substr(key, 1, ?1) = ?2 ORDER BY rowid")?;
+    let texts = stmt
+        .query_map(
+            rusqlite::params![DUE_PREFIX.len() as i64, DUE_PREFIX],
+            |row| row.get::<_, String>(0),
+        )?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(texts
+        .iter()
+        .filter_map(|text| serde_json::from_str(text).ok())
+        .collect())
+}
+
+/// Forgets the share of the workspace `gid` that was due, once it's
+/// recorded, or once another machine's share of the switch replaced the
+/// workspace here.
+pub fn forget_due(conn: &Connection, gid: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM sync_state WHERE key = ?1",
+        [format!("{DUE_PREFIX}{gid}")],
+    )?;
+    Ok(())
+}
+
+const BEHIND_PREFIX: &str = "switch_behind:";
+
+/// Records that another machine's operation of the workspace `gid` arrived
+/// before this machine's catch-up reached its share of a switch ([`sent`]):
+/// the service numbered it first, so the share lacks it, and every machine
+/// that takes the share would lose it. Once the catch-up reaches the share,
+/// this machine shares the workspace again, as it holds it with the
+/// operation, so every machine holds it alike.
+pub fn mark_behind(conn: &Connection, gid: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, '1')
+         ON CONFLICT(key) DO NOTHING",
+        [format!("{BEHIND_PREFIX}{gid}")],
+    )?;
+    Ok(())
+}
+
+/// The workspaces, by global ID, to share again ([`mark_behind`]).
+pub fn behind(conn: &Connection) -> Result<Vec<String>> {
+    let mut stmt =
+        conn.prepare("SELECT key FROM sync_state WHERE substr(key, 1, ?1) = ?2 ORDER BY rowid")?;
+    let keys = stmt
+        .query_map(
+            rusqlite::params![BEHIND_PREFIX.len() as i64, BEHIND_PREFIX],
+            |row| row.get::<_, String>(0),
+        )?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(keys
+        .into_iter()
+        .map(|key| key[BEHIND_PREFIX.len()..].to_owned())
+        .collect())
+}
+
+/// Forgets that the workspace `gid` is to be shared again.
+pub fn forget_behind(conn: &Connection, gid: &str) -> Result<()> {
+    conn.execute(
+        "DELETE FROM sync_state WHERE key = ?1",
+        [format!("{BEHIND_PREFIX}{gid}")],
     )?;
     Ok(())
 }
