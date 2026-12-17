@@ -2009,6 +2009,32 @@ fn copy_log_texts(env: &Env, machine: &str) -> Vec<String> {
         .collect()
 }
 
+/// The identities `env`'s service lists that its database takes as another
+/// identity, through a successor recorded for them: none, as ADR 0028 has
+/// it, since such an identity stays itself on every database.
+fn listed_with_a_successor(env: &Env) -> Vec<String> {
+    let listed: Vec<String> = orcnotes_core::sync::settings::Files::in_dir(&env.data)
+        .connection()
+        .unwrap()
+        .unwrap()
+        .machines
+        .iter()
+        .map(|machine| machine.id.clone())
+        .collect();
+    let conn = rusqlite::Connection::open(env.data.join("orcnotes.db")).unwrap();
+    let mut stmt = conn
+        .prepare(
+            "SELECT substr(key, length('successor:') + 1) FROM sync_state
+              WHERE key LIKE 'successor:%'",
+        )
+        .unwrap();
+    stmt.query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .filter(|former| listed.contains(former))
+        .collect()
+}
+
 /// Moves the mac, then the pc, then the box from s1 to s2, each catching up
 /// after it connects: the mac shares `repo`, the pc takes the mac's snapshot
 /// and links it again, and the box holds it in its copy of the mac.
@@ -2627,6 +2653,7 @@ mod given_every_machine_moves_to_s2_and_back_to_s1 {
         assert_eq!(logged["ok"], true, "{logged}");
     }
 
+    /// A guard: it passes without the fix too.
     #[test]
     fn when_the_mac_logs_a_line_in_s1_then_it_is_written() {
         let (machines, _s2) = act();
@@ -2654,6 +2681,29 @@ mod given_every_machine_moves_to_s2_and_back_to_s1 {
             owning_machine_of_repo(&machines.bx),
             owning_machine_of_repo(&machines.mac)
         );
+    }
+
+    /// A guard: it passes without the fix too.
+    #[test]
+    fn then_the_box_holds_repo_once() {
+        let (machines, _s2) = act();
+
+        assert_eq!(repos_listed(&machines.bx), 1);
+    }
+
+    #[test]
+    fn then_the_mac_takes_no_identity_s1_lists_as_another() {
+        let (machines, _s2) = act();
+
+        assert_eq!(listed_with_a_successor(&machines.mac), Vec::<String>::new());
+    }
+
+    /// A guard: it passes without the fix too.
+    #[test]
+    fn then_the_box_takes_no_identity_s1_lists_as_another() {
+        let (machines, _s2) = act();
+
+        assert_eq!(listed_with_a_successor(&machines.bx), Vec::<String>::new());
     }
 
     /// Back on s1, the pc logs a line in p1 and the mac in s1, and every
@@ -2715,5 +2765,174 @@ mod given_every_machine_moves_to_s2_and_back_to_s1 {
 
             assert_eq!(conflicts_listed(&machines.bx), Vec::<Value>::new());
         }
+    }
+}
+
+/// Issue #266, a second time: every machine moves from s1 to s2, back to
+/// s1, and to s2 again, which numbered the mac's share of the first switch
+/// before the one of this switch.
+mod given_every_machine_moves_to_s2_back_to_s1_and_to_s2_again {
+    use super::*;
+
+    const FROM_PC: &str = "The pc, back on s2.";
+
+    /// The machines and s2, kept running.
+    fn act() -> (OnS1, SyncService) {
+        let machines = on_s1(false);
+        let s2 = all_move_to_s2(&machines);
+        move_to(&machines.mac, &machines.s1, "mac2");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &machines.s1, "pc2");
+        machines.pc.ok(&["sync", "now"]);
+        move_to(&machines.bx, &machines.s1, "box2");
+        machines.sync_all();
+        move_to(&machines.mac, &s2, "mac3");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &s2, "pc3");
+        machines.pc.ok(&["sync", "now"]);
+        move_to(&machines.bx, &s2, "box3");
+        machines.sync_all();
+        (machines, s2)
+    }
+
+    /// A guard: without the fix the pc takes the share of the first switch, which
+    /// holds p1 too.
+    #[test]
+    fn when_the_pc_logs_a_line_in_p1_then_it_is_written() {
+        let (machines, _s2) = act();
+
+        let logged = envelope(&machines.pc, &["--session", "p1", "log", "add", FROM_PC]);
+
+        assert_eq!(logged["ok"], true, "{logged}");
+    }
+
+    /// A guard: it passes without the fix too.
+    #[test]
+    fn then_the_pc_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.pc),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    #[test]
+    fn then_the_pc_takes_the_share_of_this_switch() {
+        let (machines, _s2) = act();
+
+        let status = data(&machines.pc, &["sync", "status"]);
+
+        let taken: Vec<&Value> = status["replaced"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{status}"))
+            .iter()
+            .map(|replaced| &replaced["machine"])
+            .collect();
+        assert_eq!(taken, vec!["mac3"], "{status}");
+    }
+
+    #[test]
+    fn then_the_box_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.bx),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    /// A guard: it passes without the fix too.
+    #[test]
+    fn then_the_box_holds_repo_once() {
+        let (machines, _s2) = act();
+
+        assert_eq!(repos_listed(&machines.bx), 1);
+    }
+
+    /// A guard: it passes without the fix too.
+    #[test]
+    fn when_the_pc_logs_a_line_in_p1_and_every_machine_syncs_then_the_mac_holds_it() {
+        let (machines, _s2) = act();
+        let logged = envelope(&machines.pc, &["--session", "p1", "log", "add", FROM_PC]);
+        assert!(logged["ok"] == true, "precondition: log: {logged}");
+
+        machines.sync_all();
+
+        assert!(log_texts(&machines.mac).contains(&FROM_PC.to_owned()));
+    }
+}
+
+/// Issue #266 with a workspace over what one operation holds: every share
+/// of `repo` arrives in parts, and the last part joins them.
+mod given_every_machine_moves_to_s2_and_back_to_s1_with_a_large_entry {
+    use super::*;
+
+    /// The machines, s2, and the folder holding the large entry's body.
+    fn act() -> (OnS1, SyncService, tempfile::TempDir) {
+        let machines = on_s1(false);
+        let dir = tempfile::tempdir().unwrap();
+        let body = dir.path().join("body.md");
+        std::fs::write(&body, "Parse it. ".repeat(300 * 1024 / 10)).unwrap();
+        machines.mac.write(&[
+            "entry",
+            "add",
+            "Parse the large file",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+            "--body-file",
+            &body.to_string_lossy(),
+        ]);
+        machines.sync_all();
+        let s2 = all_move_to_s2(&machines);
+        move_to(&machines.mac, &machines.s1, "mac2");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &machines.s1, "pc2");
+        machines.pc.ok(&["sync", "now"]);
+        move_to(&machines.bx, &machines.s1, "box2");
+        machines.sync_all();
+        (machines, s2, dir)
+    }
+
+    #[test]
+    fn then_the_box_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2, _dir) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.bx),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    /// A guard: it passes without the fix too.
+    #[test]
+    fn then_the_box_holds_repo_once() {
+        let (machines, _s2, _dir) = act();
+
+        assert_eq!(repos_listed(&machines.bx), 1);
+    }
+
+    #[test]
+    fn then_the_pc_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2, _dir) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.pc),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    #[test]
+    fn when_the_pc_logs_a_line_in_p1_then_it_is_written() {
+        let (machines, _s2, _dir) = act();
+
+        let logged = envelope(
+            &machines.pc,
+            &["--session", "p1", "log", "add", "The pc, back on s1."],
+        );
+
+        assert_eq!(logged["ok"], true, "{logged}");
     }
 }

@@ -1048,6 +1048,7 @@ mod tests {
                         workspace: "w-1".to_owned(),
                         machine: Some("mac".to_owned()),
                         snapshot: None,
+                        prior: None,
                     },
                 )
             })

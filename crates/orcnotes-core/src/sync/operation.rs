@@ -1830,6 +1830,16 @@ pub struct WorkspaceSnapshot {
     /// a copy's workspace as before.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub linked: bool,
+    /// For a linked share, the workspace's owning machine on the service the
+    /// sharing machine left, by its identity there: the switch the share is
+    /// of. A machine waiting for the share of a switch takes only one naming
+    /// the owning machine it held, and a copy holding the workspace from an
+    /// earlier switch gives it up to the share of a later one, so a share
+    /// numbered before, as on a return to a service a machine was on, never
+    /// decides where the workspace is held now (sync-service FR-041, issue
+    /// #266). Leaving it out, as an older share does, names no switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prior: Option<String>,
 }
 
 impl WorkspaceSnapshot {

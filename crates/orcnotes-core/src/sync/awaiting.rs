@@ -7,7 +7,9 @@
 //! listed. Every machine that holds the workspace then waits: one that sent
 //! no snapshot for that machine's, and one that sent one for the first
 //! snapshot of it the new service numbered, which its catch-up reaches
-//! first. Meanwhile a write to the workspace is refused with
+//! first. Only a snapshot of this switch counts: one naming, as `prior`,
+//! the owning machine this machine held the workspace from on the service
+//! it left (issue #266). Meanwhile a write to the workspace is refused with
 //! `WORKSPACE_NOT_LINKED`. A snapshot that replaces the workspace here is
 //! logged, with the backup taken before it and what this machine held that
 //! the snapshot lacks. All of it is this machine's own bookkeeping, never
@@ -29,6 +31,37 @@ pub struct Awaiting {
     pub machine: Option<String>,
     /// The ID of this machine's own snapshot of it, when it shared it.
     pub snapshot: Option<String>,
+    /// The workspace's owning machine on the service this machine left, by
+    /// its identity there: only a snapshot naming it as `prior` is of this
+    /// switch. `None` in a wait recorded before it was kept, which takes
+    /// the first snapshot its catch-up reaches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prior: Option<String>,
+}
+
+impl Awaiting {
+    /// Whether `snapshot` is the share of this switch this wait takes: a
+    /// linked one whose `prior` is the owning machine this machine held the
+    /// workspace from, as this database, `conn`, resolves both. Every other
+    /// applies as nothing here, as a share of an earlier switch numbered
+    /// before it on a service this machine returns to does (issue #266). A
+    /// linked share naming no `prior` is still taken, as before.
+    pub fn takes(
+        &self,
+        conn: &Connection,
+        snapshot: &crate::sync::operation::WorkspaceSnapshot,
+    ) -> Result<bool> {
+        let Some(held) = &self.prior else {
+            return Ok(true);
+        };
+        if !snapshot.linked {
+            return Ok(false);
+        }
+        match &snapshot.prior {
+            Some(prior) => crate::sync::identity::same_machine(conn, prior, held),
+            None => Ok(true),
+        }
+    }
 }
 
 const PREFIX: &str = "awaiting:";

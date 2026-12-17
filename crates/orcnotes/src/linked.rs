@@ -398,8 +398,14 @@ impl<'a> Own<'a> {
             // service numbered, whichever machine sent it, decides its owning
             // machine there: one this machine waits for replaces it here
             // (sync-service FR-041, AC-036). Any later one applies as
-            // nothing, as below.
-            if orcnotes_core::sync::awaiting::of(self.store()?.connection(), &gid)?.is_some() {
+            // nothing, as below, and so does one of an earlier switch, as
+            // the service this machine returns to numbered before (issue
+            // #266).
+            if let Some(awaiting) =
+                orcnotes_core::sync::awaiting::of(self.store()?.connection(), &gid)?
+                && let Operation::WorkspaceSnapshot(body) = &snapshot.operation
+                && awaiting.takes(self.store()?.connection(), &body.args)?
+            {
                 let snapshot = snapshot.clone();
                 return self.replace(&gid, op, &snapshot, &applied_at);
             }

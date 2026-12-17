@@ -146,6 +146,32 @@ pub fn successors(conn: &Connection) -> Result<Vec<(String, String)>> {
         .collect())
 }
 
+/// Keeps each identity in `listed`, the machines the service this machine
+/// connects to afresh lists, itself in this database, as every database
+/// there keeps it (ADR 0028): a successor recorded for one on another
+/// service, where it wasn't listed, goes, and what named it, a session's
+/// machine or an entry's, names that successor instead, the identity that
+/// took over from it on the service this machine leaves. So on a return to
+/// a service, a machine's sessions are named by the identity it had on the
+/// service it left, which a link of theirs there names in `former`, and
+/// never by the one the returned-to service still lists (issue #266).
+pub fn keep_listed_whole(conn: &Connection, listed: &[String]) -> Result<()> {
+    for (former, successor) in successors(conn)? {
+        if !listed.contains(&former) {
+            continue;
+        }
+        conn.execute(
+            "UPDATE machines SET gid = ?2 WHERE gid = ?1",
+            rusqlite::params![former, successor],
+        )?;
+        conn.execute(
+            "DELETE FROM sync_state WHERE key = ?1",
+            [successor_key(&former)],
+        )?;
+    }
+    Ok(())
+}
+
 /// This machine's earlier identities on the service `service`, every one
 /// but `current`, oldest recorded first: what a fresh connect to the same
 /// service names as `former` in the links it records again.
