@@ -3934,3 +3934,135 @@ mod given_the_pc_writes_before_s1_numbers_the_returned_macs_share {
         );
     }
 }
+
+/// The line the pc logs right after s1 numbers the returned mac's share,
+/// before the pc has applied it.
+const PC_RIGHT_AFTER: &str = "The pc, right after s1 numbers the mac's share.";
+
+/// More lines the mac logs on s2, so its share's rows take the row IDs the
+/// pc's write took.
+const MORE_ON_S2: [&str; 3] = [
+    "The mac, alone on s2, again.",
+    "The mac, alone on s2, once more.",
+    "The mac, alone on s2, at last.",
+];
+
+/// Round 4 of #268's review, N1: the mac alone moves to s2, where it logs a
+/// line, or, when `locates`, four, and back to s1, where its `sync now` shares `repo`; then, when
+/// `locates` the mac syncs once more, so s1 numbers what it records after
+/// its share; and only then the pc, which hasn't applied the share yet,
+/// logs a line in p1, which its `sync now` sends before it catches up, so
+/// s1 numbers it after the share; then every machine syncs. The machines and s2, kept running.
+fn pc_writes_right_after_the_macs_share(locates: bool) -> (OnS1, SyncService) {
+    let machines = on_s1(false);
+    let s2 = SyncService::start();
+    move_to(&machines.mac, &s2, "mac");
+    machines.mac.ok(&["sync", "now"]);
+    data(
+        &machines.mac,
+        &["--session", "s1", "log", "add", MAC_ON_S2, "--no-promise"],
+    );
+    if locates {
+        for line in MORE_ON_S2 {
+            data(
+                &machines.mac,
+                &["--session", "s1", "log", "add", line, "--no-promise"],
+            );
+        }
+    }
+    machines.mac.ok(&["sync", "now"]);
+    move_to(&machines.mac, &machines.s1, "mac2");
+    machines.mac.ok(&["sync", "now"]);
+    if locates {
+        machines.mac.ok(&["sync", "now"]);
+    }
+    go_offline(&machines.pc);
+    data(
+        &machines.pc,
+        &[
+            "--session",
+            "p1",
+            "log",
+            "add",
+            PC_RIGHT_AFTER,
+            "--no-promise",
+        ],
+    );
+    go_online(&machines.pc);
+    machines.pc.ok(&["sync", "now"]);
+    machines.sync_all();
+    machines.sync_all();
+    (machines, s2)
+}
+
+/// Round 4 of #268's review, N1: a write the pc makes before it applies the
+/// returned mac's share, which s1 numbers after the share, is applied again
+/// on top of the share on the pc, as on every other machine.
+mod given_the_pc_writes_before_it_applies_the_returned_macs_share {
+    use super::*;
+
+    #[test]
+    fn then_the_pc_holds_its_line() {
+        let (machines, _s2) = pc_writes_right_after_the_macs_share(false);
+
+        assert!(log_texts(&machines.pc).contains(&PC_RIGHT_AFTER.to_owned()));
+    }
+
+    #[test]
+    fn then_the_mac_holds_the_pcs_line() {
+        let (machines, _s2) = pc_writes_right_after_the_macs_share(false);
+
+        assert!(log_texts(&machines.mac).contains(&PC_RIGHT_AFTER.to_owned()));
+    }
+
+    #[test]
+    fn then_the_boxs_copy_of_the_mac_holds_the_pcs_line() {
+        let (machines, _s2) = pc_writes_right_after_the_macs_share(false);
+
+        assert!(copy_log_texts(&machines.bx, "mac2").contains(&PC_RIGHT_AFTER.to_owned()));
+    }
+
+    #[test]
+    fn then_the_pcs_replacement_lacks_no_row_or_operation() {
+        let (machines, _s2) = pc_writes_right_after_the_macs_share(false);
+
+        let status = data(&machines.pc, &["sync", "status"]);
+
+        assert_eq!(
+            [
+                &status["replaced"][0]["rows"],
+                &status["replaced"][0]["operations"]
+            ],
+            [&Value::from(0), &Value::from(0)],
+            "{status}"
+        );
+    }
+}
+
+/// Round 4 of #268's review, N1's second ordering: s1 numbers what the mac
+/// records after its share between the share and the pc's write, so the pc
+/// applies an operation of `repo` between the share and its own write's
+/// return. The share's rows may take the row IDs of the pc's write, which
+/// it must not take back through them.
+mod given_the_mac_records_more_between_its_share_and_the_pcs_write {
+    use super::*;
+
+    #[test]
+    fn then_the_pc_holds_its_line() {
+        let (machines, _s2) = pc_writes_right_after_the_macs_share(true);
+
+        assert!(log_texts(&machines.pc).contains(&PC_RIGHT_AFTER.to_owned()));
+    }
+
+    #[test]
+    fn then_the_pc_holds_every_line_the_mac_holds() {
+        let (machines, _s2) = pc_writes_right_after_the_macs_share(true);
+
+        let mut pc = log_texts(&machines.pc);
+        let mut mac = log_texts(&machines.mac);
+        pc.sort();
+        mac.sort();
+
+        assert_eq!(pc, mac);
+    }
+}
