@@ -574,6 +574,16 @@ impl<'a> Own<'a> {
     /// machine's from now on. Writes the service numbered after it apply on
     /// top as they arrive; this machine's own snapshot of it, if it sent
     /// one, applies as nothing when it comes.
+    ///
+    /// This machine's unconfirmed operations of it, which the service
+    /// numbers after the snapshot, are rewound first, through their undo
+    /// logs, while the rows they name by row ID are still theirs: each is
+    /// applied again on top of the snapshot where the service ordered it,
+    /// as its echo comes, or at the end of the transaction, as after any
+    /// arrival. So a write a machine that stayed made just before it took a
+    /// returning machine's share isn't lost, and no undo log runs over the
+    /// snapshot's rows, which may take the row IDs it names (round 4 of
+    /// #268's review, N1).
     fn replace(
         &mut self,
         gid: &str,
@@ -588,6 +598,14 @@ impl<'a> Own<'a> {
         // The backup is taken outside any transaction.
         self.commit_so_far()?;
         let backup = Store::open(self.data)?.back_up("replace")?;
+        match self.store()?.write_unscoped(|tx| undo::rewind(tx, gid))? {
+            Ok(rewound) => {
+                self.taken += rewound.len();
+                self.replays += rewound.len();
+                self.rewound.insert(gid.to_owned(), rewound);
+            }
+            Err(why) => return self.stop(gid, op, why),
+        }
         let files = orcnotes_core::sync::settings::Files::in_dir(self.data);
         let writer = orcnotes_core::sync::settings::writer(&files)?;
         let this = writer.as_ref().map(|writer| writer.this.gid.clone());

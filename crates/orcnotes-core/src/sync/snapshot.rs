@@ -919,10 +919,16 @@ pub fn replace(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<Lacked
     )?;
     // The conflicts from an earlier sync service stay listed, as the owner's
     // "Settle first" has it: other machines' leftovers, and this machine's
-    // own settled or given-up ones with them. No live conflict can be here
-    // yet: writes to the workspace wait for this snapshot. They're kept by
-    // their sessions' global IDs, as the snapshot's sessions take new rows
-    // (the final round of #251's review, M1).
+    // own settled or given-up ones with them. They're kept by their
+    // sessions' global IDs, as the snapshot's sessions take new rows (the
+    // final round of #251's review, M1). The live ones go: on a machine
+    // that waited for the snapshot there are none, since writes to the
+    // workspace waited for it; on one that stayed on a service another
+    // machine returns to, the snapshot carries those the service numbered
+    // before it, and [`apply`] keeps them ([`keep_conflicts`]); and this
+    // machine's own unconfirmed operations, and any provisional conflict
+    // they raised, were rewound first, to be applied again on top (round 4
+    // of #268's review, N1).
     let earlier: Vec<(i64, Option<String>)> = {
         let mut stmt = conn.prepare(
             "SELECT c.id, s.gid FROM sync_conflicts c
