@@ -3396,6 +3396,9 @@ mod given_s2_removes_the_mac_which_leaves_sync_and_returns_to_s1 {
         assert_eq!(repos_listed(&machines.bx), 1);
     }
 
+    /// A guard of cacfbaea's fix: it passes without that fix too, relying
+    /// on what #268's earlier rounds fixed, up to 63c6f5ee; it fails on
+    /// main.
     #[test]
     fn then_the_pc_names_the_owning_machine_the_mac_names() {
         let (machines, _s2) = act();
@@ -3406,6 +3409,9 @@ mod given_s2_removes_the_mac_which_leaves_sync_and_returns_to_s1 {
         );
     }
 
+    /// A guard of cacfbaea's fix: it passes without that fix too, relying
+    /// on what #268's earlier rounds fixed, up to 63c6f5ee; it fails on
+    /// main.
     #[test]
     fn when_the_pc_logs_a_line_in_p1_then_it_is_written() {
         let (machines, _s2) = act();
@@ -3453,6 +3459,9 @@ mod given_s2_removes_the_mac_and_both_it_and_the_pc_share_repo_on_s1 {
         (machines, s2)
     }
 
+    /// A guard of cacfbaea's fix: it passes without that fix too, relying
+    /// on what #268's earlier rounds fixed, up to 63c6f5ee; it fails on
+    /// main.
     #[test]
     fn then_the_pc_names_the_owning_machine_the_mac_names() {
         let (machines, _s2) = act();
@@ -3481,6 +3490,9 @@ mod given_s2_removes_the_mac_and_both_it_and_the_pc_share_repo_on_s1 {
         assert_eq!(repos_listed(&machines.bx), 1);
     }
 
+    /// A guard of cacfbaea's fix: it passes without that fix too, relying
+    /// on what #268's earlier rounds fixed, up to 63c6f5ee; it fails on
+    /// main.
     #[test]
     fn when_the_pc_logs_a_line_in_p1_then_it_is_written() {
         let (machines, _s2) = act();
@@ -3644,6 +3656,8 @@ mod given_the_pc_writes_while_the_mac_alone_moves_to_s2_and_back {
         assert_eq!(e1_session(&machines.pc, None), "p1");
     }
 
+    /// A guard of 6c02abc3's fix: it passes without that fix too, relying
+    /// on cacfbaea's; it fails on main.
     #[test]
     fn then_the_pc_holds_the_line_the_mac_logged_on_s2() {
         let (machines, _s2) = pc_writes_while_the_mac_is_away();
@@ -3665,6 +3679,8 @@ mod given_the_pc_writes_while_the_mac_alone_moves_to_s2_and_back {
         assert_eq!(e1_session(&machines.bx, Some("mac2")), "p1");
     }
 
+    /// A guard of 6c02abc3's fix: it passes without that fix too, relying
+    /// on cacfbaea's; it fails on main.
     #[test]
     fn then_the_boxs_copy_of_the_mac_holds_the_line_the_mac_logged_on_s2() {
         let (machines, _s2) = pc_writes_while_the_mac_is_away();
@@ -3672,6 +3688,8 @@ mod given_the_pc_writes_while_the_mac_alone_moves_to_s2_and_back {
         assert!(copy_log_texts(&machines.bx, "mac2").contains(&MAC_ON_S2.to_owned()));
     }
 
+    /// A guard of 6c02abc3's fix: it passes without that fix too, relying
+    /// on cacfbaea's; it fails on main.
     #[test]
     fn then_the_pc_names_the_owning_machine_the_mac_names() {
         let (machines, _s2) = pc_writes_while_the_mac_is_away();
@@ -3917,6 +3935,8 @@ mod given_the_pc_writes_before_s1_numbers_the_returned_macs_share {
         assert!(copy_log_texts(&machines.bx, "mac2").contains(&PC_BEFORE_THE_SHARE.to_owned()));
     }
 
+    /// A guard of 6c02abc3's fix: it passes without that fix too, relying
+    /// on cacfbaea's; it fails on main.
     #[test]
     fn then_the_pc_holds_the_line_the_mac_logged_on_s2() {
         let (machines, _s2) = pc_writes_before_s1_numbers_the_macs_share();
@@ -3924,6 +3944,8 @@ mod given_the_pc_writes_before_s1_numbers_the_returned_macs_share {
         assert!(log_texts(&machines.pc).contains(&MAC_ON_S2.to_owned()));
     }
 
+    /// A guard of 6c02abc3's fix: it passes without that fix too, relying
+    /// on cacfbaea's; it fails on main.
     #[test]
     fn then_the_pc_names_the_owning_machine_the_mac_names() {
         let (machines, _s2) = pc_writes_before_s1_numbers_the_macs_share();
