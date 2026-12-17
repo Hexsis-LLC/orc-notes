@@ -155,15 +155,45 @@ pub fn successors(conn: &Connection) -> Result<Vec<(String, String)>> {
 /// a service, a machine's sessions are named by the identity it had on the
 /// service it left, which a link of theirs there names in `former`, and
 /// never by the one the returned-to service still lists (issue #266).
+///
+/// A database that holds a row for the successor already, as one where the
+/// successor started a session, points what named the former identity's row
+/// at the successor's and drops the former's, since `machines.gid` is
+/// unique; otherwise the former's row takes the successor's identity (round
+/// 1 of #268's review, H1).
 pub fn keep_listed_whole(conn: &Connection, listed: &[String]) -> Result<()> {
     for (former, successor) in successors(conn)? {
         if !listed.contains(&former) {
             continue;
         }
-        conn.execute(
-            "UPDATE machines SET gid = ?2 WHERE gid = ?1",
-            rusqlite::params![former, successor],
-        )?;
+        let row = |gid: &str| -> Result<Option<i64>> {
+            Ok(conn
+                .query_row("SELECT id FROM machines WHERE gid = ?1", [gid], |row| {
+                    row.get(0)
+                })
+                .optional()?)
+        };
+        match (row(&former)?, row(&successor)?) {
+            (Some(from), Some(to)) => {
+                // Every column that names a machine's row.
+                conn.execute(
+                    "UPDATE sessions SET machine_id = ?2 WHERE machine_id = ?1",
+                    [from, to],
+                )?;
+                conn.execute(
+                    "UPDATE entries SET runs_on = ?2 WHERE runs_on = ?1",
+                    [from, to],
+                )?;
+                conn.execute("DELETE FROM machines WHERE id = ?1", [from])?;
+            }
+            (Some(from), None) => {
+                conn.execute(
+                    "UPDATE machines SET gid = ?2 WHERE id = ?1",
+                    rusqlite::params![from, successor],
+                )?;
+            }
+            (None, _) => {}
+        }
         conn.execute(
             "DELETE FROM sync_state WHERE key = ?1",
             [successor_key(&former)],
