@@ -1499,12 +1499,18 @@ fn linked_in(store: &Store, envelope: &Envelope) -> Result<bool> {
     let Some(gid) = &envelope.workspace else {
         return Ok(false);
     };
-    Ok(store.connection().query_row(
+    let linked: bool = store.connection().query_row(
         "SELECT EXISTS (SELECT 1 FROM workspace_links l JOIN workspaces w ON w.id = l.workspace_id
                          WHERE w.gid = ?1)",
         [gid],
         |row| row.get(0),
-    )?)
+    )?;
+    // A workspace a share of a switch of service set up holds no link of a
+    // machine that stayed, which sends none again, but the machines that
+    // link it still write to it: a write that no longer fits is a conflict
+    // here too, as on them, rather than a stop (round 5 of #268's review,
+    // H4).
+    Ok(linked || orcnotes_core::sync::switch::held(store.connection(), gid)?.len() > 1)
 }
 
 /// A part a copy holds of an unfinished operation: its number, the `seq` it
