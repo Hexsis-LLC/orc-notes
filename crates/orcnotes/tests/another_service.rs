@@ -4163,3 +4163,274 @@ mod given_the_returned_pc_runs_sync_now_once {
         assert_eq!(written["ok"], true, "{written}");
     }
 }
+
+/// The line the pc logs in p1 on s2 once s2 has removed the mac.
+const PC_AFTER_REMOVAL: &str = "The pc, on s2 after it removed the mac.";
+
+/// Round 4 of #268's review, N2: the mac and the pc move to s2, where the
+/// mac's share decides `repo`, and, when `box_moves`, the box too, which
+/// holds `repo` in its copy of the mac. s2 removes the mac, which the pc
+/// reads, and the pc logs a line in p1 there. The mac leaves sync and
+/// connects to s1 again as a new machine, sharing `repo` there first; then
+/// the pc, which shares it too, as the first machine that linked it among
+/// those s2 still lists, and the box, when it moved, move back to s1. The
+/// machines, s2, and the operation of the pc's share on s1.
+fn pc_logs_after_s2_removes_the_mac(box_moves: bool) -> (OnS1, SyncService, String) {
+    let machines = on_s1(false);
+    let s2 = SyncService::start();
+    let mac_on_s2 = move_to(&machines.mac, &s2, "mac");
+    machines.mac.ok(&["sync", "now"]);
+    move_to(&machines.pc, &s2, "pc");
+    machines.pc.ok(&["sync", "now"]);
+    if box_moves {
+        move_to(&machines.bx, &s2, "box");
+    }
+    for env in [&machines.mac, &machines.pc, &machines.bx] {
+        env.ok(&["sync", "now"]);
+    }
+    s2.remove(&mac_on_s2);
+    machines.pc.ok(&["sync", "now"]);
+    data(
+        &machines.pc,
+        &[
+            "--session",
+            "p1",
+            "log",
+            "add",
+            PC_AFTER_REMOVAL,
+            "--no-promise",
+        ],
+    );
+    machines.pc.ok(&["sync", "now"]);
+    if box_moves {
+        machines.bx.ok(&["sync", "now"]);
+    }
+    machines.mac.ok(&["sync", "status"]);
+    machines
+        .mac
+        .ok(&["sync", "disconnect", "--reason", "Removed from s2."]);
+    let (_, token) = machines.s1.add_machine("mac2");
+    connect(&machines.mac, &machines.s1, &token);
+    machines.mac.ok(&["sync", "now"]);
+    let pc_on_s1 = move_to(&machines.pc, &machines.s1, "pc2");
+    machines.pc.ok(&["sync", "now"]);
+    if box_moves {
+        move_to(&machines.bx, &machines.s1, "box2");
+    }
+    machines.sync_all();
+    let gid = repo_gid(&machines.mac);
+    let share = sent(&machines.s1, &pc_on_s1, "workspace.snapshot", &gid)
+        .last()
+        .map(|share| share["op"].as_str().unwrap().to_owned())
+        .unwrap_or_default();
+    (machines, s2, share)
+}
+
+/// Settles the pc's share's conflict on the pc, `--redo` or `--drop`, and
+/// syncs every machine.
+fn settle_the_pcs_share(machines: &OnS1, s1_share: &str, how: &str) {
+    let id = conflict_at(&machines.s1, s1_share);
+    data(
+        &machines.pc,
+        &[
+            "sync",
+            "settle",
+            id.as_str().unwrap(),
+            how,
+            "--reason",
+            "Settled by the pc's agent.",
+        ],
+    );
+    machines.sync_all();
+}
+
+/// Round 4 of #268's review, N2, as the owner chose: what a later share of
+/// the switch holds that the first lacks becomes an ordinary sync conflict,
+/// which every machine lists and agents settle, so nothing vanishes into
+/// only a backup.
+mod given_the_pc_logs_on_s2_after_it_removes_the_mac_and_both_share_repo_on_s1 {
+    use super::*;
+
+    #[test]
+    fn then_the_mac_lists_the_pcs_share_as_its_one_conflict() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(false);
+
+        assert_eq!(
+            conflict_ids(&machines.mac),
+            vec![conflict_at(&machines.s1, &share)]
+        );
+    }
+
+    #[test]
+    fn then_the_pc_lists_its_share_as_its_one_conflict() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(false);
+
+        assert_eq!(
+            conflict_ids(&machines.pc),
+            vec![conflict_at(&machines.s1, &share)]
+        );
+    }
+
+    #[test]
+    fn then_the_box_lists_the_pcs_share_as_its_one_conflict() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(false);
+
+        assert_eq!(
+            conflict_ids(&machines.bx),
+            vec![conflict_at(&machines.s1, &share)]
+        );
+    }
+
+    #[test]
+    fn when_the_pc_redoes_it_then_the_mac_holds_the_pcs_line() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(false);
+
+        settle_the_pcs_share(&machines, &share, "--redo");
+
+        assert!(log_texts(&machines.mac).contains(&PC_AFTER_REMOVAL.to_owned()));
+    }
+
+    #[test]
+    fn when_the_pc_redoes_it_then_the_pc_holds_its_line() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(false);
+
+        settle_the_pcs_share(&machines, &share, "--redo");
+
+        assert!(log_texts(&machines.pc).contains(&PC_AFTER_REMOVAL.to_owned()));
+    }
+
+    #[test]
+    fn when_the_pc_redoes_it_then_the_boxs_copy_of_the_mac_holds_the_pcs_line() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(false);
+
+        settle_the_pcs_share(&machines, &share, "--redo");
+
+        assert!(copy_log_texts(&machines.bx, "mac2").contains(&PC_AFTER_REMOVAL.to_owned()));
+    }
+
+    #[test]
+    fn when_the_pc_drops_it_then_the_mac_lists_no_conflict() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(false);
+
+        settle_the_pcs_share(&machines, &share, "--drop");
+
+        assert_eq!(conflict_ids(&machines.mac), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn when_the_pc_drops_it_then_the_pc_lists_no_conflict() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(false);
+
+        settle_the_pcs_share(&machines, &share, "--drop");
+
+        assert_eq!(conflict_ids(&machines.pc), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn when_the_pc_drops_it_then_the_box_lists_no_conflict() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(false);
+
+        settle_the_pcs_share(&machines, &share, "--drop");
+
+        assert_eq!(conflict_ids(&machines.bx), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn when_the_pc_drops_it_then_the_mac_lacks_the_pcs_line() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(false);
+
+        settle_the_pcs_share(&machines, &share, "--drop");
+
+        assert!(!log_texts(&machines.mac).contains(&PC_AFTER_REMOVAL.to_owned()));
+    }
+}
+
+/// Round 4 of #268's review, N2's three-way case: the box moves to s2 and
+/// back to s1 too, holding `repo` in its copy of the mac.
+mod given_the_pc_logs_on_s2_after_it_removes_the_mac_and_the_box_moves_with_them {
+    use super::*;
+
+    #[test]
+    fn then_the_box_lists_the_pcs_share_as_its_one_conflict() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(true);
+
+        assert_eq!(
+            conflict_ids(&machines.bx),
+            vec![conflict_at(&machines.s1, &share)]
+        );
+    }
+
+    #[test]
+    fn then_the_mac_lists_the_pcs_share_as_its_one_conflict() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(true);
+
+        assert_eq!(
+            conflict_ids(&machines.mac),
+            vec![conflict_at(&machines.s1, &share)]
+        );
+    }
+
+    #[test]
+    fn then_the_pc_lists_its_share_as_its_one_conflict() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(true);
+
+        assert_eq!(
+            conflict_ids(&machines.pc),
+            vec![conflict_at(&machines.s1, &share)]
+        );
+    }
+
+    #[test]
+    fn when_the_pc_redoes_it_then_the_boxs_copy_of_the_mac_holds_the_pcs_line() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(true);
+
+        settle_the_pcs_share(&machines, &share, "--redo");
+
+        assert!(copy_log_texts(&machines.bx, "mac2").contains(&PC_AFTER_REMOVAL.to_owned()));
+    }
+
+    #[test]
+    fn when_the_pc_redoes_it_then_the_mac_holds_the_pcs_line() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(true);
+
+        settle_the_pcs_share(&machines, &share, "--redo");
+
+        assert!(log_texts(&machines.mac).contains(&PC_AFTER_REMOVAL.to_owned()));
+    }
+
+    #[test]
+    fn when_the_pc_redoes_it_then_the_pc_holds_its_line() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(true);
+
+        settle_the_pcs_share(&machines, &share, "--redo");
+
+        assert!(log_texts(&machines.pc).contains(&PC_AFTER_REMOVAL.to_owned()));
+    }
+
+    #[test]
+    fn when_the_pc_drops_it_then_the_box_lists_no_conflict() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(true);
+
+        settle_the_pcs_share(&machines, &share, "--drop");
+
+        assert_eq!(conflict_ids(&machines.bx), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn when_the_pc_drops_it_then_the_mac_lists_no_conflict() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(true);
+
+        settle_the_pcs_share(&machines, &share, "--drop");
+
+        assert_eq!(conflict_ids(&machines.mac), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn when_the_pc_drops_it_then_the_pc_lists_no_conflict() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(true);
+
+        settle_the_pcs_share(&machines, &share, "--drop");
+
+        assert_eq!(conflict_ids(&machines.pc), Vec::<Value>::new());
+    }
+}
