@@ -4054,6 +4054,8 @@ mod given_the_pc_writes_before_it_applies_the_returned_macs_share {
         assert!(log_texts(&machines.pc).contains(&PC_RIGHT_AFTER.to_owned()));
     }
 
+    /// A guard: it passes without round 4's N1 fix too (round 5 of #268's
+    /// review, L3).
     #[test]
     fn then_the_mac_holds_the_pcs_line() {
         let (machines, _s2) = pc_writes_right_after_the_macs_share(false);
@@ -4061,6 +4063,8 @@ mod given_the_pc_writes_before_it_applies_the_returned_macs_share {
         assert!(log_texts(&machines.mac).contains(&PC_RIGHT_AFTER.to_owned()));
     }
 
+    /// A guard: it passes without round 4's N1 fix too (round 5 of #268's
+    /// review, L3).
     #[test]
     fn then_the_boxs_copy_of_the_mac_holds_the_pcs_line() {
         let (machines, _s2) = pc_writes_right_after_the_macs_share(false);
@@ -4093,6 +4097,8 @@ mod given_the_pc_writes_before_it_applies_the_returned_macs_share {
 mod given_the_mac_records_more_between_its_share_and_the_pcs_write {
     use super::*;
 
+    /// A guard: it passes without round 4's N1 fix too (round 5 of #268's
+    /// review, L3).
     #[test]
     fn then_the_pc_holds_its_line() {
         let (machines, _s2) = pc_writes_right_after_the_macs_share(true);
@@ -4294,6 +4300,14 @@ fn settle_the_pcs_share(machines: &OnS1, s1_share: &str, how: &str) {
     settle_share(machines, &machines.pc, s1_share, how);
 }
 
+/// How `env` lists the conflict the pc's share `share` on s1 raised as
+/// settled: `drop` or `redo`, or null while it's unsettled
+/// (round 5 of #268's review, L3).
+fn settlement_of(env: &Env, s1: &SyncService, share: &str) -> Value {
+    let id = conflict_at(s1, share);
+    data(env, &["sync", "show", id.as_str().unwrap()])["conflict"]["settled"]["settlement"].clone()
+}
+
 /// Settles the conflict of the share `s1_share` on `on`, `--redo` or
 /// `--drop`, and syncs every machine.
 fn settle_share(machines: &OnS1, on: &Env, s1_share: &str, how: &str) {
@@ -4377,32 +4391,34 @@ mod given_the_pc_logs_on_s2_after_it_removes_the_mac_and_both_share_repo_on_s1 {
     }
 
     #[test]
-    fn when_the_pc_drops_it_then_the_mac_lists_no_conflict() {
+    fn when_the_pc_drops_it_then_the_mac_lists_it_dropped() {
         let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(false);
 
         settle_the_pcs_share(&machines, &share, "--drop");
 
-        assert_eq!(conflict_ids(&machines.mac), Vec::<Value>::new());
+        assert_eq!(settlement_of(&machines.mac, &machines.s1, &share), "drop");
     }
 
     #[test]
-    fn when_the_pc_drops_it_then_the_pc_lists_no_conflict() {
+    fn when_the_pc_drops_it_then_the_pc_lists_it_dropped() {
         let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(false);
 
         settle_the_pcs_share(&machines, &share, "--drop");
 
-        assert_eq!(conflict_ids(&machines.pc), Vec::<Value>::new());
+        assert_eq!(settlement_of(&machines.pc, &machines.s1, &share), "drop");
     }
 
     #[test]
-    fn when_the_pc_drops_it_then_the_box_lists_no_conflict() {
+    fn when_the_pc_drops_it_then_the_box_lists_it_dropped() {
         let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(false);
 
         settle_the_pcs_share(&machines, &share, "--drop");
 
-        assert_eq!(conflict_ids(&machines.bx), Vec::<Value>::new());
+        assert_eq!(settlement_of(&machines.bx, &machines.s1, &share), "drop");
     }
 
+    /// A guard: the mac lacks the line before the fix too, which raises no
+    /// conflict to drop (round 5 of #268's review, L3).
     #[test]
     fn when_the_pc_drops_it_then_the_mac_lacks_the_pcs_line() {
         let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(false);
@@ -4476,30 +4492,30 @@ mod given_the_pc_logs_on_s2_after_it_removes_the_mac_and_the_box_moves_with_them
     }
 
     #[test]
-    fn when_the_pc_drops_it_then_the_box_lists_no_conflict() {
+    fn when_the_pc_drops_it_then_the_box_lists_it_dropped() {
         let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(true);
 
         settle_the_pcs_share(&machines, &share, "--drop");
 
-        assert_eq!(conflict_ids(&machines.bx), Vec::<Value>::new());
+        assert_eq!(settlement_of(&machines.bx, &machines.s1, &share), "drop");
     }
 
     #[test]
-    fn when_the_pc_drops_it_then_the_mac_lists_no_conflict() {
+    fn when_the_pc_drops_it_then_the_mac_lists_it_dropped() {
         let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(true);
 
         settle_the_pcs_share(&machines, &share, "--drop");
 
-        assert_eq!(conflict_ids(&machines.mac), Vec::<Value>::new());
+        assert_eq!(settlement_of(&machines.mac, &machines.s1, &share), "drop");
     }
 
     #[test]
-    fn when_the_pc_drops_it_then_the_pc_lists_no_conflict() {
+    fn when_the_pc_drops_it_then_the_pc_lists_it_dropped() {
         let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(true);
 
         settle_the_pcs_share(&machines, &share, "--drop");
 
-        assert_eq!(conflict_ids(&machines.pc), Vec::<Value>::new());
+        assert_eq!(settlement_of(&machines.pc, &machines.s1, &share), "drop");
     }
 }
 
