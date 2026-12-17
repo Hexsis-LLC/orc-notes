@@ -3546,3 +3546,391 @@ mod given_the_box_cant_record_the_switch_of_the_returned_macs_share {
         assert_eq!(holds > 0, switch > 0, "holds {holds}, switch {switch}");
     }
 }
+
+/// The line the pc logs in p1 on s1 while the mac is away on s2.
+const PC_WHILE_AWAY: &str = "The pc, on s1 while the mac is away.";
+
+/// The reason the pc gives for moving e1 into p1 while the mac is away.
+const TAKEN_OVER: &str = "The pc takes it over while the mac is away.";
+
+/// The owner's decision of 2026-12-17, "Share every workspace when a
+/// machine connects": the mac alone moves to s2, where it logs a line in
+/// s1, while on s1 the pc moves e1 into p1 and logs a line there; then the
+/// mac comes back to s1 as a new machine and every machine syncs. The
+/// machines and s2, kept running.
+fn pc_writes_while_the_mac_is_away() -> (OnS1, SyncService) {
+    let machines = on_s1(false);
+    let s2 = SyncService::start();
+    move_to(&machines.mac, &s2, "mac");
+    machines.mac.ok(&["sync", "now"]);
+    data(
+        &machines.mac,
+        &["--session", "s1", "log", "add", MAC_ON_S2, "--no-promise"],
+    );
+    machines.mac.ok(&["sync", "now"]);
+    w(
+        &machines.pc,
+        "p1",
+        &[
+            "entry",
+            "move",
+            "e1",
+            "--to-session",
+            "p1",
+            "--reason",
+            TAKEN_OVER,
+        ],
+    );
+    data(
+        &machines.pc,
+        &[
+            "--session",
+            "p1",
+            "log",
+            "add",
+            PC_WHILE_AWAY,
+            "--no-promise",
+        ],
+    );
+    machines.pc.ok(&["sync", "now"]);
+    machines.bx.ok(&["sync", "now"]);
+    move_to(&machines.mac, &machines.s1, "mac2");
+    machines.sync_all();
+    (machines, s2)
+}
+
+/// The session of e1 in the row `env` lists of it, in its copy of
+/// `machine` when one is given.
+fn e1_session(env: &Env, machine: Option<&str>) -> Value {
+    let mut args = Vec::new();
+    if let Some(machine) = machine {
+        args.extend(["--machine", machine, "--workspace", "repo"]);
+    }
+    args.extend(["entry", "show", "e1"]);
+    data(env, &args)["entry"]["session"].clone()
+}
+
+/// The owner's decision of 2026-12-17: a machine that stayed keeps the
+/// writes it made while another machine was away, since the returning
+/// machine catches up on them before it shares.
+mod given_the_pc_writes_while_the_mac_alone_moves_to_s2_and_back {
+    use super::*;
+
+    #[test]
+    fn then_the_mac_holds_the_pcs_line() {
+        let (machines, _s2) = pc_writes_while_the_mac_is_away();
+
+        assert!(log_texts(&machines.mac).contains(&PC_WHILE_AWAY.to_owned()));
+    }
+
+    #[test]
+    fn then_the_mac_holds_e1_in_p1() {
+        let (machines, _s2) = pc_writes_while_the_mac_is_away();
+
+        assert_eq!(e1_session(&machines.mac, None), "p1");
+    }
+
+    #[test]
+    fn then_the_pc_holds_its_line() {
+        let (machines, _s2) = pc_writes_while_the_mac_is_away();
+
+        assert!(log_texts(&machines.pc).contains(&PC_WHILE_AWAY.to_owned()));
+    }
+
+    #[test]
+    fn then_the_pc_holds_e1_in_p1() {
+        let (machines, _s2) = pc_writes_while_the_mac_is_away();
+
+        assert_eq!(e1_session(&machines.pc, None), "p1");
+    }
+
+    #[test]
+    fn then_the_pc_holds_the_line_the_mac_logged_on_s2() {
+        let (machines, _s2) = pc_writes_while_the_mac_is_away();
+
+        assert!(log_texts(&machines.pc).contains(&MAC_ON_S2.to_owned()));
+    }
+
+    #[test]
+    fn then_the_boxs_copy_of_the_mac_holds_the_pcs_line() {
+        let (machines, _s2) = pc_writes_while_the_mac_is_away();
+
+        assert!(copy_log_texts(&machines.bx, "mac2").contains(&PC_WHILE_AWAY.to_owned()));
+    }
+
+    #[test]
+    fn then_the_boxs_copy_of_the_mac_holds_e1_in_p1() {
+        let (machines, _s2) = pc_writes_while_the_mac_is_away();
+
+        assert_eq!(e1_session(&machines.bx, Some("mac2")), "p1");
+    }
+
+    #[test]
+    fn then_the_boxs_copy_of_the_mac_holds_the_line_the_mac_logged_on_s2() {
+        let (machines, _s2) = pc_writes_while_the_mac_is_away();
+
+        assert!(copy_log_texts(&machines.bx, "mac2").contains(&MAC_ON_S2.to_owned()));
+    }
+
+    #[test]
+    fn then_the_pc_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = pc_writes_while_the_mac_is_away();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.pc),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    /// A guard: it passes without the fix too.
+    #[test]
+    fn then_the_box_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = pc_writes_while_the_mac_is_away();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.bx),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    #[test]
+    fn then_the_pcs_replacement_lacks_no_row_or_operation() {
+        let (machines, _s2) = pc_writes_while_the_mac_is_away();
+
+        let status = data(&machines.pc, &["sync", "status"]);
+
+        assert_eq!(
+            [
+                &status["replaced"][0]["rows"],
+                &status["replaced"][0]["operations"]
+            ],
+            [&Value::from(0), &Value::from(0)],
+            "{status}"
+        );
+    }
+}
+
+/// The owner's decision of 2026-12-17, with a clash: the mac alone moves to
+/// s2, where it drops e1 and deletes it, while on s1 the pc moves e1 into
+/// p1; then the mac comes back to s1 as a new machine and every machine
+/// syncs. The machines, s2, and the operation of the pc's move.
+fn both_change_e1_while_the_mac_is_away() -> (OnS1, SyncService, String) {
+    let machines = on_s1(false);
+    let s2 = SyncService::start();
+    move_to(&machines.mac, &s2, "mac");
+    machines.mac.ok(&["sync", "now"]);
+    w(
+        &machines.mac,
+        "s1",
+        &["entry", "status", "e1", "dropped", "--reason", "Elsewhere."],
+    );
+    w(
+        &machines.mac,
+        "s1",
+        &["entry", "delete", "e1", "--reason", "Shipped."],
+    );
+    machines.mac.ok(&["sync", "now"]);
+    w(
+        &machines.pc,
+        "p1",
+        &[
+            "entry",
+            "move",
+            "e1",
+            "--to-session",
+            "p1",
+            "--reason",
+            TAKEN_OVER,
+        ],
+    );
+    let moved = last_op(&machines.pc);
+    machines.pc.ok(&["sync", "now"]);
+    machines.bx.ok(&["sync", "now"]);
+    move_to(&machines.mac, &machines.s1, "mac2");
+    machines.sync_all();
+    (machines, s2, moved)
+}
+
+/// The IDs of the sync conflicts `env` lists.
+fn conflict_ids(env: &Env) -> Vec<Value> {
+    conflicts_listed(env)
+        .iter()
+        .map(|conflict| conflict["id"].clone())
+        .collect()
+}
+
+/// The ID of the sync conflict the operation `op` raises where s1 numbered
+/// it: `sc<N>`, N its `seq` there.
+fn conflict_at(s1: &SyncService, op: &str) -> Value {
+    let seq: i64 = rusqlite::Connection::open(s1.database())
+        .unwrap()
+        .query_row("SELECT seq FROM operations WHERE op = ?1", [op], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    Value::from(format!("sc{seq}"))
+}
+
+/// The owner's decision of 2026-12-17: a clash between what the returning
+/// machine wrote away and what a machine that stayed wrote meanwhile is an
+/// ordinary sync conflict, which agents settle.
+mod given_the_mac_and_the_pc_change_e1_while_the_mac_alone_moves_to_s2_and_back {
+    use super::*;
+
+    #[test]
+    fn then_the_mac_lists_the_pcs_move_as_its_one_conflict() {
+        let (machines, _s2, moved) = both_change_e1_while_the_mac_is_away();
+
+        assert_eq!(
+            conflict_ids(&machines.mac),
+            [conflict_at(&machines.s1, &moved)]
+        );
+    }
+
+    #[test]
+    fn then_the_pc_lists_its_move_as_its_one_conflict() {
+        let (machines, _s2, moved) = both_change_e1_while_the_mac_is_away();
+
+        assert_eq!(
+            conflict_ids(&machines.pc),
+            [conflict_at(&machines.s1, &moved)]
+        );
+    }
+
+    #[test]
+    fn then_the_box_lists_the_pcs_move_as_its_one_conflict() {
+        let (machines, _s2, moved) = both_change_e1_while_the_mac_is_away();
+
+        assert_eq!(
+            conflict_ids(&machines.bx),
+            [conflict_at(&machines.s1, &moved)]
+        );
+    }
+
+    #[test]
+    fn then_the_pcs_conflict_keeps_its_move_to_apply_again() {
+        let (machines, _s2, moved) = both_change_e1_while_the_mac_is_away();
+
+        let conn = rusqlite::Connection::open(machines.pc.data.join("orcnotes.db")).unwrap();
+        let held: Vec<String> = conn
+            .prepare("SELECT held_with FROM sync_conflicts")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+
+        assert!(held.iter().any(|held| held.contains(&moved)), "{held:?}");
+    }
+
+    #[test]
+    fn when_the_pc_drops_it_then_the_mac_lists_no_conflict() {
+        let (machines, _s2, moved) = both_change_e1_while_the_mac_is_away();
+        let id = conflict_at(&machines.s1, &moved);
+        data(
+            &machines.pc,
+            &[
+                "sync",
+                "settle",
+                id.as_str().unwrap(),
+                "--drop",
+                "--reason",
+                "The mac deleted e1 while away.",
+            ],
+        );
+
+        machines.sync_all();
+
+        assert_eq!(conflict_ids(&machines.mac), Vec::<Value>::new());
+    }
+}
+
+/// The line the pc logs in p1 after the returned mac caught up on s1 and
+/// before s1 numbers the mac's share.
+const PC_BEFORE_THE_SHARE: &str = "The pc, before s1 numbers the mac's share.";
+
+/// The owner's decision of 2026-12-17, as a write races the share: the mac
+/// alone moves to s2, logs a line in s1 there, and comes back to s1 as a
+/// new machine; s1 refuses its share at first, so the mac catches up and
+/// keeps the share waiting, while the pc logs a line in p1 that s1 numbers
+/// first; then s1 takes the share and every machine syncs. The machines and
+/// s2, kept running.
+fn pc_writes_before_s1_numbers_the_macs_share() -> (OnS1, SyncService) {
+    let machines = on_s1(false);
+    let s2 = SyncService::start();
+    move_to(&machines.mac, &s2, "mac");
+    machines.mac.ok(&["sync", "now"]);
+    data(
+        &machines.mac,
+        &["--session", "s1", "log", "add", MAC_ON_S2, "--no-promise"],
+    );
+    machines.mac.ok(&["sync", "now"]);
+    move_to(&machines.mac, &machines.s1, "mac2");
+    machines.s1.execute(
+        "CREATE TRIGGER hold_shares BEFORE INSERT ON operations
+          WHEN NEW.kind = 'workspace.snapshot'
+         BEGIN SELECT RAISE(ABORT, 'held for the test'); END",
+    );
+    machines.mac.run(&["sync", "now"]);
+    data(
+        &machines.pc,
+        &[
+            "--session",
+            "p1",
+            "log",
+            "add",
+            PC_BEFORE_THE_SHARE,
+            "--no-promise",
+        ],
+    );
+    machines.pc.ok(&["sync", "now"]);
+    machines.s1.execute("DROP TRIGGER hold_shares");
+    machines.sync_all();
+    machines.sync_all();
+    (machines, s2)
+}
+
+/// The owner's decision of 2026-12-17: a write a machine that stayed makes
+/// after the returning machine caught up, which the service numbers before
+/// the returning machine's share, is kept too.
+mod given_the_pc_writes_before_s1_numbers_the_returned_macs_share {
+    use super::*;
+
+    #[test]
+    fn then_the_pc_holds_its_line() {
+        let (machines, _s2) = pc_writes_before_s1_numbers_the_macs_share();
+
+        assert!(log_texts(&machines.pc).contains(&PC_BEFORE_THE_SHARE.to_owned()));
+    }
+
+    #[test]
+    fn then_the_mac_holds_the_pcs_line() {
+        let (machines, _s2) = pc_writes_before_s1_numbers_the_macs_share();
+
+        assert!(log_texts(&machines.mac).contains(&PC_BEFORE_THE_SHARE.to_owned()));
+    }
+
+    #[test]
+    fn then_the_boxs_copy_of_the_mac_holds_the_pcs_line() {
+        let (machines, _s2) = pc_writes_before_s1_numbers_the_macs_share();
+
+        assert!(copy_log_texts(&machines.bx, "mac2").contains(&PC_BEFORE_THE_SHARE.to_owned()));
+    }
+
+    #[test]
+    fn then_the_pc_holds_the_line_the_mac_logged_on_s2() {
+        let (machines, _s2) = pc_writes_before_s1_numbers_the_macs_share();
+
+        assert!(log_texts(&machines.pc).contains(&MAC_ON_S2.to_owned()));
+    }
+
+    #[test]
+    fn then_the_pc_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = pc_writes_before_s1_numbers_the_macs_share();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.pc),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+}
