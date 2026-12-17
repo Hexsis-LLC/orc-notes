@@ -783,6 +783,37 @@ mod given_a_live_machine_whose_share_waits_for_its_catch_up {
         }
         assert_eq!(sent.len(), 2, "{sent:?}");
     }
+
+    /// Round 4 of #268's review, N7: a share that keeps failing, as while
+    /// the database refuses it, is logged once, not on every keep-alive.
+    #[test]
+    fn when_its_share_keeps_failing_then_the_worker_logs_why_once() {
+        let (connected, _gid) = setup();
+        rusqlite::Connection::open(
+            connected
+                .state
+                .dir()
+                .join(orcnotes_core::store::DATABASE_FILE),
+        )
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER no_share BEFORE INSERT ON sync_outbox
+             BEGIN SELECT RAISE(ABORT, 'held for the test'); END;",
+        )
+        .unwrap();
+        let logs = tempfile::tempdir().unwrap();
+        let log = orcnotes_desktop::applog::open(logs.path()).unwrap();
+
+        start_worker(&connected.state);
+        std::thread::sleep(Duration::from_millis(1500));
+
+        let lines = std::fs::read_to_string(log)
+            .unwrap()
+            .lines()
+            .filter(|line| line.contains("held for the test"))
+            .count();
+        assert_eq!(lines, 1);
+    }
 }
 
 mod given_a_live_worker_whose_machine_the_cli_disconnects {
