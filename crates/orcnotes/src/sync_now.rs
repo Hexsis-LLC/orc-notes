@@ -158,25 +158,51 @@ pub fn sync_now(files: &Files, timeouts: Timeouts) -> Result<Synced> {
     // operation, so one this version can read or apply goes on.
     copies::restart_stopped(files, timeouts)?;
     let queued = waiting(files)?;
-    let caught = copies::catch_up(files, timeouts)?;
+    let mut caught = copies::catch_up(files, timeouts)?;
     if let Some(stop) = &caught.update_required {
         return Err(update_required(files, stop));
     }
     // Caught up, this machine shares what waited for it to catch up on a
     // service it returned to (the owner's decision of 2026-12-17).
-    crate::linked::share_due(files.dir())?;
+    let shared = crate::linked::share_due(files.dir())?;
     // What the catch-up recorded goes now too, as a linked workspace's
     // `workspace.link` once another service's first snapshot of it replaced
     // it here (sync-service FR-041), and counts as sent. The catch-up went
     // through, so a send that fails here only leaves it waiting, for the
     // next send, as a write's own send does (#251's review, L4).
     let recorded = waiting(files)?;
+    let mut sent_after = 0;
     if recorded > queued {
         send::send(files, timeouts, true);
+        let left = waiting(files)?;
+        sent_after += recorded.saturating_sub(left);
+        // The shares it just sent come back once more, so this one `sync
+        // now` takes back its own share of a workspace it links, which a
+        // write to it waits for, and the refusal's "run `orcnotes sync
+        // now`, then write again" holds even when the next command skips
+        // its catch-up, as while an app is live or within 30 seconds of a
+        // failed request (round 4 of #268's review, N4). What that records
+        // goes too.
+        if shared > 0 && left < recorded {
+            let again = copies::catch_up(files, timeouts)?;
+            if let Some(stop) = &again.update_required {
+                return Err(update_required(files, stop));
+            }
+            caught.received += again.received;
+            caught.applied += again.applied;
+            caught.cursor = again.cursor;
+            caught.rebuilt |= again.rebuilt;
+            caught.ignored.extend(again.ignored);
+            let before = waiting(files)?;
+            if before > left {
+                send::send(files, timeouts, true);
+            }
+            sent_after += before.saturating_sub(waiting(files)?);
+        }
     }
     let waiting = waiting(files)?;
     Ok(Synced {
-        sent: waiting_before.saturating_sub(queued) + recorded.saturating_sub(waiting),
+        sent: waiting_before.saturating_sub(queued) + sent_after,
         received: caught.received,
         applied: caught.applied,
         waiting,
