@@ -316,6 +316,14 @@ pub fn raise(
         seq,
         envelope: serde_json::to_string(envelope)?,
     }];
+    // A refusal of the database itself says what clashed in words, never
+    // quoting the database (round 5 of #268's review, H5).
+    let message = if error.code == ErrorCode::Storage && error.message.starts_with("database error")
+    {
+        "it clashes with a row this database already holds where the sync service ordered it, so it didn't apply here".to_owned()
+    } else {
+        error.message.clone()
+    };
     conn.execute(
         "INSERT INTO sync_conflicts
              (number, seq, op, workspace_id, session_id, code, message, held_with, raised_at)
@@ -328,7 +336,7 @@ pub fn raise(
             workspace_id,
             session_id,
             error.code.as_str(),
-            error.message,
+            message,
             serde_json::to_string(&held)?,
             raised_at
         ],

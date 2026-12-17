@@ -627,14 +627,31 @@ fn keep_recorded(tx: &Connection, replaying: &Replaying, before: &Before) -> Res
         )?;
     }
     for checkpoint in &recorded.checkpoints {
+        // A checkpoint this database already holds, as one a share
+        // brought, stays as it is; one whose number the session gave
+        // another checkpoint since, as on a share that lacked the write,
+        // takes the session's next number, rather than failing the write on
+        // one machine and not another (round 5 of #268's review, H5).
+        if id_of("SELECT id FROM checkpoints WHERE gid = ?1", &checkpoint.gid)?.is_some() {
+            continue;
+        }
+        let session = session_id(&checkpoint.session.gid)?;
+        let number: i64 = tx.query_row(
+            "SELECT CASE WHEN EXISTS (
+                        SELECT 1 FROM checkpoints WHERE session_id = ?1 AND number = ?2)
+                    THEN (SELECT MAX(number) + 1 FROM checkpoints WHERE session_id = ?1)
+                    ELSE ?2 END",
+            params![session, checkpoint.number],
+            |row| row.get(0),
+        )?;
         tx.execute(
             "INSERT INTO checkpoints
                  (session_id, number, opened_at, opened_by, opened_write_count,
                   opened_log_mark, gid)
              VALUES (?1, ?2, ?3, ?4, ?5, (SELECT MAX(id) FROM log_lines), ?6)",
             params![
-                session_id(&checkpoint.session.gid)?,
-                checkpoint.number,
+                session,
+                number,
                 checkpoint.opened_at,
                 checkpoint.opened_by,
                 checkpoint.opened_write_count,
