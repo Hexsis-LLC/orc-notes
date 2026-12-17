@@ -4,6 +4,7 @@
 
 use orcnotes_core::sync::identity;
 use rusqlite::Connection;
+use tempfile::TempDir;
 
 /// The pc's identity on s1, which s1 still lists.
 const PC_ON_S1: &str = "0193a1b2-0000-7000-8000-00000000001a";
@@ -13,18 +14,37 @@ const PC_ON_S2: &str = "0193a1b2-0000-7000-8000-00000000001b";
 const BOX_ON_S1: &str = "0193a1b2-0000-7000-8000-00000000002a";
 /// The box's identity on s1 after the admin added it again.
 const BOX_AGAIN_ON_S1: &str = "0193a1b2-0000-7000-8000-00000000002b";
+const AT: &str = "2026-12-17T10:00:00.000Z";
 
-/// A database with the tables the identities, sessions and entries live
-/// in.
-fn database() -> Connection {
-    let conn = Connection::open_in_memory().unwrap();
-    conn.execute_batch(
-        "CREATE TABLE sync_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-         CREATE TABLE machines (id INTEGER PRIMARY KEY, gid TEXT NOT NULL);
-         CREATE TABLE sessions (id INTEGER PRIMARY KEY, machine_id INTEGER);",
+/// A database at the current schema, in its folder, with the workspace
+/// `repo` and the pc's s1 identity, on which session 1 runs.
+fn database() -> (TempDir, Connection) {
+    let dir = tempfile::tempdir().unwrap();
+    drop(orcnotes_core::Store::open(dir.path()).unwrap());
+    let conn = Connection::open(dir.path().join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+    orcnotes_core::sync::scope::register(&conn).unwrap();
+    conn.execute(
+        "INSERT INTO workspaces (id, name, created_at) VALUES (1, 'repo', ?1)",
+        [AT],
     )
     .unwrap();
-    conn
+    machine(&conn, 1, PC_ON_S1);
+    conn.execute(
+        "INSERT INTO sessions (id, workspace_id, name, harness, created_at, last_activity_at, machine_id)
+         VALUES (1, 1, 'p1', 'codex', ?1, ?1, 1)",
+        [AT],
+    )
+    .unwrap();
+    (dir, conn)
+}
+
+/// Records the machine row `id` with the identity `gid`.
+fn machine(conn: &Connection, id: i64, gid: &str) {
+    conn.execute(
+        "INSERT INTO machines (id, gid, name, kind, added_at) VALUES (?1, ?2, 'pc', 'connected', ?3)",
+        rusqlite::params![id, gid, AT],
+    )
+    .unwrap();
 }
 
 /// The identity session `session` runs on.
@@ -38,46 +58,87 @@ fn machine_of(conn: &Connection, session: i64) -> String {
 }
 
 /// Back on s1, which lists the pc's s1 identity: on s2 the pc's link took
-/// it over to its s2 identity, which session 1 runs on as the pc's, and on
-/// s1 the box's was taken over before this machine left.
+/// it over to its s2 identity, and on s1 the box's was taken over before
+/// this machine left.
 mod given_a_successor_for_an_identity_s1_lists {
     use super::*;
 
-    fn act() -> Connection {
-        let conn = database();
-        conn.execute("INSERT INTO machines (id, gid) VALUES (1, ?1)", [PC_ON_S1])
-            .unwrap();
-        conn.execute("INSERT INTO sessions (id, machine_id) VALUES (1, 1)", [])
-            .unwrap();
+    fn act() -> (TempDir, Connection) {
+        let (dir, conn) = database();
         identity::record_successor(&conn, PC_ON_S1, PC_ON_S2).unwrap();
         identity::record_successor(&conn, BOX_ON_S1, BOX_AGAIN_ON_S1).unwrap();
 
         identity::keep_listed_whole(&conn, &[PC_ON_S1.to_owned()]).unwrap();
 
-        conn
+        (dir, conn)
     }
 
     #[test]
     fn then_the_listed_identity_is_itself() {
-        let conn = act();
+        let (_dir, conn) = act();
 
         assert_eq!(identity::current_of(&conn, PC_ON_S1).unwrap(), PC_ON_S1);
     }
 
     #[test]
     fn then_the_session_runs_on_the_identity_that_took_over_from_it() {
-        let conn = act();
+        let (_dir, conn) = act();
 
         assert_eq!(machine_of(&conn, 1), PC_ON_S2);
     }
 
     #[test]
     fn then_an_identity_s1_no_longer_lists_keeps_its_successor() {
-        let conn = act();
+        let (_dir, conn) = act();
 
         assert_eq!(
             identity::current_of(&conn, BOX_ON_S1).unwrap(),
             BOX_AGAIN_ON_S1
         );
+    }
+}
+
+/// Round 1 of #268's review, H1: as above, but a session the pc started on
+/// s2 gave the database a machine row for the pc's s2 identity too.
+mod given_a_successor_with_its_own_machine_row {
+    use super::*;
+
+    fn act() -> (TempDir, Connection, orcnotes_core::Result<()>) {
+        let (dir, conn) = database();
+        machine(&conn, 2, PC_ON_S2);
+        identity::record_successor(&conn, PC_ON_S1, PC_ON_S2).unwrap();
+
+        let kept = identity::keep_listed_whole(&conn, &[PC_ON_S1.to_owned()]);
+
+        (dir, conn, kept)
+    }
+
+    #[test]
+    fn then_it_keeps_the_identity_whole() {
+        let (_dir, _conn, kept) = act();
+
+        assert!(kept.is_ok(), "{kept:?}");
+    }
+
+    #[test]
+    fn then_the_session_runs_on_the_successors_row() {
+        let (_dir, conn, _) = act();
+
+        assert_eq!(machine_of(&conn, 1), PC_ON_S2);
+    }
+
+    #[test]
+    fn then_one_machine_row_names_the_successor() {
+        let (_dir, conn, _) = act();
+
+        let rows: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM machines WHERE gid = ?1",
+                [PC_ON_S2],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        assert_eq!(rows, 1);
     }
 }

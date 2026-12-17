@@ -112,3 +112,36 @@ mod given_a_wait_recorded_before_it_held_the_owning_machine {
         assert!(takes);
     }
 }
+
+/// Round 1 of #268's review, L4: on the sharing machine's own database,
+/// where every earlier identity of this machine is this machine, a share
+/// naming another of its identities as `prior` is of another switch.
+mod given_the_sharing_machines_own_wait {
+    use super::*;
+
+    /// This machine's identity on s1 now.
+    const ME_NOW: &str = "0193a1b2-0000-7000-8000-00000000004a";
+    /// Its identity on s2, which it left.
+    const ME_ON_S2: &str = "0193a1b2-0000-7000-8000-00000000004b";
+    /// Its identity on s2 on an earlier stay there.
+    const ME_EARLIER_ON_S2: &str = "0193a1b2-0000-7000-8000-00000000004c";
+
+    #[test]
+    fn when_a_share_names_its_identity_on_an_earlier_stay_then_it_is_not_taken() {
+        let conn = database();
+        conn.execute(
+            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+            [orcnotes_core::instruction::THIS_MACHINE, ME_NOW],
+        )
+        .unwrap();
+        identity::record(&conn, ME_NOW, "s1").unwrap();
+        identity::record(&conn, ME_ON_S2, "s2").unwrap();
+        identity::record(&conn, ME_EARLIER_ON_S2, "s2").unwrap();
+
+        let takes = waiting(Some(ME_ON_S2))
+            .takes(&conn, &share(true, Some(ME_EARLIER_ON_S2)))
+            .unwrap();
+
+        assert!(!takes);
+    }
+}

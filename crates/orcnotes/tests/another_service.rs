@@ -2936,3 +2936,211 @@ mod given_every_machine_moves_to_s2_and_back_to_s1_with_a_large_entry {
         assert_eq!(logged["ok"], true, "{logged}");
     }
 }
+
+/// Round 1 of #268's review, H1: on s2 the pc starts p2, so the mac's
+/// database holds a machine row for the pc's s2 identity before every
+/// machine returns to s1.
+mod given_the_pc_starts_a_session_on_s2_before_every_machine_returns_to_s1 {
+    use super::*;
+
+    const IN_P2: &str = "The pc, in p2 back on s1.";
+
+    /// The machines, s2, and the mac's connect back to s1, with `--json`.
+    fn act() -> (OnS1, SyncService, Value) {
+        let machines = on_s1(false);
+        let s2 = all_move_to_s2(&machines);
+        machines
+            .pc
+            .ok(&["session", "start", "p2", "--harness", "codex"]);
+        machines.pc.ack_pending("p2");
+        machines.sync_all();
+        machines
+            .mac
+            .ok(&["sync", "disconnect", "--reason", "Moving back to s1."]);
+        let (_, token) = machines.s1.add_machine("mac2");
+        let args = connect_args(&machines.s1, &token);
+        let connected = envelope(
+            &machines.mac,
+            &args.iter().map(String::as_str).collect::<Vec<_>>(),
+        );
+        (machines, s2, connected)
+    }
+
+    #[test]
+    fn when_the_mac_connects_back_to_s1_then_it_connects() {
+        let (_machines, _s2, connected) = act();
+
+        assert_eq!(connected["ok"], true, "{connected}");
+    }
+
+    #[test]
+    fn when_the_pc_follows_and_logs_a_line_in_p2_then_it_is_written() {
+        let (machines, _s2, connected) = act();
+        assert!(
+            connected["ok"] == true,
+            "precondition: connect: {connected}"
+        );
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &machines.s1, "pc2");
+        machines.sync_all();
+
+        let logged = envelope(&machines.pc, &["--session", "p2", "log", "add", IN_P2]);
+
+        assert_eq!(logged["ok"], true, "{logged}");
+    }
+}
+
+/// Round 1 of #268's review, H2: the pc pauses on s1; s1 removes the mac,
+/// which connects again as a new machine there and links `repo` again,
+/// unseen by the pc; then the mac and the pc move to s2.
+mod given_the_pc_pauses_while_s1_adds_the_mac_again_before_both_move_to_s2 {
+    use super::*;
+
+    /// The machines and s2, kept running.
+    fn act() -> (OnS1, SyncService) {
+        let machines = on_s1(false);
+        machines
+            .pc
+            .ok(&["sync", "disconnect", "--reason", "A pause."]);
+        machines.s1.remove(&machines.mac_uid);
+        machines.mac.ok(&["sync", "status"]);
+        let (_, token) = machines.s1.add_machine("mac2");
+        connect(&machines.mac, &machines.s1, &token);
+        machines.mac.ok(&["sync", "now"]);
+        let s2 = SyncService::start();
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        let (_, token) = s2.add_machine("pc");
+        connect(&machines.pc, &s2, &token);
+        for env in [&machines.pc, &machines.mac, &machines.pc] {
+            env.ok(&["sync", "now"]);
+        }
+        (machines, s2)
+    }
+
+    #[test]
+    fn when_the_pc_logs_a_line_in_p1_then_it_is_written() {
+        let (machines, _s2) = act();
+
+        let logged = envelope(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+
+        assert_eq!(logged["ok"], true, "{logged}");
+    }
+
+    #[test]
+    fn then_the_pc_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.pc),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+}
+
+/// Round 1 of #268's review, H3: the mac moves to s2 and back to s1 before
+/// the pc moves to s2, so nothing links `repo` on s2 when the mac leaves it
+/// and it shares `repo` on s1 unlinked; then the pc moves to s2 and back.
+/// The box stays on s1.
+mod given_the_mac_returns_to_s1_before_the_pc_moves_to_s2 {
+    use super::*;
+
+    /// The machines and s2, kept running.
+    fn act() -> (OnS1, SyncService) {
+        let machines = on_s1(false);
+        let s2 = SyncService::start();
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.mac, &machines.s1, "mac2");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &s2, "pc");
+        machines.pc.ok(&["sync", "now"]);
+        move_to(&machines.pc, &machines.s1, "pc2");
+        machines.sync_all();
+        (machines, s2)
+    }
+
+    #[test]
+    fn when_the_pc_logs_a_line_in_p1_then_it_is_written() {
+        let (machines, _s2) = act();
+
+        let logged = envelope(&machines.pc, &["--session", "p1", "log", "add", LINE]);
+
+        assert_eq!(logged["ok"], true, "{logged}");
+    }
+
+    #[test]
+    fn then_the_pc_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.pc),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    #[test]
+    fn then_the_box_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.bx),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+}
+
+/// Round 1 of #268's review, L2: after the round trip of #266, the box's
+/// copies stop to be rebuilt from s1's first operation at its next sync.
+mod given_every_machine_moves_to_s2_and_back_to_s1_when_the_boxs_copies_are_rebuilt {
+    use super::*;
+
+    /// The machines and s2, kept running, after the box's rebuild.
+    fn act() -> (OnS1, SyncService) {
+        let machines = on_s1(false);
+        let s2 = all_move_to_s2(&machines);
+        move_to(&machines.mac, &machines.s1, "mac2");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &machines.s1, "pc2");
+        machines.pc.ok(&["sync", "now"]);
+        move_to(&machines.bx, &machines.s1, "box2");
+        machines.sync_all();
+        let copies = machines.bx.data.join("sync").join("machines");
+        for copy in std::fs::read_dir(&copies).unwrap().flatten() {
+            let conn =
+                rusqlite::Connection::open(copy.path().join(orcnotes_core::store::DATABASE_FILE))
+                    .unwrap();
+            let stopped = serde_json::json!({
+                "machine": copy.file_name().to_string_lossy(),
+                "seq": 1,
+                "why": "Rebuilt for the test.",
+                "version": orcnotes::copies::REBUILD,
+            });
+            conn.execute(
+                "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [stopped.to_string()],
+            )
+            .unwrap();
+        }
+        machines.bx.ok(&["sync", "now"]);
+        (machines, s2)
+    }
+
+    #[test]
+    fn then_the_box_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.bx),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    #[test]
+    fn then_the_box_holds_repo_once() {
+        let (machines, _s2) = act();
+
+        assert_eq!(repos_listed(&machines.bx), 1);
+    }
+}
