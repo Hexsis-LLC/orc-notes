@@ -209,9 +209,68 @@ pub struct Replaced {
     pub seq: i64,
     /// When this machine replaced it.
     pub at: String,
+    /// What the three counts count, by global ID or operation ID, so a
+    /// later replacement counts again what's still lacked
+    /// ([`recount_replaced`]). A replacement logged before these were kept
+    /// has none, and keeps its counts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lacked_rows: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lacked_operations: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unsettled_items: Vec<String>,
 }
 
 const REPLACED_PREFIX: &str = "replaced:";
+
+/// Counts again what each replacement of the workspace with global ID `gid`
+/// logged here lacked, once another snapshot has replaced it: a later share
+/// of the same switch may hold what an earlier one lacked, as one sent
+/// again after a write the first lacked, so `sync status` reports only
+/// what's still lacked (round 4 of #268's review, N3).
+pub fn recount_replaced(conn: &Connection, gid: &str) -> Result<()> {
+    let logged: Vec<(String, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT key, value FROM sync_state WHERE substr(key, 1, ?1) = ?2 ORDER BY rowid",
+        )?;
+        let prefix = format!("{REPLACED_PREFIX}{gid}:");
+        stmt.query_map(params![prefix.len() as i64, prefix], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?
+    };
+    for (key, text) in logged {
+        let Ok(mut replaced) = serde_json::from_str::<Replaced>(&text) else {
+            continue;
+        };
+        let set = |ids: &[String]| {
+            ids.iter()
+                .cloned()
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        let (rows, operations, settled_items) = crate::sync::snapshot::still_lacked(
+            conn,
+            gid,
+            &set(&replaced.lacked_rows),
+            &set(&replaced.lacked_operations),
+            &set(&replaced.unsettled_items),
+        )?;
+        if !replaced.lacked_rows.is_empty() {
+            replaced.rows = rows;
+        }
+        if !replaced.lacked_operations.is_empty() {
+            replaced.operations = operations;
+        }
+        if !replaced.unsettled_items.is_empty() {
+            replaced.settled_items = settled_items;
+        }
+        conn.execute(
+            "UPDATE sync_state SET value = ?2 WHERE key = ?1",
+            params![key, serde_json::to_string(&replaced)?],
+        )?;
+    }
+    Ok(())
+}
 
 /// Logs `replaced`, of the workspace with global ID `gid`.
 pub fn log_replaced(conn: &Connection, gid: &str, replaced: &Replaced) -> Result<()> {

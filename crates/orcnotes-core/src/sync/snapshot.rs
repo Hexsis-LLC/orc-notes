@@ -872,7 +872,7 @@ fn remove_rows(conn: &Connection, workspace: i64, conflicts: Conflicts) -> Resul
 
 /// What this machine held of a workspace that a snapshot replacing it lacks
 /// (sync-service FR-041).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Lacked {
     /// The workspace's rows with a global ID that the snapshot lacks, a
     /// checkpoint's and its items' included.
@@ -882,6 +882,12 @@ pub struct Lacked {
     pub operations: i64,
     /// The checkpoint items settled here that the snapshot holds unsettled.
     pub settled_items: i64,
+    /// What each count counts, by global ID or operation ID, so a later
+    /// replacement can count again what's still lacked
+    /// ([`still_lacked`]).
+    pub row_gids: BTreeSet<String>,
+    pub operation_ids: BTreeSet<String>,
+    pub settled_item_gids: BTreeSet<String>,
 }
 
 /// Replaces the workspace a snapshot is of with the snapshot, on another
@@ -1021,20 +1027,24 @@ fn lacked(conn: &Connection, workspace: i64, snapshot: &WorkspaceSnapshot) -> Re
         }
         if columns_of(conn, name)?.contains("gid") {
             let there = texts(theirs(name, "gid"));
-            lacked.rows += ours(select, "gid", &unheld(name)?)?
-                .iter()
-                .filter(|gid| !there.contains(*gid))
-                .count() as i64;
+            lacked.row_gids.extend(
+                ours(select, "gid", &unheld(name)?)?
+                    .into_iter()
+                    .filter(|gid| !there.contains(gid)),
+            );
         }
         if crate::schema::HISTORY_TABLES.contains(name) {
             operations_here.extend(ours(select, "op", "")?);
             operations_there.extend(texts(theirs(name, "op")));
         }
     }
-    lacked.operations = operations_here
+    lacked.rows = lacked.row_gids.len() as i64;
+    lacked.operation_ids = operations_here
         .difference(&operations_there)
         .filter(|op| !held.contains(*op))
-        .count() as i64;
+        .cloned()
+        .collect();
+    lacked.operations = lacked.operation_ids.len() as i64;
     let unsettled_there: BTreeSet<String> = {
         let gids = theirs("checkpoint_items", "gid");
         let settled = theirs("checkpoint_items", "settled_at");
@@ -1049,11 +1059,69 @@ fn lacked(conn: &Connection, workspace: i64, snapshot: &WorkspaceSnapshot) -> Re
         .find(|(name, _)| *name == "checkpoint_items")
         .map(|(_, select)| *select)
         .unwrap_or_default();
-    lacked.settled_items = ours(checkpoint_items, "gid", " AND settled_at IS NOT NULL")?
-        .iter()
-        .filter(|gid| unsettled_there.contains(*gid))
-        .count() as i64;
+    lacked.settled_item_gids = ours(checkpoint_items, "gid", " AND settled_at IS NOT NULL")?
+        .into_iter()
+        .filter(|gid| unsettled_there.contains(gid))
+        .collect();
+    lacked.settled_items = lacked.settled_item_gids.len() as i64;
     Ok(lacked)
+}
+
+/// How much of what a replacement of the workspace with global ID `gid`
+/// lacked, by global ID or operation ID, the workspace still lacks here:
+/// its rows, its operations, and its checkpoint items still unsettled. A
+/// later share of the same switch that replaces it again may restore them,
+/// as one sent again after a write it lacked (round 4 of #268's review,
+/// N3).
+pub fn still_lacked(
+    conn: &Connection,
+    gid: &str,
+    rows: &BTreeSet<String>,
+    operations: &BTreeSet<String>,
+    settled_items: &BTreeSet<String>,
+) -> Result<(i64, i64, i64)> {
+    let Some(workspace): Option<i64> = conn
+        .query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
+            row.get(0)
+        })
+        .optional()?
+    else {
+        return Ok((
+            rows.len() as i64,
+            operations.len() as i64,
+            settled_items.len() as i64,
+        ));
+    };
+    let ours = |select: &str, column: &str, filter: &str| -> Result<BTreeSet<String>> {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {column} FROM ({select}) WHERE {column} IS NOT NULL{filter}"
+        ))?;
+        Ok(stmt
+            .query_map([workspace], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    };
+    let mut rows_here = BTreeSet::new();
+    let mut operations_here = BTreeSet::new();
+    let mut unsettled_here = BTreeSet::new();
+    for (name, select) in TABLES {
+        if *name == "machines" {
+            continue;
+        }
+        if columns_of(conn, name)?.contains("gid") {
+            rows_here.extend(ours(select, "gid", "")?);
+        }
+        if crate::schema::HISTORY_TABLES.contains(name) {
+            operations_here.extend(ours(select, "op", "")?);
+        }
+        if *name == "checkpoint_items" {
+            unsettled_here.extend(ours(select, "gid", " AND settled_at IS NULL")?);
+        }
+    }
+    Ok((
+        rows.difference(&rows_here).count() as i64,
+        operations.difference(&operations_here).count() as i64,
+        settled_items.intersection(&unsettled_here).count() as i64,
+    ))
 }
 
 /// Mirrors another machine's share in `conn` as rows: its global and

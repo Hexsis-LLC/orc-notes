@@ -670,6 +670,9 @@ impl<'a> Own<'a> {
             settled_items: lacked.settled_items,
             seq: op.seq,
             at: orcnotes_core::clock::now(),
+            lacked_rows: lacked.row_gids.into_iter().collect(),
+            lacked_operations: lacked.operation_ids.into_iter().collect(),
+            unsettled_items: lacked.settled_item_gids.into_iter().collect(),
         };
         let machine = snapshot.machine.clone();
         let written_at = snapshot.written_at.clone();
@@ -699,6 +702,8 @@ impl<'a> Own<'a> {
             if let Some(former_owner) = &former_owner {
                 orcnotes_core::sync::awaiting::record_former_owner(tx, gid, former_owner)?;
             }
+            // What an earlier replacement lacked may be back now.
+            orcnotes_core::sync::awaiting::recount_replaced(tx, gid)?;
             orcnotes_core::sync::awaiting::log_replaced(tx, gid, &logged)?;
             let id: i64 =
                 tx.query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
