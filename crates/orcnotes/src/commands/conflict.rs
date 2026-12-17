@@ -6,14 +6,17 @@ use crate::context::Context;
 use crate::holders::{Holdings, Machine};
 use crate::output::{CommandResult, Output};
 use orcnotes_core::sync::conflicts::{self, Conflict};
+use orcnotes_core::sync::later::{self, Beyond};
 use orcnotes_core::types::Reason;
 use orcnotes_core::{Error, ErrorCode, Result, clock};
 use serde_json::{Value, json};
 
-/// A conflict, and the copy it's in, when it's in one.
+/// A conflict, the copy it's in, when it's in one, and, for an unsettled
+/// later share of a switch, what it holds beyond the workspace there.
 struct Listed {
     conflict: Conflict,
     copy: Option<Machine>,
+    share: Option<Beyond>,
 }
 
 /// `orcnotes sync show [<id>]`: every unsettled conflict here, or the one
@@ -62,25 +65,53 @@ fn everywhere(
     holdings: &Holdings,
     read: impl Fn(&rusqlite::Connection) -> Result<Vec<Conflict>>,
 ) -> Result<Vec<Listed>> {
+    let read = |conn: &rusqlite::Connection| {
+        read(conn)?
+            .into_iter()
+            .map(|conflict| {
+                let share = share_of(conn, &conflict)?;
+                Ok((conflict, share))
+            })
+            .collect::<Result<Vec<_>>>()
+    };
     let mut listed: Vec<Listed> = ctx
-        .read_db(&read)?
+        .read_db(read)?
         .into_iter()
-        .map(|conflict| Listed {
+        .map(|(conflict, share)| Listed {
             conflict,
             copy: None,
+            share,
         })
         .collect();
     for copy in &holdings.copies {
         // A copy that can't be read now is left out, as reads leave it.
-        let Ok(found) = copy.open().and_then(|mut store| store.read(&read)) else {
+        let Ok(found) = copy.open().and_then(|mut store| store.read(read)) else {
             continue;
         };
-        listed.extend(found.into_iter().map(|conflict| Listed {
+        listed.extend(found.into_iter().map(|(conflict, share)| Listed {
             conflict,
             copy: Some(copy.machine.clone()),
+            share,
         }));
     }
     Ok(listed)
+}
+
+/// What the later share an unsettled `WORKSPACE_SHARED_FIRST` conflict
+/// holds holds beyond the workspace in the database it's in: each row the
+/// workspace lacks, and each value it holds differently, beside the
+/// workspace's (round 5 of #268's review, M1).
+fn share_of(conn: &rusqlite::Connection, conflict: &Conflict) -> Result<Option<Beyond>> {
+    if conflict.code != ErrorCode::WorkspaceSharedFirst.as_str() || conflict.settled_at.is_some() {
+        return Ok(None);
+    }
+    let Some(held) = conflict.held.first() else {
+        return Ok(None);
+    };
+    let Ok(envelope) = orcnotes_core::sync::operation::Envelope::from_json(&held.envelope) else {
+        return Ok(None);
+    };
+    later::describe(conn, &envelope, conflict.number)
 }
 
 /// A machine's name, from its global ID.
@@ -140,6 +171,7 @@ fn to_json(listed: &Listed, holdings: &Holdings) -> Value {
         "commands": commands(listed, holdings),
         "earlier_identity": conflict.earlier_identity,
         "earlier_service": conflict.earlier_service,
+        "share": listed.share,
     })
 }
 
@@ -182,6 +214,22 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
         ),
         format!("  holds {}: {}", held.len(), held.join(", ")),
     ];
+    if let Some(share) = &listed.share {
+        for lacked in &share.lacked {
+            lines.push(format!("  lacked here: {}", lacked.what));
+        }
+        for change in &share.changed {
+            let verb = if change.clash {
+                "both changed; a redo keeps here's"
+            } else {
+                "a redo takes the share's"
+            };
+            lines.push(format!(
+                "  {} {}: here {}, in the share {} ({verb})",
+                change.what, change.field, change.here, change.share
+            ));
+        }
+    }
     if let Some(at) = &conflict.settled_at {
         lines.push(format!(
             "  settled ({}) at {at}",
