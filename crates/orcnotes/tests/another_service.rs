@@ -4566,7 +4566,8 @@ fn e2(env: &Env, machine: Option<&str>) -> Value {
     data(env, &args)["entry"].clone()
 }
 
-/// How many checkpoint items of p1 `env` holds unsettled.
+/// How many checklist items of p1's checkpoints `env` holds unsettled: the
+/// one the pc settles on s2, as its checkpoint's friction item stays open.
 fn unsettled_in_p1(env: &Env) -> i64 {
     rusqlite::Connection::open(env.data.join("orcnotes.db"))
         .unwrap()
@@ -4574,7 +4575,8 @@ fn unsettled_in_p1(env: &Env) -> i64 {
             "SELECT COUNT(*) FROM checkpoint_items i
                JOIN checkpoints c ON c.id = i.checkpoint_id
                JOIN sessions s ON s.id = c.session_id
-              WHERE s.name = 'p1' AND i.settled_at IS NULL",
+              WHERE s.name = 'p1' AND i.kind = 'checklist_open'
+                AND i.settled_at IS NULL",
             [],
             |row| row.get(0),
         )
@@ -4719,6 +4721,84 @@ mod given_the_pc_ticks_e2s_item_on_s2_after_it_removes_the_mac {
             e2(&machines.bx, Some("mac2"))["checklist"][0]["state"],
             "ticked"
         );
+    }
+}
+
+/// Round 5 of #268's review, H2: the pc relates e2 to e1 on s1, then, on s2
+/// once s2 has removed the mac, takes the link away.
+fn pc_unlinks_e2_on_s2() -> (OnS1, SyncService, Shares) {
+    after_s2_removes_the_mac(Removal {
+        prepare: &|machines| {
+            pc_adds_e2(machines);
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "entry",
+                    "link",
+                    "e2",
+                    "--related-to",
+                    "e1",
+                    "--reason",
+                    "They touch the same code.",
+                ],
+            );
+        },
+        on_s2: &|machines, _| {
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "entry",
+                    "unlink",
+                    "e2",
+                    "--related-to",
+                    "e1",
+                    "--reason",
+                    "They don't after all.",
+                ],
+            );
+            machines.pc.ok(&["sync", "now"]);
+        },
+        ..Removal::default()
+    })
+}
+
+/// Round 5 of #268's review, H2: a redo of the pc's share carries its
+/// removal of e2's link, a row the share lacks.
+mod given_the_pc_unlinks_e2_on_s2_after_it_removes_the_mac {
+    use super::*;
+
+    /// A guard: the link is there before the redo.
+    #[test]
+    fn then_the_macs_e2_is_still_related_to_e1() {
+        let (machines, _s2, _shares) = pc_unlinks_e2_on_s2();
+
+        assert_eq!(
+            e2(&machines.mac, None)["related_to"],
+            serde_json::json!(["e1"])
+        );
+    }
+
+    #[test]
+    fn when_the_pc_redoes_it_then_the_macs_e2_is_related_to_nothing() {
+        let (machines, _s2, shares) = pc_unlinks_e2_on_s2();
+
+        settle_the_pcs_share(&machines, &shares.pc, "--redo");
+
+        assert_eq!(e2(&machines.mac, None)["related_to"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn when_the_pc_redoes_it_then_the_macs_e1_is_related_to_nothing() {
+        let (machines, _s2, shares) = pc_unlinks_e2_on_s2();
+
+        settle_the_pcs_share(&machines, &shares.pc, "--redo");
+
+        let e1 = data(&machines.mac, &["entry", "show", "e1"]);
+        assert_eq!(e1["entry"]["related_to"], serde_json::json!([]));
     }
 }
 
