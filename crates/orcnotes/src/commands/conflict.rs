@@ -153,8 +153,13 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
         },
         None => "(not numbered yet: run `orcnotes sync now`)".to_owned(),
     };
-    let session = conflict.session_name.as_deref().unwrap_or("?");
     let machine = shown["machine"].as_str().unwrap_or("?");
+    // A later share of a switch holds no session (round 4 of #268's
+    // review, N2).
+    let held_by = match (&conflict.session, &conflict.session_name) {
+        (None, _) => format!("share by {machine}"),
+        (Some(_), session) => format!("session {} on {machine}", session.as_deref().unwrap_or("?")),
+    };
     let place = match &listed.copy {
         Some(copy) => format!(" in the copy of {}", copy.name),
         None => String::new(),
@@ -166,7 +171,7 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
         .collect();
     let mut lines = vec![
         format!(
-            "{id}  session {session} on {machine}, workspace '{}'{place}",
+            "{id}  {held_by}, workspace '{}'{place}",
             conflict.workspace_name
         ),
         format!(
@@ -250,8 +255,8 @@ pub fn settle(id: &str, redo: bool, reason: &str, ctx: &mut Context) -> CommandR
             Some(conflict) => Error::new(
                 ErrorCode::InvalidInput,
                 format!(
-                    "{id} was a sync conflict on the session '{}' on the earlier sync service: {EARLIER_SERVICE}",
-                    conflict.session_name.as_deref().unwrap_or("?")
+                    "{id} was a sync conflict on {} on the earlier sync service: {EARLIER_SERVICE}",
+                    holds(&conflict)
                 ),
             )
             .with_details(json!({
@@ -399,6 +404,15 @@ fn settle_here(ctx: &mut Context, number: i64, settlement: &str, redo: bool) -> 
     Ok(conflict)
 }
 
+/// What a conflict holds, for a message: its session, or, with none, a
+/// later share of a switch (round 4 of #268's review, N2).
+fn holds(conflict: &Conflict) -> String {
+    match (&conflict.session, &conflict.session_name) {
+        (None, _) => "a later share of the workspace".to_owned(),
+        (Some(_), session) => format!("the session '{}'", session.as_deref().unwrap_or("?")),
+    }
+}
+
 /// The refusal for settling a conflict of another machine's session here.
 fn on_other_machine(id: &str, conflict: &Conflict, holdings: &Holdings) -> Error {
     let machine = machine_of(holdings, conflict);
@@ -407,7 +421,8 @@ fn on_other_machine(id: &str, conflict: &Conflict, holdings: &Holdings) -> Error
         return Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "{id} holds the session '{session}': {}",
+                "{id} holds {}: {}",
+                holds(conflict),
                 earlier_identity_note(&machine)
             ),
         )
@@ -425,10 +440,16 @@ fn on_other_machine(id: &str, conflict: &Conflict, holdings: &Holdings) -> Error
             "run `orcnotes sync settle {id} --redo --reason <why>` or `--drop --reason <why>` on {machine}"
         )
     };
+    let only = if conflict.session.is_some() {
+        "that session's agent"
+    } else {
+        "that machine's agent"
+    };
     Error::new(
         ErrorCode::InvalidInput,
         format!(
-            "{id} holds the session '{session}' on {machine}, and only that session's agent settles it: {settles}"
+            "{id} holds {} on {machine}, and only {only} settles it: {settles}",
+            holds(conflict)
         ),
     )
     .with_details(json!({ "conflict": id, "machine": machine, "session": session }))

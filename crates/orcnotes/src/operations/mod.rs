@@ -779,6 +779,68 @@ pub fn replace_linked(
     (store, result)
 }
 
+/// Merges into the workspace here what a later share of a switch,
+/// `envelope`, holds beyond it, as the `redo` of its sync conflict does
+/// ([`orcnotes_core::sync::later::merge`]; the owner's decision of
+/// 2026-12-17). A share from an older schema is brought to this one first.
+pub fn merge_later_share(
+    mut store: orcnotes_core::Store,
+    envelope: &Envelope,
+    applied_at: &str,
+) -> (orcnotes_core::Store, Result<()>) {
+    let Operation::WorkspaceSnapshot(body) = &envelope.operation else {
+        return (
+            store,
+            Err(Error::new(
+                ErrorCode::Storage,
+                "the operation isn't a snapshot",
+            )),
+        );
+    };
+    let mut snapshot = body.args.clone();
+    if let Err(error) = orcnotes_core::sync::snapshot::migrate(&mut snapshot, envelope.schema) {
+        return (store, Err(error));
+    }
+    if body.args.workspace_gid() != envelope.workspace.as_deref() {
+        return (
+            store,
+            Err(Error::new(
+                ErrorCode::Storage,
+                "a snapshot's workspace isn't the one its operation names",
+            )),
+        );
+    }
+    let machine = scope::Machine {
+        gid: envelope.machine.clone(),
+        name: body.writer.name.clone(),
+        slot: body.writer.slot,
+    };
+    let writer = scope::Writer {
+        this: machine.clone(),
+        known: Vec::new(),
+        service: None,
+    };
+    let result = store.write_unscoped(|tx| {
+        scope::replay(
+            envelope.op.clone(),
+            envelope.written_at.clone(),
+            applied_at.to_owned(),
+            Some(writer),
+            Recorded::default(),
+            || {
+                orcnotes_core::sync::later::merge(tx, &snapshot, &machine)?;
+                // What an earlier replacement here logged as lacked may be
+                // back now (round 4 of #268's review, N3).
+                match &envelope.workspace {
+                    Some(gid) => orcnotes_core::sync::awaiting::recount_replaced(tx, gid),
+                    None => Ok(()),
+                }
+            },
+        )
+    });
+    (store, result)
+}
+
 fn replay_with(
     mut store: orcnotes_core::Store,
     envelope: &Envelope,

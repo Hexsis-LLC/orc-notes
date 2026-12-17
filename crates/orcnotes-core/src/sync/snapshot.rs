@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Each table a snapshot carries, in the order it applies, with the rows of
 /// workspace `?1` it selects.
-const TABLES: &[(&str, &str)] = &[
+pub(crate) const TABLES: &[(&str, &str)] = &[
     (
         "machines",
         "SELECT * FROM machines WHERE id IN (
@@ -137,7 +137,7 @@ const TABLES: &[(&str, &str)] = &[
 ];
 
 /// The columns that only the machine that holds a row keeps.
-const LOCAL_COLUMNS: &[&str] = &["repo_root", "received_at"];
+pub(crate) const LOCAL_COLUMNS: &[&str] = &["repo_root", "received_at"];
 
 /// The columns that mark a place in the log, which name the nearest earlier
 /// log line of the workspace when theirs isn't one.
@@ -148,7 +148,7 @@ const LOG_MARKS: &[(&str, &str)] = &[
 
 /// A table's references: column, the table it names, and whether the
 /// column may be null.
-fn references(conn: &Connection, table: &str) -> Result<Vec<(String, String, bool)>> {
+pub(crate) fn references(conn: &Connection, table: &str) -> Result<Vec<(String, String, bool)>> {
     let notnull: BTreeMap<String, bool> = {
         let mut stmt = conn.prepare(&format!(
             "SELECT name, \"notnull\" FROM pragma_table_info('{table}')"
@@ -171,7 +171,7 @@ fn references(conn: &Connection, table: &str) -> Result<Vec<(String, String, boo
 }
 
 /// Whether a table numbers its rows with an `id` column.
-fn has_id(conn: &Connection, table: &str) -> Result<bool> {
+pub(crate) fn has_id(conn: &Connection, table: &str) -> Result<bool> {
     Ok(conn
         .query_row(
             &format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = 'id' AND pk = 1"),
@@ -182,7 +182,7 @@ fn has_id(conn: &Connection, table: &str) -> Result<bool> {
         .is_some())
 }
 
-fn json(value: ValueRef<'_>) -> Value {
+pub(crate) fn json(value: ValueRef<'_>) -> Value {
     match value {
         ValueRef::Null => Value::Null,
         ValueRef::Integer(n) => Value::from(n),
@@ -424,7 +424,7 @@ pub fn keep_machine_share(conn: &Connection, machine: &str, share: &MachineSnaps
     Ok(())
 }
 
-fn sql_value(value: &Value) -> rusqlite::types::Value {
+pub(crate) fn sql_value(value: &Value) -> rusqlite::types::Value {
     match value {
         Value::Null => rusqlite::types::Value::Null,
         Value::Bool(b) => rusqlite::types::Value::Integer(i64::from(*b)),
@@ -437,7 +437,7 @@ fn sql_value(value: &Value) -> rusqlite::types::Value {
     }
 }
 
-fn refused(why: impl Into<String>) -> Error {
+pub(crate) fn refused(why: impl Into<String>) -> Error {
     Error::new(
         ErrorCode::Storage,
         format!("a snapshot was refused: {}", why.into()),
@@ -445,7 +445,7 @@ fn refused(why: impl Into<String>) -> Error {
 }
 
 /// The columns the receiving table has, from its own schema.
-fn columns_of(conn: &Connection, table: &str) -> Result<BTreeSet<String>> {
+pub(crate) fn columns_of(conn: &Connection, table: &str) -> Result<BTreeSet<String>> {
     let mut stmt = conn.prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))?;
     Ok(stmt
         .query_map([], |row| row.get(0))?
@@ -460,7 +460,7 @@ fn columns_of(conn: &Connection, table: &str) -> Result<BTreeSet<String>> {
 /// workspace, which every row with a workspace names; and its instructions
 /// are all workspace instructions. So a snapshot can only add its own
 /// workspace's rows, never touch one this machine has.
-fn check(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
+pub(crate) fn check(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
     let mut seen = BTreeSet::new();
     for table in &snapshot.tables {
         if !TABLES.iter().any(|(name, _)| *name == table.table) {
@@ -2277,23 +2277,58 @@ pub fn share_all_abandoning(
     })
 }
 
-/// Records this machine's share of the workspace `id`, global ID `gid`, as
-/// the operation `op`, written by `writer`: linked or not, naming the
-/// switches `prior`, with the workspace's sync conflicts this machine
-/// raised on the service ([`WorkspaceSnapshot::conflicts`]). A share naming
-/// switches makes this machine hold the workspace by it, unless another
-/// machine's share of the switch comes first, which it then takes.
-fn record_share(
+/// Records the share of the workspace `gid` that was due here, `due`, once
+/// another machine's share of the same switch has decided it, just before
+/// that share replaces it here: written by `writer`, from the workspace as
+/// this machine holds it, without what it hasn't had numbered yet, and
+/// logged as lost, so it applies as nothing where the service numbers it,
+/// after the share that decided it. What it holds beyond that share is a
+/// sync conflict there, on every machine, as any later share of the switch
+/// is ([`crate::sync::later`]), so nothing this machine wrote before it
+/// returned vanishes into only a backup (the owner's decision of
+/// 2026-12-17; round 4 of #268's review, N2). Its operation, if the
+/// workspace is here.
+pub fn record_late_share(
+    tx: &Connection,
+    writer: &crate::sync::scope::Writer,
+    due: &crate::sync::switch::Due,
+) -> Result<Option<String>> {
+    let Some(id): Option<i64> = tx
+        .query_row(
+            "SELECT id FROM workspaces WHERE gid = ?1",
+            [&due.workspace],
+            |row| row.get(0),
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let op = crate::sync::scope::new_gid();
+    let operation = share_operation(
+        tx,
+        writer,
+        id,
+        &due.workspace,
+        due.linked,
+        due.prior.clone(),
+    )?;
+    crate::sync::outbox::record_with_op(tx, Some(due.workspace.clone()), operation, op.clone())?;
+    crate::sync::awaiting::mark_lost(tx, &op, &due.workspace)?;
+    Ok(Some(op))
+}
+
+/// This machine's share of the workspace `id`, global ID `gid`, written by
+/// `writer`, linked or not, naming the switches `prior`, with the
+/// workspace's sync conflicts this machine raised on the service.
+fn share_operation(
     tx: &Connection,
     writer: &crate::sync::scope::Writer,
     id: i64,
     gid: &str,
-    op: String,
     linked: bool,
     prior: Vec<String>,
-) -> Result<()> {
+) -> Result<crate::sync::operation::Operation> {
     use crate::sync::operation::{self, Body, MachineInfo, New, Operation, Writer};
-    let switches = prior.clone();
     let body = Body {
         scrubbed: None,
         v: operation::BODY_VERSION,
@@ -2324,6 +2359,26 @@ fn record_share(
     };
     let mut operation = Operation::WorkspaceSnapshot(body);
     operation.set_body_version();
+    Ok(operation)
+}
+
+/// Records this machine's share of the workspace `id`, global ID `gid`, as
+/// the operation `op`, written by `writer`: linked or not, naming the
+/// switches `prior`, with the workspace's sync conflicts this machine
+/// raised on the service ([`WorkspaceSnapshot::conflicts`]). A share naming
+/// switches makes this machine hold the workspace by it, unless another
+/// machine's share of the switch comes first, which it then takes.
+fn record_share(
+    tx: &Connection,
+    writer: &crate::sync::scope::Writer,
+    id: i64,
+    gid: &str,
+    op: String,
+    linked: bool,
+    prior: Vec<String>,
+) -> Result<()> {
+    let switches = prior.clone();
+    let operation = share_operation(tx, writer, id, gid, linked, prior)?;
     // Until this machine's catch-up reaches its share, another machine's
     // operation of the workspace that arrives was numbered before it, so
     // the share lacks it, and the workspace is shared again

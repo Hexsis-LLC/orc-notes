@@ -252,11 +252,20 @@ impl<'a> Own<'a> {
             if first {
                 orcnotes_core::sync::awaiting::clear(tx, &gid, false)?;
             } else if orcnotes_core::sync::awaiting::take_lost(tx, &id)? {
+                // What it holds beyond the share that decided the workspace
+                // is a sync conflict, as on every machine (round 4 of #268's
+                // review, N2).
+                let share = match &whole {
+                    Some(whole) => whole.clone(),
+                    None => own_whole(tx, &id)?,
+                };
+                let now = orcnotes_core::clock::now();
+                orcnotes_core::sync::later::raise_if_beyond(tx, &share, op.seq, &now)?;
                 tx.execute(
                     "INSERT INTO sync_applied (seq, op, workspace, machine, kind, state, applied_at)
                      VALUES (?1, ?2, ?3, ?4, 'workspace.snapshot', 'noop', ?5)
                      ON CONFLICT DO NOTHING",
-                    rusqlite::params![op.seq, id, gid, machine, orcnotes_core::clock::now()],
+                    rusqlite::params![op.seq, id, gid, machine, now],
                 )?;
             } else {
                 return Ok(None);
@@ -453,6 +462,15 @@ impl<'a> Own<'a> {
                 let snapshot = snapshot.clone();
                 return self.replace(&gid, op, &snapshot, &applied_at);
             }
+            // A later share of the switch the workspace is held by here:
+            // what it holds beyond the share that decided it is a sync
+            // conflict, which every machine raises alike and agents settle
+            // (the owner's decision of 2026-12-17; round 4 of #268's review,
+            // N2).
+            self.store()?.write_unscoped(|tx| {
+                orcnotes_core::sync::later::raise_if_beyond(tx, snapshot, op.seq, &applied_at)
+                    .map(drop)
+            })?;
             return self.as_nothing(&gid, op, &snapshot.operation.kind());
         }
         // While this machine waits for another machine's share of a switch,
@@ -608,6 +626,21 @@ impl<'a> Own<'a> {
         }
         let files = orcnotes_core::sync::settings::Files::in_dir(self.data);
         let writer = orcnotes_core::sync::settings::writer(&files)?;
+        // This machine's own share of the switch, due once it caught up,
+        // is recorded now, from the workspace as it holds it, as lost: the
+        // service numbers it after the share that decided it, and what it
+        // holds beyond that is a sync conflict on every machine, rather than
+        // only in the backup (the owner's decision of 2026-12-17; round 4
+        // of #268's review, N2).
+        let due = orcnotes_core::sync::switch::due(self.store()?.connection(), gid)?;
+        if let (Some(due), Some(writer)) = (due, &writer) {
+            let store = self.store()?;
+            store.set_writer(Some(writer.clone()));
+            let recorded = store
+                .write(|tx| orcnotes_core::sync::snapshot::record_late_share(tx, writer, &due));
+            store.set_writer(None);
+            recorded?;
+        }
         let this = writer.as_ref().map(|writer| writer.this.gid.clone());
         let awaiting = orcnotes_core::sync::awaiting::of(self.store()?.connection(), gid)?;
         // The machine that owned the workspace here before, by name, kept

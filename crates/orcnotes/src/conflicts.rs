@@ -140,8 +140,31 @@ pub(crate) fn redo(mut store: Store, conflict: &Conflict, applied_at: &str) -> (
             Ok(envelope) => envelope,
             Err(error) => return (store, Err(error)),
         };
-        let (back, result) = operations::replay_into_copy(store, &envelope, applied_at);
+        // A later share of a switch merges what it holds beyond the
+        // workspace (the owner's decision of 2026-12-17).
+        let (back, result) = if matches!(envelope.operation, Operation::WorkspaceSnapshot(_)) {
+            let (back, merged) = operations::merge_later_share(store, &envelope, applied_at);
+            (back, merged.map_err(|error| refused_again(conflict, error)))
+        } else {
+            operations::replay_into_copy(store, &envelope, applied_at)
+        };
         store = back;
+        if matches!(envelope.operation, Operation::WorkspaceSnapshot(_)) {
+            if let Err(error) = result {
+                return (store, Err(error));
+            }
+            let logged = store.write_unscoped(|tx| {
+                tx.execute(
+                    "UPDATE sync_applied SET state = 'applied' WHERE op = ?1",
+                    [&held.op],
+                )?;
+                Ok(())
+            });
+            if let Err(error) = logged {
+                return (store, Err(error));
+            }
+            continue;
+        }
         match operations::verdict(&held.kind, result) {
             Verdict::Conflict(error) => return (store, Err(refused_again(conflict, error))),
             verdict => {

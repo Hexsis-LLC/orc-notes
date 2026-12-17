@@ -98,15 +98,23 @@ pub fn of(conn: &Connection, gid: &str) -> Result<Option<Awaiting>> {
 /// `lost` keeps that snapshot's ID, so it applies as nothing when it comes.
 pub fn clear(conn: &Connection, gid: &str, lost: bool) -> Result<()> {
     if lost && let Some(snapshot) = of(conn, gid)?.and_then(|awaiting| awaiting.snapshot) {
-        conn.execute(
-            "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO NOTHING",
-            params![format!("{LOST_PREFIX}{snapshot}"), gid],
-        )?;
+        mark_lost(conn, &snapshot, gid)?;
     }
     conn.execute(
         "DELETE FROM sync_state WHERE key = ?1",
         [format!("{PREFIX}{gid}")],
+    )?;
+    Ok(())
+}
+
+/// Logs this machine's own snapshot `op` of the workspace `gid` as lost
+/// to another machine's, numbered first, so it applies as nothing when it
+/// comes back ([`take_lost`]).
+pub fn mark_lost(conn: &Connection, op: &str, gid: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO sync_state (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO NOTHING",
+        params![format!("{LOST_PREFIX}{op}"), gid],
     )?;
     Ok(())
 }

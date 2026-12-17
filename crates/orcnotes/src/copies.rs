@@ -1293,6 +1293,12 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
     // machine the service lists beside the one whose copy holds it, applies
     // as nothing, logged (sync-service FR-041, AC-036).
     if let Some(ignored) = later_snapshot(dir, applying)? {
+        // What a later share of the switch holds beyond the copy's is a
+        // sync conflict, as on every machine (round 4 of #268's review,
+        // N2).
+        store.write_unscoped(|tx| {
+            orcnotes_core::sync::later::raise_if_beyond(tx, applying, op.seq, &op.received_at)
+        })?;
         applied_in_copy(store, dir, envelope, applying, op)?;
         return Ok(Outcome::Ignored(ignored));
     }
