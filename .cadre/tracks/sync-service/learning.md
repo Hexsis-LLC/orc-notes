@@ -6,7 +6,7 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":20,"planRevision":23,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":21,"planRevision":24,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
@@ -43,6 +43,7 @@ Reassessed in revision 20: `core-invariant-guards` applies to T6.8, which keeps 
 Reassessed in revision 21: splitting T6.9 changes no pattern's relevance; `actionable-refusals` applies to each new refusal code in T6.9 to T6.13, `core-invariant-guards` to T6.10's stop at an unreadable operation and T6.12's replacement backups, and `scope-guards-to-the-change` to each task leaving the others' behaviour as before. The patterns and their hashes are unchanged.
 Reassessed in revision 22: `scope-guards-to-the-change` applies to T7.2's replay of a workspace instruction's edit or removal while it is pending, which drops only the `INSTRUCTIONS_PENDING` check on replay, leaving it for a fresh edit here and every other replay check as before. The patterns and their hashes are unchanged.
 Reassessed in revision 23: `actionable-refusals` applies to FR-041's "Settle first" refusals, built in T6.12 (`SYNC_CONFLICT_PENDING` naming each conflict and its settle commands, the stop's remedy, and `--abandon-unsent` asking for the old service's address); `scope-guards-to-the-change` applies to T6.17, which changes only which identity a moved session's writes are judged by after a switch, leaving another service a fresh first connect in every other respect; `core-invariant-guards` applies to that judgement being the same on every database. The patterns and their hashes are unchanged.
+Reassessed in revision 24: `scope-guards-to-the-change` applies to T6.18, which changes only how identities resolve after coming back to a service a machine was on before, leaving another service a fresh first connect and an identity the service lists itself; `core-invariant-guards` applies to every database naming the same owning machine and judging each machine's sessions alike. The patterns and their hashes are unchanged.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: The decisions and the sync service
