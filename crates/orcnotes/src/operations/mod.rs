@@ -799,11 +799,13 @@ pub fn replace_linked(
 /// Merges into the workspace here what a later share of a switch,
 /// `envelope`, holds beyond it, as the `redo` of its sync conflict does
 /// ([`orcnotes_core::sync::later::merge`]; the owner's decision of
-/// 2026-12-17). A share from an older schema is brought to this one first.
+/// 2026-12-17), `number` the number of that conflict. A share from an
+/// older schema is brought to this one first.
 pub fn merge_later_share(
     mut store: orcnotes_core::Store,
     envelope: &Envelope,
     applied_at: &str,
+    number: i64,
 ) -> (orcnotes_core::Store, Result<()>) {
     let Operation::WorkspaceSnapshot(body) = &envelope.operation else {
         return (
@@ -845,7 +847,7 @@ pub fn merge_later_share(
             Some(writer),
             Recorded::default(),
             || {
-                orcnotes_core::sync::later::merge(tx, &snapshot, &machine)?;
+                orcnotes_core::sync::later::merge(tx, &snapshot, &machine, number)?;
                 // What an earlier replacement here logged as lacked may be
                 // back now (round 4 of #268's review, N3).
                 match &envelope.workspace {
