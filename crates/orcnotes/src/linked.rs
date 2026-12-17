@@ -237,6 +237,15 @@ impl<'a> Own<'a> {
             _ => (op.envelope.op.clone(), Some(op.envelope.clone())),
         };
         self.count()?;
+        // This machine's own later share is judged against the workspace
+        // without its unconfirmed operations, which the service orders
+        // after the share, as every other machine judges it (round 5 of
+        // #268's review, L4).
+        if orcnotes_core::sync::awaiting::is_lost(self.store()?.connection(), &id)?
+            && let Some(why) = self.rewind_once(&gid)?
+        {
+            return self.stop(&gid, op, why).map(drop);
+        }
         // This machine's own snapshot of a linked workspace on another
         // service: the first the service numbered makes it the owning
         // machine there; one another machine's snapshot replaced first
@@ -466,7 +475,12 @@ impl<'a> Own<'a> {
             // what it holds beyond the share that decided it is a sync
             // conflict, which every machine raises alike and agents settle
             // (the owner's decision of 2026-12-17; round 4 of #268's review,
-            // N2).
+            // N2). It's judged against the workspace without this machine's
+            // unconfirmed operations, which the service orders after it
+            // (round 5, L4).
+            if let Some(why) = self.rewind_once(&gid)? {
+                return self.stop(&gid, op, why);
+            }
             self.store()?.write_unscoped(|tx| {
                 orcnotes_core::sync::later::raise_if_beyond(tx, snapshot, op.seq, &applied_at)
                     .map(drop)
@@ -501,15 +515,10 @@ impl<'a> Own<'a> {
         // neither dropped nor applied on top: the workspace's sync stops
         // here, at the arrival, and every other workspace goes on (review of
         // PR #210, M1; sync-service FR-019).
-        if applying.is_some() && !self.rewound.contains_key(&gid) {
-            match self.store()?.write_unscoped(|tx| undo::rewind(tx, &gid))? {
-                Ok(rewound) => {
-                    self.taken += rewound.len();
-                    self.replays += rewound.len();
-                    self.rewound.insert(gid.clone(), rewound);
-                }
-                Err(why) => return self.stop(&gid, op, why),
-            }
+        if applying.is_some()
+            && let Some(why) = self.rewind_once(&gid)?
+        {
+            return self.stop(&gid, op, why);
         }
         let kind = applying.as_ref().map_or_else(
             || envelope.operation.kind(),
@@ -948,6 +957,24 @@ impl<'a> Own<'a> {
     /// beneath it couldn't be made for, `why`: the arrival isn't applied or
     /// logged, and the workspace's own cursor stays before it, so `sync
     /// rebuild` takes it up from there (sync-service FR-019).
+    /// Rewinds this machine's unconfirmed operations of the workspace
+    /// `gid`, which the service orders after what arrives now, once per
+    /// transaction: why it couldn't, when it couldn't.
+    fn rewind_once(&mut self, gid: &str) -> Result<Option<String>> {
+        if self.rewound.contains_key(gid) {
+            return Ok(None);
+        }
+        match self.store()?.write_unscoped(|tx| undo::rewind(tx, gid))? {
+            Ok(rewound) => {
+                self.taken += rewound.len();
+                self.replays += rewound.len();
+                self.rewound.insert(gid.to_owned(), rewound);
+                Ok(None)
+            }
+            Err(why) => Ok(Some(why)),
+        }
+    }
+
     fn stop(&mut self, gid: &str, op: &Relayed, why: String) -> Result<Outcome> {
         let stop = stopped::Stop {
             workspace: gid.to_owned(),

@@ -120,6 +120,19 @@ pub fn mark_lost(conn: &Connection, op: &str, gid: &str) -> Result<()> {
 }
 
 /// Whether this machine's own snapshot `op` lost to another machine's,
+/// without forgetting it.
+pub fn is_lost(conn: &Connection, op: &str) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM sync_state WHERE key = ?1",
+            [format!("{LOST_PREFIX}{op}")],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// Whether this machine's own snapshot `op` lost to another machine's,
 /// forgetting it: it applies as nothing.
 pub fn take_lost(conn: &Connection, op: &str) -> Result<bool> {
     Ok(conn.execute(
