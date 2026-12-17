@@ -2580,3 +2580,140 @@ mod given_the_mac_resumed_the_pcs_session_and_moved_on_alone_with_the_box {
         );
     }
 }
+
+/// The ID of the machine `env` names as `repo`'s owning machine, in the
+/// row it lists of `repo`.
+fn owning_machine_of_repo(env: &Env) -> Value {
+    let all = ["--json", "workspace", "list", "--all-machines"];
+    let listed = env.run_with(&env.outside(), &all, &[]).json();
+    listed["data"]["workspaces"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{listed}"))
+        .iter()
+        .find(|row| row["name"] == "repo")
+        .map(|row| row["linked"]["owning_machine"]["id"].clone())
+        .unwrap_or_else(|| panic!("{listed}"))
+}
+
+/// Issue #266: every machine moves from s1 to s2 and back to s1, the mac
+/// first each time, connecting to s1 again as a new machine while s1 still
+/// lists the identities each had there before, so each takes a new name
+/// there.
+mod given_every_machine_moves_to_s2_and_back_to_s1 {
+    use super::*;
+
+    const FROM_MAC: &str = "The mac, back on s1.";
+    const FROM_PC: &str = "The pc, back on s1.";
+
+    /// The machines and s2, kept running.
+    fn act() -> (OnS1, SyncService) {
+        let machines = on_s1(false);
+        let s2 = all_move_to_s2(&machines);
+        move_to(&machines.mac, &machines.s1, "mac2");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &machines.s1, "pc2");
+        machines.pc.ok(&["sync", "now"]);
+        move_to(&machines.bx, &machines.s1, "box2");
+        machines.sync_all();
+        (machines, s2)
+    }
+
+    #[test]
+    fn when_the_pc_logs_a_line_in_p1_then_it_is_written() {
+        let (machines, _s2) = act();
+
+        let logged = envelope(&machines.pc, &["--session", "p1", "log", "add", FROM_PC]);
+
+        assert_eq!(logged["ok"], true, "{logged}");
+    }
+
+    #[test]
+    fn when_the_mac_logs_a_line_in_s1_then_it_is_written() {
+        let (machines, _s2) = act();
+
+        let logged = envelope(&machines.mac, &["--session", "s1", "log", "add", FROM_MAC]);
+
+        assert_eq!(logged["ok"], true, "{logged}");
+    }
+
+    #[test]
+    fn then_the_pc_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.pc),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    #[test]
+    fn then_the_box_names_the_owning_machine_the_mac_names() {
+        let (machines, _s2) = act();
+
+        assert_eq!(
+            owning_machine_of_repo(&machines.bx),
+            owning_machine_of_repo(&machines.mac)
+        );
+    }
+
+    /// Back on s1, the pc logs a line in p1 and the mac in s1, and every
+    /// machine syncs.
+    mod when_the_pc_and_the_mac_each_log_a_line {
+        use super::*;
+
+        fn act() -> (OnS1, SyncService) {
+            let (machines, s2) = super::act();
+            for (env, session, text) in [
+                (&machines.pc, "p1", FROM_PC),
+                (&machines.mac, "s1", FROM_MAC),
+            ] {
+                let logged = envelope(env, &["--session", session, "log", "add", text]);
+                assert!(logged["ok"] == true, "precondition: log: {logged}");
+            }
+            machines.sync_all();
+            (machines, s2)
+        }
+
+        #[test]
+        fn then_the_mac_holds_the_pcs_line() {
+            let (machines, _s2) = act();
+
+            assert!(log_texts(&machines.mac).contains(&FROM_PC.to_owned()));
+        }
+
+        #[test]
+        fn then_the_pc_holds_the_macs_line() {
+            let (machines, _s2) = act();
+
+            assert!(log_texts(&machines.pc).contains(&FROM_MAC.to_owned()));
+        }
+
+        #[test]
+        fn then_the_boxs_copy_of_the_mac_holds_the_pcs_line() {
+            let (machines, _s2) = act();
+
+            assert!(copy_log_texts(&machines.bx, "mac2").contains(&FROM_PC.to_owned()));
+        }
+
+        #[test]
+        fn then_the_mac_lists_no_conflict() {
+            let (machines, _s2) = act();
+
+            assert_eq!(conflicts_listed(&machines.mac), Vec::<Value>::new());
+        }
+
+        #[test]
+        fn then_the_pc_lists_no_conflict() {
+            let (machines, _s2) = act();
+
+            assert_eq!(conflicts_listed(&machines.pc), Vec::<Value>::new());
+        }
+
+        #[test]
+        fn then_the_box_lists_no_conflict() {
+            let (machines, _s2) = act();
+
+            assert_eq!(conflicts_listed(&machines.bx), Vec::<Value>::new());
+        }
+    }
+}
