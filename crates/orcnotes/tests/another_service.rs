@@ -2795,8 +2795,9 @@ mod given_every_machine_moves_to_s2_back_to_s1_and_to_s2_again {
         (machines, s2)
     }
 
-    /// A guard: without the fix the pc takes the share of the first switch, which
-    /// holds p1 too.
+    /// A guard: without the fix the pc takes the mac's share of this switch
+    /// too, since it applied the share of the first switch already, which
+    /// its log of applied operations keeps (round 1 of #268's review, L3).
     #[test]
     fn when_the_pc_logs_a_line_in_p1_then_it_is_written() {
         let (machines, _s2) = act();
@@ -2817,6 +2818,8 @@ mod given_every_machine_moves_to_s2_back_to_s1_and_to_s2_again {
         );
     }
 
+    /// A guard: it passes without the fix too, as the test above says
+    /// (round 1 of #268's review, L3).
     #[test]
     fn then_the_pc_takes_the_share_of_this_switch() {
         let (machines, _s2) = act();
@@ -3088,53 +3091,63 @@ mod given_the_mac_returns_to_s1_before_the_pc_moves_to_s2 {
             owning_machine_of_repo(&machines.mac)
         );
     }
-}
-
-/// Round 1 of #268's review, L2: after the round trip of #266, the box's
-/// copies stop to be rebuilt from s1's first operation at its next sync.
-mod given_every_machine_moves_to_s2_and_back_to_s1_when_the_boxs_copies_are_rebuilt {
-    use super::*;
-
-    /// The machines and s2, kept running, after the box's rebuild.
-    fn act() -> (OnS1, SyncService) {
-        let machines = on_s1(false);
-        let s2 = all_move_to_s2(&machines);
-        move_to(&machines.mac, &machines.s1, "mac2");
-        machines.mac.ok(&["sync", "now"]);
-        move_to(&machines.pc, &machines.s1, "pc2");
-        machines.pc.ok(&["sync", "now"]);
-        move_to(&machines.bx, &machines.s1, "box2");
-        machines.sync_all();
-        let copies = machines.bx.data.join("sync").join("machines");
-        for copy in std::fs::read_dir(&copies).unwrap().flatten() {
-            let conn =
-                rusqlite::Connection::open(copy.path().join(orcnotes_core::store::DATABASE_FILE))
-                    .unwrap();
-            let stopped = serde_json::json!({
-                "machine": copy.file_name().to_string_lossy(),
-                "seq": 1,
-                "why": "Rebuilt for the test.",
-                "version": orcnotes::copies::REBUILD,
-            });
-            conn.execute(
-                "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)
-                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                [stopped.to_string()],
-            )
-            .unwrap();
-        }
-        machines.bx.ok(&["sync", "now"]);
-        (machines, s2)
-    }
 
     #[test]
-    fn then_the_box_names_the_owning_machine_the_mac_names() {
+    fn then_the_macs_unlinked_share_back_on_s1_names_its_switch_at_body_version_2() {
         let (machines, _s2) = act();
 
-        assert_eq!(
-            owning_machine_of_repo(&machines.bx),
-            owning_machine_of_repo(&machines.mac)
+        let shares = sent(
+            &machines.s1,
+            &uid_of(&machines.mac),
+            "workspace.snapshot",
+            &repo_gid(&machines.mac),
         );
+
+        assert!(
+            shares
+                .iter()
+                .any(|share| share["body"]["v"] == 2 && share["body"]["prior"].is_string()),
+            "{shares:?}"
+        );
+    }
+}
+
+/// Round 1 of #268's review, L1 and L2: the box stays on s1, holding `repo`
+/// in its copy of the mac. The mac moves to s2 and back, connecting to s1
+/// as a new machine, and shares `repo` there again. Before the box's
+/// catch-up meets that share, it rebuilds its copy of the mac's new
+/// identity, stopped to be rebuilt, from s1's first operation.
+mod given_the_box_rebuilds_its_copy_of_the_returned_mac_before_meeting_its_share {
+    use super::*;
+
+    /// The machines and s2, kept running, after the box's sync.
+    fn act() -> (OnS1, SyncService) {
+        let machines = on_s1(false);
+        let s2 = SyncService::start();
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.mac, &machines.s1, "mac2");
+        machines.mac.ok(&["sync", "now"]);
+        let returned = uid_of(&machines.mac);
+        let dir = orcnotes::copies::copy_dir(&machines.bx.data, &returned);
+        std::fs::create_dir_all(&dir).unwrap();
+        drop(orcnotes_core::Store::open(&dir).unwrap());
+        let conn =
+            rusqlite::Connection::open(dir.join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+        let stopped = serde_json::json!({
+            "machine": returned,
+            "seq": 1,
+            "why": "Rebuilt for the test.",
+            "version": orcnotes::copies::REBUILD,
+        });
+        conn.execute(
+            "INSERT INTO sync_state (key, value) VALUES ('copy_stopped', ?1)",
+            [stopped.to_string()],
+        )
+        .unwrap();
+        drop(conn);
+        machines.bx.ok(&["sync", "now"]);
+        (machines, s2)
     }
 
     #[test]
@@ -3142,5 +3155,17 @@ mod given_every_machine_moves_to_s2_and_back_to_s1_when_the_boxs_copies_are_rebu
         let (machines, _s2) = act();
 
         assert_eq!(repos_listed(&machines.bx), 1);
+    }
+
+    #[test]
+    fn then_the_boxs_copy_of_the_returned_mac_holds_repo() {
+        let (machines, _s2) = act();
+
+        let read = envelope(
+            &machines.bx,
+            &["--machine", "mac2", "--workspace", "repo", "log"],
+        );
+
+        assert_eq!(read["ok"], true, "{read}");
     }
 }
