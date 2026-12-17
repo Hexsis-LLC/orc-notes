@@ -3082,6 +3082,7 @@ mod given_the_mac_returns_to_s1_before_the_pc_moves_to_s2 {
         );
     }
 
+    /// A guard: it passes without the fix too.
     #[test]
     fn then_the_box_names_the_owning_machine_the_mac_names() {
         let (machines, _s2) = act();
@@ -3104,9 +3105,9 @@ mod given_the_mac_returns_to_s1_before_the_pc_moves_to_s2 {
         );
 
         assert!(
-            shares
-                .iter()
-                .any(|share| share["body"]["v"] == 2 && share["body"]["prior"].is_string()),
+            shares.iter().any(|share| share["body"]["v"] == 2
+                && share["body"]["prior"].is_string()
+                && share["body"]["linked"].is_null()),
             "{shares:?}"
         );
     }
@@ -3150,6 +3151,7 @@ mod given_the_box_rebuilds_its_copy_of_the_returned_mac_before_meeting_its_share
         (machines, s2)
     }
 
+    /// A guard: it passes without the fix too.
     #[test]
     fn then_the_box_holds_repo_once() {
         let (machines, _s2) = act();
@@ -3157,6 +3159,7 @@ mod given_the_box_rebuilds_its_copy_of_the_returned_mac_before_meeting_its_share
         assert_eq!(repos_listed(&machines.bx), 1);
     }
 
+    /// A guard: it passes without the fix too.
     #[test]
     fn then_the_boxs_copy_of_the_returned_mac_holds_repo() {
         let (machines, _s2) = act();

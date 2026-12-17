@@ -17,11 +17,13 @@ const BOX_AGAIN_ON_S1: &str = "0193a1b2-0000-7000-8000-00000000002b";
 const AT: &str = "2026-12-17T10:00:00.000Z";
 
 /// A database at the current schema, in its folder, with the workspace
-/// `repo` and the pc's s1 identity, on which session 1 runs.
+/// `repo` and the pc's s1 identity, on which session 1 and entry 1 run.
+/// Foreign keys hold, as on the store's own connections.
 fn database() -> (TempDir, Connection) {
     let dir = tempfile::tempdir().unwrap();
     drop(orcnotes_core::Store::open(dir.path()).unwrap());
     let conn = Connection::open(dir.path().join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+    conn.pragma_update(None, "foreign_keys", true).unwrap();
     orcnotes_core::sync::scope::register(&conn).unwrap();
     conn.execute(
         "INSERT INTO workspaces (id, name, created_at) VALUES (1, 'repo', ?1)",
@@ -32,6 +34,22 @@ fn database() -> (TempDir, Connection) {
     conn.execute(
         "INSERT INTO sessions (id, workspace_id, name, harness, created_at, last_activity_at, machine_id)
          VALUES (1, 1, 'p1', 'codex', ?1, ?1, 1)",
+        [AT],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO workflows (id, workspace_id, name, created_at) VALUES (1, 1, 'work', ?1)",
+        [AT],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO statuses (id, workflow_id, name, status_group, position) VALUES (1, 1, 'todo', 'todo', 1)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO entries (id, workspace_id, number, session_id, workflow_id, status_id, title, version, created_at, updated_at, runs_on)
+         VALUES (1, 1, 1, 1, 1, 1, 'open work', 1, ?1, ?1, 1)",
         [AT],
     )
     .unwrap();
@@ -52,6 +70,16 @@ fn machine_of(conn: &Connection, session: i64) -> String {
     conn.query_row(
         "SELECT m.gid FROM sessions s JOIN machines m ON m.id = s.machine_id WHERE s.id = ?1",
         [session],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
+/// The identity entry `entry` runs on, if its row names one there is.
+fn runs_on_of(conn: &Connection, entry: i64) -> Option<String> {
+    conn.query_row(
+        "SELECT m.gid FROM entries e LEFT JOIN machines m ON m.id = e.runs_on WHERE e.id = ?1",
+        [entry],
         |row| row.get(0),
     )
     .unwrap()
@@ -115,9 +143,10 @@ mod given_a_successor_with_its_own_machine_row {
 
     #[test]
     fn then_it_keeps_the_identity_whole() {
-        let (_dir, _conn, kept) = act();
+        let (_dir, conn, kept) = act();
 
         assert!(kept.is_ok(), "{kept:?}");
+        assert_eq!(identity::current_of(&conn, PC_ON_S1).unwrap(), PC_ON_S1);
     }
 
     #[test]
@@ -127,6 +156,14 @@ mod given_a_successor_with_its_own_machine_row {
         assert_eq!(machine_of(&conn, 1), PC_ON_S2);
     }
 
+    #[test]
+    fn then_the_entry_runs_on_the_successors_row() {
+        let (_dir, conn, _) = act();
+
+        assert_eq!(runs_on_of(&conn, 1).as_deref(), Some(PC_ON_S2));
+    }
+
+    /// A guard: it passes without the fix too.
     #[test]
     fn then_one_machine_row_names_the_successor() {
         let (_dir, conn, _) = act();
