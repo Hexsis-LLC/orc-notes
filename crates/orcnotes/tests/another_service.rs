@@ -5283,3 +5283,346 @@ mod given_every_machine_goes_round_through_s3_and_back_to_s1 {
         assert_eq!(quoting, Vec::<Value>::new());
     }
 }
+
+/// Round 5 of #268's review: every ordering in the standing list, with the
+/// box linking `repo` and with it holding `repo` in a copy. Each ordering
+/// logs one line per stop per machine that writes, and returns them.
+mod orderings {
+    use super::*;
+
+    /// The lines an ordering logged, which every machine must hold once
+    /// each machine redoes its conflicts.
+    pub type Logged = Vec<String>;
+
+    /// Logs `text`, tagged with where it is, in `session` on `env`, and
+    /// keeps it in `logged`.
+    fn log(logged: &mut Logged, env: &Env, session: &str, text: &str) {
+        logs(env, session, text);
+        logged.push(text.to_owned());
+    }
+
+    /// Logs a line on every machine that writes to `repo`, tagged `when`.
+    fn everyone_logs(machines: &OnS1, box_links: bool, logged: &mut Logged, when: &str) {
+        log(logged, &machines.mac, "s1", &format!("The mac, {when}."));
+        log(logged, &machines.pc, "p1", &format!("The pc, {when}."));
+        if box_links {
+            log(logged, &machines.bx, "b1", &format!("The box, {when}."));
+        }
+    }
+
+    /// Every machine moves to s2 together and back to s1, each writing at
+    /// every stop: all three share on the return.
+    pub fn together(box_links: bool) -> (OnS1, Logged) {
+        let machines = on_s1(box_links);
+        let mut logged = Vec::new();
+        everyone_logs(&machines, box_links, &mut logged, "on s1");
+        machines.sync_all();
+        let _s2 = all_move_to_s2(&machines);
+        everyone_logs(&machines, box_links, &mut logged, "on s2");
+        machines.sync_all();
+        for (env, name) in [
+            (&machines.mac, "mac2"),
+            (&machines.pc, "pc2"),
+            (&machines.bx, "box2"),
+        ] {
+            move_to(env, &machines.s1, name);
+            env.ok(&["sync", "now"]);
+        }
+        machines.sync_all();
+        everyone_logs(&machines, box_links, &mut logged, "back on s1");
+        machines.sync_all();
+        machines.sync_all();
+        (machines, logged)
+    }
+
+    /// The mac alone moves to s2 and back while the others keep writing,
+    /// the pc right after the mac's share too.
+    pub fn alone_and_back(box_links: bool) -> (OnS1, Logged) {
+        let machines = on_s1(box_links);
+        let mut logged = Vec::new();
+        let s2 = SyncService::start();
+        move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        log(&mut logged, &machines.mac, "s1", "The mac, alone on s2.");
+        machines.mac.ok(&["sync", "now"]);
+        log(
+            &mut logged,
+            &machines.pc,
+            "p1",
+            "The pc, while the mac is away.",
+        );
+        if box_links {
+            log(
+                &mut logged,
+                &machines.bx,
+                "b1",
+                "The box, while the mac is away.",
+            );
+        }
+        machines.pc.ok(&["sync", "now"]);
+        machines.bx.ok(&["sync", "now"]);
+        move_to(&machines.mac, &machines.s1, "mac2");
+        machines.mac.ok(&["sync", "now"]);
+        go_offline(&machines.pc);
+        log(
+            &mut logged,
+            &machines.pc,
+            "p1",
+            "The pc, right after the mac's share.",
+        );
+        go_online(&machines.pc);
+        machines.pc.ok(&["sync", "now"]);
+        if box_links {
+            log(
+                &mut logged,
+                &machines.bx,
+                "b1",
+                "The box, after the mac returns.",
+            );
+        }
+        machines.sync_all();
+        machines.sync_all();
+        (machines, logged)
+    }
+
+    /// Every machine moves to s2, then to s3, then back to s1, each writing
+    /// at every stop.
+    pub fn through_s3(box_links: bool) -> (OnS1, Logged) {
+        let machines = on_s1(box_links);
+        let mut logged = Vec::new();
+        let _s2 = all_move_to_s2(&machines);
+        everyone_logs(&machines, box_links, &mut logged, "on s2");
+        machines.sync_all();
+        let s3 = SyncService::start();
+        for (env, name) in [
+            (&machines.mac, "mac3"),
+            (&machines.pc, "pc3"),
+            (&machines.bx, "box3"),
+        ] {
+            move_to(env, &s3, name);
+            env.ok(&["sync", "now"]);
+        }
+        machines.sync_all();
+        everyone_logs(&machines, box_links, &mut logged, "on s3");
+        machines.sync_all();
+        for (env, name) in [
+            (&machines.bx, "box4"),
+            (&machines.mac, "mac4"),
+            (&machines.pc, "pc4"),
+        ] {
+            move_to(env, &machines.s1, name);
+            env.ok(&["sync", "now"]);
+        }
+        machines.sync_all();
+        everyone_logs(&machines, box_links, &mut logged, "back on s1");
+        machines.sync_all();
+        machines.sync_all();
+        (machines, logged)
+    }
+
+    /// Every machine moves to s2, s2 removes the mac and adds it again,
+    /// and every machine returns to s1, sharing there.
+    pub fn removed_and_added_again(box_links: bool) -> (OnS1, Logged) {
+        let logged = std::cell::RefCell::new(Vec::new());
+        let (machines, _s2, _shares) = after_s2_removes_the_mac(Removal {
+            box_links,
+            box_moves: true,
+            on_s2: &|machines, _| {
+                let mut logged = logged.borrow_mut();
+                log(
+                    &mut logged,
+                    &machines.pc,
+                    "p1",
+                    "The pc, once s2 removed the mac.",
+                );
+                machines.pc.ok(&["sync", "now"]);
+                machines.bx.ok(&["sync", "now"]);
+                if box_links {
+                    log(
+                        &mut logged,
+                        &machines.bx,
+                        "b1",
+                        "The box, once s2 removed the mac.",
+                    );
+                }
+                machines.bx.ok(&["sync", "now"]);
+            },
+            after_return: &|machines| {
+                everyone_logs(machines, box_links, &mut logged.borrow_mut(), "back on s1");
+            },
+            ..Removal::default()
+        });
+        machines.sync_all();
+        (machines, logged.into_inner())
+    }
+
+    /// The mac and the pc move to s2, s2 removes the mac, which leaves
+    /// sync and connects to s1 again, and the pc follows; the box stays on
+    /// s1 throughout.
+    pub fn leaves_sync(box_links: bool) -> (OnS1, Logged) {
+        let machines = on_s1(box_links);
+        let mut logged = Vec::new();
+        let s2 = SyncService::start();
+        let mac_on_s2 = move_to(&machines.mac, &s2, "mac");
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &s2, "pc");
+        for env in [&machines.pc, &machines.mac, &machines.pc] {
+            env.ok(&["sync", "now"]);
+        }
+        log(&mut logged, &machines.mac, "s1", "The mac, on s2.");
+        machines.mac.ok(&["sync", "now"]);
+        machines.pc.ok(&["sync", "now"]);
+        if box_links {
+            log(&mut logged, &machines.bx, "b1", "The box, alone on s1.");
+            machines.bx.ok(&["sync", "now"]);
+        }
+        s2.remove(&mac_on_s2);
+        machines.mac.ok(&["sync", "status"]);
+        machines
+            .mac
+            .ok(&["sync", "disconnect", "--reason", "Removed from s2."]);
+        log(
+            &mut logged,
+            &machines.pc,
+            "p1",
+            "The pc, once s2 removed the mac.",
+        );
+        machines.pc.ok(&["sync", "now"]);
+        let (_, token) = machines.s1.add_machine("mac2");
+        connect(&machines.mac, &machines.s1, &token);
+        machines.mac.ok(&["sync", "now"]);
+        move_to(&machines.pc, &machines.s1, "pc2");
+        machines.sync_all();
+        everyone_logs(&machines, box_links, &mut logged, "back on s1");
+        machines.sync_all();
+        machines.sync_all();
+        (machines, logged)
+    }
+
+    /// The name of the machine `env` names as `repo`'s owning machine.
+    fn owner_name(env: &Env) -> String {
+        let all = ["--json", "workspace", "list", "--all-machines"];
+        let listed = env.run_with(&env.outside(), &all, &[]).json();
+        listed["data"]["workspaces"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{listed}"))
+            .iter()
+            .find(|row| row["name"] == "repo")
+            .and_then(|row| row["linked"]["owning_machine"]["name"].as_str())
+            .unwrap_or_else(|| panic!("{listed}"))
+            .to_owned()
+    }
+
+    /// Each line of `logged` a machine lacks, by machine: the box's copy of
+    /// the owning machine when the box doesn't link `repo`.
+    pub fn missing(machines: &OnS1, box_links: bool, logged: &Logged) -> Vec<String> {
+        let held = |name: &str, texts: Vec<String>| {
+            logged
+                .iter()
+                .filter(|line| !texts.contains(line))
+                .map(|line| format!("{name}: {line}"))
+                .collect::<Vec<_>>()
+        };
+        let mut missing = held("mac", log_texts(&machines.mac));
+        missing.extend(held("pc", log_texts(&machines.pc)));
+        if box_links {
+            missing.extend(held("box", log_texts(&machines.bx)));
+        } else {
+            let owner = owner_name(&machines.bx);
+            missing.extend(held("box's copy", copy_log_texts(&machines.bx, &owner)));
+        }
+        missing
+    }
+
+    /// Generates, for an ordering and the box's part, the three checks:
+    /// every machine names one owning machine, lists the same conflicts,
+    /// and, once each redoes its conflicts, holds every line.
+    macro_rules! checks {
+        ($module:ident, $ordering:ident, $box_links:expr) => {
+            mod $module {
+                use super::*;
+
+                #[test]
+                fn then_every_machine_names_the_owning_machine_the_mac_names() {
+                    let (machines, _logged) = $ordering($box_links);
+
+                    let owners = [&machines.pc, &machines.bx].map(owning_machine_of_repo);
+                    let mac = owning_machine_of_repo(&machines.mac);
+                    assert_eq!(owners, [mac.clone(), mac]);
+                }
+
+                #[test]
+                fn then_every_machine_lists_the_conflicts_the_mac_lists() {
+                    let (machines, _logged) = $ordering($box_links);
+
+                    let listed = [&machines.pc, &machines.bx].map(conflict_ids);
+                    let mac = conflict_ids(&machines.mac);
+                    assert_eq!(listed, [mac.clone(), mac]);
+                }
+
+                #[test]
+                fn when_each_machine_redoes_its_conflicts_then_every_machine_holds_every_line() {
+                    let (machines, logged) = $ordering($box_links);
+
+                    redo_everything(&machines);
+
+                    assert_eq!(
+                        missing(&machines, $box_links, &logged),
+                        Vec::<String>::new()
+                    );
+                }
+            }
+        };
+    }
+
+    checks!(
+        given_every_machine_moves_together_and_the_box_links_repo,
+        together,
+        true
+    );
+    checks!(
+        given_every_machine_moves_together_and_the_box_holds_a_copy,
+        together,
+        false
+    );
+    checks!(
+        given_the_mac_alone_moves_and_back_and_the_box_links_repo,
+        alone_and_back,
+        true
+    );
+    checks!(
+        given_the_mac_alone_moves_and_back_and_the_box_holds_a_copy,
+        alone_and_back,
+        false
+    );
+    checks!(
+        given_every_machine_goes_through_s3_and_the_box_links_repo,
+        through_s3,
+        true
+    );
+    checks!(
+        given_every_machine_goes_through_s3_and_the_box_holds_a_copy,
+        through_s3,
+        false
+    );
+    checks!(
+        given_s2_removes_the_mac_and_adds_it_again_and_the_box_links_repo,
+        removed_and_added_again,
+        true
+    );
+    checks!(
+        given_s2_removes_the_mac_and_adds_it_again_and_the_box_holds_a_copy,
+        removed_and_added_again,
+        false
+    );
+    checks!(
+        given_the_mac_leaves_sync_and_the_box_links_repo,
+        leaves_sync,
+        true
+    );
+    checks!(
+        given_the_mac_leaves_sync_and_the_box_holds_a_copy,
+        leaves_sync,
+        false
+    );
+}
