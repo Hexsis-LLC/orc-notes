@@ -119,8 +119,9 @@
 //! - A workflow change names its statuses as they're named now, through
 //!   each later rename of its side (R10-M4).
 //! - An entry's workflow and status are judged by the versions that moved
-//!   it, never one a workflow change or a redo wrote as a side effect
-//!   (R10-M5).
+//!   it, never one a rename, a removal by the workspace, or a redo wrote as
+//!   a side effect (R10-M5); the share's removal moved the entry, so a redo
+//!   carries an entry the workspace left in place along with it.
 //! - The model's own runs found more. A change of a deleted workflow names
 //!   it by each name it held up to then, and the other side's workflows it
 //!   renamed from one of them (`earlier_names`, `renamed_from`). A
@@ -1235,13 +1236,17 @@ struct Version {
 }
 
 /// The operations of `side`'s workflow changes that write an entry's
-/// workflow or status as a side effect: a workflow's rename or delete, and a
-/// status's rename, removal, or merge. The versions they write move no
-/// entry by a write of it: a rename names the same row, and a removal's,
-/// merge's, or delete's move follows the change, which the redo judges as
-/// a change of the workflow (round 10 of #268's review, R10-M5). Moving a
-/// status's entries is a write of each, as `entry status` is.
-fn side_effect_ops(side: &Side) -> BTreeSet<String> {
+/// workflow or status as a side effect: a workflow's or status's rename,
+/// and, with `moves`, a workflow's delete and a status's removal or merge.
+/// A rename's version names the same row, so it moves no entry (round 10
+/// of #268's review, R10-M5). A removal's, merge's or delete's version
+/// moves the entry with the row it takes away: the workspace's isn't a
+/// move of its own, which would clash with the share's, but the share's is
+/// how a redo carries an entry the workspace left in place along with the
+/// removal, which otherwise waits on it for good (seed 500112 of #268's
+/// later-share model). Moving a status's entries is a write of each, as
+/// `entry status` is.
+fn side_effect_ops(side: &Side, moves: bool) -> BTreeSet<String> {
     let rows = side.rows("workflow_changes");
     (0..rows.rows.len())
         .filter(|at| {
@@ -1254,11 +1259,10 @@ fn side_effect_ops(side: &Side) -> BTreeSet<String> {
                         .and_then(Value::as_str)
                         .map(str::to_owned)
                 })
-                .is_some_and(|action| {
-                    matches!(
-                        action.as_str(),
-                        "rename" | "delete" | "rename_status" | "remove_status" | "merge_status"
-                    )
+                .is_some_and(|action| match action.as_str() {
+                    "rename" | "rename_status" => true,
+                    "delete" | "remove_status" | "merge_status" => moves,
+                    _ => false,
                 })
         })
         .filter_map(|at| {
@@ -1943,11 +1947,11 @@ fn plan(
     // Entries both hold that the share changed, field by field against the
     // newest version both hold.
     let their_versions = theirs.keys("entry_versions");
-    let their_side_effects = side_effect_ops(&theirs);
+    let their_side_effects = side_effect_ops(&theirs, false);
     // A redo writes, under its share's operation, a version of what the
     // entry holds once merged, its own workflow changes' side effects
     // included: the versions it took name the moves (R10-M5).
-    let mut our_side_effects = side_effect_ops(&ours);
+    let mut our_side_effects = side_effect_ops(&ours, true);
     {
         let mut stmt = conn.prepare(
             "SELECT op FROM sync_conflicts

@@ -1241,22 +1241,38 @@ fn judge_needs(
                     else {
                         continue;
                     };
+                    // Only the workspace's own write keeps an entry in a
+                    // status the share removed: one there since before the
+                    // share goes with the share's removal, as its command
+                    // took it (seed 500112), unless the share's own move of
+                    // it waits too (seed 5043).
+                    let moving = items(conflict, "changed").any(|item| {
+                        item["what"] == *entry
+                            && matches!(item["field"].as_str(), Some("status" | "workflow"))
+                            && item["needs"]
+                                .as_array()
+                                .is_some_and(|needs| !needs.is_empty())
+                    }) || items(conflict, "lacked").any(|item| {
+                        item["table"] == "entry_versions"
+                            && item["what"]
+                                .as_str()
+                                .is_some_and(|what| what.starts_with(&format!("{entry} ")))
+                            && item["needs"]
+                                .as_array()
+                                .is_some_and(|needs| !needs.is_empty())
+                    });
                     let placed = model
                         .here_placed
                         .iter()
                         .rev()
                         .find(|(placed, _)| *placed == number)
-                        .map(|(_, status)| status.clone())
-                        .or_else(|| {
-                            model
-                                .base
-                                .entries
-                                .get(&number)
-                                .map(|row| row.status.clone())
-                        });
-                    if placed.as_ref() != Some(&status) && here.status_label(&status) == what {
+                        .map(|(_, status)| status.clone());
+                    if !moving
+                        && placed.as_ref() != Some(&status)
+                        && here.status_label(&status) == what
+                    {
                         model.broken.push(format!(
-                            "5: the removal of {what} waits on {entry}, which only a redo put there"
+                            "5: the removal of {what} waits on {entry}, which the workspace didn't put there"
                         ));
                     }
                 }
@@ -2227,6 +2243,26 @@ mod found {
                     By::Mac,
                     Write::WorkflowRename("side".into(), "lane".into()),
                 )],
+                ..Case::default()
+            });
+        }
+    }
+
+    /// Seed 500112, shrunk: a redo left the share's removal of `todo` into
+    /// `doing` waiting on e1 and e2, which sat there since before the share,
+    /// for good, since round 10's R10-M5 fix judged the removal's move of
+    /// them as no move. At ff7f50cc, before that fix, it fails by R10-H1:
+    /// back on s2, the removal applies again over the workspace.
+    mod given_the_pc_removes_todo_into_doing_on_s2 {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_redoes_its_share_and_every_machine_moves_away_and_back_then_every_invariant_holds()
+         {
+            settles(Case {
+                box_links: true,
+                on_s2: vec![remove("todo", "doing")],
+                moves: true,
                 ..Case::default()
             });
         }
