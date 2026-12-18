@@ -251,10 +251,15 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
             lines.push(format!("  lacked here: {}{waits}", lacked.what));
         }
         for change in &share.changed {
+            // Once a redo ran, what differs is what stands here now: a
+            // clash, kept as here, or one changed here since; only a value
+            // that waits on something is one the redo left (round 9 of
+            // #268's review, R9-L2).
             let verb = match (change.clash, redone, change.needs.is_empty()) {
-                (true, true, _) => "both changed; the redo kept here's",
+                (true, true, _) => "both changed; here's stands",
                 (true, false, _) => "both changed; a redo keeps here's",
-                (false, true, _) => "the redo left it",
+                (false, true, false) => "the redo left it as here for now",
+                (false, true, true) => "here's stands",
                 (false, false, true) => "a redo takes the share's",
                 (false, false, false) => "a redo leaves it as here for now",
             };

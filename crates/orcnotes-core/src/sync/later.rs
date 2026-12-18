@@ -58,10 +58,13 @@
 //!
 //! A workflow change names only the rows it touches: a status by its name
 //! in the change, a transition by its from and to, a status's removal its
-//! transitions too, and a workflow's creation, deletion or rename the whole
-//! workflow. A removable row is kept out of the redo whenever a workflow
-//! change only the workspace holds removed it, so a removal the workspace
-//! made doesn't come back (round 8, H2). A machine a row names is compared
+//! transitions too, a workflow's creation or rename only the workflow, and
+//! its deletion, or a change this doesn't know, the whole workflow; a name
+//! is looked up first among the rows of the side that made the change
+//! (round 9 of #268's review, R9-L1 and R9-H2). A removable row is kept
+//! out of the redo whenever a workflow change only the workspace holds
+//! removed it, so a removal the workspace made doesn't come back (round 8,
+//! H2). A machine a row names is compared
 //! by its machine ID, followed through the identities that took over from
 //! it, a session of the share's own machine, which its share holds without
 //! one, by its writer's (round 7, L-B); a session's machine is taken only
@@ -72,6 +75,31 @@
 //! counters aren't compared. An instruction's pending rows aren't either:
 //! an acknowledgement deletes them, so one the workspace lacks may have been
 //! acknowledged here since.
+//!
+//! Round 9 of #268's review, after a randomized model of the merge
+//! (`crates/orcnotes/tests/another_service/later_share_model.rs`):
+//!
+//! - Whether the workspace changed an entry's field is judged from each
+//!   version it holds that the share lacks against the version before it,
+//!   not against the newest version both hold, so a redo again never writes
+//!   the share's value over one the workspace wrote after an earlier redo
+//!   (R9-H1). An entry's workflow and status are taken or left together.
+//!   A redo again that changes nothing writes no version, and the versions
+//!   are held against each other without their numbers.
+//! - A workflow, status or transition the share adds whose name, or ends,
+//!   the workspace holds under another row, once the redo's own renames are
+//!   in, stands for that row: it isn't added, and each value of it that
+//!   differs is a clash the redo keeps as here. When the share's copy of
+//!   that row holds the name too, the row it adds is left, waiting on it. A
+//!   rename the share made to a name another row here holds is a clash. A
+//!   redo removes rows, then renames workflows and statuses, then adds
+//!   rows, so no unique name refuses it (R9-H2).
+//! - A status removal a redo leaves leaves its transitions with it, and
+//!   the removal's history row waits with them (R9-M1). A status or
+//!   workflow an entry the redo leaves in place still names isn't removed
+//!   either.
+//! - A status the workspace removed maps through every `move_to` of a
+//!   chain of removals, a cycle stopping it (R9-M2).
 //!
 //! # Every write, and what judges it
 //!
@@ -985,6 +1013,16 @@ fn name_rows(
                     keyed.remove("workflow_id");
                     format!("c:{}", serde_json::to_string(&keyed)?)
                 }
+                // A redo renumbers the share's versions after the
+                // workspace's own, so a version is named without its number,
+                // or a reopened conflict's next redo would add it again
+                // (round 9 of #268's review).
+                ("entry_versions", None) => {
+                    let mut keyed = held.clone();
+                    keyed.remove("version");
+                    keyed.remove("wake_on_version");
+                    format!("c:{}", serde_json::to_string(&keyed)?)
+                }
                 _ => format!("c:{}", serde_json::to_string(&held)?),
             };
             if gid.is_none()
@@ -1222,21 +1260,68 @@ struct Story {
     moved: BTreeMap<String, (String, String)>,
 }
 
-/// The keys of the statuses named `name` in the workflow `workflow` that
-/// `side` or `other` holds.
-fn statuses_named(side: &Side, other: &Side, workflow: &str, name: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    for each in [side, other] {
-        for status in each.named.get("statuses").into_iter().flatten() {
-            if status.held.get("workflow_id").and_then(Value::as_str) == Some(workflow)
-                && status.held.get("name").and_then(Value::as_str) == Some(name)
-                && !found.contains(&status.key)
-            {
-                found.push(status.key.clone());
-            }
+/// The keys of the rows of `table` in the workflow `workflow` that `held`
+/// picks: those `side` holds, the side whose change names them, or, for
+/// one its change removed (`gone`), those only `other` holds, since `side`
+/// no longer does; when it finds none, those of either. A name always
+/// names the row of the side that wrote the change, never another row the
+/// other side gave the same name (round 9 of #268's review, R9-H2).
+fn rows_named(
+    side: &Side,
+    other: &Side,
+    table: &str,
+    workflow: &str,
+    gone: bool,
+    held: &dyn Fn(&Named) -> bool,
+) -> Vec<String> {
+    let of = |each: &Side| -> Vec<String> {
+        each.named
+            .get(table)
+            .into_iter()
+            .flatten()
+            .filter(|row| row.held.get("workflow_id").and_then(Value::as_str) == Some(workflow))
+            .filter(|row| held(row))
+            .map(|row| row.key.clone())
+            .collect()
+    };
+    let (mine, theirs) = (of(side), of(other));
+    let first: Vec<String> = if gone {
+        theirs
+            .iter()
+            .filter(|key| !mine.contains(key))
+            .cloned()
+            .collect()
+    } else {
+        mine.clone()
+    };
+    if !first.is_empty() {
+        return first;
+    }
+    let mut found = mine;
+    for key in theirs {
+        if !found.contains(&key) {
+            found.push(key);
         }
     }
     found
+}
+
+/// The keys of the statuses named `name` in the workflow `workflow` that a
+/// change of `side` names, `gone` for one it removed.
+fn statuses_named(
+    side: &Side,
+    other: &Side,
+    workflow: &str,
+    name: &str,
+    gone: bool,
+) -> Vec<String> {
+    rows_named(side, other, "statuses", workflow, gone, &|status| {
+        status
+            .held
+            .get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|held| held.eq_ignore_ascii_case(name))
+    })
 }
 
 /// The name of the status `key` that `side` or `other` holds.
@@ -1261,29 +1346,23 @@ fn transitions_named(
     workflow: &str,
     from: Option<&str>,
     to: Option<&str>,
+    gone: bool,
 ) -> Vec<String> {
-    let mut found = Vec::new();
-    for each in [side, other] {
-        for transition in each.named.get("transitions").into_iter().flatten() {
-            if transition.held.get("workflow_id").and_then(Value::as_str) != Some(workflow) {
-                continue;
-            }
-            let end = |column: &str| {
-                transition
-                    .held
-                    .get(column)
-                    .and_then(Value::as_str)
-                    .and_then(|key| status_name(side, other, key))
-            };
-            if end("from_status_id").as_deref() == from
-                && end("to_status_id").as_deref() == to
-                && !found.contains(&transition.key)
-            {
-                found.push(transition.key.clone());
-            }
-        }
-    }
-    found
+    let same = |end: Option<String>, name: Option<&str>| match (end, name) {
+        (Some(end), Some(name)) => end.eq_ignore_ascii_case(name),
+        (None, None) => true,
+        _ => false,
+    };
+    rows_named(side, other, "transitions", workflow, gone, &|transition| {
+        let end = |column: &str| {
+            transition
+                .held
+                .get(column)
+                .and_then(Value::as_str)
+                .and_then(|key| status_name(side, other, key))
+        };
+        same(end("from_status_id"), from) && same(end("to_status_id"), to)
+    })
 }
 
 /// The keys of the transitions from or to one of the statuses `statuses`
@@ -1394,19 +1473,25 @@ fn workflow_change(side: &Side, other: &Side, row: &Named, story: &mut Story) {
     let text = |field: &str| change.get(field).and_then(Value::as_str);
     for workflow in workflows {
         story.named.insert(workflow.clone());
-        let statuses = |names: &[Option<&str>]| -> Vec<String> {
+        let statuses = |names: &[Option<&str>], gone: bool| -> Vec<String> {
             names
                 .iter()
                 .flatten()
-                .flat_map(|name| statuses_named(side, other, &workflow, name))
+                .flat_map(|name| statuses_named(side, other, &workflow, name, gone))
                 .collect()
         };
         match change.get("action").and_then(Value::as_str) {
             Some("create" | "rename" | "move_entries") => {}
-            Some("add_status" | "set_status") => story.named.extend(statuses(&[text("status")])),
-            Some("rename_status") => story.named.extend(statuses(&[text("from"), text("to")])),
+            Some("add_status" | "set_status") => {
+                story.named.extend(statuses(&[text("status")], false));
+            }
+            Some("rename_status") => {
+                story
+                    .named
+                    .extend(statuses(&[text("from"), text("to")], false));
+            }
             Some("remove_status") => {
-                let removed = statuses(&[text("status")]);
+                let removed = statuses(&[text("status")], true);
                 for key in &removed {
                     if let Some(to) = text("move_to") {
                         story
@@ -1419,7 +1504,7 @@ fn workflow_change(side: &Side, other: &Side, row: &Named, story: &mut Story) {
                 story.removed.extend(removed.into_iter().chain(gone));
             }
             Some("merge_status") => {
-                let removed = statuses(&[text("from")]);
+                let removed = statuses(&[text("from")], true);
                 for key in &removed {
                     if let Some(into) = text("into") {
                         story
@@ -1428,12 +1513,19 @@ fn workflow_change(side: &Side, other: &Side, row: &Named, story: &mut Story) {
                     }
                 }
                 let gone = transitions_of(side, other, &removed);
-                story.named.extend(statuses(&[text("into")]));
+                story.named.extend(statuses(&[text("into")], false));
                 story.named.extend(removed.iter().chain(&gone).cloned());
                 story.removed.extend(removed.into_iter().chain(gone));
             }
             Some(action @ ("add_transition" | "set_transition" | "remove_transition")) => {
-                let found = transitions_named(side, other, &workflow, text("from"), text("to"));
+                let found = transitions_named(
+                    side,
+                    other,
+                    &workflow,
+                    text("from").filter(|from| *from != "any"),
+                    text("to"),
+                    action == "remove_transition",
+                );
                 story.named.extend(found.iter().cloned());
                 if action == "remove_transition" {
                     story.removed.extend(found);
@@ -1583,10 +1675,20 @@ fn plan(
                 continue;
             }
             let share_changed = base.is_none_or(|base| base.field(field) != share);
-            let here_changed = match base {
-                Some(base) => base.field(field) != here,
-                None => !ours_new.is_empty(),
-            };
+            // The workspace changed it when a version only it holds did,
+            // against the version before it: an earlier redo's version, and
+            // a change back to the base after it, count, so a later redo
+            // never writes the share's value over them (round 9 of #268's
+            // review, R9-H1).
+            let here_changed = ours_new.iter().any(|version| {
+                let before = our_list
+                    .iter()
+                    .rfind(|earlier| earlier.number < version.number);
+                match before {
+                    Some(before) => before.field(field) != version.field(field),
+                    None => base.is_none_or(|base| base.field(field) != version.field(field)),
+                }
+            });
             if !share_changed {
                 continue;
             }
@@ -1765,10 +1867,31 @@ fn plan(
                                 && status.held.get("name").and_then(Value::as_str) == Some(name)
                         })
                     };
-                    ours_story
-                        .moved
-                        .get(&row.key)
-                        .and_then(|(_, to)| named(to))
+                    // A status its move went to that the workspace removed
+                    // too sends them on, through its own move, until one
+                    // is here (round 9 of #268's review, R9-M2).
+                    let mut at = row.key.clone();
+                    let mut seen = BTreeSet::new();
+                    let mut moved_to = None;
+                    while seen.insert(at.clone()) {
+                        let Some((flow, to)) = ours_story.moved.get(&at) else {
+                            break;
+                        };
+                        if let Some(here) = named(to) {
+                            moved_to = Some(here);
+                            break;
+                        }
+                        let next = ours_story.moved.iter().find(|(key, (other, _))| {
+                            other == flow
+                                && status_name(&theirs, &ours, key)
+                                    .is_some_and(|name| name.eq_ignore_ascii_case(to))
+                        });
+                        match next {
+                            Some((key, _)) => at = key.clone(),
+                            None => break,
+                        }
+                    }
+                    moved_to
                         .or_else(|| row.held.get("name").and_then(Value::as_str).and_then(named))
                 }),
             _ => None,
@@ -1857,6 +1980,35 @@ fn plan(
                 });
                 columns.push(column.clone());
             }
+            // A name the workspace gave another row of it since, in the
+            // same workflow for a status, clashes: the redo keeps here's
+            // (round 9 of #268's review, R9-H2).
+            if !clash
+                && matches!(table.as_str(), "statuses" | "workflows")
+                && columns.iter().any(|column| column == "name")
+                && let Some(name) = row.held.get("name").and_then(Value::as_str)
+            {
+                let taken = ours.named[table].iter().enumerate().any(|(other, held)| {
+                    other != mine
+                        && (table == "workflows"
+                            || held.held.get("workflow_id") == here.get("workflow_id"))
+                        && held
+                            .held
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .is_some_and(|other| other.eq_ignore_ascii_case(name))
+                });
+                if taken {
+                    columns.retain(|column| column != "name");
+                    if let Some(change) = changes
+                        .iter_mut()
+                        .rev()
+                        .find(|change| change.what == what && change.field == "name")
+                    {
+                        change.clash = true;
+                    }
+                }
+            }
             if !clash {
                 takes.push(Take {
                     table: table.clone(),
@@ -1929,6 +2081,251 @@ fn plan(
             });
         }
     }
+    // The workspace's rows the share removed, whose judge it holds: a redo
+    // removes each, unless the workspace changed it too, a clash, or a row
+    // here still names it, which leaves it.
+    let moved: BTreeSet<i64> = entries
+        .iter()
+        .filter(|merge| merge.take.contains("status") || merge.take.contains("workflow"))
+        .filter_map(|merge| ours.rows("entries").id(merge.ours))
+        .collect();
+    let mut deletes: Vec<(String, usize)> = Vec::new();
+    let mut removing: BTreeSet<(String, i64)> = BTreeSet::new();
+    for table in removable() {
+        let keys = theirs.keys(table);
+        for (at, row) in ours.named.get(table).into_iter().flatten().enumerate() {
+            if keys.contains(row.key.as_str()) || !theirs_named.contains(&row.key) {
+                continue;
+            }
+            let clash = ours_named.contains(&row.key);
+            changes.push(Change {
+                what: ours.label(table, at),
+                field: "removed".to_owned(),
+                here: Value::from("held"),
+                share: Value::from("removed"),
+                clash,
+                needs: Vec::new(),
+            });
+            if !clash {
+                deletes.push((table.to_owned(), at));
+                if let Some(id) = ours.rows(table).id(at) {
+                    removing.insert((table.to_owned(), id));
+                }
+            }
+        }
+    }
+    let mut kept = Vec::new();
+    let mut removal_left: Vec<Left> = Vec::new();
+    for (table, at) in deletes {
+        let Some(id) = ours.rows(&table).id(at) else {
+            continue;
+        };
+        let what = ours.label(&table, at);
+        let mut needs = Vec::new();
+        for (name, _) in TABLES {
+            if NOT_HELD.contains(name) {
+                continue;
+            }
+            for (column, target) in naming_columns(conn, name)? {
+                if target != table {
+                    continue;
+                }
+                let rows = ours.rows(name);
+                for here in rows.naming(&column, id) {
+                    let by = rows.id(here);
+                    if by.is_some_and(|by| {
+                        removing.contains(&((*name).to_owned(), by))
+                            || (*name == "entries" && moved.contains(&by))
+                    }) {
+                        continue;
+                    }
+                    needs.push(Need {
+                        what: format!("{} here, which names it", ours.short(name, here)),
+                        held_by: None,
+                    });
+                }
+            }
+        }
+        if needs.is_empty() {
+            kept.push((table, at));
+        } else {
+            if let Some(change) = changes
+                .iter_mut()
+                .find(|change| change.what == what && change.field == "removed")
+            {
+                change.needs.extend(needs.clone());
+            }
+            removal_left.push(Left {
+                row: None,
+                what,
+                field: Some("removed".to_owned()),
+                needs,
+                of: Some(ours.key(&table, at).to_owned()),
+            });
+        }
+    }
+    // A status's transitions go with its removal: one the redo leaves keeps
+    // them, and writes them with it (round 9 of #268's review, R9-M1).
+    let left_statuses: BTreeSet<String> = removal_left
+        .iter()
+        .filter(|left| left.what.starts_with("status "))
+        .filter_map(|left| left.of.clone())
+        .collect();
+    let (going, staying): (Vec<_>, Vec<_>) = kept.into_iter().partition(|(table, at)| {
+        table != "transitions"
+            || !["from_status_id", "to_status_id"].iter().any(|column| {
+                ours.named[table][*at]
+                    .held
+                    .get(*column)
+                    .and_then(Value::as_str)
+                    .is_some_and(|key| left_statuses.contains(key))
+            })
+    });
+    let mut kept = going;
+    for (table, at) in staying {
+        let what = ours.label(&table, at);
+        let needs = vec![Need {
+            what: "the removal of its status here".to_owned(),
+            held_by: None,
+        }];
+        if let Some(change) = changes
+            .iter_mut()
+            .find(|change| change.what == what && change.field == "removed")
+        {
+            change.needs.extend(needs.clone());
+        }
+        removal_left.push(Left {
+            row: None,
+            what,
+            field: Some("removed".to_owned()),
+            needs,
+            of: Some(ours.key(&table, at).to_owned()),
+        });
+    }
+    // A workflow, status or transition the share adds whose name, or ends,
+    // the workspace holds under another row isn't added: it stands for
+    // that row, the redo keeping here's values of it as a clash, unless the
+    // redo removes that row first. One whose name the share's own copy of
+    // that row, changed, holds too is left (round 9 of #268's review,
+    // R9-H2).
+    let freed: BTreeSet<String> = kept
+        .iter()
+        .map(|(table, at)| ours.key(table, *at).to_owned())
+        .collect();
+    // A row here a take renames holds its new name once the redo runs.
+    let renamed: BTreeMap<(String, usize), Value> = takes
+        .iter()
+        .filter(|take| take.columns.iter().any(|column| column == "name"))
+        .filter_map(|take| {
+            let name = theirs.named[&take.table][take.theirs].held.get("name")?;
+            Some(((take.table.clone(), take.ours), name.clone()))
+        })
+        .collect();
+    let folded = |value: Option<&Value>| value.and_then(Value::as_str).map(str::to_lowercase);
+    let mut kept_out: BTreeSet<(String, usize)> = BTreeSet::new();
+    for table in ["workflows", "statuses", "transitions"] {
+        let candidates: Vec<usize> = lacked
+            .iter()
+            .filter(|(name, at)| name == table && !held_back.contains(&(name.clone(), *at)))
+            .map(|(_, at)| *at)
+            .collect();
+        for at in candidates {
+            let row = &theirs.named[table][at];
+            // A reference of the share's row as the row here it stands for.
+            let as_here = |column: &str, target: &str| -> Option<String> {
+                let key = row.held.get(column)?.as_str()?;
+                if ours.find(target, key).is_some() {
+                    return Some(key.to_owned());
+                }
+                let theirs_at = theirs.find(target, key)?;
+                mapped
+                    .get(&(target.to_owned(), theirs_at))
+                    .map(|here| ours.key(target, *here).to_owned())
+            };
+            let same = |mine: &Named, column: &str, target: &str| match (
+                row.held.get(column).and_then(Value::as_str),
+                mine.held.get(column).and_then(Value::as_str),
+            ) {
+                (None, None) => true,
+                (Some(_), Some(here)) => as_here(column, target).as_deref() == Some(here),
+                _ => false,
+            };
+            let found = ours
+                .named
+                .get(table)
+                .into_iter()
+                .flatten()
+                .enumerate()
+                .find(|(index, mine)| {
+                    let name = renamed
+                        .get(&(table.to_owned(), *index))
+                        .or_else(|| mine.held.get("name"));
+                    !freed.contains(&mine.key)
+                        && match table {
+                            "workflows" => folded(name) == folded(row.held.get("name")),
+                            "statuses" => {
+                                same(mine, "workflow_id", "workflows")
+                                    && folded(name) == folded(row.held.get("name"))
+                            }
+                            _ => {
+                                same(mine, "workflow_id", "workflows")
+                                    && same(mine, "from_status_id", "statuses")
+                                    && same(mine, "to_status_id", "statuses")
+                            }
+                        }
+                })
+                .map(|(here, mine)| (here, mine.key.clone()));
+            let Some((here, key)) = found else {
+                continue;
+            };
+            if theirs.find(table, &key).is_some() {
+                kept_out.insert((table.to_owned(), at));
+                removal_left.push(Left {
+                    row: Some((table.to_owned(), at)),
+                    what: theirs.label(table, at),
+                    field: None,
+                    needs: vec![Need {
+                        what: format!("{}, which holds its name here", ours.label(table, here)),
+                        held_by: None,
+                    }],
+                    of: None,
+                });
+                continue;
+            }
+            held_back.insert((table.to_owned(), at));
+            mapped.insert((table.to_owned(), at), here);
+            let compared: &[&str] = match table {
+                "statuses" => &[
+                    "status_group",
+                    "needs_human",
+                    "requires_reason",
+                    "check_within_secs",
+                ],
+                "transitions" => &["requires_reason"],
+                _ => &[],
+            };
+            for column in compared {
+                let (share, mine) = (
+                    row.held.get(*column).cloned().unwrap_or(Value::Null),
+                    ours.named[table][here]
+                        .held
+                        .get(*column)
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                );
+                if share != mine {
+                    changes.push(Change {
+                        what: theirs.label(table, at),
+                        field: (*column).to_owned(),
+                        here: mine,
+                        share,
+                        clash: true,
+                        needs: Vec::new(),
+                    });
+                }
+            }
+        }
+    }
     let lacked: Vec<(String, usize)> = TABLES
         .iter()
         .flat_map(|(table, _)| {
@@ -1967,7 +2364,11 @@ fn plan(
         });
         (here, at)
     };
-    let mut adding: BTreeSet<(String, usize)> = lacked.iter().cloned().collect();
+    let mut adding: BTreeSet<(String, usize)> = lacked
+        .iter()
+        .filter(|row| !kept_out.contains(*row))
+        .cloned()
+        .collect();
     let mut writing: BTreeSet<usize> = relinks.iter().copied().collect();
     let mut left_rows: BTreeMap<(String, usize), Vec<Need>> = BTreeMap::new();
     loop {
@@ -2017,6 +2418,7 @@ fn plan(
             of: None,
         })
         .collect();
+    left.extend(removal_left);
     // The values a redo takes, each naming a row here or added.
     let mut taken_values: Vec<(String, String, &str, usize, String)> = Vec::new();
     for take in &takes {
@@ -2101,73 +2503,152 @@ fn plan(
             of: Some(theirs.key(table, at).to_owned()),
         });
     }
-    // The workspace's rows the share removed, whose judge it holds: a redo
-    // removes each, unless the workspace changed it too, a clash, or a row
-    // here still names it, which leaves it.
-    let moved: BTreeSet<i64> = entries
+    // A field is taken whole or left whole, and an entry's workflow and
+    // status together, so a redo never moves an entry into a workflow
+    // without a status of it (round 9 of #268's review).
+    let mut left_fields: Vec<(String, String)> = left
         .iter()
-        .filter(|merge| merge.take.contains("status") || merge.take.contains("workflow"))
-        .filter_map(|merge| ours.rows("entries").id(merge.ours))
+        .filter_map(|left| Some((left.of.clone()?, left.field.clone()?)))
         .collect();
-    let mut deletes: Vec<(String, usize)> = Vec::new();
-    let mut removing: BTreeSet<(String, i64)> = BTreeSet::new();
-    for table in removable() {
-        let keys = theirs.keys(table);
-        for (at, row) in ours.named.get(table).into_iter().flatten().enumerate() {
-            if keys.contains(row.key.as_str()) || !theirs_named.contains(&row.key) {
-                continue;
-            }
-            let clash = ours_named.contains(&row.key);
-            changes.push(Change {
-                what: ours.label(table, at),
-                field: "removed".to_owned(),
-                here: Value::from("held"),
-                share: Value::from("removed"),
-                clash,
-                needs: Vec::new(),
-            });
-            if !clash {
-                deletes.push((table.to_owned(), at));
-                if let Some(id) = ours.rows(table).id(at) {
-                    removing.insert((table.to_owned(), id));
-                }
-            }
-        }
-    }
-    let mut kept = Vec::new();
-    for (table, at) in deletes {
-        let Some(id) = ours.rows(&table).id(at) else {
-            continue;
-        };
-        let what = ours.label(&table, at);
-        let mut needs = Vec::new();
-        for (name, _) in TABLES {
-            if NOT_HELD.contains(name) {
-                continue;
-            }
-            for (column, target) in naming_columns(conn, name)? {
-                if target != table {
-                    continue;
-                }
-                let rows = ours.rows(name);
-                for here in rows.naming(&column, id) {
-                    let by = rows.id(here);
-                    if by.is_some_and(|by| {
-                        removing.contains(&((*name).to_owned(), by))
-                            || (*name == "entries" && moved.contains(&by))
-                    }) {
-                        continue;
-                    }
-                    needs.push(Need {
-                        what: format!("{} here, which names it", ours.short(name, here)),
-                        held_by: None,
+    for merge in &mut entries {
+        // One of them a clash keeps both as here.
+        if merge
+            .clashes
+            .iter()
+            .any(|(field, _)| field == "workflow" || field == "status")
+        {
+            for field in ["workflow", "status"] {
+                if merge.take.remove(field)
+                    && let Some(change) = changes
+                        .iter_mut()
+                        .find(|change| change.what == merge.what && change.field == field)
+                {
+                    change.clash = true;
+                    change.needs.clear();
+                    merge.clashes.push((field.to_owned(), change.share.clone()));
+                    let key = theirs.key("entries", merge.theirs);
+                    left.retain(|left| {
+                        !(left.of.as_deref() == Some(key) && left.field.as_deref() == Some(field))
                     });
                 }
             }
         }
-        if needs.is_empty() {
-            kept.push((table, at));
-        } else {
+        let key = theirs.key("entries", merge.theirs).to_owned();
+        let leaves = |fields: &[(String, String)], field: &str| {
+            fields.iter().any(|(of, left)| *of == key && left == field)
+        };
+        if leaves(&left_fields, "workflow") || leaves(&left_fields, "status") {
+            for field in ["workflow", "status"] {
+                if merge.take.contains(field) && !leaves(&left_fields, field) {
+                    left_fields.push((key.clone(), field.to_owned()));
+                    let needs = vec![Need {
+                        what: format!(
+                            "{} {}",
+                            merge.what,
+                            if field == "status" {
+                                "workflow"
+                            } else {
+                                "status"
+                            }
+                        ),
+                        held_by: None,
+                    }];
+                    if let Some(change) = changes
+                        .iter_mut()
+                        .find(|change| change.what == merge.what && change.field == field)
+                    {
+                        change.needs.extend(needs.clone());
+                    }
+                    left.push(Left {
+                        row: None,
+                        what: merge.what.clone(),
+                        field: Some(field.to_owned()),
+                        needs,
+                        of: Some(key.clone()),
+                    });
+                }
+            }
+        }
+        merge.take.retain(|field| {
+            !left_fields
+                .iter()
+                .any(|(of, left)| *of == key && left == field)
+        });
+    }
+    // A status or workflow the redo would remove that an entry it leaves
+    // in place still names is left too, a status's transitions with it,
+    // until nothing more is (round 9 of #268's review, the model's seed
+    // 5043).
+    loop {
+        let named_by_staying = |table: &str, at: usize| -> Vec<usize> {
+            let column = match table {
+                "statuses" => "status_id",
+                "workflows" => "workflow_id",
+                _ => return Vec::new(),
+            };
+            let Some(id) = ours.rows(table).id(at) else {
+                return Vec::new();
+            };
+            ours.rows("entries")
+                .naming(column, id)
+                .into_iter()
+                .filter(|here| {
+                    !entries.iter().any(|merge| {
+                        merge.ours == *here
+                            && (merge.take.contains("status") || merge.take.contains("workflow"))
+                    })
+                })
+                .collect()
+        };
+        let Some(position) = kept
+            .iter()
+            .position(|(table, at)| !named_by_staying(table, *at).is_empty())
+        else {
+            break;
+        };
+        let (table, at) = kept.remove(position);
+        let what = ours.label(&table, at);
+        let key = ours.key(&table, at).to_owned();
+        let needs: Vec<Need> = named_by_staying(&table, at)
+            .into_iter()
+            .map(|here| Need {
+                what: format!("{} here, which names it", ours.short("entries", here)),
+                held_by: None,
+            })
+            .collect();
+        if let Some(change) = changes
+            .iter_mut()
+            .find(|change| change.what == what && change.field == "removed")
+        {
+            change.needs.extend(needs.clone());
+        }
+        left.push(Left {
+            row: None,
+            what,
+            field: Some("removed".to_owned()),
+            needs,
+            of: Some(key.clone()),
+        });
+        if table != "statuses" {
+            continue;
+        }
+        let (going, staying): (Vec<_>, Vec<_>) = kept.into_iter().partition(|(table, at)| {
+            table != "transitions"
+                || !["from_status_id", "to_status_id"].iter().any(|column| {
+                    ours.named[table][*at]
+                        .held
+                        .get(*column)
+                        .and_then(Value::as_str)
+                        == Some(key.as_str())
+                })
+        });
+        kept = going;
+        for (table, at) in staying {
+            let what = ours.label(&table, at);
+            let needs = vec![Need {
+                what: "the removal of its status here".to_owned(),
+                held_by: None,
+            }];
             if let Some(change) = changes
                 .iter_mut()
                 .find(|change| change.what == what && change.field == "removed")
@@ -2681,16 +3162,13 @@ pub fn merge(
         }
         Ok(())
     };
-    for (table, at) in &lacked {
-        let version = (table == "entry_versions")
-            .then(|| renumbered.get(at).copied())
-            .flatten();
-        insert(table, *at, version)?;
-    }
-    // The links of the entries whose links it takes, once the workspace's
-    // are gone and every entry is here.
-    for at in &relinks {
-        insert("links", *at, None)?;
+    // The workspace's rows the share removed, children first, before what
+    // it adds, which may take a removed row's name (round 9 of #268's
+    // review, R9-H2).
+    for (table, at) in &deletes {
+        if let Some(id) = ours.rows(table).id(*at) {
+            conn.execute(&format!("DELETE FROM \"{table}\" WHERE id = ?1"), [id])?;
+        }
     }
     // Takes the share's values of `columns` for the row `mine` of `table`.
     let update = |table: &str, theirs_at: usize, id: i64, columns: &[String]| -> Result<()> {
@@ -2741,7 +3219,26 @@ pub fn merge(
         )?;
         Ok(())
     };
-    for take in &takes {
+    // A workflow's or status's new name first, which may free a name a row
+    // it adds takes (round 9 of #268's review, R9-H2).
+    let naming = |take: &&Take| take.table == "workflows" || take.table == "statuses";
+    for take in takes.iter().filter(naming) {
+        if let Some(id) = ours.rows(&take.table).id(take.ours) {
+            update(&take.table, take.theirs, id, &take.columns)?;
+        }
+    }
+    for (table, at) in &lacked {
+        let version = (table == "entry_versions")
+            .then(|| renumbered.get(at).copied())
+            .flatten();
+        insert(table, *at, version)?;
+    }
+    // The links of the entries whose links it takes, once the workspace's
+    // are gone and every entry is here.
+    for at in &relinks {
+        insert("links", *at, None)?;
+    }
+    for take in takes.iter().filter(|take| !naming(take)) {
         if let Some(id) = ours.rows(&take.table).id(take.ours) {
             update(&take.table, take.theirs, id, &take.columns)?;
         }
@@ -2796,9 +3293,15 @@ pub fn merge(
             |row| row.get(0),
         )?;
         // A clash stays as here, the share's value named in the version,
-        // which a value no version records forces (round 7, H-A).
+        // which a value no version records forces (round 7, H-A). A redo
+        // again that takes nothing and adds no version writes none, unless
+        // it keeps a clash the last version doesn't name, so redoing never
+        // writes the same thing twice (round 9 of #268's review).
+        let wrote = !merge.take.is_empty() || !merge.versions.is_empty();
         if merge.clashes.is_empty() {
-            crate::version::write_version(conn, our_id, session)?;
+            if wrote {
+                crate::version::write_version(conn, our_id, session)?;
+            }
         } else {
             let kept: Vec<String> = merge
                 .clashes
@@ -2815,21 +3318,32 @@ pub fn merge(
                 "The redo of sc{number} kept this workspace's {}",
                 kept.join(", ")
             );
+            let last: Option<String> = conn
+                .query_row(
+                    "SELECT reason FROM entry_versions WHERE entry_id = ?1
+                      ORDER BY version DESC LIMIT 1",
+                    [our_id],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .flatten();
             let unrecorded: Vec<&str> = merge
                 .clashes
                 .iter()
                 .map(|(field, _)| field.as_str())
                 .filter(|field| *field == "runs_on")
                 .collect();
-            crate::version::write_version_with(
-                conn,
-                our_id,
-                session,
-                crate::version::VersionNote {
-                    reason: Some(&reason),
-                    also_changed: &unrecorded,
-                },
-            )?;
+            if wrote || last.as_deref() != Some(reason.as_str()) {
+                crate::version::write_version_with(
+                    conn,
+                    our_id,
+                    session,
+                    crate::version::VersionNote {
+                        reason: Some(&reason),
+                        also_changed: &unrecorded,
+                    },
+                )?;
+            }
         }
         // What it took changed it now, at the settle's time, and restarts
         // its staleness clock as the share's own change of it did, so
@@ -2847,12 +3361,6 @@ pub fn merge(
                   WHERE id = ?1",
                 rusqlite::params![our_id, crate::clock::now(), sql_value(&checked)],
             )?;
-        }
-    }
-    // The workspace's rows the share removed, children first.
-    for (table, at) in &deletes {
-        if let Some(id) = ours.rows(table).id(*at) {
-            conn.execute(&format!("DELETE FROM \"{table}\" WHERE id = ?1"), [id])?;
         }
     }
     // The workspace's counters stay past every number it holds now.
