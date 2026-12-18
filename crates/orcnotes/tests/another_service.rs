@@ -5539,7 +5539,7 @@ mod orderings {
 
     /// Every database under `env`'s data that holds the workspace `gid`,
     /// this machine's and each copy, but no backup.
-    fn databases_with(env: &Env, gid: &str) -> Vec<std::path::PathBuf> {
+    pub fn databases_with(env: &Env, gid: &str) -> Vec<std::path::PathBuf> {
         let mut found = Vec::new();
         let mut stack = vec![env.data.clone()];
         while let Some(dir) = stack.pop() {
@@ -5567,42 +5567,129 @@ mod orderings {
     }
 
     /// What the database at `path` holds of the workspace `gid`, row by
-    /// row, by global IDs and values rather than row IDs, sorted.
-    fn fingerprint(path: &std::path::Path, gid: &str) -> Vec<String> {
+    /// row, sorted: every table and column a share of it carries, each row
+    /// named by its global ID, or, with none, by what it holds, and each
+    /// reference by the row it names, rather than by row IDs; but the times
+    /// a row was applied and the checkout, which only that database keeps.
+    /// And its sync conflicts, settled or not (round 7 of #268's review,
+    /// M-A).
+    pub fn fingerprint(path: &std::path::Path, gid: &str) -> Vec<String> {
         let conn = rusqlite::Connection::open(path).unwrap();
         let workspace: i64 = conn
             .query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
                 row.get(0)
             })
             .unwrap();
+        let snapshot = orcnotes_core::sync::snapshot::take(&conn, workspace).unwrap();
+        let local = [
+            "id",
+            "applied_at",
+            "settled_applied_at",
+            "repo_root",
+            "received_at",
+        ];
+        let mut keys: std::collections::BTreeMap<String, std::collections::BTreeMap<i64, String>> =
+            std::collections::BTreeMap::new();
+        // No database lists itself among its machines, and each names a
+        // machine by its latest identity: compare machines by that identity,
+        // a session without one being this database's own machine's.
+        let current =
+            |machine: &str| orcnotes_core::sync::identity::current_of(&conn, machine).unwrap();
+        let this_machine: Option<String> = conn
+            .query_row(
+                "SELECT value FROM sync_state WHERE key = 'this_machine'",
+                [],
+                |row| row.get(0),
+            )
+            .ok()
+            // A copy of another machine's data is that machine's.
+            .or_else(|| {
+                let dir = path.parent()?;
+                (dir.parent()?.file_name()? == "machines")
+                    .then(|| dir.file_name()?.to_str().map(str::to_owned))
+                    .flatten()
+            });
+        let this_machine = this_machine.map(|gid| current(&gid));
         let mut out = Vec::new();
-        for sql in [
-            "SELECT 'W', name, drift_after, friction_after, checkpoint_every FROM workspaces WHERE id = ?1",
-            "SELECT 'R', from_name, to_name FROM workspace_renames WHERE workspace_id = ?1",
-            "SELECT 'S', setting, new_value FROM workspace_setting_events WHERE workspace_id = ?1",
-            "SELECT 'E', e.gid, e.number, e.title, st.name, s.gid, e.version, (SELECT gid FROM machines WHERE id = e.runs_on), e.next_step, e.next_by, e.deleted_at IS NOT NULL, e.wake_on_version FROM entries e JOIN statuses st ON st.id = e.status_id JOIN sessions s ON s.id = e.session_id WHERE e.workspace_id = ?1",
-            "SELECT 'V', e.gid, v.version, v.op, v.snapshot, v.human_note, v.wake_on_version FROM entry_versions v JOIN entries e ON e.id = v.entry_id WHERE e.workspace_id = ?1",
-            "SELECT 'C', s.gid, c.number, c.gid, c.settled_at IS NOT NULL FROM checkpoints c JOIN sessions s ON s.id = c.session_id WHERE s.workspace_id = ?1",
-            "SELECT 'I', c.gid, i.number, i.gid, i.kind, i.settled_at IS NOT NULL, i.outcome, i.note FROM checkpoint_items i JOIN checkpoints c ON c.id = i.checkpoint_id JOIN sessions s ON s.id = c.session_id WHERE s.workspace_id = ?1",
-            "SELECT 'L', s.gid, l.text FROM log_lines l JOIN sessions s ON s.id = l.session_id WHERE s.workspace_id = ?1",
-            "SELECT 'K', e.gid, k.number, k.text, k.state FROM entry_checklist_items k JOIN entries e ON e.id = k.entry_id WHERE e.workspace_id = ?1",
-            "SELECT 'Q', number, code, settled_at IS NOT NULL, settlement FROM sync_conflicts WHERE workspace_id = ?1",
-        ] {
-            let mut stmt = conn.prepare(sql).unwrap();
-            let count = stmt.column_count();
-            let mut rows: Vec<String> = stmt
-                .query_map([workspace], |row| {
-                    Ok((0..count)
-                        .map(|at| format!("{:?}", row.get_ref(at).unwrap()))
-                        .collect::<Vec<_>>()
-                        .join("|"))
-                })
+        for table in &snapshot.tables {
+            if table.table == "machines" {
+                let (gid, id) = (
+                    table.columns.iter().position(|c| c == "gid").unwrap(),
+                    table.columns.iter().position(|c| c == "id").unwrap(),
+                );
+                for row in &table.rows {
+                    keys.entry("machines".to_owned()).or_default().insert(
+                        row[id].as_i64().unwrap(),
+                        format!("m:{}", current(row[gid].as_str().unwrap())),
+                    );
+                }
+                continue;
+            }
+            let mut stmt = conn
+                .prepare(&format!(
+                    "SELECT \"from\", \"table\" FROM pragma_foreign_key_list('{}')",
+                    table.table
+                ))
+                .unwrap();
+            let references: Vec<(String, String)> = stmt
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
                 .unwrap()
                 .map(Result::unwrap)
                 .collect();
-            rows.sort();
-            out.extend(rows);
+            let at = |column: &str| table.columns.iter().position(|c| c == column);
+            for row in &table.rows {
+                let mut cells = Vec::new();
+                for (index, column) in table.columns.iter().enumerate() {
+                    if local.contains(&column.as_str()) {
+                        continue;
+                    }
+                    let value = match references.iter().find(|(from, _)| from == column) {
+                        Some((_, target)) => match row[index].as_i64() {
+                            Some(id) => keys
+                                .get(target)
+                                .and_then(|map| map.get(&id))
+                                .cloned()
+                                .unwrap_or_else(|| format!("{target}?{id}")),
+                            None if table.table == "sessions" && column == "machine_id" => {
+                                this_machine
+                                    .as_deref()
+                                    .map_or_else(|| "null".to_owned(), |gid| format!("m:{gid}"))
+                            }
+                            None => "null".to_owned(),
+                        },
+                        None => row[index].to_string(),
+                    };
+                    cells.push(format!("{column}={value}"));
+                }
+                let text = format!("{}: {}", table.table, cells.join(", "));
+                let key = match at("gid").and_then(|at| row[at].as_str()) {
+                    Some(gid) => gid.to_owned(),
+                    None => text.clone(),
+                };
+                if let Some(id) = at("id").and_then(|at| row[at].as_i64()) {
+                    keys.entry(table.table.clone()).or_default().insert(id, key);
+                }
+                out.push(text);
+            }
         }
+        let mut stmt = conn
+            .prepare(
+                "SELECT 'Q', number, code, settled_at IS NOT NULL, settlement
+                   FROM sync_conflicts WHERE workspace_id = ?1",
+            )
+            .unwrap();
+        let count = stmt.column_count();
+        out.extend(
+            stmt.query_map([workspace], |row| {
+                Ok((0..count)
+                    .map(|at| format!("{:?}", row.get_ref(at).unwrap()))
+                    .collect::<Vec<_>>()
+                    .join("|"))
+            })
+            .unwrap()
+            .map(Result::unwrap),
+        );
+        out.sort();
         out
     }
 
@@ -6536,4 +6623,1893 @@ fn conflicts_listed_all(env: &Env) -> Vec<Value> {
         .into_iter()
         .map(|number| data(env, &["sync", "show", &format!("sc{number}")])["conflict"].clone())
         .collect()
+}
+
+/// Round 7 of #268's review: every kind of write a later share can hold,
+/// one at a time. Given the pc makes only that write on s2 once s2 has
+/// removed the mac, when every machine is back on s1, the mac's share first,
+/// and the pc redoes its share, then every database holding `repo` holds
+/// the write, and holds `repo` alike. For a write that changes a row in
+/// place, the same again when the workspace changed the same thing back on
+/// s1: the mac lists a clash, and the redo keeps the workspace's change
+/// with the share's value still in view on every database. The box holds
+/// `repo` in a copy here; the ordering sweep runs it linking `repo` too.
+///
+/// Each write kind's operation, and what it writes, is listed at the top of
+/// `orcnotes_core::sync::later`. Writes no later share of `repo` can hold
+/// aren't here: making, linking, locating, sharing, and deleting a
+/// workspace, machines and harnesses, which aren't in a workspace, and the
+/// sync operations themselves (`operation.*`, `sync.settle`). Only the
+/// owning machine renames a workspace, so a rename is the mac's share, in
+/// `given_the_mac_renames_repo_on_s2_after_the_pc_returns_to_s1`.
+mod write_kinds {
+    use super::*;
+
+    /// Who makes a write: the pc in p1, the mac in s1, or the pc outside
+    /// any session, acknowledging what a session it starts has pending.
+    #[derive(Clone, Copy)]
+    pub enum Who {
+        Pc,
+        Mac,
+        PcAlone,
+        /// The pc outside any session, for a `session` subcommand, which
+        /// names its session itself.
+        PcBare,
+        /// SQL run straight on the pc's database, as time passing would
+        /// leave it.
+        PcSql,
+    }
+
+    /// One kind of write.
+    pub struct Kind {
+        /// Made on s1, after `pc_adds_e2`, every machine caught up after.
+        pub prepare: &'static [(Who, &'static [&'static str])],
+        /// The pc's write on s2.
+        pub on_s2: &'static [(Who, &'static [&'static str])],
+        /// The workspace's change of the same thing, back on s1.
+        pub clash: &'static [(Who, &'static [&'static str])],
+        /// What a database holds of the write, read as one text.
+        pub holds: &'static str,
+        /// What `holds` reads once the pc's write is there.
+        pub written: &'static str,
+        /// What `holds` reads once the workspace's change is there.
+        pub clashed: &'static str,
+        /// Where a database keeps the share's value of a clash, read as one
+        /// text holding `written`; empty for `sync show <id>`.
+        pub in_view: &'static str,
+        /// What `in_view` holds of the share's value, when not `written`.
+        pub shown: &'static str,
+    }
+
+    fn run(machines: &OnS1, who: Who, args: &[&str]) {
+        let (env, session) = match who {
+            Who::Pc => (&machines.pc, Some("p1")),
+            Who::Mac => (&machines.mac, Some("s1")),
+            Who::PcAlone | Who::PcBare => (&machines.pc, None),
+            Who::PcSql => {
+                machines.pc.sql(args[0]);
+                return;
+            }
+        };
+        if let ["session", "close", name, ..] = args {
+            env.ack_close(name);
+        }
+        let mut all = Vec::new();
+        if let Some(session) = session {
+            all.extend_from_slice(&["--session", session]);
+        }
+        all.extend_from_slice(args);
+        data(env, &all);
+        if let (Who::PcAlone, ["session", "start", name, ..]) = (who, args) {
+            env.ack_pending(name);
+        }
+    }
+
+    pub fn scenario(kind: &Kind, clash: bool) -> (OnS1, SyncService, Shares) {
+        after_s2_removes_the_mac(Removal {
+            prepare: &|machines| {
+                pc_adds_e2(machines);
+                for (who, args) in kind.prepare {
+                    run(machines, *who, args);
+                }
+            },
+            on_s2: &|machines, _| {
+                for (who, args) in kind.on_s2 {
+                    run(machines, *who, args);
+                }
+                machines.pc.ok(&["sync", "now"]);
+            },
+            after_return: &|machines| {
+                if clash {
+                    for (who, args) in kind.clash {
+                        run(machines, *who, args);
+                    }
+                }
+            },
+            ..Removal::default()
+        })
+    }
+
+    /// What every database holding `repo` reads of `sql`, by database.
+    pub fn everywhere(machines: &OnS1, sql: &str) -> Vec<(String, String)> {
+        let gid = repo_gid_of(&machines.mac);
+        let mut found = Vec::new();
+        for (name, env) in [
+            ("mac", &machines.mac),
+            ("pc", &machines.pc),
+            ("box", &machines.bx),
+        ] {
+            for database in orderings::databases_with(env, &gid) {
+                let value: Option<String> = rusqlite::Connection::open(&database)
+                    .unwrap()
+                    .query_row(sql, [], |row| {
+                        Ok(match row.get_ref(0)? {
+                            rusqlite::types::ValueRef::Null => None,
+                            rusqlite::types::ValueRef::Integer(n) => Some(n.to_string()),
+                            rusqlite::types::ValueRef::Text(text) => {
+                                Some(String::from_utf8_lossy(text).into_owned())
+                            }
+                            other => Some(format!("{other:?}")),
+                        })
+                    })
+                    .unwrap_or_else(|error| panic!("{sql}: {error}"));
+                found.push((
+                    format!("{name}:{}", database.display()),
+                    value.unwrap_or_default(),
+                ));
+            }
+        }
+        found
+    }
+
+    /// The databases whose `holds` isn't `expected`, with what they read.
+    pub fn not_holding(machines: &OnS1, sql: &str, expected: &str) -> Vec<(String, String)> {
+        everywhere(machines, sql)
+            .into_iter()
+            .filter(|(_, value)| value != expected)
+            .collect()
+    }
+
+    /// The machines whose `sync show <id>` of the pc's share lists no change
+    /// whose share's value holds `written`.
+    pub fn out_of_view(machines: &OnS1, share: &str, written: &str) -> Vec<String> {
+        let id = conflict_at(&machines.s1, share);
+        let mut missing = Vec::new();
+        for (name, env) in [
+            ("mac", &machines.mac),
+            ("pc", &machines.pc),
+            ("box", &machines.bx),
+        ] {
+            let shown = data(env, &["sync", "show", id.as_str().unwrap()]);
+            let listed = shown["conflict"]["share"]["changed"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|changed| changed["share"].to_string().contains(written));
+            if !listed {
+                missing.push(format!("{name}: {shown}"));
+            }
+        }
+        missing
+    }
+
+    /// The clashes `env` lists in the conflicts it holds.
+    pub fn clashes(env: &Env) -> Vec<Value> {
+        conflicts_listed(env)
+            .iter()
+            .flat_map(|conflict| {
+                conflict["share"]["changed"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .filter(|changed| changed["clash"] == true)
+            .collect()
+    }
+
+    /// The tests of a write kind; with `clash`, of a write the workspace
+    /// can change too.
+    macro_rules! kind {
+        ($name:ident, $kind:expr) => {
+            mod $name {
+                use super::*;
+
+                #[test]
+                fn when_the_pc_redoes_its_share_then_every_database_holds_its_write() {
+                    let kind = $kind;
+                    let (machines, _s2, shares) = scenario(&kind, false);
+
+                    pc_redoes(&machines, &shares.pc);
+
+                    assert_eq!(
+                        not_holding(&machines, kind.holds, kind.written),
+                        Vec::<(String, String)>::new()
+                    );
+                }
+
+                #[test]
+                fn when_the_pc_redoes_its_share_then_every_database_holds_repo_alike() {
+                    let (machines, _s2, shares) = scenario(&$kind, false);
+
+                    pc_redoes(&machines, &shares.pc);
+
+                    assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+                }
+            }
+        };
+        ($name:ident, $kind:expr, clash) => {
+            mod $name {
+                use super::*;
+
+                #[test]
+                fn when_the_pc_redoes_its_share_then_every_database_holds_its_write() {
+                    let kind = $kind;
+                    let (machines, _s2, shares) = scenario(&kind, false);
+
+                    pc_redoes(&machines, &shares.pc);
+
+                    assert_eq!(
+                        not_holding(&machines, kind.holds, kind.written),
+                        Vec::<(String, String)>::new()
+                    );
+                }
+
+                #[test]
+                fn when_the_pc_redoes_its_share_then_every_database_holds_repo_alike() {
+                    let (machines, _s2, shares) = scenario(&$kind, false);
+
+                    pc_redoes(&machines, &shares.pc);
+
+                    assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+                }
+
+                #[test]
+                fn when_the_workspace_changed_it_too_then_the_mac_lists_a_clash() {
+                    let (machines, _s2, _shares) = scenario(&$kind, true);
+
+                    let clashes = clashes(&machines.mac);
+
+                    assert!(!clashes.is_empty(), "{:?}", conflicts_listed(&machines.mac));
+                }
+
+                #[test]
+                fn when_the_workspace_changed_it_too_and_the_pc_redoes_then_every_database_keeps_the_workspaces_change()
+                 {
+                    let kind = $kind;
+                    let (machines, _s2, shares) = scenario(&kind, true);
+
+                    pc_redoes(&machines, &shares.pc);
+
+                    assert_eq!(
+                        not_holding(&machines, kind.holds, kind.clashed),
+                        Vec::<(String, String)>::new()
+                    );
+                }
+
+                #[test]
+                fn when_the_workspace_changed_it_too_and_the_pc_redoes_then_every_database_keeps_the_shares_value_in_view()
+                 {
+                    let kind = $kind;
+                    let (machines, _s2, shares) = scenario(&kind, true);
+
+                    pc_redoes(&machines, &shares.pc);
+
+                    if kind.in_view.is_empty() {
+                        assert_eq!(
+                            out_of_view(&machines, &shares.pc, kind.written),
+                            Vec::<String>::new()
+                        );
+                    } else {
+                        let shown = if kind.shown.is_empty() {
+                            kind.written
+                        } else {
+                            kind.shown
+                        };
+                        let missing: Vec<(String, String)> = everywhere(&machines, kind.in_view)
+                            .into_iter()
+                            .filter(|(_, value)| !value.contains(shown))
+                            .collect();
+                        assert_eq!(missing, Vec::<(String, String)>::new());
+                    }
+                }
+
+                #[test]
+                fn when_the_workspace_changed_it_too_and_the_pc_redoes_then_every_database_holds_repo_alike()
+                 {
+                    let (machines, _s2, shares) = scenario(&$kind, true);
+
+                    pc_redoes(&machines, &shares.pc);
+
+                    assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+                }
+            }
+        };
+    }
+
+    use Who::{Mac, Pc, PcAlone, PcBare, PcSql};
+
+    const NONE: &[(Who, &[&str])] = &[];
+
+    /// What e2's versions hold, their snapshots and reasons.
+    const E2_VERSIONS: &str =
+        "SELECT group_concat(v.snapshot || ' ' || IFNULL(v.reason, ''), ' | ')
+          FROM entry_versions v JOIN entries e ON e.id = v.entry_id WHERE e.number = 2";
+
+    /// The entries' links, as `<number> <kind> <number>`.
+    const LINKS: &str = "SELECT IFNULL(group_concat(t, ', '), '') FROM (
+          SELECT a.number || ' ' || l.kind || ' ' || b.number AS t FROM links l
+            JOIN entries a ON a.id = l.entry_id JOIN entries b ON b.id = l.target_id ORDER BY t)";
+
+    const FINISH_E2: &[(Who, &[&str])] = &[
+        (
+            Pc,
+            &[
+                "entry",
+                "checklist",
+                "tick",
+                "e2",
+                "1",
+                "--evidence",
+                "Ran them.",
+            ],
+        ),
+        (
+            Pc,
+            &[
+                "entry",
+                "status",
+                "e2",
+                "doing",
+                "--next-step",
+                "Finish it",
+                "--next-by",
+                "agent",
+            ],
+        ),
+        (Pc, &["entry", "status", "e2", "done"]),
+    ];
+
+    kind!(
+        entry_add,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "entry",
+                    "add",
+                    "Added on s2",
+                    "--workflow",
+                    "work",
+                    "--status",
+                    "todo"
+                ]
+            )],
+            clash: NONE,
+            holds: "SELECT IFNULL(group_concat(title), '') FROM entries WHERE title = 'Added on s2'",
+            written: "Added on s2",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        entry_edit_title,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(Pc, &["entry", "edit", "e2", "--title", "Titled on s2"])],
+            clash: &[(Pc, &["entry", "edit", "e2", "--title", "Titled back on s1"])],
+            holds: "SELECT title FROM entries WHERE number = 2",
+            written: "Titled on s2",
+            clashed: "Titled back on s1",
+            shown: "",
+            in_view: E2_VERSIONS,
+        },
+        clash
+    );
+
+    kind!(
+        entry_edit_body,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(Pc, &["entry", "edit", "e2", "--body", "Body on s2"])],
+            clash: &[(Pc, &["entry", "edit", "e2", "--body", "Body back on s1"])],
+            holds: "SELECT body FROM entries WHERE number = 2",
+            written: "Body on s2",
+            clashed: "Body back on s1",
+            shown: "",
+            in_view: E2_VERSIONS,
+        },
+        clash
+    );
+
+    kind!(
+        entry_status,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "entry",
+                    "status",
+                    "e2",
+                    "doing",
+                    "--next-step",
+                    "Doing it on s2",
+                    "--next-by",
+                    "agent"
+                ]
+            )],
+            clash: &[
+                (
+                    Pc,
+                    &[
+                        "entry",
+                        "checklist",
+                        "waive",
+                        "e2",
+                        "1",
+                        "--reason",
+                        "Not needed."
+                    ]
+                ),
+                (
+                    Pc,
+                    &[
+                        "entry",
+                        "status",
+                        "e2",
+                        "dropped",
+                        "--reason",
+                        "Not needed."
+                    ]
+                ),
+            ],
+            holds: "SELECT s.name FROM entries e JOIN statuses s ON s.id = e.status_id WHERE e.number = 2",
+            written: "doing",
+            clashed: "dropped",
+            shown: "",
+            in_view: E2_VERSIONS,
+        },
+        clash
+    );
+
+    kind!(
+        entry_workflow,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &["entry", "workflow", "e2", "question", "--status", "open"]
+            )],
+            clash: &[(
+                Pc,
+                &["entry", "workflow", "e2", "check", "--status", "todo"]
+            )],
+            holds: "SELECT w.name FROM entries e JOIN workflows w ON w.id = e.workflow_id WHERE e.number = 2",
+            written: "question",
+            clashed: "check",
+            shown: "",
+            in_view: E2_VERSIONS,
+        },
+        clash
+    );
+
+    kind!(
+        entry_move,
+        Kind {
+            prepare: &[(PcAlone, &["session", "start", "p2", "--harness", "codex"])],
+            on_s2: &[(
+                Pc,
+                &[
+                    "entry",
+                    "move",
+                    "e2",
+                    "--to-session",
+                    "p2",
+                    "--reason",
+                    "It goes on in p2."
+                ]
+            )],
+            clash: &[(
+                Pc,
+                &[
+                    "entry",
+                    "move",
+                    "e2",
+                    "--to-session",
+                    "s1",
+                    "--reason",
+                    "The mac takes it."
+                ]
+            )],
+            holds: "SELECT s.name FROM entries e JOIN sessions s ON s.id = e.session_id WHERE e.number = 2",
+            written: "p2",
+            clashed: "s1",
+            shown: "",
+            in_view: E2_VERSIONS,
+        },
+        clash
+    );
+
+    kind!(
+        entry_next,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "entry",
+                    "next",
+                    "e2",
+                    "--next-step",
+                    "Step on s2",
+                    "--next-by",
+                    "agent"
+                ]
+            )],
+            clash: &[(
+                Pc,
+                &[
+                    "entry",
+                    "next",
+                    "e2",
+                    "--next-step",
+                    "Step back on s1",
+                    "--next-by",
+                    "agent"
+                ]
+            )],
+            holds: "SELECT next_step FROM entries WHERE number = 2",
+            written: "Step on s2",
+            clashed: "Step back on s1",
+            shown: "",
+            in_view: E2_VERSIONS,
+        },
+        clash
+    );
+
+    // H-A: only the machine the step runs on changes.
+    kind!(
+        entry_next_runs_on,
+        Kind {
+            prepare: &[(
+                Pc,
+                &[
+                    "entry",
+                    "next",
+                    "e2",
+                    "--next-step",
+                    "Run it",
+                    "--next-by",
+                    "subagent",
+                    "--runs-on",
+                    "pc"
+                ]
+            )],
+            on_s2: &[(
+                Pc,
+                &[
+                    "entry",
+                    "next",
+                    "e2",
+                    "--next-step",
+                    "Run it",
+                    "--next-by",
+                    "subagent",
+                    "--runs-on",
+                    "mac"
+                ]
+            )],
+            clash: &[(
+                Pc,
+                &[
+                    "entry",
+                    "next",
+                    "e2",
+                    "--next-step",
+                    "Run it",
+                    "--next-by",
+                    "subagent",
+                    "--runs-on",
+                    "box"
+                ]
+            )],
+            holds: "SELECT m.name FROM entries e JOIN machines m ON m.id = e.runs_on WHERE e.number = 2",
+            written: "mac",
+            clashed: "box",
+            shown: "",
+            in_view: E2_VERSIONS,
+        },
+        clash
+    );
+
+    kind!(
+        entry_deadline,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(Pc, &["entry", "deadline", "set", "e2", "2027-01-15"])],
+            clash: &[(
+                Pc,
+                &[
+                    "entry",
+                    "deadline",
+                    "set",
+                    "e2",
+                    "2027-02-20",
+                    "--reason",
+                    "Later."
+                ]
+            )],
+            holds: "SELECT substr(deadline_at, 1, 10) FROM entries WHERE number = 2",
+            written: "2027-01-15",
+            clashed: "2027-02-20",
+            shown: "",
+            in_view: E2_VERSIONS,
+        },
+        clash
+    );
+
+    kind!(
+        entry_touch,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(Pc, &["entry", "touch", "e2", "--note", "Touched on s2."])],
+            clash: NONE,
+            holds: "SELECT count(*) FROM entry_versions WHERE reason LIKE '%Touched on s2.%'",
+            written: "1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        entry_delete,
+        Kind {
+            prepare: FINISH_E2,
+            on_s2: &[(Pc, &["entry", "delete", "e2", "--reason", "Shipped."])],
+            clash: NONE,
+            holds: "SELECT deleted_at IS NOT NULL FROM entries WHERE number = 2",
+            written: "1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        entry_restore,
+        Kind {
+            prepare: &[
+                (
+                    Pc,
+                    &[
+                        "entry",
+                        "checklist",
+                        "tick",
+                        "e2",
+                        "1",
+                        "--evidence",
+                        "Ran them.",
+                    ],
+                ),
+                (
+                    Pc,
+                    &[
+                        "entry",
+                        "status",
+                        "e2",
+                        "doing",
+                        "--next-step",
+                        "Finish it",
+                        "--next-by",
+                        "agent",
+                    ],
+                ),
+                (Pc, &["entry", "status", "e2", "done"]),
+                (Pc, &["entry", "delete", "e2", "--reason", "Shipped."]),
+            ],
+            on_s2: &[(Pc, &["entry", "restore", "e2", "--reason", "Still needed."])],
+            clash: NONE,
+            holds: "SELECT deleted_at IS NULL FROM entries WHERE number = 2",
+            written: "1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        entry_reopen,
+        Kind {
+            prepare: FINISH_E2,
+            on_s2: &[(
+                Pc,
+                &[
+                    "entry",
+                    "reopen",
+                    "e2",
+                    "--reason",
+                    "Not done after all.",
+                    "--next-step",
+                    "Finish it again",
+                    "--next-by",
+                    "agent"
+                ]
+            )],
+            clash: NONE,
+            holds: "SELECT s.name FROM entries e JOIN statuses s ON s.id = e.status_id WHERE e.number = 2",
+            written: "todo",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    /// A human note of the required shape, `$what` in its first section.
+    macro_rules! note {
+        ($what:literal) => {
+            concat!(
+                "## What this is\n\n",
+                $what,
+                "\n\n## What I need from you\n\nPick one.\n\n## Why it needs you\n\n",
+                "Only you decide.\n\n## Options\n\n1. One.\n2. Two.\n\n",
+                "## My recommendation\n\nOption 1.\n\n## How to answer\n\nSay which.\n"
+            )
+        };
+    }
+    const NOTE_ON_S2: &str = note!("Note on s2.");
+    const NOTE_BACK_ON_S1: &str = note!("Note back on s1.");
+
+    kind!(
+        entry_human_note,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &["entry", "human-note", "set", "e2", "--text", NOTE_ON_S2]
+            )],
+            clash: &[(
+                Pc,
+                &[
+                    "entry",
+                    "human-note",
+                    "set",
+                    "e2",
+                    "--text",
+                    NOTE_BACK_ON_S1
+                ]
+            )],
+            holds: "SELECT CASE WHEN human_note LIKE '%Note on s2%' THEN 'Note on s2'
+                    WHEN human_note LIKE '%Note back on s1%' THEN 'Note back on s1'
+                    ELSE IFNULL(human_note, '') END FROM entries WHERE number = 2",
+            written: "Note on s2",
+            clashed: "Note back on s1",
+            shown: "",
+            in_view:
+                "SELECT group_concat(IFNULL(v.human_note, ''), ' | ')
+                       FROM entry_versions v JOIN entries e ON e.id = v.entry_id WHERE e.number = 2",
+        },
+        clash
+    );
+
+    kind!(
+        entry_checklist_add,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(Pc, &["entry", "checklist", "add", "e2", "Check on s2"])],
+            clash: NONE,
+            holds:
+                "SELECT group_concat(text, ', ') FROM (SELECT k.text FROM entry_checklist_items k
+                      JOIN entries e ON e.id = k.entry_id WHERE e.number = 2 ORDER BY k.number)",
+            written: "Run the tests, Check on s2",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        entry_checklist_tick,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "entry",
+                    "checklist",
+                    "tick",
+                    "e2",
+                    "1",
+                    "--evidence",
+                    "Ran on s2."
+                ]
+            )],
+            clash: &[(
+                Pc,
+                &[
+                    "entry",
+                    "checklist",
+                    "waive",
+                    "e2",
+                    "1",
+                    "--reason",
+                    "Not needed."
+                ]
+            )],
+            holds: "SELECT k.state FROM entry_checklist_items k JOIN entries e ON e.id = k.entry_id
+                     WHERE e.number = 2 AND k.number = 1",
+            written: "ticked",
+            clashed: "waived",
+            shown: "",
+            in_view: E2_VERSIONS,
+        },
+        clash
+    );
+
+    kind!(
+        entry_checklist_waive,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "entry",
+                    "checklist",
+                    "waive",
+                    "e2",
+                    "1",
+                    "--reason",
+                    "Not needed."
+                ]
+            )],
+            clash: NONE,
+            holds: "SELECT k.state FROM entry_checklist_items k JOIN entries e ON e.id = k.entry_id
+                     WHERE e.number = 2 AND k.number = 1",
+            written: "waived",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        entry_link_blocked_by,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(Pc, &["entry", "link", "e2", "--blocked-by", "e1"])],
+            clash: NONE,
+            holds: LINKS,
+            written: "2 blocked_by 1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        entry_link_related_to,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(Pc, &["entry", "link", "e2", "--related-to", "e1"])],
+            clash: NONE,
+            holds: LINKS,
+            written: "2 related_to 1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        entry_link_part_of,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(Pc, &["entry", "link", "e2", "--part-of", "e1"])],
+            clash: NONE,
+            holds: "SELECT IFNULL(p.number, '') FROM entries e LEFT JOIN entries p ON p.id = e.parent_id
+                     WHERE e.number = 2",
+            written: "1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    // H-B: a new entry blocked by an entry the share changed too.
+    kind!(
+        entry_link_new_entry_blocked_by_a_changed_one,
+        Kind {
+            prepare: NONE,
+            on_s2: &[
+                (Pc, &["entry", "edit", "e2", "--title", "Titled on s2"]),
+                (
+                    Pc,
+                    &[
+                        "entry",
+                        "add",
+                        "Blocked on s2",
+                        "--workflow",
+                        "work",
+                        "--status",
+                        "todo"
+                    ]
+                ),
+                (Pc, &["entry", "link", "e12", "--blocked-by", "e2"]),
+            ],
+            clash: NONE,
+            holds: LINKS,
+            written: "12 blocked_by 2",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        entry_unlink,
+        Kind {
+            prepare: &[(Pc, &["entry", "link", "e2", "--blocked-by", "e1"])],
+            on_s2: &[(
+                Pc,
+                &[
+                    "entry",
+                    "unlink",
+                    "e2",
+                    "--blocked-by",
+                    "e1",
+                    "--reason",
+                    "Not blocked."
+                ]
+            )],
+            clash: NONE,
+            holds: LINKS,
+            written: "",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        log_add,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(Pc, &["log", "add", "Logged on s2.", "--no-promise"])],
+            clash: NONE,
+            holds: "SELECT IFNULL(group_concat(text), '') FROM log_lines WHERE text = 'Logged on s2.'",
+            written: "Logged on s2.",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        log_add_about_an_entry,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "log",
+                    "add",
+                    "e2 is under way.",
+                    "--entry",
+                    "e2",
+                    "--no-promise"
+                ]
+            )],
+            clash: NONE,
+            holds: "SELECT group_concat(e.number) FROM log_line_entries le
+                      JOIN log_lines l ON l.id = le.log_line_id JOIN entries e ON e.id = le.entry_id
+                     WHERE l.text = 'e2 is under way.'",
+            written: "2",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        log_add_with_a_follow_up,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "log",
+                    "add",
+                    "I'll check CI later.",
+                    "--follow-up",
+                    "Check CI",
+                    "--follow-up-workflow",
+                    "work",
+                    "--follow-up-status",
+                    "todo",
+                    "--follow-up-next",
+                    "Read the CI run",
+                    "--follow-up-by",
+                    "agent"
+                ]
+            )],
+            clash: NONE,
+            holds: "SELECT group_concat(e.title) FROM log_line_follow_ups f
+                      JOIN log_lines l ON l.id = f.log_line_id JOIN entries e ON e.id = f.entry_id
+                     WHERE l.text = 'I''ll check CI later.'",
+            written: "Check CI",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        checkpoint_run,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(Pc, &["checkpoint", "run"])],
+            clash: NONE,
+            holds: "SELECT count(*) FROM checkpoints c JOIN sessions s ON s.id = c.session_id
+                     WHERE s.name = 'p1'",
+            written: "2",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        checkpoint_settle,
+        Kind {
+            prepare: &[(Pc, &["checkpoint", "run"])],
+            on_s2: &[(
+                Pc,
+                &[
+                    "checkpoint",
+                    "settle",
+                    "c2.1",
+                    "--outcome",
+                    "still-open",
+                    "--note",
+                    "Open on s2."
+                ]
+            )],
+            clash: &[(
+                Pc,
+                &[
+                    "checkpoint",
+                    "settle",
+                    "c2.1",
+                    "--outcome",
+                    "still-open",
+                    "--note",
+                    "Open back on s1."
+                ]
+            )],
+            holds: "SELECT IFNULL(i.note, '') FROM checkpoint_items i
+                      JOIN checkpoints c ON c.id = i.checkpoint_id JOIN sessions s ON s.id = c.session_id
+                     WHERE s.name = 'p1' AND c.number = 2 AND i.number = 1",
+            written: "Open on s2.",
+            clashed: "Open back on s1.",
+            shown: "",
+            in_view: "",
+        },
+        clash
+    );
+
+    const FOG_F2: &[(Who, &[&str])] = &[(Pc, &["fog", "add", "Which DB?"])];
+
+    kind!(
+        fog_add,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(Pc, &["fog", "add", "Fog on s2"])],
+            clash: NONE,
+            holds: "SELECT IFNULL(group_concat(title), '') FROM fog_items WHERE title = 'Fog on s2'",
+            written: "Fog on s2",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        fog_edit,
+        Kind {
+            prepare: FOG_F2,
+            on_s2: &[(Pc, &["fog", "edit", "f2", "--title", "Fog on s2"])],
+            clash: &[(Pc, &["fog", "edit", "f2", "--title", "Fog back on s1"])],
+            holds: "SELECT title FROM fog_items WHERE number = 2",
+            written: "Fog on s2",
+            clashed: "Fog back on s1",
+            shown: "",
+            in_view:
+                "SELECT group_concat(IFNULL(e.details, '') || ' ' || IFNULL(e.reason, ''), ' | ')
+                       FROM fog_events e JOIN fog_items f ON f.id = e.fog_id WHERE f.number = 2",
+        },
+        clash
+    );
+
+    kind!(
+        fog_dismiss,
+        Kind {
+            prepare: FOG_F2,
+            on_s2: &[(Pc, &["fog", "dismiss", "f2", "--reason", "Answered on s2."])],
+            clash: &[(
+                Pc,
+                &["fog", "dismiss", "f2", "--reason", "Answered back on s1."]
+            )],
+            holds: "SELECT IFNULL(resolution, '') || ': ' || IFNULL(reason, '') FROM fog_items WHERE number = 2",
+            written: "dismissed: Answered on s2.",
+            clashed: "dismissed: Answered back on s1.",
+            shown: "Answered on s2.",
+            in_view:
+                "SELECT group_concat(IFNULL(e.details, '') || ' ' || IFNULL(e.reason, ''), ' | ')
+                       FROM fog_events e JOIN fog_items f ON f.id = e.fog_id WHERE f.number = 2",
+        },
+        clash
+    );
+
+    kind!(
+        fog_move,
+        Kind {
+            prepare: &[
+                (Pc, &["fog", "add", "Which DB?"]),
+                (PcAlone, &["session", "start", "p2", "--harness", "codex"]),
+            ],
+            on_s2: &[(
+                Pc,
+                &[
+                    "fog",
+                    "move",
+                    "f2",
+                    "--to-session",
+                    "p2",
+                    "--reason",
+                    "It goes on in p2."
+                ]
+            )],
+            clash: &[(
+                Pc,
+                &[
+                    "fog",
+                    "move",
+                    "f2",
+                    "--to-session",
+                    "s1",
+                    "--reason",
+                    "The mac takes it."
+                ]
+            )],
+            holds: "SELECT s.name FROM fog_items f JOIN sessions s ON s.id = f.session_id WHERE f.number = 2",
+            written: "p2",
+            clashed: "s1",
+            shown: "",
+            in_view:
+                "SELECT group_concat(IFNULL(e.details, '') || ' ' || IFNULL(e.reason, ''), ' | ')
+                       FROM fog_events e JOIN fog_items f ON f.id = e.fog_id WHERE f.number = 2",
+        },
+        clash
+    );
+
+    kind!(
+        fog_promote,
+        Kind {
+            prepare: FOG_F2,
+            on_s2: &[(
+                Pc,
+                &[
+                    "fog",
+                    "promote",
+                    "f2",
+                    "--workflow",
+                    "work",
+                    "--status",
+                    "todo",
+                    "--next-step",
+                    "Pick one",
+                    "--next-by",
+                    "agent"
+                ]
+            )],
+            clash: NONE,
+            holds: "SELECT IFNULL(f.resolution, '') || ': ' || IFNULL(e.title, '') FROM fog_items f
+                      LEFT JOIN entries e ON e.id = f.promoted_entry_id WHERE f.number = 2",
+            written: "promoted: Which DB?",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        session_start,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(PcAlone, &["session", "start", "p3", "--harness", "codex"])],
+            clash: NONE,
+            holds: "SELECT count(*) FROM sessions WHERE name = 'p3'",
+            written: "1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        session_keep,
+        Kind {
+            prepare: &[
+                (Pc, &["workspace", "set", "--idle-after", "3d"]),
+                (PcAlone, &["session", "start", "p2", "--harness", "codex"]),
+            ],
+            on_s2: &[
+                (
+                    PcSql,
+                    &[
+                        "UPDATE sessions SET last_activity_at = '2026-01-01T00:00:00.000Z' WHERE name = 'p2'"
+                    ]
+                ),
+                (
+                    PcBare,
+                    &["session", "keep", "p2", "--reason", "Kept on s2."]
+                ),
+            ],
+            clash: NONE,
+            holds: "SELECT count(*) FROM session_events WHERE reason = 'Kept on s2.'",
+            written: "1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    const P2_STARTED: &[(Who, &[&str])] =
+        &[(PcAlone, &["session", "start", "p2", "--harness", "codex"])];
+
+    kind!(
+        session_close,
+        Kind {
+            prepare: P2_STARTED,
+            on_s2: &[(PcBare, &["session", "close", "p2"])],
+            clash: NONE,
+            holds: "SELECT closed_at IS NOT NULL FROM sessions WHERE name = 'p2'",
+            written: "1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        session_reopen,
+        Kind {
+            prepare: &[
+                (PcAlone, &["session", "start", "p2", "--harness", "codex"]),
+                (PcBare, &["session", "close", "p2"])
+            ],
+            on_s2: &[(PcBare, &["session", "reopen", "p2", "--reason", "On s2."])],
+            clash: NONE,
+            holds: "SELECT closed_at IS NULL FROM sessions WHERE name = 'p2'",
+            written: "1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        session_delete,
+        Kind {
+            prepare: &[
+                (PcAlone, &["session", "start", "p2", "--harness", "codex"]),
+                (PcBare, &["session", "close", "p2"])
+            ],
+            on_s2: &[(PcBare, &["session", "delete", "p2", "--reason", "On s2."])],
+            clash: NONE,
+            holds: "SELECT deleted_at IS NOT NULL FROM sessions WHERE name = 'p2'",
+            written: "1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        session_restore,
+        Kind {
+            prepare: &[
+                (PcAlone, &["session", "start", "p2", "--harness", "codex"]),
+                (PcBare, &["session", "close", "p2"]),
+                (PcBare, &["session", "delete", "p2", "--reason", "On s2."]),
+            ],
+            on_s2: &[(PcBare, &["session", "restore", "p2", "--reason", "On s2."])],
+            clash: NONE,
+            holds: "SELECT deleted_at IS NULL FROM sessions WHERE name = 'p2'",
+            written: "1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        session_check,
+        Kind {
+            prepare: NONE,
+            on_s2: &[
+                (Pc, &["session", "check"]),
+                (Pc, &["session", "check", "--have-all"]),
+            ],
+            clash: NONE,
+            holds: "SELECT count(*) FROM session_events e JOIN sessions s ON s.id = e.session_id
+                     WHERE s.name = 'p1' AND e.kind = 'context_checked'",
+            written: "1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        workspace_set,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "workspace",
+                    "set",
+                    "--drift-after",
+                    "7",
+                    "--user-said",
+                    "Seven is enough."
+                ]
+            )],
+            clash: &[(
+                Mac,
+                &[
+                    "workspace",
+                    "set",
+                    "--drift-after",
+                    "9",
+                    "--user-said",
+                    "Nine is enough."
+                ]
+            )],
+            holds: "SELECT drift_after FROM workspaces",
+            written: "7",
+            clashed: "9",
+            shown: "",
+            in_view: "SELECT group_concat(new_value, ' | ') FROM workspace_setting_events",
+        },
+        clash
+    );
+
+    kind!(
+        instructions_add,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "instructions",
+                    "add",
+                    "Run lint first.",
+                    "--layer",
+                    "workspace",
+                    "--cadence",
+                    "close"
+                ]
+            )],
+            clash: NONE,
+            holds: "SELECT count(*) FROM instructions WHERE text = 'Run lint first.'",
+            written: "1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    const LINT_ADDED: &[(Who, &[&str])] = &[(
+        Pc,
+        &[
+            "instructions",
+            "add",
+            "Run lint first.",
+            "--layer",
+            "workspace",
+            "--cadence",
+            "close",
+        ],
+    )];
+
+    kind!(
+        instructions_edit,
+        Kind {
+            prepare: LINT_ADDED,
+            on_s2: &[(
+                Pc,
+                &["instructions", "edit", "i2", "--text", "Run lint on s2."]
+            )],
+            clash: &[(
+                Mac,
+                &[
+                    "instructions",
+                    "edit",
+                    "i2",
+                    "--text",
+                    "Run lint back on s1."
+                ]
+            )],
+            holds: "SELECT text FROM instructions WHERE number = 2",
+            written: "Run lint on s2.",
+            clashed: "Run lint back on s1.",
+            shown: "",
+            in_view: "SELECT group_concat(IFNULL(new_text, ''), ' | ') FROM instruction_events",
+        },
+        clash
+    );
+
+    kind!(
+        instructions_remove,
+        Kind {
+            prepare: LINT_ADDED,
+            on_s2: &[(
+                Pc,
+                &[
+                    "instructions",
+                    "remove",
+                    "i2",
+                    "--reason",
+                    "Lint runs itself."
+                ]
+            )],
+            clash: NONE,
+            holds: "SELECT IFNULL(removed_reason, '') FROM instructions WHERE number = 2",
+            written: "Lint runs itself.",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        instructions_ack,
+        Kind {
+            prepare: &[(
+                Pc,
+                &[
+                    "instructions",
+                    "add",
+                    "Read the plan.",
+                    "--layer",
+                    "workspace",
+                    "--cadence",
+                    "start"
+                ]
+            )],
+            on_s2: &[(PcAlone, &["session", "start", "p3", "--harness", "codex"])],
+            clash: NONE,
+            holds: "SELECT count(*) FROM instruction_acks a JOIN sessions s ON s.id = a.session_id
+                      JOIN instructions i ON i.id = a.instruction_id
+                     WHERE s.name = 'p3' AND i.text = 'Read the plan.'",
+            written: "1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        retro_record,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(Pc, &["retro", "record", "--summary", "Retro on s2.", "--entry", "e2"])],
+            clash: NONE,
+            holds: "SELECT r.summary || ': ' || IFNULL(group_concat(e.number), '') FROM retros r
+                      LEFT JOIN retro_links l ON l.retro_id = r.id LEFT JOIN entries e ON e.id = l.entry_id
+                     WHERE r.summary = 'Retro on s2.'",
+            written: "Retro on s2.: 2",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        friction_add,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(Pc, &["friction", "add", "shell", "--key", "shell:quote"])],
+            clash: NONE,
+            holds:
+                "SELECT count(*) FROM friction_occurrences o JOIN friction_keys k ON k.id = o.key_id
+                     WHERE k.key = 'shell:quote'",
+            written: "1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    const SHELL_THRICE: &[(Who, &[&str])] = &[
+        (Pc, &["friction", "add", "shell", "--key", "shell:quote"]),
+        (Pc, &["friction", "add", "shell", "--key", "shell:quote"]),
+        (Pc, &["friction", "add", "shell", "--key", "shell:quote"]),
+    ];
+
+    kind!(
+        friction_pending,
+        Kind {
+            prepare: NONE,
+            on_s2: SHELL_THRICE,
+            clash: NONE,
+            holds: "SELECT IFNULL(s.name, '') FROM friction_keys k LEFT JOIN sessions s ON s.id = k.pending_session_id
+                     WHERE k.key = 'shell:quote'",
+            written: "p1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        friction_settle,
+        Kind {
+            prepare: SHELL_THRICE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "friction",
+                    "settle",
+                    "shell:quote",
+                    "--outcome",
+                    "dismissed",
+                    "--reason",
+                    "A one-off."
+                ]
+            )],
+            clash: NONE,
+            holds: "SELECT IFNULL(group_concat(st.outcome), '') || ' ' || IFNULL(k.pending_session_id, 'none')
+                      FROM friction_keys k LEFT JOIN friction_settlements st ON st.key_id = k.id
+                     WHERE k.key = 'shell:quote'",
+            written: "dismissed none",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        friction_policy_set,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "friction",
+                    "policy",
+                    "set",
+                    "shell",
+                    "fix",
+                    "--scope",
+                    "workspace",
+                    "--user-said",
+                    "Fix them."
+                ]
+            )],
+            clash: &[(
+                Mac,
+                &[
+                    "friction",
+                    "policy",
+                    "set",
+                    "shell",
+                    "instruct",
+                    "--scope",
+                    "workspace",
+                    "--user-said",
+                    "Write an instruction."
+                ]
+            )],
+            holds: "SELECT IFNULL(group_concat(mode), '') FROM friction_policies
+                     WHERE scope = 'workspace' AND kind = 'shell'",
+            written: "fix",
+            clashed: "instruct",
+            shown: "",
+            in_view: "SELECT group_concat(IFNULL(new_mode, ''), ' | ') FROM friction_policy_events",
+        },
+        clash
+    );
+
+    kind!(
+        friction_policy_clear,
+        Kind {
+            prepare: &[(
+                Pc,
+                &[
+                    "friction",
+                    "policy",
+                    "set",
+                    "shell",
+                    "fix",
+                    "--scope",
+                    "workspace",
+                    "--user-said",
+                    "Fix them."
+                ]
+            )],
+            on_s2: &[(
+                Pc,
+                &[
+                    "friction",
+                    "policy",
+                    "clear",
+                    "shell",
+                    "--scope",
+                    "workspace",
+                    "--user-said",
+                    "Back to the default."
+                ]
+            )],
+            clash: NONE,
+            holds: "SELECT count(*) FROM friction_policies WHERE scope = 'workspace' AND kind = 'shell'",
+            written: "0",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        workflow_create,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(Pc, &["workflow", "create", "w2"])],
+            clash: NONE,
+            holds: "SELECT count(*) FROM workflows WHERE name = 'w2'",
+            written: "1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    const W2_CREATED: &[(Who, &[&str])] = &[(Pc, &["workflow", "create", "w2"])];
+
+    kind!(
+        workflow_rename,
+        Kind {
+            prepare: W2_CREATED,
+            on_s2: &[(Pc, &["workflow", "rename", "w2", "w3"])],
+            clash: &[(Mac, &["workflow", "rename", "w2", "w4"])],
+            holds: "SELECT IFNULL(group_concat(name), '') FROM workflows WHERE name IN ('w2', 'w3', 'w4')",
+            written: "w3",
+            clashed: "w4",
+            shown: "",
+            in_view:
+                "SELECT group_concat(IFNULL(change, '') || ' ' || IFNULL(workflow_name, ''), ' | ')
+                       FROM workflow_changes",
+        },
+        clash
+    );
+
+    kind!(
+        workflow_delete,
+        Kind {
+            prepare: W2_CREATED,
+            on_s2: &[(Pc, &["workflow", "delete", "w2"])],
+            clash: NONE,
+            holds: "SELECT count(*) FROM workflows WHERE name = 'w2'",
+            written: "0",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    /// The `work` workflow's statuses, in order.
+    const WORK_STATUSES: &str =
+        "SELECT group_concat(name, ', ') FROM (SELECT s.name FROM statuses s
+          JOIN workflows w ON w.id = s.workflow_id WHERE w.name = 'work' ORDER BY s.position)";
+
+    kind!(
+        workflow_status_add,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "workflow", "status", "add", "work", "parked", "--group", "waiting"
+                ]
+            )],
+            clash: NONE,
+            holds: "SELECT count(*) FROM statuses s JOIN workflows w ON w.id = s.workflow_id
+                     WHERE w.name = 'work' AND s.name = 'parked'",
+            written: "1",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        workflow_status_rename,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &["workflow", "status", "rename", "work", "waiting", "held"]
+            )],
+            clash: &[(
+                Mac,
+                &["workflow", "status", "rename", "work", "waiting", "stalled"]
+            )],
+            holds: WORK_STATUSES,
+            written: "todo, doing, held, needs-human, done, dropped",
+            clashed: "todo, doing, stalled, needs-human, done, dropped",
+            shown: "\"to\":\"held\"",
+            in_view: "SELECT group_concat(IFNULL(change, ''), ' | ') FROM workflow_changes",
+        },
+        clash
+    );
+
+    kind!(
+        workflow_status_set,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &["workflow", "status", "set", "work", "waiting", "--check-within", "2d"]
+            )],
+            clash: &[(
+                Mac,
+                &["workflow", "status", "set", "work", "waiting", "--check-within", "5d"]
+            )],
+            holds: "SELECT IFNULL(s.check_within_secs, '') FROM statuses s JOIN workflows w ON w.id = s.workflow_id
+                     WHERE w.name = 'work' AND s.name = 'waiting'",
+            written: "172800",
+            clashed: "432000",
+            shown: "\"check_within\":\"2d\"",
+            in_view: "SELECT group_concat(IFNULL(change, ''), ' | ') FROM workflow_changes",
+        },
+        clash
+    );
+
+    kind!(
+        workflow_status_remove,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "workflow",
+                    "status",
+                    "remove",
+                    "work",
+                    "waiting",
+                    "--move-to",
+                    "doing",
+                    "--reason",
+                    "Unused."
+                ]
+            )],
+            clash: NONE,
+            holds: WORK_STATUSES,
+            written: "todo, doing, needs-human, done, dropped",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        workflow_status_merge,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "workflow", "status", "merge", "work", "waiting", "--into", "doing",
+                    "--reason", "Simpler."
+                ]
+            )],
+            clash: NONE,
+            holds: WORK_STATUSES,
+            written: "todo, doing, needs-human, done, dropped",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    /// The `work` workflow's transitions from todo.
+    const FROM_TODO: &str = "SELECT IFNULL(group_concat(t, ', '), '') FROM (
+          SELECT b.name || IIF(t.requires_reason, ' (reason)', '') AS t FROM transitions t
+            JOIN workflows w ON w.id = t.workflow_id JOIN statuses a ON a.id = t.from_status_id
+            JOIN statuses b ON b.id = t.to_status_id
+           WHERE w.name = 'work' AND a.name = 'todo' ORDER BY t)";
+
+    kind!(
+        workflow_transition_add,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "workflow",
+                    "transition",
+                    "add",
+                    "work",
+                    "--from",
+                    "todo",
+                    "--to",
+                    "waiting"
+                ]
+            )],
+            clash: NONE,
+            holds: FROM_TODO,
+            written: "doing, waiting",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        workflow_transition_set,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "workflow",
+                    "transition",
+                    "set",
+                    "work",
+                    "--from",
+                    "todo",
+                    "--to",
+                    "doing",
+                    "--requires-reason"
+                ]
+            )],
+            clash: NONE,
+            holds: FROM_TODO,
+            written: "doing (reason)",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
+
+    kind!(
+        workflow_transition_remove,
+        Kind {
+            prepare: NONE,
+            on_s2: &[(
+                Pc,
+                &[
+                    "workflow",
+                    "transition",
+                    "remove",
+                    "work",
+                    "--from",
+                    "todo",
+                    "--to",
+                    "doing"
+                ]
+            )],
+            clash: NONE,
+            holds: FROM_TODO,
+            written: "",
+            clashed: "",
+            shown: "",
+            in_view: "",
+        }
+    );
 }
