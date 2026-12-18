@@ -1560,6 +1560,10 @@ pub fn check(case: &Case) -> Vec<String> {
         close(&machines, &model);
         check_end(&machines, &mut model.borrow_mut(), "on s1");
         if case.moves {
+            // A machine holding a later share's open conflict can't move to
+            // another service, so what still waits there is dropped first,
+            // as a person would (seed 600730).
+            drop_it(&machines, &model);
             move_away_and_back(&machines, &s2);
             check_end(&machines, &mut model.borrow_mut(), "back on s2");
         }
@@ -2265,6 +2269,306 @@ mod found {
                 moves: true,
                 ..Case::default()
             });
+        }
+    }
+
+    /// Open: what round 10's runs of seeds 600000 to 602499 found that this
+    /// round doesn't fix, each shrunk. A history row names a status or
+    /// workflow only by the name it held then, so a redo that matches rows
+    /// by name misses a chain of renames, removals and names taken again;
+    /// each runs with `--ignored` until a later round fixes it.
+    mod open {
+        use super::*;
+
+        /// Seed 600214, shrunk (C): the share renamed `side` to `flow` and deleted `flow`, and the mac moved e1 into `side`: the share's rename isn't listed.
+        mod given_the_pc_renames_side_to_flow_and_deletes_flow_on_s2_and_the_mac_moves_e1_into_side {
+            use super::*;
+
+            #[test]
+            #[ignore = "open: seed 600214 of round 10's model runs"]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    on_s2: vec![
+                        Write::WorkflowRename("side".into(), "flow".into()),
+                        Write::WorkflowDelete("flow".into()),
+                    ],
+                    after_return: vec![(By::Mac, Write::ToSide(1))],
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 600363, shrunk (A): the share renamed `doing` to `review` and merged `review` into `needs-human`: the merge isn't in the workspace or listed.
+        mod given_the_pc_renames_doing_to_review_and_merges_review_into_needs_human_on_s2 {
+            use super::*;
+
+            #[test]
+            #[ignore = "open: seed 600363 of round 10's model runs"]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    box_links: true,
+                    on_s2: vec![
+                        Write::StatusRename("doing".into(), "review".into()),
+                        Write::StatusMerge("review".into(), "needs-human".into()),
+                    ],
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 600552, shrunk (B): the share renamed `waiting` to `blocked` and the mac merged `waiting` into `needs-human`: the redo brings `waiting` back.
+        mod given_the_pc_renames_waiting_to_blocked_on_s2_and_the_mac_merges_waiting_into_needs_human {
+            use super::*;
+
+            #[test]
+            #[ignore = "open: seed 600552 of round 10's model runs"]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    box_links: true,
+                    on_s2: vec![Write::StatusRename("waiting".into(), "blocked".into())],
+                    after_return: vec![(
+                        By::Mac,
+                        Write::StatusMerge("waiting".into(), "needs-human".into()),
+                    )],
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 600607, shrunk (B): the share merged `needs-human` into `doing` and the mac merged `waiting` into `needs-human`: the share's merge isn't listed.
+        mod given_the_pc_merges_needs_human_into_doing_on_s2_and_the_mac_merges_waiting_into_needs_human {
+            use super::*;
+
+            #[test]
+            #[ignore = "open: seed 600607 of round 10's model runs"]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    on_s2: vec![Write::StatusMerge("needs-human".into(), "doing".into())],
+                    after_return: vec![(
+                        By::Mac,
+                        Write::StatusMerge("waiting".into(), "needs-human".into()),
+                    )],
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 600676, shrunk (B): the mac renamed `doing` to `review` and the pc then merged `review` into `todo` on s1: the redo brings `review` back.
+        mod given_the_mac_renames_doing_to_review_and_the_pc_merges_review_into_todo_on_s1 {
+            use super::*;
+
+            #[test]
+            #[ignore = "open: seed 600676 of round 10's model runs"]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    after_return: vec![(
+                        By::Mac,
+                        Write::StatusRename("doing".into(), "review".into()),
+                    )],
+                    then: vec![Step::Write(
+                        By::Pc,
+                        Write::StatusMerge("review".into(), "todo".into()),
+                    )],
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 601068, shrunk (C): the share created `flow` and the mac renamed `side` to `flow`: the redo waits on `flow`, which a person can't make.
+        mod given_the_pc_creates_flow_on_s2_and_the_mac_renames_side_to_flow {
+            use super::*;
+
+            #[test]
+            #[ignore = "open: seed 601068 of round 10's model runs"]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    on_s2: vec![Write::WorkflowCreate("flow".into())],
+                    then: vec![Step::Write(
+                        By::Mac,
+                        Write::WorkflowRename("side".into(), "flow".into()),
+                    )],
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 601104, shrunk (B): the share added a transition to `needs-human` and the mac removed `needs-human`: the share's transition isn't listed.
+        mod given_the_pc_adds_a_transition_to_needs_human_on_s2_and_the_mac_removes_needs_human {
+            use super::*;
+
+            #[test]
+            #[ignore = "open: seed 601104 of round 10's model runs"]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    on_s2: vec![Write::TransitionAdd("any".into(), "needs-human".into())],
+                    after_return: vec![(
+                        By::Mac,
+                        Write::StatusRemove("needs-human".into(), "waiting".into()),
+                    )],
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 601171, shrunk (A): the share merged `todo` into `waiting` and renamed `waiting` to `todo`: the redo's removal of `todo` waits on e1 and e2 for good (seed 601236 shrinks to it too).
+        mod given_the_pc_merges_todo_into_waiting_and_renames_waiting_to_todo_on_s2 {
+            use super::*;
+
+            #[test]
+            #[ignore = "open: seed 601171 of round 10's model runs"]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    box_links: true,
+                    on_s2: vec![
+                        Write::StatusMerge("todo".into(), "waiting".into()),
+                        Write::StatusRename("waiting".into(), "todo".into()),
+                    ],
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 601268, shrunk (D): the share renamed `doing` to `parked` and the pc renamed `todo` to `parked` on s1: back on s2 the share's rename isn't listed.
+        mod given_the_pc_renames_doing_to_parked_on_s2_and_todo_to_parked_on_s1 {
+            use super::*;
+
+            #[test]
+            #[ignore = "open: seed 601268 of round 10's model runs"]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    on_s2: vec![Write::StatusRename("doing".into(), "parked".into())],
+                    after_return: vec![(
+                        By::Pc,
+                        Write::StatusRename("todo".into(), "parked".into()),
+                    )],
+                    moves: true,
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 601339, shrunk (D): the share renamed `todo` to `parked` and the mac added `parked`: back on s2 the share's rename isn't listed.
+        mod given_the_pc_renames_todo_to_parked_on_s2_and_the_mac_adds_parked {
+            use super::*;
+
+            #[test]
+            #[ignore = "open: seed 601339 of round 10's model runs"]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    box_links: true,
+                    on_s2: vec![Write::StatusRename("todo".into(), "parked".into())],
+                    then: vec![Step::Write(
+                        By::Mac,
+                        Write::StatusAdd("parked".into(), "done".into()),
+                    )],
+                    moves: true,
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 601404, shrunk (A): the share merged `todo` into `doing` and renamed `doing` to `todo`: the redo's removal of `todo` waits on e1 and e2 for good.
+        mod given_the_pc_merges_todo_into_doing_and_renames_doing_to_todo_on_s2 {
+            use super::*;
+
+            #[test]
+            #[ignore = "open: seed 601404 of round 10's model runs"]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    on_s2: vec![
+                        Write::StatusMerge("todo".into(), "doing".into()),
+                        Write::StatusRename("doing".into(), "todo".into()),
+                    ],
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 601534, shrunk (B): the share removed `needs-human` and the pc merged `doing` into `todo` on s1: the redo takes away a transition the workspace's merge redirected.
+        mod given_the_pc_removes_needs_human_on_s2_and_merges_doing_into_todo_on_s1 {
+            use super::*;
+
+            #[test]
+            #[ignore = "open: seed 601534 of round 10's model runs"]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    box_links: true,
+                    on_s2: vec![Write::StatusRemove("needs-human".into(), "waiting".into())],
+                    after_return: vec![(By::Pc, Write::StatusMerge("doing".into(), "todo".into()))],
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 601621, shrunk (C): the share moved e2 into `side` and the mac renamed `side` to `flow` and deleted it: the share's move isn't listed.
+        mod given_the_pc_moves_e2_into_side_on_s2_and_the_mac_renames_side_to_flow_and_deletes_it {
+            use super::*;
+
+            #[test]
+            #[ignore = "open: seed 601621 of round 10's model runs"]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    on_s2: vec![Write::ToSide(2)],
+                    after_return: vec![
+                        (By::Mac, Write::WorkflowRename("side".into(), "flow".into())),
+                        (By::Mac, Write::WorkflowDelete("flow".into())),
+                    ],
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 601670, shrunk (B): the share renamed `needs-human` to `review` and the mac removed `needs-human`: the redo brings it back.
+        mod given_the_pc_renames_needs_human_to_review_on_s2_and_the_mac_removes_needs_human {
+            use super::*;
+
+            #[test]
+            #[ignore = "open: seed 601670 of round 10's model runs"]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    on_s2: vec![Write::StatusRename("needs-human".into(), "review".into())],
+                    after_return: vec![(
+                        By::Mac,
+                        Write::StatusRemove("needs-human".into(), "doing".into()),
+                    )],
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 602175, shrunk (B): the share merged `doing` into `needs-human` and the pc removed `needs-human` on s1: the transitions the share's merge redirected aren't listed.
+        mod given_the_pc_merges_doing_into_needs_human_on_s2_and_removes_needs_human_on_s1 {
+            use super::*;
+
+            #[test]
+            #[ignore = "open: seed 602175 of round 10's model runs"]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    box_links: true,
+                    on_s2: vec![Write::StatusMerge("doing".into(), "needs-human".into())],
+                    after_return: vec![(
+                        By::Pc,
+                        Write::StatusRemove("needs-human".into(), "doing".into()),
+                    )],
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// Seed 602237, shrunk (C): the share renamed `side` to `lane` and the mac created `lane`: back on s2 the share's rename isn't listed.
+        mod given_the_pc_renames_side_to_lane_on_s2_and_the_mac_creates_lane {
+            use super::*;
+
+            #[test]
+            #[ignore = "open: seed 602237 of round 10's model runs"]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    on_s2: vec![Write::WorkflowRename("side".into(), "lane".into())],
+                    after_return: vec![(By::Mac, Write::WorkflowCreate("lane".into()))],
+                    moves: true,
+                    ..Case::default()
+                });
+            }
         }
     }
 }
