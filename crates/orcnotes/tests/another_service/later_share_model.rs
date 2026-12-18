@@ -1182,7 +1182,14 @@ fn judge_needs(
                             _ => None,
                         })
                     });
-                    if let Some(into) = removed_into {
+                    let held_here = here
+                        .workflow_named(workflow)
+                        .and_then(|held| here.status_named(&held, name))
+                        .is_some();
+                    if held_here {
+                        // A status of that name stands here still, waiting
+                        // on its removal: nothing to make.
+                    } else if let Some(into) = removed_into {
                         model.broken.push(format!(
                             "5: {what} waits on {need}, which the workspace removed into {into}"
                         ));

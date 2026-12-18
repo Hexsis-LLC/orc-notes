@@ -10317,7 +10317,6 @@ fn two_later_shares_then_back_to_s2() -> OnS1 {
                 ],
             );
         },
-        ..Removal::default()
     });
     settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
     data(
