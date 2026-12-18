@@ -48,7 +48,7 @@ From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`.
 4. Vitest;
 5. the layout tests, in headless Chromium ([Check every layout](#check-every-layout));
 6. the front-end build;
-7. `cargo fmt --check`, then clippy with warnings denied and every Rust test, both with `--locked` so a stale `Cargo.lock` fails rather than being rewritten. `orcnotes-desktop`'s tests run through `scripts/test-desktop.sh`, with `HOME`, `CLAUDE_CONFIG_DIR`, `ORCNOTES_DATA_DIR`, and `SHELL` pointing inside a file, so a test that still reaches the real machine fails.
+7. `scripts/check-names.sh`, `cargo fmt --check`, then clippy with warnings denied and every Rust test, both with `--locked` so a stale `Cargo.lock` fails rather than being rewritten. `orcnotes-desktop`'s tests run through `scripts/test-desktop.sh`, with `HOME`, `CLAUDE_CONFIG_DIR`, `ORCNOTES_DATA_DIR`, and `SHELL` pointing inside a file, so a test that still reaches the real machine fails.
 
 `task fmt` formats the Rust code, the front end, and the Markdown in `docs/`. From `apps/desktop`, `pnpm test`, `pnpm lint`, `pnpm lint:docs`, and `pnpm check` run one step on its own.
 

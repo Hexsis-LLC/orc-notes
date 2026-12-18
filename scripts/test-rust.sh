@@ -33,8 +33,10 @@ fi
 # Builds every test target, then lists its tests, one "<name>: test" line
 # each. A name two targets share lands in one share, which runs it in both.
 listing="$(mktemp)"
-trap 'rm -f "$listing"' EXIT
+sorted="$(mktemp)"
+trap 'rm -f "$listing" "$sorted"' EXIT
 "${cargo_test[@]}" -- --list --format terse >"$listing"
+sed -n 's/: test$//p' "$listing" | LC_ALL=C sort -u >"$sorted"
 
 names=()
 total=0
@@ -43,7 +45,7 @@ while IFS= read -r name; do
     names+=("$name")
   fi
   total=$((total + 1))
-done < <(sed -n 's/: test$//p' "$listing" | LC_ALL=C sort -u)
+done <"$sorted"
 
 if ((total == 0)); then
   echo "scripts/test-rust.sh: cargo test listed no tests" >&2

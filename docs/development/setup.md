@@ -64,23 +64,24 @@ If the browser still can't start, Playwright's error names the library it's miss
 
 `task check` runs four tasks, one after another: `check:app`, `check:lint`, `check:rust`, and `check:desktop`. CI runs the same tasks as jobs side by side, so no job comes near its time limit and CI can't drift from a local `task check`:
 
-| Job                            | Runs                                                                                                                                                                                                                                                                   |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check:app`                    | `task setup`, as a new machine does, then `task check:app`: the front end's lint, the Markdown check of `docs/`, `svelte-check`, Vitest, the layout tests in headless Chromium, and the front-end build.                                                               |
-| `check:lint and check:desktop` | `task check:lint check:desktop`: `scripts/check-names.sh`, `cargo fmt --check`, clippy with warnings denied, and the desktop app's Rust tests through `scripts/test-desktop.sh`. Both build the front end first, once, because the `orcnotes-desktop` crate embeds it. |
-| `check:rust (k/4)`             | `task check:rust SHARD=k/4`, four jobs: the Rust tests of every crate but the desktop app's, split into four shares.                                                                                                                                                   |
-| `task check`                   | Waits for the others, and passes only when every one of them passed.                                                                                                                                                                                                   |
+| Job                            | Runs                                                                                                                                                                                                                                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check:app`                    | `task setup`, as a new machine does, which can rewrite `skills-lock.json` when a skill has a newer version without failing the job, then `task check:app`: the front end's lint, the Markdown check of `docs/`, `svelte-check`, Vitest, the layout tests in headless Chromium, and the front-end build. |
+| `check:lint and check:desktop` | `task check:lint check:desktop`: `scripts/check-names.sh`, `cargo fmt --check`, clippy with warnings denied, and the desktop app's Rust tests through `scripts/test-desktop.sh`. Both build the front end first, once, because the `orcnotes-desktop` crate embeds it.                                  |
+| `check:rust (k/4)`             | `task check:rust SHARD=k/4`, four jobs: the Rust tests of every crate but the desktop app's, split into four shares.                                                                                                                                                                                    |
+| `task check`                   | Waits for the others, and passes only when every one of them passed.                                                                                                                                                                                                                                    |
 
 "CI's `task check` is green at the head" means the job named `task check` is green there.
 
 `scripts/test-rust.sh` splits the tests. Given `k/n`, it builds and lists every test, sorts their names, and runs every n-th name from the k-th through `cargo test`, each name matched exactly. So the shares together run each test once, each test runs as plain `cargo test` runs it, and a new test joins a share with nothing to update. To change the number of shares, change the `share` list in the workflow. With no argument, as in a local `task check`, the script runs every test.
 
-Each job:
+Every job but `task check`, which only reads the others' results:
 
-1. installs asdf, then runs `scripts/bootstrap.sh`, through the shared `.github/actions/setup-tools` action;
-2. installs, with apt, what its checks need: the `check:lint and check:desktop` job the libraries the desktop app builds against on Linux (WebKitGTK 4.1, with GTK 3, libsoup 3, and JavaScriptCore, and D-Bus), and the `check:app` job, with Playwright's own `install-deps`, the system libraries of the headless Chromium `task setup` downloaded. `task setup` can rewrite `skills-lock.json` when a skill has a newer version, and the job doesn't fail for that;
-3. runs its tasks;
-4. caches asdf's tools, Cargo's downloads, and the pnpm store, keyed on `.tool-versions`, `Cargo.lock`, and `apps/desktop/pnpm-lock.yaml`.
+1. installs asdf, then runs `scripts/bootstrap.sh`, and caches asdf's tools and Cargo's downloads, keyed on `.tool-versions` and `Cargo.lock`, through the shared `.github/actions/setup-tools` action;
+2. installs, with apt, what its checks need: the `check:lint and check:desktop` job the libraries the desktop app builds against on Linux (WebKitGTK 4.1, with GTK 3, libsoup 3, and JavaScriptCore, and D-Bus), and the `check:app` job, with Playwright's own `install-deps`, the system libraries of the headless Chromium `task setup` downloaded;
+3. runs its tasks.
+
+The `check:app` and `check:lint and check:desktop` jobs, which install the front end's packages, also cache the pnpm store, keyed on `apps/desktop/pnpm-lock.yaml`.
 
 The Rust jobs also cache `target/`, with only the dependencies in it: before it saves the cache, a job runs `scripts/trim-cargo-target.sh`, which removes the workspace's own crates and their test binaries, since every run builds those again. The `check:rust` shares build the same things, so they share one cache, which the first share saves; the `check:lint and check:desktop` job builds the desktop app's crate and keeps its own. Each key also names `.tool-versions`, `rust-toolchain.toml`, and the debug-info setting below, and a new `Cargo.lock` starts from the latest cache for the same toolchain. The Rust jobs build with `CARGO_PROFILE_DEV_DEBUG=line-tables-only`, so a panic's backtrace still names files and lines, while the test binaries link faster and the cache stays small.
 

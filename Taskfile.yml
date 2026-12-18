@@ -44,7 +44,9 @@ tasks:
       # end's checks and build run before any cargo step.
       - task: check:app
       - task: check:lint
+      # Every share, even when SHARD is set in the environment.
       - task: check:rust
+        vars: { SHARD: '' }
       - task: check:desktop
 
   check:app:
