@@ -2356,6 +2356,28 @@ mod found {
         }
     }
 
+    /// Seed 703691, shrunk, from round 11's runs on 4ba9d4e5: the share
+    /// merged `doing` into `todo`, so `doing`'s transition to `needs-human`
+    /// came back as a new row from `todo`, and the mac merged `needs-human`
+    /// into `waiting`. The redo sent the share's new transition to
+    /// `waiting`, where another of the share's new rows already went, and
+    /// was refused with STORAGE.
+    mod given_the_pc_merges_doing_into_todo_on_s2_and_the_mac_merges_needs_human_into_waiting {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+            settles(Case {
+                on_s2: vec![Write::StatusMerge("doing".into(), "todo".into())],
+                then: vec![Step::Write(
+                    By::Mac,
+                    Write::StatusMerge("needs-human".into(), "waiting".into()),
+                )],
+                ..Case::default()
+            });
+        }
+    }
+
     /// What round 10's runs of seeds 600000 to 602499 found that it left
     /// open, each shrunk, settled in round 11. A history row named a status
     /// or workflow only by the name it held then, so a redo that matched

@@ -147,6 +147,11 @@
 //!   that row, not a merge of another status into it.
 //! - The share's removal that sends its entries to a status the workspace
 //!   removed, through each the redo removes too, is left.
+//! - A transition of the share's that lands on the statuses of a
+//!   transition here, or of another the redo adds, as the share's merge
+//!   redirected a transition onto a status the workspace's merge took
+//!   since, is that transition, as a merge here folds it, and keeps the
+//!   share's reason mark on it.
 //!
 //! # Every write, and what judges it
 //!
@@ -3063,7 +3068,12 @@ fn plan(
             // 10 of #268's review, R10-M3).
             let removed_by_share =
                 theirs_named.contains(&key) && theirs.find(table, &key).is_none();
-            if theirs.find(table, &key).is_some() || removed_by_share {
+            // Two of the share's transitions that one row here joins, as
+            // its merge's redirected onto a status the workspace's merge
+            // took since, are that one row, as a merge here folds them
+            // (round 11 of #268's review, seed 703691).
+            let taken = theirs.find(table, &key).is_some() && table != "transitions";
+            if taken || removed_by_share {
                 kept_out.insert((table.to_owned(), at));
                 removal_left.push(Left {
                     row: Some((table.to_owned(), at)),
@@ -3948,6 +3958,38 @@ pub fn merge(
                     values[number_at] = rusqlite::types::Value::Integer(
                         crate::sync::scope::number_after(highest, slot)?,
                     );
+                }
+            }
+        }
+        // A transition the redo sends to statuses another already joins,
+        // as the share's merge redirected onto a status the workspace's
+        // merge took since, is that one, as a merge here folds it: it keeps
+        // the share's reason mark (round 11 of #268's review, seed 703691).
+        if table == "transitions" {
+            let at = |name: &str| columns.iter().position(|c| *c == format!("\"{name}\""));
+            if let (Some(workflow_at), Some(to_at)) = (at("workflow_id"), at("to_status_id")) {
+                let from = at("from_status_id")
+                    .map(|from_at| values[from_at].clone())
+                    .unwrap_or(rusqlite::types::Value::Null);
+                let joined: Option<i64> = conn
+                    .query_row(
+                        "SELECT id FROM transitions WHERE workflow_id = ?1
+                         AND IFNULL(from_status_id, 0) = IFNULL(?2, 0) AND to_status_id = ?3",
+                        rusqlite::params![values[workflow_at], from, values[to_at]],
+                        |found| found.get(0),
+                    )
+                    .optional()?;
+                if let Some(joined) = joined {
+                    if let Some(reason_at) = at("requires_reason")
+                        && values[reason_at] == rusqlite::types::Value::Integer(1)
+                    {
+                        conn.execute(
+                            "UPDATE transitions SET requires_reason = 1
+                             WHERE id = ?1 AND requires_reason = 0",
+                            [joined],
+                        )?;
+                    }
+                    return Ok(());
                 }
             }
         }
