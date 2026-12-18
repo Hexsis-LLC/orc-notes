@@ -5300,6 +5300,7 @@ mod orderings {
     /// Logs `text`, tagged with where it is, in `session` on `env`, and
     /// keeps it in `logged`.
     fn log(logged: &mut Logged, env: &Env, session: &str, text: &str) {
+        partial_before(env, session, text);
         logs(env, session, text);
         logged.push(text.to_owned());
     }
@@ -5903,6 +5904,148 @@ mod orderings {
     );
     checks!(
         given_the_mac_leaves_sync_and_the_box_holds_a_copy,
+        leaves_sync,
+        false
+    );
+    thread_local! {
+        /// Whether an ordering also removes `waiting` on the pc's first
+        /// write on s2, and moves e1 into it on the mac's first write back
+        /// on s1 (round 8 of #268's review), and what of that it has done.
+        static PARTIAL: std::cell::Cell<(bool, bool, bool)> =
+            const { std::cell::Cell::new((false, false, false)) };
+    }
+
+    /// The removal and the move [`PARTIAL`] asks for, before `text` is
+    /// logged in `session` on `env`. Either may not fit, as when `waiting`
+    /// went with the machines that moved together: then it does nothing.
+    fn partial_before(env: &Env, session: &str, text: &str) {
+        let (on, removed, moved) = PARTIAL.get();
+        if !on {
+            return;
+        }
+        if session == "p1" && text.contains("s2") && !removed {
+            let mut args = vec!["--session", "p1"];
+            args.extend_from_slice(REMOVE_WAITING);
+            env.run(&args);
+            PARTIAL.set((on, true, moved));
+        }
+        if session == "s1" && text.contains("back on s1") && !moved {
+            for (status, step) in [("doing", "Do it"), ("waiting", "Wait")] {
+                env.run(&[
+                    "--session",
+                    "s1",
+                    "entry",
+                    "status",
+                    "e1",
+                    status,
+                    "--next-step",
+                    step,
+                    "--next-by",
+                    "agent",
+                ]);
+            }
+            PARTIAL.set((on, removed, true));
+        }
+    }
+
+    /// `ordering`, the pc removing `waiting` on s2 and the mac moving e1
+    /// into it back on s1.
+    pub fn with_a_removal(ordering: fn(bool) -> (OnS1, Logged), box_links: bool) -> (OnS1, Logged) {
+        PARTIAL.set((true, false, false));
+        let made = ordering(box_links);
+        PARTIAL.set((false, false, false));
+        made
+    }
+
+    /// Each machine redoes its conflicts, the mac moves e1 off `waiting`
+    /// when it's there, and each redoes again.
+    pub fn redo_around_e1_moving_off(machines: &OnS1) {
+        redo_everything(machines);
+        machines.mac.run(&[
+            "--session",
+            "s1",
+            "entry",
+            "status",
+            "e1",
+            "dropped",
+            "--reason",
+            "Not needed.",
+        ]);
+        machines.sync_all();
+        redo_everything(machines);
+    }
+
+    /// Generates, for an ordering and the box's part, with the pc removing
+    /// `waiting` on s2 and the mac moving e1 into it back on s1, the
+    /// checks once each machine redoes around e1 moving off: no machine
+    /// holds `waiting`, every machine holds every line, and every database
+    /// holding `repo` holds it alike (round 8 of #268's review).
+    macro_rules! removal_checks {
+        ($module:ident, $ordering:ident, $box_links:expr) => {
+            mod $module {
+                use super::*;
+
+                #[test]
+                fn when_each_machine_redoes_around_e1_moving_off_then_no_machine_holds_waiting() {
+                    let (machines, _logged) = with_a_removal($ordering, $box_links);
+
+                    redo_around_e1_moving_off(&machines);
+
+                    let held = statuses_named(&machines, "waiting");
+                    assert!(held.iter().all(|(_, count)| count == "0"), "{held:?}");
+                }
+
+                #[test]
+                fn when_each_machine_redoes_around_e1_moving_off_then_every_machine_holds_every_line() {
+                    let (machines, logged) = with_a_removal($ordering, $box_links);
+
+                    redo_around_e1_moving_off(&machines);
+
+                    assert_eq!(
+                        missing(&machines, $box_links, &logged),
+                        Vec::<String>::new()
+                    );
+                }
+
+                #[test]
+                fn when_each_machine_redoes_around_e1_moving_off_then_every_database_holds_repo_alike() {
+                    let (machines, _logged) = with_a_removal($ordering, $box_links);
+
+                    redo_around_e1_moving_off(&machines);
+
+                    assert_eq!(differences(&machines), Vec::<String>::new());
+                }
+            }
+        };
+    }
+
+    removal_checks!(
+        given_a_removal_and_every_machine_moving_together_and_the_box_links_repo,
+        together,
+        true
+    );
+    removal_checks!(
+        given_a_removal_and_every_machine_moving_together_and_the_box_holds_a_copy,
+        together,
+        false
+    );
+    removal_checks!(
+        given_a_removal_and_every_machine_going_through_s3_and_the_box_links_repo,
+        through_s3,
+        true
+    );
+    removal_checks!(
+        given_a_removal_and_every_machine_going_through_s3_and_the_box_holds_a_copy,
+        through_s3,
+        false
+    );
+    removal_checks!(
+        given_a_removal_and_the_mac_leaving_sync_and_the_box_links_repo,
+        leaves_sync,
+        true
+    );
+    removal_checks!(
+        given_a_removal_and_the_mac_leaving_sync_and_the_box_holds_a_copy,
         leaves_sync,
         false
     );
@@ -8916,59 +9059,38 @@ fn pc_adds_an_entry_in_a_status_the_mac_removes() -> (OnS1, SyncService, Shares)
     })
 }
 
-/// Round 7 of #268's review, H-C and L-A: a redo leaves what names a row
-/// the workspace removed, names each row it left, and keeps its conflict
-/// open on every machine, `sync show` saying what each waits on.
+/// Round 7 of #268's review, H-C, and round 8, H3: a redo writes an entry
+/// in a status the workspace removed where the workspace's removal moved
+/// that status's entries.
 mod given_the_pc_adds_an_entry_in_a_status_the_mac_removes_back_on_s1 {
     use super::*;
 
     #[test]
-    fn when_the_pc_redoes_its_share_then_the_redo_names_the_entry_it_left() {
-        let (machines, _s2, shares) = pc_adds_an_entry_in_a_status_the_mac_removes();
-
-        let redone = settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
-
-        let left: Vec<&str> = redone["data"]["left"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect();
-        assert!(left.contains(&"e2: Waits on s2"), "{redone}");
-    }
-
-    #[test]
-    fn when_the_pc_redoes_its_share_then_its_conflict_stays_open_on_every_machine() {
+    fn when_the_pc_redoes_its_share_then_every_machine_holds_its_entry_in_doing() {
         let (machines, _s2, shares) = pc_adds_an_entry_in_a_status_the_mac_removes();
 
         settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
 
-        let settled: Vec<_> = [&machines.mac, &machines.pc, &machines.bx]
-            .iter()
-            .map(|env| settlement_of(env, &machines.s1, &shares.pc))
-            .collect();
-        assert_eq!(settled, vec![Value::Null; 3]);
+        let statuses = write_kinds::everywhere(
+            &machines,
+            "SELECT IFNULL(group_concat(s.name), 'none') FROM entries e
+               JOIN statuses s ON s.id = e.status_id WHERE e.title = 'Waits on s2'",
+        );
+        assert!(
+            statuses.iter().all(|(_, status)| status == "doing"),
+            "{statuses:?}"
+        );
     }
 
     #[test]
-    fn when_the_pc_redoes_its_share_then_the_mac_shows_its_entry_waiting_on_the_removed_status() {
+    fn when_the_pc_redoes_its_share_then_its_conflict_is_settled_on_every_machine() {
         let (machines, _s2, shares) = pc_adds_an_entry_in_a_status_the_mac_removes();
+
         settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
-        let id = conflict_at(&machines.s1, &shares.pc);
 
-        let shown = data(&machines.mac, &["sync", "show", id.as_str().unwrap()]);
-
-        let entry = shown["conflict"]["share"]["lacked"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|row| row["what"] == "e2: Waits on s2")
-            .cloned()
-            .unwrap_or(Value::Null);
         assert_eq!(
-            entry["needs"],
-            serde_json::json!([{"what": "status waiting of workflow work", "held_by": null}]),
-            "{shown}"
+            settled_everywhere(&machines, &shares.pc),
+            vec![Value::from("redo"); 3]
         );
     }
 }
@@ -8995,5 +9117,961 @@ mod given_the_mac_renames_repo_on_s2_after_the_pc_returns_to_s1_and_shows_its_sh
             .filter(|changed| changed["field"] == "machine_id")
             .collect();
         assert_eq!(machine_changes, Vec::<Value>::new());
+    }
+}
+
+/// How each machine lists the conflict the pc's share `share` on s1 raised
+/// as settled: `redo` or `drop`, or null while it's open.
+fn settled_everywhere(machines: &OnS1, share: &str) -> Vec<Value> {
+    [&machines.mac, &machines.pc, &machines.bx]
+        .iter()
+        .map(|env| settlement_of(env, &machines.s1, share))
+        .collect()
+}
+
+/// Redoes the conflict of the pc's share `share` again on the pc, and
+/// syncs every machine.
+fn pc_redoes_again(machines: &OnS1, share: &str) -> Value {
+    let id = conflict_at(&machines.s1, share);
+    let redone = envelope(
+        &machines.pc,
+        &[
+            "sync",
+            "settle",
+            id.as_str().unwrap(),
+            "--redo",
+            "--reason",
+            "Again.",
+        ],
+    );
+    machines.sync_all();
+    redone
+}
+
+/// What the mac's `sync show` lists of the pc's share `share`.
+fn share_shown(machines: &OnS1, share: &str) -> Value {
+    let id = conflict_at(&machines.s1, share);
+    data(&machines.mac, &["sync", "show", id.as_str().unwrap()])["conflict"]["share"].clone()
+}
+
+/// How many statuses named `status` every database holding `repo` holds
+/// in `work`.
+fn statuses_named(machines: &OnS1, status: &str) -> Vec<(String, String)> {
+    write_kinds::everywhere(
+        machines,
+        &format!(
+            "SELECT count(*) FROM statuses s JOIN workflows w ON w.id = s.workflow_id
+              WHERE w.name = 'work' AND s.name = '{status}'"
+        ),
+    )
+}
+
+/// The mac moves e1 to `waiting`, through `doing`.
+fn mac_moves_e1_to_waiting(machines: &OnS1) {
+    for (status, step) in [("doing", "Do it"), ("waiting", "Wait")] {
+        data(
+            &machines.mac,
+            &[
+                "--session",
+                "s1",
+                "entry",
+                "status",
+                "e1",
+                status,
+                "--next-step",
+                step,
+                "--next-by",
+                "agent",
+            ],
+        );
+    }
+}
+
+/// The mac moves e1 off `waiting`, to `dropped`, and every machine syncs.
+fn mac_moves_e1_off_waiting(machines: &OnS1) {
+    data(
+        &machines.mac,
+        &[
+            "--session",
+            "s1",
+            "entry",
+            "status",
+            "e1",
+            "dropped",
+            "--reason",
+            "Not needed.",
+        ],
+    );
+    machines.sync_all();
+}
+
+/// `session start` arguments for the pc's `p1`, removing `waiting` from
+/// `work`, its entries moving to `doing`.
+const REMOVE_WAITING: &[&str] = &[
+    "workflow",
+    "status",
+    "remove",
+    "work",
+    "waiting",
+    "--move-to",
+    "doing",
+    "--reason",
+    "Unused.",
+];
+
+/// Round 8 of #268's review, R8-H1, P3: on s2, once s2 has removed the mac,
+/// the pc removes `waiting`; back on s1 the mac moves e1 into it.
+fn pc_removes_waiting_while_the_mac_moves_e1_there() -> (OnS1, SyncService, Shares) {
+    after_s2_removes_the_mac(Removal {
+        on_s2: &|machines, _| {
+            let mut args = vec!["--session", "p1"];
+            args.extend_from_slice(REMOVE_WAITING);
+            data(&machines.pc, &args);
+            machines.pc.ok(&["sync", "now"]);
+        },
+        after_return: &mac_moves_e1_to_waiting,
+        ..Removal::default()
+    })
+}
+
+/// Round 8 of #268's review, R8-H1: a redo leaves the removal of a status
+/// an entry here is in, and a later redo, once the entry moves off it,
+/// removes it.
+mod given_the_pc_removes_waiting_on_s2_while_the_mac_moves_e1_there_back_on_s1 {
+    use super::*;
+
+    #[test]
+    fn when_the_pc_redoes_then_the_mac_still_lists_the_removal_of_waiting() {
+        let (machines, _s2, shares) = pc_removes_waiting_while_the_mac_moves_e1_there();
+        settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+
+        let shown = share_shown(&machines, &shares.pc);
+
+        assert!(
+            shown["changed"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|change| change["field"] == "removed"
+                    && change["what"] == "status waiting of workflow work"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn when_the_mac_moves_e1_off_and_the_pc_redoes_again_then_no_machine_holds_waiting() {
+        let (machines, _s2, shares) = pc_removes_waiting_while_the_mac_moves_e1_there();
+        settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+        mac_moves_e1_off_waiting(&machines);
+
+        pc_redoes_again(&machines, &shares.pc);
+
+        let held = statuses_named(&machines, "waiting");
+        assert!(held.iter().all(|(_, count)| count == "0"), "{held:?}");
+    }
+
+    #[test]
+    fn when_the_mac_moves_e1_off_and_the_pc_redoes_again_then_its_conflict_is_settled_everywhere() {
+        let (machines, _s2, shares) = pc_removes_waiting_while_the_mac_moves_e1_there();
+        settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+        mac_moves_e1_off_waiting(&machines);
+
+        pc_redoes_again(&machines, &shares.pc);
+
+        assert_eq!(
+            settled_everywhere(&machines, &shares.pc),
+            vec![Value::from("redo"); 3]
+        );
+    }
+
+    #[test]
+    fn when_the_mac_moves_e1_off_and_the_pc_redoes_again_then_every_database_holds_repo_alike() {
+        let (machines, _s2, shares) = pc_removes_waiting_while_the_mac_moves_e1_there();
+        settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+        mac_moves_e1_off_waiting(&machines);
+
+        pc_redoes_again(&machines, &shares.pc);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+}
+
+/// Round 8 of #268's review, R8-H3, P7: on s2, once s2 has removed the mac,
+/// the pc moves e2 to `waiting`; back on s1 the mac removes `waiting`.
+fn pc_moves_e2_to_waiting_the_mac_removes() -> (OnS1, SyncService, Shares) {
+    after_s2_removes_the_mac(Removal {
+        prepare: &pc_adds_e2,
+        on_s2: &|machines, _| {
+            for (status, step) in [("doing", "Do it"), ("waiting", "Wait")] {
+                data(
+                    &machines.pc,
+                    &[
+                        "--session",
+                        "p1",
+                        "entry",
+                        "status",
+                        "e2",
+                        status,
+                        "--next-step",
+                        step,
+                        "--next-by",
+                        "agent",
+                    ],
+                );
+            }
+            machines.pc.ok(&["sync", "now"]);
+        },
+        after_return: &|machines| {
+            let mut args = vec!["--session", "s1"];
+            args.extend_from_slice(REMOVE_WAITING);
+            data(&machines.mac, &args);
+        },
+        ..Removal::default()
+    })
+}
+
+/// Round 8 of #268's review, R8-H3: a redo takes a status the workspace
+/// removed as the status the workspace's removal moved its entries to.
+mod given_the_pc_moves_e2_to_waiting_on_s2_and_the_mac_removes_waiting_back_on_s1 {
+    use super::*;
+
+    #[test]
+    fn when_the_pc_redoes_then_every_machine_holds_e2_in_doing() {
+        let (machines, _s2, shares) = pc_moves_e2_to_waiting_the_mac_removes();
+
+        settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+
+        let statuses = write_kinds::everywhere(
+            &machines,
+            "SELECT s.name FROM entries e JOIN statuses s ON s.id = e.status_id WHERE e.number = 2",
+        );
+        assert!(
+            statuses.iter().all(|(_, status)| status == "doing"),
+            "{statuses:?}"
+        );
+    }
+
+    #[test]
+    fn when_the_pc_redoes_then_its_conflict_is_settled_everywhere() {
+        let (machines, _s2, shares) = pc_moves_e2_to_waiting_the_mac_removes();
+
+        settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+
+        assert_eq!(
+            settled_everywhere(&machines, &shares.pc),
+            vec![Value::from("redo"); 3]
+        );
+    }
+}
+
+/// The mac's setup of the workflow `side`: `open`, and `shut` to finish.
+fn mac_creates_side(machines: &OnS1) {
+    for args in [
+        &["workflow", "create", "side"][..],
+        &[
+            "workflow", "status", "add", "side", "open", "--group", "todo",
+        ],
+        &[
+            "workflow", "status", "add", "side", "shut", "--group", "done",
+        ],
+        &[
+            "workflow",
+            "transition",
+            "add",
+            "side",
+            "--from",
+            "any",
+            "--to",
+            "shut",
+        ],
+    ] {
+        let mut all = vec!["--session", "s1"];
+        all.extend_from_slice(args);
+        data(&machines.mac, &all);
+    }
+}
+
+/// Round 8 of #268's review, R8-H1 and R8-H3: on s1 the mac sets up the
+/// workflow `side`, and the pc adds e2. On s2, once s2 has removed the mac,
+/// the pc moves e2 to `side` and adds an entry there; back on s1 the mac
+/// deletes `side`, which records no place its entries went.
+fn pc_uses_side_the_mac_deletes() -> (OnS1, SyncService, Shares) {
+    after_s2_removes_the_mac(Removal {
+        prepare: &|machines| {
+            mac_creates_side(machines);
+            machines.sync_all();
+            pc_adds_e2(machines);
+        },
+        on_s2: &|machines, _| {
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "entry",
+                    "workflow",
+                    "e2",
+                    "side",
+                    "--status",
+                    "open",
+                ],
+            );
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "entry",
+                    "add",
+                    "Opened on s2",
+                    "--workflow",
+                    "side",
+                    "--status",
+                    "open",
+                ],
+            );
+            machines.pc.ok(&["sync", "now"]);
+        },
+        after_return: &|machines| {
+            data(
+                &machines.mac,
+                &[
+                    "--session",
+                    "s1",
+                    "workflow",
+                    "delete",
+                    "side",
+                    "--reason",
+                    "Unused.",
+                ],
+            );
+        },
+        ..Removal::default()
+    })
+}
+
+/// The workflow and status every database holding `repo` holds e2 and the
+/// entry `Opened on s2` in.
+fn side_entries(machines: &OnS1) -> Vec<(String, String)> {
+    write_kinds::everywhere(
+        machines,
+        "SELECT IFNULL(group_concat(w.name || ':' || s.name, ', '), 'none') FROM entries e
+           JOIN workflows w ON w.id = e.workflow_id JOIN statuses s ON s.id = e.status_id
+          WHERE e.number = 2 OR e.title = 'Opened on s2'",
+    )
+}
+
+/// Round 8 of #268's review, R8-H1 and R8-H3: what names a workflow the
+/// workspace deleted waits for a workflow of its name, and the conflict
+/// keeps listing it until a redo writes it.
+mod given_the_pc_uses_side_on_s2_and_the_mac_deletes_side_back_on_s1 {
+    use super::*;
+
+    #[test]
+    fn when_the_pc_redoes_then_the_mac_still_lists_e2s_workflow() {
+        let (machines, _s2, shares) = pc_uses_side_the_mac_deletes();
+        settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+
+        let shown = share_shown(&machines, &shares.pc);
+
+        assert!(
+            shown["changed"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|change| change["what"] == "e2" && change["field"] == "workflow"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn when_the_pc_redoes_then_its_settle_says_re_creating_side_by_hand_or_a_drop_ends_it() {
+        let (machines, _s2, shares) = pc_uses_side_the_mac_deletes();
+        let id = conflict_at(&machines.s1, &shares.pc);
+
+        let settled = machines.pc.ok(&[
+            "sync",
+            "settle",
+            id.as_str().unwrap(),
+            "--redo",
+            "--reason",
+            "Keep it.",
+        ]);
+
+        assert!(
+            settled.stdout.contains("re-create") && settled.stdout.contains("--drop"),
+            "{settled:?}"
+        );
+    }
+
+    #[test]
+    fn when_the_mac_re_creates_side_and_the_pc_redoes_again_then_every_machine_holds_both_entries_in_side()
+     {
+        let (machines, _s2, shares) = pc_uses_side_the_mac_deletes();
+        settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+        mac_creates_side(&machines);
+        machines.sync_all();
+
+        pc_redoes_again(&machines, &shares.pc);
+
+        let held = side_entries(&machines);
+        assert!(
+            held.iter().all(|(_, held)| held == "side:open, side:open"),
+            "{held:?}"
+        );
+    }
+}
+
+/// Round 8 of #268's review, R8-H2, P9: a change to a workflow names only
+/// the statuses it touches, so one the workspace removed stays removed.
+mod given_the_pc_adds_a_status_on_s2_and_the_mac_removes_waiting_back_on_s1 {
+    use super::*;
+
+    #[test]
+    fn when_the_pc_redoes_then_no_machine_holds_waiting() {
+        let (machines, _s2, shares) = after_s2_removes_the_mac(Removal {
+            on_s2: &|machines, _| {
+                data(
+                    &machines.pc,
+                    &[
+                        "--session",
+                        "p1",
+                        "workflow",
+                        "status",
+                        "add",
+                        "work",
+                        "parked",
+                        "--group",
+                        "waiting",
+                    ],
+                );
+                machines.pc.ok(&["sync", "now"]);
+            },
+            after_return: &|machines| {
+                let mut args = vec!["--session", "s1"];
+                args.extend_from_slice(REMOVE_WAITING);
+                data(&machines.mac, &args);
+            },
+            ..Removal::default()
+        });
+
+        settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+
+        let held = statuses_named(&machines, "waiting");
+        assert!(held.iter().all(|(_, count)| count == "0"), "{held:?}");
+    }
+}
+
+/// Round 8 of #268's review, R8-H2, P10: a change to a workflow names only
+/// the transitions it touches, so one the workspace removed stays removed.
+mod given_the_pc_adds_a_transition_on_s2_and_the_mac_removes_todo_to_doing_back_on_s1 {
+    use super::*;
+
+    #[test]
+    fn when_the_pc_redoes_then_no_machine_holds_todo_to_doing() {
+        let (machines, _s2, shares) = after_s2_removes_the_mac(Removal {
+            on_s2: &|machines, _| {
+                data(
+                    &machines.pc,
+                    &[
+                        "--session",
+                        "p1",
+                        "workflow",
+                        "transition",
+                        "add",
+                        "work",
+                        "--from",
+                        "todo",
+                        "--to",
+                        "waiting",
+                    ],
+                );
+                machines.pc.ok(&["sync", "now"]);
+            },
+            after_return: &|machines| {
+                data(
+                    &machines.mac,
+                    &[
+                        "--session",
+                        "s1",
+                        "workflow",
+                        "transition",
+                        "remove",
+                        "work",
+                        "--from",
+                        "todo",
+                        "--to",
+                        "doing",
+                    ],
+                );
+            },
+            ..Removal::default()
+        });
+
+        settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+
+        let held = write_kinds::everywhere(
+            &machines,
+            "SELECT count(*) FROM transitions t JOIN statuses a ON a.id = t.from_status_id
+               JOIN statuses b ON b.id = t.to_status_id JOIN workflows w ON w.id = t.workflow_id
+              WHERE w.name = 'work' AND a.name = 'todo' AND b.name = 'doing'",
+        );
+        assert!(held.iter().all(|(_, count)| count == "0"), "{held:?}");
+    }
+}
+
+/// Round 8 of #268's review, P11: two later shares of several kinds. On
+/// s2, once s2 has removed the mac, the pc edits e2's title, logs, adds a
+/// fog item, and removes `waiting`; the box logs. Back on s1 the mac edits
+/// e1's body and moves e1 to `waiting`.
+fn two_later_shares_of_several_kinds() -> (OnS1, SyncService, Shares) {
+    after_s2_removes_the_mac(Removal {
+        box_links: true,
+        box_moves: true,
+        prepare: &pc_adds_e2,
+        on_s2: &|machines, _| {
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "entry",
+                    "edit",
+                    "e2",
+                    "--title",
+                    "Titled on s2",
+                ],
+            );
+            logs(&machines.pc, "p1", "The pc on s2.");
+            data(
+                &machines.pc,
+                &["--session", "p1", "fog", "add", "Fog on s2"],
+            );
+            let mut args = vec!["--session", "p1"];
+            args.extend_from_slice(REMOVE_WAITING);
+            data(&machines.pc, &args);
+            machines.pc.ok(&["sync", "now"]);
+            machines.bx.ok(&["sync", "now"]);
+            logs(&machines.bx, "b1", "The box on s2.");
+            machines.bx.ok(&["sync", "now"]);
+            machines.pc.ok(&["sync", "now"]);
+        },
+        after_return: &|machines| {
+            data(
+                &machines.mac,
+                &[
+                    "--session",
+                    "s1",
+                    "entry",
+                    "edit",
+                    "e1",
+                    "--body",
+                    "Body back on s1",
+                ],
+            );
+            mac_moves_e1_to_waiting(machines);
+        },
+        ..Removal::default()
+    })
+}
+
+/// Round 8 of #268's review, P11: once each machine redoes, the mac moves
+/// e1 off `waiting`, and each redoes again, every database holds `repo`
+/// alike, without `waiting`.
+mod given_two_later_shares_of_several_kinds {
+    use super::*;
+
+    fn redo_twice_around_e1_moving_off(machines: &OnS1) {
+        redo_everything(machines);
+        redo_everything(machines);
+        mac_moves_e1_off_waiting(machines);
+        redo_everything(machines);
+        redo_everything(machines);
+    }
+
+    #[test]
+    fn when_each_redoes_around_e1_moving_off_then_no_machine_holds_waiting() {
+        let (machines, _s2, _shares) = two_later_shares_of_several_kinds();
+
+        redo_twice_around_e1_moving_off(&machines);
+
+        let held = statuses_named(&machines, "waiting");
+        assert!(held.iter().all(|(_, count)| count == "0"), "{held:?}");
+    }
+
+    #[test]
+    fn when_each_redoes_around_e1_moving_off_then_every_database_holds_repo_alike() {
+        let (machines, _s2, _shares) = two_later_shares_of_several_kinds();
+
+        redo_twice_around_e1_moving_off(&machines);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+}
+
+/// Round 8 of #268's review, R8-M1, P13: the fingerprint tells apart two
+/// identities the service lists as machines of their own.
+mod given_every_database_holds_repo_alike_once_the_pc_redoes {
+    use super::*;
+
+    #[test]
+    fn when_the_pcs_database_alone_names_p1_on_pc2_then_the_databases_differ() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(false);
+        pc_redoes(&machines, &share);
+        machines.pc.sql(
+            "UPDATE sessions SET machine_id = (SELECT id FROM machines WHERE name = 'pc2')
+              WHERE name = 'p1'",
+        );
+
+        assert_ne!(orderings::differences(&machines), Vec::<String>::new());
+    }
+}
+
+/// Round 8 of #268's review, R8-L1: `needs` is absent from what waits on
+/// nothing, as ADR 0004 says.
+mod given_the_pc_logs_on_s2_after_it_removes_the_mac_and_the_mac_shows_its_share {
+    use super::*;
+
+    #[test]
+    fn then_no_row_it_lacks_carries_needs() {
+        let (machines, _s2, share) = pc_logs_after_s2_removes_the_mac(false);
+
+        let shown = share_shown(&machines, &share);
+
+        assert!(
+            shown["lacked"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .all(|row| row.get("needs").is_none()),
+            "{shown}"
+        );
+    }
+}
+
+/// Round 8 of #268's review, R8-L5: a redo never moves a session onto
+/// another identity of its machine.
+mod given_the_pc_adds_a_status_in_p1_on_s2_after_it_removes_the_mac {
+    use super::*;
+
+    fn pc_adds_parked() -> (OnS1, SyncService, Shares) {
+        after_s2_removes_the_mac(Removal {
+            on_s2: &|machines, _| {
+                data(
+                    &machines.pc,
+                    &[
+                        "--session",
+                        "p1",
+                        "workflow",
+                        "status",
+                        "add",
+                        "work",
+                        "parked",
+                        "--group",
+                        "waiting",
+                    ],
+                );
+                machines.pc.ok(&["sync", "now"]);
+            },
+            ..Removal::default()
+        })
+    }
+
+    /// The machine every database holding `repo` names p1 on.
+    fn p1_machine(machines: &OnS1) -> Vec<(String, String)> {
+        write_kinds::everywhere(
+            machines,
+            "SELECT IFNULL((SELECT m.gid FROM machines m WHERE m.id = s.machine_id), 'none')
+               FROM sessions s WHERE s.name = 'p1'",
+        )
+    }
+
+    #[test]
+    fn then_the_mac_lists_no_change_to_p1s_machine() {
+        let (machines, _s2, shares) = pc_adds_parked();
+
+        let shown = share_shown(&machines, &shares.pc);
+
+        assert!(
+            !shown["changed"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|change| change["field"] == "machine_id"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn when_the_pc_redoes_then_every_database_names_p1_on_the_machine_it_named_before() {
+        let (machines, _s2, shares) = pc_adds_parked();
+        let before = p1_machine(&machines);
+
+        settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+
+        assert_eq!(p1_machine(&machines), before);
+    }
+}
+
+/// The workspaces named `name` that `env` lists across every machine.
+fn workspaces_listed(env: &Env, name: &str) -> usize {
+    let all = ["--json", "workspace", "list", "--all-machines"];
+    let listed = env.run_with(&env.outside(), &all, &[]).json();
+    listed["data"]["workspaces"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{listed}"))
+        .iter()
+        .filter(|row| row["name"] == name)
+        .count()
+}
+
+/// Whether `env`'s own database holds a workspace named `name`.
+fn holds_workspace(env: &Env, name: &str) -> bool {
+    rusqlite::Connection::open(env.data.join("orcnotes.db"))
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM workspaces WHERE name = ?1",
+            [name],
+            |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+        > 0
+}
+
+/// The mac and the pc move to s2, while the box, linking `repo`, stays on
+/// s1; `on_s2` runs there, and both return to s1.
+fn mac_and_pc_visit_s2(on_s2: &dyn Fn(&OnS1)) -> OnS1 {
+    let machines = on_s1(true);
+    let s2 = SyncService::start();
+    move_to(&machines.mac, &s2, "mac");
+    machines.mac.ok(&["sync", "now"]);
+    move_to(&machines.pc, &s2, "pc");
+    for env in [&machines.pc, &machines.mac, &machines.pc] {
+        env.ok(&["sync", "now"]);
+    }
+    on_s2(&machines);
+    for env in [&machines.mac, &machines.pc, &machines.mac] {
+        env.ok(&["sync", "now"]);
+    }
+    move_to(&machines.mac, &machines.s1, "mac2");
+    machines.mac.ok(&["sync", "now"]);
+    move_to(&machines.pc, &machines.s1, "pc2");
+    machines.pc.ok(&["sync", "now"]);
+    machines.sync_all();
+    machines.sync_all();
+    machines
+}
+
+/// Round 8 of #268's review: a workspace deleted on another service either
+/// reaches every machine or is a conflict every machine lists.
+mod given_the_mac_deletes_repo_on_s2_while_the_box_stays_on_s1 {
+    use super::*;
+
+    #[test]
+    fn when_both_return_then_no_machine_holds_repo_or_every_machine_lists_a_conflict() {
+        let machines = mac_and_pc_visit_s2(&|machines| {
+            let deleted = run_at_terminal(
+                &machines.mac,
+                &machines.mac.repo,
+                &["workspace", "delete", "repo"],
+                b"repo\n",
+                Stdout::Terminal,
+            );
+            assert_eq!(deleted.code, 0, "{deleted:?}");
+        });
+
+        let held: Vec<bool> = [&machines.mac, &machines.pc, &machines.bx]
+            .iter()
+            .map(|env| holds_workspace(env, "repo"))
+            .collect();
+        let listing: Vec<bool> = [&machines.mac, &machines.pc, &machines.bx]
+            .iter()
+            .map(|env| !conflicts_listed(env).is_empty())
+            .collect();
+        assert!(
+            held == [false; 3] || listing == [true; 3],
+            "held {held:?}, listing {listing:?}"
+        );
+    }
+}
+
+/// Round 8 of #268's review: a workspace linked on another service reaches
+/// every machine back on the first, as one made there does.
+mod given_the_mac_makes_beta_on_s2_and_the_pc_links_it {
+    use super::*;
+
+    /// A checkout of beta's repository on `env`, with its origin.
+    fn beta_checkout(env: &Env) -> std::path::PathBuf {
+        let dir = env.outside().join("beta");
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        std::fs::write(
+            dir.join(".git/config"),
+            "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = git@github.com:Acme/Beta.git\n",
+        )
+        .unwrap();
+        dir
+    }
+
+    fn beta_on_s2() -> OnS1 {
+        mac_and_pc_visit_s2(&|machines| {
+            let made = machines.mac.run_with(
+                &beta_checkout(&machines.mac),
+                &["init", "--name", "beta"],
+                &[],
+            );
+            assert_eq!(made.code, 0, "{made:?}");
+            machines.mac.ok(&["sync", "now"]);
+            machines.pc.ok(&["sync", "now"]);
+            let linked = machines.pc.run_with(
+                &beta_checkout(&machines.pc),
+                &["workspace", "link", "beta", "--reason", "Work on beta too."],
+                &[],
+            );
+            assert_eq!(linked.code, 0, "{linked:?}");
+        })
+    }
+
+    #[test]
+    fn when_both_return_then_the_mac_and_the_pc_hold_beta() {
+        let machines = beta_on_s2();
+
+        let held = [&machines.mac, &machines.pc].map(|env| holds_workspace(env, "beta"));
+
+        assert_eq!(held, [true, true]);
+    }
+
+    #[test]
+    fn when_both_return_then_the_box_lists_beta() {
+        let machines = beta_on_s2();
+
+        assert!(workspaces_listed(&machines.bx, "beta") > 0);
+    }
+}
+
+/// Round 8 of #268's review, R8-L3, P6: on s2, once s2 has removed the mac,
+/// the pc logs about the box's entry while offline, the box deletes it,
+/// and the pc's line becomes a conflict, which the pc redoes there once the
+/// box restores the entry.
+fn pc_settles_a_conflict_on_s2() -> (OnS1, SyncService, Shares) {
+    after_s2_removes_the_mac(Removal {
+        box_links: true,
+        box_moves: true,
+        on_s2: &|machines, _| {
+            let added = data(
+                &machines.bx,
+                &[
+                    "--session",
+                    "b1",
+                    "entry",
+                    "add",
+                    "The box's",
+                    "--workflow",
+                    "work",
+                    "--status",
+                    "todo",
+                ],
+            );
+            let id = added["entry"]["id"].as_str().unwrap().to_owned();
+            data(
+                &machines.bx,
+                &[
+                    "--session",
+                    "b1",
+                    "checkpoint",
+                    "settle",
+                    "c1.1",
+                    "--outcome",
+                    "none",
+                ],
+            );
+            machines.bx.ok(&["sync", "now"]);
+            machines.pc.ok(&["sync", "now"]);
+            go_offline(&machines.pc);
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "log",
+                    "add",
+                    "About the box's entry on s2.",
+                    "--entry",
+                    &id,
+                    "--no-promise",
+                ],
+            );
+            for args in [
+                &["entry", "status", &id, "dropped", "--reason", "Gone."][..],
+                &["entry", "delete", &id, "--reason", "Gone."],
+            ] {
+                let mut all = vec!["--session", "b1"];
+                all.extend_from_slice(args);
+                data(&machines.bx, &all);
+            }
+            machines.bx.ok(&["sync", "now"]);
+            go_online(&machines.pc);
+            machines.pc.ok(&["sync", "now"]);
+            machines.pc.ok(&["sync", "now"]);
+            data(
+                &machines.bx,
+                &[
+                    "--session",
+                    "b1",
+                    "entry",
+                    "restore",
+                    &id,
+                    "--reason",
+                    "Back.",
+                ],
+            );
+            machines.bx.ok(&["sync", "now"]);
+            machines.pc.ok(&["sync", "now"]);
+            for conflict in conflicts_listed(&machines.pc) {
+                if conflict["settled"].is_null() {
+                    data(
+                        &machines.pc,
+                        &[
+                            "sync",
+                            "settle",
+                            conflict["id"].as_str().unwrap(),
+                            "--redo",
+                            "--reason",
+                            "Restored.",
+                        ],
+                    );
+                }
+            }
+            machines.pc.ok(&["sync", "now"]);
+            machines.bx.ok(&["sync", "now"]);
+        },
+        ..Removal::default()
+    })
+}
+
+/// Round 8 of #268's review, R8-L3: a conflict settled on s2, which only
+/// the machines on s2 keep, leaves the databases alike.
+mod given_the_pc_settles_a_conflict_on_s2_after_it_removes_the_mac {
+    use super::*;
+
+    #[test]
+    fn when_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike() {
+        let (machines, _s2, _shares) = pc_settles_a_conflict_on_s2();
+
+        redo_everything(&machines);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_each_machine_redoes_its_conflicts_then_every_machine_holds_the_pcs_line() {
+        let (machines, _s2, _shares) = pc_settles_a_conflict_on_s2();
+
+        redo_everything(&machines);
+
+        let held = write_kinds::everywhere(
+            &machines,
+            "SELECT count(*) FROM log_lines WHERE text = 'About the box''s entry on s2.'",
+        );
+        assert!(held.iter().all(|(_, count)| count == "1"), "{held:?}");
     }
 }
