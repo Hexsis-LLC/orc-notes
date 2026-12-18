@@ -8513,3 +8513,406 @@ mod write_kinds {
         }
     );
 }
+
+/// Round 7 of #268's review, H-1 across a remove and re-add: on s2, once s2
+/// has removed the mac, the pc gives e2 a step for a subagent that runs on
+/// the mac, which comes back to s1 as a new machine.
+fn pc_gives_e2_a_step_on_the_mac_on_s2(box_links: bool) -> (OnS1, SyncService, Shares) {
+    after_s2_removes_the_mac(Removal {
+        box_links,
+        prepare: &pc_adds_e2,
+        on_s2: &|machines, _| {
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "entry",
+                    "next",
+                    "e2",
+                    "--next-step",
+                    "Run the suite on the mac",
+                    "--next-by",
+                    "subagent",
+                    "--runs-on",
+                    "mac",
+                ],
+            );
+            machines.pc.ok(&["sync", "now"]);
+        },
+        ..Removal::default()
+    })
+}
+
+/// Round 7 of #268's review, H-1 across a remove and re-add: every machine
+/// names the same machine for e2's step once the pc redoes its share.
+mod given_the_pc_gives_e2_a_step_on_the_removed_mac_on_s2 {
+    use super::*;
+
+    /// The machine each database holding `repo` names for e2's step, by
+    /// its global ID.
+    fn runs_on_everywhere(machines: &OnS1) -> Vec<String> {
+        write_kinds::everywhere(
+            machines,
+            "SELECT IFNULL((SELECT m.gid FROM machines m WHERE m.id = e.runs_on), 'none')
+               FROM entries e WHERE e.number = 2",
+        )
+        .into_iter()
+        .map(|(_, gid)| gid)
+        .collect()
+    }
+
+    /// A guard: it passes without round 7's fixes too.
+    #[test]
+    fn when_the_pc_redoes_it_then_every_machine_names_the_same_machine_for_e2s_step() {
+        let (machines, _s2, shares) = pc_gives_e2_a_step_on_the_mac_on_s2(false);
+
+        pc_redoes(&machines, &shares.pc);
+
+        let named = runs_on_everywhere(&machines);
+        assert!(named.iter().all(|gid| *gid == named[0]), "{named:?}");
+    }
+
+    /// A guard: it passes without round 7's fixes too.
+    #[test]
+    fn when_the_box_links_repo_and_the_pc_redoes_it_then_every_machine_names_the_same_machine_for_e2s_step()
+     {
+        let (machines, _s2, shares) = pc_gives_e2_a_step_on_the_mac_on_s2(true);
+
+        pc_redoes(&machines, &shares.pc);
+
+        let named = runs_on_everywhere(&machines);
+        assert!(named.iter().all(|gid| *gid == named[0]), "{named:?}");
+    }
+}
+
+/// Round 7 of #268's review, H-C: on s1 the box adds its own entry. On s2,
+/// once s2 has removed the mac, the pc adds an entry, which the box reads,
+/// and the box blocks its entry on the pc's. All three return to s1, the
+/// mac's share first; the pc's share, then the box's, become conflicts. The
+/// box links `repo`, so it writes there.
+fn box_blocks_its_entry_on_the_pcs_on_s2() -> (OnS1, SyncService, Shares) {
+    after_s2_removes_the_mac(Removal {
+        box_links: true,
+        box_moves: true,
+        prepare: &|machines| {
+            let added = data(
+                &machines.bx,
+                &[
+                    "--session",
+                    "b1",
+                    "entry",
+                    "add",
+                    "The box's entry",
+                    "--workflow",
+                    "work",
+                    "--status",
+                    "todo",
+                ],
+            );
+            assert_eq!(added["entry"]["id"], "e3", "{added}");
+        },
+        on_s2: &|machines, _| {
+            let added = data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "entry",
+                    "add",
+                    "The pc's entry",
+                    "--workflow",
+                    "work",
+                    "--status",
+                    "todo",
+                ],
+            );
+            assert_eq!(added["entry"]["id"], "e12", "{added}");
+            machines.pc.ok(&["sync", "now"]);
+            machines.bx.ok(&["sync", "now"]);
+            data(
+                &machines.bx,
+                &[
+                    "--session",
+                    "b1",
+                    "checkpoint",
+                    "settle",
+                    "c1.1",
+                    "--outcome",
+                    "none",
+                ],
+            );
+            data(
+                &machines.bx,
+                &[
+                    "--session",
+                    "b1",
+                    "entry",
+                    "link",
+                    "e3",
+                    "--blocked-by",
+                    "e12",
+                    "--reason",
+                    "Needs the pc's entry.",
+                ],
+            );
+            machines.bx.ok(&["sync", "now"]);
+        },
+        ..Removal::default()
+    })
+}
+
+/// The links `env` holds, each as "<entry> <kind> <target>".
+fn links_held(env: &Env) -> Vec<String> {
+    let conn = rusqlite::Connection::open(env.data.join("orcnotes.db")).unwrap();
+    let mut stmt = conn
+        .prepare(
+            "SELECT 'e' || a.number || ' ' || l.kind || ' e' || b.number FROM links l
+               JOIN entries a ON a.id = l.entry_id JOIN entries b ON b.id = l.target_id
+              ORDER BY 1",
+        )
+        .unwrap();
+    stmt.query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// Settles the conflict of the share `s1_share` on `on`, `how`, and syncs
+/// every machine: the settle's whole envelope.
+fn settle_share_envelope(machines: &OnS1, on: &Env, s1_share: &str, how: &str) -> Value {
+    let id = conflict_at(&machines.s1, s1_share);
+    let settled = envelope(
+        on,
+        &[
+            "sync",
+            "settle",
+            id.as_str().unwrap(),
+            how,
+            "--reason",
+            "Settled by an agent.",
+        ],
+    );
+    machines.sync_all();
+    settled
+}
+
+/// The row of the box's share `sync show` on `env` lists as lacked for its
+/// link.
+fn lacked_link(machines: &OnS1, env: &Env, s1_share: &str) -> Value {
+    let id = conflict_at(&machines.s1, s1_share);
+    let shown = data(env, &["sync", "show", id.as_str().unwrap()]);
+    shown["conflict"]["share"]["lacked"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|row| row["table"] == "links")
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// Round 7 of #268's review, H-C and L-A: a redo whose link names an entry
+/// only an unsettled earlier share holds waits for it, and a link left by a
+/// redo keeps its conflict open, named row by row.
+mod given_the_box_blocks_its_entry_on_the_pcs_new_entry_on_s2 {
+    use super::*;
+
+    #[test]
+    fn when_the_box_redoes_before_the_pc_then_the_redo_is_refused_naming_the_pcs_conflict() {
+        let (machines, _s2, shares) = box_blocks_its_entry_on_the_pcs_on_s2();
+        let pcs = conflict_at(&machines.s1, &shares.pc);
+
+        let refused = settle_share_envelope(&machines, &machines.bx, &shares.bx, "--redo");
+
+        let message = refused["error"]["message"].as_str().unwrap_or_default();
+        assert!(
+            message.contains(&format!("settle {} first", pcs.as_str().unwrap())),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn when_the_box_redoes_before_the_pc_and_again_after_it_then_every_machine_holds_the_link() {
+        let (machines, _s2, shares) = box_blocks_its_entry_on_the_pcs_on_s2();
+        settle_share_envelope(&machines, &machines.bx, &shares.bx, "--redo");
+
+        settle_share(&machines, &machines.pc, &shares.pc, "--redo");
+        settle_share(&machines, &machines.bx, &shares.bx, "--redo");
+
+        let held: Vec<_> = [&machines.mac, &machines.pc, &machines.bx]
+            .iter()
+            .map(|env| links_held(env))
+            .collect();
+        assert_eq!(held, vec![vec!["e3 blocked_by e12".to_owned()]; 3]);
+    }
+
+    #[test]
+    fn then_the_mac_shows_the_boxs_link_waiting_on_the_pcs_entry_in_the_pcs_conflict() {
+        let (machines, _s2, shares) = box_blocks_its_entry_on_the_pcs_on_s2();
+        let pcs = conflict_at(&machines.s1, &shares.pc);
+
+        let link = lacked_link(&machines, &machines.mac, &shares.bx);
+
+        assert_eq!(
+            link["needs"],
+            serde_json::json!([{"what": "e12", "held_by": pcs}]),
+            "{link}"
+        );
+    }
+
+    #[test]
+    fn then_the_mac_names_the_boxs_link_by_its_entries() {
+        let (machines, _s2, shares) = box_blocks_its_entry_on_the_pcs_on_s2();
+
+        let link = lacked_link(&machines, &machines.mac, &shares.bx);
+
+        assert_eq!(link["what"], "e3 blocked by e12", "{link}");
+    }
+
+    /// A guard: it passes without the fix too, the box's share bringing
+    /// the pc's entry itself once the pc's share is dropped (round 6, H-2).
+    #[test]
+    fn when_the_pc_drops_its_share_and_the_box_redoes_then_every_machine_holds_the_link() {
+        let (machines, _s2, shares) = box_blocks_its_entry_on_the_pcs_on_s2();
+        settle_share(&machines, &machines.pc, &shares.pc, "--drop");
+
+        settle_share(&machines, &machines.bx, &shares.bx, "--redo");
+
+        let held: Vec<_> = [&machines.mac, &machines.pc, &machines.bx]
+            .iter()
+            .map(|env| links_held(env))
+            .collect();
+        assert_eq!(held, vec![vec!["e3 blocked_by e12".to_owned()]; 3]);
+    }
+}
+
+/// The title of the entry the pc adds in `waiting` on s2.
+const WAITS_ON_S2: &str = "Waits on s2";
+
+/// Round 7 of #268's review, H-C: on s2, once s2 has removed the mac, the
+/// pc adds an entry in `waiting`; back on s1, with every machine returned,
+/// the mac removes `waiting`, so the pc's entry names a status the
+/// workspace removed.
+fn pc_adds_an_entry_in_a_status_the_mac_removes() -> (OnS1, SyncService, Shares) {
+    after_s2_removes_the_mac(Removal {
+        on_s2: &|machines, _| {
+            let added = data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "entry",
+                    "add",
+                    WAITS_ON_S2,
+                    "--workflow",
+                    "work",
+                    "--status",
+                    "waiting",
+                ],
+            );
+            assert_eq!(added["entry"]["id"], "e2", "{added}");
+            machines.pc.ok(&["sync", "now"]);
+        },
+        after_return: &|machines| {
+            data(
+                &machines.mac,
+                &[
+                    "--session",
+                    "s1",
+                    "workflow",
+                    "status",
+                    "remove",
+                    "work",
+                    "waiting",
+                    "--move-to",
+                    "doing",
+                    "--reason",
+                    "Unused.",
+                ],
+            );
+        },
+        ..Removal::default()
+    })
+}
+
+/// Round 7 of #268's review, H-C and L-A: a redo leaves what names a row
+/// the workspace removed, names each row it left, and keeps its conflict
+/// open on every machine, `sync show` saying what each waits on.
+mod given_the_pc_adds_an_entry_in_a_status_the_mac_removes_back_on_s1 {
+    use super::*;
+
+    #[test]
+    fn when_the_pc_redoes_its_share_then_the_redo_names_the_entry_it_left() {
+        let (machines, _s2, shares) = pc_adds_an_entry_in_a_status_the_mac_removes();
+
+        let redone = settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+
+        let left: Vec<&str> = redone["data"]["left"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(left.contains(&"e2: Waits on s2"), "{redone}");
+    }
+
+    #[test]
+    fn when_the_pc_redoes_its_share_then_its_conflict_stays_open_on_every_machine() {
+        let (machines, _s2, shares) = pc_adds_an_entry_in_a_status_the_mac_removes();
+
+        settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+
+        let settled: Vec<_> = [&machines.mac, &machines.pc, &machines.bx]
+            .iter()
+            .map(|env| settlement_of(env, &machines.s1, &shares.pc))
+            .collect();
+        assert_eq!(settled, vec![Value::Null; 3]);
+    }
+
+    #[test]
+    fn when_the_pc_redoes_its_share_then_the_mac_shows_its_entry_waiting_on_the_removed_status() {
+        let (machines, _s2, shares) = pc_adds_an_entry_in_a_status_the_mac_removes();
+        settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+        let id = conflict_at(&machines.s1, &shares.pc);
+
+        let shown = data(&machines.mac, &["sync", "show", id.as_str().unwrap()]);
+
+        let entry = shown["conflict"]["share"]["lacked"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|row| row["what"] == "e2: Waits on s2")
+            .cloned()
+            .unwrap_or(Value::Null);
+        assert_eq!(
+            entry["needs"],
+            serde_json::json!([{"what": "status waiting of workflow work", "held_by": null}]),
+            "{shown}"
+        );
+    }
+}
+
+/// Round 7 of #268's review, L-B: the owning machine's share holds its own
+/// sessions without a machine; `sync show` reads that as the writer's.
+mod given_the_mac_renames_repo_on_s2_after_the_pc_returns_to_s1_and_shows_its_share {
+    use super::*;
+
+    #[test]
+    fn then_the_pc_lists_no_change_to_a_sessions_machine() {
+        let (machines, _share) = mac_renames_repo_after_the_pc_returns();
+
+        let listed = conflicts_listed(&machines.pc);
+
+        let machine_changes: Vec<_> = listed
+            .iter()
+            .flat_map(|conflict| {
+                conflict["share"]["changed"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .filter(|changed| changed["field"] == "machine_id")
+            .collect();
+        assert_eq!(machine_changes, Vec::<Value>::new());
+    }
+}
