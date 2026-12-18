@@ -20,16 +20,26 @@
 //!   didn't change since is the share's to take, and one both changed is a
 //!   clash, which a redo leaves as the workspace holds it;
 //! - a checkpoint or checkpoint item the share holds settled that the
-//!   workspace holds unsettled, which settling records in no history row;
+//!   workspace holds unsettled, which settling records in no history row,
+//!   and one both hold settled otherwise, a clash;
+//! - the workspace's settings and name, each the share's to take when a
+//!   setting or rename row of the share's, which the workspace lacks, names
+//!   it, or a clash when one the share lacks names it too;
 //! - any other row both hold that a history row of the share's, which the
 //!   workspace lacks, names: the share's to take, or a clash when a history
 //!   row the share lacks names it too.
 //!
-//! What an earlier later share of the same workspace holds, its conflict
-//! settled or not, isn't the later one's too, so each row sits in one
-//! conflict, and a drop of one isn't undone by a redo of another. What only
-//! this machine keeps, the times a row was applied here, the machines a row
-//! names, and the workspace's counters aren't compared. An instruction's
+//! What an earlier later share of the same workspace holds while its
+//! conflict is unsettled isn't the later one's too, so each row sits in one
+//! conflict; a row the later share needs that only that one holds refuses
+//! its redo until that one is settled. Once that one is settled, the later
+//! share judges those rows itself, so a redo of a later share can bring back
+//! what a drop of an earlier one let go (round 6 of #268's review, H-2). A
+//! row a redo can't add, because it names a row neither the workspace nor
+//! the share brings, is left, and the redo names it. A machine a row names
+//! is compared by its machine ID, followed through the identities that took
+//! over from it. What only this machine keeps, the times a row was applied
+//! here, and the workspace's counters aren't compared. An instruction's
 //! pending rows aren't either: an acknowledgement deletes them, so one the
 //! workspace lacks may have been acknowledged here since.
 
@@ -280,11 +290,17 @@ struct Named {
     held: BTreeMap<String, Value>,
 }
 
-/// One side's rows, table by table, each named.
+/// One side's rows, table by table, each named, and the machines they name,
+/// by row ID: each one's key, its machine ID followed through the
+/// identities that took over from it, and its name.
 struct Side {
     rows: BTreeMap<String, Rows>,
     named: BTreeMap<String, Vec<Named>>,
+    machines: Machines,
 }
+
+/// Machines by row ID: each one's key and name.
+type Machines = BTreeMap<i64, (String, String)>;
 
 static EMPTY: Rows = Rows {
     columns: Vec::new(),
@@ -292,9 +308,21 @@ static EMPTY: Rows = Rows {
 };
 
 impl Side {
-    fn new(conn: &Connection, rows: BTreeMap<String, Rows>) -> Result<Side> {
-        let named = name_rows(conn, &rows)?;
-        Ok(Side { rows, named })
+    fn new(conn: &Connection, rows: BTreeMap<String, Rows>, machines: Machines) -> Result<Side> {
+        let named = name_rows(conn, &rows, &machines)?;
+        Ok(Side {
+            rows,
+            named,
+            machines,
+        })
+    }
+
+    /// The name of the machine a row's `value` names, for `sync show`.
+    fn machine_name(&self, value: &Value) -> Value {
+        match value.as_i64().and_then(|id| self.machines.get(&id)) {
+            Some((_, name)) => Value::from(name.clone()),
+            None => Value::Null,
+        }
     }
 
     fn rows(&self, table: &str) -> &Rows {
@@ -374,8 +402,21 @@ impl Side {
                 .to_owned()
         };
         let number = |column: &str| rows.value(at, column).and_then(Value::as_i64);
+        // A checkpoint item's session is its checkpoint's (round 6 of
+        // #268's review, L-1).
         let session = || {
-            number("session_id")
+            let session = match table {
+                "checkpoint_items" => number("checkpoint_id").and_then(|id| {
+                    let checkpoints = self.rows("checkpoints");
+                    checkpoints
+                        .naming("id", id)
+                        .first()
+                        .and_then(|at| checkpoints.value(*at, "session_id"))
+                        .and_then(Value::as_i64)
+                }),
+                _ => number("session_id"),
+            };
+            session
                 .and_then(|id| self.session_name(id))
                 .unwrap_or_else(|| "?".to_owned())
         };
@@ -448,6 +489,65 @@ fn rows_of(snapshot: &WorkspaceSnapshot) -> BTreeMap<String, Rows> {
         .collect()
 }
 
+/// The machines here, by row ID, keyed ([`machine_keys`]).
+fn machines_here(conn: &Connection) -> Result<Machines> {
+    let mut stmt = conn.prepare("SELECT id, gid, name FROM machines")?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, i64>(0)?, (row.get(1)?, row.get(2)?)))
+        })?
+        .collect::<rusqlite::Result<Vec<(i64, (String, String))>>>()?;
+    machine_keys(conn, rows.into_iter().collect())
+}
+
+/// The machines a share holds, by row ID, keyed ([`machine_keys`]).
+fn machines_of(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<Machines> {
+    let mut found = Machines::new();
+    if let Some(table) = snapshot
+        .tables
+        .iter()
+        .find(|table| table.table == "machines")
+    {
+        let at = |column: &str| table.columns.iter().position(|c| c == column);
+        for row in &table.rows {
+            if let (Some(id), Some(gid)) = (
+                at("id").and_then(|at| row[at].as_i64()),
+                at("gid").and_then(|at| row[at].as_str()),
+            ) {
+                let name = at("name")
+                    .and_then(|at| row[at].as_str())
+                    .unwrap_or(gid)
+                    .to_owned();
+                found.insert(id, (gid.to_owned(), name));
+            }
+        }
+    }
+    machine_keys(conn, found)
+}
+
+/// Each machine's key: its machine ID followed through the identities this
+/// database records took over from it, so a machine both sides name under
+/// two of its identities compares alike (round 6 of #268's review, H-1).
+fn machine_keys(conn: &Connection, machines: Machines) -> Result<Machines> {
+    let successors: BTreeMap<String, String> = crate::sync::identity::successors(conn)?
+        .into_iter()
+        .collect();
+    Ok(machines
+        .into_iter()
+        .map(|(id, (gid, name))| {
+            let mut at = gid;
+            let mut seen = BTreeSet::new();
+            while let Some(next) = successors.get(&at) {
+                if !seen.insert(at.clone()) {
+                    break;
+                }
+                at = next.clone();
+            }
+            (id, (format!("m:{at}"), name))
+        })
+        .collect())
+}
+
 /// Whether `column` of a row is a counter, which numbering advances.
 fn counter(column: &str) -> bool {
     column == "instruction_floor" || (column.starts_with("next_") && column.ends_with("_number"))
@@ -459,6 +559,7 @@ fn counter(column: &str) -> bool {
 fn name_rows(
     conn: &Connection,
     tables: &BTreeMap<String, Rows>,
+    machines: &Machines,
 ) -> Result<BTreeMap<String, Vec<Named>>> {
     let mut keys: BTreeMap<String, BTreeMap<i64, String>> = BTreeMap::new();
     for (name, rows) in tables {
@@ -490,7 +591,14 @@ fn name_rows(
                     continue;
                 }
                 let value = match refs.iter().find(|(from, _, _)| from == column) {
-                    Some((_, target, _)) if target == "machines" => continue,
+                    Some((_, target, _)) if target == "machines" => match row[index].as_i64() {
+                        Some(id) => Value::String(
+                            machines
+                                .get(&id)
+                                .map_or_else(|| "?".to_owned(), |(key, _)| key.clone()),
+                        ),
+                        None => Value::Null,
+                    },
                     Some((_, target, _)) => match row[index].as_i64() {
                         Some(id) => Value::String(
                             keys.get(target)
@@ -552,31 +660,40 @@ struct Plan {
     entries: Vec<EntryMerge>,
     takes: Vec<Take>,
     changes: Vec<Change>,
+    /// The rows only an earlier share, unsettled, holds, by table and key,
+    /// each with the number of its conflict.
+    waiting: BTreeMap<String, BTreeMap<String, i64>>,
 }
 
 /// What the shares of the earlier `WORKSPACE_SHARED_FIRST` conflicts of
-/// the workspace `workspace` hold, settled or not, below `number`: each
-/// table's keys, and each row's key with what it holds.
+/// the workspace `workspace` below `number` hold while they're unsettled:
+/// each table's keys, each with the number of the first conflict holding
+/// it, and each row's key with what it holds. A settled one's are the
+/// later share's to judge: a redo added what it could of them, and a drop
+/// let them go, which a later share holding them too brings back (round 6
+/// of #268's review, H-2).
 struct Covered {
-    keys: BTreeMap<String, BTreeSet<String>>,
+    keys: BTreeMap<String, BTreeMap<String, i64>>,
     held: BTreeSet<(String, String, String)>,
 }
 
 fn covered(conn: &Connection, workspace: i64, number: i64) -> Result<Covered> {
     let mut stmt = conn.prepare(
-        "SELECT held_with FROM sync_conflicts
+        "SELECT number, held_with FROM sync_conflicts
           WHERE workspace_id = ?1 AND code = 'WORKSPACE_SHARED_FIRST'
-            AND number < ?2 AND seq >= 0
+            AND number < ?2 AND seq >= 0 AND settled_at IS NULL
           ORDER BY number",
     )?;
-    let held: Vec<String> = stmt
-        .query_map(rusqlite::params![workspace, number], |row| row.get(0))?
+    let held: Vec<(i64, String)> = stmt
+        .query_map(rusqlite::params![workspace, number], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
         .collect::<rusqlite::Result<_>>()?;
     let mut found = Covered {
         keys: BTreeMap::new(),
         held: BTreeSet::new(),
     };
-    for text in held {
+    for (earlier, text) in held {
         let Ok(held) = serde_json::from_str::<Vec<crate::sync::conflicts::Held>>(&text) else {
             continue;
         };
@@ -591,14 +708,15 @@ fn covered(conn: &Connection, workspace: i64, number: i64) -> Result<Covered> {
         if crate::sync::snapshot::migrate(&mut snapshot, envelope.schema).is_err() {
             continue;
         }
-        let side = Side::new(conn, rows_of(&snapshot))?;
+        let side = Side::new(conn, rows_of(&snapshot), machines_of(conn, &snapshot)?)?;
         for (table, named) in &side.named {
             for row in named {
                 found
                     .keys
                     .entry(table.clone())
                     .or_default()
-                    .insert(row.key.clone());
+                    .entry(row.key.clone())
+                    .or_insert(earlier);
                 found.held.insert((
                     table.clone(),
                     row.key.clone(),
@@ -669,8 +787,8 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
     let Some(workspace_id) = workspace(conn, gid)? else {
         return Ok(None);
     };
-    let ours = Side::new(conn, rows_here(conn, workspace_id)?)?;
-    let theirs = Side::new(conn, rows_of(snapshot))?;
+    let ours = Side::new(conn, rows_here(conn, workspace_id)?, machines_here(conn)?)?;
+    let theirs = Side::new(conn, rows_of(snapshot), machines_of(conn, snapshot)?)?;
     let covered = covered(conn, workspace_id, number)?;
     // The share's rows the workspace lacks, and no earlier share holds.
     let mut lacked: BTreeSet<(String, usize)> = BTreeSet::new();
@@ -683,7 +801,7 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
         for (at, row) in named.iter().enumerate() {
             match here.get_mut(row.key.as_str()) {
                 Some(count) if *count > 0 => *count -= 1,
-                _ if earlier.is_some_and(|keys| keys.contains(&row.key)) => {}
+                _ if earlier.is_some_and(|keys| keys.contains_key(&row.key)) => {}
                 _ => {
                     lacked.insert((table.clone(), at));
                 }
@@ -737,6 +855,9 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
                 .unwrap_or(0)
         );
         let mut take = BTreeSet::new();
+        // Whether the share changed its step or who takes it, and whether
+        // that clashes.
+        let mut step: Option<bool> = None;
         let fields = crate::version::FIELDS
             .iter()
             .copied()
@@ -758,6 +879,9 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
             if !here_changed {
                 take.insert(field.to_owned());
             }
+            if field == "next_step" || field == "next_by" {
+                step = Some(step.unwrap_or(true) && here_changed);
+            }
             changes.push(Change {
                 what: what.clone(),
                 field: field.to_owned(),
@@ -765,6 +889,31 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
                 share,
                 clash: here_changed,
             });
+        }
+        // The machine its step runs on, which no version records, comes
+        // with the step (round 6 of #268's review, H-1).
+        if let Some(clash) = step {
+            let runs_on = |side: &Side, at: usize| {
+                side.named["entries"][at]
+                    .held
+                    .get("runs_on")
+                    .cloned()
+                    .unwrap_or(Value::Null)
+            };
+            if runs_on(&theirs, at) != runs_on(&ours, mine) {
+                let raw = |side: &Side, at: usize| {
+                    side.rows("entries")
+                        .value(at, "runs_on")
+                        .map_or(Value::Null, |value| side.machine_name(value))
+                };
+                changes.push(Change {
+                    what: what.clone(),
+                    field: "runs_on".to_owned(),
+                    here: raw(&ours, mine),
+                    share: raw(&theirs, at),
+                    clash,
+                });
+            }
         }
         let highest = our_list.last().map_or(0, |version| version.number);
         let versions = new
@@ -852,14 +1001,20 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
             if covered.held.contains(&earlier) {
                 continue;
             }
-            let settled = SETTLED.contains(&table.as_str())
-                && here.get("settled_at").is_some_and(Value::is_null)
-                && row.held.get("settled_at").is_some_and(|at| !at.is_null());
+            let is_settled = |held: &BTreeMap<String, Value>| {
+                held.get("settled_at").is_some_and(|at| !at.is_null())
+            };
+            let settles = SETTLED.contains(&table.as_str());
+            let settled = settles && !is_settled(here) && is_settled(&row.held);
+            // Both settled it, otherwise: a clash, which a redo leaves as
+            // here and `sync show` keeps listing (round 6 of #268's review,
+            // L-4).
+            let settled_otherwise = settles && is_settled(here) && is_settled(&row.held);
             let recorded = theirs_named.contains(&row.key);
-            if !settled && !recorded {
+            if !settled && !settled_otherwise && !recorded {
                 continue;
             }
-            let clash = !settled && ours_named.contains(&row.key);
+            let clash = settled_otherwise || (!settled && ours_named.contains(&row.key));
             let what = if SETTLED.contains(&table.as_str()) {
                 theirs.checkpoint_id(table, at)
             } else {
@@ -890,6 +1045,67 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
             }
         }
     }
+    // The workspace's settings and name, each named by a setting or rename
+    // row (round 6 of #268's review, M-1).
+    let settings_named = |side: &Side, rows: &BTreeSet<(String, usize)>| {
+        let mut found = BTreeSet::new();
+        for (table, at) in rows {
+            match table.as_str() {
+                "workspace_setting_events" => {
+                    if let Some(setting) = side.named[table][*at]
+                        .held
+                        .get("setting")
+                        .and_then(Value::as_str)
+                    {
+                        found.insert(setting.to_owned());
+                    }
+                }
+                "workspace_renames" => {
+                    found.insert("name".to_owned());
+                }
+                _ => {}
+            }
+        }
+        found
+    };
+    let theirs_settings = settings_named(&theirs, &lacked);
+    let ours_settings = settings_named(&ours, &ours_only);
+    if let (Some(row), Some(mine)) = (
+        theirs
+            .named
+            .get("workspaces")
+            .and_then(|named| named.first()),
+        ours.named.get("workspaces").and_then(|named| named.first()),
+    ) {
+        let mut columns = Vec::new();
+        for setting in &theirs_settings {
+            let (Some(share), Some(here)) = (row.held.get(setting), mine.held.get(setting)) else {
+                continue;
+            };
+            if share == here {
+                continue;
+            }
+            let clash = ours_settings.contains(setting);
+            if !clash {
+                columns.push(setting.clone());
+            }
+            changes.push(Change {
+                what: "workspace".to_owned(),
+                field: setting.clone(),
+                here: here.clone(),
+                share: share.clone(),
+                clash,
+            });
+        }
+        if !columns.is_empty() {
+            takes.push(Take {
+                table: "workspaces".to_owned(),
+                theirs: 0,
+                ours: 0,
+                columns,
+            });
+        }
+    }
     let lacked = TABLES
         .iter()
         .flat_map(|(table, _)| {
@@ -909,6 +1125,7 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
         entries,
         takes,
         changes,
+        waiting: covered.keys,
     }))
 }
 
@@ -922,8 +1139,13 @@ fn entry_columns(field: &str) -> &'static [&'static str] {
         "session" => &["session_id"],
         "parent" => &["parent_id"],
         "deleted" => &["deleted_at"],
-        "next_step" => &["next_step", "next_step_changed_at", "next_step_log_mark"],
-        "next_by" => &["next_by"],
+        "next_step" => &[
+            "next_step",
+            "next_step_changed_at",
+            "next_step_log_mark",
+            "runs_on",
+        ],
+        "next_by" => &["next_by", "runs_on"],
         "revisit_at" => &["revisit_at"],
         "wake_on" => &["wake_on_id", "wake_on_version"],
         "park_reason" => &["park_reason"],
@@ -943,14 +1165,18 @@ fn entry_columns(field: &str) -> &'static [&'static str] {
 /// item the share settled is settled; any other row the share changed takes
 /// its values; and the workspace's counters move up to the share's where
 /// those are higher. A clash stays as the workspace holds it, the share's
-/// value kept in the versions it adds. Anything that doesn't fit fails it,
-/// and the caller rolls back, leaving the conflict.
+/// value kept in the versions it adds. A row that names a row neither the
+/// workspace nor the share brings is left, as is a value naming one, and
+/// what it left is returned, in words; one that names a row only an
+/// earlier share, still unsettled, holds refuses it, naming that conflict
+/// to settle first (round 6 of #268's review, H-2). Anything else that
+/// doesn't fit fails it, and the caller rolls back, leaving the conflict.
 pub fn merge(
     conn: &Connection,
     snapshot: &WorkspaceSnapshot,
     writer: &crate::sync::scope::Machine,
     number: i64,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     check(conn, snapshot)?;
     let Some(plan) = plan(conn, snapshot, number)? else {
         return Err(refused("its workspace isn't here"));
@@ -962,13 +1188,14 @@ pub fn merge(
         lacked,
         entries,
         takes,
+        waiting,
         ..
     } = plan;
     conn.pragma_update(None, "defer_foreign_keys", true)?;
     // Each of the share's rows as a row here: the one it names, or the new
     // one it's added as.
     let mut ids: BTreeMap<String, BTreeMap<i64, i64>> = BTreeMap::new();
-    let adding: BTreeSet<(String, usize)> = lacked.iter().cloned().collect();
+    let mut adding: BTreeSet<(String, usize)> = lacked.iter().cloned().collect();
     for (table, rows) in &theirs.rows {
         let mut next: Option<i64> = None;
         let Some(named) = theirs.named.get(table) else {
@@ -1003,6 +1230,121 @@ pub fn merge(
             ids.entry(table.clone()).or_default().insert(old, new);
         }
     }
+    // A row to add that names a row neither here nor added is left, and so
+    // is each that names it in turn; one naming a row only an earlier
+    // share, unsettled, holds waits for it.
+    let mut left: Vec<String> = Vec::new();
+    let mut waits: BTreeMap<i64, String> = BTreeMap::new();
+    loop {
+        let mut missing = Vec::new();
+        for (table, at) in &lacked {
+            if !adding.contains(&(table.clone(), *at)) {
+                continue;
+            }
+            let rows = theirs.rows(table);
+            for (column, target, _) in references(conn, table)? {
+                if target == "machines" {
+                    continue;
+                }
+                let Some(old) = rows
+                    .index(&column)
+                    .and_then(|index| rows.rows[*at][index].as_i64())
+                else {
+                    continue;
+                };
+                if ids.get(&target).is_some_and(|map| map.contains_key(&old)) {
+                    continue;
+                }
+                let named = theirs.rows(&target).naming("id", old).first().copied();
+                if let Some(earlier) = named.and_then(|named| {
+                    waiting
+                        .get(&target)
+                        .and_then(|keys| keys.get(theirs.key(&target, named)))
+                }) {
+                    waits.entry(*earlier).or_insert_with(|| {
+                        format!(
+                            "{} needs {}",
+                            theirs.label(table, *at),
+                            named.map_or_else(
+                                || target.replace('_', " "),
+                                |named| theirs.label(&target, named)
+                            )
+                        )
+                    });
+                }
+                missing.push((table.clone(), *at));
+                break;
+            }
+        }
+        if missing.is_empty() {
+            break;
+        }
+        for (table, at) in missing {
+            adding.remove(&(table.clone(), at));
+            if let (Some(map), Some(old)) = (ids.get_mut(&table), theirs.rows(&table).id(at)) {
+                map.remove(&old);
+            }
+            left.push(theirs.label(&table, at));
+        }
+    }
+    if let Some((earlier, what)) = waits.first_key_value() {
+        return Err(refused(format!(
+            "its {what}, which only the share sc{earlier} holds, and sc{earlier} is still unsettled: settle sc{earlier} first, then redo this one again"
+        )));
+    }
+    let lacked: Vec<(String, usize)> = lacked
+        .into_iter()
+        .filter(|row| adding.contains(row))
+        .collect();
+    let left = std::cell::RefCell::new(left);
+    // The version a parked entry waits past, renumbered with the versions
+    // of the entry it waits on (round 6 of #268's review, L-3).
+    let mut renumbered_of: BTreeMap<(i64, i64), i64> = BTreeMap::new();
+    for merge in &entries {
+        let Some(entry) = theirs.rows("entries").id(merge.theirs) else {
+            continue;
+        };
+        for (at, new) in &merge.versions {
+            if let Some(old) = theirs
+                .rows("entry_versions")
+                .value(*at, "version")
+                .and_then(Value::as_i64)
+            {
+                renumbered_of.insert((entry, old), *new);
+            }
+        }
+    }
+    let wake_on_version = |table: &str, at: usize, value: &Value| -> Value {
+        let rows = theirs.rows(table);
+        let trigger = match table {
+            "entries" => rows.value(at, "wake_on_id").and_then(Value::as_i64),
+            "entry_versions" => rows
+                .value(at, "snapshot")
+                .and_then(Value::as_str)
+                .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                .and_then(|snapshot| {
+                    snapshot
+                        .get("wake_on")
+                        .and_then(Value::as_str)
+                        .and_then(|id| id.strip_prefix('e'))
+                        .and_then(|number| number.parse::<i64>().ok())
+                })
+                .and_then(|number| {
+                    let entries = theirs.rows("entries");
+                    entries
+                        .naming("number", number)
+                        .first()
+                        .and_then(|at| entries.id(*at))
+                }),
+            _ => None,
+        };
+        match (trigger, value.as_i64()) {
+            (Some(trigger), Some(old)) => renumbered_of
+                .get(&(trigger, old))
+                .map_or_else(|| value.clone(), |new| Value::from(*new)),
+            _ => value.clone(),
+        }
+    };
     // The machines the share's rows name, by global ID.
     let mut machines: BTreeMap<i64, i64> = BTreeMap::new();
     if let Some(table) = snapshot
@@ -1044,29 +1386,28 @@ pub fn merge(
         }
     }
     let writer_row = crate::machine::remember(conn, writer)?;
-    // A value of the share's as it reads here.
-    let here = |table: &str, column: &str, value: &Value, refs: &[(String, String, bool)]| {
-        let Some((_, target, nullable)) = refs.iter().find(|(from, _, _)| from == column) else {
-            return Ok(sql_value(value));
+    // A value of the share's as it reads here; none for a reference to a
+    // row neither here nor added.
+    let here = |table: &str,
+                column: &str,
+                value: &Value,
+                refs: &[(String, String, bool)]|
+     -> Option<rusqlite::types::Value> {
+        let Some((_, target, _)) = refs.iter().find(|(from, _, _)| from == column) else {
+            return Some(sql_value(value));
         };
         let Some(old) = value.as_i64() else {
             if table == "sessions" && column == "machine_id" {
-                return Ok(rusqlite::types::Value::Integer(writer_row));
+                return Some(rusqlite::types::Value::Integer(writer_row));
             }
-            return Ok(rusqlite::types::Value::Null);
+            return Some(rusqlite::types::Value::Null);
         };
         let mapped = if target == "machines" {
             machines.get(&old).copied()
         } else {
             ids.get(target).and_then(|map| map.get(&old)).copied()
         };
-        match mapped {
-            Some(new) => Ok(rusqlite::types::Value::Integer(new)),
-            None if *nullable => Ok(rusqlite::types::Value::Null),
-            None => Err(refused(format!(
-                "'{table}.{column}' names a row the workspace here doesn't hold"
-            ))),
-        }
+        mapped.map(rusqlite::types::Value::Integer)
     };
     // A taken checklist or link field replaces the entry's rows of it: the
     // ones only the workspace holds go first.
@@ -1139,8 +1480,18 @@ pub fn merge(
                 && let Some(version) = version
             {
                 rusqlite::types::Value::Integer(version)
+            } else if column == "wake_on_version" {
+                sql_value(&wake_on_version(table, at, &row[index]))
             } else {
-                here(table, column, &row[index], &refs)?
+                match here(table, column, &row[index], &refs) {
+                    Some(value) => value,
+                    // A row naming one that isn't here, as a link to an
+                    // entry the redo left, is left too.
+                    None => {
+                        left.borrow_mut().push(theirs.label(table, at));
+                        return Ok(());
+                    }
+                }
             };
             columns.push(format!("\"{column}\""));
             values.push(value);
@@ -1242,7 +1593,24 @@ pub fn merge(
             let Some(value) = rows.value(theirs_at, column) else {
                 continue;
             };
-            values.push(here(table, column, value, &refs)?);
+            let value = if column == "wake_on_version" {
+                Some(sql_value(&wake_on_version(table, theirs_at, value)))
+            } else {
+                here(table, column, value, &refs)
+            };
+            let Some(value) = value else {
+                // A value naming a row that isn't here stays as here.
+                left.borrow_mut().push(format!(
+                    "{} {column}",
+                    if table == "workspaces" {
+                        "workspace".to_owned()
+                    } else {
+                        theirs.label(table, theirs_at)
+                    }
+                ));
+                continue;
+            };
+            values.push(value);
             sets.push(format!("\"{column}\" = ?{}", values.len()));
         }
         if sets.is_empty() {
@@ -1274,6 +1642,8 @@ pub fn merge(
                     .iter()
                     .map(|column| (*column).to_owned())
             })
+            .collect::<BTreeSet<String>>()
+            .into_iter()
             .collect();
         update("entries", merge.theirs, our_id, &columns)?;
         if merge.take.contains("checklist") {
@@ -1331,6 +1701,23 @@ pub fn merge(
             |row| row.get(0),
         )?;
         crate::version::write_version(conn, our_id, session)?;
+        // What it took changed it now, at the settle's time, and restarts
+        // its staleness clock as the share's own change of it did, so
+        // neither goes back (round 6 of #268's review, L-2).
+        if !merge.take.is_empty() {
+            let checked = theirs
+                .rows("entries")
+                .value(merge.theirs, "checked_at")
+                .cloned()
+                .unwrap_or(Value::Null);
+            conn.execute(
+                "UPDATE entries SET updated_at = MAX(updated_at, ?2),
+                        checked_at = CASE WHEN ?3 IS NOT NULL AND (checked_at IS NULL OR ?3 > checked_at)
+                                          THEN ?3 ELSE checked_at END
+                  WHERE id = ?1",
+                rusqlite::params![our_id, crate::clock::now(), sql_value(&checked)],
+            )?;
+        }
     }
     // The workspace's counters stay past every number it holds now.
     let rows = theirs.rows("workspaces");
@@ -1348,5 +1735,5 @@ pub fn merge(
             }
         }
     }
-    Ok(())
+    Ok(left.into_inner())
 }

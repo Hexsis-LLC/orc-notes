@@ -97,9 +97,9 @@ fn apply_in_catch_up(
             });
         let redone = match found {
             Ok(conflict) => {
-                let (back, redone) = redo(store, &conflict, applied_at);
+                let (back, redone) = redo(store, &conflict, applied_at, &envelope.written_at);
                 store = back;
-                redone
+                redone.map(|_| ())
             }
             Err(error) => Err(error),
         };
@@ -132,9 +132,16 @@ fn apply_in_catch_up(
 
 /// Applies again, in order, the operations `conflict` held, the
 /// conflicting one first, at `applied_at`, each logged in `sync_applied` as
-/// it turned out. The first that still doesn't fit fails it with its
-/// refusal; the caller rolls back.
-pub(crate) fn redo(mut store: Store, conflict: &Conflict, applied_at: &str) -> (Store, Result<()>) {
+/// it turned out, for the settle written at `settled_at`. The first that
+/// still doesn't fit fails it with its refusal; the caller rolls back.
+/// What a later share's merge left, in words.
+pub(crate) fn redo(
+    mut store: Store,
+    conflict: &Conflict,
+    applied_at: &str,
+    settled_at: &str,
+) -> (Store, Result<Vec<String>>) {
+    let mut left = Vec::new();
     for held in &conflict.held {
         let envelope = match Envelope::from_json(&held.envelope) {
             Ok(envelope) => envelope,
@@ -143,9 +150,20 @@ pub(crate) fn redo(mut store: Store, conflict: &Conflict, applied_at: &str) -> (
         // A later share of a switch merges what it holds beyond the
         // workspace (the owner's decision of 2026-12-17).
         let (back, result) = if matches!(envelope.operation, Operation::WorkspaceSnapshot(_)) {
-            let (back, merged) =
-                operations::merge_later_share(store, &envelope, applied_at, conflict.number);
-            (back, merged.map_err(|error| refused_again(conflict, error)))
+            let (back, merged) = operations::merge_later_share(
+                store,
+                &envelope,
+                applied_at,
+                settled_at,
+                conflict.number,
+            );
+            match merged {
+                Ok(merged) => {
+                    left.extend(merged);
+                    (back, Ok(()))
+                }
+                Err(error) => (back, Err(refused_again(conflict, error))),
+            }
         } else {
             operations::replay_into_copy(store, &envelope, applied_at)
         };
@@ -183,7 +201,7 @@ pub(crate) fn redo(mut store: Store, conflict: &Conflict, applied_at: &str) -> (
             }
         }
     }
-    (store, Ok(()))
+    (store, Ok(left))
 }
 
 /// A held operation's refusal when it's applied again, saying the conflict

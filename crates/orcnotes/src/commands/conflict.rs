@@ -11,8 +11,9 @@ use orcnotes_core::types::Reason;
 use orcnotes_core::{Error, ErrorCode, Result, clock};
 use serde_json::{Value, json};
 
-/// A conflict, the copy it's in, when it's in one, and, for an unsettled
-/// later share of a switch, what it holds beyond the workspace there.
+/// A conflict, the copy it's in, when it's in one, and, for a later share
+/// of a switch, unsettled or redone, what it holds beyond the workspace
+/// there.
 struct Listed {
     conflict: Conflict,
     copy: Option<Machine>,
@@ -97,12 +98,17 @@ fn everywhere(
     Ok(listed)
 }
 
-/// What the later share an unsettled `WORKSPACE_SHARED_FIRST` conflict
-/// holds holds beyond the workspace in the database it's in: each row the
-/// workspace lacks, and each value it holds differently, beside the
-/// workspace's (round 5 of #268's review, M1).
+/// What the later share a `WORKSPACE_SHARED_FIRST` conflict holds holds
+/// beyond the workspace in the database it's in: each row the workspace
+/// lacks, and each value it holds differently, beside the workspace's
+/// (round 5 of #268's review, M1). Once a redo settled it, what the redo
+/// left: each clash, and each row it couldn't add, so the share's side
+/// stays in view (round 6, H-2 and L-4). None once a drop settled it.
 fn share_of(conn: &rusqlite::Connection, conflict: &Conflict) -> Result<Option<Beyond>> {
-    if conflict.code != ErrorCode::WorkspaceSharedFirst.as_str() || conflict.settled_at.is_some() {
+    let redone = conflict.settlement.as_deref() == Some("redo");
+    if conflict.code != ErrorCode::WorkspaceSharedFirst.as_str()
+        || (conflict.settled_at.is_some() && !redone)
+    {
         return Ok(None);
     }
     let Some(held) = conflict.held.first() else {
@@ -215,14 +221,20 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
         format!("  holds {}: {}", held.len(), held.join(", ")),
     ];
     if let Some(share) = &listed.share {
+        let redone = conflict.settled_at.is_some();
         for lacked in &share.lacked {
-            lines.push(format!("  lacked here: {}", lacked.what));
+            if redone {
+                lines.push(format!("  left by the redo: {}", lacked.what));
+            } else {
+                lines.push(format!("  lacked here: {}", lacked.what));
+            }
         }
         for change in &share.changed {
-            let verb = if change.clash {
-                "both changed; a redo keeps here's"
-            } else {
-                "a redo takes the share's"
+            let verb = match (change.clash, redone) {
+                (true, true) => "both changed; the redo kept here's",
+                (true, false) => "both changed; a redo keeps here's",
+                (false, true) => "the redo left it",
+                (false, false) => "a redo takes the share's",
             };
             lines.push(format!(
                 "  {} {}: here {}, in the share {} ({verb})",
@@ -380,16 +392,26 @@ pub fn settle(id: &str, redo: bool, reason: &str, ctx: &mut Context) -> CommandR
     ctx.store()?.begin_catch_up()?;
     let settled = settle_here(ctx, number, settlement, redo);
     ctx.store()?.end_catch_up(settled.is_ok())?;
-    let conflict = settled?;
+    let (conflict, left) = settled?;
     if let Some(session) = &ctx.session_flag.clone() {
         ctx.act_in(session.clone());
     }
     let held = conflict.held.len();
     let text = if redo {
-        format!(
+        let mut text = format!(
             "Settled {id} by doing it again: its {held} held {} applied again, in order.",
             if held == 1 { "operation" } else { "operations" }
-        )
+        );
+        // What a later share's redo couldn't add, because it names a row
+        // neither the workspace nor the share holds (round 6 of #268's
+        // review, H-2).
+        if !left.is_empty() {
+            text.push_str(&format!(
+                " It left what names a row neither the workspace nor the share holds, which `orcnotes sync show {id}` keeps listing: {}.",
+                left.join("; ")
+            ));
+        }
+        text
     } else {
         format!(
             "Settled {id} by dropping it: its {held} held {} never apply.",
@@ -402,6 +424,7 @@ pub fn settle(id: &str, redo: bool, reason: &str, ctx: &mut Context) -> CommandR
             "settlement": settlement,
             "session": conflict.session_name,
             "held": held,
+            "left": left,
         }),
         text,
     ))
@@ -411,13 +434,22 @@ pub fn settle(id: &str, redo: bool, reason: &str, ctx: &mut Context) -> CommandR
 /// settle's operation, and with `redo` applies the held operations again,
 /// keeping what they changed in the settle's undo log, so rewinding the
 /// settle takes them back too.
-fn settle_here(ctx: &mut Context, number: i64, settlement: &str, redo: bool) -> Result<Conflict> {
-    let conflict = ctx.store_write(|tx| {
+fn settle_here(
+    ctx: &mut Context,
+    number: i64,
+    settlement: &str,
+    redo: bool,
+) -> Result<(Conflict, Vec<String>)> {
+    // The settle's own time, which its operation carries, so a redo writes
+    // at it here as every machine replaying it does (round 6 of #268's
+    // review, L-2).
+    let (conflict, settled_at) = ctx.store_write(|tx| {
         let by = orcnotes_core::sync::scope::op();
-        conflicts::settle(tx, number, settlement, by.as_deref(), &clock::now())
+        let at = clock::now();
+        conflicts::settle(tx, number, settlement, by.as_deref(), &at).map(|found| (found, at))
     })?;
     if !redo {
-        return Ok(conflict);
+        return Ok((conflict, Vec::new()));
     }
     let op: Option<String> = ctx.read_db(|tx| {
         Ok(tx
@@ -430,10 +462,11 @@ fn settle_here(ctx: &mut Context, number: i64, settlement: &str, redo: bool) -> 
     })?;
     let mut store = ctx.take_store()?;
     store.capture_undo();
-    let (mut store, redone) = crate::conflicts::redo(store, &conflict, &clock::system_now());
+    let (mut store, redone) =
+        crate::conflicts::redo(store, &conflict, &clock::system_now(), &settled_at);
     let undo = store.take_undo();
     ctx.put_store(store);
-    redone?;
+    let left = redone?;
     let undo = undo?;
     if let Some(op) = op {
         ctx.store()?.write_unscoped(|tx| {
@@ -454,7 +487,7 @@ fn settle_here(ctx: &mut Context, number: i64, settlement: &str, redo: bool) -> 
             Ok(())
         })?;
     }
-    Ok(conflict)
+    Ok((conflict, left))
 }
 
 /// What a conflict holds, for a message: its session, or, with none, a

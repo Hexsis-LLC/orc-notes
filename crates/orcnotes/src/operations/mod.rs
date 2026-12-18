@@ -799,14 +799,17 @@ pub fn replace_linked(
 /// Merges into the workspace here what a later share of a switch,
 /// `envelope`, holds beyond it, as the `redo` of its sync conflict does
 /// ([`orcnotes_core::sync::later::merge`]; the owner's decision of
-/// 2026-12-17), `number` the number of that conflict. A share from an
-/// older schema is brought to this one first.
+/// 2026-12-17), `number` the number of that conflict, at `settled_at`, the
+/// time of the settle that redoes it, so what it writes never goes back to
+/// the share's time (round 6 of #268's review, L-2). A share from an older
+/// schema is brought to this one first. What it left, in words.
 pub fn merge_later_share(
     mut store: orcnotes_core::Store,
     envelope: &Envelope,
     applied_at: &str,
+    settled_at: &str,
     number: i64,
-) -> (orcnotes_core::Store, Result<()>) {
+) -> (orcnotes_core::Store, Result<Vec<String>>) {
     let Operation::WorkspaceSnapshot(body) = &envelope.operation else {
         return (
             store,
@@ -842,18 +845,18 @@ pub fn merge_later_share(
     let result = store.write_unscoped(|tx| {
         scope::replay(
             envelope.op.clone(),
-            envelope.written_at.clone(),
+            settled_at.to_owned(),
             applied_at.to_owned(),
             Some(writer),
             Recorded::default(),
             || {
-                orcnotes_core::sync::later::merge(tx, &snapshot, &machine, number)?;
+                let left = orcnotes_core::sync::later::merge(tx, &snapshot, &machine, number)?;
                 // What an earlier replacement here logged as lacked may be
                 // back now (round 4 of #268's review, N3).
-                match &envelope.workspace {
-                    Some(gid) => orcnotes_core::sync::awaiting::recount_replaced(tx, gid),
-                    None => Ok(()),
+                if let Some(gid) = &envelope.workspace {
+                    orcnotes_core::sync::awaiting::recount_replaced(tx, gid)?;
                 }
+                Ok(left)
             },
         )
     });
