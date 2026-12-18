@@ -5758,7 +5758,13 @@ const PC_STEP: &str = "Run the suite on the pc";
 /// Round 6 of #268's review, H-1: on s2, once s2 has removed the mac, the
 /// pc gives e2 a step for a subagent that runs on the pc.
 fn pc_gives_e2_a_step_on_s2() -> (OnS1, SyncService, Shares) {
+    pc_gives_e2_a_step_on_s2_with(false)
+}
+
+/// [`pc_gives_e2_a_step_on_s2`], the box linking `repo` when `box_links`.
+fn pc_gives_e2_a_step_on_s2_with(box_links: bool) -> (OnS1, SyncService, Shares) {
     after_s2_removes_the_mac(Removal {
+        box_links,
         prepare: &pc_adds_e2,
         on_s2: &|machines, _| {
             data(
@@ -5827,6 +5833,16 @@ mod given_the_pc_gives_e2_a_subagents_step_on_s2_after_it_removes_the_mac {
     #[test]
     fn when_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike() {
         let (machines, _s2, _shares) = pc_gives_e2_a_step_on_s2();
+
+        redo_everything(&machines);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_the_box_links_repo_and_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike()
+     {
+        let (machines, _s2, _shares) = pc_gives_e2_a_step_on_s2_with(true);
 
         redo_everything(&machines);
 
@@ -6035,7 +6051,13 @@ fn read_one<T: rusqlite::types::FromSql>(env: &Env, sql: &str) -> T {
 /// Round 6 of #268's review, M-1: on s2, once s2 has removed the mac, the
 /// pc sets `repo` to count drift after 7 writes.
 fn pc_sets_drift_after_on_s2() -> (OnS1, SyncService, Shares) {
+    pc_sets_drift_after_on_s2_with(false)
+}
+
+/// [`pc_sets_drift_after_on_s2`], the box linking `repo` when `box_links`.
+fn pc_sets_drift_after_on_s2_with(box_links: bool) -> (OnS1, SyncService, Shares) {
     after_s2_removes_the_mac(Removal {
+        box_links,
         on_s2: &|machines, _| {
             data(
                 &machines.pc,
@@ -6098,6 +6120,16 @@ mod given_the_pc_sets_drift_after_on_s2_after_it_removes_the_mac {
 
         assert_eq!(orderings::differences(&machines), Vec::<String>::new());
     }
+
+    #[test]
+    fn when_the_box_links_repo_and_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike()
+     {
+        let (machines, _s2, _shares) = pc_sets_drift_after_on_s2_with(true);
+
+        redo_everything(&machines);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
 }
 
 /// The name the mac gives `repo` on s2.
@@ -6111,7 +6143,13 @@ const RENAMED: &str = "repo-renamed";
 /// to s1 again as a new machine, letting the rename's send to s2 go as the
 /// user chose, and shares `repo`, rename and all. The mac's share on s1.
 fn mac_renames_repo_after_the_pc_returns() -> (OnS1, String) {
-    let machines = on_s1(false);
+    mac_renames_repo_after_the_pc_returns_with(false)
+}
+
+/// [`mac_renames_repo_after_the_pc_returns`], the box linking `repo` when
+/// `box_links`.
+fn mac_renames_repo_after_the_pc_returns_with(box_links: bool) -> (OnS1, String) {
+    let machines = on_s1(box_links);
     let s2 = SyncService::start();
     let mac_on_s2 = move_to(&machines.mac, &s2, "mac");
     machines.mac.ok(&["sync", "now"]);
@@ -6240,6 +6278,16 @@ mod given_the_mac_renames_repo_on_s2_after_the_pc_returns_to_s1 {
     #[test]
     fn when_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike() {
         let (machines, _share) = mac_renames_repo_after_the_pc_returns();
+
+        redo_everything(&machines);
+
+        assert_eq!(orderings::differences(&machines), Vec::<String>::new());
+    }
+
+    #[test]
+    fn when_the_box_links_repo_and_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike()
+     {
+        let (machines, _share) = mac_renames_repo_after_the_pc_returns_with(true);
 
         redo_everything(&machines);
 
