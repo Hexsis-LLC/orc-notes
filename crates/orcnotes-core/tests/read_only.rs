@@ -156,14 +156,15 @@ mod given_a_database_one_schema_behind {
 // row (ADR 0029). Schema 14 only adds a log line's `no_promise` and an entry
 // version's `human_note_unchanged`, which an older database's copy in memory
 // reads as false: no line declared and no note kept (agent-friction FR-024).
-// A later schema must revisit which versions the app reads before this pin
-// changes.
+// Schema 15 adds no column: a workflow change's text gains the global IDs of
+// the rows it touches, which the app doesn't read (ADR 0030). A later schema
+// must revisit which versions the app reads before this pin changes.
 mod given_the_schemas_the_app_reads {
     use super::*;
 
     #[test]
-    fn then_they_are_3_to_14() {
-        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 14));
+    fn then_they_are_3_to_15() {
+        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 15));
     }
 }
 

@@ -423,6 +423,197 @@ pub fn get_by_id(conn: &Connection, id: i64) -> Result<Workflow> {
     load(conn, id, name)
 }
 
+/// The global IDs of the rows a workflow change touches, by the field of
+/// the change that names each: `rows` gives each field's table and row ID,
+/// none for a field the change leaves out. A history row records them as
+/// `ids` beside the names, so a later share's redo matches the rows a
+/// change touched by ID rather than by a name another row may hold since
+/// ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
+fn ids(conn: &Connection, rows: &[(&str, &str, Option<i64>)]) -> Result<Value> {
+    let mut found = serde_json::Map::new();
+    for (field, table, id) in rows {
+        let Some(id) = id else {
+            continue;
+        };
+        let gid: Option<String> = conn
+            .query_row(
+                &format!("SELECT gid FROM {table} WHERE id = ?1"),
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .flatten();
+        if let Some(gid) = gid {
+            found.insert((*field).to_owned(), Value::from(gid));
+        }
+    }
+    Ok(Value::Object(found))
+}
+
+/// `ids` with `transitions`, the global IDs of the transitions `removed`
+/// that a status's removal or merge takes away with it, so a later share's
+/// redo knows them from a transition the other side added since to the
+/// same status ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
+fn with_transitions(conn: &Connection, mut ids: Value, removed: &[i64]) -> Result<Value> {
+    let mut gids = Vec::new();
+    for id in removed {
+        let gid: Option<String> = conn
+            .query_row("SELECT gid FROM transitions WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .flatten();
+        gids.extend(gid.map(Value::from));
+    }
+    if let Some(fields) = ids.as_object_mut() {
+        fields.insert("transitions".to_owned(), Value::Array(gids));
+    }
+    Ok(ids)
+}
+
+/// A workflow change's text without the global IDs of the rows it touches,
+/// which its history row records for sync alone, so what a person or agent
+/// reads of it is as before
+/// ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
+pub fn without_ids(text: String) -> String {
+    match serde_json::from_str::<Value>(&text) {
+        Ok(mut change) if change.get("ids").is_some() => {
+            if let Some(fields) = change.as_object_mut() {
+                fields.remove("ids");
+            }
+            change.to_string()
+        }
+        _ => text,
+    }
+}
+
+/// `change` with the global IDs `ids` found of the rows it touches.
+fn with_ids(mut change: Value, ids: Value) -> Value {
+    if let Some(fields) = change.as_object_mut() {
+        fields.insert("ids".to_owned(), ids);
+    }
+    change
+}
+
+/// Schema 15's backfill: gives each history row of a workflow that still
+/// stands, written before workflow changes recorded `ids`, the global IDs
+/// of the workflow and of the statuses it names that resolve unambiguously.
+/// Each workflow's changes are walked back from its statuses now, newest
+/// first, in the order this database applied them: a rename moves a
+/// status's ID back to its old name, and a status's addition, or its
+/// removal or merge, leaves its name naming no row known before it. A name
+/// it can't resolve stays without an ID, and so do the rows of a deleted
+/// workflow and every transition, which a later share's redo still matches
+/// by name ([ADR 0030](../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
+pub(crate) fn backfill_change_ids(conn: &Connection) -> Result<()> {
+    let workflows: Vec<(i64, Option<String>)> = {
+        let mut stmt = conn.prepare("SELECT id, gid FROM workflows ORDER BY id")?;
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    for (workflow, workflow_gid) in workflows {
+        // Each status name of the workflow, lowercased, and the global ID of
+        // the row it names as of the change being walked; none when that
+        // can't be known.
+        let mut names: std::collections::HashMap<String, Option<String>> = {
+            let mut stmt = conn.prepare("SELECT name, gid FROM statuses WHERE workflow_id = ?1")?;
+            stmt.query_map([workflow], |row| {
+                Ok((row.get::<_, String>(0)?.to_lowercase(), row.get(1)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?
+        };
+        let rows: Vec<(i64, String)> = {
+            let mut stmt = conn.prepare(
+                "SELECT id, change FROM workflow_changes WHERE workflow_id = ?1 ORDER BY id DESC",
+            )?;
+            stmt.query_map([workflow], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        for (id, text) in rows {
+            let Ok(mut change) = serde_json::from_str::<Value>(&text) else {
+                names.values_mut().for_each(|gid| *gid = None);
+                continue;
+            };
+            let name = |field: &str| {
+                change
+                    .get(field)
+                    .and_then(Value::as_str)
+                    .map(str::to_lowercase)
+            };
+            let mut found = serde_json::Map::new();
+            if let Some(gid) = &workflow_gid {
+                found.insert("workflow".to_owned(), Value::from(gid.clone()));
+            }
+            let resolve = |field: &str, found: &mut serde_json::Map<String, Value>| {
+                if let Some(gid) = name(field).and_then(|name| names.get(&name).cloned().flatten())
+                {
+                    found.insert(field.to_owned(), Value::from(gid));
+                }
+            };
+            match change.get("action").and_then(Value::as_str) {
+                Some("rename_status") => {
+                    let gid = name("to").and_then(|to| names.get(&to).cloned().flatten());
+                    if let Some(gid) = &gid {
+                        found.insert("status".to_owned(), Value::from(gid.clone()));
+                    }
+                    if let Some(to) = name("to") {
+                        names.insert(to, None);
+                    }
+                    if let Some(from) = name("from") {
+                        names.insert(from, gid);
+                    }
+                }
+                Some("add_status") => {
+                    if let Some(gid) = name("status").and_then(|n| names.get(&n).cloned().flatten())
+                    {
+                        found.insert("status".to_owned(), Value::from(gid));
+                    }
+                    if let Some(status) = name("status") {
+                        names.insert(status, None);
+                    }
+                }
+                Some("set_status") => {
+                    if let Some(gid) = name("status").and_then(|n| names.get(&n).cloned().flatten())
+                    {
+                        found.insert("status".to_owned(), Value::from(gid));
+                    }
+                }
+                Some("remove_status") => {
+                    resolve("move_to", &mut found);
+                    if let Some(status) = name("status") {
+                        names.insert(status, None);
+                    }
+                }
+                Some("merge_status") => {
+                    resolve("into", &mut found);
+                    if let Some(from) = name("from") {
+                        names.insert(from, None);
+                    }
+                }
+                Some("add_transition" | "set_transition" | "remove_transition") => {
+                    resolve("from", &mut found);
+                    resolve("to", &mut found);
+                }
+                Some("create") => names.clear(),
+                Some("rename" | "move_entries") => {}
+                // A change this build doesn't know may have renamed or
+                // removed any status: nothing before it resolves.
+                _ => names.values_mut().for_each(|gid| *gid = None),
+            }
+            if change.get("ids").is_none()
+                && let Some(fields) = change.as_object_mut()
+            {
+                fields.insert("ids".to_owned(), Value::Object(found));
+                conn.execute(
+                    "UPDATE workflow_changes SET change = ?2 WHERE id = ?1",
+                    params![id, change.to_string()],
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Records a change in the workflow's history, with the reason the agent
 /// gave for it, if any.
 fn record(
@@ -1023,7 +1214,10 @@ pub fn create(
         workspace,
         id,
         session,
-        json!({"action": "create", "name": name}),
+        with_ids(
+            json!({"action": "create", "name": name}),
+            ids(conn, &[("workflow", "workflows", Some(id))])?,
+        ),
         None,
     )
 }
@@ -1067,7 +1261,10 @@ pub fn rename(
         workspace,
         workflow.id,
         session,
-        json!({"action": "rename", "from": workflow.name, "to": new_name}),
+        with_ids(
+            json!({"action": "rename", "from": workflow.name, "to": new_name}),
+            ids(conn, &[("workflow", "workflows", Some(workflow.id))])?,
+        ),
         None,
     )
 }
@@ -1159,7 +1356,10 @@ pub fn delete_with(
         workspace,
         &workflow,
         session,
-        json!({"action": "delete", "name": workflow.name}),
+        with_ids(
+            json!({"action": "delete", "name": workflow.name}),
+            ids(conn, &[("workflow", "workflows", Some(workflow.id))])?,
+        ),
         options.reason,
     )?;
     conn.execute("DELETE FROM workflows WHERE id = ?1", [workflow.id])?;
@@ -1284,7 +1484,16 @@ pub fn add_status(
         workspace,
         workflow.id,
         session,
-        json!({"action": "add_status", "status": new.name, "group": group, "needs_human": new.needs_human, "requires_reason": new.requires_reason, "check_within": new.check_within}),
+        with_ids(
+            json!({"action": "add_status", "status": new.name, "group": group, "needs_human": new.needs_human, "requires_reason": new.requires_reason, "check_within": new.check_within}),
+            ids(
+                conn,
+                &[
+                    ("workflow", "workflows", Some(workflow.id)),
+                    ("status", "statuses", Some(new_id)),
+                ],
+            )?,
+        ),
         None,
     )
 }
@@ -1340,7 +1549,16 @@ pub fn rename_status(
         workspace,
         workflow.id,
         session,
-        json!({"action": "rename_status", "from": status.name, "to": new_name}),
+        with_ids(
+            json!({"action": "rename_status", "from": status.name, "to": new_name}),
+            ids(
+                conn,
+                &[
+                    ("workflow", "workflows", Some(workflow.id)),
+                    ("status", "statuses", Some(status.id)),
+                ],
+            )?,
+        ),
         None,
     )
 }
@@ -1568,7 +1786,16 @@ pub fn set_status_with(
         workspace,
         workflow.id,
         session,
-        json!({"action": "set_status", "status": status.name, "group": change.group, "needs_human": change.needs_human, "requires_reason": change.requires_reason, "check_within": change.check_within, "clear_check_within": change.clear_check_within, "position": change.position}),
+        with_ids(
+            json!({"action": "set_status", "status": status.name, "group": change.group, "needs_human": change.needs_human, "requires_reason": change.requires_reason, "check_within": change.check_within, "clear_check_within": change.clear_check_within, "position": change.position}),
+            ids(
+                conn,
+                &[
+                    ("workflow", "workflows", Some(workflow.id)),
+                    ("status", "statuses", Some(status.id)),
+                ],
+            )?,
+        ),
         None,
     )?;
     Ok(EntryChange { workflow, affected })
@@ -1619,6 +1846,24 @@ pub fn merge_status_with(
             "a status can't merge into itself",
         ));
     }
+    // Before the merge removes `source`.
+    let merge_ids = ids(
+        conn,
+        &[
+            ("workflow", "workflows", Some(workflow.id)),
+            ("from", "statuses", Some(source.id)),
+            ("into", "statuses", Some(target.id)),
+        ],
+    )?;
+    let redirected: Vec<i64> = workflow
+        .transitions
+        .iter()
+        .filter(|transition| {
+            transition.from.as_deref() == Some(source.name.as_str()) || transition.to == source.name
+        })
+        .map(|transition| transition.id)
+        .collect();
+    let merge_ids = with_transitions(conn, merge_ids, &redirected)?;
     let reason = options.required_reason("status merge")?;
     let merged = entry_rows(conn, "status_id", source.id)?;
     let finished = finished_rows(conn, &merged)?;
@@ -1711,7 +1956,10 @@ pub fn merge_status_with(
         workspace,
         workflow.id,
         session,
-        json!({"action": "merge_status", "from": source.name, "into": target.name, "kept_requires_reason": kept_marks}),
+        with_ids(
+            json!({"action": "merge_status", "from": source.name, "into": target.name, "kept_requires_reason": kept_marks}),
+            merge_ids,
+        ),
         Some(reason),
     )?;
     Ok(EntryChange { workflow, affected })
@@ -1770,6 +2018,27 @@ pub fn remove_status_with(
             "entries can't move to the status being removed",
         ));
     }
+    // Before the removal takes `status` away.
+    let remove_ids = ids(
+        conn,
+        &[
+            ("workflow", "workflows", Some(workflow.id)),
+            ("status", "statuses", Some(status.id)),
+            (
+                "move_to",
+                "statuses",
+                target.as_ref().map(|target| target.id),
+            ),
+        ],
+    )?;
+    let going: Vec<i64> = {
+        let mut stmt = conn.prepare(
+            "SELECT id FROM transitions WHERE from_status_id = ?1 OR to_status_id = ?1 ORDER BY id",
+        )?;
+        stmt.query_map([status.id], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let remove_ids = with_transitions(conn, remove_ids, &going)?;
     let moved = entry_rows(conn, "status_id", status.id)?;
     let finished = finished_rows(conn, &moved)?;
     let placed = crate::human_step::placed_rows(conn, &moved)?;
@@ -1815,7 +2084,10 @@ pub fn remove_status_with(
         workspace,
         workflow.id,
         session,
-        json!({"action": "remove_status", "status": status.name, "move_to": move_to}),
+        with_ids(
+            json!({"action": "remove_status", "status": status.name, "move_to": move_to}),
+            remove_ids,
+        ),
         options.reason,
     )?;
     Ok(EntryChange { workflow, affected })
@@ -1866,14 +2138,50 @@ pub fn add_transition(
             requires_reason
         ],
     )?;
+    let add_ids = ids(
+        conn,
+        &[
+            ("workflow", "workflows", Some(workflow.id)),
+            ("transition", "transitions", Some(conn.last_insert_rowid())),
+            ("from", "statuses", from_status.as_ref().map(|s| s.id)),
+            ("to", "statuses", Some(to_status.id)),
+        ],
+    )?;
     ensure_path_to_done(conn, &workflow)?;
     finish(
         conn,
         workspace,
         workflow.id,
         session,
-        json!({"action": "add_transition", "from": from_status.map(|s| s.name), "to": to_status.name, "requires_reason": requires_reason}),
+        with_ids(
+            json!({"action": "add_transition", "from": from_status.map(|s| s.name), "to": to_status.name, "requires_reason": requires_reason}),
+            add_ids,
+        ),
         None,
+    )
+}
+
+/// The global IDs of the transition `transition` of `workflow` and of the
+/// statuses it leads from and to.
+fn transition_ids(
+    conn: &Connection,
+    workflow: &Workflow,
+    transition: &Transition,
+) -> Result<Value> {
+    let from = transition
+        .from
+        .as_deref()
+        .map(|name| workflow.status(name).map(|status| status.id))
+        .transpose()?;
+    let to = workflow.status(&transition.to)?.id;
+    ids(
+        conn,
+        &[
+            ("workflow", "workflows", Some(workflow.id)),
+            ("transition", "transitions", Some(transition.id)),
+            ("from", "statuses", from),
+            ("to", "statuses", Some(to)),
+        ],
     )
 }
 
@@ -1951,7 +2259,10 @@ pub fn set_transition(
         workspace,
         workflow.id,
         session,
-        json!({"action": "set_transition", "from": transition.from, "to": transition.to, "requires_reason": requires_reason}),
+        with_ids(
+            json!({"action": "set_transition", "from": transition.from, "to": transition.to, "requires_reason": requires_reason}),
+            transition_ids(conn, &workflow, &transition)?,
+        ),
         None,
     )
 }
@@ -1967,6 +2278,7 @@ pub fn remove_transition(
 ) -> Result<Workflow> {
     let workflow = get(conn, workspace, workflow)?;
     let transition = find_transition(&workflow, from, to)?.clone();
+    let remove_ids = transition_ids(conn, &workflow, &transition)?;
     conn.execute("DELETE FROM transitions WHERE id = ?1", [transition.id])?;
     ensure_path_to_done(conn, &workflow)?;
     finish(
@@ -1974,7 +2286,10 @@ pub fn remove_transition(
         workspace,
         workflow.id,
         session,
-        json!({"action": "remove_transition", "from": transition.from, "to": transition.to}),
+        with_ids(
+            json!({"action": "remove_transition", "from": transition.from, "to": transition.to}),
+            remove_ids,
+        ),
         None,
     )
 }
@@ -2055,12 +2370,23 @@ pub fn move_entries_with(
         session,
         Some(reason),
     )?;
-    let change = json!({
-        "action": "move_entries",
-        "from": {"workflow": source.name, "status": source_status.name},
-        "to": {"workflow": target.name, "status": target_status.name},
-        "count": moved.len(),
-    });
+    let change = with_ids(
+        json!({
+            "action": "move_entries",
+            "from": {"workflow": source.name, "status": source_status.name},
+            "to": {"workflow": target.name, "status": target_status.name},
+            "count": moved.len(),
+        }),
+        ids(
+            conn,
+            &[
+                ("workflow", "workflows", Some(source.id)),
+                ("from", "statuses", Some(source_status.id)),
+                ("to_workflow", "workflows", Some(target.id)),
+                ("to", "statuses", Some(target_status.id)),
+            ],
+        )?,
+    );
     record(
         conn,
         workspace,

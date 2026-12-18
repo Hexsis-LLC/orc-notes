@@ -2615,6 +2615,10 @@ pub fn migrate(snapshot: &mut WorkspaceSnapshot, schema: i64) -> Result<()> {
             11 => step_11_to_12(snapshot)?,
             12 => step_12_to_13(snapshot)?,
             13 => step_13_to_14(snapshot)?,
+            // Schema 15 adds no column: a share's history rows from before
+            // carry no `ids`, which a later share's redo matches by name
+            // (ADR 0030).
+            14 => {}
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,
@@ -2659,6 +2663,8 @@ pub fn migrate_machine(share: &mut MachineSnapshot, schema: i64) -> Result<()> {
             12 => {}
             // Schema 14 adds only columns of tables no share carries.
             13 => {}
+            // Schema 15 changes none of a machine's own tables.
+            14 => {}
             _ => {
                 return Err(Error::new(
                     ErrorCode::Storage,

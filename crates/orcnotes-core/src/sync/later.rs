@@ -130,6 +130,24 @@
 //!   the columns it changed (`Story`), so a column only the share changed
 //!   is the share's to take.
 //!
+//! Round 11, which settled the cases round 10's model left open:
+//!
+//! - A workflow change records the global IDs of the rows it touches, and
+//!   a row its change records one of is matched by it, whatever it's named
+//!   since; one it doesn't, as a change from before schema 15 the
+//!   migration couldn't resolve, by name, as above. A history row is held
+//!   against the other side's without those IDs, so a share and a
+//!   workspace on either side of schema 15 settle
+//!   ([ADR 0030](../../../../docs/adr/0030-workflow-changes-name-rows-by-global-id.md)).
+//! - A status's removal or merge names the transitions it took away by ID,
+//!   so one the other side added to the status since isn't among them.
+//! - An entry's workflow and status are compared by the rows the two
+//!   sides' entries name, not by the names their versions hold.
+//! - The share's removal clashes only with a change the workspace made to
+//!   that row, not a merge of another status into it.
+//! - The share's removal that sends its entries to a status the workspace
+//!   removed, through each the redo removes too, is left.
+//!
 //! # Every write, and what judges it
 //!
 //! Round 7 of #268's review: each command that writes a workspace, the
@@ -750,7 +768,7 @@ impl Side {
             "workflow_changes" => format!(
                 "change of workflow {}: {}",
                 text("workflow_name"),
-                text("change")
+                crate::workflow::without_ids(text("change"))
             ),
             "session_events" => format!("{} {}", session(), text("kind")),
             "fog_events" => format!("{} {}", names("fog_items", "fog_id"), text("kind")),
@@ -1037,9 +1055,22 @@ fn name_rows(
                 (_, Some(gid)) => format!("g:{gid}"),
                 // A workflow's deletion clears the workflow its changes name,
                 // which their name still says.
+                // Nor by the global IDs its change records, which a history
+                // row from before schema 15, or one the migration couldn't
+                // resolve, lacks (ADR 0030).
                 ("workflow_changes", None) => {
                     let mut keyed = held.clone();
                     keyed.remove("workflow_id");
+                    if let Some(mut change) = keyed
+                        .get("change")
+                        .and_then(Value::as_str)
+                        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                    {
+                        if let Some(fields) = change.as_object_mut() {
+                            fields.remove("ids");
+                        }
+                        keyed.insert("change".to_owned(), Value::String(change.to_string()));
+                    }
                     format!("c:{}", serde_json::to_string(&keyed)?)
                 }
                 // A redo renumbers the share's versions after the
@@ -1334,7 +1365,10 @@ impl Version {
 struct Story {
     named: BTreeSet<String>,
     removed: BTreeSet<String>,
-    moved: BTreeMap<String, (String, String)>,
+    /// Each status removed, by key: its workflow, and the name of the
+    /// status its entries went to, with that status's key when the change
+    /// records it.
+    moved: BTreeMap<String, (String, String, Option<String>)>,
     columns: BTreeMap<String, BTreeSet<String>>,
     whole: BTreeSet<String>,
 }
@@ -1349,6 +1383,17 @@ impl Story {
                     .columns
                     .get(key)
                     .is_none_or(|columns| columns.contains(column)))
+    }
+
+    /// Whether these history rows changed the row `key` itself, not only
+    /// named it, as a merge into a status names the status it merges into
+    /// (seed 600607 of #268's later-share model).
+    fn changed(&self, key: &str) -> bool {
+        self.whole.contains(key)
+            || self
+                .columns
+                .get(key)
+                .is_some_and(|columns| !columns.is_empty())
     }
 
     /// Names the rows `keys` whole.
@@ -1476,6 +1521,32 @@ fn transitions_named(
     })
 }
 
+/// The keys of the transitions of the workflow `workflow` from the status
+/// keyed `from`, any status when none, to the one keyed `to`, that `side`
+/// or `other` holds.
+fn transitions_between(
+    side: &Side,
+    other: &Side,
+    workflow: &str,
+    from: Option<&str>,
+    to: &str,
+) -> Vec<String> {
+    let mut found = Vec::new();
+    for each in [side, other] {
+        for transition in each.named.get("transitions").into_iter().flatten() {
+            let held = |column: &str| transition.held.get(column).and_then(Value::as_str);
+            if held("workflow_id") == Some(workflow)
+                && held("from_status_id") == from
+                && held("to_status_id") == Some(to)
+                && !found.contains(&transition.key)
+            {
+                found.push(transition.key.clone());
+            }
+        }
+    }
+    found
+}
+
 /// The keys of the transitions from or to one of the statuses `statuses`
 /// that `side` or `other` holds, which go with them.
 fn transitions_of(side: &Side, other: &Side, statuses: &[String]) -> Vec<String> {
@@ -1577,6 +1648,17 @@ fn when_of(row: &Named) -> String {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned()
+}
+
+/// A removal or merge of a status the workspace made since the share: its
+/// workflow's key, the names of the status it took away and of the one its
+/// entries went to, and their keys when the change records them.
+struct OurRemoval {
+    workflow: String,
+    from: String,
+    to: String,
+    from_key: Option<String>,
+    to_key: Option<String>,
 }
 
 /// A status's rename among a side's history rows: when, its row, its
@@ -1704,8 +1786,29 @@ fn workflow_change(
     renames: &[Rename],
     story: &mut Story,
 ) {
-    let workflows: Vec<String> = match row.held.get("workflow_id").and_then(Value::as_str) {
-        Some(key) => vec![key.to_owned()],
+    let written: Value = row
+        .held
+        .get("change")
+        .and_then(Value::as_str)
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or(Value::Null);
+    // The rows the change touched, by the global IDs it records: a row it
+    // names so is that row, whatever its name since; one it names only by
+    // name, as a change written before schema 15 that the migration
+    // couldn't resolve, is matched by name, as below (ADR 0030).
+    let ids = written.get("ids").cloned().unwrap_or(Value::Null);
+    let id_of = |field: &str| {
+        ids.get(field)
+            .and_then(Value::as_str)
+            .map(|gid| format!("g:{gid}"))
+    };
+    let workflows: Vec<String> = match id_of("workflow").or_else(|| {
+        row.held
+            .get("workflow_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    }) {
+        Some(key) => vec![key],
         None => {
             let named = row.held.get("workflow_name").and_then(Value::as_str);
             let earlier = earlier_names(side, named.unwrap_or_default(), &at);
@@ -1737,12 +1840,6 @@ fn workflow_change(
                 })
         }
     };
-    let written: Value = row
-        .held
-        .get("change")
-        .and_then(Value::as_str)
-        .and_then(|text| serde_json::from_str(text).ok())
-        .unwrap_or(Value::Null);
     for workflow in workflows {
         // Its statuses by the names they hold now; a rename's two names
         // both name the row it renamed.
@@ -1778,17 +1875,37 @@ fn workflow_change(
             }
         };
         story.by_columns([&workflow], workflow_columns);
-        let statuses = |names: &[Option<&str>], gone: bool| -> Vec<String> {
-            names
+        // The transitions a status's removal or merge took away with it: by
+        // the global IDs it records, so one the other side added to the
+        // status since isn't among them, else every one either side holds
+        // from or to the status (ADR 0030).
+        let cascaded = |removed: &[String]| -> Vec<String> {
+            match ids.get("transitions").and_then(Value::as_array) {
+                Some(gids) => gids
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|gid| format!("g:{gid}"))
+                    .collect(),
+                None => transitions_of(side, other, removed),
+            }
+        };
+        // The statuses the change names in `fields`: by the global ID it
+        // records of each, else by name.
+        let statuses = |fields: &[&str], gone: bool| -> Vec<String> {
+            fields
                 .iter()
-                .flatten()
-                .flat_map(|name| statuses_named(side, other, &workflow, name, gone))
+                .flat_map(|field| match id_of(field) {
+                    Some(key) => vec![key],
+                    None => text(field)
+                        .map(|name| statuses_named(side, other, &workflow, name, gone))
+                        .unwrap_or_default(),
+                })
                 .collect()
         };
         match change.get("action").and_then(Value::as_str) {
             Some("create" | "rename" | "move_entries") => {}
             Some("add_status") => {
-                story.whole(&statuses(&[text("status")], false));
+                story.whole(&statuses(&["status"], false));
             }
             Some("set_status") => {
                 let set = |field: &str| change.get(field).is_some_and(|value| !value.is_null());
@@ -1807,47 +1924,61 @@ fn workflow_change(
                 if change.get("clear_check_within") == Some(&Value::Bool(true)) {
                     columns.push("check_within_secs");
                 }
-                story.by_columns(&statuses(&[text("status")], false), &columns);
+                story.by_columns(&statuses(&["status"], false), &columns);
             }
             Some("rename_status") => {
-                story.by_columns(&statuses(&[text("from"), text("to")], false), &["name"]);
+                let renamed = if id_of("status").is_some() {
+                    statuses(&["status"], false)
+                } else {
+                    statuses(&["from", "to"], false)
+                };
+                story.by_columns(&renamed, &["name"]);
             }
             Some("remove_status") => {
-                let removed = statuses(&[text("status")], true);
+                let removed = statuses(&["status"], true);
                 for key in &removed {
                     if let Some(to) = text("move_to") {
-                        story
-                            .moved
-                            .insert(key.clone(), (workflow.clone(), to.to_owned()));
+                        story.moved.insert(
+                            key.clone(),
+                            (workflow.clone(), to.to_owned(), id_of("move_to")),
+                        );
                     }
                 }
-                let gone = transitions_of(side, other, &removed);
+                let gone = cascaded(&removed);
                 story.whole(removed.iter().chain(&gone));
                 story.removed.extend(removed.into_iter().chain(gone));
             }
             Some("merge_status") => {
-                let removed = statuses(&[text("from")], true);
+                let removed = statuses(&["from"], true);
                 for key in &removed {
                     if let Some(into) = text("into") {
-                        story
-                            .moved
-                            .insert(key.clone(), (workflow.clone(), into.to_owned()));
+                        story.moved.insert(
+                            key.clone(),
+                            (workflow.clone(), into.to_owned(), id_of("into")),
+                        );
                     }
                 }
-                let gone = transitions_of(side, other, &removed);
-                story.by_columns(&statuses(&[text("into")], false), &[]);
+                let gone = cascaded(&removed);
+                story.by_columns(&statuses(&["into"], false), &[]);
                 story.whole(removed.iter().chain(&gone));
                 story.removed.extend(removed.into_iter().chain(gone));
             }
             Some(action @ ("add_transition" | "set_transition" | "remove_transition")) => {
-                let found = transitions_named(
-                    side,
-                    other,
-                    &workflow,
-                    text("from").filter(|from| *from != "any"),
-                    text("to"),
-                    action == "remove_transition",
-                );
+                let from_any = text("from").is_none_or(|from| from == "any");
+                let found = match (id_of("transition"), id_of("from"), id_of("to")) {
+                    (Some(key), _, _) => vec![key],
+                    (None, from, Some(to)) if from.is_some() || from_any => {
+                        transitions_between(side, other, &workflow, from.as_deref(), &to)
+                    }
+                    _ => transitions_named(
+                        side,
+                        other,
+                        &workflow,
+                        text("from").filter(|from| *from != "any"),
+                        text("to"),
+                        action == "remove_transition",
+                    ),
+                };
                 if action == "set_transition" {
                     story.by_columns(&found, &["requires_reason"]);
                 } else {
@@ -2012,13 +2143,27 @@ fn plan(
             .filter(|field| !DERIVED.contains(field));
         for field in fields {
             let (share, here) = (their_last.field(field), our_last.field(field));
-            if share == here {
-                continue;
-            }
             // An entry's workflow and status are judged by the versions
             // that moved it, never one a workflow change wrote as a side
             // effect (R10-M5).
             let moved = matches!(field, "workflow" | "status");
+            // Its workflow and status are the rows the entry names, by
+            // global ID: a version names them by name, which another row
+            // may hold since (seed 601404 of #268's later-share model).
+            let same = if moved {
+                let column = if field == "status" {
+                    "status_id"
+                } else {
+                    "workflow_id"
+                };
+                theirs.named["entries"][at].held.get(column)
+                    == ours.named["entries"][mine].held.get(column)
+            } else {
+                share == here
+            };
+            if same {
+                continue;
+            }
             let written = |version: &&&Version, side_effects: &BTreeSet<String>| {
                 !moved
                     || version
@@ -2218,8 +2363,8 @@ fn plan(
     // The workspace's removals and merges of statuses since the share, in
     // the order it made them: the workflow's key, the status's name, and
     // the name of the status its entries went to.
-    let our_removals: Vec<(String, String, String)> = {
-        let mut found: Vec<(String, usize, String, String, String)> = ours_only
+    let our_removals: Vec<OurRemoval> = {
+        let mut found: Vec<(String, usize, OurRemoval)> = ours_only
             .iter()
             .filter(|(table, _)| table == "workflow_changes")
             .filter_map(|(_, at)| {
@@ -2230,25 +2375,51 @@ fn plan(
                     .and_then(|text| serde_json::from_str(text).ok())?;
                 let text =
                     |field: &str| change.get(field).and_then(Value::as_str).map(str::to_owned);
-                let (from, to) = match change.get("action").and_then(Value::as_str)? {
-                    "remove_status" => (text("status")?, text("move_to")?),
-                    "merge_status" => (text("from")?, text("into")?),
+                let id_of = |field: &str| {
+                    change
+                        .get("ids")
+                        .and_then(|ids| ids.get(field))
+                        .and_then(Value::as_str)
+                        .map(|gid| format!("g:{gid}"))
+                };
+                let (from, to, from_key, to_key) = match change
+                    .get("action")
+                    .and_then(Value::as_str)?
+                {
+                    "remove_status" => (
+                        text("status")?,
+                        text("move_to")?,
+                        id_of("status"),
+                        id_of("move_to"),
+                    ),
+                    "merge_status" => (text("from")?, text("into")?, id_of("from"), id_of("into")),
                     _ => return None,
                 };
-                let workflow = held.get("workflow_id").and_then(Value::as_str)?.to_owned();
+                let workflow = id_of("workflow").or_else(|| {
+                    held.get("workflow_id")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })?;
                 let when = held
                     .get("changed_at")
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_owned();
-                Some((when, *at, workflow, from, to))
+                Some((
+                    when,
+                    *at,
+                    OurRemoval {
+                        workflow,
+                        from,
+                        to,
+                        from_key,
+                        to_key,
+                    },
+                ))
             })
             .collect();
-        found.sort();
-        found
-            .into_iter()
-            .map(|(_, _, workflow, from, to)| (workflow, from, to))
-            .collect()
+        found.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+        found.into_iter().map(|(_, _, removal)| removal).collect()
     };
     let mut mapped: BTreeMap<(String, usize), usize> = BTreeMap::new();
     for (table, at) in &held_back {
@@ -2274,30 +2445,43 @@ fn plan(
                     // them, until one is here: a status only the workspace
                     // added, and removed, included (round 9 of #268's
                     // review, R9-M2; round 10, R10-M2).
+                    // A status the workspace's change records the key of
+                    // is followed by key, so a name another status took
+                    // since never stands for it (ADR 0030).
                     let mut moved_to = None;
-                    if let Some((flow, first)) = ours_story.moved.get(&row.key) {
-                        let mut to = first.clone();
-                        let mut after = our_removals.iter().position(|(other, _, into)| {
-                            other == flow && into.eq_ignore_ascii_case(&to)
+                    if let Some((flow, first, first_key)) = ours_story.moved.get(&row.key) {
+                        let (mut to, mut to_key) = (first.clone(), first_key.clone());
+                        let mut after = our_removals.iter().position(|removal| {
+                            removal.workflow == *flow
+                                && match &removal.from_key {
+                                    Some(key) => *key == row.key,
+                                    None => removal.to.eq_ignore_ascii_case(&to),
+                                }
                         });
                         let mut hops = 0;
                         loop {
-                            if let Some(here) = named(&to) {
+                            let here = match &to_key {
+                                Some(key) => ours.find("statuses", key),
+                                None => named(&to),
+                            };
+                            if let Some(here) = here {
                                 moved_to = Some(here);
                                 break;
                             }
                             hops += 1;
-                            let next = our_removals.iter().enumerate().find(
-                                |(index, (other, from, _))| {
-                                    after.is_none_or(|after| *index > after)
-                                        && other == flow
-                                        && from.eq_ignore_ascii_case(&to)
-                                },
-                            );
+                            let next = our_removals.iter().enumerate().find(|(index, removal)| {
+                                after.is_none_or(|after| *index > after)
+                                    && removal.workflow == *flow
+                                    && match (&to_key, &removal.from_key) {
+                                        (Some(to_key), Some(from_key)) => to_key == from_key,
+                                        _ => removal.from.eq_ignore_ascii_case(&to),
+                                    }
+                            });
                             match next {
-                                Some((index, (_, _, into))) if hops <= our_removals.len() => {
+                                Some((index, removal)) if hops <= our_removals.len() => {
                                     after = Some(index);
-                                    to = into.clone();
+                                    to = removal.to.clone();
+                                    to_key = removal.to_key.clone();
                                 }
                                 _ => break,
                             }
@@ -2490,7 +2674,7 @@ fn plan(
             if keys.contains(row.key.as_str()) || !theirs_named.contains(&row.key) {
                 continue;
             }
-            let clash = ours_named.contains(&row.key);
+            let clash = ours_story.changed(&row.key);
             changes.push(Change {
                 what: ours.label(table, at),
                 field: "removed".to_owned(),
@@ -2509,12 +2693,77 @@ fn plan(
     }
     let mut kept = Vec::new();
     let mut removal_left: Vec<Left> = Vec::new();
+    let deleting: BTreeSet<String> = deletes
+        .iter()
+        .map(|(table, at)| ours.key(table, *at).to_owned())
+        .collect();
+    // Where the share's removal of the status `key` sends its entries, as
+    // a row here once the redo runs: followed through each status the redo
+    // removes too, none when it's a status the workspace removed, or one
+    // only the share holds that the redo doesn't add (ADR 0030).
+    let lands = |key: &str| -> Option<String> {
+        let (mut to_name, mut to_key, mut workflow) = {
+            let (workflow, name, key) = theirs_story.moved.get(key)?;
+            (name.clone(), key.clone(), workflow.clone())
+        };
+        for _ in 0..=deleting.len() {
+            let here = match &to_key {
+                Some(key) => ours
+                    .find("statuses", key)
+                    .map(|at| ours.key("statuses", at)),
+                None => ours.named.get("statuses").and_then(|named| {
+                    named
+                        .iter()
+                        .find(|status| {
+                            status.held.get("workflow_id").and_then(Value::as_str)
+                                == Some(workflow.as_str())
+                                && status
+                                    .held
+                                    .get("name")
+                                    .and_then(Value::as_str)
+                                    .is_some_and(|name| name.eq_ignore_ascii_case(&to_name))
+                        })
+                        .map(|status| status.key.as_str())
+                }),
+            };
+            let Some(here) = here else {
+                // A status only the share holds, which the redo adds.
+                return to_key.filter(|key| {
+                    theirs.find("statuses", key).is_some_and(|at| {
+                        lacked.contains(&("statuses".to_owned(), at))
+                            && !held_back.contains(&("statuses".to_owned(), at))
+                    })
+                });
+            };
+            if !deleting.contains(here) {
+                return Some(here.to_owned());
+            }
+            let (next_workflow, name, key) = theirs_story.moved.get(here)?;
+            (to_name, to_key, workflow) = (name.clone(), key.clone(), next_workflow.clone());
+        }
+        None
+    };
     for (table, at) in deletes {
         let Some(id) = ours.rows(&table).id(at) else {
             continue;
         };
         let what = ours.label(&table, at);
         let mut needs = Vec::new();
+        // A removal that sends its entries to a status the workspace
+        // removed, which the share's removal of it took for here, can't
+        // place them: it's left, and the status the workspace's removal
+        // sent its own entries to stays (seed 602175 of #268's later-share
+        // model).
+        let key = ours.key(&table, at);
+        if table == "statuses"
+            && let Some((_, to, _)) = theirs_story.moved.get(key)
+            && lands(key).is_none()
+        {
+            needs.push(Need {
+                what: format!("status {to}, where the share's removal sends its entries"),
+                held_by: None,
+            });
+        }
         for (name, _) in TABLES {
             if NOT_HELD.contains(name) {
                 continue;
@@ -2667,7 +2916,11 @@ fn plan(
             .into_iter()
             .collect();
         let history = theirs.rows("workflow_changes");
-        let renames: Vec<(usize, String, String)> = lacked
+        let taken = theirs.key(&take.table, take.theirs).to_owned();
+        // Each rename of the row: one whose change records the row's key is
+        // its own whatever names it holds, and one that doesn't is followed
+        // by name (ADR 0030).
+        let renames: Vec<(usize, String, String, Option<String>)> = lacked
             .iter()
             .filter(|(table, _)| table == "workflow_changes")
             .filter(|(_, at)| {
@@ -2689,13 +2942,29 @@ fn plan(
                         .and_then(Value::as_str)
                         .map(str::to_lowercase)
                 };
-                Some((*at, name("from")?, name("to")?))
+                let id = change
+                    .get("ids")
+                    .and_then(|ids| {
+                        ids.get(if action == "rename" {
+                            "workflow"
+                        } else {
+                            "status"
+                        })
+                    })
+                    .and_then(Value::as_str)
+                    .map(|gid| format!("g:{gid}"));
+                Some((*at, name("from")?, name("to")?, id))
             })
             .collect();
+        for (at, _, _, id) in &renames {
+            if id.as_deref() == Some(taken.as_str()) {
+                held_back.insert(("workflow_changes".to_owned(), *at));
+            }
+        }
         loop {
             let before = names.len();
-            for (at, from, to) in &renames {
-                if names.contains(to) {
+            for (at, from, to, id) in &renames {
+                if id.is_none() && names.contains(to) {
                     held_back.insert(("workflow_changes".to_owned(), *at));
                     names.insert(from.clone());
                 }
