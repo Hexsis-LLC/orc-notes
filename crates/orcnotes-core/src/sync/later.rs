@@ -121,6 +121,13 @@
 //! - An entry's workflow and status are judged by the versions that moved
 //!   it, never one a workflow change or a redo wrote as a side effect
 //!   (R10-M5).
+//! - The model's own runs found more. A change of a deleted workflow names
+//!   it by each name it held up to then, and the other side's workflows it
+//!   renamed from one of them (`earlier_names`, `renamed_from`). A
+//!   status or transition the redo keeps holds back the removal it would
+//!   cascade from (`cascading_columns`). A workflow change names a row by
+//!   the columns it changed (`Story`), so a column only the share changed
+//!   is the share's to take.
 //!
 //! # Every write, and what judges it
 //!
@@ -1314,11 +1321,50 @@ impl Version {
 /// What history rows name: the rows they stand for, the removable rows
 /// they removed, and, for each status they removed, the status of its
 /// workflow its entries moved to.
+///
+/// A row a workflow change names by the columns it changed, a status's
+/// rename its name, say, is in `columns`; one named any other way is
+/// `whole`, every column of it changed (seed 300294 of #268's later-share
+/// model).
 #[derive(Default)]
 struct Story {
     named: BTreeSet<String>,
     removed: BTreeSet<String>,
     moved: BTreeMap<String, (String, String)>,
+    columns: BTreeMap<String, BTreeSet<String>>,
+    whole: BTreeSet<String>,
+}
+
+impl Story {
+    /// Whether these history rows changed the column `column` of the row
+    /// `key`.
+    fn touches(&self, key: &str, column: &str) -> bool {
+        self.named.contains(key)
+            && (self.whole.contains(key)
+                || self
+                    .columns
+                    .get(key)
+                    .is_none_or(|columns| columns.contains(column)))
+    }
+
+    /// Names the rows `keys` whole.
+    fn whole<'a>(&mut self, keys: impl IntoIterator<Item = &'a String>) {
+        for key in keys {
+            self.named.insert(key.clone());
+            self.whole.insert(key.clone());
+        }
+    }
+
+    /// Names the rows `keys` by the columns `columns` of them.
+    fn by_columns<'a>(&mut self, keys: impl IntoIterator<Item = &'a String>, columns: &[&str]) {
+        for key in keys {
+            self.named.insert(key.clone());
+            self.columns
+                .entry(key.clone())
+                .or_default()
+                .extend(columns.iter().map(|column| (*column).to_owned()));
+        }
+    }
 }
 
 /// The keys of the rows of `table` in the workflow `workflow` that `held`
@@ -1483,16 +1529,20 @@ fn named_by(side: &Side, other: &Side, rows: &BTreeSet<(String, usize)>) -> Stor
         };
         if RECORDING.contains(&table.as_str()) {
             if let Some(key) = row.held.get("key_id").and_then(Value::as_str) {
-                story.named.insert(key.to_owned());
+                story.whole([&key.to_owned()]);
             }
             continue;
         }
         if table == "entry_versions" || !crate::schema::HISTORY_TABLES.contains(&table.as_str()) {
             continue;
         }
-        for value in row.held.values() {
+        for (column, value) in &row.held {
+            if table == "workflow_changes" && column == "workflow_id" {
+                // The change itself says what of the workflow it changed.
+                continue;
+            }
             if let Some(key) = value.as_str().filter(|key| key.starts_with("g:")) {
-                story.named.insert(key.to_owned());
+                story.whole([&key.to_owned()]);
             }
         }
         match table.as_str() {
@@ -1505,7 +1555,7 @@ fn named_by(side: &Side, other: &Side, rows: &BTreeSet<(String, usize)>) -> Stor
                         if policy.held.get("scope") == row.held.get("scope")
                             && policy.held.get("kind") == row.held.get("kind")
                         {
-                            story.named.insert(policy.key.clone());
+                            story.whole([&policy.key]);
                         }
                     }
                 }
@@ -1615,6 +1665,30 @@ fn earlier_names(side: &Side, name: &str, at: &(String, usize)) -> Vec<String> {
     earlier
 }
 
+/// The keys of the workflows `side` holds that it renamed from one of the
+/// names `names`: a workflow the other side deleted by a name it held
+/// before this side renamed it (seeds 300197 and 300376 of #268's
+/// later-share model).
+fn renamed_from<'a>(side: &Side, names: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let names: Vec<&str> = names.collect();
+    side.named
+        .get("workflow_changes")
+        .into_iter()
+        .flatten()
+        .filter_map(|row| {
+            let key = row.held.get("workflow_id").and_then(Value::as_str)?;
+            let change: Value = row
+                .held
+                .get("change")
+                .and_then(Value::as_str)
+                .and_then(|text| serde_json::from_str(text).ok())?;
+            (change.get("action").and_then(Value::as_str) == Some("rename")).then_some(())?;
+            let from = change.get("from").and_then(Value::as_str)?;
+            names.contains(&from).then(|| key.to_owned())
+        })
+        .collect()
+}
+
 /// What the change of a workflow `row`, made at `at`, names, removes and
 /// moves, into `story`, each status by the name it holds now, as its side
 /// renamed it since (`renames`).
@@ -1647,7 +1721,16 @@ fn workflow_change(
                             && name.is_some_and(|name| earlier.iter().any(|then| then == name)))
                 })
                 .map(|(_, workflow)| workflow.key.clone())
-                .collect()
+                .chain(renamed_from(
+                    other,
+                    named.into_iter().chain(earlier.iter().map(String::as_str)),
+                ))
+                .fold(Vec::new(), |mut found, key| {
+                    if !found.contains(&key) {
+                        found.push(key);
+                    }
+                    found
+                })
         }
     };
     let written: Value = row
@@ -1679,7 +1762,18 @@ fn workflow_change(
             }
         }
         let text = |field: &str| change.get(field).and_then(Value::as_str);
-        story.named.insert(workflow.clone());
+        let workflow_columns: &[&str] = match change.get("action").and_then(Value::as_str) {
+            Some("rename") => &["name"],
+            Some(
+                "move_entries" | "add_status" | "set_status" | "rename_status" | "remove_status"
+                | "merge_status" | "add_transition" | "set_transition" | "remove_transition",
+            ) => &[],
+            _ => {
+                story.whole([&workflow]);
+                &[]
+            }
+        };
+        story.by_columns([&workflow], workflow_columns);
         let statuses = |names: &[Option<&str>], gone: bool| -> Vec<String> {
             names
                 .iter()
@@ -1689,13 +1783,30 @@ fn workflow_change(
         };
         match change.get("action").and_then(Value::as_str) {
             Some("create" | "rename" | "move_entries") => {}
-            Some("add_status" | "set_status") => {
-                story.named.extend(statuses(&[text("status")], false));
+            Some("add_status") => {
+                story.whole(&statuses(&[text("status")], false));
+            }
+            Some("set_status") => {
+                let set = |field: &str| change.get(field).is_some_and(|value| !value.is_null());
+                let mut columns = Vec::new();
+                for (field, column) in [
+                    ("group", "status_group"),
+                    ("needs_human", "needs_human"),
+                    ("requires_reason", "requires_reason"),
+                    ("check_within", "check_within_secs"),
+                    ("position", "position"),
+                ] {
+                    if set(field) {
+                        columns.push(column);
+                    }
+                }
+                if change.get("clear_check_within") == Some(&Value::Bool(true)) {
+                    columns.push("check_within_secs");
+                }
+                story.by_columns(&statuses(&[text("status")], false), &columns);
             }
             Some("rename_status") => {
-                story
-                    .named
-                    .extend(statuses(&[text("from"), text("to")], false));
+                story.by_columns(&statuses(&[text("from"), text("to")], false), &["name"]);
             }
             Some("remove_status") => {
                 let removed = statuses(&[text("status")], true);
@@ -1707,7 +1818,7 @@ fn workflow_change(
                     }
                 }
                 let gone = transitions_of(side, other, &removed);
-                story.named.extend(removed.iter().chain(&gone).cloned());
+                story.whole(removed.iter().chain(&gone));
                 story.removed.extend(removed.into_iter().chain(gone));
             }
             Some("merge_status") => {
@@ -1720,8 +1831,8 @@ fn workflow_change(
                     }
                 }
                 let gone = transitions_of(side, other, &removed);
-                story.named.extend(statuses(&[text("into")], false));
-                story.named.extend(removed.iter().chain(&gone).cloned());
+                story.by_columns(&statuses(&[text("into")], false), &[]);
+                story.whole(removed.iter().chain(&gone));
                 story.removed.extend(removed.into_iter().chain(gone));
             }
             Some(action @ ("add_transition" | "set_transition" | "remove_transition")) => {
@@ -1733,7 +1844,11 @@ fn workflow_change(
                     text("to"),
                     action == "remove_transition",
                 );
-                story.named.extend(found.iter().cloned());
+                if action == "set_transition" {
+                    story.by_columns(&found, &["requires_reason"]);
+                } else {
+                    story.whole(&found);
+                }
                 if action == "remove_transition" {
                     story.removed.extend(found);
                 }
@@ -1742,7 +1857,7 @@ fn workflow_change(
                 // A deletion, or a change this doesn't know: the whole
                 // workflow.
                 let parts = parts_of(side, other, &workflow);
-                story.named.extend(parts.iter().cloned());
+                story.whole(&parts);
                 if action == Some("delete") {
                     story.removed.insert(workflow.clone());
                     story.removed.extend(parts);
@@ -2247,7 +2362,7 @@ fn plan(
             if !settled && !settled_otherwise && !recorded {
                 continue;
             }
-            let clash = settled_otherwise || (!settled && ours_named.contains(&row.key));
+            let row_clash = settled_otherwise || (!settled && ours_named.contains(&row.key));
             let what = if settles(table) {
                 theirs.checkpoint_id(table, at)
             } else {
@@ -2263,6 +2378,14 @@ fn plan(
                 {
                     continue;
                 }
+                // A column only the share changed is its to take, though the
+                // workspace changed another column of the row: a status's
+                // setting, say, that the workspace renamed (seed 300294 of
+                // #268's later-share model).
+                let clash = row_clash
+                    && (settled_otherwise
+                        || ours_story.touches(&row.key, column)
+                        || !theirs_story.touches(&row.key, column));
                 changes.push(Change {
                     what: what.clone(),
                     field: column.clone(),
@@ -2271,9 +2394,11 @@ fn plan(
                     clash,
                     needs: Vec::new(),
                 });
-                columns.push(column.clone());
+                if !clash {
+                    columns.push(column.clone());
+                }
             }
-            if !clash {
+            if !row_clash || !columns.is_empty() {
                 takes.push(Take {
                     table: table.clone(),
                     theirs: at,
@@ -2390,7 +2515,14 @@ fn plan(
             if NOT_HELD.contains(name) {
                 continue;
             }
-            for (column, target) in naming_columns(conn, name)? {
+            // A status or transition the redo keeps goes with a row it
+            // names on delete, so it names it as any row does (seed 300184
+            // of #268's later-share model).
+            let mut columns = naming_columns(conn, name)?;
+            if removable().any(|removable| removable == *name) {
+                columns.extend(cascading_columns(conn, name)?);
+            }
+            for (column, target) in columns {
                 if target != table {
                     continue;
                 }
@@ -3140,6 +3272,20 @@ fn naming_columns(conn: &Connection, table: &str) -> Result<Vec<(String, String)
         .filter(|(_, _, on_delete)| on_delete != "SET NULL" && on_delete != "CASCADE")
         .map(|(column, target, _)| (column, target))
         .collect())
+}
+
+/// The columns of `table` that name a row whose deletion deletes it too,
+/// each with the table it names.
+fn cascading_columns(conn: &Connection, table: &str) -> Result<Vec<(String, String)>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT \"from\", \"table\" FROM pragma_foreign_key_list('{table}') WHERE on_delete = 'CASCADE'"
+    ))?;
+    let found = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(found)
 }
 
 /// The columns of an entry a field of its version takes.

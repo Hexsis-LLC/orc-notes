@@ -4,6 +4,8 @@ status: accepted
 
 # Print text by default and one JSON envelope with `--json`
 
+> Amended on 2026-12-18: a `WORKSPACE_SHARED_FIRST` conflict's `changed` items of a workflow, status or transition carry `clash` column by column: `true` only for a column the workspace changed too, or one neither side's changes name, so a status setting only the share changed is the share's to take though the workspace renamed that status (round 10 of [#268](https://github.com/Hexsis-LLC/orc-notes/pull/268)'s review, found by its model; [ADR 0028](0028-two-way-replay.md)).
+
 > Amended on 2026-12-18: once a redo settled a `WORKSPACE_SHARED_FIRST` conflict, its `share` still lists, as a `changed` clash, a rename of a workflow or status the redo kept as here because another row here holds the name; the redo no longer settles with that rename lost and nothing listed (round 10 of [#268](https://github.com/Hexsis-LLC/orc-notes/pull/268)'s review, R10-M1; [ADR 0028](0028-two-way-replay.md)).
 
 > Amended on 2026-12-18: once a redo settled a `WORKSPACE_SHARED_FIRST` conflict, `sync show`'s text says of a value it lists that here's stands, for a clash or a value changed here since, and that the redo left it as here for now only for a value that still waits on something. A `share` no longer lists a status the workspace added as removed when the share added one by the same name: the share's stands for it, and a value of it that differs is a `changed` clash. A redo is never refused with `STORAGE` for a unique name; a row it can't add for one is a `lacked` item whose `needs` names the row here that holds the name (round 9 of [#268](https://github.com/Hexsis-LLC/orc-notes/pull/268)'s review, R9-L2 and R9-H2; [ADR 0028](0028-two-way-replay.md)).

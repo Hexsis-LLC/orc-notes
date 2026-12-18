@@ -2162,4 +2162,73 @@ mod found {
             });
         }
     }
+
+    /// Seed 300184, shrunk: the share merged `doing` into `waiting`, and
+    /// the redo took away, with `doing`, a transition from it the workspace
+    /// added since.
+    mod given_the_pc_merges_doing_into_waiting_on_s2_and_adds_a_transition_from_doing_on_s1 {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+            settles(Case {
+                box_links: true,
+                on_s2: vec![Write::StatusMerge("doing".into(), "waiting".into())],
+                after_return: vec![(By::Pc, Write::TransitionAdd("doing".into(), "todo".into()))],
+                ..Case::default()
+            });
+        }
+    }
+
+    /// Seed 300197, shrunk: the share renamed `side` to `flow` and the
+    /// workspace deleted `side`, and the redo made it again as `flow`.
+    mod given_the_pc_renames_side_to_flow_on_s2_and_the_mac_deletes_side_on_s1 {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+            settles(Case {
+                box_links: true,
+                on_s2: vec![Write::WorkflowRename("side".into(), "flow".into())],
+                after_return: vec![(By::Mac, delete_side())],
+                ..Case::default()
+            });
+        }
+    }
+
+    /// Seed 300294, shrunk: the share set `waiting` to need the human and
+    /// the workspace renamed it `parked`, and the redo dropped the setting
+    /// with nothing listed.
+    mod given_the_pc_sets_waiting_to_need_the_human_on_s2_and_the_mac_renames_it_parked {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+            settles(Case {
+                on_s2: vec![Write::StatusNeedsHuman("waiting".into(), true)],
+                after_return: vec![(By::Mac, rename("waiting", "parked"))],
+                ..Case::default()
+            });
+        }
+    }
+
+    /// Seed 300376, shrunk: the share deleted `side` and the workspace
+    /// renamed it `lane`, and the redo left its statuses and transition
+    /// with nothing listed of their removal.
+    mod given_the_pc_deletes_side_on_s2_and_the_mac_renames_it_lane_on_s1 {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+            settles(Case {
+                box_links: true,
+                on_s2: vec![delete_side()],
+                then: vec![Step::Write(
+                    By::Mac,
+                    Write::WorkflowRename("side".into(), "lane".into()),
+                )],
+                ..Case::default()
+            });
+        }
+    }
 }
