@@ -2143,4 +2143,23 @@ mod found {
             });
         }
     }
+
+    /// Seed 200114, shrunk: the workspace's deletion of `lane` names it
+    /// only as `lane`, and the share holds it as `side`, so a redo made it
+    /// again.
+    mod given_the_pc_renames_side_to_lane_and_the_mac_deletes_lane_on_s1 {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+            settles(Case {
+                box_links: true,
+                then: vec![
+                    Step::Write(By::Pc, Write::WorkflowRename("side".into(), "lane".into())),
+                    Step::Write(By::Mac, Write::WorkflowDelete("lane".into())),
+                ],
+                ..Case::default()
+            });
+        }
+    }
 }

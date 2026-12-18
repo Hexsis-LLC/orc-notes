@@ -1578,6 +1578,43 @@ fn name_now(renames: &[Rename], workflow: &str, name: &str, at: &(String, usize)
     name
 }
 
+/// The names a workflow `side` deleted, named `name` at its change `at`,
+/// held before it: followed back through each rename `side` made of it up
+/// to then. A deleted workflow's history names it only by the name it held
+/// at each change, so its deletion names it by its last name, which the
+/// other side may not know (seed 200114 of #268's later-share model).
+fn earlier_names(side: &Side, name: &str, at: &(String, usize)) -> Vec<String> {
+    let mut renames: Vec<((String, usize), String, String)> = side
+        .named
+        .get("workflow_changes")
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter(|(_, row)| row.held.get("workflow_id").is_none_or(Value::is_null))
+        .filter_map(|(index, row)| {
+            let change: Value = row
+                .held
+                .get("change")
+                .and_then(Value::as_str)
+                .and_then(|text| serde_json::from_str(text).ok())?;
+            (change.get("action").and_then(Value::as_str) == Some("rename")).then_some(())?;
+            let text = |field: &str| change.get(field).and_then(Value::as_str).map(str::to_owned);
+            Some(((when_of(row), index), text("from")?, text("to")?))
+        })
+        .collect();
+    renames.sort_by(|a, b| b.0.cmp(&a.0));
+    let (mut name, mut until) = (name.to_owned(), at.clone());
+    let mut earlier = Vec::new();
+    for (when, from, to) in renames {
+        if when <= until && to == name && !earlier.contains(&from) {
+            earlier.push(from.clone());
+            name = from;
+            until = when;
+        }
+    }
+    earlier
+}
+
 /// What the change of a workflow `row`, made at `at`, names, removes and
 /// moves, into `story`, each status by the name it holds now, as its side
 /// renamed it since (`renames`).
@@ -1591,12 +1628,27 @@ fn workflow_change(
 ) {
     let workflows: Vec<String> = match row.held.get("workflow_id").and_then(Value::as_str) {
         Some(key) => vec![key.to_owned()],
-        None => [side, other]
-            .into_iter()
-            .flat_map(|each| each.named.get("workflows").into_iter().flatten())
-            .filter(|workflow| workflow.held.get("name") == row.held.get("workflow_name"))
-            .map(|workflow| workflow.key.clone())
-            .collect(),
+        None => {
+            let named = row.held.get("workflow_name").and_then(Value::as_str);
+            let earlier = earlier_names(side, named.unwrap_or_default(), &at);
+            [side, other]
+                .into_iter()
+                .flat_map(|each| {
+                    each.named
+                        .get("workflows")
+                        .into_iter()
+                        .flatten()
+                        .map(move |workflow| (each, workflow))
+                })
+                .filter(|(each, workflow)| {
+                    let name = workflow.held.get("name").and_then(Value::as_str);
+                    name == named
+                        || (!std::ptr::eq(*each, side)
+                            && name.is_some_and(|name| earlier.iter().any(|then| then == name)))
+                })
+                .map(|(_, workflow)| workflow.key.clone())
+                .collect()
+        }
     };
     let written: Value = row
         .held
