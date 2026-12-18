@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-b1d83e35e1a86a8715316a514d45b397",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "487d4a5e88d0cb11966351621bef4fc67654d7e7c013fd6cbd3591a51d5cfe0b",
+  "baseCommit": "8477f6006b100bbc8ad7a7f522b12a5824511711",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/ci-split-check-jobs.json",
+      "sha256": "f112336ce3d7ae9dc47e6a0f3f9438d82caa71307264127e602e51811f499315"
+    }
+  ]
+}

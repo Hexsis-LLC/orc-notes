@@ -60,19 +60,36 @@ If the browser still can't start, Playwright's error names the library it's miss
 
 ## Continuous integration
 
-`.github/workflows/check.yml` runs `task check` on every pull request and on each push to `main` ([decision](../product-decisions.md#run-task-check-in-ci-on-every-pull-request)). It runs on GitHub's hosted runners (`ubuntu-24.04`, 4 vCPUs and 16 GB of RAM), which are free for public repositories. The owner's self-hosted runners (`egr-ubuntu-24.04`) take only private repositories, so a pull request from a fork of this public repository never reaches the owner's machines. The job:
+`.github/workflows/check.yml` runs `task check` on every pull request and on each push to `main` ([decision](../product-decisions.md#run-task-check-in-ci-on-every-pull-request)). It runs on GitHub's hosted runners (`ubuntu-24.04`, 4 vCPUs and 16 GB of RAM), which are free for public repositories. The owner's self-hosted runners (`egr-ubuntu-24.04`) take only private repositories, so a pull request from a fork of this public repository never reaches the owner's machines.
 
-1. installs, with apt, the libraries the desktop app builds against on Linux: WebKitGTK 4.1, with GTK 3, libsoup 3, and JavaScriptCore, and D-Bus;
-2. installs asdf, then runs `scripts/bootstrap.sh` and `task setup`, as a new machine does. `task setup` can rewrite `skills-lock.json` when a skill has a newer version, and the job doesn't fail for that;
-3. installs, with Playwright's own `install-deps` and apt, the system libraries of the headless Chromium `task setup` downloaded, for the desktop app's layout tests;
-4. runs `task check`;
-5. caches asdf's tools, Cargo's downloads and `target/`, and the pnpm store, keyed on `.tool-versions`, `Cargo.lock`, and `apps/desktop/pnpm-lock.yaml`.
+`task check` runs four tasks, one after another: `check:app`, `check:lint`, `check:rust`, and `check:desktop`. CI runs the same tasks as jobs side by side, so no job comes near its time limit and CI can't drift from a local `task check`:
 
-A new push to a pull request cancels the run still going for it. The job uses no secrets and can only read the repository, and its actions are pinned to commits.
+| Job                            | Runs                                                                                                                                                                                                                                                                                                    |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check:app`                    | `task setup`, as a new machine does, which can rewrite `skills-lock.json` when a skill has a newer version without failing the job, then `task check:app`: the front end's lint, the Markdown check of `docs/`, `svelte-check`, Vitest, the layout tests in headless Chromium, and the front-end build. |
+| `check:lint and check:desktop` | `task check:lint check:desktop`: `scripts/check-names.sh`, `cargo fmt --check`, clippy with warnings denied, and the desktop app's Rust tests through `scripts/test-desktop.sh`. Both build the front end first, once, because the `orcnotes-desktop` crate embeds it.                                  |
+| `check:rust (k/4)`             | `task check:rust SHARD=k/4`, four jobs: the Rust tests of every crate but the desktop app's, split into four shares.                                                                                                                                                                                    |
+| `task check`                   | Waits for the others, and passes only when every one of them passed.                                                                                                                                                                                                                                    |
+
+"CI's `task check` is green at the head" means the job named `task check` is green there.
+
+`scripts/test-rust.sh` splits the tests. Given `k/n`, it builds and lists every test, sorts their names, and runs every n-th name from the k-th through `cargo test`, each name matched exactly. So the shares together run each test once, each test runs as plain `cargo test` runs it, and a new test joins a share with nothing to update. To change the number of shares, change the `share` list in the workflow. With no argument, as in a local `task check`, the script runs every test.
+
+Every job but `task check`, which only reads the others' results:
+
+1. installs asdf, then runs `scripts/bootstrap.sh`, and caches asdf's tools and Cargo's downloads, keyed on `.tool-versions` and `Cargo.lock`, through the shared `.github/actions/setup-tools` action;
+2. installs, with apt, what its checks need: the `check:lint and check:desktop` job the libraries the desktop app builds against on Linux (WebKitGTK 4.1, with GTK 3, libsoup 3, and JavaScriptCore, and D-Bus), and the `check:app` job, with Playwright's own `install-deps`, the system libraries of the headless Chromium `task setup` downloaded;
+3. runs its tasks.
+
+The `check:app` and `check:lint and check:desktop` jobs, which install the front end's packages, also cache the pnpm store, keyed on `apps/desktop/pnpm-lock.yaml`.
+
+The Rust jobs also cache `target/`, with only the dependencies in it: before it saves the cache, a job runs `scripts/trim-cargo-target.sh`, which removes the workspace's own crates and their test binaries, since every run builds those again. The `check:rust` shares build the same things, so they share one cache, which the first share saves; the `check:lint and check:desktop` job builds the desktop app's crate and keeps its own. Each key also names `.tool-versions`, `rust-toolchain.toml`, and the debug-info setting below, and a new `Cargo.lock` starts from the latest cache for the same toolchain. The Rust jobs build with `CARGO_PROFILE_DEV_DEBUG=line-tables-only`, so a panic's backtrace still names files and lines, while the test binaries link faster and the cache stays small.
+
+A new push to a pull request cancels the run still going for it. The jobs use no secrets and can only read the repository, and their actions are pinned to commits.
 
 This run is the full check: before you push, run only the checks your change affects, as `AGENTS.md` says, and a pull request merges only when this run is green at its head ([decision](../product-decisions.md#run-the-affected-checks-before-a-push-and-let-ci-run-task-check)). The run checks Linux only, so when you change code that builds only on macOS, run its tests on a Mac before you push. `task check` still runs everything locally when you want a full run. Releases don't use CI; [operations/release.md](../operations/release.md) says how they're built.
 
-To add a step, change the workflow and this section together. When you add a system library the desktop app links, add its `-dev` package to the workflow's apt step.
+To add a check, add it to one of the `check:*` tasks in `Taskfile.yml`, or add a task that `task check` runs and a job for it that the `task check` job needs, and change this section to match. When you add a system library the desktop app links, add its `-dev` package to the workflow's apt step.
 
 ## Install the CLI
 

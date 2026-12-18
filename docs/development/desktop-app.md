@@ -40,7 +40,7 @@ From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`.
 
 ## Check and format
 
-`task check` runs the front end's checks before the Rust checks, because the `orcnotes-desktop` crate embeds the built front end:
+`task check` runs the front end's checks before the Rust checks, because the `orcnotes-desktop` crate embeds the built front end. `task check:app` runs steps 1 to 6 on their own, and `task check:lint`, `task check:rust`, and `task check:desktop` the Rust steps, each building the front end first when it needs it ([setup.md](setup.md#continuous-integration)):
 
 1. `pnpm install --frozen-lockfile`;
 2. Prettier's check and ESLint, which bans `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, and `{@html}`, then Prettier's check of the Markdown in `docs/` (`pnpm lint:docs`);
@@ -48,7 +48,7 @@ From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`.
 4. Vitest;
 5. the layout tests, in headless Chromium ([Check every layout](#check-every-layout));
 6. the front-end build;
-7. `cargo fmt --check`, then clippy with warnings denied and every Rust test, both with `--locked` so a stale `Cargo.lock` fails rather than being rewritten. `orcnotes-desktop`'s tests run through `scripts/test-desktop.sh`, with `HOME`, `CLAUDE_CONFIG_DIR`, `ORCNOTES_DATA_DIR`, and `SHELL` pointing inside a file, so a test that still reaches the real machine fails.
+7. `scripts/check-names.sh`, `cargo fmt --check`, then clippy with warnings denied and every Rust test, both with `--locked` so a stale `Cargo.lock` fails rather than being rewritten. `orcnotes-desktop`'s tests run through `scripts/test-desktop.sh`, with `HOME`, `CLAUDE_CONFIG_DIR`, `ORCNOTES_DATA_DIR`, and `SHELL` pointing inside a file, so a test that still reaches the real machine fails.
 
 `task fmt` formats the Rust code, the front end, and the Markdown in `docs/`. From `apps/desktop`, `pnpm test`, `pnpm lint`, `pnpm lint:docs`, and `pnpm check` run one step on its own.
 

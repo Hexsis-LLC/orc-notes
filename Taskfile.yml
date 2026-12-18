@@ -38,20 +38,19 @@ tasks:
       - task: app:fmt
 
   check:
-    desc: Check the front end, check that no name from before the rename to Orc Notes is left, then check formatting, run clippy with warnings denied, and run every test
+    desc: Run every check, through check:app, check:lint, check:rust, and check:desktop, which CI runs as parallel jobs
     cmds:
       # The desktop app's Rust crate embeds the built front end, so the front
       # end's checks and build run before any cargo step.
-      - task: app:check
-      - ./scripts/check-names.sh
-      - cargo fmt --all --check
-      - cargo clippy --locked --workspace --all-targets -- -D warnings
-      - cargo test --locked --workspace --exclude orcnotes-desktop
-      # The desktop tests run with every path to real data pointing nowhere.
-      - scripts/test-desktop.sh
+      - task: check:app
+      - task: check:lint
+      # Every share, even when SHARD is set in the environment.
+      - task: check:rust
+        vars: { SHARD: '' }
+      - task: check:desktop
 
-  app:check:
-    internal: true
+  check:app:
+    desc: Lint and type-check the desktop app's front end and the Markdown in docs/, run its unit and layout tests, and build it
     dir: apps/desktop
     cmds:
       - pnpm install --frozen-lockfile
@@ -62,6 +61,36 @@ tasks:
       - pnpm test
       # Every view at every width in headless Chromium (desktop-layout-linux).
       - pnpm test:layout
+      - task: app:build
+
+  check:lint:
+    desc: Check that no name from before the rename to Orc Notes is left, check the Rust formatting, and run clippy with warnings denied
+    cmds:
+      # Clippy checks the desktop app's crate, which embeds the built front end.
+      - task: app:build
+      - ./scripts/check-names.sh
+      - cargo fmt --all --check
+      - cargo clippy --locked --workspace --all-targets -- -D warnings
+
+  check:rust:
+    desc: Run the Rust tests of every crate but the desktop app's; SHARD=k/n runs only the k-th of n shares, as CI does
+    cmds:
+      - ./scripts/test-rust.sh {{.SHARD}}
+
+  check:desktop:
+    desc: Run the desktop app's Rust tests, with every path to real data pointing nowhere
+    cmds:
+      # The desktop app's crate embeds the built front end.
+      - task: app:build
+      - ./scripts/test-desktop.sh
+
+  app:build:
+    internal: true
+    desc: Build the desktop app's front end, once per run of task
+    run: once
+    dir: apps/desktop
+    cmds:
+      - pnpm install --frozen-lockfile
       - pnpm build
 
   app:fmt:

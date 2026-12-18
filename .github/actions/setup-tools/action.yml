@@ -1,0 +1,51 @@
+# The setup every job of .github/workflows/check.yml shares: asdf with its
+# shims first on PATH, ahead of the runner's own Rust and Node.js, every tool
+# .tool-versions pins, and Cargo's downloads. Each piece comes from a cache
+# when it can.
+name: Set up the pinned tools
+description: Install asdf and every tool .tool-versions pins, and restore Cargo's downloads
+
+outputs:
+  cargo-home:
+    description: The folder Cargo keeps its downloads in, inside asdf's Rust install
+    value: ${{ steps.paths.outputs.cargo-home }}
+
+runs:
+  using: composite
+  steps:
+    - uses: asdf-vm/actions/setup@b7bcd026f18772e44fe1026d729e1611cc435d47 # v4.0.1
+      with:
+        asdf_version: "0.20.2"
+
+    # asdf's plugins, installs, and shims together, so bootstrap.sh finds
+    # every pinned tool installed and on PATH. Cargo's downloads live in the
+    # Rust install's folder, and are cached on their own below.
+    - name: Cache the pinned tools
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.asdf/plugins
+          ~/.asdf/installs
+          ~/.asdf/shims
+          !~/.asdf/installs/rust/*/registry
+          !~/.asdf/installs/rust/*/git
+        key: asdf-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.tool-versions', 'scripts/bootstrap.sh') }}
+
+    - name: Install the pinned tools
+      shell: bash
+      run: ./scripts/bootstrap.sh
+
+    - name: Find Cargo's downloads
+      id: paths
+      shell: bash
+      run: echo "cargo-home=$(asdf where rust)" >>"$GITHUB_OUTPUT"
+
+    - name: Cache Cargo's downloads
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ${{ steps.paths.outputs.cargo-home }}/registry/index
+          ${{ steps.paths.outputs.cargo-home }}/registry/cache
+          ${{ steps.paths.outputs.cargo-home }}/git/db
+        key: cargo-home-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+        restore-keys: cargo-home-${{ runner.os }}-
