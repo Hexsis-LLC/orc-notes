@@ -120,17 +120,25 @@ fn share_of(conn: &rusqlite::Connection, conflict: &Conflict) -> Result<Option<B
     later::describe(conn, &envelope, conflict.number)
 }
 
-/// What a row or value a redo leaves waits on, for `sync show`'s text;
-/// empty when it waits on nothing (round 7 of #268's review, H-C).
-fn waits_on(needs: &[later::Need]) -> String {
+/// What a row, value or removal a redo leaves waits on, for `sync show`'s
+/// text; empty when it waits on nothing. A row only an earlier share holds
+/// arrives with its settle; one a removal here took away, or that no share
+/// brings, arrives only when made here by hand; a removal waits for the
+/// rows here that still name what it removes to change (rounds 7 and 8 of
+/// #268's review, H-C and R8-H3).
+fn waits_on(needs: &[later::Need], removal: bool) -> String {
     if needs.is_empty() {
         return String::new();
     }
     let named: Vec<String> = needs
         .iter()
-        .map(|need| match &need.held_by {
-            Some(id) => format!("{}, which only {id} holds", need.what),
-            None => format!("{}, which no share here brings", need.what),
+        .map(|need| match (&need.held_by, removal) {
+            (_, true) => need.what.clone(),
+            (Some(id), false) => format!("{}, which only {id} holds: settle {id} first", need.what),
+            (None, false) => format!(
+                "{}, which isn't here and no share here brings: make it here by hand, then redo",
+                need.what
+            ),
         })
         .collect();
     format!(" (waits on {})", named.join("; "))
@@ -239,19 +247,16 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
     if let Some(share) = &listed.share {
         let redone = conflict.settled_at.is_some();
         for lacked in &share.lacked {
-            let waits = waits_on(&lacked.needs);
-            if redone {
-                lines.push(format!("  left by the redo: {}{waits}", lacked.what));
-            } else {
-                lines.push(format!("  lacked here: {}{waits}", lacked.what));
-            }
+            let waits = waits_on(&lacked.needs, false);
+            lines.push(format!("  lacked here: {}{waits}", lacked.what));
         }
         for change in &share.changed {
-            let verb = match (change.clash, redone) {
-                (true, true) => "both changed; the redo kept here's",
-                (true, false) => "both changed; a redo keeps here's",
-                (false, true) => "the redo left it",
-                (false, false) => "a redo takes the share's",
+            let verb = match (change.clash, redone, change.needs.is_empty()) {
+                (true, true, _) => "both changed; the redo kept here's",
+                (true, false, _) => "both changed; a redo keeps here's",
+                (false, true, _) => "the redo left it",
+                (false, false, true) => "a redo takes the share's",
+                (false, false, false) => "a redo leaves it as here for now",
             };
             lines.push(format!(
                 "  {} {}: here {}, in the share {} ({verb}){}",
@@ -259,7 +264,7 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
                 change.field,
                 change.here,
                 change.share,
-                waits_on(&change.needs)
+                waits_on(&change.needs, change.field == "removed")
             ));
         }
     }
@@ -428,7 +433,7 @@ pub fn settle(id: &str, redo: bool, reason: &str, ctx: &mut Context) -> CommandR
         // open (rounds 6 and 7 of #268's review, H-2 and H-C).
         if !left.is_empty() {
             text.push_str(&format!(
-                " It left what names a row neither the workspace nor the share brings: {}. So {id} stays open, and `orcnotes sync show {id}` lists what each waits on: redo it again once that arrives, or drop it to let them go.",
+                " It left what it can't write yet: {}. So {id} stays open, and `orcnotes sync show {id}` lists what each waits on. A row a removal here took away, or that no share brings, doesn't come back by itself: re-create it here by hand, or change what here still names a row the share removes, then redo {id} again; or let them go with `orcnotes sync settle {id} --drop --reason <why>`.",
                 left.join("; ")
             ));
         }
