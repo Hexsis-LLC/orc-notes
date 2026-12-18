@@ -285,8 +285,22 @@ pub enum Step {
     Drop,
 }
 
+/// The side whose workflow history a case holds without `ids`, as a build
+/// before schema 15 writes it, or as that schema's migration leaves a row
+/// it can't resolve (ADR 0030).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WithoutIds {
+    /// The pc's databases once it wrote on s2: the share's history, its
+    /// rows from before the switch included.
+    Share,
+    /// Every database once the workspace wrote after the pc's return: the
+    /// workspace's history, while the held share keeps its `ids`.
+    Workspace,
+}
+
 /// A case: the share's writes, the workspace's, what follows, and whether
-/// every machine moves to a new service and back to s2 once it settles.
+/// every machine moves to a new service and back to s2 once it settles;
+/// and, for a named case alone, which side's history holds no `ids`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Case {
     pub box_links: bool,
@@ -294,6 +308,7 @@ pub struct Case {
     pub after_return: Vec<(By, Write)>,
     pub then: Vec<Step>,
     pub moves: bool,
+    pub without_ids: Option<WithoutIds>,
 }
 
 impl Case {
@@ -328,6 +343,7 @@ impl Case {
             after_return,
             then,
             moves,
+            without_ids: None,
         }
     }
 
@@ -622,6 +638,9 @@ struct Model {
     /// Every workflow's last name and status any write saw, by global ID.
     known_workflows: BTreeMap<String, String>,
     known_statuses: BTreeMap<String, StatusRow>,
+    /// The share's facts a settled conflict listed as a clash, kept as
+    /// here, when last checked.
+    settled_clashes: BTreeSet<String>,
     /// What broke an invariant along the way.
     broken: Vec<String>,
 }
@@ -809,18 +828,24 @@ impl Model {
     }
 
     /// The workflows here that the workflow `gid` is: itself, or one here
-    /// by its name, made again by hand or the share's added one standing
-    /// for the workspace's, unless the share removed that one.
+    /// by its name, its last or the share's, made again by hand or the
+    /// share's added one standing for the workspace's, unless the share
+    /// removed that one. The redo names a workflow it waits on by the
+    /// share's name, which the workspace may have renamed since (seed
+    /// 601621).
     fn workflows_in(&self, end: &State, gid: &str) -> BTreeSet<String> {
         if end.workflows.contains_key(gid) {
             return BTreeSet::from([gid.to_owned()]);
         }
-        self.known_workflows
-            .get(gid)
-            .and_then(|name| end.workflow_named(name))
-            .filter(|here| !self.share_removed(here))
-            .into_iter()
-            .collect()
+        [
+            self.known_workflows.get(gid),
+            self.share_state.workflows.get(gid),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(|name| end.workflow_named(name))
+        .filter(|here| !self.share_removed(here))
+        .collect()
     }
 
     /// The statuses here that the status `gid` is: itself; one here by its
@@ -1037,7 +1062,27 @@ fn lists(conflict: &Value, fact: &Fact) -> bool {
         Fact::Removed { table, .. } => {
             changed(&|what, field| field == "removed" && what.starts_with(prefix(table)))
         }
-        Fact::Set { column, .. } => changed(&|_, field| field == *column),
+        Fact::Set {
+            table,
+            column,
+            value,
+            ..
+        } => {
+            changed(&|_, field| field == *column)
+                // A rename the redo leaves with the removal it judges, as
+                // its history row (seed 600214).
+                || (*column == "name"
+                    && lacked(&|listed, what| {
+                        let action = if *table == "workflows" {
+                            "rename"
+                        } else {
+                            "rename_status"
+                        };
+                        listed == "workflow_changes"
+                            && what.contains(&format!("\"action\":\"{action}\""))
+                            && what.contains(&format!("\"to\":\"{value}\""))
+                    }))
+        }
     }
 }
 
@@ -1228,6 +1273,10 @@ fn judge_needs(
                         made.push((need.clone(), commands));
                     }
                 }
+                // A workflow of that name stands here still, the share's
+                // own, which waits on that name: nothing to make (seed
+                // 601068).
+                ["workflow", workflow] if here.workflow_named(workflow).is_some() => {}
                 ["workflow", workflow] => made.push((
                     need.clone(),
                     vec![words_of(&["workflow", "create", workflow])],
@@ -1474,7 +1523,17 @@ fn check_end(machines: &OnS1, model: &mut Model, at: &str) {
                 }),
                 _ => false,
             };
-            if !(listed && (open || clash)) {
+            if listed && clash && !open {
+                model.settled_clashes.insert(fact.key());
+            }
+            // Once every machine moved to another service, the conflict
+            // that settled it, as a clash kept as here, is from the earlier
+            // service, which keeps no ID, as every settled conflict from
+            // there (the owner's "Settle first"): its listing then stands,
+            // the clash unchanged since (seeds 601268, 602237 and 601339).
+            let settled_earlier =
+                shown.iter().all(Option::is_none) && model.settled_clashes.contains(&fact.key());
+            if !(listed && (open || clash)) && !settled_earlier {
                 broken.push(format!(
                     "3 {at}: the share's {fact:?} isn't in the workspace, and {}",
                     if listed {
@@ -1487,6 +1546,21 @@ fn check_end(machines: &OnS1, model: &mut Model, at: &str) {
         }
     }
     model.broken.extend(broken);
+}
+
+/// Takes `ids` out of every workflow change in each database `env` holds
+/// of the workspace `gid`, as a build before schema 15 wrote them.
+fn strip_ids(env: &Env, gid: &str) {
+    for database in orderings::databases_with(env, gid) {
+        rusqlite::Connection::open(&database)
+            .unwrap()
+            .execute(
+                "UPDATE workflow_changes SET change = json_remove(change, '$.ids')
+                  WHERE json_extract(change, '$.ids') IS NOT NULL",
+                [],
+            )
+            .unwrap();
+    }
 }
 
 /// Moves every machine to a new service, then back to s2.
@@ -1527,6 +1601,9 @@ pub fn check(case: &Case) -> Vec<String> {
                 }
                 machines.pc.ok(&["sync", "now"]);
                 model.borrow_mut().share_state = State::of(&machines.pc);
+                if case.without_ids == Some(WithoutIds::Share) {
+                    strip_ids(&machines.pc, &repo_gid(&machines.pc));
+                }
             },
             after_return: &|machines| {
                 // Each write is caught up everywhere before the next, so two
@@ -1538,6 +1615,12 @@ pub fn check(case: &Case) -> Vec<String> {
                         By::Pc => run_write(&model, &machines.pc, "p1", false, write),
                     };
                     machines.sync_all();
+                }
+                if case.without_ids == Some(WithoutIds::Workspace) {
+                    let gid = repo_gid(&machines.mac);
+                    for env in [&machines.mac, &machines.pc, &machines.bx] {
+                        strip_ids(env, &gid);
+                    }
                 }
             },
             ..Removal::default()
@@ -2095,6 +2178,7 @@ mod found {
                     Step::Write(By::Pc, Write::Title(2, "Pc title after the redo".into())),
                 ],
                 moves: true,
+                ..Case::default()
             }
         }
 
@@ -2272,11 +2356,26 @@ mod found {
         }
     }
 
-    /// Open: what round 10's runs of seeds 600000 to 602499 found that this
-    /// round doesn't fix, each shrunk. A history row names a status or
-    /// workflow only by the name it held then, so a redo that matches rows
-    /// by name misses a chain of renames, removals and names taken again;
-    /// each runs with `--ignored` until a later round fixes it.
+    /// What round 10's runs of seeds 600000 to 602499 found that it left
+    /// open, each shrunk, settled in round 11. A history row named a status
+    /// or workflow only by the name it held then, so a redo that matched
+    /// rows by name missed a chain of renames, removals and names taken
+    /// again; a workflow change now records the global IDs of the rows it
+    /// touches (ADR 0030):
+    ///
+    /// - matched by ID: 600363, 600552, 600676 and 601670;
+    /// - a removal's or merge's transitions by ID: 601104, 601534, and
+    ///   602175 with a removal whose entries land nowhere here left;
+    /// - an entry's workflow and status by the rows it names: 601171 and
+    ///   601404;
+    /// - a removal clashing only with a change of the row itself: 600607;
+    /// - the model's own gaps: a workflow of the name a need names standing
+    ///   here (601068), a workflow by the share's name for it (601621), a
+    ///   rename listed as the history row a left removal holds (600214), and
+    ///   a clash a settled conflict listed before a switch, from the earlier
+    ///   service since (601268, 601339 and 602237). These six pass at
+    ///   05630a10 too, judged by the model as it is now; the other ten fail
+    ///   there.
     mod open {
         use super::*;
 
@@ -2285,7 +2384,6 @@ mod found {
             use super::*;
 
             #[test]
-            #[ignore = "open: seed 600214 of round 10's model runs"]
             fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
                 settles(Case {
                     on_s2: vec![
@@ -2303,7 +2401,6 @@ mod found {
             use super::*;
 
             #[test]
-            #[ignore = "open: seed 600363 of round 10's model runs"]
             fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
                 settles(Case {
                     box_links: true,
@@ -2321,7 +2418,6 @@ mod found {
             use super::*;
 
             #[test]
-            #[ignore = "open: seed 600552 of round 10's model runs"]
             fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
                 settles(Case {
                     box_links: true,
@@ -2340,7 +2436,6 @@ mod found {
             use super::*;
 
             #[test]
-            #[ignore = "open: seed 600607 of round 10's model runs"]
             fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
                 settles(Case {
                     on_s2: vec![Write::StatusMerge("needs-human".into(), "doing".into())],
@@ -2358,7 +2453,6 @@ mod found {
             use super::*;
 
             #[test]
-            #[ignore = "open: seed 600676 of round 10's model runs"]
             fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
                 settles(Case {
                     after_return: vec![(
@@ -2379,7 +2473,6 @@ mod found {
             use super::*;
 
             #[test]
-            #[ignore = "open: seed 601068 of round 10's model runs"]
             fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
                 settles(Case {
                     on_s2: vec![Write::WorkflowCreate("flow".into())],
@@ -2397,7 +2490,6 @@ mod found {
             use super::*;
 
             #[test]
-            #[ignore = "open: seed 601104 of round 10's model runs"]
             fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
                 settles(Case {
                     on_s2: vec![Write::TransitionAdd("any".into(), "needs-human".into())],
@@ -2415,7 +2507,6 @@ mod found {
             use super::*;
 
             #[test]
-            #[ignore = "open: seed 601171 of round 10's model runs"]
             fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
                 settles(Case {
                     box_links: true,
@@ -2433,7 +2524,6 @@ mod found {
             use super::*;
 
             #[test]
-            #[ignore = "open: seed 601268 of round 10's model runs"]
             fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
                 settles(Case {
                     on_s2: vec![Write::StatusRename("doing".into(), "parked".into())],
@@ -2452,7 +2542,6 @@ mod found {
             use super::*;
 
             #[test]
-            #[ignore = "open: seed 601339 of round 10's model runs"]
             fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
                 settles(Case {
                     box_links: true,
@@ -2472,7 +2561,6 @@ mod found {
             use super::*;
 
             #[test]
-            #[ignore = "open: seed 601404 of round 10's model runs"]
             fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
                 settles(Case {
                     on_s2: vec![
@@ -2489,7 +2577,6 @@ mod found {
             use super::*;
 
             #[test]
-            #[ignore = "open: seed 601534 of round 10's model runs"]
             fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
                 settles(Case {
                     box_links: true,
@@ -2505,7 +2592,6 @@ mod found {
             use super::*;
 
             #[test]
-            #[ignore = "open: seed 601621 of round 10's model runs"]
             fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
                 settles(Case {
                     on_s2: vec![Write::ToSide(2)],
@@ -2523,7 +2609,6 @@ mod found {
             use super::*;
 
             #[test]
-            #[ignore = "open: seed 601670 of round 10's model runs"]
             fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
                 settles(Case {
                     on_s2: vec![Write::StatusRename("needs-human".into(), "review".into())],
@@ -2541,7 +2626,6 @@ mod found {
             use super::*;
 
             #[test]
-            #[ignore = "open: seed 602175 of round 10's model runs"]
             fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
                 settles(Case {
                     box_links: true,
@@ -2560,7 +2644,6 @@ mod found {
             use super::*;
 
             #[test]
-            #[ignore = "open: seed 602237 of round 10's model runs"]
             fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
                 settles(Case {
                     on_s2: vec![Write::WorkflowRename("side".into(), "lane".into())],
@@ -2568,6 +2651,169 @@ mod found {
                     moves: true,
                     ..Case::default()
                 });
+            }
+        }
+    }
+
+    /// Round 11: a share and a workspace on either side of schema 15. One
+    /// side's workflow history holds no `ids`, as a build before schema 15
+    /// writes it, or as its migration leaves a row it can't resolve, while
+    /// the other's holds them: each history row is still the same row on
+    /// both sides, and a row with no ID is matched by name, as before
+    /// (ADR 0030).
+    ///
+    /// The two cases of a deleted workflow, whose creation both sides hold
+    /// from before the switch, fail when a history row is held against the
+    /// other side's with its `ids`. A rename then merge, and a transition to
+    /// a status the workspace removed, fail at 05630a10, before round 11:
+    /// only the IDs the other side records settle them. The rest are
+    /// guards: each passes both ways.
+    mod mixed_sides {
+        use super::*;
+
+        fn on(side: WithoutIds, case: Case) -> Case {
+            Case {
+                without_ids: Some(side),
+                ..case
+            }
+        }
+
+        /// The share set `waiting` to need the human and the workspace
+        /// renamed it `parked` (seed 300294).
+        fn setting_and_rename() -> Case {
+            Case {
+                on_s2: vec![Write::StatusNeedsHuman("waiting".into(), true)],
+                after_return: vec![(By::Mac, rename("waiting", "parked"))],
+                ..Case::default()
+            }
+        }
+
+        /// The share changed transitions, then renamed every status they
+        /// join.
+        fn transitions_then_renames() -> Case {
+            Case {
+                on_s2: vec![
+                    Write::TransitionRemove("todo".into(), "doing".into()),
+                    Write::TransitionAdd("waiting".into(), "done".into()),
+                    rename("todo", "backlog"),
+                    rename("doing", "active"),
+                    rename("waiting", "paused"),
+                    rename("done", "finished"),
+                ],
+                then: vec![Step::Redo],
+                ..Case::default()
+            }
+        }
+
+        /// The share deleted `side` and the workspace renamed it `lane`
+        /// (seed 300376).
+        fn delete_and_rename() -> Case {
+            Case {
+                box_links: true,
+                on_s2: vec![delete_side()],
+                then: vec![Step::Write(
+                    By::Mac,
+                    Write::WorkflowRename("side".into(), "lane".into()),
+                )],
+                ..Case::default()
+            }
+        }
+
+        /// The share removed `todo` into `doing`, and every machine moves
+        /// away and back (seed 500112).
+        fn removal_and_moves() -> Case {
+            Case {
+                box_links: true,
+                on_s2: vec![remove("todo", "doing")],
+                moves: true,
+                ..Case::default()
+            }
+        }
+
+        /// The share renamed `doing` to `review` and merged `review` into
+        /// `needs-human` (seed 600363), which only IDs settle.
+        fn rename_then_merge() -> Case {
+            Case {
+                box_links: true,
+                on_s2: vec![
+                    rename("doing", "review"),
+                    Write::StatusMerge("review".into(), "needs-human".into()),
+                ],
+                ..Case::default()
+            }
+        }
+
+        /// The share added a transition to `needs-human` and the workspace
+        /// removed it (seed 601104), which only the IDs of the removal's
+        /// transitions settle.
+        fn transition_and_removal() -> Case {
+            Case {
+                on_s2: vec![Write::TransitionAdd("any".into(), "needs-human".into())],
+                after_return: vec![(By::Mac, remove("needs-human", "waiting"))],
+                ..Case::default()
+            }
+        }
+
+        mod given_the_shares_history_holds_no_ids {
+            use super::*;
+
+            #[test]
+            fn when_the_share_set_a_status_the_workspace_renamed_then_every_invariant_holds() {
+                settles(on(WithoutIds::Share, setting_and_rename()));
+            }
+
+            #[test]
+            fn when_the_share_renamed_the_statuses_of_its_transitions_then_every_invariant_holds() {
+                settles(on(WithoutIds::Share, transitions_then_renames()));
+            }
+
+            #[test]
+            fn when_the_share_deleted_a_workflow_the_workspace_renamed_then_every_invariant_holds()
+            {
+                settles(on(WithoutIds::Share, delete_and_rename()));
+            }
+
+            #[test]
+            fn when_the_share_removed_a_status_and_every_machine_moves_then_every_invariant_holds()
+            {
+                settles(on(WithoutIds::Share, removal_and_moves()));
+            }
+
+            #[test]
+            fn when_the_workspace_removed_the_status_of_the_shares_transition_then_every_invariant_holds()
+             {
+                settles(on(WithoutIds::Share, transition_and_removal()));
+            }
+        }
+
+        mod given_the_workspaces_history_holds_no_ids {
+            use super::*;
+
+            #[test]
+            fn when_the_share_set_a_status_the_workspace_renamed_then_every_invariant_holds() {
+                settles(on(WithoutIds::Workspace, setting_and_rename()));
+            }
+
+            #[test]
+            fn when_the_share_renamed_the_statuses_of_its_transitions_then_every_invariant_holds() {
+                settles(on(WithoutIds::Workspace, transitions_then_renames()));
+            }
+
+            #[test]
+            fn when_the_share_deleted_a_workflow_the_workspace_renamed_then_every_invariant_holds()
+            {
+                settles(on(WithoutIds::Workspace, delete_and_rename()));
+            }
+
+            #[test]
+            fn when_the_share_removed_a_status_and_every_machine_moves_then_every_invariant_holds()
+            {
+                settles(on(WithoutIds::Workspace, removal_and_moves()));
+            }
+
+            #[test]
+            fn when_the_share_renamed_a_status_and_merged_it_then_every_invariant_holds() {
+                settles(on(WithoutIds::Workspace, rename_then_merge()));
             }
         }
     }
