@@ -5987,21 +5987,25 @@ mod orderings {
         false
     );
     removal_checks!(
+        /// A guard: its three checks pass without round 9's fixes too (round 10 of #268's review, R10-L1).
         given_a_removal_and_s2_removing_the_mac_and_adding_it_again_and_the_box_links_repo,
         removed_and_added_again,
         true
     );
     removal_checks!(
+        /// A guard: its three checks pass without round 9's fixes too (round 10 of #268's review, R10-L1).
         given_a_removal_and_s2_removing_the_mac_and_adding_it_again_and_the_box_holds_a_copy,
         removed_and_added_again,
         false
     );
     removal_checks!(
+        /// Its checks that every machine holds every line and every database holds `repo` alike are guards: they pass without round 8's fixes too, while the check that no machine holds `waiting` fails without them (round 10 of #268's review, R10-L1).
         given_a_removal_and_the_mac_leaving_sync_and_the_box_links_repo,
         leaves_sync,
         true
     );
     removal_checks!(
+        /// Its checks that every machine holds every line and every database holds `repo` alike are guards: they pass without round 8's fixes too, while the check that no machine holds `waiting` fails without them (round 10 of #268's review, R10-L1).
         given_a_removal_and_the_mac_leaving_sync_and_the_box_holds_a_copy,
         leaves_sync,
         false
@@ -10224,6 +10228,154 @@ mod given_both_add_review_and_the_pc_moves_e2_into_it_on_s2 {
               WHERE e.number = 2",
         );
         assert!(held.iter().all(|(_, name)| name == "review"), "{held:?}");
+    }
+}
+
+/// Round 10 of #268's review, R10-H1 and P10: the box links `repo` and
+/// moves with the mac and the pc. On s2 the pc retitles e2 and adds
+/// `review`, and the box logs a line and adds `qa`; back on s1 the pc
+/// rewrites e2's body. The pc redoes its share, retitles e2 again, and the
+/// box redoes its share; then every machine moves back to s2.
+fn two_later_shares_then_back_to_s2() -> OnS1 {
+    let (machines, s2, shares) = after_s2_removes_the_mac(Removal {
+        box_links: true,
+        box_moves: true,
+        prepare: &|machines| {
+            mac_creates_side(machines);
+            machines.sync_all();
+            pc_adds_e2(machines);
+        },
+        on_s2: &|machines, _| {
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "entry",
+                    "edit",
+                    "e2",
+                    "--title",
+                    "Pc S2 title",
+                ],
+            );
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "workflow",
+                    "status",
+                    "add",
+                    "work",
+                    "review",
+                    "--group",
+                    "waiting",
+                ],
+            );
+            machines.pc.ok(&["sync", "now"]);
+            machines.bx.ok(&["sync", "now"]);
+            logs(&machines.bx, "b1", "Box S2 line.");
+            data(
+                &machines.bx,
+                &[
+                    "--session",
+                    "b1",
+                    "checkpoint",
+                    "settle",
+                    "c1.1",
+                    "--outcome",
+                    "none",
+                ],
+            );
+            data(
+                &machines.bx,
+                &[
+                    "--session",
+                    "b1",
+                    "workflow",
+                    "status",
+                    "add",
+                    "work",
+                    "qa",
+                    "--group",
+                    "waiting",
+                ],
+            );
+            machines.bx.ok(&["sync", "now"]);
+        },
+        after_return: &|machines| {
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "entry",
+                    "edit",
+                    "e2",
+                    "--body",
+                    "Pc body back on s1",
+                ],
+            );
+        },
+        ..Removal::default()
+    });
+    settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+    data(
+        &machines.pc,
+        &[
+            "--session",
+            "p1",
+            "entry",
+            "edit",
+            "e2",
+            "--title",
+            "Pc title between redos",
+        ],
+    );
+    machines.sync_all();
+    settle_share_envelope(&machines, &machines.bx, &shares.bx, "--redo");
+    for (env, name) in [
+        (&machines.mac, "mac"),
+        (&machines.pc, "pc"),
+        (&machines.bx, "box"),
+    ] {
+        move_to(env, &s2, &format!("{name}-back"));
+        env.ok(&["sync", "now"]);
+    }
+    machines.sync_all();
+    machines.sync_all();
+    machines
+}
+
+mod given_two_later_shares_redone_on_s1_and_every_machine_back_on_s2 {
+    use super::*;
+
+    #[test]
+    fn then_every_database_holds_the_title_the_pc_gave_e2_between_the_redos() {
+        let machines = two_later_shares_then_back_to_s2();
+
+        let titles =
+            write_kinds::everywhere(&machines, "SELECT title FROM entries WHERE number = 2");
+
+        assert!(
+            titles
+                .iter()
+                .all(|(_, title)| title == "Pc title between redos"),
+            "{titles:?}"
+        );
+    }
+
+    #[test]
+    fn then_no_machine_lists_an_open_conflict() {
+        let machines = two_later_shares_then_back_to_s2();
+
+        let open: Vec<Value> = [&machines.mac, &machines.pc, &machines.bx]
+            .into_iter()
+            .flat_map(conflicts_listed_all)
+            .filter(|conflict| conflict["settled"].is_null())
+            .collect();
+
+        assert_eq!(open, Vec::<Value>::new());
     }
 }
 

@@ -1,25 +1,40 @@
-//! Round 9 of #268's review: a randomized model test of a later share's
-//! redo. Each case, from a seed, makes a random run of writes on the pc on
-//! s2 once s2 has removed the mac, the share; a random run of writes on the
-//! mac and the pc back on s1, the workspace; then random redos, drops and
-//! further writes by either machine, the box linking `repo` or holding it in
-//! a copy. Once a closing redo has run, re-creating by hand what it says
-//! no share brings, it checks five invariants:
+//! Rounds 9 and 10 of #268's review: a randomized model test of a later
+//! share's redo. Each case, from a seed, makes a random run of writes on
+//! the pc on s2 once s2 has removed the mac, the share; a random run of
+//! writes on the mac and the pc back on s1, the workspace, each machine
+//! writing the entry of its own session; then random redos, drops and
+//! further writes, the box linking `repo` or holding it in a copy; and,
+//! for some cases, once the conflict settles, every machine moves to a new
+//! service and back to s2. The writes cover entries' fields and moves, log
+//! lines, and every change of a workflow: its creation, rename and
+//! deletion, a status's addition in any group, rename, regrouping,
+//! marking, merge and removal, a transition's addition, marking and
+//! removal, and moving a status's entries.
 //!
-//! 1. every database holding `repo` holds it alike;
+//! The model records each write by the rows it changed in the writer's own
+//! database, by their global IDs: a rename changes a row, it doesn't make
+//! another, and a removal or merge records where its entries went. Once a
+//! closing redo has run, it checks five invariants, and again after the
+//! moves:
+//!
+//! 1. every machine holds `repo`, and every database holding it holds it
+//!    alike;
 //! 2. every write the workspace made after the first share is still there:
 //!    a redo keeps the workspace's value of anything both changed, a clash;
-//! 3. every write the share held is in the workspace, still listed in a
-//!    conflict open on every machine, or let go by an explicit `--drop`,
-//!    never only in a backup;
+//! 3. every write the share held is in the workspace, listed in the
+//!    conflict while it's open on every machine, or let go by an explicit
+//!    `--drop`; a settled conflict lists one kept as here only for a real
+//!    clash, as a name another row here took;
 //! 4. no command, redo or write, fails with a raw `STORAGE` or constraint
-//!    error;
-//! 5. a redo that leaves rows lists exactly what it left, a redo again
-//!    with nothing changed writes nothing, and what it left is written once
-//!    what it needs is made here.
+//!    error, and no conflict any machine raises is one;
+//! 5. a redo that leaves rows lists exactly those, on every machine; a redo
+//!    again with nothing changed writes nothing; a redo never waits on a
+//!    status the workspace removed into another, nor on an entry that only
+//!    a redo put in what it removes; and what it waits on, made here by
+//!    hand when only that makes it, is written once it's here.
 //!
-//! The fixed seeds 1 to 16 run in CI. `ORCNOTES_LATER_CASES=<n>` runs `n`
-//! more, from `ORCNOTES_LATER_SEED` on (1000 by default), on
+//! The fixed seeds run in CI. `ORCNOTES_LATER_CASES=<n>` runs `n` more,
+//! from `ORCNOTES_LATER_SEED` on (1000 by default), on
 //! `ORCNOTES_LATER_THREADS` threads (4 by default), and shrinks a failing
 //! case to a minimal one, printed to commit as a named test;
 //! `ORCNOTES_LATER_SHRINK=0` skips shrinking, and `ORCNOTES_LATER_VERBOSE`
@@ -54,7 +69,7 @@ impl Rng {
     }
 }
 
-/// The statuses of `work` a write names: the baseline's, and two only
+/// The statuses of `work` a write names: the baseline's, and those only
 /// writes add.
 const STATUSES: &[&str] = &[
     "todo",
@@ -63,7 +78,15 @@ const STATUSES: &[&str] = &[
     "needs-human",
     "review",
     "blocked",
+    "parked",
 ];
+
+/// The groups a status is added to or moved into.
+const GROUPS: &[&str] = &["todo", "in_progress", "waiting", "done"];
+
+/// The workflows besides `work` a write names: `side`, which the mac makes
+/// first, and those only writes make.
+const WORKFLOWS: &[&str] = &["side", "flow", "lane"];
 
 /// A write to `repo`.
 #[derive(Clone, Debug, PartialEq)]
@@ -75,13 +98,26 @@ pub enum Write {
     /// Moves an entry to `side`'s `open`.
     ToSide(u8),
     Log(String),
-    StatusAdd(String),
+    /// Adds a status to `work`, in a group.
+    StatusAdd(String, String),
     /// Removes a status of `work`, moving its entries to the second.
     StatusRemove(String, String),
     StatusRename(String, String),
+    /// Moves a status of `work` into a group.
+    StatusGroup(String, String),
+    /// Marks a status of `work` as needing the human, or not.
+    StatusNeedsHuman(String, bool),
+    /// Merges a status of `work` into the second.
+    StatusMerge(String, String),
     TransitionAdd(String, String),
     TransitionRemove(String, String),
-    DeleteSide,
+    /// Marks a transition of `work` as requiring a reason, or not.
+    TransitionSet(String, String, bool),
+    /// Moves every entry of a status of `work` to another.
+    MoveEntries(String, String),
+    WorkflowCreate(String),
+    WorkflowRename(String, String),
+    WorkflowDelete(String),
 }
 
 impl Write {
@@ -94,9 +130,9 @@ impl Write {
             Write::Status(e, status) => all(&["entry", "status", &entry(e), status]),
             Write::ToSide(e) => all(&["entry", "workflow", &entry(e), "side", "--status", "open"]),
             Write::Log(text) => all(&["log", "add", text, "--no-promise"]),
-            Write::StatusAdd(name) => all(&[
-                "workflow", "status", "add", "work", name, "--group", "waiting",
-            ]),
+            Write::StatusAdd(name, group) => {
+                all(&["workflow", "status", "add", "work", name, "--group", group])
+            }
             Write::StatusRemove(name, to) => all(&[
                 "workflow",
                 "status",
@@ -111,6 +147,24 @@ impl Write {
             Write::StatusRename(from, to) => {
                 all(&["workflow", "status", "rename", "work", from, to])
             }
+            Write::StatusGroup(name, group) => {
+                all(&["workflow", "status", "set", "work", name, "--group", group])
+            }
+            Write::StatusNeedsHuman(name, needs) => all(&[
+                "workflow",
+                "status",
+                "set",
+                "work",
+                name,
+                if *needs {
+                    "--needs-human"
+                } else {
+                    "--not-needs-human"
+                },
+            ]),
+            Write::StatusMerge(name, into) => all(&[
+                "workflow", "status", "merge", "work", name, "--into", into, "--reason", "Model.",
+            ]),
             Write::TransitionAdd(from, to) => all(&[
                 "workflow",
                 "transition",
@@ -131,42 +185,96 @@ impl Write {
                 "--to",
                 to,
             ]),
-            Write::DeleteSide => all(&["workflow", "delete", "side"]),
+            Write::TransitionSet(from, to, requires) => all(&[
+                "workflow",
+                "transition",
+                "set",
+                "work",
+                "--from",
+                from,
+                "--to",
+                to,
+                if *requires {
+                    "--requires-reason"
+                } else {
+                    "--not-requires-reason"
+                },
+            ]),
+            Write::MoveEntries(from, to) => all(&[
+                "workflow",
+                "move-entries",
+                "--from",
+                &format!("work:{from}"),
+                "--to",
+                &format!("work:{to}"),
+                "--reason",
+                "Model.",
+            ]),
+            Write::WorkflowCreate(name) => all(&["workflow", "create", name]),
+            Write::WorkflowRename(from, to) => all(&["workflow", "rename", from, to]),
+            Write::WorkflowDelete(name) => all(&["workflow", "delete", name]),
         }
     }
 
-    fn random(rng: &mut Rng, entries: &[u8], text: &mut usize) -> Write {
+    /// A random write, of `entry` when it writes an entry: the writer's
+    /// own.
+    fn random(rng: &mut Rng, entry: u8, text: &mut usize) -> Write {
         let mut fresh = |kind: &str| {
             *text += 1;
             format!("{kind} {text}")
         };
-        let entry = entries[rng.below(entries.len())];
-        match rng.below(11) {
+        let status = |rng: &mut Rng| rng.pick(STATUSES).to_owned();
+        match rng.below(18) {
             0 => Write::Title(entry, fresh("Title")),
             1 => Write::Body(entry, fresh("Body")),
-            2 | 3 => Write::Status(entry, rng.pick(STATUSES).to_owned()),
+            2 | 3 => Write::Status(entry, status(rng)),
             4 => Write::ToSide(entry),
             5 => Write::Log(fresh("Line")),
-            6 => Write::StatusAdd(rng.pick(STATUSES).to_owned()),
-            7 => Write::StatusRemove(rng.pick(STATUSES).to_owned(), rng.pick(STATUSES).to_owned()),
-            8 => Write::StatusRename(rng.pick(STATUSES).to_owned(), rng.pick(STATUSES).to_owned()),
-            9 if rng.chance(50) => {
-                Write::TransitionAdd(rng.pick(STATUSES).to_owned(), rng.pick(STATUSES).to_owned())
+            6 => Write::StatusAdd(status(rng), rng.pick(GROUPS).to_owned()),
+            7 => Write::StatusRemove(status(rng), status(rng)),
+            8 | 9 => Write::StatusRename(status(rng), status(rng)),
+            10 => {
+                let from = if rng.chance(15) {
+                    "any".to_owned()
+                } else {
+                    status(rng)
+                };
+                if rng.chance(50) {
+                    Write::TransitionAdd(from, status(rng))
+                } else {
+                    Write::TransitionRemove(from, status(rng))
+                }
             }
-            9 => Write::TransitionRemove(
-                rng.pick(STATUSES).to_owned(),
-                rng.pick(STATUSES).to_owned(),
+            11 => Write::TransitionSet(status(rng), status(rng), rng.chance(50)),
+            12 if rng.chance(70) => Write::StatusGroup(status(rng), rng.pick(GROUPS).to_owned()),
+            12 => Write::StatusNeedsHuman(status(rng), rng.chance(50)),
+            13 => Write::StatusMerge(status(rng), status(rng)),
+            14 => Write::MoveEntries(status(rng), status(rng)),
+            15 => Write::WorkflowCreate(rng.pick(WORKFLOWS).to_owned()),
+            16 => Write::WorkflowRename(
+                rng.pick(WORKFLOWS).to_owned(),
+                rng.pick(WORKFLOWS).to_owned(),
             ),
-            _ => Write::DeleteSide,
+            _ => Write::WorkflowDelete(rng.pick(WORKFLOWS).to_owned()),
         }
     }
 }
 
-/// Which machine writes, back on s1: the mac in s1, or the pc in p1.
+/// Which machine writes, back on s1: the mac in s1, writing e1, or the pc
+/// in p1, writing e2.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum By {
     Mac,
     Pc,
+}
+
+impl By {
+    fn entry(self) -> u8 {
+        match self {
+            By::Mac => 1,
+            By::Pc => 2,
+        }
+    }
 }
 
 /// What happens once every machine is back on s1 and caught up.
@@ -177,13 +285,15 @@ pub enum Step {
     Drop,
 }
 
-/// A case: the share's writes, the workspace's, and what follows.
-#[derive(Clone, Debug, PartialEq)]
+/// A case: the share's writes, the workspace's, what follows, and whether
+/// every machine moves to a new service and back to s2 once it settles.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Case {
     pub box_links: bool,
     pub on_s2: Vec<Write>,
     pub after_return: Vec<(By, Write)>,
     pub then: Vec<Step>,
+    pub moves: bool,
 }
 
 impl Case {
@@ -192,17 +302,13 @@ impl Case {
         let mut text = 0;
         let box_links = rng.chance(50);
         let on_s2 = (0..1 + rng.below(5))
-            .map(|_| Write::random(&mut rng, &[2, 2, 1], &mut text))
+            .map(|_| Write::random(&mut rng, 2, &mut text))
             .collect();
         let by = |rng: &mut Rng| if rng.chance(60) { By::Mac } else { By::Pc };
-        let entries = |by: By| match by {
-            By::Mac => &[1, 1, 2][..],
-            By::Pc => &[2, 2, 1][..],
-        };
         let after_return = (0..rng.below(4))
             .map(|_| {
                 let who = by(&mut rng);
-                (who, Write::random(&mut rng, entries(who), &mut text))
+                (who, Write::random(&mut rng, who.entry(), &mut text))
             })
             .collect();
         let then = (0..1 + rng.below(4))
@@ -211,21 +317,30 @@ impl Case {
                 5 => Step::Drop,
                 _ => {
                     let who = by(&mut rng);
-                    Step::Write(who, Write::random(&mut rng, entries(who), &mut text))
+                    Step::Write(who, Write::random(&mut rng, who.entry(), &mut text))
                 }
             })
             .collect();
+        let moves = rng.chance(30);
         Case {
             box_links,
             on_s2,
             after_return,
             then,
+            moves,
         }
     }
 
-    /// The cases one step smaller: each with one write or step fewer.
+    /// The cases one step smaller: each with one write or step fewer, or
+    /// without the moves.
     fn smaller(&self) -> Vec<Case> {
         let mut found = Vec::new();
+        if self.moves {
+            found.push(Case {
+                moves: false,
+                ..self.clone()
+            });
+        }
         for at in 0..self.on_s2.len() {
             let mut case = self.clone();
             case.on_s2.remove(at);
@@ -245,125 +360,411 @@ impl Case {
     }
 }
 
+/// A status, by its workflow's global ID.
+#[derive(Clone, Debug, PartialEq)]
+struct StatusRow {
+    workflow: String,
+    name: String,
+    group: String,
+    needs_human: String,
+}
+
+/// A transition, by its workflow's and statuses' global IDs.
+#[derive(Clone, Debug, PartialEq)]
+struct TransitionRow {
+    workflow: String,
+    from: Option<String>,
+    to: String,
+    requires_reason: String,
+}
+
+/// An entry, its status by global ID.
+#[derive(Clone, Debug, PartialEq)]
+struct EntryRow {
+    title: String,
+    body: String,
+    status: String,
+}
+
+/// What a database holds of `repo` that the model judges, by global ID.
+#[derive(Clone, Debug, Default)]
+struct State {
+    workflows: BTreeMap<String, String>,
+    statuses: BTreeMap<String, StatusRow>,
+    transitions: BTreeMap<String, TransitionRow>,
+    entries: BTreeMap<u8, EntryRow>,
+}
+
+impl State {
+    /// `env`'s own database's.
+    fn of(env: &Env) -> State {
+        let conn = rusqlite::Connection::open(env.data.join("orcnotes.db")).unwrap();
+        let Ok(workspace) =
+            conn.query_row("SELECT id FROM workspaces WHERE name = 'repo'", [], |row| {
+                row.get::<_, i64>(0)
+            })
+        else {
+            return State::default();
+        };
+        let rows = |sql: &str, width: usize| -> Vec<Vec<Option<String>>> {
+            let mut stmt = conn.prepare(sql).unwrap();
+            stmt.query_map([workspace], |row| {
+                (0..width)
+                    .map(|at| {
+                        Ok(match row.get_ref(at)? {
+                            rusqlite::types::ValueRef::Null => None,
+                            rusqlite::types::ValueRef::Integer(n) => Some(n.to_string()),
+                            rusqlite::types::ValueRef::Text(text) => {
+                                Some(String::from_utf8_lossy(text).into_owned())
+                            }
+                            other => Some(format!("{other:?}")),
+                        })
+                    })
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+        };
+        let text = |value: &Option<String>| value.clone().unwrap_or_default();
+        let mut state = State::default();
+        for row in rows("SELECT gid, name FROM workflows WHERE workspace_id = ?1", 2) {
+            state.workflows.insert(text(&row[0]), text(&row[1]));
+        }
+        for row in rows(
+            "SELECT s.gid, w.gid, s.name, s.status_group, s.needs_human
+               FROM statuses s JOIN workflows w ON w.id = s.workflow_id
+              WHERE w.workspace_id = ?1",
+            5,
+        ) {
+            state.statuses.insert(
+                text(&row[0]),
+                StatusRow {
+                    workflow: text(&row[1]),
+                    name: text(&row[2]),
+                    group: text(&row[3]),
+                    needs_human: text(&row[4]),
+                },
+            );
+        }
+        for row in rows(
+            "SELECT t.gid, w.gid, a.gid, b.gid, t.requires_reason
+               FROM transitions t JOIN workflows w ON w.id = t.workflow_id
+               LEFT JOIN statuses a ON a.id = t.from_status_id
+               JOIN statuses b ON b.id = t.to_status_id
+              WHERE w.workspace_id = ?1",
+            5,
+        ) {
+            state.transitions.insert(
+                text(&row[0]),
+                TransitionRow {
+                    workflow: text(&row[1]),
+                    from: row[2].clone(),
+                    to: text(&row[3]),
+                    requires_reason: text(&row[4]),
+                },
+            );
+        }
+        for row in rows(
+            "SELECT e.number, e.title, IFNULL(e.body, ''), s.gid
+               FROM entries e JOIN statuses s ON s.id = e.status_id
+              WHERE e.workspace_id = ?1",
+            4,
+        ) {
+            state.entries.insert(
+                text(&row[0]).parse().unwrap(),
+                EntryRow {
+                    title: text(&row[1]),
+                    body: text(&row[2]),
+                    status: text(&row[3]),
+                },
+            );
+        }
+        state
+    }
+
+    fn holds(&self, table: &str, gid: &str) -> bool {
+        match table {
+            "workflows" => self.workflows.contains_key(gid),
+            "statuses" => self.statuses.contains_key(gid),
+            _ => self.transitions.contains_key(gid),
+        }
+    }
+
+    /// The value of `column` of the row `gid` of `table`.
+    fn value(&self, table: &str, gid: &str, column: &str) -> Option<String> {
+        match (table, column) {
+            ("workflows", _) => self.workflows.get(gid).cloned(),
+            ("statuses", "name") => self.statuses.get(gid).map(|row| row.name.clone()),
+            ("statuses", "status_group") => self.statuses.get(gid).map(|row| row.group.clone()),
+            ("statuses", _) => self.statuses.get(gid).map(|row| row.needs_human.clone()),
+            _ => self
+                .transitions
+                .get(gid)
+                .map(|row| row.requires_reason.clone()),
+        }
+    }
+
+    /// The status of the workflow `workflow` named `name`.
+    fn status_named(&self, workflow: &str, name: &str) -> Option<String> {
+        self.statuses
+            .iter()
+            .find(|(_, row)| row.workflow == workflow && row.name.eq_ignore_ascii_case(name))
+            .map(|(gid, _)| gid.clone())
+    }
+
+    fn workflow_named(&self, name: &str) -> Option<String> {
+        self.workflows
+            .iter()
+            .find(|(_, held)| held.eq_ignore_ascii_case(name))
+            .map(|(gid, _)| gid.clone())
+    }
+
+    /// A status in words, as the redo names it.
+    fn status_label(&self, gid: &str) -> String {
+        self.statuses.get(gid).map_or_else(
+            || format!("status {gid}"),
+            |row| {
+                format!(
+                    "status {} of workflow {}",
+                    row.name,
+                    self.workflows
+                        .get(&row.workflow)
+                        .cloned()
+                        .unwrap_or_default()
+                )
+            },
+        )
+    }
+}
+
+/// A write the model judges, by the rows it changed.
+#[derive(Clone, Debug, PartialEq)]
+enum Fact {
+    /// An entry's title or body set.
+    Field {
+        entry: u8,
+        field: &'static str,
+        value: String,
+    },
+    /// An entry moved into the status `status` by a write of it.
+    Moved {
+        entry: u8,
+        status: String,
+    },
+    Line(String),
+    Added {
+        table: &'static str,
+        gid: String,
+    },
+    /// A row removed: its name then, and for a status removed or merged,
+    /// where its entries went.
+    Removed {
+        table: &'static str,
+        gid: String,
+        name: String,
+        to: Option<String>,
+    },
+    Set {
+        table: &'static str,
+        gid: String,
+        column: &'static str,
+        value: String,
+    },
+}
+
+impl Fact {
+    /// What a later write of the same thing replaces it by.
+    fn key(&self) -> String {
+        match self {
+            Fact::Field { entry, field, .. } => format!("e{entry} {field}"),
+            Fact::Moved { entry, .. } => format!("e{entry} status"),
+            Fact::Line(text) => format!("line {text}"),
+            Fact::Added { gid, .. } | Fact::Removed { gid, .. } => gid.clone(),
+            Fact::Set { gid, column, .. } => format!("{gid} {column}"),
+        }
+    }
+
+    /// The row it changed, for a row.
+    fn row(&self) -> Option<&str> {
+        match self {
+            Fact::Added { gid, .. } | Fact::Removed { gid, .. } | Fact::Set { gid, .. } => {
+                Some(gid)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The last fact of each key, in order of their keys.
+fn last(facts: &[Fact]) -> BTreeMap<String, Fact> {
+    facts
+        .iter()
+        .map(|fact| (fact.key(), fact.clone()))
+        .collect()
+}
+
 /// What the writes that went through did, as the model needs it.
 #[derive(Default, Debug)]
 struct Model {
-    /// The workspace's last value of each entry field it wrote, `title`,
-    /// `body` or `status`, a status as `workflow:status`.
-    here: BTreeMap<(u8, &'static str), String>,
-    /// The share's last value of each entry field it wrote.
-    share: BTreeMap<(u8, &'static str), String>,
-    /// The log lines each wrote.
-    here_lines: Vec<String>,
-    share_lines: Vec<String>,
-    /// Where the workspace's removals and renames of a status of `work`
-    /// sent its entries, by status, in order.
-    here_moved: Vec<(String, String)>,
-    share_moved: Vec<(String, String)>,
-    /// The status names each added to `work`, and each touched in any way:
-    /// added, removed, or renamed from or to.
-    here_added: BTreeSet<String>,
-    share_added: BTreeSet<String>,
-    here_touched: BTreeSet<String>,
-    share_touched: BTreeSet<String>,
-    /// The transitions each removed, and those each added, of `work`.
-    here_removed_transitions: BTreeSet<(String, String)>,
-    share_removed_transitions: BTreeSet<(String, String)>,
-    here_added_transitions: BTreeSet<(String, String)>,
-    share_added_transitions: BTreeSet<(String, String)>,
-    /// The statuses of `work` the share removed.
-    share_removed: BTreeSet<String>,
-    /// Whether either deleted `side`.
-    side_deleted: bool,
+    /// The workspace's writes after the first share, and the share's.
+    here: Vec<Fact>,
+    share: Vec<Fact>,
+    /// Each status a write of the workspace put an entry in, a removal's
+    /// or merge's included, in order.
+    here_placed: Vec<(u8, String)>,
+    /// What the pc held at the first share, and at the end of its writes
+    /// on s2.
+    base: State,
+    share_state: State,
     /// Whether a drop settled the share's conflict.
     dropped: bool,
+    /// Every workflow's last name and status any write saw, by global ID.
+    known_workflows: BTreeMap<String, String>,
+    known_statuses: BTreeMap<String, StatusRow>,
     /// What broke an invariant along the way.
     broken: Vec<String>,
 }
 
 impl Model {
-    fn record(&mut self, share: bool, write: &Write) {
-        if share && let Write::StatusRemove(name, _) = write {
-            self.share_removed.insert(name.clone());
-        }
-        let (fields, lines, moved, added, touched, removed, added_transitions) = if share {
-            (
-                &mut self.share,
-                &mut self.share_lines,
-                &mut self.share_moved,
-                &mut self.share_added,
-                &mut self.share_touched,
-                &mut self.share_removed_transitions,
-                &mut self.share_added_transitions,
-            )
-        } else {
-            (
-                &mut self.here,
-                &mut self.here_lines,
-                &mut self.here_moved,
-                &mut self.here_added,
-                &mut self.here_touched,
-                &mut self.here_removed_transitions,
-                &mut self.here_added_transitions,
-            )
-        };
-        let move_entries =
-            |fields: &mut BTreeMap<(u8, &'static str), String>, from: &str, to: &str| {
-                for ((_, field), value) in fields.iter_mut() {
-                    if *field == "status" && *value == format!("work:{from}") {
-                        *value = format!("work:{to}");
+    /// Records `write`, which went through, from what the writer's own
+    /// database held before and after it.
+    fn record(&mut self, share: bool, write: &Write, before: &State, after: &State) {
+        self.note(before);
+        self.note(after);
+        let mut facts = Vec::new();
+        for (number, now) in &after.entries {
+            let then = before.entries.get(number);
+            if then.map(|row| &row.status) != Some(&now.status) && !share {
+                self.here_placed.push((*number, now.status.clone()));
+            }
+            let explicit = match write {
+                Write::Title(entry, _) | Write::Body(entry, _) => {
+                    let (field, held, was) = if matches!(write, Write::Title(..)) {
+                        ("title", &now.title, then.map(|row| &row.title))
+                    } else {
+                        ("body", &now.body, then.map(|row| &row.body))
+                    };
+                    if entry == number && was != Some(held) {
+                        facts.push(Fact::Field {
+                            entry: *number,
+                            field,
+                            value: held.clone(),
+                        });
                     }
+                    false
                 }
+                Write::Status(entry, _) | Write::ToSide(entry) => entry == number,
+                Write::MoveEntries(..) => true,
+                _ => false,
             };
-        match write {
-            Write::Title(e, text) => {
-                fields.insert((*e, "title"), text.clone());
+            if explicit && then.map(|row| &row.status) != Some(&now.status) {
+                facts.push(Fact::Moved {
+                    entry: *number,
+                    status: now.status.clone(),
+                });
             }
-            Write::Body(e, text) => {
-                fields.insert((*e, "body"), text.clone());
+        }
+        if let Write::Log(text) = write {
+            facts.push(Fact::Line(text.clone()));
+        }
+        for (gid, name) in &before.workflows {
+            match after.workflows.get(gid) {
+                None => facts.push(Fact::Removed {
+                    table: "workflows",
+                    gid: gid.clone(),
+                    name: name.clone(),
+                    to: None,
+                }),
+                Some(now) if now != name => facts.push(Fact::Set {
+                    table: "workflows",
+                    gid: gid.clone(),
+                    column: "name",
+                    value: now.clone(),
+                }),
+                Some(_) => {}
             }
-            Write::Status(e, status) => {
-                fields.insert((*e, "status"), format!("work:{status}"));
+        }
+        for gid in after.workflows.keys() {
+            if !before.workflows.contains_key(gid) {
+                facts.push(Fact::Added {
+                    table: "workflows",
+                    gid: gid.clone(),
+                });
             }
-            Write::ToSide(e) => {
-                fields.insert((*e, "status"), "side:open".to_owned());
-            }
-            Write::Log(text) => lines.push(text.clone()),
-            Write::StatusAdd(name) => {
-                added.insert(name.clone());
-                touched.insert(name.clone());
-            }
-            Write::StatusRemove(name, to) => {
-                move_entries(fields, name, to);
-                moved.push((name.clone(), to.clone()));
-                added.remove(name);
-                touched.insert(name.clone());
-            }
-            Write::StatusRename(from, to) => {
-                move_entries(fields, from, to);
-                moved.push((from.clone(), to.clone()));
-                if added.remove(from) {
-                    added.insert(to.clone());
-                }
-                touched.insert(from.clone());
-                touched.insert(to.clone());
-            }
-            Write::TransitionAdd(from, to) => {
-                added_transitions.insert((from.clone(), to.clone()));
-                removed.remove(&(from.clone(), to.clone()));
-            }
-            Write::TransitionRemove(from, to) => {
-                removed.insert((from.clone(), to.clone()));
-                added_transitions.remove(&(from.clone(), to.clone()));
-            }
-            Write::DeleteSide => {
-                self.side_deleted = true;
-                for ((_, field), value) in fields.iter_mut() {
-                    if *field == "status" && value.starts_with("side:") {
-                        *value = "side:?".to_owned();
+        }
+        for (gid, row) in &before.statuses {
+            let Some(now) = after.statuses.get(gid) else {
+                let to = match write {
+                    Write::StatusRemove(name, to) | Write::StatusMerge(name, to)
+                        if name.eq_ignore_ascii_case(&row.name) =>
+                    {
+                        after.status_named(&row.workflow, to)
                     }
+                    _ => None,
+                };
+                facts.push(Fact::Removed {
+                    table: "statuses",
+                    gid: gid.clone(),
+                    name: row.name.clone(),
+                    to,
+                });
+                continue;
+            };
+            for (column, was, held) in [
+                ("name", &row.name, &now.name),
+                ("status_group", &row.group, &now.group),
+                ("needs_human", &row.needs_human, &now.needs_human),
+            ] {
+                if was != held {
+                    facts.push(Fact::Set {
+                        table: "statuses",
+                        gid: gid.clone(),
+                        column,
+                        value: held.clone(),
+                    });
                 }
             }
+        }
+        for gid in after.statuses.keys() {
+            if !before.statuses.contains_key(gid) {
+                facts.push(Fact::Added {
+                    table: "statuses",
+                    gid: gid.clone(),
+                });
+            }
+        }
+        for (gid, row) in &before.transitions {
+            match after.transitions.get(gid) {
+                None => facts.push(Fact::Removed {
+                    table: "transitions",
+                    gid: gid.clone(),
+                    name: String::new(),
+                    to: None,
+                }),
+                Some(now) if now.requires_reason != row.requires_reason => {
+                    facts.push(Fact::Set {
+                        table: "transitions",
+                        gid: gid.clone(),
+                        column: "requires_reason",
+                        value: now.requires_reason.clone(),
+                    });
+                }
+                Some(_) => {}
+            }
+        }
+        for gid in after.transitions.keys() {
+            if !before.transitions.contains_key(gid) {
+                facts.push(Fact::Added {
+                    table: "transitions",
+                    gid: gid.clone(),
+                });
+            }
+        }
+        if share {
+            self.share.extend(facts);
+        } else {
+            self.here.extend(facts);
         }
     }
 
@@ -376,11 +777,145 @@ impl Model {
                 .push(format!("4: {what} failed with {code}: {message}"));
         }
     }
+
+    /// Where a removal of the status `gid` sent its entries, the
+    /// workspace's first.
+    fn removed_to(&self, gid: &str) -> Option<Option<String>> {
+        let of = |facts: &[Fact]| {
+            facts.iter().rev().find_map(|fact| match fact {
+                Fact::Removed {
+                    table: "statuses",
+                    gid: removed,
+                    to,
+                    ..
+                } if removed == gid => Some(to.clone()),
+                _ => None,
+            })
+        };
+        of(&self.here).or_else(|| of(&self.share))
+    }
+
+    fn share_removed(&self, gid: &str) -> bool {
+        self.share
+            .iter()
+            .any(|fact| matches!(fact, Fact::Removed { gid: removed, .. } if removed == gid))
+    }
+
+    /// Notes every workflow's name and status `state` holds, so a row
+    /// gone since is still known by name.
+    fn note(&mut self, state: &State) {
+        self.known_workflows.extend(state.workflows.clone());
+        self.known_statuses.extend(state.statuses.clone());
+    }
+
+    /// The workflows here that the workflow `gid` is: itself, or one here
+    /// by its name, made again by hand or the share's added one standing
+    /// for the workspace's, unless the share removed that one.
+    fn workflows_in(&self, end: &State, gid: &str) -> BTreeSet<String> {
+        if end.workflows.contains_key(gid) {
+            return BTreeSet::from([gid.to_owned()]);
+        }
+        self.known_workflows
+            .get(gid)
+            .and_then(|name| end.workflow_named(name))
+            .filter(|here| !self.share_removed(here))
+            .into_iter()
+            .collect()
+    }
+
+    /// The statuses here that the status `gid` is: itself; one here by its
+    /// name in its workflow, unless the share removed that one (R10-M3);
+    /// or, for one a removal or merge took away, where it sent its
+    /// entries, the workspace's removal first, followed on (R10-M2).
+    fn statuses_in(&self, end: &State, gid: &str) -> BTreeSet<String> {
+        let mut found = BTreeSet::new();
+        let mut at = gid.to_owned();
+        let mut seen = BTreeSet::new();
+        while seen.insert(at.clone()) {
+            if end.statuses.contains_key(&at) {
+                found.insert(at);
+                break;
+            }
+            if let Some(row) = self.known_statuses.get(&at) {
+                for workflow in self.workflows_in(end, &row.workflow) {
+                    if let Some(here) = end.status_named(&workflow, &row.name)
+                        && !self.share_removed(&here)
+                    {
+                        found.insert(here);
+                    }
+                }
+            }
+            match self.removed_to(&at) {
+                Some(Some(to)) => at = to,
+                _ => break,
+            }
+        }
+        found
+    }
+
+    /// Whether `end` holds the share's `fact`, or what stands for it.
+    fn holds(&self, end: &State, fact: &Fact, line: &dyn Fn(&str) -> bool) -> bool {
+        match fact {
+            Fact::Field {
+                entry,
+                field,
+                value,
+            } => end.entries.get(entry).is_some_and(|row| {
+                (if *field == "title" {
+                    &row.title
+                } else {
+                    &row.body
+                }) == value
+            }),
+            Fact::Moved { entry, status } => end
+                .entries
+                .get(entry)
+                .is_some_and(|row| self.statuses_in(end, status).contains(&row.status)),
+            Fact::Line(text) => line(text),
+            Fact::Added { table, gid } => {
+                end.holds(table, gid)
+                    || match *table {
+                        "workflows" => !self.workflows_in(end, gid).is_empty(),
+                        // Standing for a row by name, not by a removal.
+                        "statuses" => self.known_statuses.get(gid).is_some_and(|row| {
+                            self.statuses_in(end, gid)
+                                .iter()
+                                .any(|here| end.statuses[here].name.eq_ignore_ascii_case(&row.name))
+                        }),
+                        _ => self.share_state.transitions.get(gid).is_some_and(|row| {
+                            let workflows = self.workflows_in(end, &row.workflow);
+                            let from = row.from.as_ref().map(|from| self.statuses_in(end, from));
+                            let to = self.statuses_in(end, &row.to);
+                            end.transitions.values().any(|here| {
+                                workflows.contains(&here.workflow)
+                                    && to.contains(&here.to)
+                                    && match (&from, &here.from) {
+                                        (None, None) => true,
+                                        (Some(from), Some(held)) => from.contains(held),
+                                        _ => false,
+                                    }
+                            })
+                        }),
+                    }
+            }
+            Fact::Removed { table, gid, .. } => !end.holds(table, gid),
+            Fact::Set {
+                table,
+                gid,
+                column,
+                value,
+            } => end
+                .value(table, gid, column)
+                .is_none_or(|held| held == *value),
+        }
+    }
 }
 
 /// Runs `write` on `env` in `session`, settling the pending checkpoint a
-/// write may wait on first; whether it went through.
+/// write may wait on first, and records it when it goes through; whether
+/// it did.
 fn run_write(model: &RefCell<Model>, env: &Env, session: &str, share: bool, write: &Write) -> bool {
+    let before = State::of(env);
     let args = write.args();
     let mut all = vec!["--session", session];
     all.extend(args.iter().map(String::as_str));
@@ -413,12 +948,12 @@ fn run_write(model: &RefCell<Model>, env: &Env, session: &str, share: bool, writ
             }
         );
     }
+    let after = State::of(env);
     let mut model = model.borrow_mut();
     model.check_outcome(&format!("{all:?}"), &outcome);
     let ok = outcome["ok"] == true;
-    // A write that gives an entry what it already has changes nothing.
-    if ok && outcome["data"]["changed"] != false {
-        model.record(share, write);
+    if ok {
+        model.record(share, write, &before, &after);
     }
     ok
 }
@@ -438,21 +973,22 @@ fn is_open(conflict: &Value) -> bool {
     conflict["settled"].is_null()
 }
 
-/// The rows and values `conflict`'s share lists that wait on something.
-fn waiting(conflict: &Value) -> Vec<String> {
-    let mut found = Vec::new();
-    for lacked in conflict["share"]["lacked"].as_array().into_iter().flatten() {
+fn items<'a>(conflict: &'a Value, kind: &str) -> impl Iterator<Item = &'a Value> {
+    conflict["share"][kind].as_array().into_iter().flatten()
+}
+
+/// The rows and values `conflict`'s share lists that wait on something, as
+/// a redo names them.
+fn waiting(conflict: &Value) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for lacked in items(conflict, "lacked") {
         if lacked.get("needs").is_some() {
-            found.push(lacked["what"].as_str().unwrap_or_default().to_owned());
+            found.insert(lacked["what"].as_str().unwrap_or_default().to_owned());
         }
     }
-    for changed in conflict["share"]["changed"]
-        .as_array()
-        .into_iter()
-        .flatten()
-    {
+    for changed in items(conflict, "changed") {
         if changed.get("needs").is_some() {
-            found.push(format!(
+            found.insert(format!(
                 "{} {}",
                 changed["what"].as_str().unwrap_or_default(),
                 changed["field"].as_str().unwrap_or_default()
@@ -460,6 +996,49 @@ fn waiting(conflict: &Value) -> Vec<String> {
         }
     }
     found
+}
+
+/// Whether `conflict` lists the share's `fact`.
+fn lists(conflict: &Value, fact: &Fact) -> bool {
+    let changed = |test: &dyn Fn(&str, &str) -> bool| {
+        items(conflict, "changed").any(|item| {
+            test(
+                item["what"].as_str().unwrap_or_default(),
+                item["field"].as_str().unwrap_or_default(),
+            )
+        })
+    };
+    let lacked = |test: &dyn Fn(&str, &str) -> bool| {
+        items(conflict, "lacked").any(|item| {
+            test(
+                item["table"].as_str().unwrap_or_default(),
+                item["what"].as_str().unwrap_or_default(),
+            )
+        })
+    };
+    let prefix = |table: &str| match table {
+        "workflows" => "workflow ",
+        "statuses" => "status ",
+        _ => "transition ",
+    };
+    match fact {
+        Fact::Field { entry, field, .. } => {
+            changed(&|what, listed| what == format!("e{entry}") && listed == *field)
+        }
+        Fact::Moved { entry, .. } => {
+            changed(&|what, field| {
+                what == format!("e{entry}") && (field == "status" || field == "workflow")
+            }) || lacked(&|table, what| {
+                table == "entry_versions" && what.starts_with(&format!("e{entry} "))
+            })
+        }
+        Fact::Line(text) => lacked(&|table, what| table == "log_lines" && what.ends_with(text)),
+        Fact::Added { table, .. } => lacked(&|listed, _| listed == *table),
+        Fact::Removed { table, .. } => {
+            changed(&|what, field| field == "removed" && what.starts_with(prefix(table)))
+        }
+        Fact::Set { column, .. } => changed(&|_, field| field == *column),
+    }
 }
 
 /// What every database holding `repo` holds, but its conflicts: invariant
@@ -513,7 +1092,7 @@ fn redo(machines: &OnS1, model: &RefCell<Model>) -> bool {
                 .unwrap_or_default()
         );
     }
-    let left: Vec<String> = settled["data"]["left"]
+    let left: BTreeSet<String> = settled["data"]["left"]
         .as_array()
         .into_iter()
         .flatten()
@@ -529,7 +1108,7 @@ fn redo(machines: &OnS1, model: &RefCell<Model>) -> bool {
         let listed = shown.as_ref().map(waiting).unwrap_or_default();
         let still = shown.as_ref().is_some_and(is_open);
         open.push(still);
-        if still != !left.is_empty() || listed.len() != left.len() {
+        if still != !left.is_empty() || listed != left {
             model.borrow_mut().broken.push(format!(
                 "5: the redo left {left:?}, but {name} lists {} as {listed:?}: {}",
                 if still { "it open" } else { "it settled" },
@@ -560,10 +1139,135 @@ fn drop_it(machines: &OnS1, model: &RefCell<Model>) {
     machines.sync_all();
 }
 
-/// Redoes until the conflict settles, re-creating by hand each status or
-/// workflow it says no share brings; checks a redo again with nothing
-/// changed writes nothing, and that each re-creation lets the redo write
-/// what waited on it.
+/// Judges each thing the open conflict waits on that no share here brings:
+/// a status the workspace removed into another, or an entry only a redo
+/// put in a status the redo removes, breaks invariant 5; a workflow the
+/// workspace deleted, or a status of one, only a person can make again.
+/// What to make here by hand, as the mac's arguments.
+fn judge_needs(
+    machines: &OnS1,
+    model: &RefCell<Model>,
+    conflict: &Value,
+) -> Vec<(String, Vec<Vec<String>>)> {
+    let here = State::of(&machines.pc);
+    let mut made = Vec::new();
+    for item in items(conflict, "lacked").chain(items(conflict, "changed")) {
+        let what = item["what"].as_str().unwrap_or_default();
+        for need in item["needs"].as_array().into_iter().flatten() {
+            if !need["held_by"].is_null() {
+                continue;
+            }
+            let need = need["what"].as_str().unwrap_or_default().to_owned();
+            let words: Vec<&str> = need.split(' ').collect();
+            let mut model = model.borrow_mut();
+            match words[..] {
+                ["status", name, "of", "workflow", workflow] => {
+                    let removed_into = here.workflow_named(workflow).and_then(|held| {
+                        model.here.iter().find_map(|fact| match fact {
+                            Fact::Removed {
+                                table: "statuses",
+                                gid,
+                                name: removed,
+                                to: Some(to),
+                            } if removed.eq_ignore_ascii_case(name)
+                                && model
+                                    .base
+                                    .statuses
+                                    .get(gid)
+                                    .or_else(|| here.statuses.get(gid))
+                                    .is_none_or(|row| row.workflow == held) =>
+                            {
+                                Some(here.status_label(to))
+                            }
+                            _ => None,
+                        })
+                    });
+                    if let Some(into) = removed_into {
+                        model.broken.push(format!(
+                            "5: {what} waits on {need}, which the workspace removed into {into}"
+                        ));
+                    } else {
+                        // A workflow made here with no done status takes
+                        // this one as its done status, reached from any.
+                        let held = here.workflow_named(workflow);
+                        let mut commands = Vec::new();
+                        if held.is_none() {
+                            commands.push(words_of(&["workflow", "create", workflow]));
+                        }
+                        let has_done = held.is_some_and(|held| {
+                            here.statuses
+                                .values()
+                                .any(|row| row.workflow == held && row.group == "done")
+                        });
+                        if has_done {
+                            commands.push(words_of(&[
+                                "workflow", "status", "add", workflow, name, "--group", "waiting",
+                            ]));
+                        } else {
+                            commands.push(words_of(&[
+                                "workflow", "status", "add", workflow, name, "--group", "done",
+                            ]));
+                            commands.push(words_of(&[
+                                "workflow",
+                                "transition",
+                                "add",
+                                workflow,
+                                "--from",
+                                "any",
+                                "--to",
+                                name,
+                            ]));
+                        }
+                        made.push((need.clone(), commands));
+                    }
+                }
+                ["workflow", workflow] => made.push((
+                    need.clone(),
+                    vec![words_of(&["workflow", "create", workflow])],
+                )),
+                [entry, "here,", "which", "names", "it"] => {
+                    let Some(number) = entry.strip_prefix('e').and_then(|n| n.parse::<u8>().ok())
+                    else {
+                        continue;
+                    };
+                    let Some(status) = here.entries.get(&number).map(|row| row.status.clone())
+                    else {
+                        continue;
+                    };
+                    let placed = model
+                        .here_placed
+                        .iter()
+                        .rev()
+                        .find(|(placed, _)| *placed == number)
+                        .map(|(_, status)| status.clone())
+                        .or_else(|| {
+                            model
+                                .base
+                                .entries
+                                .get(&number)
+                                .map(|row| row.status.clone())
+                        });
+                    if placed.as_ref() != Some(&status) && here.status_label(&status) == what {
+                        model.broken.push(format!(
+                            "5: the removal of {what} waits on {entry}, which only a redo put there"
+                        ));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    made
+}
+
+fn words_of(words: &[&str]) -> Vec<String> {
+    words.iter().map(|word| (*word).to_owned()).collect()
+}
+
+/// Redoes until the conflict settles; checks a redo again with nothing
+/// changed writes nothing, judges what an open conflict waits on, and
+/// makes by hand what only that makes, checking the redo then writes what
+/// waited on it.
 fn close(machines: &OnS1, model: &RefCell<Model>) {
     if !redo(machines, model) {
         return;
@@ -586,48 +1290,29 @@ fn close(machines: &OnS1, model: &RefCell<Model>) {
             return;
         };
         let mut made = Vec::new();
-        for item in conflict["share"]["lacked"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .chain(
-                conflict["share"]["changed"]
-                    .as_array()
-                    .into_iter()
-                    .flatten(),
-            )
-        {
-            for need in item["needs"].as_array().into_iter().flatten() {
-                if !need["held_by"].is_null() {
-                    continue;
-                }
-                let what = need["what"].as_str().unwrap_or_default();
-                let words: Vec<&str> = what.split(' ').collect();
-                let args: Vec<&str> = match words[..] {
-                    ["status", name, "of", workflow] => {
-                        vec![
-                            "workflow", "status", "add", workflow, name, "--group", "waiting",
-                        ]
-                    }
-                    ["workflow", name] => vec!["workflow", "create", name],
-                    _ => continue,
-                };
-                if made.contains(&what.to_owned()) {
+        let mut ran: Vec<Vec<String>> = Vec::new();
+        for (what, commands) in judge_needs(machines, model, &conflict) {
+            if made.contains(&what) {
+                continue;
+            }
+            for args in commands {
+                if ran.contains(&args) {
                     continue;
                 }
                 let mut all = vec!["--session", "s1"];
-                all.extend_from_slice(&args);
+                all.extend(args.iter().map(String::as_str));
                 let outcome = envelope(&machines.mac, &all);
                 model
                     .borrow_mut()
-                    .check_outcome(&format!("re-creating {what}"), &outcome);
+                    .check_outcome(&format!("making {what}"), &outcome);
                 if outcome["ok"] != true {
                     model.borrow_mut().broken.push(format!(
                         "5: {what}, which the redo says isn't here, can't be made: {outcome}"
                     ));
                 }
-                made.push(what.to_owned());
+                ran.push(args);
             }
+            made.push(what);
         }
         if made.is_empty() {
             return;
@@ -635,12 +1320,7 @@ fn close(machines: &OnS1, model: &RefCell<Model>) {
         machines.sync_all();
         redo(machines, model);
         if let Some(after) = the_conflict(&machines.pc, &machines.pc).filter(is_open) {
-            for item in after["share"]["lacked"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .chain(after["share"]["changed"].as_array().into_iter().flatten())
-            {
+            for item in items(&after, "lacked").chain(items(&after, "changed")) {
                 for need in item["needs"].as_array().into_iter().flatten() {
                     let what = need["what"].as_str().unwrap_or_default();
                     if made.iter().any(|made| made == what) {
@@ -654,69 +1334,39 @@ fn close(machines: &OnS1, model: &RefCell<Model>) {
     }
 }
 
-/// Follows the moves of a status from `status`, the workspace's first and
-/// then the share's, a rename the redo took, stopping at the first status
-/// `exists` holds.
-fn mapped(model: &Model, status: &str, exists: &dyn Fn(&str) -> bool) -> String {
-    let mut at = status.to_owned();
-    let mut seen = BTreeSet::new();
-    while seen.insert(at.clone()) {
-        if let Some(name) = at.strip_prefix("work:")
-            && !exists(name)
-            && let Some((_, to)) = model
-                .here_moved
-                .iter()
-                .rev()
-                .chain(model.share_moved.iter().rev())
-                .find(|(from, _)| from == name)
-        {
-            at = format!("work:{to}");
-            continue;
+/// The invariants 1 to 4 the end breaks, `at` naming when.
+fn check_end(machines: &OnS1, model: &mut Model, at: &str) {
+    let gid = repo_gid(&machines.mac);
+    for (name, env) in [
+        ("mac", &machines.mac),
+        ("pc", &machines.pc),
+        ("box", &machines.bx),
+    ] {
+        if orderings::databases_with(env, &gid).is_empty() {
+            model
+                .broken
+                .push(format!("1 {at}: the {name} holds no database of repo"));
         }
-        break;
+        for conflict in conflicts_listed_all(env) {
+            let refusal = conflict.to_string().to_lowercase();
+            if conflict["code"] == "STORAGE"
+                || refusal.contains("constraint failed")
+                || refusal.contains("database error")
+            {
+                let mut text = conflict.to_string();
+                text.truncate(600);
+                model.broken.push(format!(
+                    "4 {at}: the {name} raised {} with a raw refusal: {text}",
+                    conflict["id"]
+                ));
+            }
+        }
     }
-    at
-}
-
-/// The invariants 1 to 3 the case's end breaks.
-fn check_end(machines: &OnS1, model: &mut Model) {
     let differences = orderings::differences(machines);
     if !differences.is_empty() {
-        model.broken.push(format!("1: {differences:?}"));
+        model.broken.push(format!("1 {at}: {differences:?}"));
     }
-    let one = |sql: &str| -> String {
-        let found = write_kinds::everywhere(machines, sql);
-        found
-            .first()
-            .map(|(_, value)| value.clone())
-            .unwrap_or_default()
-    };
-    let field = |entry: u8, field: &str| -> String {
-        match field {
-            "status" => one(&format!(
-                "SELECT w.name || ':' || s.name FROM entries e
-                   JOIN workflows w ON w.id = e.workflow_id
-                   JOIN statuses s ON s.id = e.status_id WHERE e.number = {entry}"
-            )),
-            _ => one(&format!(
-                "SELECT {field} FROM entries WHERE number = {entry}"
-            )),
-        }
-    };
-    let exists = |status: &str| {
-        one(&format!(
-            "SELECT count(*) FROM statuses s JOIN workflows w ON w.id = s.workflow_id
-              WHERE w.name = 'work' AND s.name = '{status}'"
-        )) == "1"
-    };
-    let transition = |from: &str, to: &str| {
-        one(&format!(
-            "SELECT count(*) FROM transitions t JOIN workflows w ON w.id = t.workflow_id
-               LEFT JOIN statuses a ON a.id = t.from_status_id
-               JOIN statuses b ON b.id = t.to_status_id
-              WHERE w.name = 'work' AND IFNULL(a.name, 'any') = '{from}' AND b.name = '{to}'"
-        )) != "0"
-    };
+    let end = State::of(&machines.mac);
     let line = |text: &str| {
         write_kinds::everywhere(
             machines,
@@ -725,102 +1375,90 @@ fn check_end(machines: &OnS1, model: &mut Model) {
         .iter()
         .all(|(_, count)| count == "1")
     };
-    let open = [&machines.mac, &machines.pc, &machines.bx]
-        .iter()
-        .all(|env| the_conflict(env, &machines.pc).is_some_and(|conflict| is_open(&conflict)));
-    let let_go = open || model.dropped;
     let mut broken = Vec::new();
     // 2: the workspace's writes.
-    for ((entry, name), value) in &model.here {
-        if value == "side:?" {
-            continue;
-        }
-        let expected = if *name == "status" {
-            mapped(model, value, &exists)
-        } else {
-            value.clone()
+    let here = last(&model.here);
+    for fact in here.values() {
+        let holds = match fact {
+            Fact::Field { .. } | Fact::Line(_) | Fact::Removed { .. } => {
+                model.holds(&end, fact, &line)
+            }
+            Fact::Moved { .. } => model.holds(&end, fact, &line),
+            Fact::Added { table, gid } => end.holds(table, gid),
+            Fact::Set {
+                table,
+                gid,
+                column,
+                value,
+            } => match end.value(table, gid, column) {
+                Some(held) => held == *value,
+                None => here
+                    .get(gid)
+                    .is_some_and(|fact| matches!(fact, Fact::Removed { .. })),
+            },
         };
-        let held = field(*entry, name);
-        if held != expected {
-            broken.push(format!(
-                "2: e{entry}'s {name} is {held}, the workspace's {expected}"
-            ));
-        }
-    }
-    for text in &model.here_lines {
-        if !line(text) {
-            broken.push(format!("2: the workspace's line '{text}' isn't everywhere"));
-        }
-    }
-    for name in &model.here_added {
-        if !exists(name) {
-            broken.push(format!("2: the workspace's status {name} is gone"));
-        }
-    }
-    for (from, to) in &model.here_removed_transitions {
-        if transition(from, to)
-            && !model
-                .share_added_transitions
-                .contains(&(from.clone(), to.clone()))
-            && !model
-                .here_added_transitions
-                .contains(&(from.clone(), to.clone()))
-        {
-            broken.push(format!(
-                "2: the workspace's removal of {from} to {to} came undone"
-            ));
+        if !holds {
+            broken.push(format!("2 {at}: the workspace's {fact:?} isn't so"));
         }
     }
     // 3: the share's writes.
-    if !let_go {
-        for ((entry, name), value) in &model.share {
-            if model.here.contains_key(&(*entry, *name)) || value == "side:?" {
+    if !model.dropped {
+        let shown: Vec<Option<Value>> = [&machines.mac, &machines.pc, &machines.bx]
+            .iter()
+            .map(|env| the_conflict(env, &machines.pc))
+            .collect();
+        let open = shown
+            .iter()
+            .all(|shown| shown.as_ref().is_some_and(is_open));
+        let touched: BTreeSet<&str> = model.here.iter().filter_map(Fact::row).collect();
+        for fact in last(&model.share).values() {
+            if here.contains_key(&fact.key()) {
                 continue;
             }
-            let expected = if *name == "status" {
-                if value.starts_with("side:") && model.side_deleted {
-                    continue;
-                }
-                mapped(model, value, &exists)
-            } else {
-                value.clone()
+            // The workspace changed the row the share removed: a clash.
+            if matches!(fact, Fact::Removed { .. })
+                && fact.row().is_some_and(|row| touched.contains(row))
+            {
+                continue;
+            }
+            if model.holds(&end, fact, &line) {
+                continue;
+            }
+            let listed = shown
+                .iter()
+                .all(|shown| shown.as_ref().is_some_and(|conflict| lists(conflict, fact)));
+            let clash = match fact {
+                // A name another row here took since.
+                Fact::Set {
+                    table,
+                    gid,
+                    column: "name",
+                    value,
+                } => model.here.iter().any(|here_fact| match here_fact {
+                    Fact::Set {
+                        gid: other,
+                        column: "name",
+                        value: name,
+                        ..
+                    } => other != gid && name.eq_ignore_ascii_case(value),
+                    Fact::Added { gid: other, .. } => {
+                        other != gid
+                            && end
+                                .value(table, other, "name")
+                                .is_some_and(|name| name.eq_ignore_ascii_case(value))
+                    }
+                    _ => false,
+                }),
+                _ => false,
             };
-            let held = field(*entry, name);
-            if held != expected {
+            if !(listed && (open || clash)) {
                 broken.push(format!(
-                    "3: e{entry}'s {name} is {held}, not the share's {expected}, and nothing lists it"
-                ));
-            }
-        }
-        for text in &model.share_lines {
-            if !line(text) {
-                broken.push(format!(
-                    "3: the share's line '{text}' is nowhere, and nothing lists it"
-                ));
-            }
-        }
-        for name in &model.share_added {
-            if !model.here_touched.contains(name) && !exists(name) {
-                broken.push(format!(
-                    "3: the share's status {name} is nowhere, and nothing lists it"
-                ));
-            }
-        }
-        // A removal that went through goes with its history row.
-        for name in &model.share_removed {
-            let recorded = write_kinds::everywhere(
-                machines,
-                &format!(
-                    "SELECT count(*) FROM workflow_changes WHERE workflow_name = 'work'
-                        AND json_extract(change, '$.action') = 'remove_status'
-                        AND json_extract(change, '$.status') = '{name}'"
-                ),
-            )
-            .iter()
-            .all(|(_, count)| count != "0");
-            if !exists(name) && !recorded {
-                broken.push(format!(
-                    "3: the share's removal of {name} went through without its history row"
+                    "3 {at}: the share's {fact:?} isn't in the workspace, and {}",
+                    if listed {
+                        "only a settled conflict lists it, kept as here, with no clash"
+                    } else {
+                        "the conflict doesn't list it"
+                    }
                 ));
             }
         }
@@ -828,11 +1466,28 @@ fn check_end(machines: &OnS1, model: &mut Model) {
     model.broken.extend(broken);
 }
 
+/// Moves every machine to a new service, then back to s2.
+fn move_away_and_back(machines: &OnS1, s2: &SyncService) {
+    let s3 = SyncService::start();
+    for (service, suffix) in [(&s3, "3"), (s2, "4")] {
+        for (env, name) in [
+            (&machines.mac, "mac"),
+            (&machines.pc, "pc"),
+            (&machines.bx, "box"),
+        ] {
+            move_to(env, service, &format!("{name}{suffix}"));
+            env.ok(&["sync", "now"]);
+        }
+        machines.sync_all();
+        machines.sync_all();
+    }
+}
+
 /// Runs `case`: what broke, empty when every invariant holds.
 pub fn check(case: &Case) -> Vec<String> {
     let model = RefCell::new(Model::default());
     let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let (machines, _s2, _shares) = after_s2_removes_the_mac(Removal {
+        let (machines, s2, _shares) = after_s2_removes_the_mac(Removal {
             box_links: case.box_links,
             prepare: &|machines| {
                 mac_creates_side(machines);
@@ -840,16 +1495,20 @@ pub fn check(case: &Case) -> Vec<String> {
                 pc_adds_e2(machines);
             },
             on_s2: &|machines, _| {
+                let base = State::of(&machines.pc);
+                model.borrow_mut().note(&base);
+                model.borrow_mut().base = base;
                 let first = Write::Log("The pc, on s2.".to_owned());
                 for write in std::iter::once(&first).chain(&case.on_s2) {
                     run_write(&model, &machines.pc, "p1", true, write);
                 }
                 machines.pc.ok(&["sync", "now"]);
+                model.borrow_mut().share_state = State::of(&machines.pc);
             },
             after_return: &|machines| {
                 // Each write is caught up everywhere before the next, so two
-                // machines never write at once, which a separate bug can't
-                // replay yet (see the module doc).
+                // machines never write at once, which #271 can't replay
+                // yet.
                 for (by, write) in &case.after_return {
                     match by {
                         By::Mac => run_write(&model, &machines.mac, "s1", false, write),
@@ -876,7 +1535,11 @@ pub fn check(case: &Case) -> Vec<String> {
             }
         }
         close(&machines, &model);
-        check_end(&machines, &mut model.borrow_mut());
+        check_end(&machines, &mut model.borrow_mut(), "on s1");
+        if case.moves {
+            move_away_and_back(&machines, &s2);
+            check_end(&machines, &mut model.borrow_mut(), "back on s2");
+        }
     }));
     let mut model = model.into_inner();
     if let Err(panic) = ran {
@@ -982,6 +1645,7 @@ fn when_more_cases_settle_then_every_invariant_holds() {
                         if broken.is_empty() { "ok" } else { "FAILED" }
                     );
                     if !broken.is_empty() {
+                        eprintln!("seed {seed} broke: {case:?}\n{broken:#?}");
                         failing.lock().unwrap().push((seed, case, broken));
                     }
                 }
@@ -1002,8 +1666,9 @@ fn when_more_cases_settle_then_every_invariant_holds() {
     assert!(shrunk.is_empty(), "{}", shrunk.join("\n\n"));
 }
 
-/// The cases round 9 of #268's review named, and those the model found,
-/// shrunk to what broke an invariant at d47c10b6; a guard says so.
+/// The cases rounds 9 and 10 of #268's review named, and those the model
+/// found, shrunk to what broke an invariant; a guard says what it passes
+/// before.
 mod found {
     use super::*;
 
@@ -1020,8 +1685,16 @@ mod found {
         Write::StatusRemove(name.to_owned(), to.to_owned())
     }
 
-    fn add(name: &str) -> Write {
-        Write::StatusAdd(name.to_owned())
+    fn add(name: &str, group: &str) -> Write {
+        Write::StatusAdd(name.to_owned(), group.to_owned())
+    }
+
+    fn rename(from: &str, to: &str) -> Write {
+        Write::StatusRename(from.to_owned(), to.to_owned())
+    }
+
+    fn delete_side() -> Write {
+        Write::WorkflowDelete("side".to_owned())
     }
 
     /// R9-H1: a second redo judged "the workspace changed it" against the
@@ -1032,14 +1705,14 @@ mod found {
         #[test]
         fn when_the_pc_sets_the_title_back_between_two_redos_then_every_invariant_holds() {
             settles(Case {
-                box_links: false,
                 on_s2: vec![Write::ToSide(2), Write::Title(2, "Titled on s2".into())],
-                after_return: vec![(By::Mac, Write::DeleteSide)],
+                after_return: vec![(By::Mac, delete_side())],
                 then: vec![
                     Step::Redo,
                     Step::Write(By::Pc, Write::Title(2, "Write the tests".into())),
                     Step::Redo,
                 ],
+                ..Case::default()
             });
         }
     }
@@ -1052,10 +1725,9 @@ mod found {
         #[test]
         fn when_the_pc_redoes_the_share_then_every_invariant_holds() {
             settles(Case {
-                box_links: false,
-                on_s2: vec![remove("waiting", "doing"), add("waiting")],
-                after_return: vec![],
+                on_s2: vec![remove("waiting", "doing"), add("waiting", "waiting")],
                 then: vec![Step::Redo],
+                ..Case::default()
             });
         }
 
@@ -1066,11 +1738,12 @@ mod found {
                 box_links: true,
                 on_s2: vec![
                     remove("waiting", "doing"),
-                    add("waiting"),
+                    add("waiting", "waiting"),
                     status(2, "waiting"),
                 ],
                 after_return: vec![(By::Mac, status(1, "waiting"))],
                 then: vec![Step::Redo],
+                ..Case::default()
             });
         }
     }
@@ -1083,14 +1756,14 @@ mod found {
         #[test]
         fn when_the_pc_redoes_the_share_then_every_invariant_holds() {
             settles(Case {
-                box_links: false,
                 on_s2: vec![
-                    add("review"),
+                    add("review", "waiting"),
                     Write::TransitionAdd("todo".into(), "review".into()),
                     status(2, "review"),
                 ],
-                after_return: vec![(By::Mac, add("review"))],
+                after_return: vec![(By::Mac, add("review", "waiting"))],
                 then: vec![Step::Redo],
+                ..Case::default()
             });
         }
     }
@@ -1103,21 +1776,18 @@ mod found {
         #[test]
         fn when_the_pc_redoes_the_share_then_every_invariant_holds() {
             settles(Case {
-                box_links: false,
-                on_s2: vec![add("review")],
-                after_return: vec![(
-                    By::Pc,
-                    Write::StatusRename("needs-human".into(), "review".into()),
-                )],
+                on_s2: vec![add("review", "waiting")],
+                after_return: vec![(By::Pc, rename("needs-human", "review"))],
                 then: vec![Step::Redo],
+                ..Case::default()
             });
         }
     }
 
     /// Seed 1042, by hand: the share renamed `doing` to a name the
     /// workspace gave another status since, a clash the redo keeps as here.
-    /// A guard: it passes at d47c10b6 too, the model having found it
-    /// against an earlier fix of this round.
+    /// Round 9's model passed it at d47c10b6; round 10's invariant 3 finds
+    /// the redo settling with the rename lost and nothing listed (R10-M1).
     mod given_the_pc_renames_doing_to_review_on_s2_and_the_mac_renames_needs_human_to_review {
         use super::*;
 
@@ -1125,12 +1795,9 @@ mod found {
         fn when_the_pc_redoes_the_share_and_the_box_links_then_every_invariant_holds() {
             settles(Case {
                 box_links: true,
-                on_s2: vec![Write::StatusRename("doing".into(), "review".into())],
-                after_return: vec![],
-                then: vec![Step::Write(
-                    By::Mac,
-                    Write::StatusRename("needs-human".into(), "review".into()),
-                )],
+                on_s2: vec![rename("doing", "review")],
+                then: vec![Step::Write(By::Mac, rename("needs-human", "review"))],
+                ..Case::default()
             });
         }
     }
@@ -1144,13 +1811,9 @@ mod found {
         #[test]
         fn when_the_pc_redoes_the_share_then_every_invariant_holds() {
             settles(Case {
-                box_links: false,
-                on_s2: vec![
-                    Write::StatusRename("waiting".into(), "blocked".into()),
-                    add("waiting"),
-                ],
-                after_return: vec![],
+                on_s2: vec![rename("waiting", "blocked"), add("waiting", "waiting")],
                 then: vec![Step::Redo],
+                ..Case::default()
             });
         }
     }
@@ -1165,16 +1828,15 @@ mod found {
             settles(Case {
                 box_links: true,
                 on_s2: vec![Write::ToSide(2)],
-                after_return: vec![],
-                then: vec![Step::Write(By::Mac, Write::DeleteSide)],
+                then: vec![Step::Write(By::Mac, delete_side())],
+                ..Case::default()
             });
         }
     }
 
     /// Seed 5043, shrunk: the redo left e2 in `todo`, its move into the
     /// `side` the workspace deleted waiting, yet removed `todo`, refused
-    /// with a raw foreign key error. The model found it against this
-    /// round's fixes; it fails at d47c10b6 too.
+    /// with a raw foreign key error.
     mod given_the_pc_removes_todo_and_moves_e2_into_side_on_s2_and_deletes_side_on_s1 {
         use super::*;
 
@@ -1183,8 +1845,8 @@ mod found {
             settles(Case {
                 box_links: true,
                 on_s2: vec![remove("todo", "waiting"), Write::ToSide(2)],
-                after_return: vec![],
-                then: vec![Step::Write(By::Pc, Write::DeleteSide)],
+                then: vec![Step::Write(By::Pc, delete_side())],
+                ..Case::default()
             });
         }
     }
@@ -1200,7 +1862,7 @@ mod found {
                 box_links: true,
                 on_s2: vec![Write::ToSide(2)],
                 after_return: vec![(By::Pc, status(2, "doing"))],
-                then: vec![],
+                ..Case::default()
             });
         }
     }
@@ -1214,9 +1876,9 @@ mod found {
         fn when_the_pc_redoes_the_share_twice_and_the_box_links_then_every_invariant_holds() {
             settles(Case {
                 box_links: true,
-                on_s2: vec![Write::DeleteSide, Write::Title(2, "Title 3".into())],
+                on_s2: vec![delete_side(), Write::Title(2, "Title 3".into())],
                 after_return: vec![(By::Pc, Write::ToSide(2))],
-                then: vec![],
+                ..Case::default()
             });
         }
     }
@@ -1239,6 +1901,7 @@ mod found {
                     Step::Write(By::Mac, status(1, "doing")),
                     Step::Redo,
                 ],
+                ..Case::default()
             });
         }
     }
@@ -1250,13 +1913,226 @@ mod found {
         #[test]
         fn when_the_pc_redoes_the_share_then_every_invariant_holds() {
             settles(Case {
-                box_links: false,
                 on_s2: vec![status(2, "doing")],
                 after_return: vec![
                     (By::Mac, remove("doing", "waiting")),
                     (By::Mac, remove("waiting", "todo")),
                 ],
                 then: vec![Step::Redo],
+                ..Case::default()
+            });
+        }
+    }
+
+    /// R10-M1, P1: the share renamed `waiting` to `parked`, then `doing` to
+    /// `waiting`; the redo called the second a clash with the first's old
+    /// name and lost it.
+    mod given_the_pc_renames_waiting_to_parked_then_doing_to_waiting_on_s2 {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_redoes_the_share_then_every_invariant_holds() {
+            settles(Case {
+                on_s2: vec![
+                    status(2, "doing"),
+                    rename("waiting", "parked"),
+                    rename("doing", "waiting"),
+                ],
+                after_return: vec![(By::Mac, Write::Log("The mac, on s1.".into()))],
+                then: vec![Step::Redo],
+                ..Case::default()
+            });
+        }
+    }
+
+    /// R10-M1, P2: the share removed `waiting`, then renamed `doing` to
+    /// `waiting`; the redo called the rename a clash with the row it
+    /// removes.
+    mod given_the_pc_removes_waiting_then_renames_doing_to_waiting_on_s2 {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_redoes_the_share_then_every_invariant_holds() {
+            settles(Case {
+                on_s2: vec![
+                    status(2, "doing"),
+                    remove("waiting", "todo"),
+                    rename("doing", "waiting"),
+                ],
+                then: vec![Step::Redo],
+                ..Case::default()
+            });
+        }
+    }
+
+    /// R10-M2, P3: the share moved e2 to `doing`; the mac added `review`,
+    /// removed `doing` into it, then `review` into `todo`; the redo left
+    /// e2 waiting on a `doing` the workspace removed.
+    mod given_the_pc_moves_e2_to_doing_on_s2_and_the_mac_removes_doing_into_review_then_review {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_redoes_the_share_then_every_invariant_holds() {
+            settles(Case {
+                on_s2: vec![status(2, "doing")],
+                after_return: vec![
+                    (By::Mac, add("review", "waiting")),
+                    (By::Mac, remove("doing", "review")),
+                    (By::Mac, remove("review", "todo")),
+                ],
+                then: vec![Step::Redo],
+                ..Case::default()
+            });
+        }
+    }
+
+    /// R10-M3, P5: the share removed `waiting`, added a new `waiting` in
+    /// another group and moved e2 into it; the redo mapped it onto the
+    /// workspace's old `waiting`, which the share removes, so the conflict
+    /// never settled.
+    mod given_the_pc_removes_waiting_and_adds_it_again_in_todo_on_s2 {
+        use super::*;
+
+        #[test]
+        fn when_the_mac_moves_e1_out_of_waiting_between_two_redos_then_every_invariant_holds() {
+            settles(Case {
+                on_s2: vec![
+                    remove("waiting", "doing"),
+                    add("waiting", "todo"),
+                    Write::TransitionAdd("todo".into(), "waiting".into()),
+                    status(2, "waiting"),
+                ],
+                after_return: vec![
+                    (By::Mac, status(1, "doing")),
+                    (By::Mac, status(1, "waiting")),
+                ],
+                then: vec![
+                    Step::Redo,
+                    Step::Write(By::Mac, status(1, "doing")),
+                    Step::Redo,
+                ],
+                ..Case::default()
+            });
+        }
+    }
+
+    /// R10-M4, P6: the share removed the transition `todo` to `doing`,
+    /// added `waiting` to `done`, then renamed every status; the redo
+    /// named the transitions by the statuses' new names, found neither,
+    /// and settled with the removal lost and nothing listed.
+    mod given_the_pc_changes_transitions_then_renames_their_statuses_on_s2 {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_redoes_the_share_then_every_invariant_holds() {
+            settles(Case {
+                on_s2: vec![
+                    Write::TransitionRemove("todo".into(), "doing".into()),
+                    Write::TransitionAdd("waiting".into(), "done".into()),
+                    rename("todo", "backlog"),
+                    rename("doing", "active"),
+                    rename("waiting", "paused"),
+                    rename("done", "finished"),
+                ],
+                then: vec![Step::Redo],
+                ..Case::default()
+            });
+        }
+
+        #[test]
+        fn when_the_share_marks_a_transition_before_the_rename_then_every_invariant_holds() {
+            settles(Case {
+                on_s2: vec![
+                    Write::TransitionSet("todo".into(), "doing".into(), true),
+                    rename("todo", "backlog"),
+                ],
+                then: vec![Step::Redo],
+                ..Case::default()
+            });
+        }
+    }
+
+    /// R10-H1, P11: the pc retitled e2 on s2; back on s1 a redo took it and
+    /// the pc retitled e2 again; once every machine moved back to s2, the
+    /// catch-up there replayed the s2 title over the later one.
+    mod given_the_pc_retitles_e2_on_s2_and_again_after_a_redo_on_s1 {
+        use super::*;
+
+        fn case(box_links: bool) -> Case {
+            Case {
+                box_links,
+                on_s2: vec![Write::Title(2, "Pc S2 title".into())],
+                after_return: vec![(By::Mac, Write::Log("The mac, on s1.".into()))],
+                then: vec![
+                    Step::Redo,
+                    Step::Write(By::Pc, Write::Title(2, "Pc title after the redo".into())),
+                ],
+                moves: true,
+            }
+        }
+
+        #[test]
+        fn when_every_machine_moves_back_to_s2_and_the_box_links_then_every_invariant_holds() {
+            settles(case(true));
+        }
+
+        #[test]
+        fn when_every_machine_moves_back_to_s2_and_the_box_holds_a_copy_then_every_invariant_holds()
+        {
+            settles(case(false));
+        }
+    }
+
+    /// R10-M5, seed 31309, shrunk: the share renamed `todo` with e2 in it,
+    /// a version of e2 that only names its status, and the redo counted it
+    /// as the share moving e2.
+    mod given_the_pc_rewrites_e2_renames_todo_and_moves_e2_into_side_on_s2 {
+        use super::*;
+
+        #[test]
+        fn when_the_mac_deletes_side_then_every_invariant_holds() {
+            settles(Case {
+                on_s2: vec![
+                    Write::Body(2, "Body 1".into()),
+                    rename("todo", "blocked"),
+                    Write::ToSide(2),
+                ],
+                after_return: vec![(By::Mac, delete_side())],
+                ..Case::default()
+            });
+        }
+    }
+
+    /// R10-M5, seed 31067, shrunk: the workspace renamed `todo`, which
+    /// wrote a version of e1, and a redo again wrote again.
+    mod given_the_pc_moves_e2_to_doing_on_s2_and_the_mac_renames_todo_to_review {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_redoes_the_share_twice_and_the_box_links_then_every_invariant_holds() {
+            settles(Case {
+                box_links: true,
+                on_s2: vec![status(2, "doing")],
+                after_return: vec![(By::Mac, rename("todo", "review"))],
+                then: vec![Step::Redo, Step::Redo],
+                ..Case::default()
+            });
+        }
+    }
+
+    /// R10-M5, seed 52350, shrunk: the workspace removed `todo` into
+    /// `waiting`, which moved e1 and e2, and the redo counted the move of
+    /// e2 as a clash with the share's.
+    mod given_the_pc_moves_e2_into_side_on_s2_and_the_mac_removes_todo {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_redoes_the_share_then_every_invariant_holds() {
+            settles(Case {
+                on_s2: vec![Write::ToSide(2)],
+                after_return: vec![(By::Mac, remove("todo", "waiting"))],
+                then: vec![Step::Redo],
+                ..Case::default()
             });
         }
     }
