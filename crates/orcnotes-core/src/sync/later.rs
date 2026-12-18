@@ -101,6 +101,27 @@
 //! - A status the workspace removed maps through every `move_to` of a
 //!   chain of removals, a cycle stopping it (R9-M2).
 //!
+//! Round 10, after the model judged rows by their global IDs and moved
+//! every machine to another service and back:
+//!
+//! - A redo, or a drop, logs each operation the share names
+//!   ([`WorkspaceSnapshot::ops`]) as settled, so a catch-up on a service
+//!   that numbered it passes it by ([`log_ops`], R10-H1).
+//! - A rename the share made clashes only with the names rows hold once
+//!   the redo's removals and renames are in; the redo renames through a
+//!   temporary name, so a chain or swap goes through, and a rename it keeps
+//!   as here holds back its history rows, so `sync show` keeps listing it
+//!   (R10-M1).
+//! - A status the workspace removed maps through each of its removals and
+//!   merges since, by name and in order (R10-M2).
+//! - A row the share adds never stands for a row whose removal the share
+//!   holds: it waits on that removal (R10-M3).
+//! - A workflow change names its statuses as they're named now, through
+//!   each later rename of its side (R10-M4).
+//! - An entry's workflow and status are judged by the versions that moved
+//!   it, never one a workflow change or a redo wrote as a side effect
+//!   (R10-M5).
+//!
 //! # Every write, and what judges it
 //!
 //! Round 7 of #268's review: each command that writes a workspace, the
@@ -1195,14 +1216,50 @@ fn workspace(conn: &Connection, gid: &str) -> Result<Option<i64>> {
         .optional()?)
 }
 
-/// One version of an entry: its number, its snapshot, its human note, and
-/// the fields it names as changed.
+/// One version of an entry: its number, its snapshot, its human note, the
+/// fields it names as changed, and the operation that wrote it.
 struct Version {
     at: usize,
     number: i64,
     snapshot: Value,
     human_note: Value,
     changed: Vec<String>,
+    op: Option<String>,
+}
+
+/// The operations of `side`'s workflow changes that write an entry's
+/// workflow or status as a side effect: a workflow's rename or delete, and a
+/// status's rename, removal, or merge. The versions they write move no
+/// entry by a write of it: a rename names the same row, and a removal's,
+/// merge's, or delete's move follows the change, which the redo judges as
+/// a change of the workflow (round 10 of #268's review, R10-M5). Moving a
+/// status's entries is a write of each, as `entry status` is.
+fn side_effect_ops(side: &Side) -> BTreeSet<String> {
+    let rows = side.rows("workflow_changes");
+    (0..rows.rows.len())
+        .filter(|at| {
+            rows.value(*at, "change")
+                .and_then(Value::as_str)
+                .and_then(|text| serde_json::from_str::<Value>(text).ok())
+                .and_then(|change| {
+                    change
+                        .get("action")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
+                .is_some_and(|action| {
+                    matches!(
+                        action.as_str(),
+                        "rename" | "delete" | "rename_status" | "remove_status" | "merge_status"
+                    )
+                })
+        })
+        .filter_map(|at| {
+            rows.value(at, "op")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .collect()
 }
 
 fn versions(side: &Side, entry: i64) -> Vec<Version> {
@@ -1227,6 +1284,10 @@ fn versions(side: &Side, entry: i64) -> Vec<Version> {
                 .and_then(Value::as_str)
                 .and_then(|text| serde_json::from_str(text).ok())
                 .unwrap_or_default(),
+            op: rows
+                .value(at, "op")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
         })
         .collect();
     found.sort_by_key(|version| version.number);
@@ -1415,6 +1476,7 @@ fn parts_of(side: &Side, other: &Side, workflow: &str) -> Vec<String> {
 /// review).
 fn named_by(side: &Side, other: &Side, rows: &BTreeSet<(String, usize)>) -> Story {
     let mut story = Story::default();
+    let renames = renames_of(side, rows);
     for (table, at) in rows {
         let Some(row) = side.named.get(table).and_then(|named| named.get(*at)) else {
             continue;
@@ -1434,7 +1496,9 @@ fn named_by(side: &Side, other: &Side, rows: &BTreeSet<(String, usize)>) -> Stor
             }
         }
         match table.as_str() {
-            "workflow_changes" => workflow_change(side, other, row, &mut story),
+            "workflow_changes" => {
+                workflow_change(side, other, row, (when_of(row), *at), &renames, &mut story)
+            }
             "friction_policy_events" => {
                 for each in [side, other] {
                     for policy in each.named.get("friction_policies").into_iter().flatten() {
@@ -1452,9 +1516,79 @@ fn named_by(side: &Side, other: &Side, rows: &BTreeSet<(String, usize)>) -> Stor
     story
 }
 
-/// What the change of a workflow `row` names, removes and moves, into
-/// `story`.
-fn workflow_change(side: &Side, other: &Side, row: &Named, story: &mut Story) {
+/// When the history row `row` was written, for ordering a side's changes.
+fn when_of(row: &Named) -> String {
+    row.held
+        .get("changed_at")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// A status's rename among a side's history rows: when, its row, its
+/// workflow's key, and its names before and after.
+struct Rename {
+    at: (String, usize),
+    workflow: String,
+    from: String,
+    to: String,
+}
+
+/// The status renames among `side`'s history rows `rows`, in the order it
+/// made them.
+fn renames_of(side: &Side, rows: &BTreeSet<(String, usize)>) -> Vec<Rename> {
+    let mut found: Vec<Rename> = rows
+        .iter()
+        .filter(|(table, _)| table == "workflow_changes")
+        .filter_map(|(table, at)| {
+            let row = side.named.get(table)?.get(*at)?;
+            let change: Value = row
+                .held
+                .get("change")
+                .and_then(Value::as_str)
+                .and_then(|text| serde_json::from_str(text).ok())?;
+            (change.get("action").and_then(Value::as_str) == Some("rename_status")).then_some(())?;
+            let text = |field: &str| change.get(field).and_then(Value::as_str).map(str::to_owned);
+            Some(Rename {
+                at: (when_of(row), *at),
+                workflow: row
+                    .held
+                    .get("workflow_id")
+                    .and_then(Value::as_str)?
+                    .to_owned(),
+                from: text("from")?,
+                to: text("to")?,
+            })
+        })
+        .collect();
+    found.sort_by(|a, b| a.at.cmp(&b.at));
+    found
+}
+
+/// The name the status named `name` in the workflow `workflow` at the
+/// change `at` holds now: followed through each rename the side made of it
+/// since (round 10 of #268's review, R10-M4).
+fn name_now(renames: &[Rename], workflow: &str, name: &str, at: &(String, usize)) -> String {
+    let mut name = name.to_owned();
+    for rename in renames.iter().filter(|rename| rename.at > *at) {
+        if rename.workflow == workflow && rename.from.eq_ignore_ascii_case(&name) {
+            name = rename.to.clone();
+        }
+    }
+    name
+}
+
+/// What the change of a workflow `row`, made at `at`, names, removes and
+/// moves, into `story`, each status by the name it holds now, as its side
+/// renamed it since (`renames`).
+fn workflow_change(
+    side: &Side,
+    other: &Side,
+    row: &Named,
+    at: (String, usize),
+    renames: &[Rename],
+    story: &mut Story,
+) {
     let workflows: Vec<String> = match row.held.get("workflow_id").and_then(Value::as_str) {
         Some(key) => vec![key.to_owned()],
         None => [side, other]
@@ -1464,14 +1598,35 @@ fn workflow_change(side: &Side, other: &Side, row: &Named, story: &mut Story) {
             .map(|workflow| workflow.key.clone())
             .collect(),
     };
-    let change: Value = row
+    let written: Value = row
         .held
         .get("change")
         .and_then(Value::as_str)
         .and_then(|text| serde_json::from_str(text).ok())
         .unwrap_or(Value::Null);
-    let text = |field: &str| change.get(field).and_then(Value::as_str);
     for workflow in workflows {
+        // Its statuses by the names they hold now; a rename's two names
+        // both name the row it renamed.
+        let mut change = written.clone();
+        let action = written.get("action").and_then(Value::as_str);
+        if let Some(fields) = change.as_object_mut() {
+            for field in ["status", "from", "to", "into", "move_to"] {
+                let Some(name) = fields.get(field).and_then(Value::as_str) else {
+                    continue;
+                };
+                if name == "any" && action.is_some_and(|action| action.ends_with("_transition")) {
+                    continue;
+                }
+                let now = name_now(renames, &workflow, name, &at);
+                fields.insert(field.to_owned(), Value::from(now));
+            }
+            if action == Some("rename_status")
+                && let Some(to) = fields.get("to").cloned()
+            {
+                fields.insert("from".to_owned(), to);
+            }
+        }
+        let text = |field: &str| change.get(field).and_then(Value::as_str);
         story.named.insert(workflow.clone());
         let statuses = |names: &[Option<&str>], gone: bool| -> Vec<String> {
             names
@@ -1621,6 +1776,21 @@ fn plan(
     // Entries both hold that the share changed, field by field against the
     // newest version both hold.
     let their_versions = theirs.keys("entry_versions");
+    let their_side_effects = side_effect_ops(&theirs);
+    // A redo writes, under its share's operation, a version of what the
+    // entry holds once merged, its own workflow changes' side effects
+    // included: the versions it took name the moves (R10-M5).
+    let mut our_side_effects = side_effect_ops(&ours);
+    {
+        let mut stmt = conn.prepare(
+            "SELECT op FROM sync_conflicts
+              WHERE workspace_id = ?1 AND code = 'WORKSPACE_SHARED_FIRST'",
+        )?;
+        let redone = stmt
+            .query_map([workspace_id], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        our_side_effects.extend(redone);
+    }
     for (at, row) in theirs
         .named
         .get("entries")
@@ -1674,21 +1844,46 @@ fn plan(
             if share == here {
                 continue;
             }
-            let share_changed = base.is_none_or(|base| base.field(field) != share);
+            // An entry's workflow and status are judged by the versions
+            // that moved it, never one a workflow change wrote as a side
+            // effect (R10-M5).
+            let moved = matches!(field, "workflow" | "status");
+            let written = |version: &&&Version, side_effects: &BTreeSet<String>| {
+                !moved
+                    || version
+                        .op
+                        .as_ref()
+                        .is_none_or(|op| !side_effects.contains(op))
+            };
+            let share_changed = if moved {
+                new.iter()
+                    .filter(|version| written(version, &their_side_effects))
+                    .any(|version| {
+                        their_list
+                            .iter()
+                            .rfind(|earlier| earlier.number < version.number)
+                            .is_none_or(|before| before.field(field) != version.field(field))
+                    })
+            } else {
+                base.is_none_or(|base| base.field(field) != share)
+            };
             // The workspace changed it when a version only it holds did,
             // against the version before it: an earlier redo's version, and
             // a change back to the base after it, count, so a later redo
             // never writes the share's value over them (round 9 of #268's
             // review, R9-H1).
-            let here_changed = ours_new.iter().any(|version| {
-                let before = our_list
-                    .iter()
-                    .rfind(|earlier| earlier.number < version.number);
-                match before {
-                    Some(before) => before.field(field) != version.field(field),
-                    None => base.is_none_or(|base| base.field(field) != version.field(field)),
-                }
-            });
+            let here_changed = ours_new
+                .iter()
+                .filter(|version| written(version, &our_side_effects))
+                .any(|version| {
+                    let before = our_list
+                        .iter()
+                        .rfind(|earlier| earlier.number < version.number);
+                    match before {
+                        Some(before) => before.field(field) != version.field(field),
+                        None => base.is_none_or(|base| base.field(field) != version.field(field)),
+                    }
+                });
             if !share_changed {
                 continue;
             }
@@ -1849,6 +2044,41 @@ fn plan(
                 .position(|workflow| workflow.held.get("name") == Some(name))
         })
     };
+    // The workspace's removals and merges of statuses since the share, in
+    // the order it made them: the workflow's key, the status's name, and
+    // the name of the status its entries went to.
+    let our_removals: Vec<(String, String, String)> = {
+        let mut found: Vec<(String, usize, String, String, String)> = ours_only
+            .iter()
+            .filter(|(table, _)| table == "workflow_changes")
+            .filter_map(|(_, at)| {
+                let held = &ours.named["workflow_changes"][*at].held;
+                let change: Value = held
+                    .get("change")
+                    .and_then(Value::as_str)
+                    .and_then(|text| serde_json::from_str(text).ok())?;
+                let text =
+                    |field: &str| change.get(field).and_then(Value::as_str).map(str::to_owned);
+                let (from, to) = match change.get("action").and_then(Value::as_str)? {
+                    "remove_status" => (text("status")?, text("move_to")?),
+                    "merge_status" => (text("from")?, text("into")?),
+                    _ => return None,
+                };
+                let workflow = held.get("workflow_id").and_then(Value::as_str)?.to_owned();
+                let when = held
+                    .get("changed_at")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                Some((when, *at, workflow, from, to))
+            })
+            .collect();
+        found.sort();
+        found
+            .into_iter()
+            .map(|(_, _, workflow, from, to)| (workflow, from, to))
+            .collect()
+    };
     let mut mapped: BTreeMap<(String, usize), usize> = BTreeMap::new();
     for (table, at) in &held_back {
         let row = &theirs.named[table][*at];
@@ -1868,27 +2098,38 @@ fn plan(
                         })
                     };
                     // A status its move went to that the workspace removed
-                    // too sends them on, through its own move, until one
-                    // is here (round 9 of #268's review, R9-M2).
-                    let mut at = row.key.clone();
-                    let mut seen = BTreeSet::new();
+                    // too sends them on, through that removal's or merge's
+                    // own move, by name and in the order the workspace made
+                    // them, until one is here: a status only the workspace
+                    // added, and removed, included (round 9 of #268's
+                    // review, R9-M2; round 10, R10-M2).
                     let mut moved_to = None;
-                    while seen.insert(at.clone()) {
-                        let Some((flow, to)) = ours_story.moved.get(&at) else {
-                            break;
-                        };
-                        if let Some(here) = named(to) {
-                            moved_to = Some(here);
-                            break;
-                        }
-                        let next = ours_story.moved.iter().find(|(key, (other, _))| {
-                            other == flow
-                                && status_name(&theirs, &ours, key)
-                                    .is_some_and(|name| name.eq_ignore_ascii_case(to))
+                    if let Some((flow, first)) = ours_story.moved.get(&row.key) {
+                        let mut to = first.clone();
+                        let mut after = our_removals.iter().position(|(other, _, into)| {
+                            other == flow && into.eq_ignore_ascii_case(&to)
                         });
-                        match next {
-                            Some((key, _)) => at = key.clone(),
-                            None => break,
+                        let mut hops = 0;
+                        loop {
+                            if let Some(here) = named(&to) {
+                                moved_to = Some(here);
+                                break;
+                            }
+                            hops += 1;
+                            let next = our_removals.iter().enumerate().find(
+                                |(index, (other, from, _))| {
+                                    after.is_none_or(|after| *index > after)
+                                        && other == flow
+                                        && from.eq_ignore_ascii_case(&to)
+                                },
+                            );
+                            match next {
+                                Some((index, (_, _, into))) if hops <= our_removals.len() => {
+                                    after = Some(index);
+                                    to = into.clone();
+                                }
+                                _ => break,
+                            }
                         }
                     }
                     moved_to
@@ -1979,35 +2220,6 @@ fn plan(
                     needs: Vec::new(),
                 });
                 columns.push(column.clone());
-            }
-            // A name the workspace gave another row of it since, in the
-            // same workflow for a status, clashes: the redo keeps here's
-            // (round 9 of #268's review, R9-H2).
-            if !clash
-                && matches!(table.as_str(), "statuses" | "workflows")
-                && columns.iter().any(|column| column == "name")
-                && let Some(name) = row.held.get("name").and_then(Value::as_str)
-            {
-                let taken = ours.named[table].iter().enumerate().any(|(other, held)| {
-                    other != mine
-                        && (table == "workflows"
-                            || held.held.get("workflow_id") == here.get("workflow_id"))
-                        && held
-                            .held
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .is_some_and(|other| other.eq_ignore_ascii_case(name))
-                });
-                if taken {
-                    columns.retain(|column| column != "name");
-                    if let Some(change) = changes
-                        .iter_mut()
-                        .rev()
-                        .find(|change| change.what == what && change.field == "name")
-                    {
-                        change.clash = true;
-                    }
-                }
             }
             if !clash {
                 takes.push(Take {
@@ -2202,6 +2414,117 @@ fn plan(
             of: Some(ours.key(&table, at).to_owned()),
         });
     }
+    // A name another row of the workspace holds once the redo has run, in
+    // the same workflow for a status, clashes: the redo keeps here's (round
+    // 9 of #268's review, R9-H2). It's judged after the redo's own removals
+    // and renames, so a chain or swap of renames the share made goes
+    // through, and a rename onto the name of a row the redo removes too
+    // (round 10, R10-M1). A rename kept as here keeps its old name, which
+    // may clash in turn, so it's judged again until none does.
+    loop {
+        let removed: BTreeSet<&(String, usize)> = kept.iter().collect();
+        let final_name = |table: &str, index: usize| -> Option<String> {
+            takes
+                .iter()
+                .find(|take| {
+                    take.table == table
+                        && take.ours == index
+                        && take.columns.iter().any(|column| column == "name")
+                })
+                .and_then(|take| theirs.named[table][take.theirs].held.get("name"))
+                .or_else(|| ours.named[table][index].held.get("name"))
+                .and_then(Value::as_str)
+                .map(str::to_lowercase)
+        };
+        let clashed = takes.iter().position(|take| {
+            let table = take.table.as_str();
+            if !matches!(table, "statuses" | "workflows")
+                || !take.columns.iter().any(|column| column == "name")
+            {
+                return false;
+            }
+            let name = final_name(table, take.ours);
+            let workflow = ours.named[table][take.ours].held.get("workflow_id");
+            ours.named[table].iter().enumerate().any(|(other, held)| {
+                other != take.ours
+                    && !removed.contains(&(table.to_owned(), other))
+                    && (table == "workflows" || held.held.get("workflow_id") == workflow)
+                    && final_name(table, other) == name
+            })
+        });
+        let Some(at) = clashed else {
+            break;
+        };
+        let take = &mut takes[at];
+        take.columns.retain(|column| column != "name");
+        // Its rename isn't recorded here, which never happened here: the
+        // history rows of it stay the share's, so `sync show` keeps listing
+        // the clash once the conflict settles, and a redo again writes
+        // nothing.
+        let row = &theirs.named[&take.table][take.theirs].held;
+        let (key, action) = if take.table == "workflows" {
+            (theirs.key(&take.table, take.theirs), "rename")
+        } else {
+            (
+                row.get("workflow_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+                "rename_status",
+            )
+        };
+        let mut names: BTreeSet<String> = row
+            .get("name")
+            .and_then(Value::as_str)
+            .map(str::to_lowercase)
+            .into_iter()
+            .collect();
+        let history = theirs.rows("workflow_changes");
+        let renames: Vec<(usize, String, String)> = lacked
+            .iter()
+            .filter(|(table, _)| table == "workflow_changes")
+            .filter(|(_, at)| {
+                theirs.named["workflow_changes"][*at]
+                    .held
+                    .get("workflow_id")
+                    .and_then(Value::as_str)
+                    == Some(key)
+            })
+            .filter_map(|(_, at)| {
+                let change: Value = history
+                    .value(*at, "change")
+                    .and_then(Value::as_str)
+                    .and_then(|text| serde_json::from_str(text).ok())?;
+                (change.get("action").and_then(Value::as_str) == Some(action)).then_some(())?;
+                let name = |field: &str| {
+                    change
+                        .get(field)
+                        .and_then(Value::as_str)
+                        .map(str::to_lowercase)
+                };
+                Some((*at, name("from")?, name("to")?))
+            })
+            .collect();
+        loop {
+            let before = names.len();
+            for (at, from, to) in &renames {
+                if names.contains(to) {
+                    held_back.insert(("workflow_changes".to_owned(), *at));
+                    names.insert(from.clone());
+                }
+            }
+            if names.len() == before {
+                break;
+            }
+        }
+        let what = theirs.label(&take.table, take.theirs);
+        if let Some(change) = changes
+            .iter_mut()
+            .rev()
+            .find(|change| change.what == what && change.field == "name")
+        {
+            change.clash = true;
+        }
+    }
     // A workflow, status or transition the share adds whose name, or ends,
     // the workspace holds under another row isn't added: it stands for
     // that row, the redo keeping here's values of it as a clash, unless the
@@ -2278,7 +2601,12 @@ fn plan(
             let Some((here, key)) = found else {
                 continue;
             };
-            if theirs.find(table, &key).is_some() {
+            // Nor does it stand for a row whose removal the share holds,
+            // which the redo leaves here: it waits for that removal (round
+            // 10 of #268's review, R10-M3).
+            let removed_by_share =
+                theirs_named.contains(&key) && theirs.find(table, &key).is_none();
+            if theirs.find(table, &key).is_some() || removed_by_share {
                 kept_out.insert((table.to_owned(), at));
                 removal_left.push(Left {
                     row: Some((table.to_owned(), at)),
@@ -2804,6 +3132,36 @@ fn entry_columns(field: &str) -> &'static [&'static str] {
 /// to settle first (rounds 6 and 7 of #268's review, H-2 and H-C).
 /// Anything else that doesn't fit fails it, and the caller rolls back,
 /// leaving the conflict.
+/// Logs each operation the later share `snapshot`, which the machine with
+/// global ID `writer` wrote, holds ([`WorkspaceSnapshot::ops`]) as settled
+/// here, `state` `applied` for a redo and `dropped` for a drop, unless it's
+/// logged already: a catch-up on a service that numbered it, as machines
+/// return to it, then passes it by rather than applying it again over what
+/// the workspace holds since (round 10 of #268's review, R10-H1). It has no
+/// number on this service, as one a machine sent and saw dropped has none,
+/// and it's never rewound: a rewind takes back only own operations logged
+/// unconfirmed, as nothing, moot, or a conflict.
+pub fn log_ops(
+    conn: &Connection,
+    snapshot: &WorkspaceSnapshot,
+    writer: &str,
+    state: &str,
+) -> Result<()> {
+    let Some(gid) = snapshot.workspace_gid() else {
+        return Ok(());
+    };
+    let now = crate::clock::now();
+    for held in &snapshot.ops {
+        conn.execute(
+            "INSERT INTO sync_applied (seq, op, workspace, machine, kind, state, applied_at)
+             VALUES (NULL, ?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT DO NOTHING",
+            rusqlite::params![held.op, gid, writer, held.kind, state, now],
+        )?;
+    }
+    Ok(())
+}
+
 pub fn merge(
     conn: &Connection,
     snapshot: &WorkspaceSnapshot,
@@ -3222,6 +3580,22 @@ pub fn merge(
     // A workflow's or status's new name first, which may free a name a row
     // it adds takes (round 9 of #268's review, R9-H2).
     let naming = |take: &&Take| take.table == "workflows" || take.table == "statuses";
+    // Each renamed row holds a name no other row can first, so a chain or
+    // a swap of renames goes through in any order (round 10 of #268's
+    // review, R10-M1).
+    for take in takes.iter().filter(naming) {
+        if take.columns.iter().any(|column| column == "name")
+            && let Some(id) = ours.rows(&take.table).id(take.ours)
+        {
+            conn.execute(
+                &format!(
+                    "UPDATE \"{}\" SET name = char(1) || 'redo ' || id WHERE id = ?1",
+                    take.table
+                ),
+                [id],
+            )?;
+        }
+    }
     for take in takes.iter().filter(naming) {
         if let Some(id) = ours.rows(&take.table).id(take.ours) {
             update(&take.table, take.theirs, id, &take.columns)?;
@@ -3379,6 +3753,7 @@ pub fn merge(
             }
         }
     }
+    log_ops(conn, snapshot, &writer.gid, "applied")?;
     Ok(left.into_inner())
 }
 

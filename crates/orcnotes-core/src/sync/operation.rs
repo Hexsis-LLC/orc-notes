@@ -1852,6 +1852,22 @@ pub struct WorkspaceSnapshot {
     /// for a settle there too (the owner's decision of 2026-12-17).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conflicts: Vec<SharedConflict>,
+    /// For a share a connect from another service sends, the operations of
+    /// the workspace its machine applied since the switch it holds the
+    /// workspace by, oldest first: what the share holds that a service
+    /// numbered. A later share's redo, or its drop, logs each on every
+    /// machine, so a catch-up on a service that numbered them, as machines
+    /// return to it, passes them by rather than applying them again over
+    /// what the workspace holds since (round 10 of #268's review, R10-H1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ops: Vec<SharedOp>,
+}
+
+/// An operation a share holds ([`WorkspaceSnapshot::ops`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SharedOp {
+    pub op: String,
+    pub kind: String,
 }
 
 /// A sync conflict a share carries ([`WorkspaceSnapshot::conflicts`]).

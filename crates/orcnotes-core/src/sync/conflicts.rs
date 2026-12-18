@@ -897,6 +897,13 @@ pub fn settle(
                 "UPDATE sync_applied SET state = 'dropped' WHERE op = ?1",
                 [&held.op],
             )?;
+            // A later share's own operations are let go with it (round 10
+            // of #268's review, R10-H1).
+            if let Ok(envelope) = serde_json::from_str::<Envelope>(&held.envelope)
+                && let Operation::WorkspaceSnapshot(body) = &envelope.operation
+            {
+                crate::sync::later::log_ops(conn, &body.args, &envelope.machine, "dropped")?;
+            }
         }
     }
     Ok(conflict)

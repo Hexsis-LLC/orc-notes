@@ -207,6 +207,7 @@ pub fn take(conn: &Connection, workspace: i64) -> Result<WorkspaceSnapshot> {
         linked: false,
         prior: Vec::new(),
         conflicts: Vec::new(),
+        ops: Vec::new(),
     })
 }
 
@@ -2317,6 +2318,43 @@ pub fn record_late_share(
     Ok(Some(op))
 }
 
+/// The operations of the workspace `gid` this machine applied since the
+/// switch `last` it holds the workspace by, or every one when it holds no
+/// record of that switch, oldest first, for its share
+/// ([`WorkspaceSnapshot::ops`]): shares aside, and those a conflict holds,
+/// which the share carries as conflicts.
+fn shared_ops(
+    tx: &Connection,
+    gid: &str,
+    last: Option<&String>,
+) -> Result<Vec<crate::sync::operation::SharedOp>> {
+    let since: i64 = match last {
+        Some(last) => tx
+            .query_row("SELECT id FROM sync_applied WHERE op = ?1", [last], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .unwrap_or(0),
+        None => 0,
+    };
+    let mut stmt = tx.prepare(
+        "SELECT op, kind FROM sync_applied
+          WHERE workspace = ?1 AND id > ?2
+            AND state IN ('applied', 'unconfirmed', 'noop', 'moot', 'dropped')
+            AND kind NOT IN ('workspace.snapshot', 'operation.part')
+          ORDER BY id",
+    )?;
+    let ops = stmt
+        .query_map(rusqlite::params![gid, since], |row| {
+            Ok(crate::sync::operation::SharedOp {
+                op: row.get(0)?,
+                kind: row.get(1)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(ops)
+}
+
 /// This machine's share of the workspace `id`, global ID `gid`, written by
 /// `writer`, linked or not, naming the switches `prior`, with the
 /// workspace's sync conflicts this machine raised on the service.
@@ -2336,6 +2374,7 @@ fn share_operation(
         carry_out: Vec::new(),
         args: WorkspaceSnapshot {
             linked,
+            ops: shared_ops(tx, gid, prior.last())?,
             prior,
             conflicts: shared_conflicts(tx, gid)?,
             ..take(tx, id)?

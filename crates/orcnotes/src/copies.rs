@@ -1059,6 +1059,13 @@ fn apply_locked_with(dir: &Path, op: &Relayed, pulling: bool) -> Result<Outcome>
         return Ok(Outcome::Skipped);
     }
     let envelope = &op.envelope;
+    // An operation a later share held, logged as its conflict settled, is
+    // passed by, as in this machine's own database (round 10 of #268's
+    // review, R10-H1).
+    if orcnotes_core::sync::undo::state_of(store.connection(), &envelope.op)?.is_some() {
+        store.write_unscoped(|tx| advance(tx, COPY_CURSOR, op.seq))?;
+        return Ok(Outcome::Skipped);
+    }
     // An operation of a workspace linked here applies into this machine's
     // own database, never a copy (sync-service FR-040): a rebuild or a pull
     // again passes it by.
