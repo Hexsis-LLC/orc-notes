@@ -5923,7 +5923,8 @@ mod orderings {
     /// holds `waiting`, every machine holds every line, and every database
     /// holding `repo` holds it alike (round 8 of #268's review).
     macro_rules! removal_checks {
-        ($module:ident, $ordering:ident, $box_links:expr) => {
+        ($(#[$note:meta])* $module:ident, $ordering:ident, $box_links:expr) => {
+            $(#[$note])*
             mod $module {
                 use super::*;
 
@@ -5962,23 +5963,37 @@ mod orderings {
     }
 
     removal_checks!(
+        /// Its checks that every machine holds every line and every database holds `repo` alike are guards: they pass without round 8's fixes too, while the check that no machine holds `waiting` fails without them (round 9 of #268's review, R9-M3).
         given_a_removal_and_every_machine_moving_together_and_the_box_links_repo,
         together,
         true
     );
     removal_checks!(
+        /// Its checks that every machine holds every line and every database holds `repo` alike are guards: they pass without round 8's fixes too, while the check that no machine holds `waiting` fails without them (round 9 of #268's review, R9-M3).
         given_a_removal_and_every_machine_moving_together_and_the_box_holds_a_copy,
         together,
         false
     );
     removal_checks!(
+        /// A guard: its three checks pass without round 8's fixes too (round 9 of #268's review, R9-M3).
         given_a_removal_and_every_machine_going_through_s3_and_the_box_links_repo,
         through_s3,
         true
     );
     removal_checks!(
+        /// A guard: its three checks pass without round 8's fixes too (round 9 of #268's review, R9-M3).
         given_a_removal_and_every_machine_going_through_s3_and_the_box_holds_a_copy,
         through_s3,
+        false
+    );
+    removal_checks!(
+        given_a_removal_and_s2_removing_the_mac_and_adding_it_again_and_the_box_links_repo,
+        removed_and_added_again,
+        true
+    );
+    removal_checks!(
+        given_a_removal_and_s2_removing_the_mac_and_adding_it_again_and_the_box_holds_a_copy,
+        removed_and_added_again,
         false
     );
     removal_checks!(
@@ -9144,6 +9159,18 @@ fn mac_moves_e1_to_waiting(machines: &OnS1) {
     }
 }
 
+/// How many transitions of `work` from or to `waiting` every database
+/// holding `repo` holds.
+fn transitions_of_waiting(machines: &OnS1) -> Vec<(String, String)> {
+    write_kinds::everywhere(
+        machines,
+        "SELECT count(*) FROM transitions t JOIN workflows w ON w.id = t.workflow_id
+           LEFT JOIN statuses a ON a.id = t.from_status_id
+           JOIN statuses b ON b.id = t.to_status_id
+          WHERE w.name = 'work' AND (a.name = 'waiting' OR b.name = 'waiting')",
+    )
+}
+
 /// The mac moves e1 off `waiting`, to `dropped`, and every machine syncs.
 fn mac_moves_e1_off_waiting(machines: &OnS1) {
     data(
@@ -9215,6 +9242,41 @@ mod given_the_pc_removes_waiting_on_s2_while_the_mac_moves_e1_there_back_on_s1 {
         );
     }
 
+    /// Round 9 of #268's review, R9-M1: the removal the redo leaves
+    /// leaves `waiting`'s transitions with it.
+    #[test]
+    fn when_the_pc_redoes_then_every_machine_holds_waitings_transitions() {
+        let (machines, _s2, shares) = pc_removes_waiting_while_the_mac_moves_e1_there();
+        let before = transitions_of_waiting(&machines);
+
+        settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+        machines.sync_all();
+
+        assert_eq!(transitions_of_waiting(&machines), before);
+    }
+
+    /// Round 9 of #268's review, R9-M1: the removal's history row goes
+    /// with it. A guard: it passes at d47c10b6 too.
+    #[test]
+    fn when_the_mac_moves_e1_off_and_the_pc_redoes_again_then_every_machine_records_the_removal() {
+        let (machines, _s2, shares) = pc_removes_waiting_while_the_mac_moves_e1_there();
+        settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+        mac_moves_e1_off_waiting(&machines);
+
+        pc_redoes_again(&machines, &shares.pc);
+
+        let recorded = write_kinds::everywhere(
+            &machines,
+            "SELECT count(*) FROM workflow_changes WHERE workflow_name = 'work'
+                AND json_extract(change, '$.action') = 'remove_status'
+                AND json_extract(change, '$.status') = 'waiting'",
+        );
+        assert!(
+            recorded.iter().all(|(_, count)| count == "1"),
+            "{recorded:?}"
+        );
+    }
+
     #[test]
     fn when_the_mac_moves_e1_off_and_the_pc_redoes_again_then_no_machine_holds_waiting() {
         let (machines, _s2, shares) = pc_removes_waiting_while_the_mac_moves_e1_there();
@@ -9227,6 +9289,7 @@ mod given_the_pc_removes_waiting_on_s2_while_the_mac_moves_e1_there_back_on_s1 {
         assert!(held.iter().all(|(_, count)| count == "0"), "{held:?}");
     }
 
+    /// A guard: it passes without round 8's fixes too (round 9 of #268's review, R9-M3).
     #[test]
     fn when_the_mac_moves_e1_off_and_the_pc_redoes_again_then_its_conflict_is_settled_everywhere() {
         let (machines, _s2, shares) = pc_removes_waiting_while_the_mac_moves_e1_there();
@@ -9241,6 +9304,7 @@ mod given_the_pc_removes_waiting_on_s2_while_the_mac_moves_e1_there_back_on_s1 {
         );
     }
 
+    /// A guard: it passes without round 8's fixes too (round 9 of #268's review, R9-M3).
     #[test]
     fn when_the_mac_moves_e1_off_and_the_pc_redoes_again_then_every_database_holds_repo_alike() {
         let (machines, _s2, shares) = pc_removes_waiting_while_the_mac_moves_e1_there();
@@ -9648,6 +9712,7 @@ mod given_two_later_shares_of_several_kinds {
         assert!(held.iter().all(|(_, count)| count == "0"), "{held:?}");
     }
 
+    /// A guard: it passes without round 8's fixes too (round 9 of #268's review, R9-M3).
     #[test]
     fn when_each_redoes_around_e1_moving_off_then_every_database_holds_repo_alike() {
         let (machines, _s2, _shares) = two_later_shares_of_several_kinds();
@@ -9817,7 +9882,7 @@ mod given_the_mac_deletes_repo_on_s2_while_the_box_stays_on_s1 {
     use super::*;
 
     #[test]
-    #[ignore = "red: the s1 service takes a delete only from repo's first sender, the mac's s1 identity, so neither outcome is reachable without a call on #268 (round 8)"]
+    #[ignore = "red, as on main: the s1 service takes a delete only from repo's first sender; see #270"]
     fn when_both_return_then_no_machine_holds_repo_or_every_machine_lists_a_conflict() {
         let machines = mac_and_pc_visit_s2(&|machines| {
             let deleted = run_at_terminal(
@@ -9881,6 +9946,7 @@ mod given_the_mac_makes_beta_on_s2_and_the_pc_links_it {
         })
     }
 
+    /// A guard: it passes without round 8's fixes too (round 9 of #268's review, R9-M3).
     #[test]
     fn when_both_return_then_the_mac_and_the_pc_hold_beta() {
         let machines = beta_on_s2();
@@ -9890,6 +9956,7 @@ mod given_the_mac_makes_beta_on_s2_and_the_pc_links_it {
         assert_eq!(held, [true, true]);
     }
 
+    /// A guard: it passes without round 8's fixes too (round 9 of #268's review, R9-M3).
     #[test]
     fn when_both_return_then_the_box_lists_beta() {
         let machines = beta_on_s2();
@@ -10012,6 +10079,7 @@ mod given_the_pc_settles_a_conflict_on_s2_after_it_removes_the_mac {
         assert_eq!(orderings::differences(&machines), Vec::<String>::new());
     }
 
+    /// A guard: it passes without round 8's fixes too (round 9 of #268's review, R9-M3).
     #[test]
     fn when_each_machine_redoes_its_conflicts_then_every_machine_holds_the_pcs_line() {
         let (machines, _s2, _shares) = pc_settles_a_conflict_on_s2();
@@ -10025,3 +10093,139 @@ mod given_the_pc_settles_a_conflict_on_s2_after_it_removes_the_mac {
         assert!(held.iter().all(|(_, count)| count == "1"), "{held:?}");
     }
 }
+
+/// Round 9 of #268's review, R9-L2: once a redo took the share's title
+/// of e2, the pc retitles it again back on s1.
+fn pc_retitles_e2_after_a_redo_took_the_shares() -> (OnS1, SyncService, Shares) {
+    let retitle = |machines: &OnS1, title: &str| {
+        data(
+            &machines.pc,
+            &["--session", "p1", "entry", "edit", "e2", "--title", title],
+        );
+    };
+    let (machines, s2, shares) = after_s2_removes_the_mac(Removal {
+        prepare: &pc_adds_e2,
+        on_s2: &|machines, _| {
+            retitle(machines, "Titled on s2");
+            machines.pc.ok(&["sync", "now"]);
+        },
+        ..Removal::default()
+    });
+    settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+    machines.sync_all();
+    retitle(&machines, "Titled back on s1");
+    machines.sync_all();
+    (machines, s2, shares)
+}
+
+mod given_a_redo_takes_the_shares_title_of_e2_and_the_pc_retitles_it_after {
+    use super::*;
+
+    /// A guard: it passes at d47c10b6 too, the settled conflict listing
+    /// nothing of e2 there either.
+    #[test]
+    fn when_the_mac_shows_the_conflict_then_it_doesnt_say_the_redo_left_e2s_title() {
+        let (machines, _s2, shares) = pc_retitles_e2_after_a_redo_took_the_shares();
+        let id = conflict_at(&machines.s1, &shares.pc);
+
+        let shown = machines.mac.ok(&["sync", "show", id.as_str().unwrap()]);
+
+        assert!(
+            !shown
+                .stdout
+                .lines()
+                .any(|line| line.contains("e2 title") && line.contains("the redo left it")),
+            "{shown:?}"
+        );
+    }
+}
+
+/// `workflow status add work review` in `session` on `env`.
+fn adds_review(env: &Env, session: &str) {
+    data(
+        env,
+        &[
+            "--session",
+            session,
+            "workflow",
+            "status",
+            "add",
+            "work",
+            "review",
+            "--group",
+            "waiting",
+        ],
+    );
+}
+
+/// Round 9 of #268's review, R9-H2, P9: on s2, once s2 has removed the
+/// mac, the pc adds `review`, a transition to it from `todo`, and moves e2
+/// into it; back on s1 the mac adds a `review` of its own.
+fn both_add_review() -> (OnS1, SyncService, Shares) {
+    after_s2_removes_the_mac(Removal {
+        prepare: &pc_adds_e2,
+        on_s2: &|machines, _| {
+            adds_review(&machines.pc, "p1");
+            data(
+                &machines.pc,
+                &[
+                    "--session",
+                    "p1",
+                    "workflow",
+                    "transition",
+                    "add",
+                    "work",
+                    "--from",
+                    "todo",
+                    "--to",
+                    "review",
+                ],
+            );
+            data(
+                &machines.pc,
+                &["--session", "p1", "entry", "status", "e2", "review"],
+            );
+            machines.pc.ok(&["sync", "now"]);
+        },
+        after_return: &|machines| adds_review(&machines.mac, "s1"),
+        ..Removal::default()
+    })
+}
+
+mod given_both_add_review_and_the_pc_moves_e2_into_it_on_s2 {
+    use super::*;
+
+    #[test]
+    fn when_the_mac_shows_the_pcs_share_then_it_lists_no_removal() {
+        let (machines, _s2, shares) = both_add_review();
+
+        let shown = share_shown(&machines, &shares.pc);
+
+        assert!(
+            !shown["changed"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|change| change["field"] == "removed"),
+            "{shown}"
+        );
+    }
+
+    #[test]
+    fn when_the_pc_redoes_then_every_machine_holds_e2_in_review() {
+        let (machines, _s2, shares) = both_add_review();
+
+        settle_share_envelope(&machines, &machines.pc, &shares.pc, "--redo");
+        machines.sync_all();
+
+        let held = write_kinds::everywhere(
+            &machines,
+            "SELECT s.name FROM entries e JOIN statuses s ON s.id = e.status_id
+              WHERE e.number = 2",
+        );
+        assert!(held.iter().all(|(_, name)| name == "review"), "{held:?}");
+    }
+}
+
+#[path = "another_service/later_share_model.rs"]
+mod later_share_model;
