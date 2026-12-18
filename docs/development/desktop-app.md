@@ -40,7 +40,7 @@ From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`.
 
 ## Check and format
 
-`task check` runs the front end's checks before the Rust checks, because the `orcnotes-desktop` crate embeds the built front end:
+`task check` runs the front end's checks before the Rust checks, because the `orcnotes-desktop` crate embeds the built front end. `task check:app` runs steps 1 to 6 on their own, and `task check:lint`, `task check:rust`, and `task check:desktop` the Rust steps, each building the front end first when it needs it ([setup.md](setup.md#continuous-integration)):
 
 1. `pnpm install --frozen-lockfile`;
 2. Prettier's check and ESLint, which bans `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, and `{@html}`, then Prettier's check of the Markdown in `docs/` (`pnpm lint:docs`);

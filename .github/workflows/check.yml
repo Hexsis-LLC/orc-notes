@@ -5,6 +5,17 @@
 # run only the affected checks before a push, and a pull request merges only
 # when this is green at its head. It checks Linux only. Releases don't use CI;
 # they're built on the owner's machines (docs/operations/release.md).
+#
+# `task check` runs four Taskfile tasks, and each job below runs one or two of
+# them, so CI and a local `task check` run the same commands:
+#
+# - check:app, the front end's checks, tests, and build;
+# - check:lint and check:desktop, which both build the desktop app's crate;
+# - check:rust, the Rust tests of every other crate, in four shares that run
+#   side by side;
+# - task check, which passes only when every other job passed. "CI's task
+#   check is green" means this job is green.
+#
 # docs/development/setup.md#continuous-integration says what runs here.
 name: Check
 
@@ -22,18 +33,60 @@ concurrency:
   group: check-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  CARGO_TERM_COLOR: always
+  # A run starts from a clean target folder or a cached one, so incremental
+  # state only takes disk.
+  CARGO_INCREMENTAL: "0"
+  # Line tables keep file and line numbers in a panic's backtrace and leave
+  # out the rest of the debug info, which makes the test binaries smaller and
+  # quicker to link, and the cached dependencies smaller.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
 jobs:
-  check:
-    name: task check
+  app:
+    name: check:app
     runs-on: ubuntu-24.04
-    # A run with no cache builds every tool and crate on the runner's
-    # 4 vCPUs.
-    timeout-minutes: 60
-    env:
-      CARGO_TERM_COLOR: always
-      # A run starts from a clean target folder or a cached one, so
-      # incremental state only takes disk.
-      CARGO_INCREMENTAL: "0"
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-tools
+
+      - name: Find the pnpm store
+        id: pnpm
+        run: echo "store=$(cd apps/desktop && pnpm store path)" >>"$GITHUB_OUTPUT"
+
+      - name: Cache the pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.pnpm.outputs.store }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('apps/desktop/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
+
+      # Runs setup as a new machine does. It installs the latest version of
+      # each skill in skills-lock.json, which may rewrite the lock; nothing
+      # after it reads the lock or the work tree's state, so a rewritten lock
+      # doesn't fail the run. It also downloads the headless Chromium the
+      # layout tests run in.
+      - name: task setup
+        run: task setup
+
+      # Installs, through apt with sudo, the system libraries the headless
+      # Chromium links against.
+      - name: Install the layout tests' browser libraries
+        working-directory: apps/desktop
+        run: pnpm exec playwright install-deps chromium-headless-shell
+
+      - name: task check:app
+        run: task check:app
+
+  lint-desktop:
+    name: check:lint and check:desktop
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,71 +107,107 @@ jobs:
             libjavascriptcoregtk-4.1-dev \
             libdbus-1-dev
 
-      # Installs asdf, with its shims first on PATH, ahead of the runner's own
-      # Rust and Node.js, as scripts/bootstrap.sh requires.
-      - uses: asdf-vm/actions/setup@b7bcd026f18772e44fe1026d729e1611cc435d47 # v4.0.1
-        with:
-          asdf_version: "0.20.2"
+      - uses: ./.github/actions/setup-tools
 
-      # asdf's plugins, installs, and shims together, so bootstrap.sh finds
-      # every pinned tool installed and on PATH. Cargo's downloads live in the
-      # Rust install's folder, and are cached on their own below.
-      - name: Cache the pinned tools
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.asdf/plugins
-            ~/.asdf/installs
-            ~/.asdf/shims
-            !~/.asdf/installs/rust/*/registry
-            !~/.asdf/installs/rust/*/git
-          key: asdf-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.tool-versions', 'scripts/bootstrap.sh') }}
-
-      - name: Install the pinned tools
-        run: ./scripts/bootstrap.sh
-
-      - name: Find the Cargo and pnpm caches
-        id: paths
-        run: |
-          echo "cargo-home=$(asdf where rust)" >>"$GITHUB_OUTPUT"
-          echo "pnpm-store=$(cd apps/desktop && pnpm store path)" >>"$GITHUB_OUTPUT"
-
-      - name: Cache Cargo's downloads
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ${{ steps.paths.outputs.cargo-home }}/registry/index
-            ${{ steps.paths.outputs.cargo-home }}/registry/cache
-            ${{ steps.paths.outputs.cargo-home }}/git/db
-          key: cargo-home-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-home-${{ runner.os }}-
-
-      - name: Cache Cargo's build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: target
-          key: cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.tool-versions', 'Cargo.lock') }}
-          restore-keys: cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.tool-versions') }}-
+      - name: Find the pnpm store
+        id: pnpm
+        run: echo "store=$(cd apps/desktop && pnpm store path)" >>"$GITHUB_OUTPUT"
 
       - name: Cache the pnpm store
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ steps.paths.outputs.pnpm-store }}
+          path: ${{ steps.pnpm.outputs.store }}
           key: pnpm-store-${{ runner.os }}-${{ hashFiles('apps/desktop/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-${{ runner.os }}-
 
-      # Installs the latest version of each skill in skills-lock.json, which
-      # may rewrite the lock. Nothing after it reads the lock or the work
-      # tree's state, so a rewritten lock doesn't fail the run.
-      - name: task setup
-        run: task setup
+      # The dependencies this job builds: every crate's, the desktop app's
+      # included, checked by clippy and built for its tests. The check:rust
+      # jobs build other things and keep their own cache.
+      - name: Restore Cargo's build
+        id: target
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target
+          key: cargo-target-desktop-${{ runner.os }}-${{ runner.arch }}-debug-${{ env.CARGO_PROFILE_DEV_DEBUG }}-${{ hashFiles('.tool-versions', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-target-desktop-${{ runner.os }}-${{ runner.arch }}-debug-${{ env.CARGO_PROFILE_DEV_DEBUG }}-${{ hashFiles('.tool-versions', 'rust-toolchain.toml') }}-
 
-      # task setup downloads the headless Chromium the desktop app's layout
-      # tests run in; this installs the system libraries it links against,
-      # through apt with sudo.
-      - name: Install the layout tests' browser libraries
-        working-directory: apps/desktop
-        run: pnpm exec playwright install-deps chromium-headless-shell
+      - name: task check:lint check:desktop
+        run: task check:lint check:desktop
 
-      - name: task check
-        run: task check
+      # Keeps only the dependencies, which a later run can reuse.
+      - name: Remove the workspace's crates from Cargo's build
+        if: steps.target.outputs.cache-hit != 'true'
+        run: ./scripts/trim-cargo-target.sh
+
+      - name: Save Cargo's build
+        if: steps.target.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target
+          key: ${{ steps.target.outputs.cache-primary-key }}
+
+  rust:
+    name: check:rust (${{ matrix.share }}/${{ strategy.job-total }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      # Every share runs to the end, so one run reports every failing test.
+      fail-fast: false
+      matrix:
+        # The shares of the tests, each a job of its own. scripts/test-rust.sh
+        # splits the tests by name, so adding a share here is all it takes.
+        share: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-tools
+
+      # The dependencies of every crate but the desktop app's, built for
+      # their tests. Every share builds the same, so they share one cache,
+      # and only the first share saves it.
+      - name: Restore Cargo's build
+        id: target
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target
+          key: cargo-target-tests-${{ runner.os }}-${{ runner.arch }}-debug-${{ env.CARGO_PROFILE_DEV_DEBUG }}-${{ hashFiles('.tool-versions', 'rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-target-tests-${{ runner.os }}-${{ runner.arch }}-debug-${{ env.CARGO_PROFILE_DEV_DEBUG }}-${{ hashFiles('.tool-versions', 'rust-toolchain.toml') }}-
+
+      - name: task check:rust SHARD=${{ matrix.share }}/${{ strategy.job-total }}
+        run: task check:rust SHARD=${{ matrix.share }}/${{ strategy.job-total }}
+
+      # Keeps only the dependencies, which a later run can reuse.
+      - name: Remove the workspace's crates from Cargo's build
+        if: matrix.share == 1 && steps.target.outputs.cache-hit != 'true'
+        run: ./scripts/trim-cargo-target.sh
+
+      - name: Save Cargo's build
+        if: matrix.share == 1 && steps.target.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target
+          key: ${{ steps.target.outputs.cache-primary-key }}
+
+  check:
+    name: task check
+    needs: [app, lint-desktop, rust]
+    # Runs even when a job it needs failed or was cancelled, so this job
+    # fails then, and never reads as skipped.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check that every job passed
+        env:
+          APP: ${{ needs.app.result }}
+          LINT_DESKTOP: ${{ needs.lint-desktop.result }}
+          RUST: ${{ needs.rust.result }}
+        run: |
+          failed=0
+          for job in "check:app=$APP" "check:lint and check:desktop=$LINT_DESKTOP" "check:rust=$RUST"; do
+            echo "${job%=*}: ${job##*=}"
+            [ "${job##*=}" = success ] || failed=1
+          done
+          exit "$failed"
