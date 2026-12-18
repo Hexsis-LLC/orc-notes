@@ -134,7 +134,10 @@ fn apply_in_catch_up(
 /// conflicting one first, at `applied_at`, each logged in `sync_applied` as
 /// it turned out, for the settle written at `settled_at`. The first that
 /// still doesn't fit fails it with its refusal; the caller rolls back.
-/// What a later share's merge left, in words.
+/// What a later share's merge left, in words: while anything is left, the
+/// conflict stays open, on every machine that replays the settle alike, and
+/// its share stays held, so a redo writes the rest once what it names
+/// arrives (round 7 of #268's review, H-C).
 pub(crate) fn redo(
     mut store: Store,
     conflict: &Conflict,
@@ -172,11 +175,20 @@ pub(crate) fn redo(
             if let Err(error) = result {
                 return (store, Err(error));
             }
+            let open = !left.is_empty();
             let logged = store.write_unscoped(|tx| {
-                tx.execute(
-                    "UPDATE sync_applied SET state = 'applied' WHERE op = ?1",
-                    [&held.op],
-                )?;
+                if open {
+                    tx.execute(
+                        "UPDATE sync_conflicts SET settled_at = NULL, settlement = NULL
+                          WHERE id = ?1",
+                        [conflict.row],
+                    )?;
+                } else {
+                    tx.execute(
+                        "UPDATE sync_applied SET state = 'applied' WHERE op = ?1",
+                        [&held.op],
+                    )?;
+                }
                 Ok(())
             });
             if let Err(error) = logged {

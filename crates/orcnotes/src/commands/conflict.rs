@@ -120,6 +120,22 @@ fn share_of(conn: &rusqlite::Connection, conflict: &Conflict) -> Result<Option<B
     later::describe(conn, &envelope, conflict.number)
 }
 
+/// What a row or value a redo leaves waits on, for `sync show`'s text;
+/// empty when it waits on nothing (round 7 of #268's review, H-C).
+fn waits_on(needs: &[later::Need]) -> String {
+    if needs.is_empty() {
+        return String::new();
+    }
+    let named: Vec<String> = needs
+        .iter()
+        .map(|need| match &need.held_by {
+            Some(id) => format!("{}, which only {id} holds", need.what),
+            None => format!("{}, which no share here brings", need.what),
+        })
+        .collect();
+    format!(" (waits on {})", named.join("; "))
+}
+
 /// A machine's name, from its global ID.
 fn name_of(holdings: &Holdings, id: &str) -> String {
     holdings
@@ -223,10 +239,11 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
     if let Some(share) = &listed.share {
         let redone = conflict.settled_at.is_some();
         for lacked in &share.lacked {
+            let waits = waits_on(&lacked.needs);
             if redone {
-                lines.push(format!("  left by the redo: {}", lacked.what));
+                lines.push(format!("  left by the redo: {}{waits}", lacked.what));
             } else {
-                lines.push(format!("  lacked here: {}", lacked.what));
+                lines.push(format!("  lacked here: {}{waits}", lacked.what));
             }
         }
         for change in &share.changed {
@@ -237,8 +254,12 @@ fn to_text(listed: &Listed, shown: &Value) -> String {
                 (false, false) => "a redo takes the share's",
             };
             lines.push(format!(
-                "  {} {}: here {}, in the share {} ({verb})",
-                change.what, change.field, change.here, change.share
+                "  {} {}: here {}, in the share {} ({verb}){}",
+                change.what,
+                change.field,
+                change.here,
+                change.share,
+                waits_on(&change.needs)
             ));
         }
     }
@@ -402,12 +423,12 @@ pub fn settle(id: &str, redo: bool, reason: &str, ctx: &mut Context) -> CommandR
             "Settled {id} by doing it again: its {held} held {} applied again, in order.",
             if held == 1 { "operation" } else { "operations" }
         );
-        // What a later share's redo couldn't add, because it names a row
-        // neither the workspace nor the share holds (round 6 of #268's
-        // review, H-2).
+        // What a later share's redo couldn't write, because it names a row
+        // neither the workspace nor the share holds, keeps the conflict
+        // open (rounds 6 and 7 of #268's review, H-2 and H-C).
         if !left.is_empty() {
             text.push_str(&format!(
-                " It left what names a row neither the workspace nor the share holds, which `orcnotes sync show {id}` keeps listing: {}.",
+                " It left what names a row neither the workspace nor the share brings: {}. So {id} stays open, and `orcnotes sync show {id}` lists what each waits on: redo it again once that arrives, or drop it to let them go.",
                 left.join("; ")
             ));
         }

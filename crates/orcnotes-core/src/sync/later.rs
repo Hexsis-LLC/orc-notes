@@ -31,17 +31,61 @@
 //!
 //! What an earlier later share of the same workspace holds while its
 //! conflict is unsettled isn't the later one's too, so each row sits in one
-//! conflict; a row the later share needs that only that one holds refuses
-//! its redo until that one is settled. Once that one is settled, the later
-//! share judges those rows itself, so a redo of a later share can bring back
-//! what a drop of an earlier one let go (round 6 of #268's review, H-2). A
-//! row a redo can't add, because it names a row neither the workspace nor
-//! the share brings, is left, and the redo names it. A machine a row names
+//! conflict; a redo that would write a row naming one only that share holds,
+//! a row it adds, a link or checklist item of an entry it merges, or a value
+//! it takes, is refused until that share is settled, naming its conflict.
+//! Once that one is settled, the later share judges those rows itself, so a
+//! redo of a later share can bring back what a drop of an earlier one let go
+//! (round 6 of #268's review, H-2). A row a redo can't write, because it
+//! names a row neither the workspace nor the share brings, as a status the
+//! workspace removed, is left, and the redo names it; its conflict stays
+//! open on every machine while anything is left, `sync show` listing each
+//! row with what it waits on, so a redo writes it once that arrives, and no
+//! write ends up only in a held share (round 7, H-C). A machine a row names
 //! is compared by its machine ID, followed through the identities that took
-//! over from it. What only this machine keeps, the times a row was applied
-//! here, and the workspace's counters aren't compared. An instruction's
-//! pending rows aren't either: an acknowledgement deletes them, so one the
-//! workspace lacks may have been acknowledged here since.
+//! over from it, a session of the share's own machine, which its share
+//! holds without one, by its writer's (round 7, L-B). What only this
+//! machine keeps, the times a row was applied here, and the workspace's
+//! counters aren't compared. An instruction's pending rows aren't either:
+//! an acknowledgement deletes them, so one the workspace lacks may have been
+//! acknowledged here since.
+//!
+//! # Every write, and what judges it
+//!
+//! Round 7 of #268's review: each command that writes a workspace, the
+//! tables and columns it writes, and what judges the share's change of them
+//! against the workspace's. [`JUDGED`] places every table a share carries;
+//! a table added to [`TABLES`] has to be placed there, or this module's
+//! test fails, and given a kind in the `write_kinds` tests of
+//! `crates/orcnotes/tests/another_service.rs`.
+//!
+//! | Command | Writes | Judged by |
+//! | --- | --- | --- |
+//! | `entry add`; `log add --follow-up` | entries; entry_versions | a row the workspace lacks |
+//! | `entry edit`, `status`, `workflow`, `move`, `deadline`, `touch`, `delete`, `restore`, `reopen`, `human-note` | entries' columns; entry_versions | the entry's versions, field by field |
+//! | `entry next` | entries.next_step, next_by, next_step_changed_at, next_step_log_mark, runs_on; entry_versions | the versions; runs_on by the versions naming next_step or next_by |
+//! | `entry checklist add`, `tick`, `waive` | entry_checklist_items; entry_versions | the versions' checklist |
+//! | `entry link`, `unlink` | links; entries.parent_id; entry_versions of both | the versions' blocked_by, related_to and parent; a link of an entry only the share holds is added |
+//! | `log add` | log_lines; log_line_entries; log_line_follow_ups | a row the workspace lacks |
+//! | `checkpoint run`, `settle` | checkpoints; checkpoint_items | a row the workspace lacks; settled against unsettled |
+//! | `fog add`, `edit`, `dismiss`, `move`, `promote` | fog_items; fog_events; entries (promote) | the fog item's events |
+//! | `session start`, `resume`, `close`, `reopen`, `delete`, `restore`, `keep`, `check` | sessions; session_events | the session's events |
+//! | every session write | sessions.write_count, last_activity_at, context_* | taken with the session when a history row names it |
+//! | `workspace set`, `rename` | workspaces' settings and name; workspace_setting_events; workspace_renames | the setting's or rename's rows |
+//! | `instructions add`, `edit`, `remove` | instructions; instruction_events | the instruction's events |
+//! | `instructions ack` | instruction_acks; pending_instructions (not held) | a row the workspace lacks |
+//! | `retro record` | retros; retro_links | a row the workspace lacks |
+//! | `friction add`, `settle` | friction_keys, its pending_session_id; friction_occurrences; friction_settlements | a row the workspace lacks; the key by its occurrences and settlements |
+//! | `friction policy set`, `clear` | friction_policies, cleared ones removed; friction_policy_events | the events of its scope and kind; a policy is named by its scope and kind |
+//! | `workflow create`, `rename`, `delete`; `workflow status add`, `rename`, `set`, `remove`, `merge`; `workflow transition add`, `set`, `remove` | workflows; statuses; transitions, removed ones removed; workflow_changes; entries moved | the workflow's changes, by its ID or, once deleted, its name, standing for its statuses and transitions; the entries moved by their versions |
+//!
+//! A row the share removed, a workflow, status, transition or friction
+//! policy whose judge the share holds, is removed, unless a row here still
+//! names it, which leaves it. One the workspace removed, whose judge only
+//! the workspace holds, isn't added back. `workspace create`, `link`,
+//! `locate`, `delete` and `snapshot`, `machine`, `harness add`, `sync
+//! settle` and an operation's erasure write no row a later share is held
+//! against.
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::sync::operation::{Envelope, Operation, WorkspaceSnapshot};
@@ -60,8 +104,91 @@ const UNCOMPARED: &[&str] = &["applied_at", "settled_applied_at"];
 /// Tables a later share isn't held against.
 const NOT_HELD: &[&str] = &["machines", "pending_instructions"];
 
-/// The tables whose rows settling marks settled.
-const SETTLED: &[&str] = &["checkpoints", "checkpoint_items"];
+/// How a table's rows are judged against the workspace's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Judge {
+    /// Not held against the workspace.
+    NotHeld,
+    /// Rows only added, never changed or removed: one the workspace lacks is
+    /// added.
+    Added,
+    /// An entry, its checklist items and links: by its versions.
+    Versions,
+    /// Changed in place as the history rows naming them record.
+    History,
+    /// Changed or removed as its workflow's changes, or its policy's
+    /// events, record: removed too when the share removed it.
+    Removable,
+    /// Settled, or not.
+    Settled,
+    /// The workspace's settings and name, by their rows.
+    Settings,
+}
+
+/// Every table a share carries, placed (round 7 of #268's review): see the
+/// module's table of writes.
+const JUDGED: &[(&str, Judge)] = &[
+    ("machines", Judge::NotHeld),
+    ("workspaces", Judge::Settings),
+    ("workflows", Judge::Removable),
+    ("statuses", Judge::Removable),
+    ("transitions", Judge::Removable),
+    ("sessions", Judge::History),
+    ("workflow_changes", Judge::Added),
+    ("instructions", Judge::History),
+    ("log_lines", Judge::Added),
+    ("entries", Judge::Versions),
+    ("links", Judge::Versions),
+    ("entry_versions", Judge::Added),
+    ("entry_checklist_items", Judge::Versions),
+    ("fog_items", Judge::History),
+    ("fog_events", Judge::Added),
+    ("log_line_entries", Judge::Added),
+    ("log_line_follow_ups", Judge::Added),
+    ("instruction_events", Judge::Added),
+    ("pending_instructions", Judge::NotHeld),
+    ("instruction_acks", Judge::Added),
+    ("session_events", Judge::Added),
+    ("workspace_setting_events", Judge::Added),
+    ("workspace_renames", Judge::Added),
+    ("checkpoints", Judge::Settled),
+    ("checkpoint_items", Judge::Settled),
+    ("retros", Judge::Added),
+    ("retro_links", Judge::Added),
+    ("friction_keys", Judge::History),
+    ("friction_occurrences", Judge::Added),
+    ("friction_settlements", Judge::Added),
+    ("friction_policies", Judge::Removable),
+    ("friction_policy_events", Judge::Added),
+];
+
+/// How `table`'s rows are judged; none for a table [`JUDGED`] doesn't place.
+fn judged(table: &str) -> Option<Judge> {
+    JUDGED
+        .iter()
+        .find(|(name, _)| *name == table)
+        .map(|(_, judge)| *judge)
+}
+
+/// Whether settling marks `table`'s rows settled.
+fn settles(table: &str) -> bool {
+    judged(table) == Some(Judge::Settled)
+}
+
+/// The tables whose rows a redo removes when the share removed them,
+/// children first.
+fn removable() -> impl Iterator<Item = &'static str> {
+    JUDGED
+        .iter()
+        .rev()
+        .filter(|(_, judge)| *judge == Judge::Removable)
+        .map(|(table, _)| *table)
+}
+
+/// The rows that record a change of another row without being history:
+/// a friction key's occurrences and settlements, which set its pending
+/// session.
+const RECORDING: &[&str] = &["friction_occurrences", "friction_settlements"];
 
 /// An entry's fields a version records but no column of its own holds, as
 /// the status's group, which follow the status.
@@ -98,6 +225,20 @@ pub struct Lacked {
     pub table: String,
     /// The row, in words.
     pub what: String,
+    /// What it names that neither the workspace nor a redo of the share
+    /// brings, so a redo leaves it until that arrives; empty when a redo
+    /// writes it (round 7 of #268's review, H-C).
+    pub needs: Vec<Need>,
+}
+
+/// A row a redo needs that isn't here and that it doesn't bring.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Need {
+    /// The row, in words.
+    pub what: String,
+    /// The conflict whose share, unsettled, holds it, as `sc12`; none when
+    /// no share held here does.
+    pub held_by: Option<String>,
 }
 
 /// Something a later share holds differently from the workspace.
@@ -113,6 +254,10 @@ pub struct Change {
     pub share: Value,
     /// Whether the workspace changed it too since, so a redo leaves it.
     pub clash: bool,
+    /// What the share's value names that neither the workspace nor a redo
+    /// brings, so a redo leaves the value as here until that arrives.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<Need>,
 }
 
 impl Beyond {
@@ -199,13 +344,13 @@ pub fn raise_if_beyond(
     let Some(snapshot) = later_share(conn, envelope)? else {
         return Ok(false);
     };
-    let found = beyond(conn, &snapshot, seq)?;
-    if found.is_empty() {
-        return Ok(false);
-    }
     let Operation::WorkspaceSnapshot(body) = &envelope.operation else {
         return Ok(false);
     };
+    let found = beyond(conn, &snapshot, seq, &envelope.machine)?;
+    if found.is_empty() {
+        return Ok(false);
+    }
     let gid = snapshot.workspace_gid().unwrap_or_default();
     let name: String =
         conn.query_row("SELECT name FROM workspaces WHERE gid = ?1", [gid], |row| {
@@ -230,22 +375,37 @@ pub fn describe(conn: &Connection, envelope: &Envelope, number: i64) -> Result<O
     if crate::sync::snapshot::migrate(&mut snapshot, envelope.schema).is_err() {
         return Ok(None);
     }
-    Ok(Some(beyond(conn, &snapshot, number)?))
+    Ok(Some(beyond(conn, &snapshot, number, &envelope.machine)?))
 }
 
-/// What `snapshot`, a later share of a switch numbered `number`, holds
-/// beyond the workspace it's of here: nothing when the workspace isn't
-/// here.
-pub fn beyond(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<Beyond> {
-    let Some(plan) = plan(conn, snapshot, number)? else {
+/// What `snapshot`, a later share of a switch numbered `number` that the
+/// machine with global ID `writer` wrote, holds beyond the workspace it's
+/// of here: nothing when the workspace isn't here. Each row a redo would
+/// leave names what it waits on.
+pub fn beyond(
+    conn: &Connection,
+    snapshot: &WorkspaceSnapshot,
+    number: i64,
+    writer: &str,
+) -> Result<Beyond> {
+    let Some(plan) = plan(conn, snapshot, number, writer)? else {
         return Ok(Beyond::default());
     };
+    let needs: BTreeMap<(String, usize), Vec<Need>> = plan
+        .left
+        .iter()
+        .filter_map(|left| left.row.clone().map(|row| (row, left.needs.clone())))
+        .collect();
     let lacked = plan
         .lacked
         .iter()
         .map(|(table, at)| Lacked {
             table: table.clone(),
             what: plan.theirs.label(table, *at),
+            needs: needs
+                .get(&(table.clone(), *at))
+                .cloned()
+                .unwrap_or_default(),
         })
         .collect();
     Ok(Beyond {
@@ -308,8 +468,15 @@ static EMPTY: Rows = Rows {
 };
 
 impl Side {
-    fn new(conn: &Connection, rows: BTreeMap<String, Rows>, machines: Machines) -> Result<Side> {
-        let named = name_rows(conn, &rows, &machines)?;
+    /// One side's rows, `own` the key of the machine a session without one
+    /// is of: this machine's here, the writer's in a share.
+    fn new(
+        conn: &Connection,
+        rows: BTreeMap<String, Rows>,
+        machines: Machines,
+        own: Option<String>,
+    ) -> Result<Side> {
+        let named = name_rows(conn, &rows, &machines, own.as_deref())?;
         Ok(Side {
             rows,
             named,
@@ -392,7 +559,40 @@ impl Side {
         format!("c{}.{}", checkpoint.unwrap_or(0), number.unwrap_or(0))
     }
 
-    /// A row of `table`, in words, for `sync show`.
+    /// The row of `table` with row ID `id`, by its index.
+    fn by_id(&self, table: &str, id: i64) -> Option<usize> {
+        self.rows(table).naming("id", id).first().copied()
+    }
+
+    /// A row's short name, for what another row names: an entry's `e2`, a
+    /// session's name, and so on; else its words ([`Side::label`]).
+    fn short(&self, table: &str, at: usize) -> String {
+        let rows = self.rows(table);
+        let text = |column: &str| {
+            rows.value(at, column)
+                .and_then(Value::as_str)
+                .unwrap_or("?")
+                .to_owned()
+        };
+        let number = || {
+            rows.value(at, "number")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+        };
+        match table {
+            "entries" => format!("e{}", number()),
+            "fog_items" => format!("f{}", number()),
+            "instructions" => format!("i{}", number()),
+            "sessions" => format!("session {}", text("name")),
+            "workflows" => format!("workflow {}", text("name")),
+            "friction_keys" => format!("friction key {}", text("key")),
+            "checkpoints" | "checkpoint_items" => self.checkpoint_id(table, at),
+            _ => self.label(table, at),
+        }
+    }
+
+    /// A row of `table`, in words, for `sync show`: every table's rows by
+    /// what they hold (round 7 of #268's review, L-A).
     fn label(&self, table: &str, at: usize) -> String {
         let rows = self.rows(table);
         let text = |column: &str| {
@@ -420,8 +620,103 @@ impl Side {
                 .and_then(|id| self.session_name(id))
                 .unwrap_or_else(|| "?".to_owned())
         };
+        // The short name of the row of `target` that `column` names.
+        let names = |target: &str, column: &str| {
+            number(column)
+                .and_then(|id| self.by_id(target, id))
+                .map_or_else(|| "?".to_owned(), |at| self.short(target, at))
+        };
+        let entry = |column: &str| names("entries", column);
+        let status = |column: &str| {
+            number(column)
+                .and_then(|id| self.by_id("statuses", id))
+                .and_then(|at| self.rows("statuses").value(at, "name"))
+                .and_then(Value::as_str)
+                .unwrap_or("?")
+                .to_owned()
+        };
         match table {
             "log_lines" => format!("line in {}: {}", session(), text("text")),
+            "links" => format!(
+                "{} {} {}",
+                entry("entry_id"),
+                text("kind").replace('_', " "),
+                entry("target_id")
+            ),
+            "log_line_entries" => format!(
+                "{} about {}",
+                names("log_lines", "log_line_id"),
+                entry("entry_id")
+            ),
+            "log_line_follow_ups" => format!(
+                "follow-up {} of {}",
+                entry("entry_id"),
+                names("log_lines", "log_line_id")
+            ),
+            "workflows" => format!("workflow {}", text("name")),
+            "statuses" => format!(
+                "status {} of {}",
+                text("name"),
+                names("workflows", "workflow_id")
+            ),
+            "transitions" => format!(
+                "transition {} to {} of {}",
+                status("from_status_id"),
+                status("to_status_id"),
+                names("workflows", "workflow_id")
+            ),
+            "workflow_changes" => format!(
+                "change of workflow {}: {}",
+                text("workflow_name"),
+                text("change")
+            ),
+            "session_events" => format!("{} {}", session(), text("kind")),
+            "fog_events" => format!("{} {}", names("fog_items", "fog_id"), text("kind")),
+            "instructions" => format!("i{}: {}", number("number").unwrap_or(0), text("text")),
+            "instruction_events" => format!(
+                "{} {}",
+                names("instructions", "instruction_id"),
+                text("kind")
+            ),
+            "instruction_acks" => format!(
+                "acknowledgement of {} in {}",
+                names("instructions", "instruction_id"),
+                session()
+            ),
+            "retros" => format!("retro of {}: {}", session(), text("summary")),
+            "retro_links" => format!("link of {}", names("retros", "retro_id")),
+            "friction_keys" => format!("friction key {}", text("key")),
+            "friction_occurrences" => {
+                format!("{} in {}", names("friction_keys", "key_id"), session())
+            }
+            "friction_settlements" => format!(
+                "settlement of {}: {}",
+                names("friction_keys", "key_id"),
+                text("outcome")
+            ),
+            "friction_policies" => format!(
+                "friction policy for {} ({})",
+                rows.value(at, "kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("every kind"),
+                text("scope")
+            ),
+            "friction_policy_events" => format!(
+                "friction policy change for {}: {}",
+                rows.value(at, "kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or("every kind"),
+                rows.value(at, "new_mode")
+                    .and_then(Value::as_str)
+                    .unwrap_or("cleared")
+            ),
+            "workspace_setting_events" => format!("workspace setting {}", text("setting")),
+            "workspace_renames" => format!(
+                "workspace rename from {} to {}",
+                text("from_name"),
+                text("to_name")
+            ),
+            "workspaces" => "workspace".to_owned(),
             "entries" => format!("e{}: {}", number("number").unwrap_or(0), text("title")),
             "sessions" => format!("session {}", text("name")),
             "fog_items" => format!("f{}: {}", number("number").unwrap_or(0), text("title")),
@@ -548,6 +843,33 @@ fn machine_keys(conn: &Connection, machines: Machines) -> Result<Machines> {
         .collect())
 }
 
+/// The key of the machine with global ID `gid` ([`machine_keys`]).
+fn key_of(conn: &Connection, gid: &str) -> Result<String> {
+    let keyed = machine_keys(conn, Machines::from([(0, (gid.to_owned(), String::new()))]))?;
+    Ok(keyed
+        .get(&0)
+        .map(|(key, _)| key.clone())
+        .unwrap_or_default())
+}
+
+/// The key of the machine this database's sessions without one are of: the
+/// machine whose copy it is, or this machine, once it connected.
+fn own_key(conn: &Connection) -> Result<Option<String>> {
+    let mut stmt = conn.prepare("SELECT value FROM sync_state WHERE key = ?1")?;
+    for key in [
+        crate::sync::links::COPY_MACHINE,
+        crate::instruction::THIS_MACHINE,
+    ] {
+        if let Some(gid) = stmt
+            .query_row([key], |row| row.get::<_, String>(0))
+            .optional()?
+        {
+            return Ok(Some(key_of(conn, &gid)?));
+        }
+    }
+    Ok(None)
+}
+
 /// Whether `column` of a row is a counter, which numbering advances.
 fn counter(column: &str) -> bool {
     column == "instruction_floor" || (column.starts_with("next_") && column.ends_with("_number"))
@@ -560,6 +882,7 @@ fn name_rows(
     conn: &Connection,
     tables: &BTreeMap<String, Rows>,
     machines: &Machines,
+    own: Option<&str>,
 ) -> Result<BTreeMap<String, Vec<Named>>> {
     let mut keys: BTreeMap<String, BTreeMap<i64, String>> = BTreeMap::new();
     for (name, rows) in tables {
@@ -583,10 +906,13 @@ fn name_rows(
         for (at, row) in rows.rows.iter().enumerate() {
             let mut held = BTreeMap::new();
             for (index, column) in rows.columns.iter().enumerate() {
+                // A friction policy is named by its scope and kind, which
+                // each side sets under its own global ID.
                 if column == "id"
                     || LOCAL_COLUMNS.contains(&column.as_str())
                     || UNCOMPARED.contains(&column.as_str())
                     || counter(column)
+                    || (*name == "friction_policies" && column == "gid")
                 {
                     continue;
                 }
@@ -597,6 +923,11 @@ fn name_rows(
                                 .get(&id)
                                 .map_or_else(|| "?".to_owned(), |(key, _)| key.clone()),
                         ),
+                        // A session of the side's own machine, which its
+                        // database holds without one (round 7, L-B).
+                        None if *name == "sessions" && column == "machine_id" => {
+                            own.map_or(Value::Null, |own| Value::String(own.to_owned()))
+                        }
                         None => Value::Null,
                     },
                     Some((_, target, _)) => match row[index].as_i64() {
@@ -612,9 +943,24 @@ fn name_rows(
                 };
                 held.insert(column.clone(), value);
             }
-            let key = match gid.and_then(|gid| row[gid].as_str()) {
-                Some(gid) => format!("g:{gid}"),
-                None => format!("c:{}", serde_json::to_string(&held)?),
+            let key = match (*name, gid.and_then(|gid| row[gid].as_str())) {
+                ("friction_policies", _) => format!(
+                    "p:{}",
+                    serde_json::to_string(&[
+                        held.get("scope"),
+                        held.get("workspace_id"),
+                        held.get("kind")
+                    ])?
+                ),
+                (_, Some(gid)) => format!("g:{gid}"),
+                // A workflow's deletion clears the workflow its changes name,
+                // which their name still says.
+                ("workflow_changes", None) => {
+                    let mut keyed = held.clone();
+                    keyed.remove("workflow_id");
+                    format!("c:{}", serde_json::to_string(&keyed)?)
+                }
+                _ => format!("c:{}", serde_json::to_string(&held)?),
             };
             if gid.is_none()
                 && let Some(id) = rows.id(at)
@@ -640,6 +986,11 @@ struct EntryMerge {
     /// The share's versions of it the workspace lacks, by index, each with
     /// the number it takes here, after the workspace's own.
     versions: BTreeMap<usize, i64>,
+    /// Its ID, as `e2`.
+    what: String,
+    /// The fields both changed, which a redo leaves as here, each with the
+    /// share's value.
+    clashes: Vec<(String, Value)>,
 }
 
 /// A row both hold whose columns a redo takes from the share.
@@ -655,14 +1006,45 @@ struct Plan {
     workspace: i64,
     ours: Side,
     theirs: Side,
-    /// The share's rows a redo adds, by table and index.
+    /// The share's rows a redo writes that the workspace lacks, by table
+    /// and index, in the order the tables apply, those it leaves included.
     lacked: Vec<(String, usize)>,
+    /// The share's links of the entries whose links a redo takes, which it
+    /// writes again once the workspace's are gone, by index.
+    relinks: Vec<usize>,
     entries: Vec<EntryMerge>,
     takes: Vec<Take>,
+    /// The workspace's rows the share removed, which a redo removes, by
+    /// table and index here.
+    deletes: Vec<(String, usize)>,
     changes: Vec<Change>,
-    /// The rows only an earlier share, unsettled, holds, by table and key,
-    /// each with the number of its conflict.
-    waiting: BTreeMap<String, BTreeMap<String, i64>>,
+    /// What a redo leaves, and what each waits on.
+    left: Vec<Left>,
+    /// What a redo needs that only an earlier share, unsettled, holds: that
+    /// conflict's number, and the need, in words.
+    waits: Vec<(i64, String)>,
+}
+
+/// Something a redo leaves: a row it can't write, or a value it can't take
+/// or a removal it can't make, and what it waits on.
+struct Left {
+    /// The share's row, by table and index; none for a value or removal.
+    row: Option<(String, usize)>,
+    /// The row, in words.
+    what: String,
+    /// The field it can't take, or `removed`.
+    field: Option<String>,
+    needs: Vec<Need>,
+}
+
+impl Left {
+    /// What a redo names as left.
+    fn text(&self) -> String {
+        match &self.field {
+            Some(field) => format!("{} {field}", self.what),
+            None => self.what.clone(),
+        }
+    }
 }
 
 /// What the shares of the earlier `WORKSPACE_SHARED_FIRST` conflicts of
@@ -708,7 +1090,12 @@ fn covered(conn: &Connection, workspace: i64, number: i64) -> Result<Covered> {
         if crate::sync::snapshot::migrate(&mut snapshot, envelope.schema).is_err() {
             continue;
         }
-        let side = Side::new(conn, rows_of(&snapshot), machines_of(conn, &snapshot)?)?;
+        let side = Side::new(
+            conn,
+            rows_of(&snapshot),
+            machines_of(conn, &snapshot)?,
+            Some(key_of(conn, &envelope.machine)?),
+        )?;
         for (table, named) in &side.named {
             for row in named {
                 found
@@ -737,12 +1124,14 @@ fn workspace(conn: &Connection, gid: &str) -> Result<Option<i64>> {
         .optional()?)
 }
 
-/// One version of an entry: its number, its snapshot, and its human note.
+/// One version of an entry: its number, its snapshot, its human note, and
+/// the fields it names as changed.
 struct Version {
     at: usize,
     number: i64,
     snapshot: Value,
     human_note: Value,
+    changed: Vec<String>,
 }
 
 fn versions(side: &Side, entry: i64) -> Vec<Version> {
@@ -762,6 +1151,11 @@ fn versions(side: &Side, entry: i64) -> Vec<Version> {
                 .and_then(|text| serde_json::from_str(text).ok())
                 .unwrap_or(Value::Null),
             human_note: rows.value(at, HUMAN_NOTE).cloned().unwrap_or(Value::Null),
+            changed: rows
+                .value(at, "changed")
+                .and_then(Value::as_str)
+                .and_then(|text| serde_json::from_str(text).ok())
+                .unwrap_or_default(),
         })
         .collect();
     found.sort_by_key(|version| version.number);
@@ -775,20 +1169,118 @@ impl Version {
         }
         self.snapshot.get(field).cloned().unwrap_or(Value::Null)
     }
+
+    /// Whether it changed the entry's step, or who takes it, which set the
+    /// machine the step runs on.
+    fn names_step(&self) -> bool {
+        self.changed
+            .iter()
+            .any(|field| field == "next_step" || field == "next_by")
+    }
 }
 
-/// Works out what `snapshot`, a later share numbered `number`, holds
-/// beyond the workspace here, and how a redo merges it; none when the
-/// workspace isn't here.
-fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<Option<Plan>> {
+/// The rows the history rows `rows` of `side` name, by key: the rows they
+/// reference, and those a history row stands for without referencing them:
+/// a workflow's statuses and transitions for a change of it, named by its
+/// name once it's deleted, a friction policy for an event of its scope and
+/// kind, and a friction key for an occurrence or settlement of it. `other`
+/// is the other side, which holds a row this side removed (round 7 of
+/// #268's review).
+fn named_by(side: &Side, other: &Side, rows: &BTreeSet<(String, usize)>) -> BTreeSet<String> {
+    let mut keys: BTreeSet<String> = BTreeSet::new();
+    let mut workflows: BTreeSet<String> = BTreeSet::new();
+    for (table, at) in rows {
+        let Some(row) = side.named.get(table).and_then(|named| named.get(*at)) else {
+            continue;
+        };
+        if RECORDING.contains(&table.as_str()) {
+            if let Some(key) = row.held.get("key_id").and_then(Value::as_str) {
+                keys.insert(key.to_owned());
+            }
+            continue;
+        }
+        if table == "entry_versions" || !crate::schema::HISTORY_TABLES.contains(&table.as_str()) {
+            continue;
+        }
+        for value in row.held.values() {
+            if let Some(key) = value.as_str().filter(|key| key.starts_with("g:")) {
+                keys.insert(key.to_owned());
+            }
+        }
+        match table.as_str() {
+            "workflow_changes" => match row.held.get("workflow_id").and_then(Value::as_str) {
+                Some(key) => {
+                    workflows.insert(key.to_owned());
+                }
+                None => {
+                    for each in [side, other] {
+                        for workflow in each.named.get("workflows").into_iter().flatten() {
+                            if workflow.held.get("name") == row.held.get("workflow_name") {
+                                workflows.insert(workflow.key.clone());
+                            }
+                        }
+                    }
+                }
+            },
+            "friction_policy_events" => {
+                for each in [side, other] {
+                    for policy in each.named.get("friction_policies").into_iter().flatten() {
+                        if policy.held.get("scope") == row.held.get("scope")
+                            && policy.held.get("kind") == row.held.get("kind")
+                        {
+                            keys.insert(policy.key.clone());
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    for each in [side, other] {
+        for table in ["statuses", "transitions"] {
+            for row in each.named.get(table).into_iter().flatten() {
+                if row
+                    .held
+                    .get("workflow_id")
+                    .and_then(Value::as_str)
+                    .is_some_and(|workflow| workflows.contains(workflow))
+                {
+                    keys.insert(row.key.clone());
+                }
+            }
+        }
+    }
+    keys.extend(workflows);
+    keys
+}
+
+/// Works out what `snapshot`, a later share numbered `number` that the
+/// machine with global ID `writer` wrote, holds beyond the workspace here,
+/// and how a redo merges it; none when the workspace isn't here.
+fn plan(
+    conn: &Connection,
+    snapshot: &WorkspaceSnapshot,
+    number: i64,
+    writer: &str,
+) -> Result<Option<Plan>> {
     let Some(gid) = snapshot.workspace_gid() else {
         return Ok(None);
     };
     let Some(workspace_id) = workspace(conn, gid)? else {
         return Ok(None);
     };
-    let ours = Side::new(conn, rows_here(conn, workspace_id)?, machines_here(conn)?)?;
-    let theirs = Side::new(conn, rows_of(snapshot), machines_of(conn, snapshot)?)?;
+    let ours = Side::new(
+        conn,
+        rows_here(conn, workspace_id)?,
+        machines_here(conn)?,
+        own_key(conn)?,
+    )?;
+    let theirs = Side::new(
+        conn,
+        rows_of(snapshot),
+        machines_of(conn, snapshot)?,
+        Some(key_of(conn, writer)?),
+    )?;
     let covered = covered(conn, workspace_id, number)?;
     // The share's rows the workspace lacks, and no earlier share holds.
     let mut lacked: BTreeSet<(String, usize)> = BTreeSet::new();
@@ -808,9 +1300,33 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
             }
         }
     }
+    // The workspace's rows the share lacks.
+    let ours_only: BTreeSet<(String, usize)> = ours
+        .named
+        .iter()
+        .flat_map(|(table, named)| {
+            let keys = theirs.keys(table);
+            named
+                .iter()
+                .enumerate()
+                .filter(move |(_, row)| !keys.contains(row.key.as_str()))
+                .map(|(at, _)| (table.clone(), at))
+                .collect::<Vec<_>>()
+        })
+        .collect();
     let mut changes = Vec::new();
     let mut entries = Vec::new();
-    let mut held_back: BTreeSet<(String, usize)> = BTreeSet::new();
+    // The entries both hold, by the share's row ID: their checklists and
+    // links are theirs to decide.
+    let both_held: BTreeSet<i64> = theirs
+        .named
+        .get("entries")
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter(|(_, row)| ours.find("entries", &row.key).is_some())
+        .filter_map(|(at, _)| theirs.rows("entries").id(at))
+        .collect();
     // Entries both hold that the share changed, field by field against the
     // newest version both hold.
     let their_versions = theirs.keys("entry_versions");
@@ -838,15 +1354,16 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
             continue;
         }
         let our_list = versions(&ours, our_id);
+        let ours_new: Vec<&Version> = our_list
+            .iter()
+            .filter(|version| !their_versions.contains(ours.key("entry_versions", version.at)))
+            .collect();
         let base = their_list
             .iter()
             .rfind(|version| !lacked.contains(&("entry_versions".to_owned(), version.at)));
         let (Some(their_last), Some(our_last)) = (their_list.last(), our_list.last()) else {
             continue;
         };
-        let ours_since = our_list
-            .iter()
-            .any(|version| !their_versions.contains(ours.key("entry_versions", version.at)));
         let what = format!(
             "e{}",
             ours.rows("entries")
@@ -855,9 +1372,7 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
                 .unwrap_or(0)
         );
         let mut take = BTreeSet::new();
-        // Whether the share changed its step or who takes it, and whether
-        // that clashes.
-        let mut step: Option<bool> = None;
+        let mut clashes = Vec::new();
         let fields = crate::version::FIELDS
             .iter()
             .copied()
@@ -871,16 +1386,15 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
             let share_changed = base.is_none_or(|base| base.field(field) != share);
             let here_changed = match base {
                 Some(base) => base.field(field) != here,
-                None => ours_since,
+                None => !ours_new.is_empty(),
             };
             if !share_changed {
                 continue;
             }
-            if !here_changed {
+            if here_changed {
+                clashes.push((field.to_owned(), share.clone()));
+            } else {
                 take.insert(field.to_owned());
-            }
-            if field == "next_step" || field == "next_by" {
-                step = Some(step.unwrap_or(true) && here_changed);
             }
             changes.push(Change {
                 what: what.clone(),
@@ -888,32 +1402,42 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
                 here,
                 share,
                 clash: here_changed,
+                needs: Vec::new(),
             });
         }
-        // The machine its step runs on, which no version records, comes
-        // with the step (round 6 of #268's review, H-1).
-        if let Some(clash) = step {
-            let runs_on = |side: &Side, at: usize| {
-                side.named["entries"][at]
-                    .held
-                    .get("runs_on")
-                    .cloned()
-                    .unwrap_or(Value::Null)
+        // The machine its step runs on, which no version records, judged by
+        // the versions that set it: the share changed it when a version only
+        // it holds changed the step or who takes it, and it clashes when one
+        // only the workspace holds did too (round 7 of #268's review, H-A).
+        let runs_on = |side: &Side, at: usize| {
+            side.named["entries"][at]
+                .held
+                .get("runs_on")
+                .cloned()
+                .unwrap_or(Value::Null)
+        };
+        if new.iter().any(|version| version.names_step())
+            && runs_on(&theirs, at) != runs_on(&ours, mine)
+        {
+            let clash = ours_new.iter().any(|version| version.names_step());
+            let raw = |side: &Side, at: usize| {
+                side.rows("entries")
+                    .value(at, "runs_on")
+                    .map_or(Value::Null, |value| side.machine_name(value))
             };
-            if runs_on(&theirs, at) != runs_on(&ours, mine) {
-                let raw = |side: &Side, at: usize| {
-                    side.rows("entries")
-                        .value(at, "runs_on")
-                        .map_or(Value::Null, |value| side.machine_name(value))
-                };
-                changes.push(Change {
-                    what: what.clone(),
-                    field: "runs_on".to_owned(),
-                    here: raw(&ours, mine),
-                    share: raw(&theirs, at),
-                    clash,
-                });
+            if clash {
+                clashes.push(("runs_on".to_owned(), raw(&theirs, at)));
+            } else {
+                take.insert("runs_on".to_owned());
             }
+            changes.push(Change {
+                what: what.clone(),
+                field: "runs_on".to_owned(),
+                here: raw(&ours, mine),
+                share: raw(&theirs, at),
+                clash,
+                needs: Vec::new(),
+            });
         }
         let highest = our_list.last().map_or(0, |version| version.number);
         let versions = new
@@ -921,69 +1445,83 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
             .enumerate()
             .map(|(index, version)| (version.at, highest + 1 + index as i64))
             .collect();
-        // Its checklist and links come with the fields that hold them, and
-        // a redo writes them itself.
-        let children = [
-            ("entry_checklist_items", "entry_id"),
-            ("links", "entry_id"),
-            ("links", "target_id"),
-        ];
-        for (table, column) in children {
-            for child in theirs.rows(table).naming(column, their_id) {
-                held_back.insert((table.to_owned(), child));
-            }
-        }
         entries.push(EntryMerge {
             theirs: at,
             ours: mine,
             take,
             versions,
+            what,
+            clashes,
         });
     }
-    // The rows a history row of the share's, which the workspace lacks,
-    // names, and those a history row of the workspace's, which the share
-    // lacks, names.
-    let named_by = |side: &Side, other: &BTreeSet<(String, usize)>| {
-        let mut keys: BTreeSet<String> = BTreeSet::new();
-        for table in crate::schema::HISTORY_TABLES {
-            if *table == "entry_versions" {
-                continue;
-            }
-            for (at, row) in side.named.get(*table).into_iter().flatten().enumerate() {
-                if !other.contains(&((*table).to_owned(), at)) {
-                    continue;
-                }
-                for value in row.held.values() {
-                    if let Some(key) = value.as_str().filter(|key| key.starts_with("g:")) {
-                        keys.insert(key.to_owned());
-                    }
-                }
+    // An entry's checklist items and links are fields of the entries both
+    // hold that own them, which their merges decide: a redo writes them
+    // again when it takes the field, and otherwise the workspace's stand, as
+    // ones it removed since. A link of entries only the share holds, as a
+    // new entry blocked by a changed one, is added as any row (round 7, H-B).
+    let takes_field = |entry: i64, field: &str| {
+        entries.iter().any(|merge| {
+            theirs.rows("entries").id(merge.theirs) == Some(entry) && merge.take.contains(field)
+        })
+    };
+    let mut held_back: BTreeSet<(String, usize)> = BTreeSet::new();
+    let items = theirs.rows("entry_checklist_items");
+    for at in 0..items.rows.len() {
+        if items
+            .value(at, "entry_id")
+            .and_then(Value::as_i64)
+            .is_some_and(|entry| both_held.contains(&entry) && !takes_field(entry, "checklist"))
+        {
+            held_back.insert(("entry_checklist_items".to_owned(), at));
+        }
+    }
+    let links = theirs.rows("links");
+    let mut relinks = Vec::new();
+    for at in 0..links.rows.len() {
+        let kind = links
+            .value(at, "kind")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let end = |column: &str| links.value(at, column).and_then(Value::as_i64);
+        let ends = if kind == "related_to" {
+            vec![end("entry_id"), end("target_id")]
+        } else {
+            vec![end("entry_id")]
+        };
+        let owners: Vec<i64> = ends
+            .into_iter()
+            .flatten()
+            .filter(|entry| both_held.contains(entry))
+            .collect();
+        if owners.is_empty() {
+            continue;
+        }
+        if owners.iter().any(|owner| takes_field(*owner, kind)) {
+            relinks.push(at);
+        } else {
+            held_back.insert(("links".to_owned(), at));
+        }
+    }
+    // What the history rows each side alone holds name.
+    let theirs_named = named_by(&theirs, &ours, &lacked);
+    let ours_named = named_by(&ours, &theirs, &ours_only);
+    // A removable row the workspace removed since, which only its own
+    // history names, isn't added back.
+    for (table, at) in &lacked {
+        if judged(table) == Some(Judge::Removable) {
+            let key = theirs.key(table, *at);
+            if ours_named.contains(key) && !theirs_named.contains(key) {
+                held_back.insert((table.clone(), *at));
             }
         }
-        keys
-    };
-    let theirs_named = named_by(&theirs, &lacked);
-    let ours_only: BTreeSet<(String, usize)> = ours
-        .named
-        .iter()
-        .flat_map(|(table, named)| {
-            let keys = theirs.keys(table);
-            named
-                .iter()
-                .enumerate()
-                .filter(move |(_, row)| !keys.contains(row.key.as_str()))
-                .map(|(at, _)| (table.clone(), at))
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    let ours_named = named_by(&ours, &ours_only);
+    }
     let mut takes = Vec::new();
     for (table, named) in &theirs.named {
         if table == "entries" || table == "workspaces" {
             continue;
         }
         for (at, row) in named.iter().enumerate() {
-            if !row.key.starts_with("g:") {
+            if row.key.starts_with("c:") {
                 continue;
             }
             let Some(mine) = ours.find(table, &row.key) else {
@@ -1004,18 +1542,18 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
             let is_settled = |held: &BTreeMap<String, Value>| {
                 held.get("settled_at").is_some_and(|at| !at.is_null())
             };
-            let settles = SETTLED.contains(&table.as_str());
-            let settled = settles && !is_settled(here) && is_settled(&row.held);
+            let settling = settles(table);
+            let settled = settling && !is_settled(here) && is_settled(&row.held);
             // Both settled it, otherwise: a clash, which a redo leaves as
             // here and `sync show` keeps listing (round 6 of #268's review,
             // L-4).
-            let settled_otherwise = settles && is_settled(here) && is_settled(&row.held);
+            let settled_otherwise = settling && is_settled(here) && is_settled(&row.held);
             let recorded = theirs_named.contains(&row.key);
             if !settled && !settled_otherwise && !recorded {
                 continue;
             }
             let clash = settled_otherwise || (!settled && ours_named.contains(&row.key));
-            let what = if SETTLED.contains(&table.as_str()) {
+            let what = if settles(table) {
                 theirs.checkpoint_id(table, at)
             } else {
                 theirs.label(table, at)
@@ -1032,6 +1570,7 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
                     here: mine,
                     share: value.clone(),
                     clash,
+                    needs: Vec::new(),
                 });
                 columns.push(column.clone());
             }
@@ -1095,6 +1634,7 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
                 here: here.clone(),
                 share: share.clone(),
                 clash,
+                needs: Vec::new(),
             });
         }
         if !columns.is_empty() {
@@ -1106,7 +1646,7 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
             });
         }
     }
-    let lacked = TABLES
+    let lacked: Vec<(String, usize)> = TABLES
         .iter()
         .flat_map(|(table, _)| {
             lacked
@@ -1117,16 +1657,290 @@ fn plan(conn: &Connection, snapshot: &WorkspaceSnapshot, number: i64) -> Result<
                 .collect::<Vec<_>>()
         })
         .collect();
+    // What a redo writes that names a row neither here nor brought by it:
+    // the rows it adds, the links it writes again, and the values it takes.
+    // A row naming one only an earlier share, unsettled, holds waits for
+    // it; any other is left, and so is each that names it in turn.
+    let need = |target: &str, at: Option<usize>| match at {
+        Some(at) => Need {
+            what: theirs.short(target, at),
+            held_by: covered
+                .keys
+                .get(target)
+                .and_then(|keys| keys.get(theirs.key(target, at)))
+                .map(|earlier| format!("sc{earlier}")),
+        },
+        None => Need {
+            what: target.replace('_', " "),
+            held_by: None,
+        },
+    };
+    let resolves = |target: &str, old: i64, adding: &BTreeSet<(String, usize)>| {
+        let at = theirs.by_id(target, old);
+        let here = at.is_some_and(|at| {
+            ours.find(target, theirs.key(target, at)).is_some()
+                || adding.contains(&(target.to_owned(), at))
+        });
+        (here, at)
+    };
+    let mut adding: BTreeSet<(String, usize)> = lacked.iter().cloned().collect();
+    let mut writing: BTreeSet<usize> = relinks.iter().copied().collect();
+    let mut left_rows: BTreeMap<(String, usize), Vec<Need>> = BTreeMap::new();
+    loop {
+        let candidates: Vec<(String, usize)> = adding
+            .iter()
+            .cloned()
+            .chain(writing.iter().map(|at| ("links".to_owned(), *at)))
+            .collect();
+        let mut missing = Vec::new();
+        for (table, at) in candidates {
+            let rows = theirs.rows(&table);
+            let mut needs = Vec::new();
+            for (column, target, _) in references(conn, &table)? {
+                if target == "machines" {
+                    continue;
+                }
+                let Some(old) = rows.value(at, &column).and_then(Value::as_i64) else {
+                    continue;
+                };
+                let (here, found) = resolves(&target, old, &adding);
+                if !here {
+                    needs.push(need(&target, found));
+                }
+            }
+            if !needs.is_empty() {
+                missing.push(((table, at), needs));
+            }
+        }
+        if missing.is_empty() {
+            break;
+        }
+        for ((table, at), needs) in missing {
+            adding.remove(&(table.clone(), at));
+            if table == "links" {
+                writing.remove(&at);
+            }
+            left_rows.entry((table, at)).or_insert(needs);
+        }
+    }
+    let mut left: Vec<Left> = left_rows
+        .into_iter()
+        .map(|((table, at), needs)| Left {
+            what: theirs.label(&table, at),
+            field: None,
+            row: Some((table, at)),
+            needs,
+        })
+        .collect();
+    // The values a redo takes, each naming a row here or added.
+    let mut taken_values: Vec<(String, String, &str, usize, String)> = Vec::new();
+    for take in &takes {
+        let what = if take.table == "workspaces" {
+            "workspace".to_owned()
+        } else if settles(&take.table) {
+            theirs.checkpoint_id(&take.table, take.theirs)
+        } else {
+            theirs.label(&take.table, take.theirs)
+        };
+        for column in &take.columns {
+            taken_values.push((
+                what.clone(),
+                column.clone(),
+                take.table.as_str(),
+                take.theirs,
+                column.clone(),
+            ));
+        }
+    }
+    for merge in &entries {
+        for field in &merge.take {
+            for column in entry_columns(field) {
+                taken_values.push((
+                    merge.what.clone(),
+                    field.clone(),
+                    "entries",
+                    merge.theirs,
+                    (*column).to_owned(),
+                ));
+            }
+        }
+    }
+    for (what, field, table, at, column) in taken_values {
+        let refs = references(conn, table)?;
+        let Some((_, target, _)) = refs.iter().find(|(from, _, _)| *from == column) else {
+            continue;
+        };
+        if target == "machines" {
+            continue;
+        }
+        let Some(old) = theirs
+            .rows(table)
+            .value(at, &column)
+            .and_then(Value::as_i64)
+        else {
+            continue;
+        };
+        let (here, found) = resolves(target, old, &adding);
+        if here {
+            continue;
+        }
+        let needs = vec![need(target, found)];
+        if let Some(change) = changes
+            .iter_mut()
+            .find(|change| change.what == what && change.field == field)
+        {
+            change.needs.extend(needs.clone());
+        }
+        left.push(Left {
+            row: None,
+            what,
+            field: Some(field),
+            needs,
+        });
+    }
+    // The workspace's rows the share removed, whose judge it holds: a redo
+    // removes each, unless the workspace changed it too, a clash, or a row
+    // here still names it, which leaves it.
+    let moved: BTreeSet<i64> = entries
+        .iter()
+        .filter(|merge| merge.take.contains("status") || merge.take.contains("workflow"))
+        .filter_map(|merge| ours.rows("entries").id(merge.ours))
+        .collect();
+    let mut deletes: Vec<(String, usize)> = Vec::new();
+    let mut removing: BTreeSet<(String, i64)> = BTreeSet::new();
+    for table in removable() {
+        let keys = theirs.keys(table);
+        for (at, row) in ours.named.get(table).into_iter().flatten().enumerate() {
+            if keys.contains(row.key.as_str()) || !theirs_named.contains(&row.key) {
+                continue;
+            }
+            let clash = ours_named.contains(&row.key);
+            changes.push(Change {
+                what: ours.label(table, at),
+                field: "removed".to_owned(),
+                here: Value::from("held"),
+                share: Value::from("removed"),
+                clash,
+                needs: Vec::new(),
+            });
+            if !clash {
+                deletes.push((table.to_owned(), at));
+                if let Some(id) = ours.rows(table).id(at) {
+                    removing.insert((table.to_owned(), id));
+                }
+            }
+        }
+    }
+    let mut kept = Vec::new();
+    for (table, at) in deletes {
+        let Some(id) = ours.rows(&table).id(at) else {
+            continue;
+        };
+        let what = ours.label(&table, at);
+        let mut needs = Vec::new();
+        for (name, _) in TABLES {
+            if NOT_HELD.contains(name) {
+                continue;
+            }
+            for (column, target) in naming_columns(conn, name)? {
+                if target != table {
+                    continue;
+                }
+                let rows = ours.rows(name);
+                for here in rows.naming(&column, id) {
+                    let by = rows.id(here);
+                    if by.is_some_and(|by| {
+                        removing.contains(&((*name).to_owned(), by))
+                            || (*name == "entries" && moved.contains(&by))
+                    }) {
+                        continue;
+                    }
+                    needs.push(Need {
+                        what: format!("{} here, which names it", ours.short(name, here)),
+                        held_by: None,
+                    });
+                }
+            }
+        }
+        if needs.is_empty() {
+            kept.push((table, at));
+        } else {
+            if let Some(change) = changes
+                .iter_mut()
+                .find(|change| change.what == what && change.field == "removed")
+            {
+                change.needs.extend(needs.clone());
+            }
+            left.push(Left {
+                row: None,
+                what,
+                field: Some("removed".to_owned()),
+                needs,
+            });
+        }
+    }
+    let waits = left
+        .iter()
+        .flat_map(|left| {
+            left.needs.iter().filter_map(|need| {
+                need.held_by
+                    .as_deref()
+                    .and_then(|id| id.strip_prefix("sc"))
+                    .and_then(|number| number.parse::<i64>().ok())
+                    .map(|earlier| (earlier, format!("{} needs {}", left.what, need.what)))
+            })
+        })
+        .collect();
+    // What a redo writes that the workspace lacks: the rows it adds and the
+    // links it writes again, those it leaves included.
+    let mut shown = lacked;
+    for at in &relinks {
+        let row = ("links".to_owned(), *at);
+        let lacks = !ours
+            .named
+            .get("links")
+            .into_iter()
+            .flatten()
+            .any(|named| named.key == theirs.key("links", *at));
+        if lacks && !shown.contains(&row) {
+            shown.push(row);
+        }
+    }
     Ok(Some(Plan {
         workspace: workspace_id,
         ours,
         theirs,
-        lacked,
+        lacked: shown,
+        relinks,
         entries,
         takes,
+        deletes: kept,
         changes,
-        waiting: covered.keys,
+        left,
+        waits,
     }))
+}
+
+/// The columns of `table` that name another table's rows, by that table,
+/// but those a removal of the row they name clears or removes with it.
+fn naming_columns(conn: &Connection, table: &str) -> Result<Vec<(String, String)>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT \"from\", \"table\", on_delete FROM pragma_foreign_key_list('{table}')"
+    ))?;
+    let found = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(found
+        .into_iter()
+        .filter(|(_, _, on_delete)| on_delete != "SET NULL" && on_delete != "CASCADE")
+        .map(|(column, target, _)| (column, target))
+        .collect())
 }
 
 /// The columns of an entry a field of its version takes.
@@ -1139,13 +1953,9 @@ fn entry_columns(field: &str) -> &'static [&'static str] {
         "session" => &["session_id"],
         "parent" => &["parent_id"],
         "deleted" => &["deleted_at"],
-        "next_step" => &[
-            "next_step",
-            "next_step_changed_at",
-            "next_step_log_mark",
-            "runs_on",
-        ],
-        "next_by" => &["next_by", "runs_on"],
+        "next_step" => &["next_step", "next_step_changed_at", "next_step_log_mark"],
+        "next_by" => &["next_by"],
+        "runs_on" => &["runs_on"],
         "revisit_at" => &["revisit_at"],
         "wake_on" => &["wake_on_id", "wake_on_version"],
         "park_reason" => &["park_reason"],
@@ -1165,12 +1975,16 @@ fn entry_columns(field: &str) -> &'static [&'static str] {
 /// item the share settled is settled; any other row the share changed takes
 /// its values; and the workspace's counters move up to the share's where
 /// those are higher. A clash stays as the workspace holds it, the share's
-/// value kept in the versions it adds. A row that names a row neither the
-/// workspace nor the share brings is left, as is a value naming one, and
-/// what it left is returned, in words; one that names a row only an
+/// value kept in the versions it adds and named in the version it writes;
+/// a workflow, status, transition or friction policy the share removed is
+/// removed. A row that names a row neither the workspace nor the share
+/// brings is left, as is a value naming one and a removal of a row here
+/// still names, and what it left is returned, in words, for the caller to
+/// keep the conflict open; anything it writes that names a row only an
 /// earlier share, still unsettled, holds refuses it, naming that conflict
-/// to settle first (round 6 of #268's review, H-2). Anything else that
-/// doesn't fit fails it, and the caller rolls back, leaving the conflict.
+/// to settle first (rounds 6 and 7 of #268's review, H-2 and H-C).
+/// Anything else that doesn't fit fails it, and the caller rolls back,
+/// leaving the conflict.
 pub fn merge(
     conn: &Connection,
     snapshot: &WorkspaceSnapshot,
@@ -1178,7 +1992,7 @@ pub fn merge(
     number: i64,
 ) -> Result<Vec<String>> {
     check(conn, snapshot)?;
-    let Some(plan) = plan(conn, snapshot, number)? else {
+    let Some(plan) = plan(conn, snapshot, number, &writer.gid)? else {
         return Err(refused("its workspace isn't here"));
     };
     let Plan {
@@ -1186,16 +2000,35 @@ pub fn merge(
         ours,
         theirs,
         lacked,
+        relinks,
         entries,
         takes,
-        waiting,
+        deletes,
+        left: lefts,
+        waits,
         ..
     } = plan;
+    if let Some((earlier, what)) = waits.iter().min_by_key(|(earlier, _)| *earlier) {
+        return Err(refused(format!(
+            "its {what}, which only the share sc{earlier} holds, and sc{earlier} is still unsettled: settle sc{earlier} first, then redo this one again"
+        )));
+    }
+    let leaving: BTreeSet<(String, usize)> =
+        lefts.iter().filter_map(|left| left.row.clone()).collect();
+    let lacked: Vec<(String, usize)> = lacked
+        .into_iter()
+        .filter(|row| !leaving.contains(row))
+        .collect();
+    let relinks: Vec<usize> = relinks
+        .into_iter()
+        .filter(|at| !leaving.contains(&("links".to_owned(), *at)))
+        .collect();
+    let left: Vec<String> = lefts.iter().map(Left::text).collect();
     conn.pragma_update(None, "defer_foreign_keys", true)?;
     // Each of the share's rows as a row here: the one it names, or the new
     // one it's added as.
     let mut ids: BTreeMap<String, BTreeMap<i64, i64>> = BTreeMap::new();
-    let mut adding: BTreeSet<(String, usize)> = lacked.iter().cloned().collect();
+    let adding: BTreeSet<(String, usize)> = lacked.iter().cloned().collect();
     for (table, rows) in &theirs.rows {
         let mut next: Option<i64> = None;
         let Some(named) = theirs.named.get(table) else {
@@ -1230,72 +2063,6 @@ pub fn merge(
             ids.entry(table.clone()).or_default().insert(old, new);
         }
     }
-    // A row to add that names a row neither here nor added is left, and so
-    // is each that names it in turn; one naming a row only an earlier
-    // share, unsettled, holds waits for it.
-    let mut left: Vec<String> = Vec::new();
-    let mut waits: BTreeMap<i64, String> = BTreeMap::new();
-    loop {
-        let mut missing = Vec::new();
-        for (table, at) in &lacked {
-            if !adding.contains(&(table.clone(), *at)) {
-                continue;
-            }
-            let rows = theirs.rows(table);
-            for (column, target, _) in references(conn, table)? {
-                if target == "machines" {
-                    continue;
-                }
-                let Some(old) = rows
-                    .index(&column)
-                    .and_then(|index| rows.rows[*at][index].as_i64())
-                else {
-                    continue;
-                };
-                if ids.get(&target).is_some_and(|map| map.contains_key(&old)) {
-                    continue;
-                }
-                let named = theirs.rows(&target).naming("id", old).first().copied();
-                if let Some(earlier) = named.and_then(|named| {
-                    waiting
-                        .get(&target)
-                        .and_then(|keys| keys.get(theirs.key(&target, named)))
-                }) {
-                    waits.entry(*earlier).or_insert_with(|| {
-                        format!(
-                            "{} needs {}",
-                            theirs.label(table, *at),
-                            named.map_or_else(
-                                || target.replace('_', " "),
-                                |named| theirs.label(&target, named)
-                            )
-                        )
-                    });
-                }
-                missing.push((table.clone(), *at));
-                break;
-            }
-        }
-        if missing.is_empty() {
-            break;
-        }
-        for (table, at) in missing {
-            adding.remove(&(table.clone(), at));
-            if let (Some(map), Some(old)) = (ids.get_mut(&table), theirs.rows(&table).id(at)) {
-                map.remove(&old);
-            }
-            left.push(theirs.label(&table, at));
-        }
-    }
-    if let Some((earlier, what)) = waits.first_key_value() {
-        return Err(refused(format!(
-            "its {what}, which only the share sc{earlier} holds, and sc{earlier} is still unsettled: settle sc{earlier} first, then redo this one again"
-        )));
-    }
-    let lacked: Vec<(String, usize)> = lacked
-        .into_iter()
-        .filter(|row| adding.contains(row))
-        .collect();
     let left = std::cell::RefCell::new(left);
     // The version a parked entry waits past, renumbered with the versions
     // of the entry it waits on (round 6 of #268's review, L-3).
@@ -1577,6 +2344,11 @@ pub fn merge(
             .flatten();
         insert(table, *at, version)?;
     }
+    // The links of the entries whose links it takes, once the workspace's
+    // are gone and every entry is here.
+    for at in &relinks {
+        insert("links", *at, None)?;
+    }
     // Takes the share's values of `columns` for the row `mine` of `table`.
     let update = |table: &str, theirs_at: usize, id: i64, columns: &[String]| -> Result<()> {
         let rows = theirs.rows(table);
@@ -1650,42 +2422,18 @@ pub fn merge(
             let items = theirs.rows("entry_checklist_items");
             for at in items.naming("entry_id", their_id) {
                 let key = theirs.key("entry_checklist_items", at);
-                match ours.find("entry_checklist_items", key) {
-                    Some(mine) => {
-                        if let Some(id) = ours.rows("entry_checklist_items").id(mine) {
-                            let columns: Vec<String> = theirs.named["entry_checklist_items"][at]
-                                .held
-                                .keys()
-                                .cloned()
-                                .collect();
-                            update("entry_checklist_items", at, id, &columns)?;
-                        }
-                    }
-                    None => insert("entry_checklist_items", at, None)?,
+                // One the workspace lacks is added with the rows it lacks.
+                if let Some(mine) = ours.find("entry_checklist_items", key)
+                    && let Some(id) = ours.rows("entry_checklist_items").id(mine)
+                {
+                    let columns: Vec<String> = theirs.named["entry_checklist_items"][at]
+                        .held
+                        .keys()
+                        .cloned()
+                        .collect();
+                    update("entry_checklist_items", at, id, &columns)?;
                 }
             }
-        }
-        let links = theirs.rows("links");
-        let mut linked: BTreeSet<usize> = BTreeSet::new();
-        if merge.take.contains("blocked_by") {
-            linked.extend(
-                links
-                    .naming("entry_id", their_id)
-                    .into_iter()
-                    .filter(|at| links.value(*at, "kind") == Some(&Value::from("blocked_by"))),
-            );
-        }
-        if merge.take.contains("related_to") {
-            linked.extend(
-                links
-                    .naming("entry_id", their_id)
-                    .into_iter()
-                    .chain(links.naming("target_id", their_id))
-                    .filter(|at| links.value(*at, "kind") == Some(&Value::from("related_to"))),
-            );
-        }
-        for at in linked {
-            insert("links", at, None)?;
         }
         // The entry's number of versions, and a version of what it holds
         // now, when the merge left it other than the share's last.
@@ -1700,7 +2448,42 @@ pub fn merge(
             [our_id],
             |row| row.get(0),
         )?;
-        crate::version::write_version(conn, our_id, session)?;
+        // A clash stays as here, the share's value named in the version,
+        // which a value no version records forces (round 7, H-A).
+        if merge.clashes.is_empty() {
+            crate::version::write_version(conn, our_id, session)?;
+        } else {
+            let kept: Vec<String> = merge
+                .clashes
+                .iter()
+                .map(|(field, share)| {
+                    let share = match share {
+                        Value::String(text) => text.clone(),
+                        other => other.to_string(),
+                    };
+                    format!("{field} (the share's: {share})")
+                })
+                .collect();
+            let reason = format!(
+                "The redo of sc{number} kept this workspace's {}",
+                kept.join(", ")
+            );
+            let unrecorded: Vec<&str> = merge
+                .clashes
+                .iter()
+                .map(|(field, _)| field.as_str())
+                .filter(|field| *field == "runs_on")
+                .collect();
+            crate::version::write_version_with(
+                conn,
+                our_id,
+                session,
+                crate::version::VersionNote {
+                    reason: Some(&reason),
+                    also_changed: &unrecorded,
+                },
+            )?;
+        }
         // What it took changed it now, at the settle's time, and restarts
         // its staleness clock as the share's own change of it did, so
         // neither goes back (round 6 of #268's review, L-2).
@@ -1717,6 +2500,12 @@ pub fn merge(
                   WHERE id = ?1",
                 rusqlite::params![our_id, crate::clock::now(), sql_value(&checked)],
             )?;
+        }
+    }
+    // The workspace's rows the share removed, children first.
+    for (table, at) in &deletes {
+        if let Some(id) = ours.rows(table).id(*at) {
+            conn.execute(&format!("DELETE FROM \"{table}\" WHERE id = ?1"), [id])?;
         }
     }
     // The workspace's counters stay past every number it holds now.
@@ -1736,4 +2525,36 @@ pub fn merge(
         }
     }
     Ok(left.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Round 7 of #268's review: a table added to what a share carries has
+    /// to be placed in [`JUDGED`], with the module's table of writes.
+    #[test]
+    fn given_the_tables_a_share_carries_when_each_is_looked_up_then_every_one_is_judged() {
+        let tables: Vec<&str> = TABLES.iter().map(|(table, _)| *table).collect();
+
+        let unplaced: Vec<&str> = tables
+            .into_iter()
+            .filter(|table| judged(table).is_none())
+            .collect();
+
+        assert_eq!(unplaced, Vec::<&str>::new());
+    }
+
+    #[test]
+    fn given_the_tables_a_share_carries_when_each_is_looked_up_then_only_those_it_isnt_held_against_are_not_held()
+     {
+        let tables: Vec<&str> = TABLES.iter().map(|(table, _)| *table).collect();
+
+        let not_held: Vec<&str> = tables
+            .into_iter()
+            .filter(|table| judged(table) == Some(Judge::NotHeld))
+            .collect();
+
+        assert_eq!(not_held, NOT_HELD.to_vec());
+    }
 }

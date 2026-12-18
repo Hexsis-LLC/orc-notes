@@ -5572,8 +5572,8 @@ mod orderings {
     /// reference by the row it names, rather than by row IDs; but the times
     /// a row was applied and the checkout, which only that database keeps.
     /// And its sync conflicts, settled or not (round 7 of #268's review,
-    /// M-A).
-    pub fn fingerprint(path: &std::path::Path, gid: &str) -> Vec<String> {
+    /// M-A). It names each machine as `identities` resolves it.
+    pub fn fingerprint(path: &std::path::Path, gid: &str, identities: &Identities) -> Vec<String> {
         let conn = rusqlite::Connection::open(path).unwrap();
         let workspace: i64 = conn
             .query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
@@ -5590,11 +5590,10 @@ mod orderings {
         ];
         let mut keys: std::collections::BTreeMap<String, std::collections::BTreeMap<i64, String>> =
             std::collections::BTreeMap::new();
-        // No database lists itself among its machines, and each names a
-        // machine by its latest identity: compare machines by that identity,
-        // a session without one being this database's own machine's.
-        let current =
-            |machine: &str| orcnotes_core::sync::identity::current_of(&conn, machine).unwrap();
+        // No database lists itself among its machines: compare machines by
+        // the machine each identity is, a session without one being this
+        // database's own machine's.
+        let current = |machine: &str| identities.current_of(machine);
         let this_machine: Option<String> = conn
             .query_row(
                 "SELECT value FROM sync_state WHERE key = 'this_machine'",
@@ -5693,6 +5692,70 @@ mod orderings {
         out
     }
 
+    /// Which machine each identity is, as the three machines know it
+    /// together: each machine knows its own identities, on every service it
+    /// was on, and every database the identities that took over from
+    /// another. A database alone may not know them all: only the mac knows
+    /// that its identity on a service that removed it is the mac, so the
+    /// others name that identity as it stands, by the mac's name.
+    pub struct Identities {
+        next: std::collections::BTreeMap<String, String>,
+    }
+
+    impl Identities {
+        fn of(machines: &OnS1, gid: &str) -> Self {
+            let mut next = std::collections::BTreeMap::new();
+            for env in [&machines.mac, &machines.pc, &machines.bx] {
+                let own = rusqlite::Connection::open(env.data.join("orcnotes.db")).unwrap();
+                let this: String = own
+                    .query_row(
+                        "SELECT value FROM sync_state WHERE key = 'this_machine'",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .unwrap();
+                let mut stmt = own
+                    .prepare("SELECT substr(key, 10) FROM sync_state WHERE key LIKE 'identity:%'")
+                    .unwrap();
+                for identity in stmt.query_map([], |row| row.get::<_, String>(0)).unwrap() {
+                    let identity = identity.unwrap();
+                    if identity != this {
+                        next.insert(identity, this.clone());
+                    }
+                }
+                for database in databases_with(env, gid) {
+                    let conn = rusqlite::Connection::open(database).unwrap();
+                    let mut stmt = conn
+                        .prepare(
+                            "SELECT substr(key, 11), value FROM sync_state
+                              WHERE key LIKE 'successor:%'",
+                        )
+                        .unwrap();
+                    for pair in stmt
+                        .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))
+                        .unwrap()
+                    {
+                        let (former, successor) = pair.unwrap();
+                        next.entry(former).or_insert(successor);
+                    }
+                }
+            }
+            Self { next }
+        }
+
+        fn current_of(&self, machine: &str) -> String {
+            let mut at = machine.to_owned();
+            let mut seen = std::collections::HashSet::new();
+            while seen.insert(at.clone()) {
+                match self.next.get(&at) {
+                    Some(next) => at = next.clone(),
+                    None => break,
+                }
+            }
+            at
+        }
+    }
+
     /// How each database holding `repo` differs from the mac's: the rows
     /// only one of the two holds, by database.
     pub fn differences(machines: &OnS1) -> Vec<String> {
@@ -5704,6 +5767,7 @@ mod orderings {
                 |row| row.get(0),
             )
             .unwrap();
+        let identities = Identities::of(machines, &gid);
         let mut all = Vec::new();
         for (name, env) in [
             ("mac", &machines.mac),
@@ -5716,7 +5780,10 @@ mod orderings {
                     .unwrap()
                     .display()
                     .to_string();
-                all.push((format!("{name}:{at}"), fingerprint(&database, &gid)));
+                all.push((
+                    format!("{name}:{at}"),
+                    fingerprint(&database, &gid, &identities),
+                ));
             }
         }
         let Some((base_name, base)) = all.first().cloned() else {
@@ -5775,6 +5842,8 @@ mod orderings {
 
                 /// Round 6 of #268's review: every database that holds
                 /// `repo`, each copy included, holds it alike.
+                ///
+                /// A guard: it passes without the fixes of rounds 6 and 7 too (round 7 of #268's review, M-A).
                 #[test]
                 fn when_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike() {
                     let (machines, _logged) = $ordering($box_links);
@@ -5917,6 +5986,7 @@ mod given_the_pc_gives_e2_a_subagents_step_on_s2_after_it_removes_the_mac {
         );
     }
 
+    /// A guard: it passes without the fixes of rounds 6 and 7 too (round 7 of #268's review, M-A).
     #[test]
     fn when_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike() {
         let (machines, _s2, _shares) = pc_gives_e2_a_step_on_s2();
@@ -5926,6 +5996,7 @@ mod given_the_pc_gives_e2_a_subagents_step_on_s2_after_it_removes_the_mac {
         assert_eq!(orderings::differences(&machines), Vec::<String>::new());
     }
 
+    /// A guard: it passes without the fixes of rounds 6 and 7 too (round 7 of #268's review, M-A).
     #[test]
     fn when_the_box_links_repo_and_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike()
      {
@@ -6051,6 +6122,7 @@ mod given_the_box_takes_the_pcs_new_entry_on_s2_after_it_removes_the_mac {
         assert!(entry_titles(&machines.mac).contains(&BOX_TITLE.to_owned()));
     }
 
+    /// A guard: it passes without the fixes of rounds 6 and 7 too (round 7 of #268's review, M-A).
     #[test]
     fn when_the_pc_drops_its_share_and_the_box_redoes_its_then_every_database_holds_repo_alike() {
         let (machines, _s2, shares) = box_takes_the_pcs_new_entry_on_s2();
@@ -6085,6 +6157,7 @@ mod given_the_box_takes_the_pcs_new_entry_on_s2_after_it_removes_the_mac {
         );
     }
 
+    /// A guard: it passes without the fixes of rounds 6 and 7 too (round 7 of #268's review, M-A).
     #[test]
     fn when_each_machine_redoes_its_conflicts_then_the_mac_holds_the_boxs_title() {
         let (machines, _s2, _shares) = box_takes_the_pcs_new_entry_on_s2();
@@ -6094,6 +6167,7 @@ mod given_the_box_takes_the_pcs_new_entry_on_s2_after_it_removes_the_mac {
         assert!(entry_titles(&machines.mac).contains(&BOX_TITLE.to_owned()));
     }
 
+    /// A guard: it passes without the fixes of rounds 6 and 7 too (round 7 of #268's review, M-A).
     #[test]
     fn when_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike() {
         let (machines, _s2, _shares) = box_takes_the_pcs_new_entry_on_s2();
@@ -6199,6 +6273,7 @@ mod given_the_pc_sets_drift_after_on_s2_after_it_removes_the_mac {
         );
     }
 
+    /// A guard: it passes without the fixes of rounds 6 and 7 too (round 7 of #268's review, M-A).
     #[test]
     fn when_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike() {
         let (machines, _s2, _shares) = pc_sets_drift_after_on_s2();
@@ -6208,6 +6283,7 @@ mod given_the_pc_sets_drift_after_on_s2_after_it_removes_the_mac {
         assert_eq!(orderings::differences(&machines), Vec::<String>::new());
     }
 
+    /// A guard: it passes without the fixes of rounds 6 and 7 too (round 7 of #268's review, M-A).
     #[test]
     fn when_the_box_links_repo_and_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike()
      {
@@ -6362,6 +6438,7 @@ mod given_the_mac_renames_repo_on_s2_after_the_pc_returns_to_s1 {
         );
     }
 
+    /// A guard: it passes without the fixes of rounds 6 and 7 too (round 7 of #268's review, M-A).
     #[test]
     fn when_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike() {
         let (machines, _share) = mac_renames_repo_after_the_pc_returns();
@@ -6371,6 +6448,7 @@ mod given_the_mac_renames_repo_on_s2_after_the_pc_returns_to_s1 {
         assert_eq!(orderings::differences(&machines), Vec::<String>::new());
     }
 
+    /// A guard: it passes without the fixes of rounds 6 and 7 too (round 7 of #268's review, M-A).
     #[test]
     fn when_the_box_links_repo_and_each_machine_redoes_its_conflicts_then_every_database_holds_repo_alike()
      {
@@ -6827,6 +6905,7 @@ mod write_kinds {
                     );
                 }
 
+                /// A guard: it passes without the fixes of rounds 6 and 7 too (round 7 of #268's review, M-A).
                 #[test]
                 fn when_the_pc_redoes_its_share_then_every_database_holds_repo_alike() {
                     let (machines, _s2, shares) = scenario(&$kind, false);
@@ -6854,6 +6933,7 @@ mod write_kinds {
                     );
                 }
 
+                /// A guard: it passes without the fixes of rounds 6 and 7 too (round 7 of #268's review, M-A).
                 #[test]
                 fn when_the_pc_redoes_its_share_then_every_database_holds_repo_alike() {
                     let (machines, _s2, shares) = scenario(&$kind, false);
@@ -6913,6 +6993,7 @@ mod write_kinds {
                     }
                 }
 
+                /// A guard: it passes without the fixes of rounds 6 and 7 too (round 7 of #268's review, M-A).
                 #[test]
                 fn when_the_workspace_changed_it_too_and_the_pc_redoes_then_every_database_holds_repo_alike()
                  {
