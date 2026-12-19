@@ -4,8 +4,10 @@
 //! writes on the mac and the pc back on s1, the workspace, each machine
 //! writing the entry of its own session; then random redos, drops and
 //! further writes, the box linking `repo` or holding it in a copy; and,
-//! for some cases, once the conflict settles, every machine moves to a new
-//! service and back to s2. The writes cover entries' fields and moves, log
+//! for some cases, every machine moves to a new service and back to s2:
+//! once the conflict settles or is dropped, or, for a case that keeps it
+//! open, the mac and the box first, while it's still open. The run prints
+//! how many cases took each path. The writes cover entries' fields and moves, log
 //! lines, and every change of a workflow: its creation, rename and
 //! deletion, a status's addition in any group, rename, regrouping,
 //! marking, merge and removal, a transition's addition, marking and
@@ -24,14 +26,19 @@
 //! 3. every write the share held is in the workspace, listed in the
 //!    conflict while it's open on every machine, or let go by an explicit
 //!    `--drop`; a settled conflict lists one kept as here only for a real
-//!    clash, as a name another row here took;
+//!    clash, as a name another row here took, or a value of a row whose
+//!    removal clashes; with a side's history holding no `ids`, one held
+//!    back as unsure is a clash, and a case with every ID lists nothing as
+//!    unsure; a settled conflict lists no workflow, status or transition
+//!    as lacked but one held back as unsure;
 //! 4. no command, redo or write, fails with a raw `STORAGE` or constraint
 //!    error, and no conflict any machine raises is one;
 //! 5. a redo that leaves rows lists exactly those, on every machine; a redo
 //!    again with nothing changed writes nothing; a redo never waits on a
 //!    status the workspace removed into another, nor on an entry that only
-//!    a redo put in what it removes; and what it waits on, made here by
-//!    hand when only that makes it, is written once it's here.
+//!    a redo put in what it removes; what it waits on, made here by hand
+//!    when only that makes it, is written once it's here; and once a redo
+//!    ran, the conflict lists no change as the share's to take.
 //!
 //! The fixed seeds run in CI. `ORCNOTES_LATER_CASES=<n>` runs `n` more,
 //! from `ORCNOTES_LATER_SEED` on (1000 by default), on
@@ -303,6 +310,9 @@ pub enum WithoutIds {
     /// As `Workspace`, and every machine's database is a schema 14 one,
     /// migrated so by its next command.
     WorkspaceAt14,
+    /// As `Share` and `Workspace` together: neither side's history holds
+    /// `ids` (round 12 of #268's review).
+    Both,
 }
 
 /// A case: the share's writes, the workspace's, what follows, whether
@@ -661,6 +671,9 @@ struct Model {
     settled_clashes: BTreeSet<String>,
     /// What broke an invariant along the way.
     broken: Vec<String>,
+    /// Whether a side's workflow history holds no `ids`, so a redo holds
+    /// back what judging needs them for as unsure (ADR 0030).
+    without_ids: bool,
 }
 
 impl Model {
@@ -859,15 +872,34 @@ impl Model {
         if end.workflows.contains_key(gid) {
             return BTreeSet::from([gid.to_owned()]);
         }
-        [
+        let names: Vec<&String> = [
             self.known_workflows.get(gid),
             self.share_state.workflows.get(gid),
         ]
         .into_iter()
         .flatten()
-        .filter_map(|name| end.workflow_named(name))
-        .filter(|here| !self.share_removed(here))
-        .collect()
+        .collect();
+        // One here that held its name since, which it stood for then and
+        // stands for still, renamed since (round 12 of #268's review, L1).
+        let held_since = self.here.iter().filter_map(|fact| match fact {
+            Fact::Set {
+                table: "workflows",
+                gid: here,
+                column: "name",
+                value,
+            } if names.iter().any(|name| name.eq_ignore_ascii_case(value))
+                && end.workflows.contains_key(here) =>
+            {
+                Some(here.clone())
+            }
+            _ => None,
+        });
+        names
+            .iter()
+            .filter_map(|name| end.workflow_named(name))
+            .chain(held_since)
+            .filter(|here| !self.share_removed(here))
+            .collect()
     }
 
     /// The statuses here that the status `gid` is: itself; one here by its
@@ -1047,8 +1079,16 @@ fn waiting(conflict: &Value) -> BTreeSet<String> {
 
 /// Whether `conflict` lists the share's `fact`.
 fn lists(conflict: &Value, fact: &Fact) -> bool {
+    lists_by(conflict, fact, false)
+}
+
+/// Whether `conflict` lists the share's `fact`, with `unsure` by an item
+/// it holds back as unsure alone: a value of a row it holds back so is
+/// listed with that row (ADR 0030).
+fn lists_by(conflict: &Value, fact: &Fact, unsure: bool) -> bool {
+    let counts = |item: &&Value| !unsure || item["unsure"] == true;
     let changed = |test: &dyn Fn(&str, &str) -> bool| {
-        items(conflict, "changed").any(|item| {
+        items(conflict, "changed").filter(counts).any(|item| {
             test(
                 item["what"].as_str().unwrap_or_default(),
                 item["field"].as_str().unwrap_or_default(),
@@ -1056,7 +1096,7 @@ fn lists(conflict: &Value, fact: &Fact) -> bool {
         })
     };
     let lacked = |test: &dyn Fn(&str, &str) -> bool| {
-        items(conflict, "lacked").any(|item| {
+        items(conflict, "lacked").filter(counts).any(|item| {
             test(
                 item["table"].as_str().unwrap_or_default(),
                 item["what"].as_str().unwrap_or_default(),
@@ -1091,6 +1131,18 @@ fn lists(conflict: &Value, fact: &Fact) -> bool {
             ..
         } => {
             changed(&|_, field| field == *column)
+                // A row held back as unsure, or the history row of the
+                // setting, held back so with it.
+                || (unsure
+                    && lacked(&|listed, what| {
+                        listed == *table
+                            || (listed == "workflow_changes"
+                                && what.contains(if *table == "transitions" {
+                                    "\"action\":\"set_transition\""
+                                } else {
+                                    "\"action\":\"set_status\""
+                                }))
+                    }))
                 // A rename the redo leaves with the removal it judges, as
                 // its history row (seed 600214).
                 || (*column == "name"
@@ -1175,6 +1227,16 @@ fn redo(machines: &OnS1, model: &RefCell<Model>) -> bool {
         let listed = shown.as_ref().map(waiting).unwrap_or_default();
         let still = shown.as_ref().is_some_and(is_open);
         open.push(still);
+        // A change listed as the share's to take, once a redo ran, is one
+        // it didn't take, as one it judged by a name the workspace's row
+        // stood for (round 12 of #268's review, L1).
+        for change in shown.iter().flat_map(|shown| items(shown, "changed")) {
+            if change["clash"] != true && change.get("needs").is_none() {
+                model.borrow_mut().broken.push(format!(
+                    "5: once the redo ran, {name} lists {change} as the share's to take"
+                ));
+            }
+        }
         if still != !left.is_empty() || listed != left {
             model.borrow_mut().broken.push(format!(
                 "5: the redo left {left:?}, but {name} lists {} as {listed:?}: {}",
@@ -1506,6 +1568,34 @@ fn check_end(machines: &OnS1, model: &mut Model, at: &str) {
             .all(|shown| shown.as_ref().is_some_and(is_open));
         let touched: BTreeSet<&str> = model.here.iter().filter_map(Fact::row).collect();
         let share = last(&model.share);
+        for shown in shown.iter().flatten() {
+            for (kind, item) in items(shown, "lacked")
+                .map(|item| ("lacked", item))
+                .chain(items(shown, "changed").map(|item| ("changed", item)))
+            {
+                // Only history without IDs makes a redo unsure (ADR 0030).
+                if item["unsure"] == true && !model.without_ids {
+                    broken.push(format!(
+                        "3 {at}: a case with every ID lists {item} as unsure"
+                    ));
+                }
+                // A row a settled conflict lists as lacked is one the redo
+                // didn't write, unsure, or the history of a clash (round 12
+                // of #268's review, L1).
+                if kind == "lacked"
+                    && !is_open(shown)
+                    && item["unsure"] != true
+                    && matches!(
+                        item["table"].as_str(),
+                        Some("workflows" | "statuses" | "transitions")
+                    )
+                {
+                    broken.push(format!(
+                        "3 {at}: the settled conflict lists {item} as lacked"
+                    ));
+                }
+            }
+        }
         for fact in share.values() {
             if here.contains_key(&fact.key()) {
                 continue;
@@ -1522,53 +1612,74 @@ fn check_end(machines: &OnS1, model: &mut Model, at: &str) {
             let listed = shown
                 .iter()
                 .all(|shown| shown.as_ref().is_some_and(|conflict| lists(conflict, fact)));
-            let clash = match fact {
-                // A name another row here took since.
-                Fact::Set {
-                    table,
-                    gid,
-                    column: "name",
-                    value,
-                } => {
-                    model.here.iter().any(|here_fact| match here_fact {
-                        Fact::Set {
-                            gid: other,
-                            column: "name",
-                            value: name,
-                            ..
-                        } => other != gid && name.eq_ignore_ascii_case(value),
-                        Fact::Added { gid: other, .. } => {
-                            other != gid
-                                && end
-                                    .value(table, other, "name")
-                                    .is_some_and(|name| name.eq_ignore_ascii_case(value))
-                        }
-                        _ => false,
-                    }) || share.values().any(|share_fact| match share_fact {
-                        // A name a row here still holds because the share's
-                        // rename of it away was kept as here, a clash itself
-                        // (seed 714571).
-                        Fact::Set {
-                            table: other_table,
-                            gid: other,
-                            column: "name",
-                            value: renamed,
-                        } => {
-                            other_table == table
-                                && other != gid
-                                && end.value(table, other, "name").is_some_and(|name| {
-                                    name.eq_ignore_ascii_case(value)
-                                        && !name.eq_ignore_ascii_case(renamed)
-                                })
-                                && (*table != "statuses"
-                                    || end.statuses.get(other).map(|row| &row.workflow)
-                                        == end.statuses.get(gid).map(|row| &row.workflow))
-                        }
-                        _ => false,
-                    })
-                }
-                _ => false,
-            };
+            // Held back as unsure, without the IDs judging it needs: kept as
+            // here, a clash (ADR 0030).
+            let unsure = model.without_ids
+                && shown.iter().all(|shown| {
+                    shown
+                        .as_ref()
+                        .is_some_and(|conflict| lists_by(conflict, fact, true))
+                });
+            // A value of a row the share removed and the workspace changed,
+            // listed with the removal it clashes with (round 12 of #268's
+            // review).
+            let of_removed = matches!(fact, Fact::Set { .. })
+                && fact.row().is_some_and(|row| {
+                    touched.contains(row)
+                        && model.share.iter().any(|share_fact| {
+                            matches!(share_fact, Fact::Removed { gid, .. } if gid == row)
+                        })
+                });
+            let listed = listed || unsure;
+            let clash = unsure
+                || of_removed
+                || match fact {
+                    // A name another row here took since.
+                    Fact::Set {
+                        table,
+                        gid,
+                        column: "name",
+                        value,
+                    } => {
+                        model.here.iter().any(|here_fact| match here_fact {
+                            Fact::Set {
+                                gid: other,
+                                column: "name",
+                                value: name,
+                                ..
+                            } => other != gid && name.eq_ignore_ascii_case(value),
+                            Fact::Added { gid: other, .. } => {
+                                other != gid
+                                    && end
+                                        .value(table, other, "name")
+                                        .is_some_and(|name| name.eq_ignore_ascii_case(value))
+                            }
+                            _ => false,
+                        }) || share.values().any(|share_fact| match share_fact {
+                            // A name a row here still holds because the share's
+                            // rename of it away was kept as here, a clash itself
+                            // (seed 714571).
+                            Fact::Set {
+                                table: other_table,
+                                gid: other,
+                                column: "name",
+                                value: renamed,
+                            } => {
+                                other_table == table
+                                    && other != gid
+                                    && end.value(table, other, "name").is_some_and(|name| {
+                                        name.eq_ignore_ascii_case(value)
+                                            && !name.eq_ignore_ascii_case(renamed)
+                                    })
+                                    && (*table != "statuses"
+                                        || end.statuses.get(other).map(|row| &row.workflow)
+                                            == end.statuses.get(gid).map(|row| &row.workflow))
+                            }
+                            _ => false,
+                        })
+                    }
+                    _ => false,
+                };
             if listed && clash && !open {
                 model.settled_clashes.insert(fact.key());
             }
@@ -1717,9 +1828,20 @@ fn move_holding_it_open(
     }
 }
 
+/// How many cases took each path: no move; a move once the conflict
+/// settled or was dropped; a move holding it open.
+static PATHS: [std::sync::atomic::AtomicU64; 3] = [
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+];
+
 /// Runs `case`: what broke, empty when every invariant holds.
 pub fn check(case: &Case) -> Vec<String> {
-    let model = RefCell::new(Model::default());
+    let model = RefCell::new(Model {
+        without_ids: case.without_ids.is_some(),
+        ..Model::default()
+    });
     let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let (machines, s2, _shares) = after_s2_removes_the_mac(Removal {
             box_links: case.box_links,
@@ -1740,7 +1862,7 @@ pub fn check(case: &Case) -> Vec<String> {
                 model.borrow_mut().share_state = State::of(&machines.pc);
                 if matches!(
                     case.without_ids,
-                    Some(WithoutIds::Share | WithoutIds::ShareAt14)
+                    Some(WithoutIds::Share | WithoutIds::ShareAt14 | WithoutIds::Both)
                 ) {
                     strip_ids(&machines.pc, &repo_gid(&machines.pc));
                 }
@@ -1761,7 +1883,7 @@ pub fn check(case: &Case) -> Vec<String> {
                 }
                 if matches!(
                     case.without_ids,
-                    Some(WithoutIds::Workspace | WithoutIds::WorkspaceAt14)
+                    Some(WithoutIds::Workspace | WithoutIds::WorkspaceAt14 | WithoutIds::Both)
                 ) {
                     let gid = repo_gid(&machines.mac);
                     for env in [&machines.mac, &machines.pc, &machines.bx] {
@@ -1789,22 +1911,32 @@ pub fn check(case: &Case) -> Vec<String> {
                 }
             }
         }
-        close(&machines, &model);
-        check_end(&machines, &mut model.borrow_mut(), "on s1");
-        if case.moves {
-            let open = [&machines.mac, &machines.pc, &machines.bx]
+        // A case that keeps its conflict open moves before the closing
+        // redo would settle it (round 12 of #268's review, L2).
+        let open = case.moves
+            && case.keeps_open
+            && [&machines.mac, &machines.pc, &machines.bx]
                 .iter()
                 .all(|env| the_conflict(env, &machines.pc).is_some_and(|shown| is_open(&shown)));
-            if case.keeps_open && open {
-                move_holding_it_open(&machines, &model, &s2, case.box_links);
-            } else {
+        if open {
+            PATHS[2].fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            check_end(&machines, &mut model.borrow_mut(), "on s1");
+            move_holding_it_open(&machines, &model, &s2, case.box_links);
+            check_end(&machines, &mut model.borrow_mut(), "back on s2");
+        } else {
+            close(&machines, &model);
+            check_end(&machines, &mut model.borrow_mut(), "on s1");
+            if case.moves {
+                PATHS[1].fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 // A machine holding a later share's open conflict can't
                 // move to another service, so what still waits there is
                 // dropped first, as a person would (seed 600730).
                 drop_it(&machines, &model);
                 move_away_and_back(&machines, &s2);
+                check_end(&machines, &mut model.borrow_mut(), "back on s2");
+            } else {
+                PATHS[0].fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             }
-            check_end(&machines, &mut model.borrow_mut(), "back on s2");
         }
     }));
     let mut model = model.into_inner();
@@ -1918,6 +2050,14 @@ fn when_more_cases_settle_then_every_invariant_holds() {
             });
         }
     });
+    let paths: Vec<u64> = PATHS
+        .iter()
+        .map(|path| path.load(std::sync::atomic::Ordering::SeqCst))
+        .collect();
+    eprintln!(
+        "paths: {} with no move, {} moved once the conflict settled or was dropped, {} moved holding it open",
+        paths[0], paths[1], paths[2]
+    );
     let failing = failing.into_inner().unwrap();
     let mut shrunk = Vec::new();
     for (seed, case, broken) in failing {
@@ -2909,6 +3049,163 @@ mod found {
         }
     }
 
+    /// Round 12 of #268's review, of 63efb891, with every ID recorded.
+    mod round_12 {
+        use super::*;
+
+        /// Seed 901364, shrunk: the share marked `waiting` to `doing` as
+        /// requiring a reason, then merged `waiting` into `needs-human`, so
+        /// its `needs-human` to `doing` took the mark, which the redo left
+        /// unmarked here and listed nowhere.
+        mod given_the_pc_marks_waiting_to_doing_and_merges_waiting_into_needs_human_on_s2 {
+            use super::*;
+
+            #[test]
+            fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+                settles(Case {
+                    on_s2: vec![
+                        Write::TransitionSet("waiting".into(), "doing".into(), true),
+                        Write::StatusMerge("waiting".into(), "needs-human".into()),
+                    ],
+                    ..Case::default()
+                });
+            }
+        }
+
+        /// The share renamed `waiting` to `parked`, then removed or merged
+        /// `parked`, and the mac marked `waiting` as needing the human. The
+        /// redo keeps the removal as a clash, and listed the rename nowhere.
+        mod given_the_pc_renames_waiting_to_parked_then_takes_it_away_on_s2_and_the_mac_marks_it {
+            use super::*;
+
+            fn case(away: Write) -> Case {
+                Case {
+                    box_links: true,
+                    on_s2: vec![rename("waiting", "parked"), away],
+                    after_return: vec![(By::Mac, Write::StatusNeedsHuman("waiting".into(), true))],
+                    ..Case::default()
+                }
+            }
+
+            #[test]
+            fn when_the_share_removed_it_then_every_invariant_holds() {
+                settles(case(remove("parked", "todo")));
+            }
+
+            #[test]
+            fn when_the_share_merged_it_then_every_invariant_holds() {
+                settles(case(Write::StatusMerge("parked".into(), "todo".into())));
+            }
+        }
+
+        /// L1: the share deleted `side` and created `lane`, and the
+        /// workspace renamed `side` to `lane`, so the share's `lane` stands
+        /// for `side`. `sync show` judged that by name each time: with the
+        /// conflict open, it listed each of the share's `lane` rows'
+        /// `workflow_id` as a change to take, and once settled and `lane`
+        /// renamed `flow`, the share's `lane` as lacked.
+        mod given_the_pc_deletes_side_and_creates_lane_on_s2_and_side_is_renamed_lane {
+            use super::*;
+
+            /// The share's `lane` holds statuses and transitions, which the
+            /// model's writes can't give it, and the mac moved e1 into
+            /// `side`'s `open` first, so the redo leaves `open`'s removal
+            /// waiting on e1 and the conflict open.
+            #[test]
+            fn when_the_mac_moved_e1_into_side_first_and_the_pc_redoes_its_share_then_sync_show_lists_no_workflow_id_change()
+             {
+                // Given
+                let (machines, _s2, _shares) = after_s2_removes_the_mac(Removal {
+                    box_links: true,
+                    prepare: &|machines| {
+                        mac_creates_side(machines);
+                        machines.sync_all();
+                        pc_adds_e2(machines);
+                    },
+                    on_s2: &|machines, _| {
+                        for args in [
+                            &["workflow", "delete", "side"][..],
+                            &["workflow", "create", "lane"],
+                            &["workflow", "status", "add", "lane", "ok", "--group", "done"],
+                            &[
+                                "workflow",
+                                "transition",
+                                "add",
+                                "lane",
+                                "--from",
+                                "any",
+                                "--to",
+                                "ok",
+                            ],
+                            &["workflow", "status", "add", "lane", "qa", "--group", "todo"],
+                            &[
+                                "workflow",
+                                "transition",
+                                "add",
+                                "lane",
+                                "--from",
+                                "qa",
+                                "--to",
+                                "ok",
+                            ],
+                        ] {
+                            let mut all = vec!["--session", "p1"];
+                            all.extend(args);
+                            machines.pc.ok(&all);
+                        }
+                        machines.pc.ok(&["sync", "now"]);
+                    },
+                    after_return: &|machines| {
+                        for args in [
+                            &["entry", "workflow", "e1", "side", "--status", "open"][..],
+                            &["workflow", "rename", "side", "lane"],
+                        ] {
+                            let mut all = vec!["--session", "s1"];
+                            all.extend(args);
+                            machines.mac.ok(&all);
+                        }
+                        machines.sync_all();
+                    },
+                    ..Removal::default()
+                });
+                let id = the_conflict(&machines.pc, &machines.pc).unwrap()["id"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned();
+
+                // When
+                machines
+                    .pc
+                    .ok(&["sync", "settle", &id, "--redo", "--reason", "Test."]);
+                machines.sync_all();
+
+                // Then
+                let shown = the_conflict(&machines.pc, &machines.pc).unwrap();
+                let workflow_ids: Vec<&Value> = items(&shown, "changed")
+                    .filter(|change| change["field"] == "workflow_id")
+                    .collect();
+                assert!(workflow_ids.is_empty(), "{shown}");
+            }
+
+            #[test]
+            fn when_the_mac_renames_lane_to_flow_once_it_settles_then_every_invariant_holds() {
+                settles(Case {
+                    box_links: true,
+                    on_s2: vec![delete_side(), Write::WorkflowCreate("lane".into())],
+                    after_return: vec![(
+                        By::Pc,
+                        Write::WorkflowRename("side".into(), "lane".into()),
+                    )],
+                    then: vec![
+                        Step::Redo,
+                        Step::Write(By::Mac, Write::WorkflowRename("lane".into(), "flow".into())),
+                    ],
+                    ..Case::default()
+                });
+            }
+        }
+    }
+
     /// Round 11: a share and a workspace on either side of schema 15. One
     /// side's workflow history holds no `ids`, as a build before schema 15
     /// writes it, or as its migration leaves a row it can't resolve, while
@@ -3022,6 +3319,83 @@ mod found {
             }
         }
 
+        /// Round 12 of #268's review, M2-a: the share renamed `waiting` to
+        /// `parked` and removed `parked` into `todo`, and the workspace
+        /// marked `waiting` as needing the human. The share also moved e2
+        /// into `side`, which the mac deleted, so the redo leaves e2's move
+        /// and the conflict stays open, redone `redos` times before it's
+        /// closed. A second redo judged the removal otherwise than the first.
+        fn rename_then_removal(redos: usize) -> Case {
+            Case {
+                box_links: true,
+                on_s2: vec![
+                    Write::ToSide(2),
+                    rename("waiting", "parked"),
+                    remove("parked", "todo"),
+                ],
+                after_return: vec![
+                    (By::Mac, delete_side()),
+                    (By::Mac, Write::StatusNeedsHuman("waiting".into(), true)),
+                ],
+                then: vec![Step::Redo; redos],
+                ..Case::default()
+            }
+        }
+
+        /// M2-a's chain: the share renamed `doing` to `review` and `review`
+        /// to `blocked`, marked `blocked` as needing the human and merged it
+        /// into `todo`, and the workspace moved `doing` into `waiting`.
+        fn renames_then_merge() -> Case {
+            Case {
+                on_s2: vec![
+                    rename("doing", "review"),
+                    rename("review", "blocked"),
+                    Write::StatusNeedsHuman("blocked".into(), true),
+                    Write::StatusMerge("blocked".into(), "todo".into()),
+                ],
+                after_return: vec![(
+                    By::Mac,
+                    Write::StatusGroup("doing".into(), "waiting".into()),
+                )],
+                ..Case::default()
+            }
+        }
+
+        /// M2-b (a): the share removed `waiting` into `todo`, and the
+        /// workspace renamed it `parked`.
+        fn removal_of_a_renamed_status() -> Case {
+            Case {
+                on_s2: vec![remove("waiting", "todo")],
+                after_return: vec![(By::Mac, rename("waiting", "parked"))],
+                ..Case::default()
+            }
+        }
+
+        /// M2-b (b): the share renamed `doing` to `blocked` and merged
+        /// `blocked` into `todo`, and the workspace added a `blocked` of its
+        /// own.
+        fn merge_of_a_name_taken_here() -> Case {
+            Case {
+                on_s2: vec![
+                    rename("doing", "blocked"),
+                    Write::StatusMerge("blocked".into(), "todo".into()),
+                ],
+                after_return: vec![(By::Mac, add("blocked", "waiting"))],
+                ..Case::default()
+            }
+        }
+
+        /// M2-b (c): the workspace removed `waiting` into `doing`, and the
+        /// share, before it, renamed `waiting` to `parked`, set its group,
+        /// or added a transition from it. The redo added it back.
+        fn removal_here_of(share: Write) -> Case {
+            Case {
+                on_s2: vec![share],
+                after_return: vec![(By::Mac, remove("waiting", "doing"))],
+                ..Case::default()
+            }
+        }
+
         mod given_the_shares_history_holds_no_ids {
             use super::*;
 
@@ -3062,6 +3436,44 @@ mod found {
             fn when_the_share_renamed_a_status_and_merged_it_and_every_machine_moves_then_every_invariant_holds()
              {
                 settles(on(WithoutIds::Share, moving(rename_then_merge())));
+            }
+
+            #[test]
+            fn when_the_share_renamed_a_status_and_removed_it_and_the_pc_redoes_it_twice_then_every_invariant_holds()
+             {
+                settles(on(WithoutIds::Share, rename_then_removal(2)));
+            }
+
+            #[test]
+            fn when_the_share_renamed_a_status_and_removed_it_and_the_pc_redoes_it_three_times_then_every_invariant_holds()
+             {
+                settles(on(WithoutIds::Share, rename_then_removal(3)));
+            }
+
+            #[test]
+            fn when_the_share_renamed_a_status_twice_and_merged_it_then_every_invariant_holds() {
+                settles(on(WithoutIds::Share, renames_then_merge()));
+            }
+
+            #[test]
+            fn when_the_share_removed_a_status_the_workspace_renamed_then_every_invariant_holds() {
+                settles(on(WithoutIds::Share, removal_of_a_renamed_status()));
+            }
+
+            #[test]
+            fn when_the_share_merged_a_status_whose_name_the_workspace_took_then_every_invariant_holds()
+             {
+                settles(on(WithoutIds::Share, merge_of_a_name_taken_here()));
+            }
+
+            /// A guard: the workspace's removal records the status's ID, which
+            /// keeps the share's renamed status out, as before round 12.
+            #[test]
+            fn when_the_workspace_removed_a_status_the_share_renamed_then_every_invariant_holds() {
+                settles(on(
+                    WithoutIds::Share,
+                    removal_here_of(rename("waiting", "parked")),
+                ));
             }
         }
 
@@ -3139,6 +3551,96 @@ mod found {
             fn when_the_workspace_removed_the_status_of_the_shares_transition_and_every_machine_moves_then_every_invariant_holds()
              {
                 settles(on(WithoutIds::Workspace, moving(transition_and_removal())));
+            }
+            /// A guard: the share's removal records the status's ID, which
+            /// settles it, as before round 12.
+            #[test]
+            fn when_the_share_removed_a_status_the_workspace_renamed_then_every_invariant_holds() {
+                settles(on(WithoutIds::Workspace, removal_of_a_renamed_status()));
+            }
+
+            /// A guard: the share's rename and merge record the status's ID,
+            /// which settles them, as before round 12.
+            #[test]
+            fn when_the_share_merged_a_status_whose_name_the_workspace_took_then_every_invariant_holds()
+             {
+                settles(on(WithoutIds::Workspace, merge_of_a_name_taken_here()));
+            }
+
+            #[test]
+            fn when_the_workspace_removed_a_status_the_share_renamed_then_every_invariant_holds() {
+                settles(on(
+                    WithoutIds::Workspace,
+                    removal_here_of(rename("waiting", "parked")),
+                ));
+            }
+
+            /// A guard: the share's change keeps the name `waiting`, which the
+            /// workspace's removal names, so this held before round 12 too.
+            #[test]
+            fn when_the_workspace_removed_a_status_the_share_set_the_group_of_then_every_invariant_holds()
+             {
+                settles(on(
+                    WithoutIds::Workspace,
+                    removal_here_of(Write::StatusGroup("waiting".into(), "todo".into())),
+                ));
+            }
+
+            /// A guard: the share's change keeps the name `waiting`, which the
+            /// workspace's removal names, so this held before round 12 too.
+            #[test]
+            fn when_the_workspace_removed_a_status_the_share_added_a_transition_from_then_every_invariant_holds()
+             {
+                settles(on(
+                    WithoutIds::Workspace,
+                    removal_here_of(Write::TransitionAdd("waiting".into(), "done".into())),
+                ));
+            }
+        }
+
+        /// Round 12 of #268's review, M2-b: neither side's history holds
+        /// `ids`.
+        mod given_neither_sides_history_holds_ids {
+            use super::*;
+            #[test]
+            fn when_the_share_removed_a_status_the_workspace_renamed_then_every_invariant_holds() {
+                settles(on(WithoutIds::Both, removal_of_a_renamed_status()));
+            }
+
+            #[test]
+            fn when_the_share_merged_a_status_whose_name_the_workspace_took_then_every_invariant_holds()
+             {
+                settles(on(WithoutIds::Both, merge_of_a_name_taken_here()));
+            }
+
+            #[test]
+            fn when_the_workspace_removed_a_status_the_share_renamed_then_every_invariant_holds() {
+                settles(on(
+                    WithoutIds::Both,
+                    removal_here_of(rename("waiting", "parked")),
+                ));
+            }
+
+            /// A guard: the share's change keeps the name `waiting`, which the
+            /// workspace's removal names, so this held before round 12 too.
+            #[test]
+            fn when_the_workspace_removed_a_status_the_share_set_the_group_of_then_every_invariant_holds()
+             {
+                settles(on(
+                    WithoutIds::Both,
+                    removal_here_of(Write::StatusGroup("waiting".into(), "todo".into())),
+                ));
+            }
+
+            /// A guard: the share's change keeps the name `waiting`, which the
+            /// workspace's removal names, so this held before round 12 too.
+            #[test]
+            fn when_the_workspace_removed_a_status_the_share_added_a_transition_from_then_every_invariant_holds()
+             {
+                settles(on(
+                    WithoutIds::Both,
+                    removal_here_of(Write::TransitionAdd("waiting".into(), "done".into())),
+                ));
             }
         }
     }
