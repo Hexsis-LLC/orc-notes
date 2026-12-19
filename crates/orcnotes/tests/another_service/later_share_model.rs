@@ -1483,7 +1483,8 @@ fn check_end(machines: &OnS1, model: &mut Model, at: &str) {
             .iter()
             .all(|shown| shown.as_ref().is_some_and(is_open));
         let touched: BTreeSet<&str> = model.here.iter().filter_map(Fact::row).collect();
-        for fact in last(&model.share).values() {
+        let share = last(&model.share);
+        for fact in share.values() {
             if here.contains_key(&fact.key()) {
                 continue;
             }
@@ -1506,21 +1507,44 @@ fn check_end(machines: &OnS1, model: &mut Model, at: &str) {
                     gid,
                     column: "name",
                     value,
-                } => model.here.iter().any(|here_fact| match here_fact {
-                    Fact::Set {
-                        gid: other,
-                        column: "name",
-                        value: name,
-                        ..
-                    } => other != gid && name.eq_ignore_ascii_case(value),
-                    Fact::Added { gid: other, .. } => {
-                        other != gid
-                            && end
-                                .value(table, other, "name")
-                                .is_some_and(|name| name.eq_ignore_ascii_case(value))
-                    }
-                    _ => false,
-                }),
+                } => {
+                    model.here.iter().any(|here_fact| match here_fact {
+                        Fact::Set {
+                            gid: other,
+                            column: "name",
+                            value: name,
+                            ..
+                        } => other != gid && name.eq_ignore_ascii_case(value),
+                        Fact::Added { gid: other, .. } => {
+                            other != gid
+                                && end
+                                    .value(table, other, "name")
+                                    .is_some_and(|name| name.eq_ignore_ascii_case(value))
+                        }
+                        _ => false,
+                    }) || share.values().any(|share_fact| match share_fact {
+                        // A name a row here still holds because the share's
+                        // rename of it away was kept as here, a clash itself
+                        // (seed 714571).
+                        Fact::Set {
+                            table: other_table,
+                            gid: other,
+                            column: "name",
+                            value: renamed,
+                        } => {
+                            other_table == table
+                                && other != gid
+                                && end.value(table, other, "name").is_some_and(|name| {
+                                    name.eq_ignore_ascii_case(value)
+                                        && !name.eq_ignore_ascii_case(renamed)
+                                })
+                                && (*table != "statuses"
+                                    || end.statuses.get(other).map(|row| &row.workflow)
+                                        == end.statuses.get(gid).map(|row| &row.workflow))
+                        }
+                        _ => false,
+                    })
+                }
                 _ => false,
             };
             if listed && clash && !open {
@@ -2373,6 +2397,28 @@ mod found {
                     By::Mac,
                     Write::StatusMerge("needs-human".into(), "waiting".into()),
                 )],
+                ..Case::default()
+            });
+        }
+    }
+
+    /// Seed 714571, shrunk, from round 11's runs on 58acd245: the share
+    /// renamed `todo` to `parked` and `needs-human` to `todo`, and the mac
+    /// renamed `doing` to `parked`. The share's first rename clashes, kept
+    /// as here, so `todo` still holds its name, and the redo rightly lists
+    /// the second as a clash kept as here too. The model counted a clash
+    /// only where the workspace took the name itself, so it found the
+    /// second rename listed with no clash: a gap of the model's, which it
+    /// fails by at 58acd245. The product code is unchanged.
+    mod given_the_pc_renames_todo_to_parked_and_needs_human_to_todo_on_s2_and_the_mac_renames_doing_to_parked {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+            settles(Case {
+                box_links: true,
+                on_s2: vec![rename("todo", "parked"), rename("needs-human", "todo")],
+                after_return: vec![(By::Mac, rename("doing", "parked"))],
                 ..Case::default()
             });
         }
