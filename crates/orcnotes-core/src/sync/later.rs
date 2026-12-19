@@ -152,6 +152,16 @@
 //!   redirected a transition onto a status the workspace's merge took
 //!   since, is that transition, as a merge here folds it, and keeps the
 //!   share's reason mark on it.
+//! - Its review: a removal or merge whose change records no
+//!   `transitions` doesn't take a transition only the other side's own
+//!   history rows added (`added_transitions`). A share's change naming a
+//!   status only by a name the share gave it later, with no global ID, is
+//!   unsure (`Story::unsure`): the redo leaves what it would remove, and
+//!   holds the history rows naming it back with it. The share's workflow,
+//!   status or transition whose name a row here holds stands for that row
+//!   when the redo keeps the share's removal of that row as a clash, as
+//!   that removal never comes. What the redo leaves is named as `sync
+//!   show` names it, by what rows hold once its renames are in.
 //!
 //! # Every write, and what judges it
 //!
@@ -1376,6 +1386,11 @@ struct Story {
     moved: BTreeMap<String, (String, String, Option<String>)>,
     columns: BTreeMap<String, BTreeSet<String>>,
     whole: BTreeSet<String>,
+    /// The statuses a change names only by a name its side gave them
+    /// later, with no global ID, and the transitions its removal of one
+    /// takes with it: a redo doesn't decide those by name, it lists them
+    /// (round 11 of #268's review, M2).
+    unsure: BTreeSet<String>,
 }
 
 impl Story {
@@ -1599,10 +1614,19 @@ fn parts_of(side: &Side, other: &Side, workflow: &str) -> Vec<String> {
 /// R8-H2); a friction policy for an event of its scope and kind; and a
 /// friction key for an occurrence or settlement of it. `other` is the
 /// other side, which holds a row this side removed (round 7 of #268's
-/// review).
-fn named_by(side: &Side, other: &Side, rows: &BTreeSet<(String, usize)>) -> Story {
+/// review). `own_rows` are the history rows only `side` holds, whose
+/// renames name each status by the name it holds now, and `other_rows`
+/// those only `other` holds.
+fn named_by(
+    side: &Side,
+    other: &Side,
+    rows: &BTreeSet<(String, usize)>,
+    own_rows: &BTreeSet<(String, usize)>,
+    other_rows: &BTreeSet<(String, usize)>,
+) -> Story {
     let mut story = Story::default();
-    let renames = renames_of(side, rows);
+    let renames = renames_of(side, own_rows);
+    let added = added_transitions(other, other_rows);
     for (table, at) in rows {
         let Some(row) = side.named.get(table).and_then(|named| named.get(*at)) else {
             continue;
@@ -1626,9 +1650,15 @@ fn named_by(side: &Side, other: &Side, rows: &BTreeSet<(String, usize)>) -> Stor
             }
         }
         match table.as_str() {
-            "workflow_changes" => {
-                workflow_change(side, other, row, (when_of(row), *at), &renames, &mut story)
-            }
+            "workflow_changes" => workflow_change(
+                side,
+                other,
+                row,
+                (when_of(row), *at),
+                &renames,
+                &added,
+                &mut story,
+            ),
             "friction_policy_events" => {
                 for each in [side, other] {
                     for policy in each.named.get("friction_policies").into_iter().flatten() {
@@ -1719,6 +1749,33 @@ fn name_now(renames: &[Rename], workflow: &str, name: &str, at: &(String, usize)
     name
 }
 
+/// The names the status named `name` in the workflow `workflow` at the
+/// change `at` held before: followed back through each rename the side
+/// made of it up to then.
+fn status_names_before(
+    renames: &[Rename],
+    workflow: &str,
+    name: &str,
+    at: &(String, usize),
+) -> Vec<String> {
+    let (mut name, mut until) = (name.to_owned(), at.clone());
+    let mut earlier: Vec<String> = Vec::new();
+    for rename in renames.iter().rev() {
+        if rename.at <= until
+            && rename.workflow == workflow
+            && rename.to.eq_ignore_ascii_case(&name)
+            && !earlier
+                .iter()
+                .any(|then| then.eq_ignore_ascii_case(&rename.from))
+        {
+            earlier.push(rename.from.clone());
+            name = rename.from.clone();
+            until = rename.at.clone();
+        }
+    }
+    earlier
+}
+
 /// The names a workflow `side` deleted, named `name` at its change `at`,
 /// held before it: followed back through each rename `side` made of it up
 /// to then. A deleted workflow's history names it only by the name it held
@@ -1780,15 +1837,81 @@ fn renamed_from<'a>(side: &Side, names: impl Iterator<Item = &'a str>) -> Vec<St
         .collect()
 }
 
+/// The keys of the transitions `side`'s history rows `rows` added: by the
+/// global ID a change records, else by its names, as `side` holds them
+/// now.
+fn added_transitions(side: &Side, rows: &BTreeSet<(String, usize)>) -> BTreeSet<String> {
+    let renames = renames_of(side, rows);
+    let mut found = BTreeSet::new();
+    for (table, at) in rows {
+        if table != "workflow_changes" {
+            continue;
+        }
+        let Some(row) = side.named.get(table).and_then(|named| named.get(*at)) else {
+            continue;
+        };
+        let Some(change) = row
+            .held
+            .get("change")
+            .and_then(Value::as_str)
+            .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        else {
+            continue;
+        };
+        if change.get("action").and_then(Value::as_str) != Some("add_transition") {
+            continue;
+        }
+        let id_of = |field: &str| {
+            change
+                .get("ids")
+                .and_then(|ids| ids.get(field))
+                .and_then(Value::as_str)
+                .map(|gid| format!("g:{gid}"))
+        };
+        if let Some(key) = id_of("transition") {
+            found.insert(key);
+            continue;
+        }
+        let Some(workflow) = id_of("workflow").or_else(|| {
+            row.held
+                .get("workflow_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        }) else {
+            continue;
+        };
+        let when = (when_of(row), *at);
+        let name = |field: &str| {
+            change
+                .get(field)
+                .and_then(Value::as_str)
+                .filter(|name| *name != "any")
+                .map(|name| name_now(&renames, &workflow, name, &when))
+        };
+        let (from, to) = (name("from"), name("to"));
+        found.extend(transitions_named(
+            side,
+            side,
+            &workflow,
+            from.as_deref(),
+            to.as_deref(),
+            false,
+        ));
+    }
+    found
+}
+
 /// What the change of a workflow `row`, made at `at`, names, removes and
 /// moves, into `story`, each status by the name it holds now, as its side
-/// renamed it since (`renames`).
+/// renamed it since (`renames`). `added` holds the transitions only the
+/// other side's own history rows added.
 fn workflow_change(
     side: &Side,
     other: &Side,
     row: &Named,
     at: (String, usize),
     renames: &[Rename],
+    added: &BTreeSet<String>,
     story: &mut Story,
 ) {
     let written: Value = row
@@ -1883,7 +2006,9 @@ fn workflow_change(
         // The transitions a status's removal or merge took away with it: by
         // the global IDs it records, so one the other side added to the
         // status since isn't among them, else every one either side holds
-        // from or to the status (ADR 0030).
+        // from or to the status but one only the other side's own history
+        // rows added, which this side never held to take away (ADR 0030;
+        // round 11 of #268's review, M2).
         let cascaded = |removed: &[String]| -> Vec<String> {
             match ids.get("transitions").and_then(Value::as_array) {
                 Some(gids) => gids
@@ -1891,18 +2016,38 @@ fn workflow_change(
                     .filter_map(Value::as_str)
                     .map(|gid| format!("g:{gid}"))
                     .collect(),
-                None => transitions_of(side, other, removed),
+                None => transitions_of(side, other, removed)
+                    .into_iter()
+                    .filter(|key| !added.contains(key) || side.find("transitions", key).is_some())
+                    .collect(),
             }
         };
         // The statuses the change names in `fields`: by the global ID it
-        // records of each, else by name.
+        // records of each, else by name. A name no status holds may be one
+        // the side gave a status later than its name now: that status,
+        // found by the names it held before, is unsure.
+        let unsure = std::cell::RefCell::new(BTreeSet::<String>::new());
         let statuses = |fields: &[&str], gone: bool| -> Vec<String> {
             fields
                 .iter()
                 .flat_map(|field| match id_of(field) {
                     Some(key) => vec![key],
                     None => text(field)
-                        .map(|name| statuses_named(side, other, &workflow, name, gone))
+                        .map(|name| {
+                            let found = statuses_named(side, other, &workflow, name, gone);
+                            if !found.is_empty() {
+                                return found;
+                            }
+                            let before: Vec<String> =
+                                status_names_before(renames, &workflow, name, &at)
+                                    .iter()
+                                    .flat_map(|then| {
+                                        statuses_named(side, other, &workflow, then, gone)
+                                    })
+                                    .collect();
+                            unsure.borrow_mut().extend(before.iter().cloned());
+                            before
+                        })
                         .unwrap_or_default(),
                 })
                 .collect()
@@ -1950,6 +2095,9 @@ fn workflow_change(
                     }
                 }
                 let gone = cascaded(&removed);
+                if removed.iter().any(|key| unsure.borrow().contains(key)) {
+                    unsure.borrow_mut().extend(gone.iter().cloned());
+                }
                 story.whole(removed.iter().chain(&gone));
                 story.removed.extend(removed.into_iter().chain(gone));
             }
@@ -1964,6 +2112,9 @@ fn workflow_change(
                     }
                 }
                 let gone = cascaded(&removed);
+                if removed.iter().any(|key| unsure.borrow().contains(key)) {
+                    unsure.borrow_mut().extend(gone.iter().cloned());
+                }
                 story.by_columns(&statuses(&["into"], false), &[]);
                 story.whole(removed.iter().chain(&gone));
                 story.removed.extend(removed.into_iter().chain(gone));
@@ -2004,6 +2155,7 @@ fn workflow_change(
                 }
             }
         }
+        story.unsure.extend(unsure.into_inner());
     }
 }
 
@@ -2320,8 +2472,11 @@ fn plan(
         }
     }
     // What the history rows each side alone holds name.
-    let theirs_story = named_by(&theirs, &ours, &lacked);
-    let ours_story = named_by(&ours, &theirs, &ours_only);
+    let theirs_story = named_by(&theirs, &ours, &lacked, &lacked, &ours_only);
+    // The share's rows the workspace lacks, as found, for judging one of
+    // its history rows alone below.
+    let lacked_rows = lacked.clone();
+    let ours_story = named_by(&ours, &theirs, &ours_only, &ours_only, &lacked);
     let (theirs_named, ours_named) = (&theirs_story.named, &ours_story.named);
     // A removable row the workspace removed since isn't added back; when
     // the share changed it too, that's a clash (round 8 of #268's review,
@@ -2760,6 +2915,15 @@ fn plan(
         // sent its own entries to stays (seed 602175 of #268's later-share
         // model).
         let key = ours.key(&table, at);
+        // A removal the share's history names only by a name the share
+        // gave the row later, with no global ID, isn't decided by name: it's
+        // left (round 11 of #268's review, M2).
+        if theirs_story.unsure.contains(key) {
+            needs.push(Need {
+                what: "its global ID in the share's history, which names it only by a name it held before".to_owned(),
+                held_by: None,
+            });
+        }
         if table == "statuses"
             && let Some((_, to, _)) = theirs_story.moved.get(key)
             && lands(key).is_none()
@@ -3065,9 +3229,12 @@ fn plan(
             };
             // Nor does it stand for a row whose removal the share holds,
             // which the redo leaves here: it waits for that removal (round
-            // 10 of #268's review, R10-M3).
-            let removed_by_share =
-                theirs_named.contains(&key) && theirs.find(table, &key).is_none();
+            // 10 of #268's review, R10-M3). A removal the redo keeps as a
+            // clash never comes, so it stands for that row then (round 11,
+            // M3, seed 821270).
+            let removed_by_share = theirs_named.contains(&key)
+                && theirs.find(table, &key).is_none()
+                && !ours_story.changed(&key);
             // Two of the share's transitions that one row here joins, as
             // its merge's redirected onto a status the workspace's merge
             // took since, are that one row, as a merge here folds them
@@ -3475,7 +3642,7 @@ fn plan(
                 .is_some_and(|entry| judging.contains(entry))
         } else if crate::schema::HISTORY_TABLES.contains(&table.as_str()) {
             let row = BTreeSet::from([(table.clone(), *at)]);
-            named_by(&theirs, &ours, &row)
+            named_by(&theirs, &ours, &row, &lacked_rows, &ours_only)
                 .named
                 .iter()
                 .any(|key| judging.contains(key.as_str()))
@@ -4267,7 +4434,38 @@ pub fn merge(
         }
     }
     log_ops(conn, snapshot, &writer.gid, "applied")?;
-    Ok(left.into_inner())
+    // What the redo leaves of a row here is named as the row is named once
+    // the redo has run, its renames in, as `sync show` names it (seed
+    // 822700 of #268's later-share model).
+    let after = Side::new(
+        conn,
+        rows_here(conn, workspace_id)?,
+        machines_here(conn)?,
+        own_key(conn)?,
+    )?;
+    let mut left = left.into_inner();
+    for (text, of) in left.iter_mut().zip(&lefts) {
+        let Some(key) = of.of.as_deref().filter(|_| of.row.is_none()) else {
+            continue;
+        };
+        let named = ours.named.keys().find_map(|table| {
+            let at = ours.find(table, key)?;
+            (ours.label(table, at) == of.what).then_some(table)
+        });
+        if let Some(table) = named
+            && let Some(now) = after.find(table, key)
+        {
+            *text = Left {
+                row: None,
+                what: after.label(table, now),
+                field: of.field.clone(),
+                needs: Vec::new(),
+                of: None,
+            }
+            .text();
+        }
+    }
+    Ok(left)
 }
 
 #[cfg(test)]

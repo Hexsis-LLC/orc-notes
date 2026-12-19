@@ -29,7 +29,8 @@ A later share's redo ([ADR 0028](0028-two-way-replay.md)) reads each history row
 
 - a field `ids` holds is that row, whatever it's named since;
 - a field `ids` doesn't hold is matched by name, as before, field by field, so a row resolved in part matches in part;
-- a removal or merge with `transitions` names those transitions, and one without names every transition either side holds from or to the status.
+- a removal or merge with `transitions` names those transitions, and one without names every transition either side holds from or to the status, but one only the other side's own history rows added, which this side never held to take away;
+- a status a change of the share's names only by a name the share gave it later, found by the names its renames say it held before, isn't decided by name: the redo leaves what the change would remove of it, and holds back the history rows naming it, so the conflict lists them while it stays open (the review of round 11 of [#268](https://github.com/Hexsis-LLC/orc-notes/pull/268), M2).
 
 Each history row is held against the other side's by what it holds, and that comparison leaves `ids` out, so a row one machine wrote with `ids` and another holds without them, or with fewer, is the same row. A share and a workspace on either side of the schema step therefore still settle, each row matched by ID where either side's copy of the row it judges records one.
 
@@ -37,13 +38,14 @@ Each history row is held against the other side's by what it holds, and that com
 
 The step runs forward only and backs the database up first, inside the migration's write lock, as every migration does ([ADR 0002](0002-storage-location-and-schema-shape.md)). It adds no column and no table: each change's `ids` is a field of the JSON text `workflow_changes.change` already holds. Its Rust step fills in `ids` for each history row of a workflow that still stands that lacks it, so a redo matches by ID wherever the database can know the ID.
 
-For each workflow, it walks the workflow's history rows newest first, in the order this database applied them (`id`), from the workflow's statuses now:
+For each workflow, it walks the workflow's history rows newest first, in the order this database applied them (`id`), from the workflow's statuses now. It compares names as the statuses' unique index does, `COLLATE NOCASE`, which folds ASCII letters only, so `Ärger` and `ärger` are two statuses:
 
 - a status rename's `status` is the status that holds its new name, which then held its old name before it;
 - a status's addition names the status that holds its name, and before it no status held that name;
 - a status's settings name the status that holds its name;
 - a removal's `move_to` and a merge's `into` are the statuses that hold their names, and before it the removed or merged status held its name, which the walk can't know;
 - a transition's change names the statuses that hold its ends' names;
+- a move of entries names the status they moved from, and the status they moved to when they stayed in the workflow. A move to another workflow writes a history row in each, and each copy names the source as `workflow` and the target as `to_workflow`, as schema 15 writes them: the source's copy finds the target by the other copy, the row next to it with the same change, and the target's copy names the status the entries moved to;
 - a creation leaves no status known before it;
 - a change it doesn't know, or a change it can't read, leaves no status known before it.
 

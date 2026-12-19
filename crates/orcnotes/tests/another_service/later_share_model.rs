@@ -296,11 +296,19 @@ pub enum WithoutIds {
     /// Every database once the workspace wrote after the pc's return: the
     /// workspace's history, while the held share keeps its `ids`.
     Workspace,
+    /// As `Share`, and the pc's database is a schema 14 one: its next
+    /// command runs the real migration to schema 15, whose backfill
+    /// records the IDs it can resolve (round 11 of #268's review, M2).
+    ShareAt14,
+    /// As `Workspace`, and every machine's database is a schema 14 one,
+    /// migrated so by its next command.
+    WorkspaceAt14,
 }
 
-/// A case: the share's writes, the workspace's, what follows, and whether
-/// every machine moves to a new service and back to s2 once it settles;
-/// and, for a named case alone, which side's history holds no `ids`.
+/// A case: the share's writes, the workspace's, what follows, whether
+/// every machine moves to a new service and back to s2 once it settles,
+/// and whether the mac and the box move first while its conflict is still
+/// open; and, for a named case alone, which side's history holds no `ids`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Case {
     pub box_links: bool,
@@ -309,6 +317,7 @@ pub struct Case {
     pub then: Vec<Step>,
     pub moves: bool,
     pub without_ids: Option<WithoutIds>,
+    pub keeps_open: bool,
 }
 
 impl Case {
@@ -337,6 +346,7 @@ impl Case {
             })
             .collect();
         let moves = rng.chance(30);
+        let keeps_open = moves && rng.chance(50);
         Case {
             box_links,
             on_s2,
@@ -344,6 +354,7 @@ impl Case {
             then,
             moves,
             without_ids: None,
+            keeps_open,
         }
     }
 
@@ -354,6 +365,13 @@ impl Case {
         if self.moves {
             found.push(Case {
                 moves: false,
+                keeps_open: false,
+                ..self.clone()
+            });
+        }
+        if self.keeps_open {
+            found.push(Case {
+                keeps_open: false,
                 ..self.clone()
             });
         }
@@ -814,10 +832,14 @@ impl Model {
         of(&self.here).or_else(|| of(&self.share))
     }
 
+    /// Whether the share removed the row `gid` and the workspace didn't
+    /// change it: a removal the redo keeps as a clash never comes, so a row
+    /// of the share's stands for that row by name then (seed 821270).
     fn share_removed(&self, gid: &str) -> bool {
         self.share
             .iter()
             .any(|fact| matches!(fact, Fact::Removed { gid: removed, .. } if removed == gid))
+            && !self.here.iter().any(|fact| fact.row() == Some(gid))
     }
 
     /// Notes every workflow's name and status `state` holds, so a row
@@ -1587,6 +1609,23 @@ fn strip_ids(env: &Env, gid: &str) {
     }
 }
 
+/// Makes each of `env`'s databases holding the workspace `gid`, their
+/// workflow history already without `ids`, a schema 14 one, so the next
+/// command that opens it migrates it to schema 15 as an upgrade from a
+/// build at 14 does. Schema 15 changes no table, so the two differ only in
+/// those `ids` and the version.
+fn at_schema_14(env: &Env, gid: &str) {
+    for database in orderings::databases_with(env, gid) {
+        let conn = rusqlite::Connection::open(&database).unwrap();
+        assert_eq!(
+            conn.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+                .unwrap(),
+            15
+        );
+        conn.pragma_update(None, "user_version", 14).unwrap();
+    }
+}
+
 /// Moves every machine to a new service, then back to s2.
 fn move_away_and_back(machines: &OnS1, s2: &SyncService) {
     let s3 = SyncService::start();
@@ -1601,6 +1640,80 @@ fn move_away_and_back(machines: &OnS1, s2: &SyncService) {
         }
         machines.sync_all();
         machines.sync_all();
+    }
+}
+
+/// Moves every machine to a new service, then back to s2, the mac and the
+/// box first while the pc's share's conflict is open: the pc, which alone
+/// can settle it, drops it on s1 before it moves, as the owner's "Settle
+/// first" asks, and the mac and the box never get the drop. Each still
+/// lists the conflict once back on s2, from the earlier service: open on
+/// the mac, and on the box when it links `repo` (a read-only copy's
+/// conflict goes with the copy), and settled on the pc.
+fn move_holding_it_open(
+    machines: &OnS1,
+    model: &RefCell<Model>,
+    s2: &SyncService,
+    box_links: bool,
+) {
+    let s3 = SyncService::start();
+    let first: Vec<(&Env, &str)> = if box_links {
+        vec![(&machines.mac, "mac"), (&machines.bx, "box")]
+    } else {
+        vec![(&machines.mac, "mac")]
+    };
+    for (env, name) in &first {
+        move_to(env, &s3, &format!("{name}3"));
+        env.ok(&["sync", "now"]);
+    }
+    drop_it(machines, model);
+    move_to(&machines.pc, &s3, "pc3");
+    machines.pc.ok(&["sync", "now"]);
+    if !box_links {
+        move_to(&machines.bx, &s3, "box3");
+        machines.bx.ok(&["sync", "now"]);
+    }
+    machines.sync_all();
+    for (env, name) in [
+        (&machines.mac, "mac"),
+        (&machines.pc, "pc"),
+        (&machines.bx, "box"),
+    ] {
+        move_to(env, s2, &format!("{name}4"));
+        env.ok(&["sync", "now"]);
+    }
+    machines.sync_all();
+    machines.sync_all();
+    let earlier = |conflict: &Value| {
+        conflict["code"] == "WORKSPACE_SHARED_FIRST" && conflict["earlier_service"] == true
+    };
+    for (env, name) in &first {
+        let shown = data(env, &["sync", "show"]);
+        let listed = shown["conflicts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|conflict| earlier(conflict) && conflict["settled"].is_null());
+        if !listed {
+            model.borrow_mut().broken.push(format!(
+                "3 back on s2: {name} doesn't list the share's open conflict from the earlier service: {shown}"
+            ));
+        }
+    }
+    let logged: i64 = rusqlite::Connection::open(machines.pc.data.join("orcnotes.db"))
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM sync_conflicts
+              WHERE code = 'WORKSPACE_SHARED_FIRST' AND seq < 0 AND settled_at IS NOT NULL",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    if logged == 0 {
+        model.borrow_mut().broken.push(
+            "3 back on s2: the pc doesn't log the share's conflict it dropped, from the earlier service"
+                .to_owned(),
+        );
     }
 }
 
@@ -1625,8 +1738,14 @@ pub fn check(case: &Case) -> Vec<String> {
                 }
                 machines.pc.ok(&["sync", "now"]);
                 model.borrow_mut().share_state = State::of(&machines.pc);
-                if case.without_ids == Some(WithoutIds::Share) {
+                if matches!(
+                    case.without_ids,
+                    Some(WithoutIds::Share | WithoutIds::ShareAt14)
+                ) {
                     strip_ids(&machines.pc, &repo_gid(&machines.pc));
+                }
+                if case.without_ids == Some(WithoutIds::ShareAt14) {
+                    at_schema_14(&machines.pc, &repo_gid(&machines.pc));
                 }
             },
             after_return: &|machines| {
@@ -1640,10 +1759,16 @@ pub fn check(case: &Case) -> Vec<String> {
                     };
                     machines.sync_all();
                 }
-                if case.without_ids == Some(WithoutIds::Workspace) {
+                if matches!(
+                    case.without_ids,
+                    Some(WithoutIds::Workspace | WithoutIds::WorkspaceAt14)
+                ) {
                     let gid = repo_gid(&machines.mac);
                     for env in [&machines.mac, &machines.pc, &machines.bx] {
                         strip_ids(env, &gid);
+                        if case.without_ids == Some(WithoutIds::WorkspaceAt14) {
+                            at_schema_14(env, &gid);
+                        }
                     }
                 }
             },
@@ -1667,11 +1792,18 @@ pub fn check(case: &Case) -> Vec<String> {
         close(&machines, &model);
         check_end(&machines, &mut model.borrow_mut(), "on s1");
         if case.moves {
-            // A machine holding a later share's open conflict can't move to
-            // another service, so what still waits there is dropped first,
-            // as a person would (seed 600730).
-            drop_it(&machines, &model);
-            move_away_and_back(&machines, &s2);
+            let open = [&machines.mac, &machines.pc, &machines.bx]
+                .iter()
+                .all(|env| the_conflict(env, &machines.pc).is_some_and(|shown| is_open(&shown)));
+            if case.keeps_open && open {
+                move_holding_it_open(&machines, &model, &s2, case.box_links);
+            } else {
+                // A machine holding a later share's open conflict can't
+                // move to another service, so what still waits there is
+                // dropped first, as a person would (seed 600730).
+                drop_it(&machines, &model);
+                move_away_and_back(&machines, &s2);
+            }
             check_end(&machines, &mut model.borrow_mut(), "back on s2");
         }
     }));
@@ -2424,6 +2556,60 @@ mod found {
         }
     }
 
+    /// Seed 822700, shrunk, from round 11's review of b89cc1d7: the share
+    /// removed `doing` into `todo` and renamed `todo` to `review`, and the
+    /// mac moved e1 into `doing`. The redo's `left` named the transition
+    /// the removal takes away by the names it held before the redo's
+    /// renames, `todo to doing`, while `sync show` names it by the names
+    /// it holds after them, `review to doing`.
+    mod given_the_pc_removes_doing_into_todo_and_renames_todo_to_review_on_s2_and_the_mac_moves_e1_into_doing {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+            settles(Case {
+                box_links: true,
+                on_s2: vec![remove("doing", "todo"), rename("todo", "review")],
+                after_return: vec![(By::Mac, status(1, "doing"))],
+                ..Case::default()
+            });
+        }
+
+        /// The model's gap in round 11: a case that moved dropped its open
+        /// conflict first, so none was checked across a move.
+        #[test]
+        fn when_the_mac_and_the_box_move_while_its_conflict_is_open_then_every_invariant_holds() {
+            settles(Case {
+                box_links: true,
+                on_s2: vec![remove("doing", "todo"), rename("todo", "review")],
+                after_return: vec![(By::Mac, status(1, "doing"))],
+                moves: true,
+                keeps_open: true,
+                ..Case::default()
+            });
+        }
+    }
+
+    /// Seed 821270, shrunk, from round 11's review of b89cc1d7 (M3): the
+    /// share deleted `side` and created `lane`, and the pc renamed `side`
+    /// to `lane`. The redo kept `side`'s removal as a clash, so `side`
+    /// still held `lane` here, and the share's `lane` waited on it for
+    /// good: `sync show` listed only its `create` history row, and each
+    /// redo wrote that row again.
+    mod given_the_pc_deletes_side_and_creates_lane_on_s2_and_renames_side_to_lane {
+        use super::*;
+
+        #[test]
+        fn when_the_pc_redoes_its_share_then_every_invariant_holds() {
+            settles(Case {
+                box_links: true,
+                on_s2: vec![delete_side(), Write::WorkflowCreate("lane".into())],
+                after_return: vec![(By::Pc, Write::WorkflowRename("side".into(), "lane".into()))],
+                ..Case::default()
+            });
+        }
+    }
+
     /// What round 10's runs of seeds 600000 to 602499 found that it left
     /// open, each shrunk, settled in round 11. A history row named a status
     /// or workflow only by the name it held then, so a redo that matched
@@ -2736,12 +2922,26 @@ mod found {
     /// a status the workspace removed, fail at 05630a10, before round 11:
     /// only the IDs the other side records settle them. The rest are
     /// guards: each passes both ways.
+    ///
+    /// The review of round 11 (M2) added the two combinations where only
+    /// names can judge, with and without moves, each failing at b89cc1d7:
+    /// a share's rename then merge with no IDs, now left and listed, and a
+    /// workspace's removal with no `transitions`, which no longer takes the
+    /// share's new transition. Its schema 14 cases make a side's databases
+    /// real schema 14 ones, so the CLI's own migration and backfill run.
     mod mixed_sides {
         use super::*;
 
         fn on(side: WithoutIds, case: Case) -> Case {
             Case {
                 without_ids: Some(side),
+                ..case
+            }
+        }
+
+        fn moving(case: Case) -> Case {
+            Case {
+                moves: true,
                 ..case
             }
         }
@@ -2852,6 +3052,51 @@ mod found {
              {
                 settles(on(WithoutIds::Share, transition_and_removal()));
             }
+
+            #[test]
+            fn when_the_share_renamed_a_status_and_merged_it_then_every_invariant_holds() {
+                settles(on(WithoutIds::Share, rename_then_merge()));
+            }
+
+            #[test]
+            fn when_the_share_renamed_a_status_and_merged_it_and_every_machine_moves_then_every_invariant_holds()
+             {
+                settles(on(WithoutIds::Share, moving(rename_then_merge())));
+            }
+        }
+
+        mod given_the_share_is_a_schema_14_database {
+            use super::*;
+
+            #[test]
+            fn when_the_share_renamed_a_status_and_merged_it_then_every_invariant_holds() {
+                settles(on(WithoutIds::ShareAt14, rename_then_merge()));
+            }
+
+            /// A guard: the backfill resolves this case's IDs, which it
+            /// held before round 11's fixes too.
+            #[test]
+            fn when_the_share_set_a_status_the_workspace_renamed_then_every_invariant_holds() {
+                settles(on(WithoutIds::ShareAt14, setting_and_rename()));
+            }
+        }
+
+        mod given_the_workspace_is_a_schema_14_database {
+            use super::*;
+
+            #[test]
+            fn when_the_workspace_removed_the_status_of_the_shares_transition_then_every_invariant_holds()
+             {
+                settles(on(WithoutIds::WorkspaceAt14, transition_and_removal()));
+            }
+
+            /// A guard: a deleted workflow's rows keep no IDs, matched by
+            /// name, which held before round 11's fixes too.
+            #[test]
+            fn when_the_share_deleted_a_workflow_the_workspace_renamed_then_every_invariant_holds()
+            {
+                settles(on(WithoutIds::WorkspaceAt14, delete_and_rename()));
+            }
         }
 
         mod given_the_workspaces_history_holds_no_ids {
@@ -2882,6 +3127,18 @@ mod found {
             #[test]
             fn when_the_share_renamed_a_status_and_merged_it_then_every_invariant_holds() {
                 settles(on(WithoutIds::Workspace, rename_then_merge()));
+            }
+
+            #[test]
+            fn when_the_workspace_removed_the_status_of_the_shares_transition_then_every_invariant_holds()
+             {
+                settles(on(WithoutIds::Workspace, transition_and_removal()));
+            }
+
+            #[test]
+            fn when_the_workspace_removed_the_status_of_the_shares_transition_and_every_machine_moves_then_every_invariant_holds()
+             {
+                settles(on(WithoutIds::Workspace, moving(transition_and_removal())));
             }
         }
     }
