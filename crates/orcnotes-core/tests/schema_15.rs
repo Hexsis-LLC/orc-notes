@@ -228,3 +228,144 @@ mod given_a_schema_14_database_with_workflow_history {
         }
     }
 }
+
+/// A database as schema 14 left it, with the workspace `kept`, the session
+/// s1, the rows `rows` inserts, and the history rows `changes`, each by
+/// `id`, workflow ID, workflow name and change; opened by this build.
+fn upgraded(rows: &str, changes: &[(i64, i64, &str, &str)]) -> (tempfile::TempDir, Store) {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+    conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+    orcnotes_core::sync::scope::register(&conn).unwrap();
+    create_at_version(&conn, 14).unwrap();
+    conn.execute_batch(
+        "INSERT INTO workspaces (id, name, created_at) VALUES (1, 'kept', 't');
+         INSERT INTO sessions (id, workspace_id, name, harness, write_count, created_at, last_activity_at)
+             VALUES (1, 1, 's1', 'claude-code', 3, 't', 't');",
+    )
+    .unwrap();
+    conn.execute_batch(rows).unwrap();
+    for (id, workflow, name, change) in changes {
+        conn.execute(
+            "INSERT INTO workflow_changes (id, workspace_id, workflow_id, workflow_name, session_id, change, changed_at)
+             VALUES (?1, 1, ?2, ?3, 1, ?4, 't')",
+            rusqlite::params![id, workflow, name, change],
+        )
+        .unwrap();
+    }
+    drop(conn);
+    let store = Store::open(dir.path()).unwrap();
+    (dir, store)
+}
+
+/// Round 12 of #268's review, M1: `Ärger` and `ärger`, which the statuses'
+/// unique index holds apart, since `COLLATE NOCASE` folds ASCII letters
+/// only.
+mod given_a_schema_14_workflow_with_statuses_whose_names_differ_only_in_non_ascii_case {
+    use super::*;
+
+    fn act() -> (tempfile::TempDir, Store) {
+        upgraded(
+            "INSERT INTO workflows (id, workspace_id, name, created_at) VALUES (1, 1, 'work', 't');
+             INSERT INTO statuses (id, workflow_id, name, status_group, position)
+                 VALUES (1, 1, 'Ärger', 'waiting', 0), (2, 1, 'ärger', 'waiting', 1);",
+            &[
+                (
+                    1,
+                    1,
+                    "work",
+                    r#"{"action":"add_status","group":"waiting","status":"Ärger"}"#,
+                ),
+                (
+                    2,
+                    1,
+                    "work",
+                    r#"{"action":"add_status","group":"waiting","status":"ärger"}"#,
+                ),
+                (
+                    3,
+                    1,
+                    "work",
+                    r#"{"action":"set_status","needs_human":true,"status":"Ärger"}"#,
+                ),
+            ],
+        )
+    }
+
+    mod when_the_store_opens {
+        use super::*;
+
+        #[test]
+        fn then_each_change_names_the_status_of_its_exact_name() {
+            let (_dir, store) = act();
+
+            assert_eq!(
+                ids_of(&store, &[1, 2, 3], "status"),
+                vec![
+                    gid(&store, "statuses", 1),
+                    gid(&store, "statuses", 2),
+                    gid(&store, "statuses", 1),
+                ]
+            );
+        }
+    }
+}
+
+/// Round 12 of #268's review, L1: a move of entries from `src` to `dst`,
+/// which schema 14 recorded on both workflows, the same change twice.
+mod given_a_schema_14_move_of_entries_between_two_workflows {
+    use super::*;
+
+    const MOVE: &str = r#"{"action":"move_entries","count":1,"from":{"status":"open","workflow":"src"},"to":{"status":"queued","workflow":"dst"}}"#;
+
+    fn act() -> (tempfile::TempDir, Store) {
+        upgraded(
+            "INSERT INTO workflows (id, workspace_id, name, created_at)
+                 VALUES (1, 1, 'src', 't'), (2, 1, 'dst', 't');
+             INSERT INTO statuses (id, workflow_id, name, status_group, position)
+                 VALUES (1, 1, 'open', 'todo', 0), (2, 2, 'queued', 'todo', 0);",
+            &[(1, 1, "src", MOVE), (2, 2, "dst", MOVE)],
+        )
+    }
+
+    mod when_the_store_opens {
+        use super::*;
+
+        #[test]
+        fn then_both_copies_name_the_source_as_the_workflow() {
+            let (_dir, store) = act();
+
+            assert_eq!(
+                ids_of(&store, &[1, 2], "workflow"),
+                vec![gid(&store, "workflows", 1), gid(&store, "workflows", 1)]
+            );
+        }
+
+        #[test]
+        fn then_both_copies_name_the_target_as_the_workflow_moved_to() {
+            let (_dir, store) = act();
+
+            assert_eq!(
+                ids_of(&store, &[1, 2], "to_workflow"),
+                vec![gid(&store, "workflows", 2), gid(&store, "workflows", 2)]
+            );
+        }
+
+        #[test]
+        fn then_the_source_copy_names_the_status_moved_from() {
+            let (_dir, store) = act();
+
+            assert_eq!(
+                ids_of(&store, &[1], "from"),
+                vec![gid(&store, "statuses", 1)]
+            );
+        }
+
+        #[test]
+        fn then_the_target_copy_names_the_status_moved_to() {
+            let (_dir, store) = act();
+
+            assert_eq!(ids_of(&store, &[2], "to"), vec![gid(&store, "statuses", 2)]);
+        }
+    }
+}

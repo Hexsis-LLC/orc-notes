@@ -511,25 +511,48 @@ pub(crate) fn backfill_change_ids(conn: &Connection) -> Result<()> {
         stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?
     };
+    let gid_of: std::collections::HashMap<i64, Option<String>> =
+        workflows.iter().cloned().collect();
+    // A move of entries between workflows is recorded on both, the same
+    // change twice in a row: each copy by its text, the rows and workflows
+    // holding it.
+    let moves: Vec<(i64, i64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, workflow_id, change FROM workflow_changes WHERE workflow_id IS NOT NULL",
+        )?;
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<rusqlite::Result<Vec<(i64, i64, String)>>>()?
+            .into_iter()
+            .filter(|(_, _, text)| {
+                serde_json::from_str::<Value>(text).is_ok_and(|change| {
+                    change.get("action").and_then(Value::as_str) == Some("move_entries")
+                })
+            })
+            .collect()
+    };
     for (workflow, workflow_gid) in workflows {
-        // Each status name of the workflow, lowercased, and the global ID of
-        // the row it names as of the change being walked; none when that
-        // can't be known.
+        // Each status name of the workflow, folded as the statuses' unique
+        // index folds it, ASCII letters only (`COLLATE NOCASE`), and the
+        // global ID of the row it names as of the change being walked; none
+        // when that can't be known. `Ärger` and `ärger` are two statuses.
         let mut names: std::collections::HashMap<String, Option<String>> = {
             let mut stmt = conn.prepare("SELECT name, gid FROM statuses WHERE workflow_id = ?1")?;
             stmt.query_map([workflow], |row| {
-                Ok((row.get::<_, String>(0)?.to_lowercase(), row.get(1)?))
+                Ok((row.get::<_, String>(0)?.to_ascii_lowercase(), row.get(1)?))
             })?
             .collect::<rusqlite::Result<_>>()?
         };
-        let rows: Vec<(i64, String)> = {
+        let rows: Vec<(i64, String, String)> = {
             let mut stmt = conn.prepare(
-                "SELECT id, change FROM workflow_changes WHERE workflow_id = ?1 ORDER BY id DESC",
+                "SELECT id, change, workflow_name FROM workflow_changes
+                  WHERE workflow_id = ?1 ORDER BY id DESC",
             )?;
-            stmt.query_map([workflow], |row| Ok((row.get(0)?, row.get(1)?)))?
-                .collect::<rusqlite::Result<_>>()?
+            stmt.query_map([workflow], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?
         };
-        for (id, text) in rows {
+        for (id, text, workflow_name) in rows {
             let Ok(mut change) = serde_json::from_str::<Value>(&text) else {
                 names.values_mut().for_each(|gid| *gid = None);
                 continue;
@@ -538,7 +561,7 @@ pub(crate) fn backfill_change_ids(conn: &Connection) -> Result<()> {
                 change
                     .get(field)
                     .and_then(Value::as_str)
-                    .map(str::to_lowercase)
+                    .map(str::to_ascii_lowercase)
             };
             let mut found = serde_json::Map::new();
             if let Some(gid) = &workflow_gid {
@@ -595,7 +618,57 @@ pub(crate) fn backfill_change_ids(conn: &Connection) -> Result<()> {
                     resolve("to", &mut found);
                 }
                 Some("create") => names.clear(),
-                Some("rename" | "move_entries") => {}
+                Some("move_entries") => {
+                    // As schema 15 records it, on both copies: `workflow` and
+                    // `from` the source, `to_workflow` and `to` the target.
+                    let end = |side: &str, field: &str| {
+                        change
+                            .get(side)
+                            .and_then(|end| end.get(field))
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                    };
+                    let (source, target) = (end("from", "workflow"), end("to", "workflow"));
+                    let within = source == target;
+                    let is_source = within || source.as_deref() == Some(workflow_name.as_str());
+                    // The other copy: the same change, next to this one, in
+                    // the other workflow.
+                    let twin = moves
+                        .iter()
+                        .find(|(other, held_by, held)| {
+                            *held_by != workflow && (*other - id).abs() == 1 && *held == text
+                        })
+                        .and_then(|(_, held_by, _)| gid_of.get(held_by).cloned().flatten());
+                    let status = |side: &str| {
+                        end(side, "status")
+                            .map(|name| name.to_ascii_lowercase())
+                            .and_then(|name| names.get(&name).cloned().flatten())
+                    };
+                    if is_source {
+                        let to_workflow = if within { workflow_gid.clone() } else { twin };
+                        if let Some(gid) = to_workflow {
+                            found.insert("to_workflow".to_owned(), Value::from(gid));
+                        }
+                        if let Some(gid) = status("from") {
+                            found.insert("from".to_owned(), Value::from(gid));
+                        }
+                        if within && let Some(gid) = status("to") {
+                            found.insert("to".to_owned(), Value::from(gid));
+                        }
+                    } else {
+                        found.remove("workflow");
+                        if let Some(gid) = twin {
+                            found.insert("workflow".to_owned(), Value::from(gid));
+                        }
+                        if let Some(gid) = &workflow_gid {
+                            found.insert("to_workflow".to_owned(), Value::from(gid.clone()));
+                        }
+                        if let Some(gid) = status("to") {
+                            found.insert("to".to_owned(), Value::from(gid));
+                        }
+                    }
+                }
+                Some("rename") => {}
                 // A change this build doesn't know may have renamed or
                 // removed any status: nothing before it resolves.
                 _ => names.values_mut().for_each(|gid| *gid = None),
